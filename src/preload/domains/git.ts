@@ -60,7 +60,8 @@ export const gitApi = {
     branchName?: string
     folderPath?: string
   }) => invokeIpc('worktree:create', opts),
-  worktreeList: (folderPath?: string) => invokeIpc('worktree:list', folderPath),
+  worktreeList: (folderPath?: string, keepPaths?: string[]) =>
+    invokeIpc('worktree:list', folderPath, keepPaths),
   worktreeMerge: (branchName: string, worktreePath?: string) =>
     invokeIpc('worktree:merge', { branchName, worktreePath }),
   worktreeDiscard: (wtPath: string, branchName: string) =>

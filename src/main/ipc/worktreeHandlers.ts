@@ -1,3 +1,4 @@
+import path from 'path'
 import * as WorktreeService from '../git/WorktreeService'
 import { getPreviewSessionManager } from '../preview/PreviewSessionManager'
 import {
@@ -26,9 +27,9 @@ export function registerWorktreeHandlers(): void {
 
   // `null` when git can't read the repo (reported once through repo health,
   // like the git:status poll) rather than an IPC error on every project open.
-  handleIpc('worktree:list', async (_e, folderPath?: string) => {
+  handleIpc('worktree:list', async (_e, folderPath?: string, keepPaths?: string[]) => {
     try {
-      return await WorktreeService.listWorktrees(folderPath)
+      return await WorktreeService.listWorktrees(folderPath, keepPaths)
     } catch (err) {
       const repo = folderPath ?? getActiveRepoPath()
       if (!repo) throw err
@@ -55,7 +56,10 @@ export function registerWorktreeHandlers(): void {
       // fallback path). The bound card moves to `done` + the binding is removed;
       // the kanban watcher reconciles the UI, so we push nothing optimistic.
       if (result.success && result.merged) {
-        await handleWorktreeMerged(getCurrentProjectPath(), branchName)
+        await handleWorktreeMerged(
+          getCurrentProjectPath(),
+          worktreePath ? path.basename(worktreePath) : branchName
+        )
       }
       return result
     }
@@ -71,7 +75,7 @@ export function registerWorktreeHandlers(): void {
       // Discard: unbind only (leave card status untouched) + toast. A no-op when
       // nothing is bound — including the merge-then-clean-up path, where the
       // merge already unbound the card.
-      handleWorktreeDiscarded(getCurrentProjectPath(), branchName)
+      handleWorktreeDiscarded(getCurrentProjectPath(), path.basename(wtPath))
       return WorktreeService.removeWorktree(wtPath, branchName)
     }
   )
@@ -92,7 +96,7 @@ export function registerWorktreeHandlers(): void {
           await stopPreview(wt)
           handleWorktreeDiscarded(
             getCurrentProjectPath(),
-            wt.branch,
+            wt.id,
             'The worktree was applied as staged changes — its linked card was left unchanged.'
           )
         }
@@ -106,7 +110,7 @@ export function registerWorktreeHandlers(): void {
         folderPath,
         beforeRemove: async (wt) => {
           await stopPreview(wt)
-          handleWorktreeDiscarded(getCurrentProjectPath(), wt.branch)
+          handleWorktreeDiscarded(getCurrentProjectPath(), wt.id)
         }
       })
   )

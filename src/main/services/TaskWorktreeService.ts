@@ -8,7 +8,7 @@ import { getCurrentProjectPath, workspaceForPmRoot } from './projectState'
 import { getChatDatabase } from './ChatDatabase'
 import { kanbanServiceFor } from './KanbanService'
 import { settingsService } from './SettingsService'
-import { listWorktrees } from '../git/WorktreeService'
+import { listAllWorktrees } from '../git/WorktreeService'
 import { noteGitFailure } from '../git/repoHealth'
 import { createGit } from '../git/gitService'
 import { FAMILIAR_BRANCH_PREFIX } from '../../shared/familiar/helpers'
@@ -268,7 +268,9 @@ export async function pruneStaleBindings(projectPath: string): Promise<void> {
   try {
     const roots = workspace.folders.map((f) => f.path)
     const listings = await Promise.all(
-      (roots.length > 0 ? roots : [projectPath]).map((root) => readGit(root, listWorktrees(root)))
+      (roots.length > 0 ? roots : [projectPath]).map((root) =>
+        readGit(root, listAllWorktrees(root))
+      )
     )
     const familiar = await readGit(projectPath, familiarBranchIds(projectPath))
 

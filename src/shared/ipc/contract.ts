@@ -460,7 +460,10 @@ export interface IpcInvokeMap {
     terminalId: string
     createdAt: string
   }
-  'worktree:list': (folderPath?: string) => Array<{
+  'worktree:list': (
+    folderPath?: string,
+    keepPaths?: string[]
+  ) => Array<{
     id: string
     branch: string
     path: string
@@ -483,6 +486,8 @@ export interface IpcInvokeMap {
     files: WorktreeFileChange[]
     /** True when the worktree no longer exists in git so the renderer can prune it. */
     missing?: boolean
+    /** The branch the worktree is on now; empty when detached. */
+    branch?: string
   }
   'worktree:churn': (payload: {
     worktreeId: string

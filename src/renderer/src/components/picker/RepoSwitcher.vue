@@ -593,7 +593,7 @@ const worktreeItems = computed<SwitcherItem[]>(() => {
     const card = cardLabelFor(wt.id)
     return {
       id: `worktree:${wt.id}`,
-      label: wt.branch,
+      label: wt.branch || wt.id,
       icon: 'i-tabler-git-fork',
       ui: active ? PRIMARY_ICON : undefined,
       badges: card ? [card] : [],

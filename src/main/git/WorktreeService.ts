@@ -6,6 +6,7 @@ import fs from 'fs'
 import { execFile } from '../platform/process'
 import { readFile, appendFile, mkdtemp, rm } from 'fs/promises'
 import { getGit, createGit } from './gitService'
+import { getActiveRepoPath } from '../services/projectState'
 import type {
   WorktreeApplyResult,
   AppliedFile,
@@ -13,6 +14,7 @@ import type {
   WorktreeFileChange
 } from '../../shared/worktree'
 import { worktreeDirFor } from '../../shared/familiar/squad'
+import { foldPathCase } from '../../shared/platform'
 import { sanitizeGitBranchName } from '../../shared/kanbanGit'
 
 const worktreeDrop = createDropRecorder('worktree:probe')
@@ -181,7 +183,20 @@ export async function createWorktree(opts: {
   }
 }
 
-export async function listWorktrees(folderPath?: string): Promise<WorktreeInfo[]> {
+/** Kleron's own worktrees, plus any at `keepPaths` (a chat's worktree whose branch was renamed). */
+export async function listWorktrees(
+  folderPath?: string,
+  keepPaths: string[] = []
+): Promise<WorktreeInfo[]> {
+  const key = (p: string): string => foldPathCase(path.resolve(p))
+  const keep = new Set(keepPaths.map(key))
+  return (await listAllWorktrees(folderPath)).filter(
+    (w) => w.branch.startsWith('wt/') || ownsBranch(w.path, w.branch) || keep.has(key(w.path))
+  )
+}
+
+/** Every linked worktree git knows. The folder is the identity: the branch can be renamed or detached. */
+export async function listAllWorktrees(folderPath?: string): Promise<WorktreeInfo[]> {
   const git = folderPath ? createGit(folderPath) : getGit()
   const raw = await git.raw(['worktree', 'list', '--porcelain'])
 
@@ -204,13 +219,10 @@ export async function listWorktrees(folderPath?: string): Promise<WorktreeInfo[]
 
     const branchName = branchRef.replace(/^refs\/heads\//, '')
 
-    const named =
-      !!branchName &&
-      path.basename(path.dirname(wtPath)) === 'worktrees' &&
-      path.basename(wtPath) === worktreeDirFor(branchName)
-    if (!branchName.startsWith('wt/') && !named) continue
+    const inWorktrees = path.basename(path.dirname(wtPath)) === 'worktrees'
+    if (!inWorktrees && !branchName.startsWith('wt/')) continue
 
-    const id = named ? path.basename(wtPath) : branchName.replace('/', '-')
+    const id = inWorktrees ? path.basename(wtPath) : branchName.replace('/', '-')
 
     results.push({
       id,
@@ -235,7 +247,8 @@ export async function mergeWorktree(
   const status = await git.status()
   const currentBranch = status.current ?? 'HEAD'
 
-  const log = await git.raw(['log', `${currentBranch}..${branchName}`, '--oneline'])
+  const ref = await checkedOutRef(branchName, worktreePath)
+  const log = await git.raw(['log', `${currentBranch}..${ref}`, '--oneline'])
   const hasCommits = log.trim().length > 0
 
   if (!hasCommits && worktreePath) {
@@ -253,7 +266,7 @@ export async function mergeWorktree(
   }
 
   try {
-    const result = await git.merge([branchName])
+    const result = await git.merge([await checkedOutRef(branchName, worktreePath)])
     const alreadyUpToDate = result.result?.includes('Already up to date') ?? false
     return { success: true, merged: !alreadyUpToDate || hasCommits || !!worktreePath }
   } catch (err: unknown) {
@@ -277,6 +290,15 @@ export async function mergeWorktree(
   }
 }
 
+/** True when the branch still carries the name Kleron gave it with the folder. */
+function ownsBranch(wtPath: string, branch: string): boolean {
+  return (
+    !!branch &&
+    path.basename(path.dirname(wtPath)) === 'worktrees' &&
+    path.basename(wtPath) === worktreeDirFor(branch)
+  )
+}
+
 export async function removeWorktree(
   wtPath: string,
   branchName: string,
@@ -295,6 +317,8 @@ export async function removeWorktree(
     })
   }
 
+  // A branch someone renamed is theirs: it may hold the only copy of the work.
+  if (!ownsBranch(wtPath, branchName)) return
   try {
     await git.branch(['-D', branchName])
   } catch (err) {
@@ -315,7 +339,7 @@ export async function getWorktreeDiff(
   const status = await git.status()
   const currentBranch = status.current ?? 'HEAD'
 
-  const range = `${currentBranch}...${branchName}`
+  const range = `${currentBranch}...${await checkedOutRef(branchName, worktreePath)}`
   const namesRaw = await git.raw(['diff', '--name-only', range])
   let files = namesRaw.trim().split('\n').filter(Boolean)
 
@@ -427,8 +451,8 @@ async function findWorktree(
   worktreeId: string,
   folderPath?: string
 ): Promise<{ wt: WorktreeInfo; checkout: string } | null> {
-  const wt = (await listWorktrees(folderPath)).find((w) => w.id === worktreeId)
-  if (!wt) return null
+  const wt = (await listAllWorktrees(folderPath)).find((w) => w.id === worktreeId)
+  if (!wt || !fs.existsSync(wt.path)) return null
   const list = await gitOk(wt.path, ['worktree', 'list', '--porcelain'])
   const checkout = /^worktree (.+)$/m.exec(list)?.[1]
   if (!checkout) throw new Error(`Could not find the checkout that owns ${wt.path}.`)
@@ -494,13 +518,14 @@ export async function applyWorktreeToIndex(
       'commit',
       '--no-verify',
       '-m',
-      `kleron: squash source for ${wt.branch}`
+      `kleron: squash source for ${wt.branch || wt.id}`
     ])
   }
 
-  const mergeBase = (await gitOk(checkout, ['merge-base', 'HEAD', wt.branch])).trim()
+  const tip = await checkedOutCommit(wt.path)
+  const mergeBase = (await gitOk(checkout, ['merge-base', 'HEAD', tip])).trim()
   const branchFiles = splitZ(
-    await gitOk(checkout, ['diff', '--name-only', '-z', '--no-renames', mergeBase, wt.branch])
+    await gitOk(checkout, ['diff', '--name-only', '-z', '--no-renames', mergeBase, tip])
   )
   if (branchFiles.length === 0) {
     await remove()
@@ -526,7 +551,7 @@ export async function applyWorktreeToIndex(
     '--name-only',
     '--no-messages',
     'HEAD',
-    wt.branch
+    tip
   ])
   if (tree.code === 0 || tree.code === 1) {
     const [treeId, ...conflicted] = tree.stdout.split('\n').filter(Boolean)
@@ -557,7 +582,7 @@ export async function applyWorktreeToIndex(
       }
     }
     from = mergeBase
-    to = wt.branch
+    to = tip
   }
 
   const files = await appliedFiles(checkout, [from, to])
@@ -614,12 +639,18 @@ const MAX_PATCH_CHARS = 100_000
 export async function getWorktreeChanges(
   worktreeId: string,
   folderPath?: string
-): Promise<{ files: WorktreeFileChange[]; missing?: boolean }> {
+): Promise<{ files: WorktreeFileChange[]; missing?: boolean; branch?: string }> {
   const found = await findWorktree(worktreeId, folderPath)
-  if (!found) return { files: [], missing: true }
+  if (!found) {
+    const root = folderPath ?? getActiveRepoPath()
+    if (root && fs.existsSync(path.join(root, '.claude', 'worktrees', worktreeId, '.git'))) {
+      throw new Error(`Git does not list worktree ${worktreeId}, but its folder is still there.`)
+    }
+    return { files: [], missing: true }
+  }
   return withResolvedWorktreeIndex(found, async (wt, range, env) => {
     const files = await appliedFiles(wt.path, range, env)
-    if (files.length === 0) return { files: [] }
+    if (files.length === 0) return { files: [], branch: wt.branch }
     const patch = await gitOk(
       wt.path,
       ['diff', '--no-renames', '--no-color', '--no-ext-diff', '--no-textconv', ...range],
@@ -637,7 +668,8 @@ export async function getWorktreeChanges(
               ? `${section.slice(0, MAX_PATCH_CHARS)}\n... (diff truncated)`
               : section
         }
-      })
+      }),
+      branch: wt.branch
     }
   })
 }
@@ -669,12 +701,24 @@ async function withWorktreeIndex<T>(
   return withResolvedWorktreeIndex(await resolveWorktree(worktreeId, folderPath), fn)
 }
 
+/** What the worktree has checked out. Its branch can be renamed, or detached mid-rebase. */
+async function checkedOutCommit(wtPath: string): Promise<string> {
+  return (await gitOk(wtPath, ['rev-parse', 'HEAD'])).trim()
+}
+
+/** The branch a worktree is on now, or its commit when detached. The caller's name can be old. */
+async function checkedOutRef(branchName: string, wtPath?: string): Promise<string> {
+  if (!wtPath || !fs.existsSync(wtPath)) return branchName
+  return (await gitOk(wtPath, ['branch', '--show-current'])).trim() || checkedOutCommit(wtPath)
+}
+
 async function withResolvedWorktreeIndex<T>(
   resolved: { wt: WorktreeInfo; checkout: string },
   fn: (wt: WorktreeInfo, range: string[], env: Record<string, string>) => Promise<T>
 ): Promise<T> {
   const { wt, checkout } = resolved
-  const mergeBase = (await gitOk(checkout, ['merge-base', 'HEAD', wt.branch])).trim()
+  const tip = await checkedOutCommit(wt.path)
+  const mergeBase = (await gitOk(checkout, ['merge-base', 'HEAD', tip])).trim()
   const tmp = await mkdtemp(path.join(os.tmpdir(), 'kleron-changes-'))
   try {
     const env = { GIT_INDEX_FILE: path.join(tmp, 'index') }

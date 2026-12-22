@@ -8,6 +8,8 @@ import { useWorkspaceStore } from './workspace'
 import { emitAppEvent } from '@renderer/utils/appEvents'
 import { useGitStore } from './git'
 import { useTaskBindingsStore } from './taskBindings'
+import { useChatRoutingStore } from './chat/routing'
+import { foldPathCase, toPosixPath } from '@shared/platform'
 import { notifyError } from '@renderer/utils/notifyError'
 import { errorMessage } from '@shared/errorStrategy'
 import { diagEvent, startStartupSpan } from '@renderer/diagnostics/install'
@@ -215,17 +217,22 @@ export const useWorktreesStore = defineStore('worktrees', {
      */
     async refreshChanges(wt: WorktreeInfo): Promise<WorktreeFileChange[]> {
       try {
-        const { files, missing } = await window.api.worktreeChanges(wt.id, worktreeOwnerFolder(wt))
+        const { files, missing, branch } = await window.api.worktreeChanges(
+          wt.id,
+          worktreeOwnerFolder(wt)
+        )
         if (missing) {
           this.forgetStaleWorktree(wt)
-          return []
+          return this.changes[wt.id] ?? []
         }
         this.changes[wt.id] = files
+        const record = this.worktrees.find((w) => w.id === wt.id)
+        if (record && branch !== undefined) record.branch = branch
         return files
       } catch (err) {
         if (isWorktreeMissingError(err)) {
           this.forgetStaleWorktree(wt)
-          return []
+          return this.changes[wt.id] ?? []
         }
         console.error('[worktrees] changes refresh failed:', err)
         return this.changes[wt.id] ?? []
@@ -263,7 +270,12 @@ export const useWorktreesStore = defineStore('worktrees', {
       this.forgetConversationWorktree(convId, wt.id)
     },
 
+    /**
+     * Forgetting a chat's worktree ends its session, so a background refresh never does it while a
+     * turn runs. The Changes card refreshes again when the turn ends.
+     */
     forgetStaleWorktree(wt: WorktreeInfo): void {
+      if (wt.conversationId && useChatRoutingStore().isTurnRunning(wt.conversationId)) return
       if (wt.conversationId) {
         this.forgetConversationWorktree(wt.conversationId, wt.id)
       } else {
@@ -296,9 +308,13 @@ export const useWorktreesStore = defineStore('worktrees', {
       const reconciled: WorktreeInfo[] = []
 
       for (const folderPath of folderPaths) {
+        // A chat keeps its worktree even if its branch was renamed.
+        const chatPaths = (await this.readFolderRecords(folderPath))
+          .filter((r) => r.conversationId)
+          .map((r) => r.path)
         let live: Array<{ id: string; branch: string; path: string }> | null
         try {
-          live = await window.api.worktreeList(folderPath)
+          live = await window.api.worktreeList(folderPath, chatPaths)
         } catch (err) {
           console.error('[worktrees] hydrate: worktreeList failed:', err)
           continue
@@ -308,11 +324,12 @@ export const useWorktreesStore = defineStore('worktrees', {
         // dropping them as gone.
         if (!live) continue
 
+        // Read again: a save can land while git lists.
         const persisted = await this.readFolderRecords(folderPath)
-        const byPath = new Map(persisted.map((r) => [r.path, r]))
+        const byPath = new Map(persisted.map((r) => [pathKey(r.path), r]))
         const kept: WorktreeInfo[] = []
         for (const w of live) {
-          const meta = byPath.get(w.path)
+          const meta = byPath.get(pathKey(w.path))
           kept.push({
             id: w.id,
             branch: w.branch,
@@ -463,6 +480,11 @@ export const useWorktreesStore = defineStore('worktrees', {
     }
   }
 })
+
+/** Git prints forward slashes on Windows; a new worktree's record has backslashes. */
+function pathKey(p: string): string {
+  return foldPathCase(toPosixPath(p))
+}
 
 function folderPathList(): string[] {
   const workspaceStore = useWorkspaceStore()

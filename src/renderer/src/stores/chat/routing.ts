@@ -60,6 +60,18 @@ export const useChatRoutingStore = defineStore('chatRouting', () => {
     return convSpace.get(convId) ?? null
   }
 
+  let turnCheck: (convId: string) => boolean = () => false
+
+  /** The chat store supplies the answer, because it owns the turn state. */
+  function setTurnCheck(check: (convId: string) => boolean): void {
+    turnCheck = check
+  }
+
+  /** Whether a conversation has a turn running right now. */
+  function isTurnRunning(convId: string): boolean {
+    return turnCheck(convId)
+  }
+
   return {
     terminalOwner,
     convSpace,
@@ -68,6 +80,8 @@ export const useChatRoutingStore = defineStore('chatRouting', () => {
     setFocusedConversation,
     ownerKeyOf,
     convIdForTerminal,
-    spaceOfConversation
+    spaceOfConversation,
+    setTurnCheck,
+    isTurnRunning
   }
 })

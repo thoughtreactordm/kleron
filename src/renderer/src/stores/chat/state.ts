@@ -587,6 +587,7 @@ export function createChatState() {
     const s = readState(convId)
     return s.activeTerminalId !== null || s.streamingTurnTerminalId !== null
   }
+  routing.setTurnCheck(isStreamingFor)
 
   // Diagnostics context for long-task reports: sampled only when a report is
   // flushed, never per render.
