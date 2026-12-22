@@ -3,7 +3,7 @@
 
 import type { ChatMessage } from '../../types'
 import type { AgentBrand } from '@shared/adapters/types'
-import type { Conversation } from '@shared/chatDb'
+import type { Conversation, CreateMessageInput } from '@shared/chatDb'
 import type { ConversationState, SessionEndReason } from './types'
 import type { createChatState } from './state'
 import type { createComposer } from './composer'
@@ -42,7 +42,11 @@ export interface LateBound {
     endReason?: SessionEndReason,
     planDecision?: 'approved' | 'rejected'
   ): void
-  persistMessage(conversationId: string, msg: ChatMessage): Promise<boolean>
+  persistMessage(
+    conversationId: string,
+    msg: ChatMessage,
+    onConflict?: CreateMessageInput['onConflict']
+  ): Promise<boolean>
   persistMessageUpdate(conversationId: string, msg: ChatMessage): Promise<boolean>
   trackPersist<T>(id: string, p: Promise<T>): Promise<T>
   setClaudeSessionId(sessionId: string, terminalId?: string): void

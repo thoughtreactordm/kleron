@@ -22,6 +22,7 @@
  * can load it: the wrappers take the Electron object structurally.
  */
 import type { AgentBrand } from '../adapters/types'
+import type { RemoteGatewayStatus, RemotePairingStart, RemoteScope } from '../remote/types'
 import type { ReasoningEffort } from '../modelCapabilities'
 import type { AgentImageBlock } from '../agentImages'
 import type { RunPricing, RunPricingRequest } from '../agents/runCost'
@@ -1167,6 +1168,12 @@ export interface IpcInvokeMap {
   'popout:list': () => string[]
   'popout:closeAll': () => void
   'popout:dispatch': (payload: PopoutDispatch) => void
+  // remote (spec-kleron-remote §5) — desktop only; never in the remote allowlist
+  'remote:status': () => RemoteGatewayStatus
+  'remote:startPairing': (scope: RemoteScope) => Promise<RemotePairingStart>
+  'remote:cancelPairing': () => void
+  'remote:revokeDevice': (id: string) => boolean
+  'remote:disconnectAll': () => Promise<void>
 
   // themes
   'themes:list': () => KleronThemeFile[]
@@ -1321,6 +1328,7 @@ export interface IpcEventMap {
   'popout:closed': (panelId: string) => void
   'popout:dockBack': (panelId: string, params?: Record<string, unknown>) => void
   'popout:dispatch': (payload: PopoutDispatch) => void
+  'remote:status': (status: RemoteGatewayStatus) => void
 }
 
 /** The user's own directories, for expanding home-relative paths (WS31-9). */

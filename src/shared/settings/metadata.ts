@@ -3946,5 +3946,47 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
       'Days to keep finished delegate routes and squad jobs, asks and briefs. Pruned at startup; chats stay.',
     group: 'storage',
     agentAccess: 'read'
+  },
+
+  // ── Kleron Remote (spec-kleron-remote) ───────────────────────────────────
+  {
+    key: 'remote.enabled',
+    label: 'Kleron Remote',
+    valueType: 'boolean',
+    default: false,
+    description:
+      'Let devices you pair read and answer your chats and Familiars over your tailnet. Binds this machine only.',
+    group: 'remote',
+    // Advanced: a paired device can start agent turns, which can run code here.
+    // Read-only to agents: turning this on opens a network gateway whose paired
+    // devices can start agent turns, so it is never an agent's to flip.
+    agentAccess: 'read',
+    tier: { min: 'advanced' }
+  },
+  {
+    key: 'remote.port',
+    label: 'Gateway Port',
+    valueType: 'number',
+    default: 47821,
+    min: 1024,
+    max: 65535,
+    step: 1,
+    description:
+      'Loopback port the gateway listens on. Fixed rather than random so a tailnet mapping to it stays valid.',
+    group: 'remote',
+    agentAccess: 'read',
+    tier: 'ungated' // sub-setting of remote.enabled
+  },
+  {
+    key: 'remote.pinTailnetUser',
+    label: 'Pin Tailnet Identity',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'Refuse a paired device whose tailnet login no longer matches the one it paired under.',
+    group: 'remote',
+    // Read-only to agents: this is the identity check itself (D4).
+    agentAccess: 'read',
+    tier: 'ungated' // sub-setting of remote.enabled
   }
 ] as const

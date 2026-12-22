@@ -35,6 +35,10 @@ vi.mock('../../adapters/codex/session', () => ({ codexExecSession: {} }))
 vi.mock('../../adapters/cursor/session', () => ({ cursorExecSession: {} }))
 vi.mock('../../adapters/http-agentic/session', () => ({ httpAgenticSession: {} }))
 vi.mock('../../adapters/antigravity/agySession', () => ({ agyAcpChat: {} }))
+// The journal is also what tells main a turn has ended, so it can write the
+// reply row itself (R1-10). Mocked to keep the chat db out of this file.
+const replies = vi.hoisted(() => ({ onTurnComplete: vi.fn(), onBackgroundCompletion: vi.fn() }))
+vi.mock('../turnReplyWriter', () => ({ turnReplyWriter: replies }))
 
 const { AgentSessionService } = await import('../AgentSessionService')
 
@@ -76,6 +80,24 @@ describe('AgentSessionService turn journal', () => {
 
     expect(claude.interrupt).toHaveBeenCalled()
     expect(service.getActiveTurn('conv')).toBeNull()
+  })
+
+  it('hands a finished turn to the reply writer, and a background completion too', async () => {
+    const service = new AgentSessionService()
+    await service.start({ conversationId: 'conv', cwd: '/tmp' })
+    const start = event('turn:start')
+    const reply = event('agent:reasoning')
+    const end = event('turn:end')
+
+    publish([start, reply])
+    expect(replies.onTurnComplete).not.toHaveBeenCalled()
+    publish([end])
+
+    expect(replies.onTurnComplete).toHaveBeenCalledWith([start, reply, end])
+
+    const background = event('agent:background-complete')
+    publish([background])
+    expect(replies.onBackgroundCompletion).toHaveBeenCalledWith(background)
   })
 
   it('leaves another brand journal untouched on interrupt', async () => {

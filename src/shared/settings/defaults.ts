@@ -474,5 +474,10 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'familiar.connector.provider': 'discord',
   'familiar.connector.answerAsks': true,
   'familiar.connector.discord.token': '',
-  'storage.historyRetentionDays': 90
+  'storage.historyRetentionDays': 90,
+
+  // Kleron Remote — off by default; it exposes agent control over the network
+  'remote.enabled': false,
+  'remote.port': 47821,
+  'remote.pinTailnetUser': true
 }

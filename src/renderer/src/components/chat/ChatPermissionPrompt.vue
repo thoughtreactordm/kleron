@@ -296,6 +296,7 @@
             @click="decideTool(req, true)"
           />
           <UTooltip
+            v-if="canShowAlwaysAllow(req)"
             text="Allow this and switch the thread to Auto — future tools run without prompting."
           >
             <UButton
@@ -325,15 +326,21 @@
 import { computed, reactive } from 'vue'
 import type { PermissionRequest } from '@shared/streamEvents'
 import { useChatStore } from '@renderer/stores/chat'
+import { useSettingsStore } from '@renderer/stores/settings'
 import { useProsePanel } from '@renderer/composables/useProsePanel'
 import ChatPlanCard from './ChatPlanCard.vue'
 import { planQuestionDismiss, DISMISS_RESUME_TEXT } from './questionDismiss'
 import { permissionCardActions, toolResumeText, type PermissionCardActions } from './permissionCard'
 
-const props = defineProps<{
-  requests: PermissionRequest[]
-  conversationId: string | null
-}>()
+const props = withDefaults(
+  defineProps<{
+    requests: PermissionRequest[]
+    conversationId: string | null
+    /** Hide "Always allow" where the caller cannot raise permissions (e.g. Kleron Remote). */
+    allowAlwaysOption?: boolean
+  }>(),
+  { allowAlwaysOption: true }
+)
 
 const emit = defineEmits<{
   /**
@@ -345,6 +352,13 @@ const emit = defineEmits<{
 }>()
 
 const store = useChatStore()
+const settingsStore = useSettingsStore()
+
+function canShowAlwaysAllow(req: PermissionRequest): boolean {
+  if (!props.allowAlwaysOption) return false
+  if (req.toolName.startsWith('kleron_') || store.isHttpAgenticConv(convKey.value)) return true
+  return settingsStore.get('chat.allowAutoPermission') !== false
+}
 
 // The store keys queues by conversation id; a live permission request can only
 // originate from a real (non-draft) stream session. Kept reactive so a focus

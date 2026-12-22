@@ -3,6 +3,7 @@
 import { serializeError } from '@shared/diagnostics'
 import { recordDiagnostic } from '../diagnostics/record'
 import path from 'path'
+import { AsyncLocalStorage } from 'async_hooks'
 import { foldPathCase, hasLocalPath, sameLocalPath, uniqueLocalPaths } from '@shared/platform'
 import {
   isRealPathWithinRoot,
@@ -33,6 +34,23 @@ interface SpaceContext {
 const spaces = new Map<SpaceId, SpaceContext>()
 let visibleId: SpaceId | null = null
 
+/**
+ * The space one call stack resolves against, so a remote request need not move
+ * the desktop's visible pointer. Never store it where it outlives the call:
+ * `AsyncLocalStorage` follows async resources into callbacks serving the desk.
+ */
+const requestSpace = new AsyncLocalStorage<SpaceId>()
+
+/** Resolve the accessors against `spaceId` for `fn`; nested calls take the innermost. */
+export function runInSpace<T>(spaceId: SpaceId, fn: () => T): T {
+  return requestSpace.run(spaceId, fn)
+}
+
+/** The space in force: a request's, else the visible one. */
+function resolvedSpaceId(): SpaceId | null {
+  return requestSpace.getStore() ?? visibleId
+}
+
 export type ClaimFn = (folderPath: string) => boolean
 
 export interface BuiltWorkspace {
@@ -41,7 +59,8 @@ export interface BuiltWorkspace {
 }
 
 export function getWorkspace(): Workspace | null {
-  return visibleId ? (spaces.get(visibleId)?.workspace ?? null) : null
+  const id = resolvedSpaceId()
+  return id ? (spaces.get(id)?.workspace ?? null) : null
 }
 
 function folderById(id: string): WorkspaceFolder | undefined {
@@ -156,6 +175,12 @@ export function getSpaceWorkspace(id: SpaceId): Workspace | null {
 export function getSpacePmRoot(id: SpaceId): string | null {
   const ctx = spaces.get(id)
   return ctx ? pmRootOf(ctx.workspace) : null
+}
+
+/** A live space's owned roots: available folders plus its active worktree, empty when not live. */
+export function getSpaceRoots(id: SpaceId): string[] {
+  const ctx = spaces.get(id)
+  return ctx ? ownedRoots(ctx.workspace) : []
 }
 
 export function spaceIdForPmRoot(pmRoot: string): SpaceId | null {

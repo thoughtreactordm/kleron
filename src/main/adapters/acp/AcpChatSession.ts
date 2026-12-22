@@ -1096,7 +1096,10 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     const line = result.isError
       ? `${name} failed${content ? `: ${content}` : '.'}`
       : `${name} finished${content ? `: ${content}` : '.'}`
-    this.emit(entry, { type: 'agent:background-complete', content: line, message: line })
+    // The call id rides along so the row this becomes is one per run: both
+    // main and the phone name it `bg-<terminal>-<callId>` (R1-10), and two runs
+    // can settle in the same millisecond.
+    this.emit(entry, { type: 'agent:background-complete', callId, content: line, message: line })
   }
 
   private hasLiveBackgroundCalls(entry: AcpEntry<P>): boolean {

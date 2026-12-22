@@ -470,3 +470,28 @@ export interface HandoffData {
   warnings: string[]
   cost: AgentCostData
 }
+
+/**
+ * The transcript row id for the reply a turn produces, derived from the turn's
+ * own `turn:start` so main and every renderer watching the same stream name the
+ * same row (spec-kleron-remote R1-10). Same trick as the compaction divider's
+ * `compaction-<agentId>-<timestamp>`: the event carries the only identity both
+ * processes share, and turns on a terminal are serial, so the pair is unique.
+ *
+ * Main writes the row when the turn ends; a renderer that is there replaces it
+ * with its own richer bubble under this id rather than inserting a second one.
+ */
+export function replyIdForTurn(turnStart: Pick<StreamEvent, 'agentId' | 'timestamp'>): string {
+  return `reply-${turnStart.agentId}-${turnStart.timestamp}`
+}
+
+/**
+ * As {@link replyIdForTurn}, for an out-of-turn background completion
+ * (WS31-12). Keyed on the run's own call id where there is one — two runs can
+ * settle in the same millisecond — and on the timestamp otherwise.
+ */
+export function backgroundReplyId(
+  event: Pick<StreamEvent, 'agentId' | 'timestamp' | 'callId'>
+): string {
+  return `bg-${event.agentId}-${event.callId ?? event.timestamp}`
+}

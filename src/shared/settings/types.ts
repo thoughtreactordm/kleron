@@ -1029,6 +1029,14 @@ export interface SettingsSchema {
   'familiar.connector.discord.token': string
   /** Days finished history (delegate route log, squad jobs and asks) is kept before it is pruned */
   'storage.historyRetentionDays': number
+
+  // Kleron Remote (spec-kleron-remote) — reach your chats and Familiars from a phone
+  /** Serve chats and Familiars to paired devices on your tailnet */
+  'remote.enabled': boolean
+  /** Loopback port the remote gateway listens on */
+  'remote.port': number
+  /** Refuse a paired device whose tailnet login differs from the one seen at pairing */
+  'remote.pinTailnetUser': boolean
 }
 
 // ── Setting groups ─────────────────────────────────────────────────────────

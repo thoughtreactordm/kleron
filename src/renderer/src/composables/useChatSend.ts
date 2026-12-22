@@ -104,6 +104,12 @@ interface CompactCommand {
 export interface SendMessageOptions {
   /** Retry action for a failed agent start. Omitted, the error has no action. */
   onRetry?: () => void
+  /**
+   * Keep an already-running desktop session as-is instead of restarting it when
+   * the caller's local composer state disagrees (used by Kleron Remote, which
+   * has no agent/model/FAFO picker of its own).
+   */
+  preserveLiveSession?: boolean
 }
 
 /**
@@ -193,7 +199,9 @@ export function useChatSend() {
         queued.agentPrompt,
         queued.imageBlocks,
         convId,
-        opts.onRetry
+        opts.onRetry,
+        undefined,
+        opts.preserveLiveSession
       )
       return
     }
@@ -225,7 +233,8 @@ export function useChatSend() {
     imageBlocks: AgentImageBlock[] | undefined,
     convId: string,
     onRetry?: () => void,
-    compact?: CompactCommand
+    compact?: CompactCommand,
+    preserveLiveSession = false
   ): Promise<void> {
     const terminalId = `stream:${convId}`
     let effectivePrompt = prompt
@@ -241,6 +250,7 @@ export function useChatSend() {
     const live = await window.api.claudeStreamGetAgent(convId).catch(() => null)
     const fafoChanged = live?.fafo !== undefined && live.fafo !== fafo
     if (
+      !preserveLiveSession &&
       live &&
       (live.brand !== (agent.brand ?? 'claude') ||
         live.model !== (agent.model?.trim() || undefined) ||
@@ -254,12 +264,15 @@ export function useChatSend() {
     // during the (potentially slow) worktree-create + process-spawn below, rather
     // than only once the session is live. Empty-content placeholders are excluded
     // by hasHistory / buildContextEnrichedPrompt, so this never affects the turn.
+    const placeholderBrand = preserveLiveSession && live ? live.brand : agent.brand
+    const placeholderModel =
+      preserveLiveSession && live ? (live.model ?? agent.model ?? '') : (agent.model ?? '')
     const bubbleId = chatStore.startAgentMessage(
       terminalId,
       agent.label,
       agent.icon,
-      agent.model ?? '',
-      agent.brand
+      placeholderModel,
+      placeholderBrand
     )
     if (compact) chatStore.markCommandBubble(bubbleId)
     // Wake the brand's plan-usage poller: the HUD shows session/weekly windows

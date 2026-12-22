@@ -143,6 +143,7 @@ import SettingsWiki from './SettingsWiki.vue'
 import SettingsProse from './SettingsProse.vue'
 import SettingsNotifications from './SettingsNotifications.vue'
 import SettingsStorage from './SettingsStorage.vue'
+import SettingsRemote from './SettingsRemote.vue'
 
 /** The tab component for each section in SETTINGS_SECTIONS. */
 const SECTION_COMPONENTS: Record<SettingsSectionId, Component> = {
@@ -152,6 +153,7 @@ const SECTION_COMPONENTS: Record<SettingsSectionId, Component> = {
   shortcuts: SettingsShortcuts,
   notifications: SettingsNotifications,
   storage: SettingsStorage,
+  remote: SettingsRemote,
   wellbeing: SettingsWellbeing,
   widgets: SettingsWidgets,
   chat: SettingsChat,

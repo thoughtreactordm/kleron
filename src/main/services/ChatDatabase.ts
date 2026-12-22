@@ -978,6 +978,20 @@ function rowToMessage(row: MessageRow, partRows: MessagePartRow[]): PersistedCha
   }
 }
 
+/**
+ * The `sortOrder` a row appended to this conversation should take: one past the
+ * highest there, or 0 for an empty thread. Main has no in-memory message list
+ * to index into the way the renderer does (`resolveMessageIndex`), so a streamed
+ * reply written here (R1-10) asks the db where the end is.
+ */
+export function nextMessageSortOrder(projectPath: string, conversationId: string): number {
+  const db = getChatDatabase(projectPath)
+  const row = stmt(db, 'SELECT MAX(sortOrder) AS top FROM messages WHERE conversationId = ?').get(
+    conversationId
+  ) as { top: number | null } | undefined
+  return row?.top == null ? 0 : row.top + 1
+}
+
 export function createMessage(
   projectPath: string,
   conversationId: string,
@@ -997,7 +1011,68 @@ export function createMessage(
      VALUES (@messageId, @partIndex, @type, @data)`
   )
 
+  const existingOrder = (): number | undefined =>
+    (
+      stmt(db, 'SELECT sortOrder FROM messages WHERE id = ? AND conversationId = ?').get(
+        input.id,
+        conversationId
+      ) as { sortOrder: number } | undefined
+    )?.sortOrder
+
+  /**
+   * A streamed reply is written by main and again by any renderer watching the
+   * same turn, both under the turn's derived id (R1-10). Whichever lands second
+   * takes this path: `ignore` leaves the row alone, `replace` swaps its content
+   * and parts in place. The row keeps the `sortOrder` it was created with, so
+   * its place in the thread never moves, and `messageCount` is not touched.
+   */
+  const replaceExisting = (): void => {
+    stmt(
+      db,
+      `UPDATE messages SET content = @content, displayContent = @displayContent,
+         terminalId = @terminalId, agentLabel = @agentLabel, agentIcon = @agentIcon
+       WHERE id = @id AND conversationId = @conversationId`
+    ).run({
+      id: input.id,
+      conversationId,
+      content: input.content,
+      displayContent: input.displayContent ?? null,
+      terminalId: input.terminalId ?? null,
+      agentLabel: input.agentLabel ?? null,
+      agentIcon: input.agentIcon ?? null
+    })
+    stmt(db, 'DELETE FROM message_parts WHERE messageId = ?').run(input.id)
+    if (input.parts) {
+      for (let i = 0; i < input.parts.length; i++) {
+        const { type, ...data } = input.parts[i]
+        insertPart.run({ messageId: input.id, partIndex: i, type, data: JSON.stringify(data) })
+      }
+    }
+    stmt(
+      db,
+      `UPDATE conversations SET
+         updatedAt = @now,
+         lastMessagePreview = (
+           SELECT content FROM messages WHERE conversationId = @id
+             AND content NOT LIKE @marker
+           ORDER BY sortOrder DESC LIMIT 1
+         )
+       WHERE id = @id`
+    ).run({ now: Date.now(), id: conversationId, marker: STOP_MARKER_LIKE })
+  }
+
+  // Set inside the transaction rather than returned from it: a row that was
+  // already there keeps the `sortOrder` it was created with.
+  let sortOrder = input.sortOrder
   const run = db.transaction(() => {
+    if (input.onConflict) {
+      const order = existingOrder()
+      if (order !== undefined) {
+        sortOrder = order
+        if (input.onConflict === 'replace') replaceExisting()
+        return
+      }
+    }
     insertMsg.run({
       id: input.id,
       conversationId,
@@ -1085,7 +1160,8 @@ export function createMessage(
     terminalId: input.terminalId ?? null,
     agentLabel: input.agentLabel ?? null,
     agentIcon: input.agentIcon ?? null,
-    sortOrder: input.sortOrder,
+    // The row that was already there keeps its place in the thread (onConflict).
+    sortOrder,
     parts: input.parts ?? []
   }
 }

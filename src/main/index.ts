@@ -49,6 +49,8 @@ import { registerChatDbHandlers } from './ipc/chatDbHandlers'
 import { registerPreviewConfigHandlers } from './ipc/previewConfigHandlers'
 import { registerClaudeStreamHandlers } from './ipc/claudeStreamIpc'
 import { registerKleronMcpHandlers } from './ipc/kleronMcpHandlers'
+import { registerRemoteHandlers } from './ipc/remoteHandlers'
+import { initRemoteGateway, stopRemoteGateway } from './remote'
 import { kleronMcpService } from './services/KleronMcpService'
 import { agentSessionService } from './services/AgentSessionService'
 import { registerBroadcastTarget } from './services/windowBroadcast'
@@ -307,6 +309,11 @@ app.whenReady().then(() => {
   )
   registerClaudeStreamHandlers()
   registerKleronMcpHandlers()
+  registerRemoteHandlers()
+  // Kleron Remote (spec-kleron-remote D12): off unless `remote.enabled` is on,
+  // and it reconciles itself from settings, so this is the only call site.
+  // Registered after the handlers above because a paired device reaches them.
+  initRemoteGateway()
   registerKanbanHandlers()
   registerTaskBindingHandlers(() => getCurrentProjectPath())
   registerWikiHandlers()
@@ -401,6 +408,8 @@ app.on('before-quit', () => {
   // (a SIGKILL is covered by the PID-liveness prune instead).
   releaseAllForThisProcess()
   disposeSquad()
+  // Ends every device stream and closes the listener (§4 kill switch path).
+  void stopRemoteGateway('app quit')
   disposeProviderUsageService()
 
   closeAllPopoutWindows()

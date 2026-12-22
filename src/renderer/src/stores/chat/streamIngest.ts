@@ -9,7 +9,12 @@ import { openSettingsAt } from '@renderer/composables/openSettingsAt'
 import { formatMemoryLimit } from '@shared/agentMemory'
 import { diagEvent } from '@renderer/diagnostics/install'
 import type { AgentBrand } from '@shared/adapters/types'
-import type { BackgroundTask, StreamEvent } from '@shared/streamEvents'
+import {
+  backgroundReplyId,
+  replyIdForTurn,
+  type BackgroundTask,
+  type StreamEvent
+} from '@shared/streamEvents'
 import { isExecutorSessionId, isExecutorStreamTerminalId } from '@shared/executors'
 import { displayableModel, shortModelLabel } from '@renderer/composables/useSubagentStatus'
 import { perfSpan } from '../../utils/perfMarks'
@@ -458,7 +463,8 @@ export function createStreamIngest(c: StreamIngestContext) {
     const eventLabel = isBareBrandName(event.agentLabel) ? undefined : event.agentLabel
     const label = activity?.agentLabel ?? eventLabel ?? 'Agent'
     const msg: ChatMessage = markRaw({
-      id: `msg-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      // Main writes this row too, under the same derived id (R1-10).
+      id: backgroundReplyId(event),
       role: 'agent',
       content: text,
       timestamp: new Date().toISOString(),
@@ -473,7 +479,7 @@ export function createStreamIngest(c: StreamIngestContext) {
     state.messages.push(msg)
     if (convKey === keyFor(_currentConvId.value)) notifyScroll()
     const persistChain = c
-      .persistMessage(convKey, msg)
+      .persistMessage(convKey, msg, 'replace')
       .catch(reportPersistFailure('background completion message'))
     c.trackPersist(msg.id, persistChain)
   }
@@ -591,6 +597,28 @@ export function createStreamIngest(c: StreamIngestContext) {
   }
 
   /**
+   * Take the reply id the turn itself names (`replyIdForTurn`), so this bubble
+   * and the row main writes when the turn ends are one row (R1-10). The bubble
+   * usually exists already — the composer opens it at send time, before any
+   * `turn:start` — and nothing has persisted it yet, so renaming it here is
+   * safe; `commandBubbles` is the one place keyed by the old id.
+   *
+   * Every `turn:start` adopts, because `TurnJournal.record` starts a fresh
+   * entry on every one: a brand that opened a second turn without closing the
+   * first (Claude drops a stopped turn's closer when a newer message is sent
+   * before it ends) would otherwise leave main naming the row from the second
+   * and this bubble from the first, which is two rows for one reply. A
+   * permission prompt is not that case — `turn:waiting` closes the bubble as
+   * well as the turn, and the decision opens a fresh one below the echo.
+   */
+  function adoptReplyId(terminalId: string, replyId: string): void {
+    const found = findStreamingMessage(terminalId)
+    if (!found || found.msg.id === replyId) return
+    if (commandBubbles.delete(found.msg.id)) commandBubbles.add(replyId)
+    found.msg.id = replyId
+  }
+
+  /**
    * A turn's own `turn:start` reports the model that actually replied. Relabel
    * the open bubble only when that names a different model than the label shows
    * (a fallback model), so a normal turn never flips.
@@ -640,6 +668,7 @@ export function createStreamIngest(c: StreamIngestContext) {
         // already opened one.
         if (event.type === 'turn:start') {
           ensureResumeMessage(terminalId, { agentLabel: event.agentLabel, model: event.model })
+          adoptReplyId(terminalId, replyIdForTurn(event))
           relabelStreamingMessage(terminalId, event.model)
         }
         break
@@ -1261,7 +1290,9 @@ export function createStreamIngest(c: StreamIngestContext) {
           // Every completion-time injection has now run — freeze the bubble out
           // of the reactive graph (WS20-10) before it persists and scrolls away.
           .then(() => freezeCompletedMessage(state, msg))
-          .then(() => c.persistMessage(realConvId, msg))
+          // Main wrote this row when the turn ended (R1-10); this is the
+          // desk's richer version of it, under the same id.
+          .then(() => c.persistMessage(realConvId, msg, 'replace'))
           .then(() => {
             if (closedSpaceConvIds.has(realConvId)) return
             maybeAutoTitle(realConvId)

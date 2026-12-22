@@ -1,4 +1,7 @@
 import { defineStore } from 'pinia'
+import { LEGACY_WORKTREE_STORE_KEY, worktreeStoreKey } from '@shared/storeKeys'
+
+export { worktreeStoreKey }
 import type { WorktreeInfo, WorktreeStatus } from '../types/worktree'
 import type { WorktreeApplyResult, WorktreeFileChange } from '@shared/worktree'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
@@ -19,10 +22,6 @@ import { serializeError } from '@shared/diagnostics'
  * One store key per folder, because main caps a store value at 64 KB and full records for 257
  * worktrees reach 82 KB.
  */
-const WT_STORE_KEY_PREFIX = 'worktrees.records.'
-
-const LEGACY_WT_STORE_KEY = 'worktrees.records'
-
 interface PersistedWorktreeRecord {
   path: string
   status: WorktreeStatus
@@ -31,28 +30,6 @@ interface PersistedWorktreeRecord {
 }
 
 type PersistedRecords = Record<string, WorktreeInfo[]>
-
-export function worktreeStoreKey(folderPath: string): string {
-  const spanned = folderPath.replace(/\\/g, '/').replace(/\/+$/, '')
-
-  // Windows paths are case-insensitive, so fold case there; POSIX paths are case-sensitive, so
-  // `/home/u/Proj` and `/home/u/proj` are different folders and must not share a store key.
-  const windowsStyle =
-    /^[a-zA-Z]:\//.test(spanned) || spanned.startsWith('//') || folderPath.includes('\\')
-  const normalized = windowsStyle ? spanned.toLowerCase() : spanned
-  let hash = 0x811c9dc5
-  for (let i = 0; i < normalized.length; i++) {
-    hash ^= normalized.charCodeAt(i)
-    hash = Math.imul(hash, 0x01000193)
-  }
-  const slug =
-    (normalized.split('/').pop() ?? '')
-      .toLowerCase()
-      .replace(/[^a-z0-9-_]+/g, '-')
-      .replace(/^-+|-+$/g, '')
-      .slice(0, 24) || 'folder'
-  return `${WT_STORE_KEY_PREFIX}${slug}-${(hash >>> 0).toString(16).padStart(8, '0')}`
-}
 
 function toPersisted(w: WorktreeInfo): PersistedWorktreeRecord {
   return {
@@ -363,7 +340,9 @@ export const useWorktreesStore = defineStore('worktrees', {
       const promise = (async () => {
         let all: PersistedRecords
         try {
-          all = ((await window.api.storeGet(LEGACY_WT_STORE_KEY)) as PersistedRecords | null) ?? {}
+          all =
+            ((await window.api.storeGet(LEGACY_WORKTREE_STORE_KEY)) as PersistedRecords | null) ??
+            {}
         } catch {
           return
         }
@@ -413,7 +392,7 @@ export const useWorktreesStore = defineStore('worktrees', {
         }
 
         try {
-          await window.api.storeSet(LEGACY_WT_STORE_KEY, remaining)
+          await window.api.storeSet(LEGACY_WORKTREE_STORE_KEY, remaining)
           if (Object.keys(remaining).length === 0) {
             state.cleared = true
           }
