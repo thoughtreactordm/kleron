@@ -6,68 +6,82 @@
     @update:open="isProjectPickerOpen = $event"
   >
     <!-- Trigger: [◧] workspace [folder] │ ⑂ branch ● ▾ -->
-    <UButton
-      variant="outline"
-      color="neutral"
-      size="md"
-      class="group h-8 max-w-[min(34rem,42vw)] gap-2 rounded-lg px-2.5 text-default cursor-pointer"
-      :class="
-        isProjectPickerOpen
-          ? 'bg-elevated dark:bg-accented/75 ring-primary/45'
-          : 'bg-default dark:bg-elevated hover:bg-elevated dark:hover:bg-accented/75'
-      "
-      :aria-label="triggerLabel"
+    <UTooltip
+      :text="tooltipText"
+      :disabled="isProjectPickerOpen"
     >
-      <template #leading>
-        <span
-          class="flex size-5 shrink-0 items-center justify-center rounded-md bg-primary/15 text-primary ring-1 ring-inset ring-primary/25 transition-colors group-hover:bg-primary/20"
-          aria-hidden="true"
-        >
-          <UIcon
-            name="i-tabler-columns-2"
-            class="size-3.5"
-          />
-        </span>
-      </template>
-
-      <span class="type-item-title truncate text-highlighted">{{ workspaceName }}</span>
-      <UBadge
-        v-if="activeFolderName && activeFolderName !== workspaceName"
-        :label="activeFolderName"
-        color="secondary"
-        variant="subtle"
+      <UButton
+        variant="outline"
+        color="neutral"
         size="md"
-        class="shrink-0 max-w-[160px] py-0.5"
-      />
-      <template v-if="branchLabel">
-        <span
-          class="h-3.5 shrink-0 border-l border-accented"
-          aria-hidden="true"
-        />
-        <span
-          class="flex min-w-0 items-center gap-1.5 text-toned transition-colors group-hover:text-default"
-        >
-          <UIcon
-            name="i-tabler-git-branch"
-            class="size-3.5 shrink-0 text-muted transition-colors group-hover:text-toned"
-          />
-          <span class="truncate font-mono text-xs">{{ branchLabel }}</span>
-        </span>
-        <span
-          v-if="isDirty"
-          class="size-2 shrink-0 rounded-full bg-warning ring-2 ring-warning/25"
-          aria-hidden="true"
-        />
-      </template>
+        class="group h-8 w-[min(24rem,42vw)] gap-2 rounded-lg px-2.5 text-default cursor-pointer"
+        :class="
+          isProjectPickerOpen
+            ? 'bg-elevated dark:bg-accented/75 ring-primary/45'
+            : 'bg-default dark:bg-elevated hover:bg-elevated dark:hover:bg-accented/75'
+        "
+        :aria-label="triggerLabel"
+      >
+        <template #leading>
+          <span
+            class="flex size-5 shrink-0 items-center justify-center rounded-md bg-primary/15 text-primary ring-1 ring-inset ring-primary/25 transition-colors group-hover:bg-primary/20"
+            aria-hidden="true"
+          >
+            <UIcon
+              name="i-tabler-columns-2"
+              class="size-3.5"
+            />
+          </span>
+        </template>
 
-      <template #trailing>
-        <UIcon
-          name="i-tabler-chevron-down"
-          class="ms-0.5 size-3.5 shrink-0 text-muted transition-transform duration-150 motion-reduce:transition-none group-hover:text-default"
-          :class="isProjectPickerOpen && 'rotate-180 text-highlighted'"
-        />
-      </template>
-    </UButton>
+        <div class="flex min-w-0 flex-1 items-center gap-2">
+          <span
+            :key="shownSpaceId ?? workspaceName"
+            class="type-item-title min-w-0 truncate text-highlighted"
+            :class="spaceFading && 'animate-space-fade-in motion-reduce:animate-none'"
+            >{{ workspaceName }}</span
+          >
+          <UBadge
+            v-if="activeFolderName && activeFolderName !== workspaceName"
+            :key="`folder:${shownSpaceId ?? activeFolderName}`"
+            :label="activeFolderName"
+            color="secondary"
+            variant="subtle"
+            size="md"
+            class="shrink-0 max-w-[120px] py-0.5"
+            :class="spaceFading && 'animate-space-fade-in motion-reduce:animate-none'"
+          />
+          <template v-if="branchLabel">
+            <span
+              class="h-3.5 shrink-0 border-l border-accented"
+              aria-hidden="true"
+            />
+            <span
+              class="flex min-w-0 items-center gap-1.5 text-toned transition-colors group-hover:text-default"
+            >
+              <UIcon
+                name="i-tabler-git-branch"
+                class="size-3.5 shrink-0 text-muted transition-colors group-hover:text-toned"
+              />
+              <span class="truncate font-mono text-xs">{{ branchLabel }}</span>
+            </span>
+            <span
+              v-if="isDirty"
+              class="size-2 shrink-0 rounded-full bg-warning ring-2 ring-warning/25"
+              aria-hidden="true"
+            />
+          </template>
+        </div>
+
+        <template #trailing>
+          <UIcon
+            name="i-tabler-chevron-down"
+            class="ms-0.5 size-3.5 shrink-0 text-muted transition-transform duration-150 motion-reduce:transition-none group-hover:text-default"
+            :class="isProjectPickerOpen && 'rotate-180 text-highlighted'"
+          />
+        </template>
+      </UButton>
+    </UTooltip>
 
     <template #content>
       <RepoSwitcher
@@ -85,6 +99,8 @@ import { useGitStore } from '@renderer/stores/git'
 import { useWorkspaceStore } from '@renderer/stores/workspace'
 import { useProjectPicker } from '@renderer/composables/useProjectPicker'
 import { useDetachedHeadSha } from '@renderer/composables/useDetachedHeadSha'
+import { shownSpaceId } from '@renderer/composables/spaceScope'
+import { spaceFading } from '@renderer/composables/spaceVeil'
 import RepoSwitcher from './picker/RepoSwitcher.vue'
 
 const appStore = useAppStore()
@@ -120,6 +136,17 @@ const branchLabel = computed<string | null>(() => {
   if (!branch.value) return null
   if (branch.value === 'HEAD') return detachedSha.value ?? 'detached'
   return branch.value
+})
+
+// Full name (plus folder and branch when shown) for the hover tooltip so long
+// truncated names stay readable without resizing the pill.
+const tooltipText = computed(() => {
+  const parts = [workspaceName.value]
+  if (activeFolderName.value && activeFolderName.value !== workspaceName.value) {
+    parts.push(activeFolderName.value)
+  }
+  if (branchLabel.value) parts.push(branchLabel.value)
+  return parts.join(' · ')
 })
 
 // Starts with the visible text (name, folder badge, branch) so voice control

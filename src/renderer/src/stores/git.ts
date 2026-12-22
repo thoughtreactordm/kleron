@@ -4,6 +4,7 @@ import { useAppStore } from './app'
 import { useWorkspaceStore } from './workspace'
 import { emitAppEvent } from '@renderer/utils/appEvents'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
+import { shownSpaceId } from '../composables/spaceScope'
 import type { FileStatusEntry, GitFileStatusValue, RootStatus } from '@renderer/types'
 import { errorMessage, swallowTransient } from '@shared/errorStrategy'
 import type { GitRepoFailure } from '@shared/gitHealth'
@@ -109,8 +110,15 @@ export const useGitStore = defineStore('git', () => {
     })
   }
 
+  // Bumped in `clearRepoState()` so an in-flight IPC from the space or repo
+  // being left can never land after the switch and stamp the old branch onto
+  // the new project.
+  let repoEpoch = 0
+
   async function refreshPanel(): Promise<void> {
     if (!appStore.currentProject || repoFailure.value) return
+    const epoch = repoEpoch
+    const spaceId = shownSpaceId.value
 
     // Transient git polling (errorStrategy bucket 2): on failure keep a safe
     // fallback and do NOT flash the UI — `swallowTransient` documents that the
@@ -120,6 +128,7 @@ export const useGitStore = defineStore('git', () => {
       window.api.gitLog(20),
       window.api.gitBranches().catch(swallowTransient(emptyBranches(), 'git branches'))
     ])
+    if (epoch !== repoEpoch || shownSpaceId.value !== spaceId) return
 
     const untrackedEntries = (panelStatus.untracked || []).map((p) => ({ path: p, status: '?' }))
     const unstagedEntries = panelStatus.unstaged || []
@@ -153,6 +162,8 @@ export const useGitStore = defineStore('git', () => {
    * each root costs a full `git status --ignored`, which is slow in a big repo.
    */
   async function refreshRootStatuses(only?: string[]): Promise<void> {
+    const epoch = repoEpoch
+    const spaceId = shownSpaceId.value
     const allRoots = currentRoots()
     if (!allRoots.length) return
     const roots = only ? allRoots.filter((r) => only.some((o) => samePath(o, r))) : allRoots
@@ -166,6 +177,7 @@ export const useGitStore = defineStore('git', () => {
         return
       }
     }
+    if (epoch !== repoEpoch || shownSpaceId.value !== spaceId) return
 
     // Drop roots that are no longer part of the workspace.
     for (const key of [...statusesByRoot.value.keys()]) {
@@ -264,6 +276,8 @@ export const useGitStore = defineStore('git', () => {
   }
 
   async function runRefresh(roots: string[] | undefined, active: boolean): Promise<void> {
+    const epoch = repoEpoch
+    const spaceId = shownSpaceId.value
     if (!appStore.currentProject) {
       branch.value = null
       isDirty.value = false
@@ -281,6 +295,7 @@ export const useGitStore = defineStore('git', () => {
       window.api.gitStatus(),
       refreshRootStatuses(roots)
     ])
+    if (epoch !== repoEpoch || shownSpaceId.value !== spaceId) return
 
     // A rejected IPC call itself (not a git failure, which `git:status` returns)
     // is transient: keep last known state.
@@ -350,6 +365,10 @@ export const useGitStore = defineStore('git', () => {
 
   /** Reset all repo-derived state to the cold-start (no-project) baseline. */
   function clearRepoState(): void {
+    repoEpoch += 1
+    queuedAll = false
+    queuedActive = false
+    queuedRoots.clear()
     branch.value = null
     isDirty.value = false
     statusesByRoot.value.clear()

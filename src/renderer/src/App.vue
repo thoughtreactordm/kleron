@@ -53,9 +53,12 @@
               :key="id"
               :space-id="id"
               class="absolute inset-0"
-              :class="
-                id !== shownSpaceId && id !== heldSpaceId && 'invisible [content-visibility:hidden]'
-              "
+              :class="[
+                id !== shownSpaceId &&
+                  id !== heldSpaceId &&
+                  'invisible [content-visibility:hidden]',
+                id === fadingSpaceId && 'animate-space-fade-in motion-reduce:animate-none'
+              ]"
               :inert="id !== shownSpaceId"
             />
           </main>
@@ -182,7 +185,7 @@ import { useShellLayout } from '@renderer/composables/useShellLayout'
 import { useToastPlacement } from '@renderer/composables/useToastPlacement'
 import { shownSpaceId } from '@renderer/composables/spaceScope'
 import { useSpacesStrip } from '@renderer/composables/useSpacesStrip'
-import { heldSpaceId, veilUp } from '@renderer/composables/spaceVeil'
+import { fadingSpaceId, heldSpaceId, veilUp } from '@renderer/composables/spaceVeil'
 import TopMenu from './components/TopMenu.vue'
 import SpacesStripShell from './components/hub/SpacesStripShell.vue'
 import HubSpacesColumn from './components/hub/HubSpacesColumn.vue'

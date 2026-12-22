@@ -1,10 +1,15 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { nextTick } from 'vue'
 import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import type { VueWrapper } from '@vue/test-utils'
+import UTooltip from '@nuxt/ui/components/Tooltip.vue'
 import ProjectPicker from '@renderer/components/ProjectPicker.vue'
 import { useWorkspaceStore } from '@renderer/stores/workspace'
 import { useGitStore } from '@renderer/stores/git'
 import { useProjectPicker } from '@renderer/composables/useProjectPicker'
+import { shownSpaceId } from '@renderer/composables/spaceScope'
+import { atHub } from '@renderer/composables/hubState'
+import { clearSpaceFade, SPACE_FADE_MS } from '@renderer/composables/spaceVeil'
 import { mountInApp, settle, stubWindowApi } from '@renderer/__tests__/mount'
 import type { Workspace } from '@shared/workspace'
 
@@ -39,10 +44,15 @@ describe('ProjectPicker', () => {
   })
 
   afterEach(() => {
+    clearSpaceFade()
+    shownSpaceId.value = null
+    atHub.value = true
     useProjectPicker().isProjectPickerOpen.value = false
     wrapper?.unmount()
     wrapper = undefined
     document.body.innerHTML = ''
+    vi.useRealTimers()
+    vi.restoreAllMocks()
   })
 
   async function mountPicker(): Promise<VueWrapper> {
@@ -148,5 +158,95 @@ describe('ProjectPicker', () => {
     useProjectPicker().isProjectPickerOpen.value = true
     await settle()
     expect(chevron().classes()).toContain('rotate-180')
+  })
+
+  it('keeps a fixed width across long and short names and exposes the full name in a tooltip', async () => {
+    const workspaceStore = useWorkspaceStore()
+    const gitStore = useGitStore()
+    const longName = 'my-very-long-workspace-name-that-must-truncate-cleanly'
+    workspaceStore.workspace = makeWorkspace({
+      name: longName,
+      folders: [{ id: 'f-1', path: '/tmp/long', name: longName, available: true }],
+      activeRepo: { kind: 'folder', folderId: 'f-1' }
+    })
+    gitStore.branch = 'ws69/navigator-and-space-fade'
+
+    const mounted = await mountPicker()
+    const button = mounted.find('button')
+    expect(button.classes()).toContain('w-[min(24rem,42vw)]')
+    expect(button.find('.type-item-title').classes()).toContain('truncate')
+
+    const tooltip = mounted.findComponent(UTooltip)
+    expect(tooltip.exists()).toBe(true)
+    expect(tooltip.props('text')).toBe(`${longName} · ws69/navigator-and-space-fade`)
+    expect(tooltip.props('disabled')).toBe(false)
+
+    // Opening the popover suppresses the tooltip so it doesn't sit over the sheet.
+    useProjectPicker().isProjectPickerOpen.value = true
+    await settle()
+    expect(tooltip.props('disabled')).toBe(true)
+    useProjectPicker().isProjectPickerOpen.value = false
+
+    // Switching to a short name with no branch keeps the exact same width class.
+    workspaceStore.workspace = makeWorkspace({
+      name: 'app',
+      folders: [{ id: 'f-1', path: '/tmp/app', name: 'app', available: true }],
+      activeRepo: { kind: 'folder', folderId: 'f-1' }
+    })
+    gitStore.branch = null
+    await settle()
+    expect(mounted.find('button').classes()).toContain('w-[min(24rem,42vw)]')
+    expect(tooltip.props('text')).toBe('app')
+  })
+
+  it('fades the workspace name on warm space switches and skips the fade under reduced motion', async () => {
+    let reduced = false
+    vi.spyOn(window, 'matchMedia').mockImplementation(
+      (query) =>
+        ({
+          matches: reduced,
+          media: query,
+          onchange: null,
+          addListener: () => {},
+          removeListener: () => {},
+          addEventListener: () => {},
+          removeEventListener: () => {},
+          dispatchEvent: () => false
+        }) as MediaQueryList
+    )
+
+    atHub.value = false
+    shownSpaceId.value = 'space:a'
+    const workspaceStore = useWorkspaceStore()
+    workspaceStore.workspace = makeWorkspace({
+      name: 'alpha',
+      folders: [{ id: 'f-1', path: '/tmp/alpha', name: 'alpha', available: true }]
+    })
+
+    const mounted = await mountPicker()
+    expect(mounted.find('.type-item-title').classes()).not.toContain('animate-space-fade-in')
+
+    vi.useFakeTimers()
+
+    // Warm switch A -> B applies the 120ms fade class with a reduced-motion guard.
+    shownSpaceId.value = 'space:b'
+    workspaceStore.workspace = makeWorkspace({
+      name: 'beta',
+      folders: [{ id: 'f-1', path: '/tmp/beta', name: 'beta', available: true }]
+    })
+    await nextTick()
+    const titleClasses = mounted.find('.type-item-title').classes()
+    expect(titleClasses).toContain('animate-space-fade-in')
+    expect(titleClasses).toContain('motion-reduce:animate-none')
+
+    vi.advanceTimersByTime(SPACE_FADE_MS)
+    await nextTick()
+    expect(mounted.find('.type-item-title').classes()).not.toContain('animate-space-fade-in')
+
+    // Under prefers-reduced-motion: reduce, no fade class is applied.
+    reduced = true
+    shownSpaceId.value = 'space:a'
+    await nextTick()
+    expect(mounted.find('.type-item-title').classes()).not.toContain('animate-space-fade-in')
   })
 })
