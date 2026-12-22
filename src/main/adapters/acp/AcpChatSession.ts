@@ -76,6 +76,8 @@ const TRANSCRIPT_UPDATES = new Set([
 
 const DEFAULT_CANCEL_GRACE_MS = 5000
 
+const DEFAULT_QUESTION_SETTLE_MS = 2000
+
 const EXIT_STATUS_WAIT_MS = 1000
 
 interface AcpSessionParams {
@@ -105,13 +107,23 @@ interface AcpLink<P extends AcpProcess> {
   mcpStatus: string | undefined
 }
 
+interface PendingTurnQuestion {
+  toolName: string
+  toolInput: Record<string, unknown>
+  toolUseId?: string
+  message: string
+}
+
 interface AcpTurn {
   settled: boolean
   cancelRequested: boolean
+  quietCancel: boolean
 
   stallMessage: string | null
   watchdog: ReturnType<typeof setInterval> | null
   turnCleanup: (() => void) | null
+  pendingQuestion: PendingTurnQuestion | null
+  questionSettleTimer: ReturnType<typeof setTimeout> | null
   stall: StallState
   inboundSeen: number
 
@@ -343,9 +355,12 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     const turn: AcpTurn = {
       settled: false,
       cancelRequested: false,
+      quietCancel: false,
       stallMessage: null,
       watchdog: null,
       turnCleanup: null,
+      pendingQuestion: null,
+      questionSettleTimer: null,
       stall: initialStallState(Date.now()),
       inboundSeen: 0,
       sawProse: false,
@@ -370,7 +385,14 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     const entry = this.sessions.get(conversationId)
     if (!entry?.turn || entry.dead) return
     this.log('interrupt', conversationId)
-    void this.cancelTurn(entry, entry.turn)
+    const turn = entry.turn
+    turn.pendingQuestion = null
+    turn.quietCancel = false
+    if (turn.questionSettleTimer) {
+      clearTimeout(turn.questionSettleTimer)
+      turn.questionSettleTimer = null
+    }
+    void this.cancelTurn(entry, turn)
   }
 
   setPermissionMode(conversationId: string, mode: ClaudePermissionMode): boolean {
@@ -997,6 +1019,18 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
       return
     }
 
+    // agy 1.6.1 marks the pending ask_question call failed when we quietly cancel its open
+    // prompt; keep its chip unsettled instead of rendering a spurious error.
+    if (
+      entry.turn?.quietCancel &&
+      update.sessionUpdate === 'tool_call_update' &&
+      update.status === 'failed' &&
+      entry.turn.pendingQuestion?.toolUseId === update.toolCallId
+    ) {
+      this.deps.onUpdate?.(entry.conversationId, update)
+      return
+    }
+
     // A preserved background call's late updates arrive with no turn active: admit them past the
     // transcript gate so its progress and terminal merge instead of vanishing until the next prompt.
     const lateCallId =
@@ -1023,7 +1057,7 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
       const emitted = normalizeAcpUpdate(update, entry.events, ctx)
       for (const event of emitted) {
         this.emit(entry, event)
-        this.raiseTurnQuestion(entry, event)
+        this.noteTurnQuestion(entry, event)
       }
       if (lateBackground && knownCall && !entry.turn) {
         if (knownCall.backgroundTaskId) {
@@ -1175,7 +1209,7 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     }
     if (turn.settled) return
     if (turn.cancelRequested) {
-      this.settleTurn(entry, turn, 'interrupted')
+      this.settleTurn(entry, turn, turn.quietCancel ? '' : 'interrupted')
       return
     }
     if (entry.sessionId && this.deps.onTurnStart) {
@@ -1198,7 +1232,7 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     await entry.configApplied
     if (turn.settled) return
     if (turn.cancelRequested) {
-      this.settleTurn(entry, turn, 'interrupted')
+      this.settleTurn(entry, turn, turn.quietCancel ? '' : 'interrupted')
       return
     }
     const blocks = this.withModeSteer(entry, link, prompt)
@@ -1215,37 +1249,71 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
       this.settleTurn(
         entry,
         turn,
-        res.stopReason === 'cancelled' ? 'interrupted' : '',
+        res.stopReason === 'cancelled' && !turn.quietCancel ? 'interrupted' : '',
         failure ?? this.declinedNotice(turn, res)
       )
     } catch (err) {
       if (turn.settled || link.down) return
+      if (turn.quietCancel) {
+        this.settleTurn(entry, turn, '')
+        return
+      }
       const message = `${this.name} couldn't complete this turn: ${errorMessage(err)}`
       this.settleTurn(entry, turn, '', message)
     }
   }
 
-  private raiseTurnQuestion(entry: AcpEntry<P>, event: AcpEvent): void {
-    const raise = this.deps.raiseTurnQuestion
-    if (!raise || entry.gated) return
+  private noteTurnQuestion(entry: AcpEntry<P>, event: AcpEvent): void {
+    const turn = entry.turn
+    if (!this.deps.raiseTurnQuestion || entry.gated || !turn || turn.settled) return
     if (event.type !== 'agent:tool-use' || event.toolName !== 'AskUserQuestion') return
     const questions = (event.toolInput as Record<string, unknown> | undefined)?.questions
     if (!Array.isArray(questions) || questions.length === 0) return
+    // Defer the card until settleTurn emits turn:end so the renderer is never still streaming
+    // when the user answers. Arm a quiet cancel in case the agent leaves session/prompt open.
+    turn.pendingQuestion = {
+      toolName: 'AskUserQuestion',
+      toolInput: { questions },
+      ...(event.callId && { toolUseId: event.callId }),
+      message: 'Question from agent'
+    }
+    this.armQuestionSettleTimer(entry, turn)
+  }
+
+  private armQuestionSettleTimer(entry: AcpEntry<P>, turn: AcpTurn): void {
+    if (turn.questionSettleTimer) clearTimeout(turn.questionSettleTimer)
+    const waitMs = this.deps.questionSettleMs ?? DEFAULT_QUESTION_SETTLE_MS
+    turn.questionSettleTimer = setTimeout(() => {
+      turn.questionSettleTimer = null
+      if (turn.settled || turn.cancelRequested || entry.dead || entry.turn !== turn) return
+      if (this.activeToolCount(entry) > 0) {
+        this.armQuestionSettleTimer(entry, turn)
+        return
+      }
+      this.log('question-settle-cancel', entry.conversationId, { waitMs })
+      turn.quietCancel = true
+      void this.cancelTurn(entry, turn)
+    }, waitMs)
+    turn.questionSettleTimer.unref?.()
+  }
+
+  private raiseTurnQuestion(entry: AcpEntry<P>, request: PendingTurnQuestion): void {
+    const raise = this.deps.raiseTurnQuestion
+    if (!raise || entry.gated) return
     this.dropTurnQuestion(entry)
     const controller = new AbortController()
+    // Store before invoking raise so a synchronous sendUser inside the callback still aborts it.
+    entry.turnQuestion = controller
     const shown = raise({
       conversationId: entry.conversationId,
       emit: (partial) => this.emit(entry, partial),
-      request: {
-        toolName: 'AskUserQuestion',
-        toolInput: { questions },
-        ...(event.callId && { toolUseId: event.callId }),
-        message: 'Question from agent'
-      },
+      request,
       signal: controller.signal
     })
-    if (shown) entry.turnQuestion = controller
-    else this.log('turnQuestion', entry.conversationId, { status: 'busy', callId: event.callId })
+    if (!shown) {
+      if (entry.turnQuestion === controller) entry.turnQuestion = null
+      this.log('turnQuestion', entry.conversationId, { status: 'busy', callId: request.toolUseId })
+    }
   }
 
   private dropTurnQuestion(entry: AcpEntry<P>): void {
@@ -1279,7 +1347,7 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
       // cancel is advisory; the agent transport may already be down
     })
 
-    entry.permissions.cancelAll('interrupted')
+    entry.permissions.cancelAll(turn.quietCancel ? 'turn-end' : 'interrupted')
 
     if (entry.client) this.track(entry.client.killAll())
     const graceMs = this.deps.cancelGraceMs ?? DEFAULT_CANCEL_GRACE_MS
@@ -1289,8 +1357,8 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     ])
     if (settled || turn.settled) return
     this.log('cancel-ignored', entry.conversationId, { graceMs })
-    this.settleTurn(entry, turn, 'interrupted')
     if (entry.link === link) this.closeLink(entry, link, 'cancel-ignored')
+    this.settleTurn(entry, turn, turn.quietCancel ? '' : 'interrupted')
   }
 
   private armWatchdog(entry: AcpEntry<P>, turn: AcpTurn, link: AcpLink<P>): void {
@@ -1347,9 +1415,9 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
   private activeToolCount(entry: AcpEntry<P>): number {
     let count = 0
     for (const call of entry.events.tools.values()) {
-      // Preserved background calls live across turns and must not permanently disable the stall
-      // watchdog on subsequent turns.
-      if (call.background) continue
+      // Preserved background calls and user-turn questions don't execute work; leaving them out
+      // keeps them from pinning the stall watchdog or delaying a quiet question cancel.
+      if (call.background || call.awaitsUserTurn) continue
       if (!call.settled && call.status !== 'completed' && call.status !== 'failed') {
         count++
       }
@@ -1369,6 +1437,8 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     this.reapTerminals(entry)
     if (turn.watchdog) clearInterval(turn.watchdog)
     turn.watchdog = null
+    if (turn.questionSettleTimer) clearTimeout(turn.questionSettleTimer)
+    turn.questionSettleTimer = null
     turn.turnCleanup?.()
     turn.turnCleanup = null
     if (entry.turn === turn) entry.turn = null
@@ -1384,6 +1454,12 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
   ): void {
     if (turn.settled) return
 
+    const pendingQuestion = turn.pendingQuestion
+    const questionAlreadyCompleted =
+      pendingQuestion?.toolUseId != null &&
+      entry.events.tools.get(pendingQuestion.toolUseId)?.settled === true
+    turn.pendingQuestion = null
+
     const ctx = { cwd: entry.cwd, dialect: this.profile.dialect }
     for (const event of settleAcpTurn(entry.events, ctx)) this.emit(entry, event)
     this.finishTurn(entry, turn)
@@ -1397,6 +1473,16 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     })
     entry.events.ignored.clear()
     entry.idle.reset()
+    if (
+      pendingQuestion &&
+      !questionAlreadyCompleted &&
+      message === '' &&
+      !card &&
+      !entry.dead &&
+      !entry.turn
+    ) {
+      this.raiseTurnQuestion(entry, pendingQuestion)
+    }
   }
 
   /**
