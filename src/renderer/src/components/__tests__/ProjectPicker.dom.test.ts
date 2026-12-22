@@ -9,7 +9,7 @@ import { useGitStore } from '@renderer/stores/git'
 import { useProjectPicker } from '@renderer/composables/useProjectPicker'
 import { shownSpaceId } from '@renderer/composables/spaceScope'
 import { atHub } from '@renderer/composables/hubState'
-import { clearSpaceFade, SPACE_FADE_MS } from '@renderer/composables/spaceVeil'
+import { clearSpaceFade } from '@renderer/composables/spaceVeil'
 import { mountInApp, settle, stubWindowApi } from '@renderer/__tests__/mount'
 import type { Workspace } from '@shared/workspace'
 
@@ -200,7 +200,7 @@ describe('ProjectPicker', () => {
     expect(tooltip.props('text')).toBe('app')
   })
 
-  it('fades the pill content on warm space and active-folder switches and skips the fade under reduced motion', async () => {
+  it('rolls settled pill content vertically on warm switches and swaps in place under reduced motion', async () => {
     let reduced = false
     vi.spyOn(window, 'matchMedia').mockImplementation(
       (query) =>
@@ -224,15 +224,17 @@ describe('ProjectPicker', () => {
       name: 'alpha',
       folders: [{ id: 'f-1', path: '/tmp/alpha', name: 'alpha', available: true }]
     })
+    gitStore.branch = 'alpha-branch'
 
     const mounted = await mountPicker()
-    const content = (): ReturnType<VueWrapper['find']> => mounted.find('button .justify-center')
-    expect(content().classes()).not.toContain('animate-space-fade-in')
+    const rowEl = (): Element | null => mounted.find('button .justify-center').element
+    const initialEl = rowEl()
+    expect(mounted.find('.type-item-title').text()).toBe('alpha')
+    expect(mounted.find('.font-mono').text()).toBe('alpha-branch')
 
-    vi.useFakeTimers()
-
-    // While a switch is waiting for git status, hold the pill content hidden so
-    // it never snaps without its branch or folder before fading in once.
+    // While waiting on git status during a switch, hold the outgoing snapshot
+    // intact so the old branch never shows under the new project's name.
+    gitStore.branch = null
     gitStore.branchPending = true
     shownSpaceId.value = 'space:b'
     workspaceStore.workspace = makeWorkspace({
@@ -244,24 +246,31 @@ describe('ProjectPicker', () => {
       activeRepo: { kind: 'folder', folderId: 'f-2' }
     })
     await nextTick()
-    expect(content().classes()).toContain('opacity-0')
+    expect(mounted.find('.type-item-title').text()).toBe('alpha')
+    expect(mounted.find('.font-mono').text()).toBe('alpha-branch')
+    expect(rowEl()).toBe(initialEl)
 
-    // Once branch settles, the full centered cluster fades in over 120ms.
+    // Once the incoming branch settles, a new row mounts inside the Transition
+    // to roll in vertically with the full workspace, folder badge, and branch.
     gitStore.branch = 'main'
     gitStore.branchPending = false
     await nextTick()
-    expect(content().classes()).not.toContain('opacity-0')
-    expect(content().classes()).toContain('animate-space-fade-in')
-    expect(content().classes()).toContain('motion-reduce:animate-none')
+    const rolledEl = rowEl()
+    expect(rolledEl).not.toBe(initialEl)
+    expect(mounted.find('.type-item-title').text()).toBe('beta')
+    expect(mounted.find('.fx-chip').text()).toBe('beta-site')
+    expect(mounted.find('.font-mono').text()).toBe('main')
 
-    vi.advanceTimersByTime(SPACE_FADE_MS)
-    await nextTick()
-    expect(content().classes()).not.toContain('animate-space-fade-in')
-
-    // Under prefers-reduced-motion: reduce, no fade class is applied.
+    // Under prefers-reduced-motion: reduce, the row updates in place without rolling.
     reduced = true
     shownSpaceId.value = 'space:a'
+    workspaceStore.workspace = makeWorkspace({
+      name: 'alpha',
+      folders: [{ id: 'f-1', path: '/tmp/alpha', name: 'alpha', available: true }]
+    })
+    gitStore.branch = 'alpha-branch'
     await nextTick()
-    expect(content().classes()).not.toContain('animate-space-fade-in')
+    expect(rowEl()).toBe(rolledEl)
+    expect(mounted.find('.type-item-title').text()).toBe('alpha')
   })
 })

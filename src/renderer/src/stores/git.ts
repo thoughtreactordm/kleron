@@ -443,8 +443,8 @@ export const useGitStore = defineStore('git', () => {
     () => workspaceStore.activeRepoPath,
     (newPath, oldPath) => {
       if (!oldPath || !newPath || newPath === oldPath) return
-      clearRepoState()
       branchPending.value = true
+      clearRepoState()
       void refresh({ immediate: true })
     },
     { flush: 'sync' }
@@ -458,8 +458,8 @@ export const useGitStore = defineStore('git', () => {
   // Clearing on leave means nothing from A flashes in B.
   const lifecycle = useProjectLifecycle()
   lifecycle.onSpaceLeave(() => {
-    clearRepoState()
     branchPending.value = true
+    clearRepoState()
   })
 
   return {
