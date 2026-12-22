@@ -178,6 +178,7 @@ function buildPanelsContent(tokens: readonly string[]): string {
     '- **Writing**: Chat with Wiki on the right, Explorer collapsed on the left.',
     '- **Designer**: Chat with Preview, Editor, Terminal, and Insights; Explorer, Git, and Agents on the left.',
     '- **Agentic**: Chat with Terminal, Editor, and Kanban; Explorer, Agents, and Git on the left.',
+    '- Each preset keeps its own arrangement per space: switching away and back reopens it as it was left. "Reset current preset" (header preset menu, or the `layout:reset-preset` command) puts the active one back to its original layout.',
     '',
     '### Edge Rails & Navigation',
     '- Edge rails hold preset-seeded panels plus any panel added via a rail’s `+` button or dragged there. Programmatic opens (clicking files, cards, docs, or palette commands) always land in the main grid.',

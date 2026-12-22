@@ -107,6 +107,7 @@ export type ShortcutAction =
   | 'preset.writing'
   | 'preset.designer'
   | 'preset.agentic'
+  | 'preset.reset'
   | 'layout.toggleMode'
   | 'chat.permission.allow'
   | 'chat.permission.allowAlways'
@@ -396,6 +397,8 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, PlatformShortcutDefault> 
   'preset.writing': { default: 'ctrl_alt_3' },
   'preset.designer': { default: 'ctrl_alt_4' },
   'preset.agentic': { default: 'ctrl_alt_5' },
+  // Unbound: it discards an arrangement, and the preset chords are one key away.
+  'preset.reset': { default: '' },
   // Adjacent to the preset chords (ctrl_alt_1–5). Shift distinguishes it from
   // chat.permissionMode.cycle (ctrl_alt_m).
   'layout.toggleMode': { default: 'ctrl_alt_shift_m' },

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { SerializedDockview } from 'dockview-core'
 import {
+  hasPresetState,
   hasV3Snapshot,
   LAYOUT_MODE_KEY,
   LAYOUT_MODE_V2_PREFIX,
@@ -9,12 +10,19 @@ import {
   modeKey,
   parseSnapshot,
   presetKey,
+  presetStateKey,
   readLegacyLayout,
+  readPresetState,
+  readProjectPreset,
   readSnapshot,
   readStoredMode,
   readStoredPreset,
   removeLegacyKeys,
+  removePresetState,
+  removePresetStateEverywhere,
   snapshotKey,
+  writePresetState,
+  writeProjectPreset,
   writeSnapshot,
   writeStoredMode,
   writeStoredPreset
@@ -92,6 +100,33 @@ describe('layoutStorage', () => {
     writeStoredPreset('editor', 'Agentic')
     expect(readStoredPreset('chat')).toBe('Orchestration')
     expect(readStoredPreset('editor')).toBe('Agentic')
+  })
+
+  it('keeps preset state apart by mode, preset and project, and away from the live snapshot', () => {
+    expect(presetStateKey('chat', 'a:b', '/p')).toBe('layout-preset-state-v1:chat:a%3Ab:/p')
+    writePresetState('chat', 'Agentic', snapshot(['wiki']), '/p1')
+    expect(readPresetState('chat', 'Agentic', '/p1')).toEqual(snapshot(['wiki']))
+    expect(readPresetState('editor', 'Agentic', '/p1')).toBeNull()
+    expect(readPresetState('chat', 'Minimal', '/p1')).toBeNull()
+    expect(readPresetState('chat', 'Agentic', '/p2')).toBeNull()
+    expect(hasV3Snapshot('chat', '/p1')).toBe(false)
+    removePresetState('chat', 'Agentic', '/p1')
+    expect(hasPresetState('chat', 'Agentic', '/p1')).toBe(false)
+  })
+
+  it('removes a preset name in every project without touching a longer name', () => {
+    for (const path of [null, '/p1', '/p2']) writePresetState('chat', 'Mine', snapshot([]), path)
+    writePresetState('chat', 'Mine 2', snapshot([]), '/p1')
+    removePresetStateEverywhere('chat', 'Mine')
+    expect([...store.keys()]).toEqual([presetStateKey('chat', 'Mine 2', '/p1')])
+  })
+
+  it('stores the active preset per project beside the global one', () => {
+    writeStoredPreset('chat', 'Minimal')
+    expect(readProjectPreset('chat', '/p1')).toBeNull()
+    writeProjectPreset('chat', 'Agentic', '/p1')
+    expect(readProjectPreset('chat', '/p1')).toBe('Agentic')
+    expect(readStoredPreset('chat')).toBe('Minimal')
   })
 
   it('persists workspace mode per space and falls back to global layout-mode-v1', () => {

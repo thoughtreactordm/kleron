@@ -140,6 +140,7 @@ export const DIRECT_GLOBAL_SHORTCUT_ACTIONS: ReadonlySet<ShortcutAction> = new S
   'preset.writing',
   'preset.designer',
   'preset.agentic',
+  'preset.reset',
   'layout.toggleMode',
   'widgets.reload',
   'widgets.openFolder',
@@ -466,6 +467,7 @@ export function useAppShortcuts(): AppShortcuts {
     ['preset.writing', () => layoutStore.applyPreset('Writing')],
     ['preset.designer', () => layoutStore.applyPreset('Designer')],
     ['preset.agentic', () => layoutStore.applyPreset('Agentic')],
+    ['preset.reset', () => void layoutStore.resetActivePreset()],
     [
       'layout.toggleMode',
       () => void layoutStore.toggleWorkspaceMode(),

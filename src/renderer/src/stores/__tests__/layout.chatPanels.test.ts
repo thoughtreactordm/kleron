@@ -459,6 +459,30 @@ describe('layout — chat panel restore repair', () => {
     expect(api.getPanel(chatPanelId('conv-gone'))).toBeUndefined()
     expect(api.getPanel(chatPanelId('conv-keep'))).toBe(keep)
   })
+
+  it("seeds the replacement before pruning the zone's only chat, so the zone keeps its place", async () => {
+    ;(h.api.chatListConversationSummaries as ReturnType<typeof vi.fn>).mockResolvedValue([
+      summary('conv-keep', 'Keep')
+    ])
+    await chat.loadConversations()
+
+    const gone = chatPanelId('conv-gone')
+    const { api } = fakeApi([fakePanel(gone, { conversationId: 'conv-gone' })])
+    const addPanel = vi.spyOn(api, 'addPanel')
+    const removePanel = vi.spyOn(api, 'removePanel')
+
+    await repairChatPanels(api)
+
+    expect(addPanel).toHaveBeenCalledTimes(1)
+    expect(addPanel.mock.calls[0][0]).toMatchObject({
+      id: chatPanelId('conv-keep'),
+      position: { direction: 'within' }
+    })
+    expect(addPanel.mock.invocationCallOrder[0]).toBeLessThan(
+      removePanel.mock.invocationCallOrder[0]
+    )
+    expect(api.getPanel(gone)).toBeUndefined()
+  })
 })
 
 describe('layout — restore fallback & generation guard', () => {
