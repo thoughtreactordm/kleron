@@ -17,6 +17,8 @@ import { usePreviewRoot } from '../usePreviewRoot'
 import { useNativeViewOverlay } from '../useNativeViewOverlay'
 import { useArtifactView } from '../useArtifactView'
 import { atHub } from '../hubState'
+import { shownSpaceId } from '../spaceScope'
+import { clearSpaceFade, SPACE_FADE_MS, spaceFading } from '../spaceVeil'
 import type { PreviewSession } from '@shared/preview/preview'
 import type { SpaceId } from '@shared/spaces'
 
@@ -158,6 +160,10 @@ describe('warm-space native view & preview/artifact switch guards (WS53-3)', () 
   })
 
   afterEach(() => {
+    clearSpaceFade()
+    shownSpaceId.value = null
+    atHub.value = true
+    vi.useRealTimers()
     vi.unstubAllGlobals()
   })
 
@@ -166,6 +172,8 @@ describe('warm-space native view & preview/artifact switch guards (WS53-3)', () 
     await app.openProject(A)
     await app.openProject(B)
     await app.openProject(A)
+    // Start resting on space A (initial fade already settled).
+    clearSpaceFade()
 
     const shownA = ref(true)
     const shownB = ref(false)
@@ -232,9 +240,9 @@ describe('warm-space native view & preview/artifact switch guards (WS53-3)', () 
 
     for (let i = 0; i < 3; i++) {
       const toB = i % 2 === 0
+      await app.showSpace(toB ? ID_B : ID_A)
       shownA.value = !toB
       shownB.value = toB
-      await app.showSpace(toB ? ID_B : ID_A)
       await nextTick()
       // Roots must NEVER cross-bind during switches!
       expect(rootA.value).toBe(A.path)
@@ -244,7 +252,94 @@ describe('warm-space native view & preview/artifact switch guards (WS53-3)', () 
     // Warm space switches must NOT fire CDP capturePage storms on hidden grids.
     expect(hMock.api.previewCapturePage).not.toHaveBeenCalled()
 
-    // End state: A is hidden (visible=false) and B is shown (visible=true).
+    // While the 120ms warm-switch fade runs, the incoming native view stays
+    // hidden so it never flashes over the fading grid.
+    expect(spaceFading.value).toBe(true)
+    const callsDuringFade = (hMock.api.previewSetVisible as Mock).mock.calls as Array<
+      [string, boolean]
+    >
+    const lastFor = (calls: Array<[string, boolean]>, id: string): boolean | undefined =>
+      [...calls].reverse().find(([sid]) => sid === id)?.[1]
+    expect(callsDuringFade.some(([sid, vis]) => sid === 'sess-b' && vis)).toBe(false)
+
+    // Once the fade finishes, A stays hidden and B reveals cleanly.
+    await new Promise((resolve) => setTimeout(resolve, SPACE_FADE_MS + 25))
+    await nextTick()
+    expect(spaceFading.value).toBe(false)
+    expect(hMock.api.previewCapturePage).not.toHaveBeenCalled()
+
+    const calls = (hMock.api.previewSetVisible as Mock).mock.calls as Array<[string, boolean]>
+    expect(lastFor(calls, 'sess-a')).toBe(false)
+    expect(lastFor(calls, 'sess-b')).toBe(true)
+
+    renderFake(null, containerA)
+    renderFake(null, containerB)
+  })
+
+  it('reveals the incoming native view immediately on a warm switch under prefers-reduced-motion', async () => {
+    ;(window as unknown as Record<string, unknown>).matchMedia = () => ({ matches: true })
+
+    const app = useAppStore()
+    await app.openProject(A)
+    await app.openProject(B)
+    await app.openProject(A)
+    // Start resting on space A (initial fade already settled).
+    clearSpaceFade()
+
+    const shownA = ref(true)
+    const shownB = ref(false)
+    const gridA: SpaceGrid = {
+      spaceId: ID_A,
+      shown: shownA,
+      veiled: computed(() => !shownA.value),
+      tearingDown: false
+    }
+    const gridB: SpaceGrid = {
+      spaceId: ID_B,
+      shown: shownB,
+      veiled: computed(() => !shownB.value),
+      tearingDown: false
+    }
+
+    const makeHost = (grid: SpaceGrid, sessionId: string): ReturnType<typeof defineComponent> => {
+      const Child = defineComponent({
+        setup() {
+          const { previewRoot } = usePreviewRoot()
+          const session = computed(() =>
+            previewRoot.value ? makeSession(sessionId, previewRoot.value) : null
+          )
+          useNativeViewOverlay({
+            session,
+            areaRef: ref(fakeAreaEl()),
+            panelVisible: ref(true)
+          })
+          return () => h('div')
+        }
+      })
+      return defineComponent({
+        setup() {
+          provide(SPACE_GRID, grid)
+          return () => h(Child)
+        }
+      })
+    }
+
+    const containerA = mkNode('rootA')
+    const containerB = mkNode('rootB')
+    renderFake(h(makeHost(gridA, 'sess-a')), containerA)
+    renderFake(h(makeHost(gridB, 'sess-b')), containerB)
+    await nextTick()
+
+    ;(hMock.api.previewSetVisible as Mock).mockClear()
+    ;(hMock.api.previewCapturePage as Mock).mockClear()
+
+    await app.showSpace(ID_B)
+    shownA.value = false
+    shownB.value = true
+    await nextTick()
+
+    expect(spaceFading.value).toBe(false)
+    expect(hMock.api.previewCapturePage).not.toHaveBeenCalled()
     const calls = (hMock.api.previewSetVisible as Mock).mock.calls as Array<[string, boolean]>
     const lastFor = (id: string): boolean | undefined =>
       [...calls].reverse().find(([sid]) => sid === id)?.[1]

@@ -4,6 +4,7 @@ import { useAppStore } from './app'
 import { useWorkspaceStore } from './workspace'
 import { emitAppEvent } from '@renderer/utils/appEvents'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
+import { shownSpaceId } from '../composables/spaceScope'
 import type { FileStatusEntry, GitFileStatusValue, RootStatus } from '@renderer/types'
 import { errorMessage, swallowTransient } from '@shared/errorStrategy'
 import type { GitRepoFailure } from '@shared/gitHealth'
@@ -30,6 +31,10 @@ export const useGitStore = defineStore('git', () => {
   // Branch + dirty state (from useGitStatus) — active (pinned) repo only.
   const branch = ref<string | null>(null)
   const isDirty = ref(false)
+  // True between leaving a space / switching active repo and the incoming
+  // `gitStatus` resolving, so the project navigator can fade its whole content
+  // in once rather than snapping without a branch and jumping when it arrives.
+  const branchPending = ref(false)
 
   /**
    * Decoration state keyed by absolute root path (WS19-12). Git is pinned to one
@@ -109,8 +114,15 @@ export const useGitStore = defineStore('git', () => {
     })
   }
 
+  // Bumped in `clearRepoState()` so an in-flight IPC from the space or repo
+  // being left can never land after the switch and stamp the old branch onto
+  // the new project.
+  let repoEpoch = 0
+
   async function refreshPanel(): Promise<void> {
     if (!appStore.currentProject || repoFailure.value) return
+    const epoch = repoEpoch
+    const spaceId = shownSpaceId.value
 
     // Transient git polling (errorStrategy bucket 2): on failure keep a safe
     // fallback and do NOT flash the UI — `swallowTransient` documents that the
@@ -120,6 +132,7 @@ export const useGitStore = defineStore('git', () => {
       window.api.gitLog(20),
       window.api.gitBranches().catch(swallowTransient(emptyBranches(), 'git branches'))
     ])
+    if (epoch !== repoEpoch || shownSpaceId.value !== spaceId) return
 
     const untrackedEntries = (panelStatus.untracked || []).map((p) => ({ path: p, status: '?' }))
     const unstagedEntries = panelStatus.unstaged || []
@@ -153,6 +166,8 @@ export const useGitStore = defineStore('git', () => {
    * each root costs a full `git status --ignored`, which is slow in a big repo.
    */
   async function refreshRootStatuses(only?: string[]): Promise<void> {
+    const epoch = repoEpoch
+    const spaceId = shownSpaceId.value
     const allRoots = currentRoots()
     if (!allRoots.length) return
     const roots = only ? allRoots.filter((r) => only.some((o) => samePath(o, r))) : allRoots
@@ -166,6 +181,7 @@ export const useGitStore = defineStore('git', () => {
         return
       }
     }
+    if (epoch !== repoEpoch || shownSpaceId.value !== spaceId) return
 
     // Drop roots that are no longer part of the workspace.
     for (const key of [...statusesByRoot.value.keys()]) {
@@ -223,6 +239,7 @@ export const useGitStore = defineStore('git', () => {
   let queuedActive = false
   const queuedRoots = new Set<string>()
   let draining: Promise<void> | null = null
+  let wakeDebounce: (() => void) | null = null
 
   /**
    * Refresh git state. With no argument, everything: the active repo's branch and
@@ -236,18 +253,32 @@ export const useGitStore = defineStore('git', () => {
    * `repoFailure`; anything else is a transient blip that keeps last-known state.
    * Resolves once the pass that includes this request has finished.
    */
-  function refresh(change?: { root?: string; refs?: boolean }): Promise<void> {
+  function refresh(change?: { root?: string; refs?: boolean; immediate?: boolean }): Promise<void> {
     if (!change?.root) {
       queuedAll = true
     } else {
       queuedRoots.add(change.root)
       if (change.refs || isActiveRoot(change.root)) queuedActive = true
     }
+    const immediate = change?.immediate === true
+    if (immediate) wakeDebounce?.()
     draining ??= (async () => {
       try {
-        // The main process emits one event per root in the same tick. Let the
-        // rest of the burst arrive so it shares this pass.
-        await new Promise((resolve) => setTimeout(resolve, 50))
+        if (!immediate) {
+          // The main process emits one event per root in the same tick. Let the
+          // rest of the burst arrive so it shares this pass.
+          await new Promise<void>((resolve) => {
+            const timer = setTimeout(() => {
+              wakeDebounce = null
+              resolve()
+            }, 50)
+            wakeDebounce = () => {
+              clearTimeout(timer)
+              wakeDebounce = null
+              resolve()
+            }
+          })
+        }
         while (queuedAll || queuedRoots.size) {
           const roots = queuedAll ? undefined : [...queuedRoots]
           const active = queuedAll || queuedActive
@@ -264,9 +295,12 @@ export const useGitStore = defineStore('git', () => {
   }
 
   async function runRefresh(roots: string[] | undefined, active: boolean): Promise<void> {
+    const epoch = repoEpoch
+    const spaceId = shownSpaceId.value
     if (!appStore.currentProject) {
       branch.value = null
       isDirty.value = false
+      branchPending.value = false
       statusesByRoot.value.clear()
       return
     }
@@ -281,25 +315,32 @@ export const useGitStore = defineStore('git', () => {
       window.api.gitStatus(),
       refreshRootStatuses(roots)
     ])
+    if (epoch !== repoEpoch || shownSpaceId.value !== spaceId) return
 
     // A rejected IPC call itself (not a git failure, which `git:status` returns)
     // is transient: keep last known state.
     if (statusResult.status === 'rejected') {
+      branchPending.value = false
       console.debug('[transient] git status:', errorMessage(statusResult.reason))
       return
     }
 
     const status = statusResult.value
     // Main hasn't resolved the active repo yet: nothing is wrong, just wait.
-    if (!status.ok && status.failure.kind === 'no-active-repo') return
+    if (!status.ok && status.failure.kind === 'no-active-repo') {
+      branchPending.value = false
+      return
+    }
     if (!status.ok) {
       branch.value = null
       isDirty.value = false
+      branchPending.value = false
       setRepoFailure(status.failure)
       return
     }
     branch.value = status.branch
     isDirty.value = status.isDirty
+    branchPending.value = false
     setRepoFailure(null)
 
     await refreshPanel().catch(swallowTransient(undefined, 'git panel refresh'))
@@ -350,6 +391,10 @@ export const useGitStore = defineStore('git', () => {
 
   /** Reset all repo-derived state to the cold-start (no-project) baseline. */
   function clearRepoState(): void {
+    repoEpoch += 1
+    queuedAll = false
+    queuedActive = false
+    queuedRoots.clear()
     branch.value = null
     isDirty.value = false
     statusesByRoot.value.clear()
@@ -370,9 +415,10 @@ export const useGitStore = defineStore('git', () => {
     () => appStore.currentProject,
     (project) => {
       if (project) {
-        refresh()
+        void refresh({ immediate: true })
       } else {
         clearRepoState()
+        branchPending.value = false
       }
     },
     { immediate: true }
@@ -391,16 +437,17 @@ export const useGitStore = defineStore('git', () => {
   // Re-point on an active-repo switch (WS19-13). Open (null→path) and close
   // (path→null) stay owned by the currentProject watch below; here we handle a
   // switch *between* repos — the Picker / mini-picker selecting a different
-  // folder or a worktree. Clear the repo-scoped branch/log/diff immediately so
-  // nothing from the old repo flashes, then reload against the new one. Driven by
-  // the `workspace:changed` broadcast → workspace store refresh → this path.
+  // folder or a worktree. Clear the repo-scoped branch/log/diff synchronously
+  // so nothing from the old repo flashes, then reload against the new one.
   watch(
     () => workspaceStore.activeRepoPath,
     (newPath, oldPath) => {
       if (!oldPath || !newPath || newPath === oldPath) return
+      branchPending.value = true
       clearRepoState()
-      void refresh()
-    }
+      void refresh({ immediate: true })
+    },
+    { flush: 'sync' }
   )
 
   // SHOWN-SPACE CACHE: branch/diff/log mirror the shown space's active repo,
@@ -411,12 +458,14 @@ export const useGitStore = defineStore('git', () => {
   // Clearing on leave means nothing from A flashes in B.
   const lifecycle = useProjectLifecycle()
   lifecycle.onSpaceLeave(() => {
+    branchPending.value = true
     clearRepoState()
   })
 
   return {
     branch,
     isDirty,
+    branchPending,
     statusesByRoot,
     stagedFiles,
     unstagedFiles,

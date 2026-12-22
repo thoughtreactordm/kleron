@@ -3,6 +3,7 @@ import { useWebviewScreenSwap } from './useWebviewScreenSwap'
 import { useOverlayObserver, measureOpenToasts } from './useOverlayObserver'
 import { currentTheme } from './useThemeSync'
 import { spaceVeiled, stripReserved } from './useSpacesStrip'
+import { spaceFading } from './spaceVeil'
 import { useSpaceGrid, useUnveiledInterval } from './spaceGrids'
 import { rectsIntersect, type Rect } from '@renderer/utils/toastPlacement'
 import { isSpaced, panelRadiusPx } from '@shared/theme'
@@ -148,6 +149,9 @@ export function useNativeViewOverlay(options: {
   const grid = useSpaceGrid()
   const veiled = grid?.veiled ?? spaceVeiled
   const gridHidden = computed(() => (grid ? !grid.shown.value : false))
+  // Native views can't fade with the DOM during a warm space-to-space fade, so
+  // hold them hidden until it ends without triggering a CDP capture swap.
+  const viewHidden = computed(() => veiled.value || spaceFading.value)
 
   /**
    * An open toast intersects this view's area. Only this view freezes: the
@@ -246,10 +250,9 @@ export function useNativeViewOverlay(options: {
     const id = sessionId.value
     const el = areaRef.value
     if (!id || inPopout) return
-    // Veiled (hidden warm space, Hub overlay, or cold veil): take the native
-    // view down immediately without measuring a content-visibility:hidden DOM
-    // box, which can report 0×0 or stale bounds.
-    if (veiled.value) {
+    // Veiled (hidden warm space, Hub overlay, cold veil, or warm switch fade):
+    // take the native view down immediately without measuring a hidden box.
+    if (viewHidden.value) {
       nativeViewRects.delete(id)
       toastOverlap.value = false
       pushVisible(id, false)
@@ -274,7 +277,7 @@ export function useNativeViewOverlay(options: {
     }
     if (measured) reportBounds(id, rect)
     toastOverlap.value = laidOut && measureOpenToasts().some((t) => rectsIntersect(t, rect))
-    const wanted = laidOut && !isSwapped.value && !veiled.value
+    const wanted = laidOut && !isSwapped.value && !viewHidden.value
     // Never bring a hidden view up while a menu, modal or drag is open: a view
     // that turns ready mid-overlay has no still frame to swap in, and would
     // paint straight over it. A view already showing keeps the swap's own rule.
@@ -294,7 +297,7 @@ export function useNativeViewOverlay(options: {
 
   function pump(): void {
     rafId = null
-    if (veiled.value) {
+    if (viewHidden.value) {
       settleFrames = 0
       return
     }
@@ -309,7 +312,7 @@ export function useNativeViewOverlay(options: {
    */
   function scheduleSync(): void {
     sync()
-    if (veiled.value) {
+    if (viewHidden.value) {
       stopSettle()
       return
     }
@@ -326,7 +329,7 @@ export function useNativeViewOverlay(options: {
   // The heartbeat only runs while the view can be on screen: a veiled view is
   // already down, and unveiling raises a settle window of its own.
   useUnveiledInterval(
-    veiled,
+    viewHidden,
     () => {
       if (!session.value) return
       sync()
@@ -363,7 +366,7 @@ export function useNativeViewOverlay(options: {
       toastRects,
       () => session.value?.status,
       effectiveBottomInset,
-      veiled,
+      viewHidden,
       stripReserved
     ],
     () => scheduleSync()
@@ -373,7 +376,7 @@ export function useNativeViewOverlay(options: {
   // When unveiling, force a fresh push so rapid switches never leave the view
   // blank due to stale renderer-side dedupe state.
   watch(
-    veiled,
+    viewHidden,
     (v) => {
       if (v) {
         stopSettle()

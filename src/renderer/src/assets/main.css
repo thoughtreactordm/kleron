@@ -67,6 +67,16 @@
   --animate-logo-sheen: logo-sheen 8s ease-in-out infinite;
   --animate-logo-glow: logo-glow 8s ease-in-out infinite;
   --animate-logo-burst: logo-burst 8s ease-out infinite;
+  --animate-space-fade-in: space-fade-in 120ms ease-out;
+
+  @keyframes space-fade-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
 
   @keyframes logo-nudge {
     0%,

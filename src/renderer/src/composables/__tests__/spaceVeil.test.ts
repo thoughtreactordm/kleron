@@ -1,13 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   calmFrames,
+  clearSpaceFade,
+  fadingSpaceId,
   heldSpaceId,
   runVeiledSwitch,
+  spaceFading,
   veilUp,
   LONG_FRAME_MS,
   SETTLE_CAP_MS,
+  SPACE_FADE_MS,
   VEIL_IN_MS
 } from '../spaceVeil'
+import { shownSpaceId } from '../spaceScope'
+import { atHub } from '../hubState'
 
 // WS35-13 (spec-hub H22): a cold return runs under the veil, and the camera
 // moves only once the grid has restored and the main thread has gone calm.
@@ -42,6 +48,10 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  clearSpaceFade()
+  shownSpaceId.value = null
+  atHub.value = true
+  veilUp.value = false
   vi.useRealTimers()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
@@ -147,5 +157,74 @@ describe('runVeiledSwitch', () => {
     }
     await Promise.all([first, second])
     expect(order).toEqual(['enter b', 'reveal b', 'enter c', 'reveal c'])
+  })
+})
+
+describe('warm space-to-space fade (B9)', () => {
+  function stubReducedMotion(matches: boolean): void {
+    vi.stubGlobal('window', {
+      ...window,
+      setTimeout: (cb: () => void, ms: number) => setTimeout(cb, ms),
+      clearTimeout: (id: number) => clearTimeout(id),
+      matchMedia: () => ({ matches })
+    })
+  }
+
+  it('fades the incoming space for SPACE_FADE_MS on a warm switch and clears after', () => {
+    stubReducedMotion(false)
+    atHub.value = false
+    shownSpaceId.value = 'space:a'
+    expect(spaceFading.value).toBe(false)
+
+    shownSpaceId.value = 'space:b'
+    expect(fadingSpaceId.value).toBe('space:b')
+    expect(spaceFading.value).toBe(true)
+
+    vi.advanceTimersByTime(SPACE_FADE_MS - 1)
+    expect(spaceFading.value).toBe(true)
+
+    vi.advanceTimersByTime(1)
+    expect(fadingSpaceId.value).toBeNull()
+    expect(spaceFading.value).toBe(false)
+  })
+
+  it('resets the fade window on rapid switches and cancels on Hub or cold veil', () => {
+    stubReducedMotion(false)
+    atHub.value = false
+    shownSpaceId.value = 'space:a'
+
+    shownSpaceId.value = 'space:b'
+    vi.advanceTimersByTime(60)
+    shownSpaceId.value = 'space:c'
+    expect(fadingSpaceId.value).toBe('space:c')
+
+    vi.advanceTimersByTime(80)
+    expect(fadingSpaceId.value).toBe('space:c')
+
+    atHub.value = true
+    expect(fadingSpaceId.value).toBeNull()
+    expect(spaceFading.value).toBe(false)
+  })
+
+  it('skips the fade during Hub camera moves, cold veiled switches, and reduced motion', () => {
+    stubReducedMotion(false)
+    // Hub camera: atHub is true when shownSpaceId flips.
+    atHub.value = true
+    shownSpaceId.value = 'space:a'
+    shownSpaceId.value = 'space:b'
+    expect(spaceFading.value).toBe(false)
+
+    // Cold veiled switch: veilUp is true when shownSpaceId flips.
+    atHub.value = false
+    veilUp.value = true
+    shownSpaceId.value = 'space:c'
+    expect(spaceFading.value).toBe(false)
+    veilUp.value = false
+
+    // prefers-reduced-motion: reduce
+    stubReducedMotion(true)
+    shownSpaceId.value = 'space:a'
+    expect(spaceFading.value).toBe(false)
+    expect(fadingSpaceId.value).toBeNull()
   })
 })
