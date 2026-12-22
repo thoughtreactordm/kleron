@@ -1,3 +1,4 @@
+import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import type { CliCommandOutcome } from '../cliCommand'
 import {
@@ -6,6 +7,7 @@ import {
   CLAUDE_USAGE_ARGV,
   createClaudeUsageFetcher,
   describeClaudePlan,
+  findClaudePlanChange,
   parseClaudeResetTime,
   parseClaudeUsageText
 } from '../claudeUsage'
@@ -65,7 +67,10 @@ function ctx(): UsageFetchContext {
 
 function fetcherWith(
   status: CliCommandOutcome,
-  usage?: CliCommandOutcome
+  usage?: CliCommandOutcome,
+  readFile: (path: string) => Promise<string> = async () => {
+    throw new Error('ENOENT')
+  }
 ): {
   fetcher: ReturnType<typeof createClaudeUsageFetcher>
   runCommand: ReturnType<typeof vi.fn<(argv: readonly string[]) => Promise<CliCommandOutcome>>>
@@ -73,7 +78,7 @@ function fetcherWith(
   const runCommand = vi.fn(async (argv: readonly string[]): Promise<CliCommandOutcome> =>
     argv[0] === 'auth' ? status : (usage ?? { ok: false, exitCode: 1, stdout: '', stderr: '' })
   )
-  return { fetcher: createClaudeUsageFetcher({ runCommand }), runCommand }
+  return { fetcher: createClaudeUsageFetcher({ runCommand, readFile }), runCommand }
 }
 
 describe('parseClaudeResetTime', () => {
@@ -136,7 +141,67 @@ describe('describeClaudePlan', () => {
   })
 })
 
+describe('findClaudePlanChange', () => {
+  const status = { ...STATUS, orgId: 'org-1' }
+  const profile = (type: string, tier = 'default_claude_ai', org = 'org-1'): object => ({
+    oauthAccount: {
+      organizationUuid: org,
+      organizationType: type,
+      organizationRateLimitTier: tier
+    }
+  })
+
+  it('names the new plan after a downgrade or a tier change', () => {
+    expect(findClaudePlanChange(status, profile('claude_pro'))).toBe('Pro')
+    expect(findClaudePlanChange(status, profile('claude_max', 'default_claude_max_20x'))).toBe(
+      'Max (20x)'
+    )
+  })
+
+  it('stays quiet when the plans match or the tier is unknown', () => {
+    expect(findClaudePlanChange(status, profile('claude_max', 'default_claude_max_5x'))).toBeNull()
+    expect(findClaudePlanChange(status, profile('claude_max'))).toBeNull()
+  })
+
+  it('stays quiet for another organization, an unknown plan or a missing profile', () => {
+    expect(
+      findClaudePlanChange(status, profile('claude_pro', 'default_claude_ai', 'org-2'))
+    ).toBeNull()
+    expect(findClaudePlanChange(STATUS, profile('claude_pro'))).toBeNull()
+    expect(findClaudePlanChange(status, profile('something_new'))).toBeNull()
+    expect(findClaudePlanChange(status, {})).toBeNull()
+    expect(findClaudePlanChange(status, null)).toBeNull()
+  })
+})
+
 describe('createClaudeUsageFetcher', () => {
+  it('flags a changed plan from .claude.json and never opens the credentials file', async () => {
+    const readFile = vi.fn<(path: string) => Promise<string>>(async () =>
+      JSON.stringify({
+        oauthAccount: { organizationUuid: 'org-1', organizationType: 'claude_pro' }
+      })
+    )
+    const status = ok({ ...STATUS, orgId: 'org-1' })
+    const { fetcher } = fetcherWith(status, ok(usageReply()), readFile)
+    const snapshot = await fetcher.fetch(ctx())
+    expect(snapshot).toMatchObject({ planName: 'Max (5x)', planChangedTo: 'Pro' })
+    await fetcher.fetch({ ...ctx(), env: { CLAUDE_CONFIG_DIR: '/cfg' } })
+    expect(readFile.mock.calls).toEqual([
+      [join('/home/u', '.claude.json')],
+      [join('/cfg', '.claude.json')]
+    ])
+  })
+
+  it('still shows usage when .claude.json is missing or unreadable', async () => {
+    for (const readFile of [undefined, async () => '{"oauthAccount":']) {
+      const { fetcher } = fetcherWith(ok({ ...STATUS, orgId: 'org-1' }), ok(usageReply()), readFile)
+      const snapshot = await fetcher.fetch(ctx())
+      expect(snapshot.available).toBe(true)
+      expect(snapshot.planChangedTo).toBeUndefined()
+      expect(snapshot.error).toBeNull()
+    }
+  })
+
   it("reads the plan and windows from Claude Code's own commands", async () => {
     const { fetcher, runCommand } = fetcherWith(ok(STATUS), ok(usageReply()))
     const snap = await fetcher.fetch(ctx())

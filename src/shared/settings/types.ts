@@ -474,8 +474,8 @@ export interface SettingsSchema {
   /** Recent tool rounds whose full output an HTTP/Ollama chat keeps when it prunes old tool output */
   'chat.compaction.httpKeepToolTurns': number
   /**
-   * Run `claude auth status` and `claude -p /usage` for Claude's plan usage.
-   * Off: neither runs.
+   * Run `claude auth status` and `claude -p /usage` for Claude's plan usage, and check
+   * the plan name against the account profile in `.claude.json`. Off: none of it happens.
    */
   'usage.readLogin.claude': boolean
   /**

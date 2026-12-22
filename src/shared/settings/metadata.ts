@@ -1453,7 +1453,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: true,
     description:
-      'Let Kleron run `claude auth status` and `claude -p /usage` to show your Claude plan limits.',
+      'Show your Claude plan limits from `claude auth status`, `claude -p /usage` and the plan name in `.claude.json`.',
     group: 'providers',
     agentAccess: 'read',
     item: 'claude',

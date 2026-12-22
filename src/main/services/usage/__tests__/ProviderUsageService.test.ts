@@ -419,7 +419,7 @@ describe('ProviderUsageService with a usage.readLogin.* switch off', () => {
     const published: ProviderUsageSnapshot[] = []
     const service = new ProviderUsageService({
       fetchers: [
-        createClaudeUsageFetcher({ runCommand: claudeRun }),
+        createClaudeUsageFetcher({ runCommand: claudeRun, readFile }),
         createCodexUsageFetcher({ runCommand: codexRun, readFile, listDir, stat })
       ],
       now: () => Date.now(),

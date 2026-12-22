@@ -97,6 +97,8 @@ export interface ProviderUsageSnapshot {
   readingOff?: boolean
   /** Plan or tier name when the provider reports one (`Pro`, `Max`, `plus`, `TEAMS_TIER_PRO`). */
   planName: string | null
+  /** The plan the account seems to have now, when `planName` is out of date until a new sign-in. */
+  planChangedTo?: string
   windows: ProviderUsageWindow[]
   credits: ProviderUsageCredits[]
   source: ProviderUsageSource
@@ -532,6 +534,7 @@ export function makeUsageSnapshot(
     ...(partial.unmetered != null && { unmetered: partial.unmetered }),
     ...(partial.readingOff != null && { readingOff: partial.readingOff }),
     planName: partial.planName ?? null,
+    ...(partial.planChangedTo && { planChangedTo: partial.planChangedTo }),
     windows,
     credits: partial.credits ?? [],
     source: partial.source ?? 'none',

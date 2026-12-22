@@ -65,6 +65,20 @@
     >
       {{ notice }}
     </p>
+    <template v-if="provider?.planChangedTo && brand">
+      <p class="text-muted">
+        Your plan may have changed to {{ provider.planChangedTo }}. Sign in again to refresh it.
+      </p>
+      <UButton
+        :label="signInLabel"
+        icon="i-tabler-login"
+        size="xs"
+        color="neutral"
+        variant="subtle"
+        block
+        @click="signIn(brand)"
+      />
+    </template>
 
     <div
       v-for="w in windows"
