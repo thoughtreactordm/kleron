@@ -24,8 +24,10 @@
 // WS31-8: on Claude Code 2.1.348 the same invocation still answers
 // `local_command: "usage"` with `num_turns: 0`, but the result text is a
 // contributors report ("What's contributing to your usage?" …) with no
-// window lines at all. That recognised-but-windowless shape stops the
-// fetcher for the session instead of logging "unrecognised" every poll.
+// window lines at all. That reply shows as unavailable and the next poll asks
+// again. Claude Code 2.1.353 prints the windows with the time used in between:
+//
+//   Current session: 9% used · 37m of 5h · resets Dec 21, 7:50pm (America/New_York)
 
 import {
   KNOWN_WINDOWS,
@@ -162,7 +164,7 @@ export function isClaudeContributorsText(text: string): boolean {
 }
 
 const USAGE_LINE =
-  /^Current (session|week)(?:\s*\(([^)]+)\))?:\s*(\d+(?:\.\d+)?)%\s*used(?:\s*·\s*resets\s+(.+?)\s*\(([^)]+)\))?\s*$/i
+  /^Current (session|week)(?:\s*\(([^)]+)\))?:\s*(\d+(?:\.\d+)?)%\s*used\s*(?:·(?!\s*resets\b)[^·]+)*(?:·\s*resets\s+(.+?)\s*\(([^)]+)\))?\s*$/i
 
 /**
  * The windows in `/usage`'s text: the session, the account-wide week, and any
@@ -294,15 +296,11 @@ export function createClaudeUsageFetcher(
       const isLocalUsageCommand = isRecord(reply) && reply.local_command === 'usage'
       const windows = isLocalUsageCommand ? parseClaudeUsageText(text, ctx.now) : []
       if (isLocalUsageCommand && windows.length === 0 && isClaudeContributorsText(text)) {
-        // WS31-8: Claude Code 2.1.348's `/usage` (print mode) kept the
-        // contributors section 2.1.330 printed but dropped the plan-window
-        // lines above it. Contributors with no windows is recognised, but
-        // carries no percentages or resets to parse — say so once and stop
-        // polling a binary that cannot answer until restart.
-        refused =
-          'This Claude Code version reports usage contributors instead of plan windows, so Kleron stopped checking Claude plan usage until restart. Update Claude Code.'
-        ctx.log('claude /usage reports contributors, not plan windows; usage checks stopped')
-        return makeUsageSnapshot('claude', { ...base, planName, error: refused })
+        // Recognised, but with no windows to read. The command costs no turn, so the next poll tries again.
+        const why =
+          'Claude Code answered `/usage` without its plan limits. Kleron will try again at the next check.'
+        ctx.log('claude /usage had no plan windows')
+        return makeUsageSnapshot('claude', { ...base, planName, error: why })
       }
       if (windows.length === 0) {
         ctx.log('unrecognised /usage output')
