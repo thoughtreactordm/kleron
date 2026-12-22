@@ -164,18 +164,17 @@
           </template>
         </div>
       </div>
-      <!-- macOS uses the native menu bar, so only the logo sits here, centred in
-           w-13 (26px) with the traffic lights to its right (x=52px in
-           WindowManager.ts). The pad clears the lights: 4.25rem past the logo's
-           3.25rem cell (7.5rem total), or the overlay's own inset if wider. -->
+      <!-- macOS uses the native menu bar; traffic lights sit at x=60px
+           (WindowManager.ts) beside the 4rem logo cell, so pad to 8rem
+           (or the overlay's own inset if wider) to keep them clear. -->
       <span
         v-else
         class="flex h-full items-center"
       >
-        <HubLogoButton :align-to-strip="false" />
+        <HubLogoButton />
         <span
           aria-hidden="true"
-          class="w-[max(4.25rem,calc(env(titlebar-area-x,0px)_-_3.25rem))] shrink-0"
+          class="w-[max(4rem,calc(env(titlebar-area-x,0px)_-_4rem))] shrink-0"
         />
       </span>
     </template>
