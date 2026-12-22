@@ -114,6 +114,7 @@ export const useChatStore = defineStore('chat', () => {
     focusedPermissions,
     focusedTasks,
     getChatSessionFor,
+    placementFor,
     getMessagesFor,
     getPermissionsFor,
     getQueueFor,
@@ -225,6 +226,7 @@ export const useChatStore = defineStore('chat', () => {
     toggleSidebar,
     setSidebarOpen,
     unbindChatWorktree,
+    recordPlacement,
     usageTerminalIdFor
   } = c
 
@@ -284,6 +286,7 @@ export const useChatStore = defineStore('chat', () => {
     setSelectedAgent,
     bindChatWorktree,
     unbindChatWorktree,
+    recordPlacement,
     setClaudeSessionId,
     clearChat,
     removeLastTurn,
@@ -360,6 +363,7 @@ export const useChatStore = defineStore('chat', () => {
     requestRevealMessage,
     takeRevealMessage,
     getChatSessionFor,
+    placementFor,
     getPermissionsFor,
     getTasksFor,
     addMessageTo,

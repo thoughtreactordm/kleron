@@ -16,6 +16,7 @@ import type {
   UpsertAgentRunInput,
   UpsertSubagentRunInput
 } from '@shared/chatDb'
+import type { ChatPlacementReason } from '@shared/chatPlacement'
 import type { PermissionDecision } from '@shared/permissions'
 import type { SessionStopReason } from '@shared/sessionStop'
 import type {
@@ -114,6 +115,8 @@ export const chatApi = {
     brand?: AgentBrand
     agentLabel?: string
     fafo?: boolean
+    placement?: ChatPlacementReason
+    movedFrom?: string
   }) => invokeIpc('claudeStream:start', opts),
   claudeStreamSendUser: (conversationId: string, text: string, images?: AgentImageBlock[]) =>
     invokeIpc('claudeStream:sendUser', conversationId, text, images),

@@ -7,15 +7,18 @@ import {
 } from '@renderer/stores/__tests__/_harness'
 import { useChatStore, type QueuedChatMessage } from '@renderer/stores/chat'
 import type { AgentConfig } from '@renderer/types'
+import type { ChatPlacement } from '@shared/chatPlacement'
 
 // A conversation whose session is still alive in main, sent to after the
 // composer moved to another model: the next turn has to run on the new one.
 
-const resolveStreamCwdMock = vi.fn(async (opts: { fafo?: boolean }) =>
-  opts.fafo ? '/proj' : '/proj/.claude/worktrees/wt-1'
+const resolvePlacementMock = vi.fn(async (opts: { fafo?: boolean }): Promise<ChatPlacement> =>
+  opts.fafo
+    ? { cwd: '/proj', reason: 'fafo', at: 0 }
+    : { cwd: '/proj/.claude/worktrees/wt-1', reason: 'worktree-bound', at: 0 }
 )
 vi.mock('@renderer/composables/useKickoff', () => ({
-  useKickoff: () => ({ kickoff: vi.fn(), resolveStreamCwd: resolveStreamCwdMock })
+  useKickoff: () => ({ kickoff: vi.fn(), resolvePlacement: resolvePlacementMock })
 }))
 vi.mock('@renderer/composables/useAgentConfig', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@renderer/composables/useAgentConfig')>()),
@@ -212,6 +215,84 @@ describe('useChatSend: sending after the composer model changed', () => {
         fafo: false
       })
     )
+  })
+
+  describe('with no live session, as after a restart', () => {
+    const CHECKOUT: ChatPlacement = { cwd: '/proj', reason: 'fafo', at: 0 }
+    const OLD_WORKTREE: ChatPlacement = {
+      cwd: '/proj/.claude/worktrees/wt-old',
+      reason: 'worktree-bound',
+      at: 0
+    }
+
+    async function sendAfterRestart(
+      agent: AgentConfig,
+      last: ChatPlacement | null,
+      fafo: boolean
+    ): Promise<{ start: Record<string, unknown>; prompt: string }> {
+      selected = { ...agent, supportsResume: true }
+      chat.addMessageTo(CONV, {
+        id: 'u0',
+        role: 'user',
+        content: 'earlier question',
+        timestamp: '2026-12-21T00:00:00Z'
+      })
+      const session = chat.getChatSessionFor(CONV)
+      session.claudeSessionId = 'old-session'
+      session.agentId = agent.id
+      if (last) chat.recordPlacement(CONV, last)
+      liveSessionOn(selected)
+      const starts = h.api.claudeStreamStart as Mock
+      const alive = h.api.claudeStreamIsAlive as Mock
+      alive.mockImplementation(async () => starts.mock.calls.length > 0)
+      h.api.claudeStreamGetAgent = vi.fn(async () => null)
+      chat.setFafoFor(CONV, fafo)
+
+      await useChatSend().sendMessage(CONV, queued('u1', 'go on'))
+      return {
+        start: starts.mock.calls[0][0],
+        prompt: (h.api.claudeStreamSendUser as Mock).mock.calls[0][1]
+      }
+    }
+
+    it('starts fresh, with the thread, when FAFO was switched', async () => {
+      const { start, prompt } = await sendAfterRestart(OPUS, CHECKOUT, false)
+      expect(start).toMatchObject({ resumeSessionId: undefined, movedFrom: '/proj' })
+      expect(prompt).toContain('<conversation_history>')
+      expect(prompt).toContain('working folder changed from /proj to')
+    })
+
+    it('resumes and tells the agent once when the folder changed by itself', async () => {
+      const { start, prompt } = await sendAfterRestart(OPUS, OLD_WORKTREE, false)
+      expect(start).toMatchObject({
+        resumeSessionId: 'old-session',
+        movedFrom: OLD_WORKTREE.cwd
+      })
+      expect(prompt).toContain('working folder changed')
+      expect(prompt).not.toContain('<conversation_history>')
+
+      await useChatSend().sendMessage(CONV, queued('u2', 'and then'))
+      const second = (h.api.claudeStreamSendUser as Mock).mock.calls[1][1] as string
+      expect(second).not.toContain('working folder changed')
+    })
+
+    it('starts fresh in a new folder on a brand not known to resume there', async () => {
+      const codex = { ...OPUS, id: 'codex', brand: 'openai', model: 'gpt' } as AgentConfig
+      const { start } = await sendAfterRestart(codex, OLD_WORKTREE, false)
+      expect(start).toMatchObject({ resumeSessionId: undefined })
+    })
+
+    it('resumes as before when the folder is the same, or there is no record', async () => {
+      const same = await sendAfterRestart(OPUS, CHECKOUT, true)
+      expect(same.start).toMatchObject({ resumeSessionId: 'old-session', movedFrom: undefined })
+      expect(same.prompt).toBe('go on')
+    })
+
+    it('resumes a chat from before the record existed', async () => {
+      const { start, prompt } = await sendAfterRestart(OPUS, null, false)
+      expect(start).toMatchObject({ resumeSessionId: 'old-session', movedFrom: undefined })
+      expect(prompt).toBe('go on')
+    })
   })
 
   it('reuses the live session when FAFO mode is unchanged', async () => {

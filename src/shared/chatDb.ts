@@ -1,7 +1,8 @@
 import type { ChatMessagePart, ChatMessageRole } from './chat'
+import type { ChatPlacement } from './chatPlacement'
 import type { BackgroundTask, CompactionTrigger, SubagentStep, UsageSource } from './streamEvents'
 
-/** Composer agent + effort for a conversation. FAFO is never persisted. */
+/** Composer agent + effort for a conversation. FAFO is not here: `ChatPlacement` says what the chat last ran with. */
 export interface PersistedComposerSelection {
   agentId: string | null
   effort: string | null
@@ -29,6 +30,8 @@ export interface Conversation {
   spinOffSource?: ChatSpinOffSource | null
   /** Context compactions recorded on this chat (spec-chat-compaction CC3). */
   compactionCount?: number
+  /** Where the agent last ran, and why. Null until a session has started. */
+  placement?: ChatPlacement | null
 }
 
 /**
@@ -107,6 +110,8 @@ export interface UpdateConversationInput {
   cwd?: string | null
   /** Update or clear spin-off provenance metadata (WS65-1). */
   spinOffSource?: ChatSpinOffSource | null
+  /** Record where a session just started. */
+  placement?: ChatPlacement
 }
 
 export interface CreateMessageInput {

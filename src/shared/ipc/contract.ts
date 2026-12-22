@@ -286,6 +286,7 @@ import type {
   WidgetScaffoldResult
 } from '../widgetScaffold'
 import type { ModelChangedEvent } from '../projectModel'
+import type { ChatPlacementReason } from '../chatPlacement'
 import type { SessionStopReason } from '../sessionStop'
 import type {
   WikiBacklink,
@@ -911,6 +912,10 @@ export interface IpcInvokeMap {
     agentLabel?: string
     /** Whether the session was started in FAFO mode (live branch, no worktree). */
     fafo?: boolean
+    /** Why it runs in `cwd`, for the session's log line. */
+    placement?: ChatPlacementReason
+    /** The folder the chat ran in before, when this start moves it. For the same line. */
+    movedFrom?: string
   }) => string
   'claudeStream:sendUser': (
     conversationId: string,

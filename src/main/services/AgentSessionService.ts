@@ -33,6 +33,7 @@ import { museAcpSession } from '../adapters/muse/session'
 import type { AgentBrand } from '../../shared/adapters/types'
 import { isHttpAgenticBrand, manualCompactOf } from '../../shared/adapters'
 import type { ChatCompactResult } from '@shared/chat'
+import type { ChatPlacementReason } from '@shared/chatPlacement'
 import { AGENT_BRAND_LABELS } from '@shared/agentBrands'
 import { getDiagnosticsLog } from '../diagnostics/mainDiagnostics'
 import { recordDiagnostic } from '../diagnostics/record'
@@ -62,6 +63,9 @@ export interface AgentSessionStartOpts extends StreamSessionStartOpts {
   agentLabel?: string
   /** Whether the session was started in FAFO mode (live branch, bypassing worktree isolation). */
   fafo?: boolean
+  /** Why it runs in `cwd`, and the folder it ran in before when that changed. Logged only. */
+  placement?: ChatPlacementReason
+  movedFrom?: string
 }
 
 /**
@@ -212,6 +216,8 @@ export class AgentSessionService {
         brand,
         cwd: opts.cwd,
         fafo: opts.fafo ?? null,
+        placement: opts.placement ?? null,
+        ...(opts.movedFrom && { movedFrom: opts.movedFrom }),
         resumed: !!opts.resumeSessionId
       }
     })

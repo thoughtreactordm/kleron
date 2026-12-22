@@ -1,6 +1,7 @@
 // Turn control for chat: session ids, clear, rewind/retry, and stop with stop markers.
 import { forkMarkerKey } from '@renderer/composables/useAgentConfig'
 import { useUsageStore } from '@renderer/stores/usage'
+import { placementChangeText, samePlace, type ChatPlacement } from '@shared/chatPlacement'
 import { STOP_MARKER_TOKEN, type StopMarkKind } from '@shared/chatStopMarker'
 import { stopMarkerKind } from '@renderer/utils/conversationHistory'
 import type { ChatMessage } from '../../types'
@@ -57,6 +58,29 @@ export function createTurns(c: TurnsContext) {
   }
 
   onAppEvent('worktree:conversation-unbound', ({ convId }) => unbindChatWorktree(convId))
+
+  /** A session of `convId` just started here. A chat that moved gets one line saying so. */
+  function recordPlacement(convId: string, placement: ChatPlacement): void {
+    const state = ensureConvState(convId)
+    const before = state.placement
+    state.placement = placement
+    runConvWrite(convId, 'chat folder', () =>
+      window.api.chatUpdateConversation(convId, { placement })
+    ).catch(reportPersistFailure('chat folder'))
+
+    if (!before || samePlace(before, placement)) return
+    const line: ChatMessage = {
+      id: crypto.randomUUID(),
+      role: 'system',
+      content: placementChangeText(before, placement),
+      timestamp: new Date().toISOString()
+    }
+    // Above the reply that is about to stream.
+    const at = state.messages.at(-1)?.streaming ? state.messages.length - 1 : state.messages.length
+    state.messages.splice(at, 0, line)
+    notifyScroll()
+    persistMessage(convId, line).catch(reportPersistFailure('folder change line'))
+  }
 
   function setClaudeSessionId(sessionId: string, terminalId?: string): void {
     const convKey = terminalId
@@ -309,6 +333,7 @@ export function createTurns(c: TurnsContext) {
   return {
     bindChatWorktree,
     unbindChatWorktree,
+    recordPlacement,
     setClaudeSessionId,
     clearChat,
     removeLastTurn,

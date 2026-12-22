@@ -9,7 +9,10 @@ import type { AgentConfig, ChatMessage } from '@renderer/types'
 const notify = vi.hoisted(() => vi.fn())
 vi.mock('@renderer/utils/notifyError', () => ({ notifyError: notify }))
 vi.mock('@renderer/composables/useKickoff', () => ({
-  useKickoff: () => ({ kickoff: vi.fn(), resolveStreamCwd: vi.fn(async () => '/proj') })
+  useKickoff: () => ({
+    kickoff: vi.fn(),
+    resolvePlacement: vi.fn(async () => ({ cwd: '/proj', reason: 'fafo', at: 0 }))
+  })
 }))
 vi.mock('@renderer/composables/useAgentConfig', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@renderer/composables/useAgentConfig')>()),

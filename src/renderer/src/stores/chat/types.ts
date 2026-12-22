@@ -1,5 +1,6 @@
 // Types for the chat store's internal modules (WS47-6).
 
+import type { ChatPlacement } from '@shared/chatPlacement'
 import type { AgentBrand } from '@shared/adapters/types'
 import type { ChatMessage, EffortLevel } from '../../types'
 import type { AgentConfigReport, BackgroundTask } from '@shared/streamEvents'
@@ -133,10 +134,12 @@ export interface ConversationState {
   agentReportedConfig: AgentConfigReport | null
   /**
    * FAFO ("Fuck Around and Find Out") — next kickoff runs in the project root
-   * on the current branch, bypassing worktree isolation. Per-chat, but never
-   * persisted across reloads on purpose.
+   * on the current branch, bypassing worktree isolation. Per chat. What the
+   * user asked for next; a restart sets it back to what `placement` last ran with.
    */
   fafoMode: boolean
+  /** Where this chat's agent last ran, and why. Null until a session has started. */
+  placement: ChatPlacement | null
   /** Unsent composer text. Survives panel unmount/remount for this conversation. */
   draft: string
   /** Prior submitted prompts for up/down navigation in this conversation. */

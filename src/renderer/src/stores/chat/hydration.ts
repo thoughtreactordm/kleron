@@ -329,7 +329,9 @@ export function createHydration(c: HydrationContext) {
         state.effort = parseEffort(conv.composerSelection.effort)
         ensureModelsForAgent(state.agentId)
       }
-      state.fafoMode = false
+      // Carry on where the chat was: a restart must not move it out of the user's checkout, or into it.
+      state.placement = conv?.placement ?? null
+      state.fafoMode = state.placement?.reason === 'fafo'
       state.hydrated = true
 
       // A subagent often finishes after its spawning message was saved, so its card is backfilled

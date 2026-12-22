@@ -11,6 +11,7 @@ import type { AgentConfig, ChatMessage } from '@renderer/types'
 import type { AgentImageBlock } from '@shared/agentImages'
 import type { StreamEvent } from '@shared/streamEvents'
 import type { SessionStopReason } from '@shared/sessionStop'
+import { IsolationFailedError, placementChangeNote, samePlace } from '@shared/chatPlacement'
 import { buildEmulatedPlanPrompt, isHttpAgenticBrand } from '@shared/adapters'
 import { AGENT_BRAND_LABELS } from '@shared/agentBrands'
 import { normalizeReasoningEffort } from '@shared/modelCapabilities'
@@ -87,6 +88,12 @@ function buildContextEnrichedPrompt(
 const owedHistory = new Set<string>()
 
 /**
+ * What a chat's agent still has to be told about its folder changing. Kept until
+ * a message carrying it is accepted, so a Stop or a failed send can't lose it.
+ */
+const owedMoveNote = new Map<string, string>()
+
+/**
  * Why a chat on this agent can't compact its context on request, or null when
  * it can (spec-chat-compaction CC4). The text is a disabled control's tooltip.
  */
@@ -117,7 +124,7 @@ export interface SendMessageOptions {
 export function useChatSend() {
   const chatStore = useChatStore()
   const settingsStore = useSettingsStore()
-  const { kickoff, resolveStreamCwd } = useKickoff()
+  const { kickoff, resolvePlacement } = useKickoff()
 
   /**
    * Record the turn's git baseline, add and persist the user bubble, and kick
@@ -277,23 +284,33 @@ export function useChatSend() {
         const session = chatStore.getChatSessionFor(convId)
         const messages = chatStore.getMessagesFor(convId)
 
-        // Capture resume eligibility BEFORE resolving the worktree — creating a
-        // fresh worktree binds the agent id into chatSession, and we don't want
-        // that to retroactively change this turn's resume decision. When FAFO
-        // flipped mid-chat, skip resuming the session from the other cwd so the
-        // fresh process starts cleanly on the new branch/worktree with history.
-        const resumeSessionId =
-          !fafoChanged && agent.supportsResume ? resumeSessionFor(session, agent) : undefined
-        const forkSession = !!resumeSessionId && forkSessionFor(session, agent)
+        // Copied BEFORE resolving the worktree: creating a fresh one binds the
+        // agent id into chatSession, and that must not change this turn's resume
+        // decision below.
+        const sessionBefore = { ...session }
 
         // Restore worktree-create + FAFO on the stream path (B3): FAFO off →
         // create-or-reuse an isolated worktree; FAFO on → run on the live branch.
-        const streamCwd = await resolveStreamCwd({
+        const placement = await resolvePlacement({
           agent,
           conversationId: convId,
           terminalId,
           fafo
         })
+
+        // The saved record, not a live session, says where the chat last ran: a
+        // restart, an idle timeout or a lost worktree leaves no session to ask.
+        const last = chatStore.placementFor(convId)
+        const moved = !!last && !samePlace(last, placement)
+        const fafoSwitched =
+          fafoChanged || (moved && (last.reason === 'fafo') !== (placement.reason === 'fafo'))
+        if (moved) owedMoveNote.set(convId, placementChangeNote(last, placement))
+        // The user switching FAFO asks for a fresh session. Any other move keeps
+        // the agent's own context, where resuming from a new folder is known to work.
+        const canResume = !fafoSwitched && (!moved || (agent.brand ?? 'claude') === 'claude')
+        const resumeSessionId =
+          canResume && agent.supportsResume ? resumeSessionFor(sessionBefore, agent) : undefined
+        const forkSession = !!resumeSessionId && forkSessionFor(sessionBefore, agent)
 
         // Genuine PRIOR history only — the current turn's user message (appended
         // before this send) must not count, or a fresh/cleared conversation would
@@ -336,7 +353,9 @@ export function useChatSend() {
 
         const startOpts = {
           conversationId: convId,
-          cwd: streamCwd,
+          cwd: placement.cwd,
+          placement: placement.reason,
+          movedFrom: moved ? last.cwd : undefined,
           model: agent.model,
           effort: startEffort ?? undefined,
           resumeSessionId,
@@ -367,6 +386,8 @@ export function useChatSend() {
           // latest checkpoint on) unless that read failed (spec-chat-compaction CC6).
           resumed = !(await window.api.claudeStreamLostResume(convId))
         }
+
+        chatStore.recordPlacement(convId, placement)
 
         // Capture which brand/agent actually started this stream — unconditionally,
         // not only when bindChatWorktree fires (worktree-creation paths only) — so
@@ -473,8 +494,15 @@ export function useChatSend() {
         return
       }
 
+      // A slash command must stay first in its message: the note waits for the next one.
+      const moveNote = prompt.trimStart().startsWith('/') ? undefined : owedMoveNote.get(convId)
+      if (moveNote) effectivePrompt = `${moveNote}\n\n${effectivePrompt}`
+
       const sent = await window.api.claudeStreamSendUser(convId, effectivePrompt, imageBlocks)
-      if (sent) owedHistory.delete(convId)
+      if (sent) {
+        owedHistory.delete(convId)
+        if (moveNote) owedMoveNote.delete(convId)
+      }
       if (!sent) {
         chatStore.completeAgentMessage(terminalId, false, 'error')
         notifyError({
@@ -487,13 +515,21 @@ export function useChatSend() {
       // Worktree-create or process-spawn failed: clear the placeholder so it
       // doesn't hang as a perpetual spinner, and surface the error.
       chatStore.completeAgentMessage(terminalId, false, 'error')
-      notifyError({
-        title: 'Failed to start agent',
-        error: err,
-        actions: onRetry
-          ? [{ label: 'Retry', icon: 'i-tabler-rotate', onClick: onRetry }]
-          : undefined
-      })
+      const actions = onRetry
+        ? [{ label: 'Retry', icon: 'i-tabler-rotate', onClick: onRetry }]
+        : undefined
+      // Running in the user's own checkout is their choice to make, not a fallback.
+      if (actions && onRetry && err instanceof IsolationFailedError && chatStore.fafoAllowed) {
+        actions.push({
+          label: 'Run in my checkout',
+          icon: 'i-tabler-bomb',
+          onClick: () => {
+            chatStore.setFafoFor(convId, true)
+            onRetry()
+          }
+        })
+      }
+      notifyError({ title: 'Failed to start agent', error: err, actions })
     }
   }
 

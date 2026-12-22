@@ -15,6 +15,25 @@
       @select="chatStore.setConversationCwd(convId, $event)"
     />
     <UTooltip
+      v-if="!embedded && placement"
+      :text="placementTooltip"
+    >
+      <div
+        class="flex items-center gap-1.5 px-2 py-0.5 text-xs leading-none select-none"
+        :class="placementMoves ? 'text-warning' : 'text-muted'"
+      >
+        <UIcon
+          :name="placementIcon"
+          class="size-3.5 shrink-0"
+        />
+        <span
+          v-if="!iconOnly"
+          class="max-w-40 truncate"
+          >{{ placementText }}</span
+        >
+      </div>
+    </UTooltip>
+    <UTooltip
       v-if="!embedded && chatStore.fafoAllowed"
       :text="fafoTooltip"
     >
@@ -54,6 +73,8 @@
 import { computed } from 'vue'
 import { useChatStore } from '@renderer/stores/chat'
 import { useWorkspaceStore } from '@renderer/stores/workspace'
+import { useWorktreesStore } from '@renderer/stores/worktrees'
+import { inWorktree, placementLabel } from '@shared/chatPlacement'
 import WorkspaceRootPicker from '../shared/WorkspaceRootPicker.vue'
 
 const props = defineProps<{
@@ -71,6 +92,7 @@ const props = defineProps<{
 
 const chatStore = useChatStore()
 const workspaceStore = useWorkspaceStore()
+const worktreesStore = useWorktreesStore()
 
 const convId = computed(() => props.conversationId ?? null)
 const composerFafo = computed<boolean>({
@@ -83,6 +105,35 @@ const fafoTooltip = computed(() =>
     ? 'FAFO ON — agent will run on your current branch with no worktree.'
     : 'FAFO — run without a worktree on the current branch.'
 )
+
+// ── Where the chat runs now ──────────────────────────────────────────────
+// The FAFO switch is what the user asked for next; this is where the agent last
+// ran. They differ until the next message, which is when a chat moves.
+const placement = computed(() => chatStore.placementFor(convId.value))
+const placementMoves = computed(() => {
+  const p = placement.value
+  if (!p) return false
+  return composerFafo.value ? inWorktree(p) : p.reason === 'fafo'
+})
+const placementIcon = computed(() =>
+  placement.value && inWorktree(placement.value) ? 'i-tabler-git-branch' : 'i-tabler-folder'
+)
+const placementText = computed(() => {
+  const p = placement.value
+  if (!p) return ''
+  if (placementMoves.value) return 'Moves on next message'
+  const label = placementLabel(p)
+  return label.charAt(0).toUpperCase() + label.slice(1)
+})
+const placementTooltip = computed(() => {
+  const p = placement.value
+  if (!p) return ''
+  const live = p.worktreeId ? worktreesStore.byId(p.worktreeId) : undefined
+  const branch = live?.branch ?? p.branch
+  const where = `This chat is working in ${placementLabel(p)}${branch ? `, on ${branch}` : ''}.`
+  const next = composerFafo.value ? 'your checkout' : 'a worktree'
+  return `${where}${placementMoves.value ? ` Your next message moves it to ${next}.` : ''}\n${p.cwd}`
+})
 
 // ── Working directory picker (WS19-14) ───────────────────────────────────
 // The conversation pins a working directory at creation (default: the active
@@ -106,7 +157,7 @@ const cwdTooltip = computed(
 
 /** Whether any secondary control is visible — lets the bar hide an empty popover. */
 const hasControls = computed(
-  () => showCwdPicker.value || (!props.embedded && chatStore.fafoAllowed)
+  () => showCwdPicker.value || (!props.embedded && (chatStore.fafoAllowed || !!placement.value))
 )
 
 defineExpose({ hasControls })

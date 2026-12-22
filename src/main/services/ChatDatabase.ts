@@ -11,6 +11,7 @@ import {
   CHAT_MESSAGES_PAGE_SIZE,
   CHAT_SPIN_OFF_ELEMENT_KINDS
 } from '../../shared/chatDb'
+import { parsePlacement } from '../../shared/chatPlacement'
 import { STOP_MARKER_LIKE, STOP_MARKER_PREFIX } from '../../shared/chatStopMarker'
 import { remapLegacyLucideIcon } from '../../shared/legacyLucideIcons'
 import type {
@@ -266,6 +267,8 @@ interface ConversationRow {
   spin_off_source: string | null
   // Compactions recorded (027, WS62).
   compaction_count?: number
+  // Where the agent last ran (029).
+  placement?: string | null
 }
 
 const VALID_SPIN_OFF_ELEMENT_KINDS = new Set<string>(CHAT_SPIN_OFF_ELEMENT_KINDS)
@@ -399,7 +402,8 @@ function rowToConversation(row: ConversationRow): Conversation {
     groupId: row.group_id ?? null,
     handoffFromId: row.handoff_from_id ?? null,
     spinOffSource: parseSpinOffSource(row.spin_off_source),
-    compactionCount: row.compaction_count ?? 0
+    compactionCount: row.compaction_count ?? 0,
+    placement: parsePlacement(row.placement)
   }
 }
 
@@ -561,6 +565,10 @@ export function updateConversation(
     const validated = validateSpinOffSource(input.spinOffSource)
     sets.push('spin_off_source = @spinOffSource')
     params.spinOffSource = validated ? JSON.stringify(validated) : null
+  }
+  if (input.placement !== undefined) {
+    sets.push('placement = @placement')
+    params.placement = JSON.stringify(input.placement)
   }
 
   if (sets.length === 0) return

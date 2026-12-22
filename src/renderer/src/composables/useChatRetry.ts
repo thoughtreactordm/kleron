@@ -1,7 +1,7 @@
 import { ref, type ComputedRef, type Ref, type WritableComputedRef } from 'vue'
 import { useChatStore } from '@renderer/stores/chat'
 import { useSettingsStore } from '@renderer/stores/settings'
-import { useAppStore } from '@renderer/stores/app'
+import { useKickoff } from './useKickoff'
 import { notifyError } from '@renderer/utils/notifyError'
 import { inlineImageBlocks, type AgentImageBlock } from '@shared/agentImages'
 import { normalizeReasoningEffort } from '@shared/modelCapabilities'
@@ -35,7 +35,7 @@ export interface ChatRetry {
 export function useChatRetry(opts: ChatRetryOptions): ChatRetry {
   const chatStore = useChatStore()
   const settingsStore = useSettingsStore()
-  const appStore = useAppStore()
+  const { resolvePlacement } = useKickoff()
   const retryPayload = ref<{ content: string; displayContent: string } | null>(null)
 
   async function retryLastMessage(): Promise<void> {
@@ -99,13 +99,6 @@ export function useChatRetry(opts: ChatRetryOptions): ChatRetry {
     // 3. Start a fresh session (never --resume for retry — the backend session
     //    still holds the turn we just removed, so resuming creates a context
     //    mismatch; a fresh session + replay gives correct semantics)
-    // Empty when no project is open (welcome chat) — main resolves to home dir.
-    const cwd = appStore.currentProject?.path ?? ''
-
-    const session = chatStore.getChatSessionFor(convId)
-    let streamCwd = cwd
-    if (session.worktreePath) streamCwd = session.worktreePath
-
     const sendEffort = chatStore.effectiveEffortFor(opts.composerKey.value)
     const retryEffort =
       agent.brand === 'openai' && agent.capability && sendEffort
@@ -126,14 +119,19 @@ export function useChatRetry(opts: ChatRetryOptions): ChatRetry {
       chatStore.beginReplay(terminalId)
     }
     try {
+      const fafo = chatStore.fafoFor(convId)
+      const placement = await resolvePlacement({ agent, conversationId: convId, terminalId, fafo })
       await window.api.claudeStreamStart({
         conversationId: convId,
-        cwd: streamCwd,
+        cwd: placement.cwd,
+        placement: placement.reason,
         model: agent.model,
         effort: retryEffort ?? undefined,
         brand: agent.brand,
-        agentLabel: agent.label
+        agentLabel: agent.label,
+        fafo
       })
+      chatStore.recordPlacement(convId, placement)
     } catch (err) {
       chatStore.endReplay()
       // The turn is already gone from the thread: keep the prompt to send again.

@@ -6,9 +6,10 @@ import { useWorktreesStore } from '../worktrees'
 import { useAppStore } from '../app'
 import { useSettingsStore } from '../settings'
 import type { AgentConfig, Project } from '../../types'
+import { IsolationFailedError } from '@shared/chatPlacement'
 
 // ---------------------------------------------------------------------------
-// B3: worktree-create + FAFO honoring on the stream path. `resolveStreamCwd`
+// B3: worktree-create + FAFO honoring on the stream path. `resolvePlacement`
 // is the shared helper streamSessionKickoff (Chat.vue) delegates to, so these
 // guard its create / reuse / FAFO / fallback decisions directly.
 // ---------------------------------------------------------------------------
@@ -19,7 +20,7 @@ function openProject(path = '/proj'): void {
   useAppStore().currentProject = { path, name: 'proj' } as Project
 }
 
-describe('useKickoff.resolveStreamCwd — stream-path worktrees (B3)', () => {
+describe('useKickoff.resolvePlacement — stream-path worktrees (B3)', () => {
   let h: ApiMock
   let chat: ReturnType<typeof useChatStore>
   let worktrees: ReturnType<typeof useWorktreesStore>
@@ -49,9 +50,9 @@ describe('useKickoff.resolveStreamCwd — stream-path worktrees (B3)', () => {
       terminalId: 'stream:c1',
       createdAt: '2026-06-01T00:00:00Z'
     })
-    const { resolveStreamCwd } = useKickoff()
+    const { resolvePlacement } = useKickoff()
 
-    const cwd = await resolveStreamCwd({
+    const { cwd, reason } = await resolvePlacement({
       agent,
       conversationId: 'c1',
       terminalId: 'stream:c1',
@@ -59,6 +60,7 @@ describe('useKickoff.resolveStreamCwd — stream-path worktrees (B3)', () => {
     })
 
     expect(cwd).toBe('/proj/.claude/worktrees/wt-c1')
+    expect(reason).toBe('worktree-created')
     // Bound to the conversation's chatSession for reuse next turn.
     expect(chat.chatSession.worktreeId).toBe('wt-c1')
     expect(chat.chatSession.worktreePath).toBe('/proj/.claude/worktrees/wt-c1')
@@ -67,9 +69,9 @@ describe('useKickoff.resolveStreamCwd — stream-path worktrees (B3)', () => {
   })
 
   it('FAFO on → runs in the project root, creates no worktree, leaves chatSession untouched', async () => {
-    const { resolveStreamCwd } = useKickoff()
+    const { resolvePlacement } = useKickoff()
 
-    const cwd = await resolveStreamCwd({
+    const { cwd, reason } = await resolvePlacement({
       agent,
       conversationId: 'c1',
       terminalId: 'stream:c1',
@@ -77,6 +79,7 @@ describe('useKickoff.resolveStreamCwd — stream-path worktrees (B3)', () => {
     })
 
     expect(cwd).toBe('/proj')
+    expect(reason).toBe('fafo')
     expect(h.api.worktreeCreate).not.toHaveBeenCalled()
     expect(chat.chatSession.worktreeId).toBeUndefined()
     expect(worktrees.activeWorktrees).toEqual([])
@@ -94,9 +97,9 @@ describe('useKickoff.resolveStreamCwd — stream-path worktrees (B3)', () => {
       createdAt: '2026-06-01T00:00:00Z'
     })
     chat.setFafoFor('c1', true)
-    const { resolveStreamCwd } = useKickoff()
+    const { resolvePlacement } = useKickoff()
 
-    const cwd = await resolveStreamCwd({
+    const { cwd, reason } = await resolvePlacement({
       agent,
       conversationId: 'c1',
       terminalId: 'stream:c1',
@@ -104,6 +107,7 @@ describe('useKickoff.resolveStreamCwd — stream-path worktrees (B3)', () => {
     })
 
     expect(cwd).toBe('/proj/.claude/worktrees/wt-c1')
+    expect(reason).toBe('worktree-created')
     expect(h.api.worktreeCreate).toHaveBeenCalledOnce()
     // The toggle itself reads as off, so every other kickoff path agrees.
     expect(chat.fafoFor('c1')).toBe(false)
@@ -111,9 +115,9 @@ describe('useKickoff.resolveStreamCwd — stream-path worktrees (B3)', () => {
 
   it('reuses the already-bound worktree instead of creating a new one', async () => {
     chat.bindChatWorktree('wt-existing', '/proj/.claude/worktrees/wt-existing', 'claude')
-    const { resolveStreamCwd } = useKickoff()
+    const { resolvePlacement } = useKickoff()
 
-    const cwd = await resolveStreamCwd({
+    const { cwd, reason } = await resolvePlacement({
       agent,
       conversationId: 'c1',
       terminalId: 'stream:c1',
@@ -121,16 +125,28 @@ describe('useKickoff.resolveStreamCwd — stream-path worktrees (B3)', () => {
     })
 
     expect(cwd).toBe('/proj/.claude/worktrees/wt-existing')
+    expect(reason).toBe('worktree-bound')
     expect(h.api.worktreeCreate).not.toHaveBeenCalled()
   })
 
-  it('falls back to the project root when worktree creation fails', async () => {
+  it("refuses to run in the user's checkout when a worktree can't be made", async () => {
     ;(h.api.worktreeCreate as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
       new Error('git exploded')
     )
-    const { resolveStreamCwd } = useKickoff()
+    const { resolvePlacement } = useKickoff()
 
-    const cwd = await resolveStreamCwd({
+    await expect(
+      resolvePlacement({ agent, conversationId: 'c1', terminalId: 'stream:c1', fafo: false })
+    ).rejects.toBeInstanceOf(IsolationFailedError)
+  })
+
+  it('runs in the folder when it is not a git repository: there is nothing to isolate', async () => {
+    ;(h.api.worktreeCreate as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
+      new Error('fatal: not a git repository (or any of the parent directories): .git')
+    )
+    const { resolvePlacement } = useKickoff()
+
+    const { cwd, reason } = await resolvePlacement({
       agent,
       conversationId: 'c1',
       terminalId: 'stream:c1',
@@ -138,6 +154,7 @@ describe('useKickoff.resolveStreamCwd — stream-path worktrees (B3)', () => {
     })
 
     expect(cwd).toBe('/proj')
+    expect(reason).toBe('no-git')
     expect(chat.chatSession.worktreeId).toBeUndefined()
   })
 })
