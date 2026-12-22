@@ -33,6 +33,7 @@ import { useDialog } from './useDialog'
 import { useProjectPicker } from './useProjectPicker'
 import { useSpeech, speakableText } from './useSpeech'
 import { useSpeechToText } from './useSpeechToText'
+import { useChatSend } from './useChatSend'
 import { useChatSpinOff } from './useChatSpinOff'
 import { resolvedColorMode } from './useThemeSync'
 import { openSettingsAt } from './openSettingsAt'
@@ -112,6 +113,7 @@ export const DIRECT_GLOBAL_SHORTCUT_ACTIONS: ReadonlySet<ShortcutAction> = new S
   'chat.fafo.toggle',
   'chat.queue.pushNext',
   'chat.stopDelegates',
+  'chat.continueTurn',
   'chat.speech.speakMessage',
   'chat.speech.stop',
   'chat.speech.dictate',
@@ -189,6 +191,7 @@ export function useAppShortcuts(): AppShortcuts {
   const store = useAppStore()
   const chatStore = useChatStore()
   const backgroundTasks = useBackgroundTasksStore()
+  const { continueTurn } = useChatSend()
   const terminalStore = useTerminalStore()
   const layoutStore = useLayoutStore()
   const previewSessionsStore = usePreviewSessionsStore()
@@ -393,6 +396,19 @@ export function useAppShortcuts(): AppShortcuts {
         const convId = chatStore.currentConversationId
         if (!convId || !backgroundTasks.hasDelegates(convId)) return false
         void backgroundTasks.stopDelegates(convId)
+        return true
+      }
+    ],
+    // Free when the last turn was not cut off.
+    [
+      'chat.continueTurn',
+      () => {
+        const convId = chatStore.currentConversationId
+        const cutOff = chatStore.cutOffFor(convId)
+        if (!convId || !cutOff) return false
+        continueTurn(convId, cutOff.reason).catch((error) =>
+          notifyError({ title: "Couldn't continue the turn", error })
+        )
         return true
       }
     ],

@@ -51,6 +51,7 @@ export function stopMarkerKind(msg: { role: string; content: string }): StopMark
   if (msg.role !== 'system') return null
   if (msg.content === STOP_MARKER_TOKEN.cancelled) return 'cancelled'
   if (msg.content === STOP_MARKER_TOKEN.stopped) return 'stopped'
+  if (msg.content === STOP_MARKER_TOKEN.interrupted) return 'interrupted'
   return null
 }
 
@@ -63,7 +64,8 @@ export function displayTextOf(msg: { role: string; content: string }): string {
 /**
  * Transcript rows with each stop marker folded onto the message it follows:
  * `cancelled` onto the user prompt, `stopped` onto the agent reply. A marker
- * with no matching message before it stays a row of its own.
+ * with no matching message before it stays a row of its own, and `interrupted`
+ * always does: it says why and offers Continue.
  */
 export function foldStopMarkers<T extends { role: string; content: string }>(
   messages: readonly T[]
@@ -73,7 +75,8 @@ export function foldStopMarkers<T extends { role: string; content: string }>(
     const kind = stopMarkerKind(msg)
     const prev = rows[rows.length - 1]
     const target = kind === 'cancelled' ? 'user' : 'agent'
-    if (kind && prev && !prev.mark && prev.msg.role === target) prev.mark = kind
+    const folds = kind === 'cancelled' || kind === 'stopped'
+    if (folds && prev && !prev.mark && prev.msg.role === target) prev.mark = kind
     else rows.push({ msg })
   }
   return rows

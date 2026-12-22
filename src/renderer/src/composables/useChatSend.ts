@@ -11,6 +11,8 @@ import type { AgentConfig, ChatMessage } from '@renderer/types'
 import type { AgentImageBlock } from '@shared/agentImages'
 import type { StreamEvent } from '@shared/streamEvents'
 import type { SessionStopReason } from '@shared/sessionStop'
+import { continuePrompt } from '@shared/turnCutOff'
+import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
 import { IsolationFailedError, placementChangeNote, samePlace } from '@shared/chatPlacement'
 import { buildEmulatedPlanPrompt, isHttpAgenticBrand } from '@shared/adapters'
 import { AGENT_BRAND_LABELS } from '@shared/agentBrands'
@@ -573,6 +575,17 @@ export function useChatSend() {
     }
   }
 
+  /** Pick up a turn that was cut off, telling the agent why and what its delegates did since. */
+  async function continueTurn(convId: string, reason: SessionStopReason): Promise<void> {
+    await sendOrQueue(convId, {
+      id: crypto.randomUUID(),
+      agentPrompt: continuePrompt(reason, useBackgroundTasksStore().delegateCounts(convId)),
+      text: 'Continue',
+      displayContent: 'Continue',
+      queuedAt: new Date().toISOString()
+    })
+  }
+
   /**
    * Compact a conversation's agent context now, with an optional focus for
    * the summary (spec-chat-compaction CC4). Resumes the agent's session when
@@ -618,7 +631,14 @@ export function useChatSend() {
     }
   }
 
-  return { sendMessage, sendOrQueue, streamSessionKickoff, drainQueue, compactConversation }
+  return {
+    sendMessage,
+    sendOrQueue,
+    continueTurn,
+    streamSessionKickoff,
+    drainQueue,
+    compactConversation
+  }
 }
 
 /**

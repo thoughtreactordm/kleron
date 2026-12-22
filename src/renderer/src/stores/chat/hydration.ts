@@ -30,6 +30,7 @@ export function createHydration(c: HydrationContext) {
     ensureConvState,
     ensureModelsForAgent,
     getAgentById,
+    markCutOff,
     pendingPermissions,
     persistentStreamConvIds,
     readState,
@@ -133,6 +134,31 @@ export function createHydration(c: HydrationContext) {
     return trackPersist(msg.id, writeMessage(conversationId, msg))
   }
 
+  /**
+   * Saves `msg` once the write of the message it belongs to has settled. The wait is tracked under
+   * the new row's id, so a Retry that deletes it waits too.
+   */
+  function persistAfter(
+    conversationId: string,
+    msg: ChatMessage,
+    afterId?: string
+  ): Promise<boolean> {
+    const first = afterId ? inflightPersist.get(afterId) : undefined
+    if (!first) return persistMessage(conversationId, msg)
+    const run = first
+      .catch((err: unknown) => {
+        diagEvent(
+          'chat:persist',
+          'the message before a marker was not saved; its own failure was already reported',
+          { conversationId, messageId: afterId, error: serializeError(err) },
+          'debug'
+        )
+        return undefined
+      })
+      .then(() => persistMessage(conversationId, msg))
+    return trackPersist(msg.id, run)
+  }
+
   /** Chains behind any in-flight insert for the same id, so the row exists before the UPDATE runs. */
   function persistMessageUpdate(conversationId: string, msg: ChatMessage): Promise<boolean> {
     const prev = inflightPersist.get(msg.id)
@@ -182,8 +208,8 @@ export function createHydration(c: HydrationContext) {
       if (!stopMarkerKind(rawMsg)) {
         summary.messageCount += 1
         summary.lastMessagePreview = rawMsg.content
+        summary.updatedAt = Date.now()
       }
-      summary.updatedAt = Date.now()
     } else {
       await c.loadConversations()
     }
@@ -239,6 +265,13 @@ export function createHydration(c: HydrationContext) {
     return p.type === 'compaction-divider'
   }
 
+  /** The last prompt was never answered and Kleron has restarted since, so nothing will answer it. */
+  function leftUnanswered(conv: Conversation | null, messages: ChatMessage[]): boolean {
+    const last = messages.at(-1)
+    const ownChat = !!conv && (!conv.origin || conv.origin.kind === 'hub')
+    return ownChat && last?.role === 'user' && Date.parse(last.timestamp) < performance.timeOrigin
+  }
+
   function hydrateConversation(conversationId: string, restored?: Conversation): Promise<void> {
     const state = ensureConvState(conversationId)
     if (state.hydrated) return Promise.resolve()
@@ -280,6 +313,9 @@ export function createHydration(c: HydrationContext) {
       state.hasMoreOlder = page.hasMore
       state.loadingOlder = false
       seedCompaction(conversationId, conv?.compactionCount ?? 0, state.messages)
+      if (!alive && leftUnanswered(conv, state.messages)) {
+        markCutOff(conversationId, state, 'app-quit')
+      }
       state.cwd = conv?.cwd ?? null
 
       // Prefer the pinned composer selection's brand, then the legacy 'claude' key, so rows saved
@@ -403,6 +439,7 @@ export function createHydration(c: HydrationContext) {
     inflightPersist,
     trackPersist,
     persistMessage,
+    persistAfter,
     persistMessageUpdate,
     writeMessage,
     messageWindowSize,

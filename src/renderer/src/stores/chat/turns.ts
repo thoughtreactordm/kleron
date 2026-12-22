@@ -3,6 +3,7 @@ import { forkMarkerKey } from '@renderer/composables/useAgentConfig'
 import { useUsageStore } from '@renderer/stores/usage'
 import { placementChangeText, samePlace, type ChatPlacement } from '@shared/chatPlacement'
 import { STOP_MARKER_TOKEN, type StopMarkKind } from '@shared/chatStopMarker'
+import type { SessionStopReason } from '@shared/sessionStop'
 import { stopMarkerKind } from '@renderer/utils/conversationHistory'
 import type { ChatMessage } from '../../types'
 import { serializeError } from '@shared/diagnostics'
@@ -25,17 +26,18 @@ export function createTurns(c: TurnsContext) {
     ensureConvState,
     findStreamingMessage,
     inflightPersist,
+    isStreamingFor,
     keyFor,
     notifyScroll,
     ownerKeyOf,
+    persistAfter,
     persistMessage,
     readState,
     reportPersistFailure,
     resetViewState,
     runConvWrite,
     summaryOf,
-    terminalOwner,
-    trackPersist
+    terminalOwner
   } = c
 
   function bindChatWorktree(
@@ -165,11 +167,15 @@ export function createTurns(c: TurnsContext) {
     const agentMsg = msgs[agentIdx]
     const userMsg = userIdx >= 0 ? msgs[userIdx] : null
 
-    // The marker goes with its turn: "stopped" sits right after the reply, "cancelled" right after
-    // the prompt. Left behind, it would badge an earlier message or show as a stray row.
+    // The marker goes with its turn: "stopped" or "interrupted" sits right after the reply,
+    // "cancelled" right after the prompt. Left behind, it would badge an earlier message or show as
+    // a stray row.
     const markerAt = (i: number, kind: StopMarkKind): number =>
       i >= 0 && i < msgs.length && stopMarkerKind(msgs[i]) === kind ? i : -1
-    const stoppedIdx = markerAt(agentIdx + 1, 'stopped')
+    const stoppedIdx = Math.max(
+      markerAt(agentIdx + 1, 'stopped'),
+      markerAt(agentIdx + 1, 'interrupted')
+    )
     const cancelledIdx = userIdx >= 0 ? markerAt(userIdx + 1, 'cancelled') : -1
     const markers = [stoppedIdx, cancelledIdx].filter((i) => i !== -1).map((i) => msgs[i])
     for (const i of [stoppedIdx, agentIdx, cancelledIdx, userIdx].filter((i) => i !== -1)) {
@@ -287,32 +293,20 @@ export function createTurns(c: TurnsContext) {
       notifyScroll()
 
       if (mark.convKey !== DRAFT_KEY) {
-        // The marker takes the sortOrder right after its message, and its write waits for that message's
-        // own persist. The wait is tracked under the marker's id, so a Retry that deletes it waits too.
-        const convKey = mark.convKey
-        const marked = inflightPersist.get(mark.after)
-        const write = trackPersist(
-          marker.id,
-          marked
-            ? marked
-                .catch((err: unknown) => {
-                  diagEvent(
-                    'chat:persist',
-                    'the marked message write failed before the stop marker; its own failure was already reported',
-                    { conversationId: convKey, messageId: mark.after, error: serializeError(err) },
-                    'debug'
-                  )
-                  return undefined
-                })
-                .then(() => persistMessage(convKey, marker))
-            : persistMessage(convKey, marker)
-        )
-        write.catch(reportPersistFailure('stop marker'))
+        persistAfter(mark.convKey, marker, mark.after).catch(reportPersistFailure('stop marker'))
       }
     }
 
     if (reason === 'user' && prompt && !owner.draft.trim()) owner.draft = prompt
     return prompt
+  }
+
+  /** The cut-off turn a chat can continue: its marker is still the last row and nothing runs. */
+  function cutOffFor(convId: string | null): { id: string; reason: SessionStopReason } | null {
+    const last = readState(convId).messages.at(-1)
+    const part = last?.parts?.find((p) => p.type === 'cut-off')
+    if (!last || part?.type !== 'cut-off' || isStreamingFor(convId)) return null
+    return { id: last.id, reason: part.reason }
   }
 
   function stopParkedTurn(convId: string): void {
@@ -338,6 +332,7 @@ export function createTurns(c: TurnsContext) {
     clearChat,
     removeLastTurn,
     stopCurrentTurn,
+    cutOffFor,
     stopParkedTurn
   }
 }

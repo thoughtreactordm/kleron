@@ -75,6 +75,22 @@ describe('Queued delegate rows (WS21-20)', () => {
     expect(runningTask?.runningSiblings).toBeUndefined()
   })
 
+  it('counts finished delegates as well as open ones', () => {
+    const store = useBackgroundTasksStore()
+    const event = (id: string, status: 'running' | 'done'): void =>
+      store.ingestEvent({
+        type: status === 'done' ? 'agent:task-done' : 'agent:task-started',
+        agentId: 'detached:count-conv',
+        timestamp: Date.now(),
+        message: 'Delegate',
+        backgroundTask: makeDelegateTask(id, status)
+      })
+    event('dlg-1', 'running')
+    event('dlg-2', 'running')
+    event('dlg-1', 'done')
+    expect(store.delegateCounts('detached:count-conv')).toMatchObject({ done: 1, running: 1 })
+  })
+
   it('offers Stop delegates only while the chat has delegates, and with no turn running', async () => {
     const stop = vi.fn(async () => 2)
     window.api.claudeStreamStopDelegates = stop

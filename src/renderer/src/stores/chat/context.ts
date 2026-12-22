@@ -44,6 +44,7 @@ export interface LateBound {
   ): void
   persistMessage(conversationId: string, msg: ChatMessage): Promise<boolean>
   persistMessageUpdate(conversationId: string, msg: ChatMessage): Promise<boolean>
+  persistAfter(conversationId: string, msg: ChatMessage, afterId?: string): Promise<boolean>
   trackPersist<T>(id: string, p: Promise<T>): Promise<T>
   setClaudeSessionId(sessionId: string, terminalId?: string): void
   loadConversations(): Promise<void>

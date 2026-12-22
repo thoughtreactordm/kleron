@@ -50,7 +50,7 @@ export function useAgentCommands(): void {
   const { requestClearHistory } = useClearRunHistory()
   const toast = useToast()
   const spinOff = useChatSpinOff()
-  const { compactConversation } = useChatSend()
+  const { compactConversation, continueTurn } = useChatSend()
   const { distillToWiki } = useChatDistill()
 
   // Global chat shortcuts target the *visibly active* chat panel. When no chat
@@ -262,6 +262,19 @@ export function useAgentCommands(): void {
       return
     }
     void backgroundTasksStore.stopDelegates(convId)
+  })
+
+  registerAction('chat:continue-turn', () => {
+    if (!requireActiveChat()) return
+    const convId = chatStore.currentConversationId
+    const cutOff = chatStore.cutOffFor(convId)
+    if (!convId || !cutOff) {
+      toast.add({ title: 'The last turn was not cut off', icon: 'i-tabler-info-circle' })
+      return
+    }
+    continueTurn(convId, cutOff.reason).catch((error) =>
+      notifyError({ title: "Couldn't continue the turn", error })
+    )
   })
 
   // ── Chat message queue ───────────────────────────────────────────────────

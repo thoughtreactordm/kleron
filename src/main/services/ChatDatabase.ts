@@ -1068,7 +1068,7 @@ export function createMessage(
     stmt(
       db,
       `UPDATE conversations SET
-         updatedAt = @now,
+         updatedAt = CASE WHEN @counted THEN @now ELSE updatedAt END,
          messageCount = messageCount + @counted,
          lastMessagePreview = (
            SELECT content FROM messages WHERE conversationId = @id
@@ -1079,7 +1079,8 @@ export function createMessage(
     ).run({
       now: Date.now(),
       id: conversationId,
-      // A stop marker is bookkeeping, not a message: it neither counts nor previews.
+      // A stop marker is bookkeeping, not a message: it neither counts nor previews, and one added
+      // when an old chat is opened does not move the chat up the list.
       counted: input.content.startsWith(STOP_MARKER_PREFIX) ? 0 : 1,
       marker: STOP_MARKER_LIKE
     })

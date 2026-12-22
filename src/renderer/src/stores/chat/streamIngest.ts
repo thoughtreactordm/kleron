@@ -4,6 +4,8 @@ import { markRaw, reactive, toRaw } from 'vue'
 import type { AgentTask, ChatMessage, ChatMessagePart } from '../../types'
 import type { CompactionDividerPart } from '@shared/chat'
 import { SESSION_STOP_RULES, type SessionStopReason } from '@shared/sessionStop'
+import { STOP_MARKER_TOKEN } from '@shared/chatStopMarker'
+import { cutOffByUser, cutOffText, leavesCutOffMarker } from '@shared/turnCutOff'
 import { compactionLabel } from '@renderer/utils/compaction'
 import { notifyError } from '@renderer/utils/notifyError'
 import { openSettingsAt } from '@renderer/composables/openSettingsAt'
@@ -74,6 +76,9 @@ export function createStreamIngest(c: StreamIngestContext) {
   } = c
 
   const sessionEndStates = reactive(new Map<string, SessionEndReason>())
+
+  /** Why Kleron ended a session with a turn in flight, until that session's last event arrives. */
+  const endedMidTurn = new Map<string, SessionStopReason>()
   /**
    * Bubbles opened for a command turn (`/compact`). One that ends with no
    * output is dropped rather than saved as "no output": the compaction divider
@@ -106,6 +111,7 @@ export function createStreamIngest(c: StreamIngestContext) {
 
   function clearSessionEndState(convId: string): void {
     sessionEndStates.delete(convId)
+    endedMidTurn.delete(convId)
   }
 
   /**
@@ -121,11 +127,47 @@ export function createStreamIngest(c: StreamIngestContext) {
       persistentStreamConvIds.has(convId) || state?.streamingTurnTerminalId != null
     // Delegates can outlive the session, so a stop that may cancel them always reaches main.
     if (!hasLiveSession && SESSION_STOP_RULES[reason].delegates === 'keep') return
+    const midTurn = !!state?.streamingTurnTerminalId || !!state?.backgroundWaitTasks.length
+    if (midTurn && leavesCutOffMarker(reason)) endedMidTurn.set(convId, reason)
     window.api.claudeStreamEnd(convId, reason)
     if (!hasLiveSession) return
     persistentStreamConvIds.delete(convId)
     if (state) state.streamingTurnTerminalId = null
     recordSessionEnd(convId, 'completed')
+  }
+
+  /** Why the turn this session end closes never finished, or undefined for a normal end. */
+  function takeCutOff(
+    terminalId: string,
+    endReason: SessionEndReason | undefined
+  ): SessionStopReason | undefined {
+    const convId = terminalId.slice(STREAM_PREFIX.length)
+    const asked = endedMidTurn.get(convId)
+    endedMidTurn.delete(convId)
+    if (closedSpaceConvIds.has(convId) || isExecutorSessionId(convId)) return undefined
+    if (asked) return asked
+    if (endReason === 'error') return 'error-reap'
+    return endReason === 'idle-timeout' ? 'idle' : undefined
+  }
+
+  /** Say in the chat that a turn was cut off, right after its reply, or last when it has none. */
+  function markCutOff(
+    convId: string,
+    state: ConversationState,
+    reason: SessionStopReason,
+    replyId?: string
+  ): void {
+    const marker: ChatMessage = {
+      id: crypto.randomUUID(),
+      role: 'system',
+      content: STOP_MARKER_TOKEN.interrupted,
+      timestamp: new Date().toISOString(),
+      parts: [{ type: 'cut-off', reason }]
+    }
+    const reply = state.messages.findIndex((m) => m.id === replyId)
+    state.messages.splice(reply === -1 ? state.messages.length : reply + 1, 0, marker)
+    if (convId === keyFor(_currentConvId.value)) notifyScroll()
+    c.persistAfter(convId, marker, replyId).catch(reportPersistFailure('cut-off marker'))
   }
 
   function isStreamTerminal(terminalId: string): boolean {
@@ -801,7 +843,9 @@ export function createStreamIngest(c: StreamIngestContext) {
       case 'agent:complete':
         // Notify before completing: completion is what clears the bubble that
         // tells a real finish from an agent:complete trailing a turn:end.
-        notifyTurnComplete(terminalId)
+        if (!endedMidTurn.has(terminalId.slice(STREAM_PREFIX.length))) {
+          notifyTurnComplete(terminalId)
+        }
         completeAgentMessage(terminalId, true, 'completed')
         break
       case 'agent:error': {
@@ -1205,8 +1249,13 @@ export function createStreamIngest(c: StreamIngestContext) {
 
     const found = findStreamingMessage(terminalId)
     const streamTerminal = isStreamTerminal(terminalId)
+    const cutOff = streamTerminal && sessionEnd ? takeCutOff(terminalId, endReason) : undefined
+    const isCommand = !!found && commandBubbles.delete(found.msg.id)
+    const hasOutput = !!found?.msg.parts?.some((p) => p.type !== 'thinking' && p.type !== 'error')
 
-    if (found && commandBubbles.delete(found.msg.id) && !found.msg.parts?.length) {
+    // An error keeps its bubble: it holds the message and Retry.
+    const dropEmpty = isCommand || (!!cutOff && cutOff !== 'error-reap')
+    if (found && dropEmpty && !found.msg.parts?.length) {
       found.state.messages.splice(found.state.messages.indexOf(found.msg), 1)
     } else if (found) {
       const { state, msg, convKey } = found
@@ -1296,6 +1345,17 @@ export function createStreamIngest(c: StreamIngestContext) {
     const ownerKey = found?.convKey ?? ownerKeyOf(terminalId)
     const ownerState = ownerKey ? convStates.get(ownerKey) : undefined
 
+    // A turn parked on background work was going to carry on, so losing the session cuts it off too.
+    const parked = !!ownerState?.backgroundWaitTasks.length
+    const lostWork = parked || (!!found && (hasOutput || cutOff !== 'error-reap'))
+    if (cutOff && ownerKey && ownerState && ownerKey !== DRAFT_KEY && !isCommand && lostWork) {
+      markCutOff(ownerKey, ownerState, cutOff, found?.msg.id)
+      // An error has raised its own notification.
+      if (!cutOffByUser(cutOff) && cutOff !== 'error-reap') {
+        notifyChatEvent(ownerKey, { type: 'turnError', message: cutOffText(cutOff) })
+      }
+    }
+
     if (streamTerminal && !sessionEnd) {
       // Turn completed but stream session is still alive — only clear per-turn state
       if (ownerState?.streamingTurnTerminalId === terminalId)
@@ -1315,7 +1375,8 @@ export function createStreamIngest(c: StreamIngestContext) {
         const convId = terminalId.slice(STREAM_PREFIX.length)
         persistentStreamConvIds.delete(convId)
         if (!closedSpaceConvIds.has(convId)) {
-          recordSessionEnd(convId, endReason ?? 'completed')
+          const failed = cutOff && !cutOffByUser(cutOff) && endReason !== 'idle-timeout'
+          recordSessionEnd(convId, failed ? 'error' : (endReason ?? 'completed'))
           // Reap the main-side CLI process. A network-outage error ends the turn
           // (parser emits agent:error → session-end here) but leaves the `claude`
           // process alive — it never exits, so main would otherwise keep the
@@ -1333,6 +1394,7 @@ export function createStreamIngest(c: StreamIngestContext) {
 
   return {
     sessionEndStates,
+    markCutOff,
     getSessionStatus,
     recordSessionEnd,
     clearSessionEndState,

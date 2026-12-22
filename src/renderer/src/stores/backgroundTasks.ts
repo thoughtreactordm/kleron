@@ -3,6 +3,7 @@ import { defineStore } from 'pinia'
 import { reactive } from 'vue'
 import type { StreamEvent, BackgroundTask, SubagentStep } from '@shared/streamEvents'
 import { isDetachedTaskOwner } from '@shared/streamEvents'
+import type { DelegateCounts } from '@shared/turnCutOff'
 import type { SubagentRunCounts } from '@shared/chatDb'
 import { useChatRoutingStore } from './chat/routing'
 import { serializeError } from '@shared/diagnostics'
@@ -398,6 +399,20 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
     }
   }
 
+  function delegateCounts(convId: string | null | undefined): DelegateCounts {
+    // Not `tasksFor`: that list drops a job once it finishes.
+    const jobs = subagentsFor(convId).filter((task) => task.taskType === 'delegate')
+    const count = (status: BackgroundTask['status']): number =>
+      jobs.filter((task) => task.status === status).length
+    return {
+      done: count('done'),
+      failed: count('failed'),
+      running: count('running'),
+      queued: count('queued'),
+      lost: count('abandoned')
+    }
+  }
+
   function hasDelegates(convId: string | null | undefined): boolean {
     return tasksFor(convId).some((task) => task.taskType === 'delegate')
   }
@@ -474,6 +489,7 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
     toggleSubagentDrawer,
     stopDelegates,
     stopDelegate,
+    delegateCounts,
     hasDelegates,
     dropConversation,
     hydrateConversation,
