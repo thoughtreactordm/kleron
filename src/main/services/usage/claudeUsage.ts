@@ -24,9 +24,19 @@
 // WS31-8: on Claude Code 2.1.348 the same invocation still answers
 // `local_command: "usage"` with `num_turns: 0`, but the result text is a
 // contributors report ("What's contributing to your usage?" …) with no
-// window lines at all. That recognised-but-windowless shape stops the
-// fetcher for the session instead of logging "unrecognised" every poll.
+// window lines at all. That reply shows as unavailable and the next poll asks
+// again. Claude Code 2.1.353 prints the windows with the time used in between:
+//
+//   Current session: 9% used · 37m of 5h · resets Dec 21, 7:50pm (America/New_York)
+//
+// `claude auth status` names the plan saved at sign-in, which outlives a plan
+// change. Claude Code also keeps an account profile in `.claude.json` that it
+// refreshes by itself, so a plan there that differs asks for a new sign-in.
+// Only the plan fields and organization id are used; the credentials file is
+// never opened.
 
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import {
   KNOWN_WINDOWS,
   makeUsageSnapshot,
@@ -67,6 +77,29 @@ export function describeClaudePlan(status: {
   const name = type.charAt(0).toUpperCase() + type.slice(1)
   const multiplier = status.planTier?.trim().match(/(\d+)x/i)?.[1]
   return multiplier ? `${name} (${multiplier}x)` : name
+}
+
+/**
+ * The plan in Claude Code's account profile (`.claude.json`) when it isn't the one
+ * `claude auth status` reports, else null. Also null when the two describe different
+ * organizations or the profile names a plan Kleron doesn't know.
+ */
+export function findClaudePlanChange(
+  status: Record<string, unknown>,
+  profile: unknown
+): string | null {
+  const account = isRecord(profile) && isRecord(profile.oauthAccount) ? profile.oauthAccount : null
+  if (!account || !status.orgId || account.organizationUuid !== status.orgId) return null
+  const type = /^claude_(pro|max|team|enterprise)$/.exec(String(account.organizationType))?.[1]
+  if (!type) return null
+  const planTier = type === 'max' ? String(account.organizationRateLimitTier) : undefined
+  if (type === status.subscriptionType) {
+    const multiplier = (tier: unknown): string | undefined => /(\d+)x/i.exec(String(tier))?.[1]
+    const before = multiplier(status.planTier)
+    const after = multiplier(planTier)
+    if (!before || !after || before === after) return null
+  }
+  return describeClaudePlan({ subscriptionType: type, planTier })
 }
 
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
@@ -162,7 +195,7 @@ export function isClaudeContributorsText(text: string): boolean {
 }
 
 const USAGE_LINE =
-  /^Current (session|week)(?:\s*\(([^)]+)\))?:\s*(\d+(?:\.\d+)?)%\s*used(?:\s*·\s*resets\s+(.+?)\s*\(([^)]+)\))?\s*$/i
+  /^Current (session|week)(?:\s*\(([^)]+)\))?:\s*(\d+(?:\.\d+)?)%\s*used\s*(?:·(?!\s*resets\b)[^·]+)*(?:·\s*resets\s+(.+?)\s*\(([^)]+)\))?\s*$/i
 
 /**
  * The windows in `/usage`'s text: the session, the account-wide week, and any
@@ -217,6 +250,8 @@ export function parseClaudeUsageText(text: string, now: number): ProviderUsageWi
 export interface ClaudeUsageFetcherOptions {
   /** Runs `claude` with the given argv; injected by tests. */
   runCommand?: CliCommandRunner
+  /** Reads Claude Code's `.claude.json`; injected by tests. */
+  readFile?: (path: string) => Promise<string>
 }
 
 function failure(outcome: Extract<CliCommandOutcome, { ok: false }>, what: string): string {
@@ -234,6 +269,22 @@ export function createClaudeUsageFetcher(
       cwdName: 'kleron-claude-usage',
       timeoutMs: CLAUDE_COMMAND_TIMEOUT_MS
     })
+  const readProfileFile = options.readFile ?? ((path: string) => readFile(path, 'utf8'))
+
+  async function planChange(
+    ctx: UsageFetchContext,
+    status: Record<string, unknown>
+  ): Promise<string | null> {
+    try {
+      const dir = ctx.env.CLAUDE_CONFIG_DIR || ctx.homeDir
+      const profile: unknown = JSON.parse(await readProfileFile(join(dir, '.claude.json')))
+      return findClaudePlanChange(status, profile)
+    } catch {
+      // The file is Claude Code's own and may be missing or mid-write; the check is optional.
+      return null
+    }
+  }
+
   /** Set when `/usage` ran as a turn: never run it again this session. */
   let refused: string | null = null
   return {
@@ -294,15 +345,11 @@ export function createClaudeUsageFetcher(
       const isLocalUsageCommand = isRecord(reply) && reply.local_command === 'usage'
       const windows = isLocalUsageCommand ? parseClaudeUsageText(text, ctx.now) : []
       if (isLocalUsageCommand && windows.length === 0 && isClaudeContributorsText(text)) {
-        // WS31-8: Claude Code 2.1.348's `/usage` (print mode) kept the
-        // contributors section 2.1.330 printed but dropped the plan-window
-        // lines above it. Contributors with no windows is recognised, but
-        // carries no percentages or resets to parse — say so once and stop
-        // polling a binary that cannot answer until restart.
-        refused =
-          'This Claude Code version reports usage contributors instead of plan windows, so Kleron stopped checking Claude plan usage until restart. Update Claude Code.'
-        ctx.log('claude /usage reports contributors, not plan windows; usage checks stopped')
-        return makeUsageSnapshot('claude', { ...base, planName, error: refused })
+        // Recognised, but with no windows to read. The command costs no turn, so the next poll tries again.
+        const why =
+          'Claude Code answered `/usage` without its plan limits. Kleron will try again at the next check.'
+        ctx.log('claude /usage had no plan windows')
+        return makeUsageSnapshot('claude', { ...base, planName, error: why })
       }
       if (windows.length === 0) {
         ctx.log('unrecognised /usage output')
@@ -313,7 +360,14 @@ export function createClaudeUsageFetcher(
             'Could not read Claude plan usage: `claude -p /usage` printed an unrecognised format.'
         })
       }
-      return makeUsageSnapshot('claude', { ...base, available: true, planName, windows })
+      const planChangedTo = (await planChange(ctx, status)) ?? undefined
+      return makeUsageSnapshot('claude', {
+        ...base,
+        available: true,
+        planName,
+        planChangedTo,
+        windows
+      })
     }
   }
 }
