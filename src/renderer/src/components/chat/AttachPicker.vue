@@ -57,7 +57,7 @@
           <UCommandPalette
             v-model:search-term="searchTerm"
             :groups="groups"
-            :loading="loading"
+            :loading="loading || refreshing"
             :placeholder="searching || sources.length < 2 ? 'Search…' : `Search everything…`"
             preserve-group-order
             class="flex-1 min-w-0"
@@ -66,7 +66,7 @@
               root: 'min-h-0',
               input: '[&>input]:text-sm',
               content: 'flex-1 min-h-0',
-              viewport: 'min-h-0',
+              viewport: `min-h-0 ${listClass}`,
               item: 'py-2',
               footer: 'shrink-0 px-2 py-1.5'
             }"
@@ -106,7 +106,7 @@
 import { computed, ref, shallowRef, watch } from 'vue'
 import { join as joinPath } from 'path-browserify'
 import type { CommandPaletteGroup, CommandPaletteItem, NavigationMenuItem } from '@nuxt/ui'
-import { paletteFuse, useStableGroups } from '@renderer/composables/usePaletteGroups'
+import { paletteFuse, usePaletteGroups } from '@renderer/composables/usePaletteGroups'
 import type { ArtifactMeta } from '@shared/artifacts'
 import type { KanbanCard } from '@shared/kanban'
 import { errorMessage } from '@shared/errorStrategy'
@@ -376,11 +376,14 @@ const GROUP_BUILDERS: Record<Source, () => Group> = {
 
 const fuse = paletteFuse(['label', 'suffix'], { threshold: 0.3, resultLimit: 40 })
 
-const groups = useStableGroups(() =>
-  searching.value
-    ? sources.value.map((s) => GROUP_BUILDERS[s]())
-    : [GROUP_BUILDERS[activeSource.value]()]
-)
+const { groups, refreshing, listClass } = usePaletteGroups({
+  open: () => open.value,
+  view: [() => searchTerm.value, () => activeSource.value],
+  build: () =>
+    searching.value
+      ? sources.value.map((s) => GROUP_BUILDERS[s]())
+      : [GROUP_BUILDERS[activeSource.value]()]
+})
 
 // ── Rail and chrome ──────────────────────────────────────────────────────
 

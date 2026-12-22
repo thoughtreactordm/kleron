@@ -248,7 +248,7 @@ describe('WS51-3 Scope Deck, Filter Strip, Triage Queue & Workstreams Manager', 
         makeCard('c1', 'done', 0, { workstream: 'WS1' }),
         makeCard('c2', 'in-progress', 0, { workstream: 'WS1' })
       ])
-      await new Promise((r) => setTimeout(r, 40))
+      await new Promise((r) => setTimeout(r, 300))
       await settle()
 
       expect(highlighted()).toBe(row)
@@ -281,6 +281,7 @@ describe('WS51-3 Scope Deck, Filter Strip, Triage Queue & Workstreams Manager', 
       press('5', {}, deckInput())
       await settle()
       expect(kanban.activeScope).toBe('all')
+      await new Promise((r) => setTimeout(r, 300))
       expect(document.body.textContent).toContain("Couldn't open WS1")
       expect(options().some((o) => o.textContent?.includes('WS1 ·'))).toBe(false)
     })

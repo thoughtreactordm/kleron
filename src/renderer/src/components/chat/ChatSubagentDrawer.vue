@@ -70,13 +70,14 @@
               <UCommandPalette
                 v-model:search-term="historySearch"
                 :groups="historyGroups"
+                :loading="historyRefreshing"
                 placeholder="Search subagent history…"
                 preserve-group-order
                 :fuse="historyFuse"
                 :ui="{
                   root: 'max-h-72',
                   input: '[&>input]:text-xs',
-                  viewport: 'max-h-56',
+                  viewport: `max-h-56 ${historyListClass}`,
                   item: 'py-1.5'
                 }"
                 @update:model-value="onHistorySelect"
@@ -149,7 +150,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import type { CommandPaletteItem } from '@nuxt/ui'
-import { paletteFuse, useStableGroups } from '@renderer/composables/usePaletteGroups'
+import { paletteFuse, usePaletteGroups } from '@renderer/composables/usePaletteGroups'
 import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
 import { useChatStore } from '@renderer/stores/chat'
 import {
@@ -230,24 +231,32 @@ interface SubagentHistoryItem extends CommandPaletteItem {
 
 const historyFuse = paletteFuse(['label', 'description'])
 
-const historyGroups = useStableGroups<CommandPaletteItem>(() => [
-  {
-    id: 'history',
-    label: `Earlier runs (${tabSplit.value.history.length})`,
-    items: tabSplit.value.history.map((t) => {
-      const parts = [subagentTabDetail(t, chatStore.modelLabel)]
-      const dur = formatDuration(t.startedAt, t.finishedAt)
-      if (dur) parts.push(dur)
-      if (t.route?.tier) parts.push(`${t.route.tier} tier`)
-      return {
-        label: subagentTitle(t),
-        description: parts.filter(Boolean).join(' · '),
-        icon: SUBAGENT_STATUS_ICONS[t.status],
-        taskId: t.id
-      }
-    })
-  }
-])
+const {
+  groups: historyGroups,
+  refreshing: historyRefreshing,
+  listClass: historyListClass
+} = usePaletteGroups<CommandPaletteItem>({
+  open: () => historyOpen.value,
+  view: [() => historySearch.value],
+  build: () => [
+    {
+      id: 'history',
+      label: `Earlier runs (${tabSplit.value.history.length})`,
+      items: tabSplit.value.history.map((t) => {
+        const parts = [subagentTabDetail(t, chatStore.modelLabel)]
+        const dur = formatDuration(t.startedAt, t.finishedAt)
+        if (dur) parts.push(dur)
+        if (t.route?.tier) parts.push(`${t.route.tier} tier`)
+        return {
+          label: subagentTitle(t),
+          description: parts.filter(Boolean).join(' · '),
+          icon: SUBAGENT_STATUS_ICONS[t.status],
+          taskId: t.id
+        }
+      })
+    }
+  ]
+})
 
 function onHistorySelect(item: unknown): void {
   const picked = item as SubagentHistoryItem | undefined

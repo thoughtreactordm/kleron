@@ -1,21 +1,6 @@
-import {
-  computed,
-  shallowRef,
-  watch,
-  type ComputedRef,
-  type ShallowRef,
-  type WatchSource
-} from 'vue'
+import { computed, ref, shallowRef, watch, type ComputedRef, type Ref, type ShallowRef } from 'vue'
+import { tryOnScopeDispose } from '@vueuse/core'
 import type { CommandPaletteGroup, CommandPaletteItem } from '@nuxt/ui'
-
-/**
- * UCommandPalette highlights its first row, scrolling the list to the top,
- * whenever `groups` or `fuse` changes identity. Lists built from live stores
- * rebuild all the time, so a palette takes its rows through one of these:
- *
- * - `useStableGroups`: live rows that only change identity when a row changes.
- * - `useHeldGroups`: a snapshot, for rows whose content itself keeps changing.
- */
 
 /** Deep equality for row data. Functions always match: see `relayRows`. */
 function sameRows(a: unknown, b: unknown, ignore: readonly string[]): boolean {
@@ -89,46 +74,111 @@ function createRowKeeper<T extends CommandPaletteItem>(
   }
 }
 
-/** Live palette rows that keep their identity until a row really changes. */
-export function useStableGroups<T extends CommandPaletteItem = CommandPaletteItem>(
+/** How long the list stays faded before and after its rows are swapped. */
+const FADE_OUT_MS = 150
+const FADE_IN_DELAY_MS = 80
+
+export interface PaletteGroupsOptions<T extends CommandPaletteItem> {
+  open: () => boolean
   build: () => CommandPaletteGroup<T>[]
-): ComputedRef<CommandPaletteGroup<T>[]> {
-  const keeper = createRowKeeper<T>()
-  return computed(() => keeper.keep(build()))
+  /** What the user is looking at (query, tab, mode): a change swaps the rows at once. */
+  view: (() => unknown)[]
+  /**
+   * Hold a snapshot, rebuilt only when one of these or `view` changes, for rows
+   * whose content keeps changing. Without it the rows are live.
+   */
+  holdUntil?: (() => unknown)[]
+  /** Row fields that may go stale rather than count as a change (e.g. a timestamp). */
+  ignore?: readonly string[]
 }
 
 /**
- * A snapshot of palette rows: taken when `open` turns on, then again only when
- * a `refreshOn` source changes while open. `ignore` names row fields that may
- * go stale rather than count as a change (e.g. a timestamp).
+ * Rows for a UCommandPalette, which highlights its first row, scrolling the list
+ * to the top, whenever `groups` or `fuse` changes identity. Equal rows keep
+ * theirs. Rows that change under the user swap while the list is faded: bind
+ * `refreshing` to `loading` and add `listClass` to the `viewport` ui slot.
  */
-export function useHeldGroups<T extends CommandPaletteItem = CommandPaletteItem>(opts: {
-  open: () => boolean
-  refreshOn: WatchSource<unknown>[]
-  build: () => CommandPaletteGroup<T>[]
-  ignore?: readonly string[]
-}): { groups: Readonly<ShallowRef<CommandPaletteGroup<T>[]>>; refresh: () => void } {
+export function usePaletteGroups<T extends CommandPaletteItem = CommandPaletteItem>(
+  opts: PaletteGroupsOptions<T>
+): {
+  groups: Readonly<ShallowRef<CommandPaletteGroup<T>[]>>
+  refreshing: Readonly<Ref<boolean>>
+  listClass: ComputedRef<string>
+  refresh: () => void
+} {
   const keeper = createRowKeeper<T>(opts.ignore)
   const groups = shallowRef<CommandPaletteGroup<T>[]>([])
+  const refreshing = ref(false)
+  let target = groups.value
+  let timer: ReturnType<typeof setTimeout> | null = null
+  let swapped = false
 
-  function refresh(): void {
-    groups.value = keeper.keep(opts.build())
+  function stopTimer(): void {
+    if (timer) clearTimeout(timer)
+    timer = null
+  }
+
+  function show(next: CommandPaletteGroup<T>[], instant: boolean): void {
+    const kept = keeper.keep(next)
+    if (instant || groups.value.length === 0) {
+      stopTimer()
+      refreshing.value = false
+      target = groups.value = kept
+      return
+    }
+    if (kept === target) return
+    target = kept
+    // A fade already running picks up the newest target.
+    if (timer && !swapped) return
+    stopTimer()
+    refreshing.value = true
+    swapped = false
+    timer = setTimeout(() => {
+      groups.value = target
+      swapped = true
+      // The palette re-highlights and scrolls over the next ticks; stay faded for it.
+      timer = setTimeout(() => {
+        timer = null
+        refreshing.value = false
+      }, FADE_IN_DELAY_MS)
+    }, FADE_OUT_MS)
   }
 
   watch(
-    opts.open,
-    (isOpen) => {
-      if (!isOpen) return
-      keeper.reset()
-      refresh()
+    () => {
+      const isOpen = opts.open()
+      return {
+        isOpen,
+        view: opts.view.map((source) => source()),
+        held: opts.holdUntil?.map((source) => source()),
+        // Built here so live rows are tracked, and only while someone can see them.
+        live: isOpen && !opts.holdUntil ? opts.build() : null
+      }
+    },
+    (now, before) => {
+      if (!now.isOpen) return
+      const opened = !before?.isOpen
+      if (opened) keeper.reset()
+      const changed = (values: unknown[] = [], old: unknown[] = []): boolean =>
+        values.some((value, index) => !Object.is(value, old[index]))
+      const moved = changed(now.view, before?.view)
+      // The getter re-runs whenever a source's inputs change, even to the same value.
+      if (opts.holdUntil && !opened && !moved && !changed(now.held, before?.held)) return
+      show(now.live ?? opts.build(), opened || moved)
     },
     { immediate: true }
   )
-  watch(opts.refreshOn, () => {
-    if (opts.open()) refresh()
-  })
+  tryOnScopeDispose(stopTimer)
 
-  return { groups, refresh }
+  return {
+    groups,
+    refreshing,
+    listClass: computed(
+      () =>
+        `transition-opacity duration-150 motion-reduce:transition-none${refreshing.value ? ' opacity-20 pointer-events-none' : ''}`
+    ),
+    refresh: () => show(opts.build(), false)
+  }
 }
 
 /**

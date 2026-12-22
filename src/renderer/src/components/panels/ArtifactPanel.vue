@@ -73,13 +73,14 @@
                 <UCommandPalette
                   v-model:search-term="versionSearch"
                   :groups="versionPaletteGroups"
+                  :loading="versionsRefreshing"
                   placeholder="Search versions…"
                   preserve-group-order
                   :fuse="versionFuse"
                   :ui="{
                     root: 'max-h-72',
                     input: '[&>input]:text-xs',
-                    viewport: 'max-h-56',
+                    viewport: `max-h-56 ${versionListClass}`,
                     item: 'py-1.5'
                   }"
                   @update:model-value="onVersionPaletteSelect"
@@ -361,7 +362,7 @@ import type {
   CommandPaletteItem,
   DropdownMenuItem
 } from '@nuxt/ui'
-import { paletteFuse, useStableGroups } from '@renderer/composables/usePaletteGroups'
+import { paletteFuse, usePaletteGroups } from '@renderer/composables/usePaletteGroups'
 import CommandPickerModal from '../shared/CommandPickerModal.vue'
 import DockviewProviders from './DockviewProviders.vue'
 import PanelEmpty from './_shared/PanelEmpty.vue'
@@ -535,20 +536,28 @@ interface ArtifactVersionItem extends CommandPaletteItem {
 
 const versionFuse = paletteFuse(['label', 'description'])
 
-const versionPaletteGroups = useStableGroups<CommandPaletteItem>(() => [
-  {
-    id: 'versions',
-    label: `Versions (${versions.value.length})`,
-    items: versions.value.map((v) => ({
-      label: `v${v.version}`,
-      description: versionSubtitle(v.created, v.bytes),
-      icon: 'i-tabler-history',
-      version: v.version,
-      isLatest: v.version === latestVersion.value,
-      active: v.version === entry.value?.version
-    }))
-  }
-])
+const {
+  groups: versionPaletteGroups,
+  refreshing: versionsRefreshing,
+  listClass: versionListClass
+} = usePaletteGroups<CommandPaletteItem>({
+  open: () => versionPopoverOpen.value,
+  view: [() => versionSearch.value],
+  build: () => [
+    {
+      id: 'versions',
+      label: `Versions (${versions.value.length})`,
+      items: versions.value.map((v) => ({
+        label: `v${v.version}`,
+        description: versionSubtitle(v.created, v.bytes),
+        icon: 'i-tabler-history',
+        version: v.version,
+        isLatest: v.version === latestVersion.value,
+        active: v.version === entry.value?.version
+      }))
+    }
+  ]
+})
 
 function onVersionPaletteSelect(item: unknown): void {
   const picked = item as ArtifactVersionItem | undefined

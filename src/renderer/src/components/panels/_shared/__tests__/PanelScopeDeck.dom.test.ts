@@ -134,18 +134,18 @@ describe('PanelScopeDeck', () => {
 
     // An agent's write re-lists the recents.
     live.recentGroups = [{ label: 'Recently modified', entries: [entryRow('/p/new.ts', 'new.ts')] }]
-    await new Promise((r) => setTimeout(r, 40))
+    await new Promise((r) => setTimeout(r, 300))
     expect(highlighted()).toBe(row)
     expect(optionTexts()).toHaveLength(3)
 
     live.loading = false
-    await settle()
+    await new Promise((r) => setTimeout(r, 300))
     expect(optionTexts()).toHaveLength(1)
     expect(optionTexts()[0]).toContain('new.ts')
 
     live.recentGroups = RECENT
     live.items = [...ALL]
-    await settle()
+    await new Promise((r) => setTimeout(r, 300))
     expect(optionTexts()).toHaveLength(3)
   })
 })

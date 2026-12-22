@@ -36,13 +36,14 @@
             <UCommandPalette
               v-model:search-term="searchTerm"
               :groups="groups"
+              :loading="refreshing"
               placeholder="Search panels…"
               preserve-group-order
               :fuse="fuse"
               :ui="{
                 root: 'min-h-0',
                 input: '[&>input]:text-sm',
-                viewport: 'max-h-96',
+                viewport: `max-h-96 ${listClass}`,
                 item: 'py-1.5',
                 footer: 'px-2 py-1.5'
               }"
@@ -133,7 +134,7 @@
 import IconButton from '@renderer/components/shared/IconButton.vue'
 import { computed, nextTick, ref, watch } from 'vue'
 import type { CommandPaletteGroup, CommandPaletteItem } from '@nuxt/ui'
-import { paletteFuse, useStableGroups } from '@renderer/composables/usePaletteGroups'
+import { paletteFuse, usePaletteGroups } from '@renderer/composables/usePaletteGroups'
 import { useLayoutStore } from '@renderer/stores/layout'
 import {
   usePanelCatalog,
@@ -274,39 +275,45 @@ const moveHereGroup = computed<CommandPaletteGroup>(() => ({
 
 const fuse = paletteFuse(['label', 'suffix', 'keywords'], { threshold: 0.2, resultLimit: 40 })
 
-const groups = useStableGroups(() => {
-  const catalog = GROUPS.map<CommandPaletteGroup>(({ kind, label }) => ({
-    id: kind,
-    label,
-    items: entries.value
-      .filter((entry) => entry.kind === kind)
-      .map<PanelPickerItem>((entry) => ({
-        id: entry.id,
-        label: entry.label,
-        icon: entry.icon,
-        // While searching, the suffix names the category (D9); the category is
-        // also indexed so "widget" lists every widget.
-        suffix: searching.value ? label : undefined,
-        keywords: [...entry.keywords, label].join(' '),
-        number: entry.number,
-        openState: entry.openState,
-        shortcutKbds: entry.shortcut ? bindingToKbds(entry.shortcut) : [],
-        onSelect: () => pick(entry)
-      }))
-  }))
-  // D13 — between Editors and Panels; unnumbered, so 1–9 never shift.
-  catalog.splice(1, 0, moveHereGroup.value)
-  return catalog.filter((group) => !!group.items?.length)
+const { groups, refreshing, listClass } = usePaletteGroups({
+  open: () => open.value,
+  view: [() => searchTerm.value],
+  build: () => {
+    const catalog = GROUPS.map<CommandPaletteGroup>(({ kind, label }) => ({
+      id: kind,
+      label,
+      items: entries.value
+        .filter((entry) => entry.kind === kind)
+        .map<PanelPickerItem>((entry) => ({
+          id: entry.id,
+          label: entry.label,
+          icon: entry.icon,
+          // While searching, the suffix names the category (D9); the category is
+          // also indexed so "widget" lists every widget.
+          suffix: searching.value ? label : undefined,
+          keywords: [...entry.keywords, label].join(' '),
+          number: entry.number,
+          openState: entry.openState,
+          shortcutKbds: entry.shortcut ? bindingToKbds(entry.shortcut) : [],
+          onSelect: () => pick(entry)
+        }))
+    }))
+    // D13 — between Editors and Panels; unnumbered, so 1–9 never shift.
+    catalog.splice(1, 0, moveHereGroup.value)
+    return catalog.filter((group) => !!group.items?.length)
+  }
 })
 
 /** D6 — a bare 1–9 on an empty query picks that entry; the digit never reaches the input. */
 function onQuickPick(e: KeyboardEvent): void {
   if (searchTerm.value || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return
   if (!/^[1-9]$/.test(e.key)) return
-  const entry = entries.value.find((candidate) => candidate.number === Number(e.key))
+  const entry = groups.value
+    .flatMap((group) => (group.items ?? []).map(pickerItem))
+    .find((candidate) => candidate.number === Number(e.key))
   if (!entry) return
   e.preventDefault()
   e.stopPropagation()
-  pick(entry)
+  entry.onSelect?.(e)
 }
 </script>

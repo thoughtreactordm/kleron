@@ -26,13 +26,14 @@
       <UCommandPalette
         v-model:search-term="searchTerm"
         :groups="groups"
+        :loading="refreshing"
         placeholder="Search workspace folders…"
         preserve-group-order
         :fuse="fuse"
         :ui="{
           root: 'max-h-72',
           input: '[&>input]:text-xs',
-          viewport: 'max-h-56',
+          viewport: `max-h-56 ${listClass}`,
           item: 'py-1.5'
         }"
         @update:model-value="onSelect"
@@ -64,7 +65,7 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import type { CommandPaletteItem } from '@nuxt/ui'
-import { paletteFuse, useStableGroups } from '@renderer/composables/usePaletteGroups'
+import { paletteFuse, usePaletteGroups } from '@renderer/composables/usePaletteGroups'
 import type { WorkspaceFolder } from '@shared/workspace'
 import { useWorkspaceStore } from '../../stores/workspace'
 
@@ -115,36 +116,40 @@ function shortenPath(p: string): string {
   return `…/${parts.slice(-3).join('/')}`
 }
 
-const groups = useStableGroups<CommandPaletteItem>(() => {
-  const pmRootId = workspaceStore.pmRootId
-  const items: RootItem[] = props.roots.map((r) => {
-    const isWorktree = r.id.startsWith('worktree:')
-    const isPm = pmRootId === r.id
-    const unavailable = r.available === false
-    let badge: string | undefined
-    let badgeColor: 'primary' | 'neutral' | 'warning' | undefined
-    if (unavailable) {
-      badge = 'In use'
-      badgeColor = 'warning'
-    } else if (isWorktree) {
-      badge = 'Worktree'
-      badgeColor = 'primary'
-    } else if (isPm && props.roots.length > 1) {
-      badge = 'PM'
-      badgeColor = 'neutral'
-    }
-    return {
-      label: r.name,
-      description: shortenPath(r.path),
-      icon: isWorktree ? 'i-tabler-git-branch' : 'i-tabler-folder',
-      path: r.path,
-      selected: props.selectedPath === r.path,
-      badge,
-      badgeColor
-    }
-  })
+const { groups, refreshing, listClass } = usePaletteGroups<CommandPaletteItem>({
+  open: () => open.value,
+  view: [() => searchTerm.value],
+  build: () => {
+    const pmRootId = workspaceStore.pmRootId
+    const items: RootItem[] = props.roots.map((r) => {
+      const isWorktree = r.id.startsWith('worktree:')
+      const isPm = pmRootId === r.id
+      const unavailable = r.available === false
+      let badge: string | undefined
+      let badgeColor: 'primary' | 'neutral' | 'warning' | undefined
+      if (unavailable) {
+        badge = 'In use'
+        badgeColor = 'warning'
+      } else if (isWorktree) {
+        badge = 'Worktree'
+        badgeColor = 'primary'
+      } else if (isPm && props.roots.length > 1) {
+        badge = 'PM'
+        badgeColor = 'neutral'
+      }
+      return {
+        label: r.name,
+        description: shortenPath(r.path),
+        icon: isWorktree ? 'i-tabler-git-branch' : 'i-tabler-folder',
+        path: r.path,
+        selected: props.selectedPath === r.path,
+        badge,
+        badgeColor
+      }
+    })
 
-  return [{ id: 'roots', label: 'Working directories', items }]
+    return [{ id: 'roots', label: 'Working directories', items }]
+  }
 })
 
 function onSelect(item: unknown): void {

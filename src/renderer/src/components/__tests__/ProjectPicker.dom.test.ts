@@ -311,7 +311,7 @@ describe('ProjectPicker', () => {
 
     board('after')
     git.branches = { ...git.branches, local: [...git.branches.local] }
-    await new Promise((r) => setTimeout(r, 40))
+    await new Promise((r) => setTimeout(r, 300))
     await settle()
     expect(highlighted()).toBe(row)
   })

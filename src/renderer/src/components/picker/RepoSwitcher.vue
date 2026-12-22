@@ -8,13 +8,13 @@
       v-model:search-term="searchTerm"
       :groups="groups"
       :placeholder="prompt?.placeholder ?? placeholder"
-      :loading="busy"
+      :loading="busy || refreshing"
       preserve-group-order
       :fuse="fuse"
       :ui="{
         root: 'min-h-0',
         input: '[&>input]:text-sm',
-        viewport: 'max-h-96',
+        viewport: `max-h-96 ${listClass}`,
         item: 'py-1.5',
         footer: 'px-2 py-1.5'
       }"
@@ -104,7 +104,7 @@
 // RepoSwitcher — palette for switching folder, branch, worktree, and recent projects.
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { useIpcListener } from '@renderer/composables/useIpcListener'
-import { paletteFuse, useStableGroups } from '@renderer/composables/usePaletteGroups'
+import { paletteFuse, usePaletteGroups } from '@renderer/composables/usePaletteGroups'
 import type { CommandPaletteGroup, CommandPaletteItem, DropdownMenuItem } from '@nuxt/ui'
 import { useAppStore } from '@renderer/stores/app'
 import { useGitStore } from '@renderer/stores/git'
@@ -759,17 +759,22 @@ const hiddenCount = computed(() => {
   return hidden
 })
 
-const groups = useStableGroups(() => {
-  if (promptGroup.value) return [promptGroup.value]
-  return [
-    { id: 'folders', label: 'Folders', items: folderItems.value },
-    { id: 'branches', label: 'Branches', items: branchItems.value },
-    { id: 'create', ignoreFilter: true, items: createFromSearch.value },
-    { id: 'worktrees', label: 'Worktrees', items: worktreeItems.value },
-    { id: 'recent-workspaces', label: 'Recent Workspaces', items: recentWorkspaceItems.value },
-    { id: 'recent', label: 'Recent', items: recentProjectItems.value },
-    { id: 'actions', label: 'Actions', items: actionItems.value }
-  ].filter((group) => group.items.length > 0)
+const { groups, refreshing, listClass } = usePaletteGroups({
+  // Mounted only while its popover is open.
+  open: () => true,
+  view: [() => searchTerm.value, () => prompt.value],
+  build: () => {
+    if (promptGroup.value) return [promptGroup.value]
+    return [
+      { id: 'folders', label: 'Folders', items: folderItems.value },
+      { id: 'branches', label: 'Branches', items: branchItems.value },
+      { id: 'create', ignoreFilter: true, items: createFromSearch.value },
+      { id: 'worktrees', label: 'Worktrees', items: worktreeItems.value },
+      { id: 'recent-workspaces', label: 'Recent Workspaces', items: recentWorkspaceItems.value },
+      { id: 'recent', label: 'Recent', items: recentProjectItems.value },
+      { id: 'actions', label: 'Actions', items: actionItems.value }
+    ].filter((group) => group.items.length > 0)
+  }
 })
 
 useIpcListener(window.api.onTaskBindingsChanged, () => void refreshBindings())

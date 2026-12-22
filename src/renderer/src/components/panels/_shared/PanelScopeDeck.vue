@@ -62,12 +62,12 @@
           v-model:search-term="searchTerm"
           :groups="groups"
           :placeholder="placeholder"
-          :loading="loading"
+          :loading="loading || refreshing"
           preserve-group-order
           :ui="{
             root: 'min-h-0',
             input: '[&>input]:text-sm',
-            viewport: 'max-h-96',
+            viewport: `max-h-96 ${listClass}`,
             item: 'py-1.5',
             footer: 'px-2 py-1.5'
           }"
@@ -166,7 +166,7 @@ import { computed, ref, watch, type ComponentPublicInstance } from 'vue'
 import type { CommandPaletteGroup, CommandPaletteItem } from '@nuxt/ui'
 import type { RecentEntry, RecentGroup } from '@renderer/composables/useRecentDiskFiles'
 import { onScopeDeckRequest, type ScopeDeckAction } from '@renderer/composables/useScopeDeck'
-import { useHeldGroups } from '@renderer/composables/usePaletteGroups'
+import { usePaletteGroups } from '@renderer/composables/usePaletteGroups'
 import { TAB_JOIN_GAP, useTabJoin } from '@renderer/composables/useTabJoin'
 import { fuzzyMatchTerms } from '@renderer/utils/fuzzyScore'
 import { timeAgo } from '@renderer/utils/timeAgo'
@@ -347,9 +347,10 @@ function buildGroups(): CommandPaletteGroup[] {
 }
 
 // The panels re-list while agents write, so the open deck shows a snapshot.
-const { groups } = useHeldGroups({
+const { groups, refreshing, listClass } = usePaletteGroups({
   open: () => open.value,
-  refreshOn: [searchTerm, () => props.loading, () => props.items ?? props.recentGroups],
+  view: [() => searchTerm.value],
+  holdUntil: [() => props.loading, () => props.items ?? props.recentGroups],
   build: buildGroups,
   ignore: ['stamp']
 })

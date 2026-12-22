@@ -88,13 +88,14 @@
                 <UCommandPalette
                   v-model:search-term="spacesSearch"
                   :groups="spacesPaletteGroups"
+                  :loading="spacesRefreshing"
                   placeholder="Search spaces & actions…"
                   preserve-group-order
                   :fuse="spacesFuse"
                   :ui="{
                     root: 'max-h-80',
                     input: '[&>input]:text-xs',
-                    viewport: 'max-h-64',
+                    viewport: `max-h-64 ${spacesListClass}`,
                     item: 'py-1.5'
                   }"
                   @update:model-value="onSpacesPaletteSelect"
@@ -215,13 +216,14 @@
             <UCommandPalette
               v-model:search-term="presetSearch"
               :groups="presetPaletteGroups"
+              :loading="presetRefreshing"
               placeholder="Search layout presets…"
               preserve-group-order
               :fuse="presetFuse"
               :ui="{
                 root: 'max-h-72',
                 input: '[&>input]:text-xs',
-                viewport: 'max-h-52',
+                viewport: `max-h-52 ${presetListClass}`,
                 item: 'py-1.5',
                 footer: 'p-1.5'
               }"
@@ -480,7 +482,7 @@ import TabJoinSeam from './layout/TabJoinSeam.vue'
 import { TAB_JOIN_GAP, useTabJoin } from '@renderer/composables/useTabJoin'
 
 import type { CommandPaletteGroup, CommandPaletteItem, DropdownMenuItem } from '@nuxt/ui'
-import { paletteFuse, useStableGroups } from '@renderer/composables/usePaletteGroups'
+import { paletteFuse, usePaletteGroups } from '@renderer/composables/usePaletteGroups'
 import { computed, markRaw, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { useIpcListener } from '@renderer/composables/useIpcListener'
 import { useAppStore } from '@renderer/stores/app'
@@ -993,23 +995,31 @@ interface SpacesPaletteItem extends CommandPaletteItem {
 
 const spacesFuse = paletteFuse(['label', 'description', 'suffix'])
 
-const spacesPaletteGroups = useStableGroups<CommandPaletteItem>(() => {
-  const { sections } = spacesStrip.menu.value
-  return sections
-    .filter((s) => s.items.length > 0)
-    .map((section, idx) => ({
-      id: section.label ? `spaces-${section.label}` : `spaces-${idx}`,
-      label: section.label,
-      items: section.items.map((item): SpacesPaletteItem => ({
-        label: item.label,
-        suffix: item.suffix,
-        description: item.kind === 'needs-you' ? 'Needs attention' : undefined,
-        icon: SPACES_ITEM_ICONS[item.kind],
-        kbds: item.shortcut ? bindingToKbds(item.shortcut) : undefined,
-        ui: item.kind === 'needs-you' ? { itemLeadingIcon: 'text-warning' } : undefined,
-        runAction: () => spacesStrip.runMenuAction(item.action)
+const {
+  groups: spacesPaletteGroups,
+  refreshing: spacesRefreshing,
+  listClass: spacesListClass
+} = usePaletteGroups<CommandPaletteItem>({
+  open: () => openMenu.value === 'Spaces' || spacesModalOpen.value,
+  view: [() => spacesSearch.value],
+  build: () => {
+    const { sections } = spacesStrip.menu.value
+    return sections
+      .filter((s) => s.items.length > 0)
+      .map((section, idx) => ({
+        id: section.label ? `spaces-${section.label}` : `spaces-${idx}`,
+        label: section.label,
+        items: section.items.map((item): SpacesPaletteItem => ({
+          label: item.label,
+          suffix: item.suffix,
+          description: item.kind === 'needs-you' ? 'Needs attention' : undefined,
+          icon: SPACES_ITEM_ICONS[item.kind],
+          kbds: item.shortcut ? bindingToKbds(item.shortcut) : undefined,
+          ui: item.kind === 'needs-you' ? { itemLeadingIcon: 'text-warning' } : undefined,
+          runAction: () => spacesStrip.runMenuAction(item.action)
+        }))
       }))
-    }))
+  }
 })
 
 function onSpacesPaletteSelect(item: unknown): void {
@@ -1129,30 +1139,38 @@ function presetDescription(name: string, fallback: string): string {
 
 const presetFuse = paletteFuse(['label', 'description'], { resultLimit: 50 })
 
-const presetPaletteGroups = useStableGroups<CommandPaletteItem>(() => {
-  const builtIn: PresetPaletteItem[] = presetsForMode(workspaceMode.value).map((name) => ({
-    label: name,
-    description: presetDescription(name, 'Built-in layout'),
-    icon: presetIcons[name],
-    presetName: name,
-    custom: false,
-    active: layoutStore.activePreset === name
-  }))
+const {
+  groups: presetPaletteGroups,
+  refreshing: presetRefreshing,
+  listClass: presetListClass
+} = usePaletteGroups<CommandPaletteItem>({
+  open: () => presetOpen.value,
+  view: [() => presetSearch.value],
+  build: () => {
+    const builtIn: PresetPaletteItem[] = presetsForMode(workspaceMode.value).map((name) => ({
+      label: name,
+      description: presetDescription(name, 'Built-in layout'),
+      icon: presetIcons[name],
+      presetName: name,
+      custom: false,
+      active: layoutStore.activePreset === name
+    }))
 
-  const custom: PresetPaletteItem[] = layoutStore.customPresetNames.map((name) => ({
-    label: name,
-    description: presetDescription(name, 'Custom saved layout'),
-    icon: 'i-tabler-layout-grid',
-    presetName: name,
-    custom: true,
-    active: layoutStore.activePreset === name
-  }))
+    const custom: PresetPaletteItem[] = layoutStore.customPresetNames.map((name) => ({
+      label: name,
+      description: presetDescription(name, 'Custom saved layout'),
+      icon: 'i-tabler-layout-grid',
+      presetName: name,
+      custom: true,
+      active: layoutStore.activePreset === name
+    }))
 
-  const groups: CommandPaletteGroup[] = [{ id: 'builtin', label: 'Built-in', items: builtIn }]
-  if (custom.length > 0) {
-    groups.push({ id: 'custom', label: 'Saved layouts', items: custom })
+    const groups: CommandPaletteGroup[] = [{ id: 'builtin', label: 'Built-in', items: builtIn }]
+    if (custom.length > 0) {
+      groups.push({ id: 'custom', label: 'Saved layouts', items: custom })
+    }
+    return groups
   }
-  return groups
 })
 
 function onPresetPaletteSelect(item: unknown): void {

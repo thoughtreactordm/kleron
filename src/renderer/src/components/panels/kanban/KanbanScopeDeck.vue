@@ -46,12 +46,13 @@
         <UCommandPalette
           v-model:search-term="searchTerm"
           :groups="groups"
+          :loading="refreshing"
           placeholder="Switch view, workstream, spec, ticket…"
           preserve-group-order
           :ui="{
             root: 'min-h-0',
             input: '[&>input]:text-sm',
-            viewport: 'max-h-96',
+            viewport: `max-h-96 ${listClass}`,
             item: 'py-1.5',
             footer: 'px-2 py-1.5'
           }"
@@ -165,7 +166,7 @@ import type { CommandPaletteGroup, CommandPaletteItem } from '@nuxt/ui'
 import { DONE_STATUS, TRIAGE_STATUS, type KanbanScope, type Workstream } from '@shared/kanban'
 import { useKanbanStore } from '@renderer/stores/kanban'
 import { useSettingsStore } from '@renderer/stores/settings'
-import { useHeldGroups } from '@renderer/composables/usePaletteGroups'
+import { usePaletteGroups } from '@renderer/composables/usePaletteGroups'
 import { TAB_JOIN_GAP, useTabJoin } from '@renderer/composables/useTabJoin'
 import { notifyError } from '@renderer/utils/notifyError'
 import { workstreamDotStyle } from '@renderer/utils/workstreamColor'
@@ -571,10 +572,10 @@ function buildGroups(): CommandPaletteGroup[] {
 
 // Cards change constantly while agents work, and the rows carry counts, so the
 // open deck shows a snapshot. A board still loading fills in when it lands.
-const { groups, refresh } = useHeldGroups({
+const { groups, refreshing, listClass, refresh } = usePaletteGroups({
   open: () => open.value,
-  refreshOn: [
-    searchTerm,
+  view: [() => searchTerm.value],
+  holdUntil: [
     () => kanban.snapshot === null,
     () => kanban.workstreamSnapshot === null,
     () => props.workstreamsEnabled
