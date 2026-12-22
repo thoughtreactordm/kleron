@@ -525,3 +525,42 @@ describe('pairing', () => {
     expect(store.value).toBeNull()
   })
 })
+
+describe('desktop-only housekeeping channels answered locally', () => {
+  it('answers chat:pruneConversations, chat:upsertSubagentRun and sticky composer selection without hitting /rpc', async () => {
+    const calls: string[] = []
+    const doFetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push(String(input))
+      const body = init?.body ? JSON.parse(String(init.body)) : {}
+      return Promise.resolve(
+        jsonResponse(403, { ok: false, error: `${body.channel} denied`, code: 'forbidden' })
+      )
+    }) as typeof fetch
+
+    const ipc = createRemoteIpc({
+      baseUrl: BASE,
+      token: 'tok',
+      space: 'space-a',
+      onStatus: () => {},
+      fetch: doFetch
+    })
+
+    expect(await ipc.invoke('chat:pruneConversations', 50, 'space')).toBe(0)
+    expect(
+      await ipc.invoke('chat:upsertSubagentRun', { conversationId: 'c1', taskId: 't1' })
+    ).toBeUndefined()
+    expect(
+      await ipc.invoke('settings:set', 'chat.lastComposerSelection', { agentId: 'a', effort: '' })
+    ).toBeUndefined()
+    expect(await ipc.invoke('settings:set', 'chat.permissionMode', 'default')).toBeUndefined()
+    expect(await ipc.invoke('settings:set', 'chat.permissionMode', 'plan')).toBeUndefined()
+    expect(calls).toEqual([])
+
+    // Raising permissions or mutating any other setting still hits the gateway and is refused.
+    await expect(ipc.invoke('settings:set', 'chat.permissionMode', 'auto')).rejects.toThrow(
+      /denied/
+    )
+    await expect(ipc.invoke('settings:set', 'remote.enabled', false)).rejects.toThrow(/denied/)
+    expect(calls).toHaveLength(2)
+  })
+})

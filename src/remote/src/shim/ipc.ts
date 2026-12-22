@@ -223,6 +223,25 @@ export function createRemoteIpc(config: RemoteIpcConfig): RemoteIpc {
       // `chat:updateMessage` is not on the allowlist at all, so this would be a
       // refusal per late result; `true` is what the handler answers with.
       if (channel === 'chat:updateMessage') return Promise.resolve(true)
+      // Desktop housekeeping triggered by `writeMessage` → `loadConversations()`
+      // when a space has more than 50 chats: pruning is destructive and denied
+      // remotely, so letting the 403 surface aborts the send with a save toast.
+      if (channel === 'chat:pruneConversations') return Promise.resolve(0)
+      // Subagent runs are persisted by the desktop renderer; letting the phone's
+      // mirror call hit the gateway produces a 403 toast during subagent turns.
+      if (channel === 'chat:upsertSubagentRun') return Promise.resolve(undefined)
+      // `watch(availableAgents)` persists the desktop's sticky composer pick,
+      // and `setPermissionModeFor` writes sticky `chat.permissionMode` on
+      // non-escalating modes (`default`/`plan`); neither should mutate desktop
+      // settings or pop a toast from the phone. Any escalation (`auto`) or
+      // other setting key still goes to the gateway and is refused.
+      if (
+        channel === 'settings:set' &&
+        (args[0] === 'chat.lastComposerSelection' ||
+          (args[0] === 'chat.permissionMode' && (args[1] === 'default' || args[1] === 'plan')))
+      ) {
+        return Promise.resolve(undefined)
+      }
       return rpc('invoke', channel, args)
     },
 

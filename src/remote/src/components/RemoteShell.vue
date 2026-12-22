@@ -1,10 +1,12 @@
 <template>
   <RemoteThread
     v-if="open"
-    :key="open.id"
+    :key="open.key"
     :conversation-id="open.id"
     :title="open.title"
+    :can-act="canAct"
     @back="open = null"
+    @created="onThreadCreated"
   />
 
   <RemoteSpaces
@@ -45,14 +47,27 @@
         </h1>
         <p class="truncate px-1 text-xs text-muted">{{ subtitle }}</p>
       </div>
-      <UButton
-        icon="i-tabler-logout"
-        color="neutral"
-        variant="ghost"
-        size="sm"
-        aria-label="Sign out of this desktop"
-        @click="$emit('sign-out')"
-      />
+      <div class="flex shrink-0 items-center gap-1">
+        <UButton
+          v-if="canAct"
+          icon="i-tabler-plus"
+          color="primary"
+          variant="soft"
+          size="sm"
+          aria-label="New chat"
+          @click="startNewChat"
+        >
+          New
+        </UButton>
+        <UButton
+          icon="i-tabler-logout"
+          color="neutral"
+          variant="ghost"
+          size="sm"
+          aria-label="Sign out of this desktop"
+          @click="$emit('sign-out')"
+        />
+      </div>
     </header>
 
     <nav class="flex shrink-0 gap-1 border-b border-default px-2 py-1.5">
@@ -105,12 +120,22 @@
         />
       </div>
 
-      <p
+      <div
         v-else-if="conversations.length === 0"
-        class="p-8 text-center text-sm text-muted"
+        class="flex flex-col items-center gap-3 p-8 text-center"
       >
-        No chats in this project yet.
-      </p>
+        <p class="text-sm text-muted">No chats in this project yet.</p>
+        <UButton
+          v-if="canAct"
+          icon="i-tabler-plus"
+          color="primary"
+          variant="soft"
+          size="sm"
+          @click="startNewChat"
+        >
+          New chat
+        </UButton>
+      </div>
 
       <ul v-else>
         <li
@@ -165,7 +190,8 @@ const picking = ref(false)
 
 const conversations = ref<Conversation[]>([])
 /** The thread on screen, or null for the list. A phone shows one at a time. */
-const open = ref<{ id: string; title: string } | null>(null)
+let nextThreadKey = 0
+const open = ref<{ key: number; id: string | null; title: string } | null>(null)
 /**
  * Chats or Familiars. Two tabs and no more: the phone is for picking a thread
  * back up and answering a Needs you, and D10 reserves the rest to the desk.
@@ -173,7 +199,18 @@ const open = ref<{ id: string; title: string } | null>(null)
 const tab = ref<'chats' | 'familiars'>('chats')
 
 function openThread(id: string, title: string): void {
-  open.value = { id, title }
+  open.value = { key: ++nextThreadKey, id, title }
+}
+
+function startNewChat(): void {
+  open.value = { key: ++nextThreadKey, id: null, title: 'New chat' }
+}
+
+function onThreadCreated(conv: { id: string; title: string }): void {
+  if (open.value && open.value.id === null) {
+    open.value = { ...open.value, id: conv.id, title: conv.title }
+  }
+  void load()
 }
 const session = ref<RemoteSessionInfo | null>(null)
 const loadError = ref<string | null>(null)

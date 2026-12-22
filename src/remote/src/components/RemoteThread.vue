@@ -10,7 +10,7 @@
         @click="$emit('back')"
       />
       <div class="min-w-0 flex-1">
-        <p class="truncate text-sm font-medium">{{ title }}</p>
+        <p class="truncate text-sm font-medium">{{ activeTitle }}</p>
         <p
           v-if="streaming"
           class="truncate text-xs text-muted"
@@ -18,8 +18,18 @@
           Working…
         </p>
       </div>
+      <USelect
+        v-if="!activeId && canAct && agentItems.length > 0"
+        v-model="selectedAgentId"
+        value-key="value"
+        :items="agentItems"
+        size="xs"
+        variant="soft"
+        class="max-w-44"
+        aria-label="Agent for new chat"
+      />
       <UButton
-        v-if="streaming"
+        v-if="streaming && canAct"
         icon="i-tabler-square"
         color="neutral"
         variant="ghost"
@@ -32,6 +42,7 @@
     <div
       ref="scroller"
       class="flex-1 overflow-y-auto overscroll-contain px-3 py-2"
+      @scroll="onScroll"
     >
       <div
         v-if="hydrating"
@@ -42,6 +53,12 @@
           class="size-5 animate-spin text-muted"
         />
       </div>
+      <p
+        v-else-if="!activeId && messages.length === 0"
+        class="px-4 py-12 text-center text-sm text-muted"
+      >
+        Send a message to start a new chat in an isolated worktree.
+      </p>
       <ChatMessageList
         v-else
         :messages="messages"
@@ -49,14 +66,16 @@
     </div>
 
     <ChatPermissionPrompt
-      v-if="permissions.length > 0"
+      v-if="activeId && permissions.length > 0 && canAct"
       :requests="permissions"
-      :conversation-id="conversationId"
+      :conversation-id="activeId"
+      :allow-always-option="false"
       class="shrink-0 border-t border-default"
       @resume="sendText"
     />
 
     <form
+      v-if="canAct"
       class="flex shrink-0 items-end gap-2 border-t border-default p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
       @submit.prevent="send"
     >
@@ -67,17 +86,22 @@
         autoresize
         :maxrows="6"
         placeholder="Message"
-        :disabled="sending"
-        @keydown.enter.exact.prevent="send"
+        @keydown.enter.exact="onEnter"
       />
       <UButton
         type="submit"
         icon="i-tabler-arrow-up"
         :loading="sending"
-        :disabled="!draft.trim()"
+        :disabled="sending || !draft.trim()"
         aria-label="Send"
       />
     </form>
+    <p
+      v-else
+      class="shrink-0 border-t border-default px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] text-center text-xs text-muted"
+    >
+      Read-only device — pair with Control to send messages or answer prompts.
+    </p>
   </div>
 </template>
 
@@ -99,29 +123,51 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import ChatMessageList from '@renderer/components/chat/ChatMessageList.vue'
 import ChatPermissionPrompt from '@renderer/components/chat/ChatPermissionPrompt.vue'
 import { provideChatConversation } from '@renderer/composables/useChatConversation'
+import { useAgentConfig } from '@renderer/composables/useAgentConfig'
 import { useChatSend } from '@renderer/composables/useChatSend'
 import { useChatStore } from '@renderer/stores/chat'
 import { notifyError } from '@renderer/utils/notifyError'
 import type { QueuedChatMessage } from '@renderer/stores/chat'
 
-const props = defineProps<{ conversationId: string; title: string }>()
-defineEmits<{ back: [] }>()
+const props = withDefaults(
+  defineProps<{ conversationId: string | null; title: string; canAct?: boolean }>(),
+  { canAct: true }
+)
+const emit = defineEmits<{ back: []; created: [conv: { id: string; title: string }] }>()
 
 const chatStore = useChatStore()
 const { sendMessage } = useChatSend()
+const { availableAgents, defaultAgent, getAgentById } = useAgentConfig()
 
-const conversationId = computed(() => props.conversationId)
-provideChatConversation(conversationId)
+const activeId = ref<string | null>(props.conversationId)
+const activeTitle = ref(props.title)
+const providedConversationId = computed(() => activeId.value ?? '')
+provideChatConversation(providedConversationId)
+
+const selectedAgentId = ref<string | undefined>(defaultAgent.value?.id)
+const agentItems = computed(() =>
+  availableAgents.value.map((a) => ({ label: a.label, value: a.id }))
+)
+watch(
+  defaultAgent,
+  (next) => {
+    if (!selectedAgentId.value && next) selectedAgentId.value = next.id
+  },
+  { immediate: true }
+)
 
 const draft = ref('')
 const sending = ref(false)
 const scroller = ref<HTMLElement | null>(null)
+const pinnedToBottom = ref(true)
 
-const messages = computed(() => chatStore.getMessagesFor(props.conversationId))
+const messages = computed(() => (activeId.value ? chatStore.getMessagesFor(activeId.value) : []))
 const hydrating = computed(
-  () => chatStore.isHydratingFor(props.conversationId) && messages.value.length === 0
+  () => !!activeId.value && chatStore.isHydratingFor(activeId.value) && messages.value.length === 0
 )
-const streaming = computed(() => chatStore.isStreamingFor(props.conversationId))
+const streaming = computed(() =>
+  activeId.value ? chatStore.isStreamingFor(activeId.value) : false
+)
 
 /**
  * The open permission requests for this thread.
@@ -130,17 +176,33 @@ const streaming = computed(() => chatStore.isStreamingFor(props.conversationId))
  * through the store, so there is no decision logic here — which also means the
  * phone cannot answer one a different way than the desk does.
  */
-const permissions = computed(() => chatStore.getPermissionsFor(props.conversationId))
+const permissions = computed(() =>
+  activeId.value ? chatStore.getPermissionsFor(activeId.value) : []
+)
 
-function scrollToEnd(): void {
+function onScroll(): void {
+  const el = scroller.value
+  if (!el) return
+  pinnedToBottom.value = el.scrollHeight - el.scrollTop - el.clientHeight < 64
+}
+
+function scrollToEnd(force = false): void {
+  if (!force && !pinnedToBottom.value) return
   nextTick(() => {
     const el = scroller.value
     if (el) el.scrollTop = el.scrollHeight
   })
 }
 
+function onEnter(event: KeyboardEvent): void {
+  // Touch keyboards expect Return to insert a newline; desktop browsers keep Enter-to-send.
+  if (globalThis.matchMedia?.('(pointer: coarse)').matches) return
+  event.preventDefault()
+  void send()
+}
+
 async function sendText(text: string): Promise<void> {
-  if (!text || sending.value) return
+  if (!text || sending.value || !props.canAct) return
   sending.value = true
   const queued: QueuedChatMessage = {
     id: crypto.randomUUID(),
@@ -150,8 +212,23 @@ async function sendText(text: string): Promise<void> {
     queuedAt: new Date().toISOString()
   }
   try {
-    await sendMessage(props.conversationId, queued)
-    scrollToEnd()
+    let targetId = activeId.value
+    if (!targetId) {
+      const id = crypto.randomUUID()
+      const title = text.replace(/\s+/g, ' ').trim().slice(0, 60) || 'New chat'
+      await window.api.chatCreateConversation({ id, title })
+      activeId.value = id
+      activeTitle.value = title
+      chatStore.ensureConvState(id)
+      const chosen =
+        (selectedAgentId.value ? getAgentById(selectedAgentId.value) : null) ?? defaultAgent.value
+      if (chosen) chatStore.setComposerAgent(id, chosen, { sticky: false })
+      emit('created', { id, title })
+      targetId = id
+    }
+    pinnedToBottom.value = true
+    await sendMessage(targetId, queued, { preserveLiveSession: true })
+    scrollToEnd(true)
   } catch (err) {
     // Put the text back rather than losing it: the phone is the device where
     // retyping is most expensive.
@@ -163,6 +240,7 @@ async function sendText(text: string): Promise<void> {
 }
 
 async function send(): Promise<void> {
+  if (sending.value) return
   const text = draft.value.trim()
   if (!text) return
   draft.value = ''
@@ -170,21 +248,21 @@ async function send(): Promise<void> {
 }
 
 async function stop(): Promise<void> {
+  if (!activeId.value) return
   try {
-    await chatStore.stopCurrentTurn(props.conversationId)
+    await chatStore.stopCurrentTurn(activeId.value)
   } catch (err) {
     notifyError({ title: "Couldn't stop the turn", error: err })
   }
 }
 
 onMounted(async () => {
-  await chatStore.hydrateConversation(props.conversationId)
-  scrollToEnd()
+  if (!activeId.value) return
+  await chatStore.hydrateConversation(activeId.value)
+  scrollToEnd(true)
 })
 
-// Follow the thread while it streams. No "scrolled up, so don't jump" rule
-// yet: that is a real behaviour the desktop has and this does not, and it
-// belongs with the rest of the scroll work rather than half-done here.
+// Follow the thread while it streams, but stay put when the user has scrolled up.
 watch(
   () => messages.value.length,
   () => scrollToEnd()

@@ -1,66 +1,68 @@
 <template>
-  <div class="flex h-dvh flex-col overflow-hidden pt-[env(safe-area-inset-top)]">
-    <ConnectionBanner
-      v-if="phase === 'ready'"
-      :status="status"
-    />
+  <UApp>
+    <div class="flex h-dvh flex-col overflow-hidden pt-[env(safe-area-inset-top)]">
+      <ConnectionBanner
+        v-if="phase === 'ready'"
+        :status="status"
+      />
 
-    <div
-      v-if="phase === 'loading' || phase === 'bridging'"
-      class="flex flex-1 items-center justify-center"
-    >
-      <div class="flex flex-col items-center gap-3">
-        <UIcon
-          name="i-tabler-loader-2"
-          class="size-6 animate-spin text-muted"
-        />
-        <p class="text-sm text-muted">
-          {{ phase === 'loading' ? 'Looking for a paired desktop…' : 'Connecting…' }}
-        </p>
+      <div
+        v-if="phase === 'loading' || phase === 'bridging'"
+        class="flex flex-1 items-center justify-center"
+      >
+        <div class="flex flex-col items-center gap-3">
+          <UIcon
+            name="i-tabler-loader-2"
+            class="size-6 animate-spin text-muted"
+          />
+          <p class="text-sm text-muted">
+            {{ phase === 'loading' ? 'Looking for a paired desktop…' : 'Connecting…' }}
+          </p>
+        </div>
       </div>
-    </div>
 
-    <PairScreen
-      v-else-if="phase === 'unpaired'"
-      @paired="onPaired"
-    />
+      <PairScreen
+        v-else-if="phase === 'unpaired'"
+        @paired="onPaired"
+      />
 
-    <div
-      v-else-if="phase === 'failed'"
-      class="flex flex-1 items-center justify-center p-6"
-    >
-      <UAlert
-        icon="i-tabler-alert-triangle"
-        color="error"
-        variant="subtle"
-        title="Could not connect to the desktop"
-        :description="bootError ?? 'Unknown error'"
-        :actions="[
-          { label: 'Try again', color: 'neutral', onClick: retry },
-          { label: 'Start over', color: 'neutral', variant: 'ghost', onClick: signOut }
-        ]"
+      <div
+        v-else-if="phase === 'failed'"
+        class="flex flex-1 items-center justify-center p-6"
+      >
+        <UAlert
+          icon="i-tabler-alert-triangle"
+          color="error"
+          variant="subtle"
+          title="Could not connect to the desktop"
+          :description="bootError ?? 'Unknown error'"
+          :actions="[
+            { label: 'Try again', color: 'neutral', onClick: retry },
+            { label: 'Start over', color: 'neutral', variant: 'ghost', onClick: signOut }
+          ]"
+        />
+      </div>
+
+      <RemoteSpaces
+        v-else-if="phase === 'no-space'"
+        class="flex-1 overflow-hidden"
+        current=""
+        :live="[]"
+        :can-act="canAct"
+        :dismissable="false"
+        @switch="switchSpace"
+        @sign-out="signOut"
+      />
+
+      <RemoteShell
+        v-else
+        class="flex-1 overflow-hidden"
+        :space="space"
+        @sign-out="signOut"
+        @switch-space="switchSpace"
       />
     </div>
-
-    <RemoteSpaces
-      v-else-if="phase === 'no-space'"
-      class="flex-1 overflow-hidden"
-      current=""
-      :live="[]"
-      :can-act="canAct"
-      :dismissable="false"
-      @switch="switchSpace"
-      @sign-out="signOut"
-    />
-
-    <RemoteShell
-      v-else
-      class="flex-1 overflow-hidden"
-      :space="space"
-      @sign-out="signOut"
-      @switch-space="switchSpace"
-    />
-  </div>
+  </UApp>
 </template>
 
 <script setup lang="ts">
@@ -76,6 +78,8 @@ import { onMounted, ref, shallowRef } from 'vue'
 import { bootRemoteBridge } from './boot'
 import { followDesktopTheme } from './shim/theme'
 import { initStdoutParser } from '@renderer/utils/stdoutParser'
+import { initSettingsListener, useSettingsStore } from '@renderer/stores/settings'
+import { useCapabilitiesStore } from '@renderer/stores/capabilities'
 import { browserCredentialStore } from './shim/credentials'
 import { RemoteUnpaired } from './shim/events'
 import type { RemoteConnectionStatus, RemoteCredentials } from './shim/types'
@@ -134,6 +138,19 @@ async function bridge(credentials: RemoteCredentials): Promise<void> {
     // this from `useAppBootstrap`, which the client does not run). No teardown:
     // every way out of here reloads the page, as `signOut` explains.
     initStdoutParser()
+    // Hydrate the desktop's settings so agent availability and defaults match
+    // the desk before any send runs (only when a space is live: `settings:getOverrideKeys`
+    // is space-scoped).
+    if (booted.space) {
+      await useSettingsStore()
+        .hydrate()
+        .catch((err: unknown) => {
+          console.warn('[remote-client] could not hydrate desktop settings', err)
+        })
+      initSettingsListener()
+      // Fire-and-forget CLI availability probe so agent pickers match the desk.
+      void useCapabilitiesStore().hydrate()
+    }
     // Wear what the desktop is wearing. Failing to read the theme is not worth
     // blocking the shell over — the client's own dark default is a readable
     // Kleron theme, so a phone that can't read it looks plain, not broken.

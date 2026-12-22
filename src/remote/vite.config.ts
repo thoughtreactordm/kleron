@@ -14,10 +14,13 @@ import { version } from '../../package.json'
  * WebView rather than the Electron we ship, and it has no main or preload
  * process of its own to build alongside.
  *
- *   npm run dev:remote     → desktop Chrome, against a gateway on loopback
+ *   npm run dev:remote     → loopback 127.0.0.1:5174 (reaches the gateway on
+ *                            127.0.0.1:47821 and is ready for `tailscale serve
+ *                            --bg http://127.0.0.1:5174` without exposing any
+ *                            external interface)
  *   npm run dev:remote -- --host
- *                          → also reachable from the LAN or a tailnet, for a
- *                            phone; see the header strip in `server.proxy`
+ *                          → opt-in LAN binding (do not use on a public IP);
+ *                            see the header strip in `server.proxy`
  *   npm run build:remote   → out/remote/, which the Capacitor shell bundles
  *
  * The proxy's target port is 47821, the `remote.port` default. The dev server
@@ -34,10 +37,12 @@ export default defineConfig(async () => {
     root: __dirname,
     base: './',
     server: {
-      // LAN binding is deliberately NOT set here: `npm run dev:remote -- --host`
-      // opts in, because a proxy to the gateway reachable from the LAN is a
-      // bigger surface than a dev server (see the header strip below).
-      //
+      // Strictly IPv4 loopback: avoids exposing the proxy on machines with a
+      // public/static IP, avoids Vite's IPv6-only `[::1]` bind on Linux, and
+      // gives `tailscale serve --bg http://127.0.0.1:5174` a stable target that
+      // does not collide with `electron-vite dev` on 5173.
+      host: '127.0.0.1',
+      port: Number(process.env.KLERON_REMOTE_DEV_PORT ?? 5174),
       // Tailscale MagicDNS names. Vite's host check passes IP literals but
       // refuses an unknown hostname, which is exactly what Serve hands it.
       allowedHosts: ['.ts.net'],
