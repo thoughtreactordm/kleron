@@ -70,25 +70,14 @@ export const ctxLabel = (v: number): string => (v >= 1024 ? `${v / 1024}k` : Str
  * The composer's per-conversation tuning: effort, permission mode and the
  * Ollama context window. Shared by the picker's tuning strip and the trigger
  * badges (WS10-19), so both read the same gating.
- *
- * Pass `overrideAgent` when previewing another brand/model in the picker so
- * offered efforts, context slider, and permission modes match what's on screen
- * instead of showing e.g. Claude's Ultracode while browsing OpenAI or Cursor.
  */
 // eslint-disable-next-line @typescript-eslint/explicit-function-return-type
-export function useComposerTuning(
-  convId: Ref<string | null>,
-  overrideAgent?: Ref<AgentConfig | null | undefined>
-) {
+export function useComposerTuning(convId: Ref<string | null>) {
   const chatStore = useChatStore()
   const settingsStore = useSettingsStore()
   const ollama = useOllamaModels()
 
-  const agent = computed<AgentConfig | null>(() =>
-    overrideAgent && overrideAgent.value !== undefined
-      ? overrideAgent.value
-      : chatStore.agentConfigFor(convId.value)
-  )
+  const agent = computed<AgentConfig | null>(() => chatStore.agentConfigFor(convId.value))
   const isOllama = computed(() => agent.value?.brand === 'ollama')
 
   // ── Effort ─────────────────────────────────────────────────────────────

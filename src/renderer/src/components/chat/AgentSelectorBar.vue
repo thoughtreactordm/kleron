@@ -44,11 +44,10 @@
             size="sm"
           />
         </template>
-        <template #strip="{ previewAgent }">
+        <template #strip>
           <ComposerTuneStrip
             :conversation-id="convId"
             :streaming="props.streaming"
-            :preview-agent="previewAgent"
           />
         </template>
       </AgentSelector>

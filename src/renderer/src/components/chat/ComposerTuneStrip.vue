@@ -2,7 +2,10 @@
   <!-- Effort / context / mode, pinned under the model list in the composer's
        picker (WS10-19). The model list and effort/context lock while a turn
        streams; mode stays live. -->
-  <div class="flex flex-col gap-2">
+  <div
+    v-if="tuning.hasTuning.value"
+    class="flex flex-col gap-2"
+  >
     <div
       v-if="tuning.showEffort.value"
       class="flex items-center gap-2"
@@ -90,12 +93,6 @@
       </div>
       <p class="ps-[4.5rem] text-xs text-dimmed">{{ tuning.activeMode.value.hint }}</p>
     </template>
-    <p
-      v-if="!tuning.hasTuning.value"
-      class="text-xs text-dimmed"
-    >
-      No effort or mode controls for this provider.
-    </p>
   </div>
 </template>
 
@@ -108,19 +105,14 @@ import {
   useComposerTuning,
   type PermissionMode
 } from '@renderer/composables/useComposerTuning'
-import type { AgentConfig, EffortLevel } from '@renderer/types'
+import type { EffortLevel } from '@renderer/types'
 
 const props = defineProps<{
   conversationId?: string | null
   streaming?: boolean
-  /** Previewed brand/model in the picker (overrides the committed agent while browsing). */
-  previewAgent?: AgentConfig | null
 }>()
 
-const tuning = useComposerTuning(
-  toRef(() => props.conversationId ?? null),
-  toRef(() => props.previewAgent)
-)
+const tuning = useComposerTuning(toRef(() => props.conversationId ?? null))
 
 // UTabs values can't be null, so Default (null) rides as 'default'.
 const DEFAULT_EFFORT = 'default'
