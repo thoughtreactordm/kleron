@@ -24,9 +24,11 @@
       >
         <div class="relative flex h-full min-w-0 flex-1 items-center overflow-hidden">
           <Transition
-            enter-active-class="transition-[opacity,transform] duration-[120ms] ease-out motion-reduce:transition-none"
+            enter-active-class="transition-[opacity,translate] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
             enter-from-class="translate-y-full opacity-0 motion-reduce:translate-y-0 motion-reduce:opacity-100"
-            leave-active-class="pointer-events-none absolute inset-0 transition-[opacity,transform] duration-[120ms] ease-out motion-reduce:transition-none"
+            enter-to-class="translate-y-0 opacity-100"
+            leave-active-class="pointer-events-none absolute inset-0 transition-[opacity,translate] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
+            leave-from-class="translate-y-0 opacity-100"
             leave-to-class="-translate-y-full opacity-0 motion-reduce:translate-y-0 motion-reduce:opacity-100"
           >
             <div

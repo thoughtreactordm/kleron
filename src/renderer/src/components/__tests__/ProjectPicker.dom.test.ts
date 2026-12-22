@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { nextTick } from 'vue'
+import { nextTick, Transition } from 'vue'
 import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import type { VueWrapper } from '@vue/test-utils'
 import UTooltip from '@nuxt/ui/components/Tooltip.vue'
@@ -257,6 +257,9 @@ describe('ProjectPicker', () => {
     await nextTick()
     const rolledEl = rowEl()
     expect(rolledEl).not.toBe(initialEl)
+    const transition = mounted.findComponent(Transition)
+    expect(transition.props('enterActiveClass')).toContain('transition-[opacity,translate]')
+    expect(transition.props('leaveActiveClass')).toContain('transition-[opacity,translate]')
     expect(mounted.find('.type-item-title').text()).toBe('beta')
     expect(mounted.find('.fx-chip').text()).toBe('beta-site')
     expect(mounted.find('.font-mono').text()).toBe('main')
