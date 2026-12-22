@@ -70,6 +70,7 @@ import {
   deleteMessage,
   getChatDatabase,
   getMessagesByConversation,
+  savedDelegateInput,
   saveUnfinishedMessage
 } from '../ChatDatabase'
 
@@ -295,6 +296,53 @@ describe('where a new message goes', () => {
 })
 
 // A Familiar's thread folds its older talk into a summary (spec-familiar-squad R25).
+describe('savedDelegateInput', () => {
+  beforeEach(() => {
+    getChatDatabase(PROJECT)
+      .prepare('INSERT INTO conversations (id, title, createdAt, updatedAt) VALUES (?, ?, 1, 1)')
+      .run(CONV, 'Test')
+  })
+  afterEach(() => {
+    closeAllChatDatabases()
+    rmSync(join(dir, 'chat'), { recursive: true, force: true })
+  })
+
+  it('finds what a job was asked by its id, also in a reply that never finished', () => {
+    const call = (
+      callId: string,
+      toolName: string,
+      toolInput: object,
+      content: string
+    ): object[] => [
+      { type: 'tool-use', callId, toolName, toolInput },
+      { type: 'tool-result', callId, content }
+    ]
+    const started = (jobId: string): string => JSON.stringify({ jobId, status: 'started' })
+    const input = {
+      id: 'reply',
+      role: 'agent',
+      content: '',
+      timestamp: 't',
+      parts: [
+        ...call('c1', 'mcp__kleron__kleron_delegate', { prompt: 'one' }, started('dlg-ab-1')),
+        ...call('c2', 'mcp__kleron__kleron_delegate', { prompt: 'two' }, started('dlg-ab-12')),
+        ...call(
+          'c3',
+          'mcp__kleron__kleron_delegate_await',
+          { jobId: 'dlg-ab-3' },
+          started('dlg-ab-3')
+        )
+      ]
+    } as Parameters<typeof saveUnfinishedMessage>[2]
+    saveUnfinishedMessage(PROJECT, CONV, input, 0)
+
+    expect(savedDelegateInput(PROJECT, CONV, 'dlg-ab-1')).toEqual({ prompt: 'one' })
+    expect(savedDelegateInput(PROJECT, CONV, 'dlg-ab-12')).toEqual({ prompt: 'two' })
+    expect(savedDelegateInput(PROJECT, CONV, 'dlg-ab-3')).toBeNull()
+    expect(savedDelegateInput(PROJECT, 'other', 'dlg-ab-1')).toBeNull()
+  })
+})
+
 describe('compactConversationMessages', () => {
   beforeEach(() => {
     getChatDatabase(PROJECT)

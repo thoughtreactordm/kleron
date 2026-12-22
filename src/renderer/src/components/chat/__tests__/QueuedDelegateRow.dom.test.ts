@@ -6,6 +6,7 @@ import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
 import type { BackgroundTask } from '@shared/streamEvents'
 import type { SubagentSpec } from '@renderer/composables/useSubagentSpecs'
 import { splitSubagentTabs } from '../subagentTabs'
+import { provideChatConversation } from '@renderer/composables/useChatConversation'
 import ChatSubagentCard from '../ChatSubagentCard.vue'
 import ChatWaitingBar from '../ChatWaitingBar.vue'
 
@@ -141,6 +142,47 @@ describe('Queued delegate rows (WS21-20)', () => {
     wrapper.unmount()
   })
 
+  it('confirms running a started lost job inline on its card, not in a modal', async () => {
+    const conversationId = 'detached:inline-confirm-conv'
+    const spec: SubagentSpec = {
+      source: 'kleron-delegate',
+      prompt: 'Audit files'
+    } satisfies SubagentSpec
+    const task = makeDelegateTask('dlg-1', 'abandoned', { lostWhile: 'running' })
+    const { defineComponent, h, computed } = await import('vue')
+    const Host = defineComponent({
+      setup() {
+        provideChatConversation(computed(() => conversationId))
+        return () => h(ChatSubagentCard, { spec, task })
+      }
+    })
+    const { wrapper } = mountInApp(Host)
+    const store = useBackgroundTasksStore()
+    store.ingestEvent({
+      type: 'agent:task-started',
+      agentId: conversationId,
+      timestamp: Date.now(),
+      message: 'Delegate',
+      backgroundTask: task
+    })
+    const runAgain = vi.spyOn(store, 'runAgain')
+    const byLabel = (label: string): ReturnType<typeof wrapper.findAll> =>
+      wrapper.findAll('button').filter((b) => b.text() === label)
+    expect(byLabel('Run again')).toHaveLength(1)
+    await byLabel('Run again')[0]!.trigger('click')
+    expect(wrapper.text()).toContain('may have started already and changed some files')
+    expect(runAgain).not.toHaveBeenCalled()
+    await byLabel('Cancel')[0]!.trigger('click')
+    expect(wrapper.text()).not.toContain('may have started already')
+    await byLabel('Run again')[0]!.trigger('click')
+    // The second click of a double click must not confirm.
+    await byLabel('Run again')[0]!.trigger('click', { detail: 2 })
+    expect(runAgain).not.toHaveBeenCalled()
+    await byLabel('Run again')[0]!.trigger('click', { detail: 1 })
+    expect(runAgain).toHaveBeenCalledWith(conversationId, ['dlg-1'], { skipConfirm: true })
+    wrapper.unmount()
+  })
+
   it('says Cancelled, not Failed, on a job someone stopped', () => {
     const { wrapper } = mountInApp(ChatSubagentCard, {
       props: {
@@ -174,6 +216,42 @@ describe('Queued delegate rows (WS21-20)', () => {
     expect(text).not.toContain('Not tracked')
 
     wrapper.unmount()
+  })
+
+  it.each([
+    ['queued', 'Kleron closed before this job started.'],
+    ['running', 'Kleron closed while this job was running. It may have changed some files.'],
+    ['unknown', 'Kleron closed before this job finished. It may have started.']
+  ] as const)(
+    'says what happened to a job lost while %s, and offers Run again',
+    (lostWhile, text) => {
+      const { wrapper } = mountInApp(ChatSubagentCard, {
+        props: {
+          spec: { source: 'kleron-delegate', prompt: 'Audit files' } satisfies SubagentSpec,
+          task: makeDelegateTask('dlg-1', 'abandoned', { lostWhile })
+        }
+      })
+      expect(wrapper.text()).toContain(text)
+      expect(wrapper.text()).toContain('Interrupted')
+      // Nobody knows how long it ran, so it does not claim "0s".
+      expect(wrapper.text()).not.toContain('0s')
+      expect(wrapper.findAll('button').some((b) => b.text() === 'Run again')).toBe(true)
+      wrapper.unmount()
+    }
+  )
+
+  it('offers Run again on a failed job, but not on one that finished or already ran again', () => {
+    const offers = (task: BackgroundTask): boolean => {
+      const { wrapper } = mountInApp(ChatSubagentCard, {
+        props: { spec: { source: 'kleron-delegate', prompt: 'x' } satisfies SubagentSpec, task }
+      })
+      const found = wrapper.findAll('button').some((b) => b.text() === 'Run again')
+      wrapper.unmount()
+      return found
+    }
+    expect(offers(makeDelegateTask('dlg-1', 'failed'))).toBe(true)
+    expect(offers(makeDelegateTask('dlg-1', 'done'))).toBe(false)
+    expect(offers(makeDelegateTask('dlg-1', 'abandoned', { rerunId: 'dlg-2' }))).toBe(false)
   })
 
   it('ChatWaitingBar counts running and queued subagents accurately in its headline', () => {

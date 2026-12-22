@@ -824,6 +824,12 @@ const CHAT_SEEDS: CommandSeed[] = [
     icon: 'i-tabler-square'
   },
   {
+    id: 'chat:run-delegates-again',
+    label: 'Chat: Run Interrupted Delegates Again',
+    category: 'Chat',
+    icon: 'i-tabler-refresh'
+  },
+  {
     id: 'chat:continue-turn',
     label: 'Chat: Continue Cut-Off Turn',
     category: 'Chat',
@@ -1909,6 +1915,7 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   'chat:push-queued': 'chat.queue.pushNext',
   'chat:stop-turn': 'chat.stopTurn',
   'chat:stop-delegates': 'chat.stopDelegates',
+  'chat:run-delegates-again': 'chat.runDelegatesAgain',
   'chat:continue-turn': 'chat.continueTurn',
   'chat:rolodex-next': 'chat.rolodex.next',
   'chat:rolodex-previous': 'chat.rolodex.previous',

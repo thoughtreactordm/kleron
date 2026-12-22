@@ -264,6 +264,17 @@ export function useAgentCommands(): void {
     void backgroundTasksStore.stopDelegates(convId)
   })
 
+  registerAction('chat:run-delegates-again', () => {
+    if (!requireActiveChat()) return
+    const convId = chatStore.currentConversationId
+    const lost = backgroundTasksStore.lostDelegates(convId)
+    if (!convId || !lost.length) {
+      toast.add({ title: 'No interrupted delegates', icon: 'i-tabler-info-circle' })
+      return
+    }
+    void backgroundTasksStore.runAgain(convId, lost)
+  })
+
   registerAction('chat:continue-turn', () => {
     if (!requireActiveChat()) return
     const convId = chatStore.currentConversationId

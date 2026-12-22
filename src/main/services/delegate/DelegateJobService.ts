@@ -104,6 +104,8 @@ export interface DelegateJobParams {
   taskClass?: string
   /** Per-job Ollama runtime (`kleron_delegate`'s `runtime`), already normalized. */
   runtime?: OllamaRuntimeOverride
+  /** The `kleron_delegate` arguments without the prompt, saved with the job so it can run again. */
+  call?: Record<string, unknown>
 }
 
 /** One runner call: the first attempt, then any escalation. */
@@ -215,6 +217,11 @@ function promptHead(prompt: string): string {
   return oneLine.length > 80 ? oneLine.slice(0, 80) + '…' : oneLine
 }
 
+/** A finished job's card shows its answer, or why there is none. */
+function cardResult(result: DelegateRunResult): string {
+  return result.success ? result.text : (result.error ?? result.text)
+}
+
 export class DelegateJobService {
   private jobs = new Map<string, DelegateJob>()
   /** FIFO queue of jobIds waiting for a concurrency slot, per conversation. */
@@ -314,7 +321,8 @@ export class DelegateJobService {
           subagent: {
             source: 'kleron-delegate',
             prompt: job.params.prompt,
-            model: job.model
+            model: job.model,
+            call: job.params.call
           }
         }
       })
@@ -379,6 +387,11 @@ export class DelegateJobService {
   /** The chat has a new agent session, which has not heard about the jobs before it. */
   sessionStarted(conversationId: string): void {
     this.sessionEnded(conversationId)
+    this.announceJobs(conversationId)
+  }
+
+  /** The agent's next Kleron reply says which jobs the chat has: it did not start all of them. */
+  announceJobs(conversationId: string): void {
     this.earlier.set(conversationId, this.seq)
   }
 
@@ -413,6 +426,30 @@ export class DelegateJobService {
     return Array.from(this.jobs.values())
       .filter((j) => j.conversationId === conversationId)
       .map((j) => this.snapshot(j))
+  }
+
+  /** Every job of the chat that is still known here, as its card shows it. */
+  tasks(conversationId: string): BackgroundTask[] {
+    const queue = this.queues.get(conversationId) ?? []
+    return Array.from(this.jobs.values())
+      .filter((job) => job.conversationId === conversationId)
+      .map((job) => ({
+        ...this.task(job),
+        status: job.status,
+        ...(job.status === 'queued' && {
+          queuePosition: queue.indexOf(job.jobId) + 1,
+          runningSiblings: this.runningCount(conversationId)
+        }),
+        ...(job.finishedAt && { finishedAt: job.finishedAt }),
+        ...(job.status === 'failed' && job.cancelledWhile && { cancelled: job.cancelledWhile }),
+        subagent: {
+          source: 'kleron-delegate' as const,
+          model: job.model,
+          // Finished jobs drop their prompt; the saved card still has it.
+          ...(job.params.prompt && { prompt: job.params.prompt }),
+          ...(job.result && { result: cardResult(job.result) })
+        }
+      }))
   }
 
   /** Brand-qualified models of every queued or running job, across conversations (WS20-13). */
@@ -600,12 +637,13 @@ export class DelegateJobService {
   /** The fields every task-* event for this job repeats. */
   private task(
     job: DelegateJob
-  ): Pick<BackgroundTask, 'id' | 'taskType' | 'label' | 'startedAt' | 'route'> {
+  ): Pick<BackgroundTask, 'id' | 'taskType' | 'label' | 'startedAt' | 'route' | 'cwd'> {
     return {
       id: job.jobId,
       taskType: 'delegate',
       label: `Delegate (${job.model}): ${job.promptHead}`,
       startedAt: job.startedAt,
+      ...(job.params.cwd && { cwd: job.params.cwd }),
       // Copied: the emit consumer may hold the object while later hops mutate ours.
       ...(job.route && { route: { ...job.route, hops: [...job.route.hops] } })
     }
@@ -727,7 +765,8 @@ export class DelegateJobService {
         subagent: {
           source: 'kleron-delegate',
           prompt: job.params.prompt,
-          model: job.model
+          model: job.model,
+          call: job.params.call
         }
       }
     })
@@ -782,7 +821,7 @@ export class DelegateJobService {
         // prompt/model it already learned from `agent:task-started`.
         subagent: {
           source: 'kleron-delegate',
-          result: result.success ? result.text : (result.error ?? result.text)
+          result: cardResult(result)
         }
       }
     })

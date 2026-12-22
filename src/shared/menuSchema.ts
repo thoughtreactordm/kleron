@@ -17,6 +17,7 @@ export const PALETTE_COMMAND_ACTIONS = [
   'chat:select-agent',
   'chat:stop-turn',
   'chat:stop-delegates',
+  'chat:run-delegates-again',
   'chat:permission-cycle-mode',
   'chat:effort-increase',
   'chat:effort-decrease',

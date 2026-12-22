@@ -113,6 +113,7 @@ export const DIRECT_GLOBAL_SHORTCUT_ACTIONS: ReadonlySet<ShortcutAction> = new S
   'chat.fafo.toggle',
   'chat.queue.pushNext',
   'chat.stopDelegates',
+  'chat.runDelegatesAgain',
   'chat.continueTurn',
   'chat.speech.speakMessage',
   'chat.speech.stop',
@@ -396,6 +397,17 @@ export function useAppShortcuts(): AppShortcuts {
         const convId = chatStore.currentConversationId
         if (!convId || !backgroundTasks.hasDelegates(convId)) return false
         void backgroundTasks.stopDelegates(convId)
+        return true
+      }
+    ],
+    // Free when no delegate of the chat was interrupted.
+    [
+      'chat.runDelegatesAgain',
+      () => {
+        const convId = chatStore.currentConversationId
+        const lost = backgroundTasks.lostDelegates(convId)
+        if (!convId || !lost.length) return false
+        void backgroundTasks.runAgain(convId, lost)
         return true
       }
     ],

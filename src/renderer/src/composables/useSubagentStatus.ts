@@ -56,6 +56,13 @@ export const SUBAGENT_STATUS_ICONS: Record<SubagentStatus, string> = {
   untracked: 'i-tabler-robot'
 }
 
+/** What the chat says about a delegate that ended with Kleron. */
+export const LOST_DELEGATE_TEXT: Record<NonNullable<BackgroundTask['lostWhile']>, string> = {
+  queued: 'Kleron closed before this job started.',
+  running: 'Kleron closed while this job was running. It may have changed some files.',
+  unknown: 'Kleron closed before this job finished. It may have started.'
+}
+
 /** Values parsed from the persisted tool-use input, used when the task lacks them. */
 export interface SubagentFallback {
   source?: NonNullable<BackgroundTask['subagent']>['source']
@@ -154,7 +161,8 @@ export function subagentTitle(
 
 /** Takes `nowMs` so a list of rows can share one clock instead of one interval each. */
 export function subagentDuration(task: BackgroundTask | undefined, nowMs: number): string {
-  if (!task?.startedAt || task.status === 'queued') return ''
+  // A job that ended with Kleron has no known end.
+  if (!task?.startedAt || task.status === 'queued' || task.lostWhile) return ''
   const endMs = task.status === 'running' ? nowMs : (task.finishedAt ?? task.startedAt)
   return formatDuration(new Date(task.startedAt).toISOString(), new Date(endMs).toISOString())
 }
@@ -263,7 +271,9 @@ export function useSubagentStatus(
   return {
     status,
     isRunning,
-    statusLabel: computed(() => SUBAGENT_STATUS_LABELS[status.value]),
+    statusLabel: computed(() =>
+      task()?.lostWhile ? 'Interrupted' : SUBAGENT_STATUS_LABELS[status.value]
+    ),
     statusColor: computed(() => SUBAGENT_STATUS_COLORS[status.value]),
     title: computed(() => subagentTitle(task(), fallback?.())),
     role: computed(() => task()?.subagent?.role ?? fallback?.()?.role),

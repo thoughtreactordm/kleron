@@ -125,6 +125,7 @@ export type ShortcutAction =
   | 'chat.queue.pushNext'
   | 'chat.stopTurn'
   | 'chat.stopDelegates'
+  | 'chat.runDelegatesAgain'
   | 'chat.continueTurn'
   | 'chat.rolodex.next'
   | 'chat.rolodex.previous'
@@ -427,6 +428,7 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, PlatformShortcutDefault> 
   // streaming — Escape keeps its normal meaning everywhere else.
   'chat.stopTurn': { default: 'escape' },
   'chat.stopDelegates': { default: '' },
+  'chat.runDelegatesAgain': { default: '' },
   'chat.continueTurn': { default: '' },
   // Chat Rolodex: step to the next/previous mark in the panel's thread.
   'chat.rolodex.next': { default: 'alt_arrowdown' },

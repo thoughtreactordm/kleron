@@ -112,8 +112,21 @@ export interface BackgroundTask {
   subagent?: SubagentDetails
   /** Auto-routed `kleron_delegate` jobs only: tier, model and escalation hops (WS23-8). */
   route?: DelegateRouteInfo
+  /** Delegates only: the folder the job works in. */
+  cwd?: string
   /** Delegates only: someone stopped it, so `failed` does not mean it went wrong. How far it was. */
   cancelled?: 'queued' | 'running'
+  /** Delegates only: how far the job was when Kleron closed. `unknown` means it may have started. */
+  lostWhile?: 'queued' | 'running' | 'unknown'
+  /** Delegates only: the job that ran this one again. */
+  rerunId?: string
+}
+
+/** What running one delegate again did: the new job, or why it was refused. */
+export interface DelegateRerun {
+  id: string
+  jobId?: string
+  error?: string
 }
 
 /**
@@ -183,6 +196,8 @@ export interface SubagentDetails {
   model?: string
   /** Final output (or the brand's summary of it) once the task is terminal. */
   result?: string
+  /** `kleron_delegate` only: the call's other arguments. Not every agent's chat saves its calls. */
+  call?: Record<string, unknown>
 }
 
 /** One unit of a subagent's own activity — carried by `agent:task-updated` as

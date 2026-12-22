@@ -1836,7 +1836,7 @@ export function countSubagentRuns(projectPath: string): Record<string, SubagentR
     `SELECT conversationId,
               COUNT(*) AS total,
               SUM(status = 'failed') AS failed,
-              SUM(status IN ('running', 'abandoned')) AS interrupted
+              SUM(status IN ('queued', 'running', 'abandoned')) AS interrupted
        FROM subagent_runs
        WHERE status IS NOT NULL
        GROUP BY conversationId`
@@ -1847,6 +1847,27 @@ export function countSubagentRuns(projectPath: string): Record<string, SubagentR
       { total, failed, interrupted }
     ])
   )
+}
+
+/** What the chat's saved `kleron_delegate` call asked for, found by the job id in its result. */
+export function savedDelegateInput(
+  projectPath: string,
+  conversationId: string,
+  jobId: string
+): unknown {
+  const row = stmt(
+    getChatDatabase(projectPath),
+    `SELECT json_extract(ask.data, '$.toolInput') AS input
+       FROM messages m
+       JOIN message_parts reply ON reply.messageId = m.id AND reply.type = 'tool-result'
+       JOIN message_parts ask ON ask.messageId = m.id AND ask.type = 'tool-use'
+        AND json_extract(ask.data, '$.callId') = json_extract(reply.data, '$.callId')
+      WHERE m.conversationId = @conversationId
+        AND instr(reply.data, @jobId) > 0
+        AND json_extract(ask.data, '$.toolName') LIKE '%kleron_delegate'
+      LIMIT 1`
+  ).get({ conversationId, jobId: `\\"${jobId}\\"` }) as { input: string | null } | undefined
+  return row?.input ? JSON.parse(row.input) : null
 }
 
 /** All persisted subagent runs for one conversation. Corrupt rows are dropped. */

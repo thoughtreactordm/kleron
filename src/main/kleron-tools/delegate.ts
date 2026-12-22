@@ -19,6 +19,7 @@ import {
 } from '../../shared/ollamaRuntime'
 import { toolRoot, textResult, errMessage, defineTool, type KleronToolContext } from './core'
 import { gateDelegator, gateRoutePreview } from './gate'
+import { lostJobs, summarizeLost, unknownJob } from './lostJobs'
 
 // ── Delegator tools (gated by agents.delegator.enabled) ──────────────────────
 
@@ -188,12 +189,14 @@ export const delegate = defineTool({
     // read-digest default: the router classes many plain questions as reasoning,
     // and a small local model at high thinking stalls on them.
     const taskClass = args.taskClass ?? (writable ? resolved.route?.profile?.taskClass : undefined)
+    const { prompt, ...call } = args
     const jobId = delegateJobService.start({
       conversationId: ctx.conversationId,
       emit: ctx.emit,
       requestDecision: ctx.requestDecision,
       model,
-      prompt: args.prompt,
+      prompt,
+      call,
       files: args.files,
       wikiDocs: args.wikiDocs,
       timeoutSeconds: args.timeoutSeconds,
@@ -245,7 +248,7 @@ export const delegateAwait = defineTool({
         JSON.stringify({
           jobId: args.jobId,
           success: false,
-          error: `No delegate job "${args.jobId}" for this conversation.`,
+          ...unknownJob(ctx.conversationId, args.jobId),
           ...earlierJobs(ctx)
         })
       )
@@ -282,7 +285,8 @@ export const delegateStatus = defineTool({
     "of this conversation's jobs: counts, every unfinished job, recent failures, and the ids of " +
     'done jobs (dlg-ab12-1..3 means 1, 2 and 3). unreadDone ids have a result you have not ' +
     'collected: get each with kleron_delegate_await. Jobs keep running when a session ends, so ' +
-    'ids from before a restart of the session still work.',
+    'ids from before a restart of the session still work. lost ids ended when Kleron closed and ' +
+    'have no result; lostRunAgainAs gives the new id of those the user ran again.',
   inputSchema: {
     jobId: z.string().optional().describe('A specific jobId, or omit for the summary'),
     all: z.boolean().optional().describe('Without a jobId: list every job in full instead')
@@ -293,11 +297,15 @@ export const delegateStatus = defineTool({
     // The summary already says everything the line would.
     if (Array.isArray(jobs)) {
       delegateJobService.takeEarlierJobs(ctx.conversationId)
-      return textResult(JSON.stringify(args.all ? jobs : summarizeJobs(jobs)))
+      const lost = lostJobs(ctx.conversationId)
+      const reply = args.all
+        ? [...jobs, ...lost]
+        : { ...summarizeJobs(jobs), ...summarizeLost(lost) }
+      return textResult(JSON.stringify(reply))
     }
     const reply = jobs ?? {
       jobId: args.jobId,
-      error: `No delegate job "${args.jobId}" for this conversation.`
+      ...unknownJob(ctx.conversationId, args.jobId ?? '')
     }
     return textResult(JSON.stringify({ ...reply, ...earlierJobs(ctx) }))
   }

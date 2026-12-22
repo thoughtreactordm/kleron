@@ -103,6 +103,8 @@ export function createApiMock(): ApiMock {
     chatDeleteAgentRun: vi.fn(async () => {}),
     chatUpsertSubagentRun: vi.fn(async () => {}),
     chatListSubagentRuns: vi.fn(async () => [] as unknown[]),
+    claudeStreamDelegateTasks: vi.fn(async () => [] as unknown[]),
+    claudeStreamRerunDelegates: vi.fn(async () => [] as unknown[]),
     chatCountSubagentRuns: vi.fn(async () => ({})),
     chatListGroups: vi.fn(async () => [] as unknown[]),
     chatCreateGroup: vi.fn(async (input: { name: string }) => ({

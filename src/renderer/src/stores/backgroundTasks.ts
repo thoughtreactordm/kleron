@@ -35,6 +35,46 @@ function mergeDefinedInPlace<T extends object>(target: T, patch: Partial<T>): vo
   }
 }
 
+function isOpen(task: BackgroundTask): boolean {
+  return task.status === 'running' || task.status === 'queued'
+}
+
+/**
+ * A saved task that was open when Kleron closed. It gets no `finishedAt` or result: those would be
+ * made up. Older versions saved no folder, and did not save that a queued job had started.
+ */
+function lostTask(task: BackgroundTask): BackgroundTask {
+  if (task.taskType !== 'delegate') return { ...task, status: 'abandoned' }
+  const lostWhile = !task.cwd ? 'unknown' : task.status === 'queued' ? 'queued' : 'running'
+  return { ...task, status: 'abandoned', lostWhile }
+}
+
+/** What main says about a job that is still going, over what was saved when it started. */
+function withLive(saved: BackgroundTask, live: BackgroundTask): BackgroundTask {
+  const task = { ...saved, ...live }
+  if (live.subagent) task.subagent = { ...saved.subagent, ...live.subagent }
+  if (live.status !== 'queued') {
+    delete task.queuePosition
+    delete task.runningSiblings
+  }
+  return task
+}
+
+/** A delegate that ended without an answer and was not run again since. */
+export function canRunAgain(task: BackgroundTask | undefined): boolean {
+  return (
+    task?.taskType === 'delegate' &&
+    !task.rerunId &&
+    (task.status === 'abandoned' || task.status === 'failed')
+  )
+}
+
+/** What a rerun asks first. `started` counts the jobs that had started, or may have. */
+export function runAgainWarning(count: number, started: number): string {
+  const who = count === 1 ? 'It' : started === count ? 'They' : `${started} of them`
+  return `${who} may have started already and changed some files. Running again starts from the beginning.`
+}
+
 export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
   const routing = useChatRoutingStore()
 
@@ -81,6 +121,8 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
     // map (each subagent card in the conversation), and assigning an unchanged value to a reactive
     // field triggers nothing.
     let entry = existing
+    // Saved, so that after a restart the chat knows this job had started.
+    const began = existing?.task.status === 'queued' && task.status === 'running'
     if (entry) {
       const { subagent, route, ...rest } = task
       mergeDefinedInPlace(entry.task, rest)
@@ -117,7 +159,7 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
       }
     }
 
-    if ((!existing || terminal) && !isDetachedTaskOwner(convId)) {
+    if ((!existing || began || terminal) && !isDetachedTaskOwner(convId)) {
       persistSubagentRun(convId, task.id, entry.task, terminal ? entry.steps : [])
     }
   }
@@ -342,24 +384,30 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
   }
 
   /**
-   * Live state wins over what SQLite captured.
-   * A persisted `'running'` run means the app reloaded mid-task and its CLI is gone, so it loads
-   * as `'abandoned'` with no `finishedAt` or result: those would be made up.
+   * Live state wins over what SQLite captured. A saved task that is still open is one main knows
+   * (the window reloaded) or one that ended with Kleron, so main is asked first.
    */
   async function hydrateConversation(convId: string): Promise<boolean> {
     if (hydratedConvIds.has(convId)) return true
     hydratedConvIds.add(convId)
     hydratingConvIds.add(convId)
     try {
-      const rows = await window.api.chatListSubagentRuns(convId)
+      const [rows, live] = await Promise.all([
+        window.api.chatListSubagentRuns(convId),
+        window.api.claudeStreamDelegateTasks(convId)
+      ])
       const map = subagentEntries(convId)
-      for (const row of rows) {
-        if (map.has(row.taskId)) continue
-        const task: BackgroundTask =
-          row.task.status === 'running' || row.task.status === 'queued'
-            ? { ...row.task, status: 'abandoned' }
-            : row.task
-        map.set(row.taskId, { task, steps: row.steps })
+      for (const { taskId, task: saved, steps } of rows) {
+        if (map.has(taskId)) continue
+        if (!isOpen(saved)) {
+          map.set(taskId, { task: saved, steps })
+          continue
+        }
+        const job = live.find((task) => task.id === taskId)
+        const task = job ? withLive(saved, job) : lostTask(saved)
+        map.set(taskId, { task, steps })
+        if (isOpen(task)) tasksMap(convId).set(taskId, { ...task })
+        else if (task.taskType === 'delegate') persistSubagentRun(convId, taskId, task, steps)
       }
       return true
     } catch (err) {
@@ -399,9 +447,89 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
     }
   }
 
+  /** The newest run of a job: the job itself, or what it was run again as. */
+  function latestRun(
+    convId: string | null | undefined,
+    taskId: string
+  ): BackgroundTask | undefined {
+    const task = subagentTask(convId, taskId)
+    return (task?.rerunId && latestRun(convId, task.rerunId)) || task
+  }
+
+  /** The job the agent asked for: only that one has a saved tool call. */
+  function firstRun(convId: string, taskId: string): string {
+    const before = subagentsFor(convId).find((task) => task.rerunId === taskId)
+    return before ? firstRun(convId, before.id) : taskId
+  }
+
+  /** Delegates that ended with Kleron and were not run again. */
+  function lostDelegates(convId: string | null | undefined): string[] {
+    return subagentsFor(convId)
+      .filter((task) => task.status === 'abandoned' && canRunAgain(task))
+      .map((task) => task.id)
+  }
+
+  async function confirmRunAgain(count: number, started: number): Promise<boolean> {
+    const { default: ConfirmRunAgainModal } =
+      await import('@renderer/components/chat/ConfirmRunAgainModal.vue')
+    const confirmed: unknown = await useOverlay()
+      .create(ConfirmRunAgainModal, { destroyOnClose: true, props: { count, started } })
+      .open()
+    return confirmed === true
+  }
+
+  function rerunnable(convId: string, taskIds: string[]): BackgroundTask[] {
+    return taskIds.flatMap((id) => subagentTask(convId, id) ?? []).filter(canRunAgain)
+  }
+
+  /** How many of these jobs can run again, and how many of them may have changed files. */
+  function rerunPlan(
+    convId: string | null | undefined,
+    taskIds: string[]
+  ): { count: number; started: number } {
+    const tasks = convId ? rerunnable(convId, taskIds) : []
+    const neverRan = (task: BackgroundTask): boolean =>
+      task.lostWhile === 'queued' || task.cancelled === 'queued'
+    return { count: tasks.length, started: tasks.filter((task) => !neverRan(task)).length }
+  }
+
+  /**
+   * Runs delegates again as new jobs. Asks first when one may have changed files already, unless
+   * the caller has asked (`skipConfirm`).
+   */
+  async function runAgain(
+    convId: string,
+    taskIds: string[],
+    opts?: { skipConfirm?: boolean }
+  ): Promise<void> {
+    const title =
+      taskIds.length === 1 ? "Couldn't run the job again" : "Couldn't run some jobs again"
+    try {
+      const tasks = rerunnable(convId, taskIds)
+      if (!tasks.length) return
+      const { count, started } = rerunPlan(convId, taskIds)
+      if (started && !opts?.skipConfirm && !(await confirmRunAgain(count, started))) return
+
+      const newest = new Map(tasks.map((task) => [firstRun(convId, task.id), task.id]))
+      const results = await window.api.claudeStreamRerunDelegates(convId, [...newest.keys()])
+      for (const { id, jobId } of results) {
+        const entry = subagentEntries(convId).get(newest.get(id) ?? id)
+        if (!jobId || !entry || jobId === entry.task.id) continue
+        entry.task.rerunId = jobId
+        persistSubagentRun(convId, entry.task.id, entry.task, entry.steps)
+      }
+      const refused = new Set(results.flatMap(({ error }) => error ?? []))
+      if (refused.size) notifyError({ title, description: [...refused].join(' ') })
+    } catch (error) {
+      notifyError({ title, error })
+    }
+  }
+
   function delegateCounts(convId: string | null | undefined): DelegateCounts {
-    // Not `tasksFor`: that list drops a job once it finishes.
-    const jobs = subagentsFor(convId).filter((task) => task.taskType === 'delegate')
+    // Not `tasksFor`: that list drops a job once it finishes. A job that was run again counts once.
+    const jobs = subagentsFor(convId).filter(
+      (task) => task.taskType === 'delegate' && !task.rerunId
+    )
     const count = (status: BackgroundTask['status']): number =>
       jobs.filter((task) => task.status === status).length
     return {
@@ -489,6 +617,10 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
     toggleSubagentDrawer,
     stopDelegates,
     stopDelegate,
+    latestRun,
+    lostDelegates,
+    rerunPlan,
+    runAgain,
     delegateCounts,
     hasDelegates,
     dropConversation,

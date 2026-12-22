@@ -3,6 +3,7 @@ import type { PermissionDecision } from '@shared/permissions'
 import type { AgentImageBlock } from '@shared/agentImages'
 import type { SessionStopReason } from '@shared/sessionStop'
 import { delegateJobService } from '../services/delegate'
+import { rerunDelegates } from '../kleron-tools/rerunDelegates'
 import { agentSessionService, type AgentSessionStartOpts } from '../services/AgentSessionService'
 import {
   KleronMcpInteractionBroker,
@@ -88,6 +89,14 @@ export function registerClaudeStreamHandlers(): void {
       jobId,
       'Cancelled because you stopped this delegate.'
     )
+  })
+
+  handleIpc('claudeStream:delegateTasks', (_event, conversationId: string) => {
+    return delegateJobService.tasks(conversationId)
+  })
+
+  handleIpc('claudeStream:rerunDelegates', (_event, conversationId: string, jobIds: string[]) => {
+    return rerunDelegates(conversationId, jobIds)
   })
 
   handleIpc('claudeStream:isAlive', (_event, conversationId: string) => {

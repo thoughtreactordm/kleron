@@ -250,7 +250,14 @@ import type {
   WhisperInstallProgress
 } from '../speech/types'
 import type { ChatDbDetail, StorageAction, StorageActionResult, StorageUsage } from '../storage'
-import type { ActiveTurnSnapshot, AgentCostData, HandoffData, StreamEvent } from '../streamEvents'
+import type {
+  ActiveTurnSnapshot,
+  AgentCostData,
+  BackgroundTask,
+  DelegateRerun,
+  HandoffData,
+  StreamEvent
+} from '../streamEvents'
 import type { TerminalShellInfo } from '../terminalShell'
 import type {
   KleronThemeFile,
@@ -942,6 +949,8 @@ export interface IpcInvokeMap {
   'claudeStream:end': (conversationId: string, reason: SessionStopReason) => void
   'claudeStream:stopDelegates': (conversationId: string) => number
   'claudeStream:stopDelegate': (conversationId: string, jobId: string) => boolean
+  'claudeStream:delegateTasks': (conversationId: string) => BackgroundTask[]
+  'claudeStream:rerunDelegates': (conversationId: string, jobIds: string[]) => DelegateRerun[]
   'claudeStream:isAlive': (conversationId: string) => boolean
   'claudeStream:getAgent': (conversationId: string) => {
     brand: AgentBrand
