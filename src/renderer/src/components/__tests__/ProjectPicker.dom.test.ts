@@ -174,6 +174,7 @@ describe('ProjectPicker', () => {
     const mounted = await mountPicker()
     const button = mounted.find('button')
     expect(button.classes()).toContain('w-[min(24rem,42vw)]')
+    expect(button.find('.justify-center').exists()).toBe(true)
     expect(button.find('.type-item-title').classes()).toContain('truncate')
 
     const tooltip = mounted.findComponent(UTooltip)

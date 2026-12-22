@@ -22,7 +22,7 @@
         "
         :aria-label="triggerLabel"
       >
-        <template #leading>
+        <div class="flex min-w-0 flex-1 items-center justify-center gap-2">
           <span
             class="flex size-5 shrink-0 items-center justify-center rounded-md bg-primary/15 text-primary ring-1 ring-inset ring-primary/25 transition-colors group-hover:bg-primary/20"
             aria-hidden="true"
@@ -32,9 +32,6 @@
               class="size-3.5"
             />
           </span>
-        </template>
-
-        <div class="flex min-w-0 flex-1 items-center gap-2">
           <span
             :key="shownSpaceId ?? workspaceName"
             class="type-item-title min-w-0 truncate text-highlighted"
