@@ -248,10 +248,10 @@ export function createHydration(c: HydrationContext) {
     let last: Parameters<ReturnType<typeof useUsageStore>['seedCompaction']>[2]
     for (let i = messages.length - 1; i >= 0 && !last; i--) {
       const m = messages[i]
-      const part = m.role === 'system' ? m.parts?.find(isDivider) : undefined
+      const part = m.parts?.filter(isDivider).at(-1)
       if (part) {
         last = {
-          at: Date.parse(m.timestamp),
+          at: part.at ?? Date.parse(m.timestamp),
           trigger: part.trigger,
           preTokens: part.preTokens,
           postTokens: part.postTokens

@@ -182,6 +182,16 @@
       :rejection-reason="seg.rejectionReason"
     />
 
+    <!-- The context was compacted here, mid-reply (spec-chat-compaction CC3) -->
+    <CompactionDividerRow
+      v-else-if="seg.kind === 'compaction'"
+      :data-chat-seg="idx"
+      class="chat-entrance"
+      in-reply
+      :part="seg.part"
+      :message-id="messageId!"
+    />
+
     <!-- Inline artifact reference (WS14-7) -->
     <ChatArtifactCard
       v-else-if="seg.kind === 'artifact'"
@@ -294,6 +304,7 @@ import RoundCardList from './RoundCardList.vue'
 import ChatDiffCard from './ChatDiffCard.vue'
 import ChatPlanCard from './ChatPlanCard.vue'
 import ChatArtifactCard from './ChatArtifactCard.vue'
+import CompactionDividerRow from './CompactionDividerRow.vue'
 import type {
   Segment,
   TextPart,

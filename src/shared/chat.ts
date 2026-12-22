@@ -165,11 +165,16 @@ export type ChatMessagePart =
   | HandoffLinkPart
 
 /**
- * A context compaction, stored on a `role: 'system'` row (spec-chat-compaction
- * CC2). The messages before it stay in the transcript: compaction never deletes.
+ * A context compaction (spec-chat-compaction CC2): inside the reply it interrupted,
+ * or on its own `role: 'system'` row when no reply had started. The messages before
+ * it stay in the transcript: compaction never deletes.
  */
 export interface CompactionDividerPart {
   type: 'compaction-divider'
+  /** Absent on rows saved before dividers could sit inside a reply. */
+  id?: string
+  /** When it happened, epoch ms. */
+  at?: number
   trigger: CompactionTrigger
   preTokens?: number
   postTokens?: number

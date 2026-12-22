@@ -527,7 +527,7 @@ export function createStreamIngest(c: StreamIngestContext) {
    * An `agent:compaction` event, native or inferred from a usage drop
    * (spec-chat-compaction CC2, CC3, CC9). Every phase updates the
    * conversation's live state in the usage store; `completed` also adds a
-   * `compaction-divider` system row, persists it and counts it in the db.
+   * `compaction-divider`: a part of the reply it interrupted, else a system row.
    */
   function ingestCompaction(event: StreamEvent): void {
     const usage = useUsageStore()
@@ -540,7 +540,7 @@ export function createStreamIngest(c: StreamIngestContext) {
     // The id is the event's own, so a journaled turn replayed after a reload
     // finds the row it already wrote instead of counting it again.
     const id = `compaction-${event.agentId}-${event.timestamp}`
-    if (divides && convStates.get(convKey!)?.messages.some((m) => m.id === id)) return
+    if (divides && hasDivider(convKey!, event.agentId, id)) return
     usage.ingestCompaction(event)
     if (!divides) return
     // Native phases are recorded main-side; only Kleron knows of an inferred one.
@@ -557,6 +557,8 @@ export function createStreamIngest(c: StreamIngestContext) {
     }
     const part: CompactionDividerPart = {
       type: 'compaction-divider',
+      id,
+      at: event.timestamp,
       trigger: event.compactionTrigger ?? 'auto',
       ...(event.compactionPreTokens != null && { preTokens: event.compactionPreTokens }),
       ...(event.compactionPostTokens != null && { postTokens: event.compactionPostTokens }),
@@ -566,6 +568,14 @@ export function createStreamIngest(c: StreamIngestContext) {
         checkpointId: event.compactionCheckpointId,
         editable: true
       })
+    }
+    // Saved and counted with the reply it belongs to.
+    if (
+      replyStarted(event.agentId, convKey!) &&
+      convStates.get(convKey!)?.softStopTerminal !== event.agentId
+    ) {
+      appendPart(event.agentId, part)
+      return
     }
     const msg: ChatMessage = markRaw({
       id,
@@ -577,6 +587,36 @@ export function createStreamIngest(c: StreamIngestContext) {
     void appendCompactionDivider(convKey!, event.agentId, msg).catch(
       reportPersistFailure('context compaction divider')
     )
+  }
+
+  /** Whether this compaction is already in the chat, as a row or inside a reply. */
+  function hasDivider(convKey: string, terminalId: string, id: string): boolean {
+    const inParts = (parts?: ChatMessagePart[]): boolean =>
+      !!parts?.some((p) => p.type === 'compaction-divider' && p.id === id)
+    return (
+      inParts(pendingParts.get(terminalId)) ||
+      !!convStates.get(convKey)?.messages.some((m) => m.id === id || inParts(m.parts))
+    )
+  }
+
+  /** Whether the open reply has shown anything yet, counting output still buffered. */
+  function replyStarted(terminalId: string, convKey: string): boolean {
+    const found = findStreamingMessage(terminalId)
+    if (found?.convKey !== convKey) return false
+    const parts = [...(found.msg.parts ?? []), ...(pendingParts.get(terminalId) ?? [])]
+    return !!found.msg.content || parts.some((p) => p.type !== 'thinking' && p.type !== 'error')
+  }
+
+  /**
+   * Count a saved message's compactions in the db. Counting waits for the save so a
+   * turn replayed after a reload is counted once.
+   */
+  async function countCompactions(convKey: string, msg: ChatMessage): Promise<void> {
+    let count: number | null = null
+    for (const part of msg.parts ?? []) {
+      if (part.type === 'compaction-divider') count = await window.api.chatRecordCompaction(convKey)
+    }
+    if (count != null) useUsageStore().setCompactionCount(convKey, count)
   }
 
   /**
@@ -596,6 +636,13 @@ export function createStreamIngest(c: StreamIngestContext) {
     const state = convStates.get(conversationId)
     const idx = state?.messages.findIndex((m) => m.id === messageId) ?? -1
     if (!state || idx < 0) return
+    // A reply still being written keeps its live object; the edit is saved with it.
+    if (state.messages[idx].streaming) {
+      for (const p of state.messages[idx].parts ?? []) {
+        if (p.type === 'compaction-divider' && p.checkpointId === checkpointId) p.summary = text
+      }
+      return
+    }
     const raw = toRaw(state.messages[idx])
     const parts = (raw.parts ?? []).map((p) =>
       p.type === 'compaction-divider' && p.checkpointId === checkpointId
@@ -618,21 +665,15 @@ export function createStreamIngest(c: StreamIngestContext) {
     await c.hydrateConversation(convKey)
     const state = ensureConvState(convKey)
     if (state.messages.some((m) => m.id === msg.id)) return
-    // A compaction before the reply's first output sits above its empty bubble.
+    // A compaction before the reply's first output sits above its bubble.
     const found = findStreamingMessage(terminalId)
-    const empty =
-      found?.convKey === convKey &&
-      !found.msg.content &&
-      !found.msg.parts?.length &&
-      !pendingParts.get(terminalId)?.length
-    const at = empty ? state.messages.indexOf(found!.msg) : -1
+    const above = found?.convKey === convKey && !replyStarted(terminalId, convKey)
+    const at = above ? state.messages.indexOf(found!.msg) : -1
     if (at >= 0) state.messages.splice(at, 0, msg)
     else state.messages.push(msg)
     state.hydrated = true
     if (convKey === keyFor(_currentConvId.value)) notifyScroll()
-    if (!(await c.persistMessage(convKey, msg))) return
-    const count = await window.api.chatRecordCompaction(convKey)
-    if (count != null) useUsageStore().setCompactionCount(convKey, count)
+    if (await c.persistMessage(convKey, msg)) await countCompactions(convKey, msg)
   }
 
   /**
@@ -1314,7 +1355,12 @@ export function createStreamIngest(c: StreamIngestContext) {
           // of the reactive graph (WS20-10) before it persists and scrolls away.
           .then(() => freezeCompletedMessage(state, msg))
           .then(() => c.persistMessage(realConvId, msg))
-          .then(() => {
+          .then((saved) => {
+            if (saved) {
+              countCompactions(realConvId, msg).catch(
+                reportPersistFailure('context compaction count')
+              )
+            }
             if (closedSpaceConvIds.has(realConvId)) return
             maybeAutoTitle(realConvId)
             void titleFromReply(realConvId, msg.content)

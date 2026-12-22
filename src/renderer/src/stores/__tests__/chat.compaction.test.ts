@@ -115,6 +115,128 @@ describe('chat compaction', () => {
     expect(api('chatRecordCompaction')).toHaveBeenCalledTimes(1)
   })
 
+  describe('in the middle of a reply', () => {
+    const compacted = (extra = {}): ReturnType<typeof streamEvent> =>
+      streamEvent('agent:compaction', term, {
+        compactionPhase: 'completed',
+        compactionTrigger: 'auto',
+        ...extra
+      })
+
+    /** The reply's parts in order: text as written, anything else by its type. */
+    const shape = (m?: ChatMessage): string[] =>
+      (m?.parts ?? []).map((p) => (p.type === 'text' ? p.text : p.type))
+
+    it('draws the divider where it happened and saves it with the reply', async () => {
+      chat.startAgentMessage(term, 'Claude')
+      chat.appendPart(term, { type: 'text', text: 'before' })
+      h.emitParserEvent(compacted())
+      chat.appendPart(term, { type: 'text', text: 'after' })
+      await settle()
+
+      const messages = chat.getMessagesFor(convId)
+      expect(messages).toHaveLength(1)
+      expect(shape(messages[0])).toEqual(['before', 'compaction-divider', 'after'])
+      expect(usage.compactionFor(convId)?.count).toBe(1)
+      expect(api('chatRecordCompaction')).not.toHaveBeenCalled()
+
+      h.emitParserEvent(streamEvent('turn:end', term))
+      await settle()
+      expect(api('chatAddMessage')).toHaveBeenCalledTimes(1)
+      expect(api('chatRecordCompaction')).toHaveBeenCalledTimes(1)
+      expect(chat.getMessagesFor(convId)[0].content).toBe('before\n\nafter')
+    })
+
+    it('adds it once when the event replays, buffered or saved', async () => {
+      chat.startAgentMessage(term, 'Claude')
+      chat.appendPart(term, { type: 'text', text: 'before' })
+      const event = compacted()
+      h.emitParserEvent(event)
+      h.emitParserEvent(event)
+      await settle()
+      h.emitParserEvent(event)
+      h.emitParserEvent(streamEvent('turn:end', term))
+      await settle()
+      h.emitParserEvent(event)
+      await settle()
+      const messages = chat.getMessagesFor(convId)
+      expect(messages).toHaveLength(1)
+      expect(shape(messages[0])).toEqual(['before', 'compaction-divider'])
+      expect(api('chatRecordCompaction')).toHaveBeenCalledTimes(1)
+    })
+
+    it('counts every compaction of a long reply', async () => {
+      chat.startAgentMessage(term, 'Claude')
+      chat.appendPart(term, { type: 'text', text: 'one' })
+      h.emitParserEvent({ ...compacted(), timestamp: 1_000 })
+      chat.appendPart(term, { type: 'text', text: 'two' })
+      h.emitParserEvent({ ...compacted(), timestamp: 2_000 })
+      h.emitParserEvent(streamEvent('turn:end', term))
+      await settle()
+      expect(shape(chat.getMessagesFor(convId)[0])).toEqual([
+        'one',
+        'compaction-divider',
+        'two',
+        'compaction-divider'
+      ])
+      expect(api('chatRecordCompaction')).toHaveBeenCalledTimes(2)
+    })
+
+    it('stays a row above a reply that has only thought so far', async () => {
+      chat.startAgentMessage(term, 'Claude')
+      chat.appendPart(term, { type: 'thinking', text: 'hmm' })
+      h.emitParserEvent(compacted())
+      await settle()
+      expect(chat.getMessagesFor(convId).map((m) => m.role)).toEqual(['system', 'agent'])
+    })
+
+    it('keeps the reply live when its summary is edited before it ends', async () => {
+      chat.startAgentMessage(term, 'Claude')
+      chat.appendPart(term, { type: 'text', text: 'before' })
+      h.emitParserEvent(
+        compacted({ compactionSummary: 'old summary', compactionCheckpointId: 'cp1' })
+      )
+      await settle()
+      const id = chat.getMessagesFor(convId)[0].id
+      await chat.editCompactionSummary(convId, id, 'cp1', 'new summary')
+      expect(api('chatUpdateMessage')).not.toHaveBeenCalled()
+      chat.appendPart(term, { type: 'text', text: 'after' })
+      h.emitParserEvent(streamEvent('turn:end', term))
+      await settle()
+      const [reply] = chat.getMessagesFor(convId)
+      expect(shape(reply)).toEqual(['before', 'compaction-divider', 'after'])
+      expect(reply.parts?.[1]).toMatchObject({ summary: 'new summary' })
+    })
+
+    it('seeds the last compaction from a saved reply', async () => {
+      api('chatGetConversation').mockResolvedValueOnce({ id: 'conv-old', compactionCount: 2 })
+      api('chatGetMessages').mockResolvedValueOnce({
+        messages: [
+          {
+            id: 'a1',
+            conversationId: 'conv-old',
+            role: 'agent',
+            content: 'done',
+            timestamp: '2026-12-18T10:00:00.000Z',
+            sortOrder: 0,
+            parts: [
+              { type: 'compaction-divider', id: 'x', at: 5_000, trigger: 'auto' },
+              { type: 'text', text: 'done' },
+              { type: 'compaction-divider', id: 'y', at: 9_000, trigger: 'manual' }
+            ]
+          }
+        ],
+        hasMore: false
+      })
+      await chat.hydrateConversation('conv-old')
+      expect(usage.compactionFor('conv-old')).toMatchObject({
+        count: 2,
+        lastTrigger: 'manual',
+        lastCompactedAt: 9_000
+      })
+    })
+  })
+
   it('clears the compacting state when the turn ends without a completion', () => {
     h.emitParserEvent(streamEvent('agent:compaction', term, { compactionPhase: 'started' }))
     h.emitParserEvent(streamEvent('turn:end', term))
