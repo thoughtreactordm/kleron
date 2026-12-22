@@ -16,7 +16,7 @@
         :color="row.color"
         variant="subtle"
         size="sm"
-        class="shrink-0 font-mono"
+        class="shrink-0 tabular-nums"
       />
       <span
         class="type-item-title min-w-0 flex-1 truncate text-left"

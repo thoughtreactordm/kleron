@@ -11,7 +11,7 @@
       />
       <span class="type-panel-title text-highlighted truncate max-w-full">{{ timer.name }}</span>
       <span
-        class="type-display text-4xl font-mono tabular-nums"
+        class="type-display text-4xl tabular-nums"
         :class="colorClass"
       >
         {{ countdown }}

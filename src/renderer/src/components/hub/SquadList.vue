@@ -64,10 +64,7 @@
 
       <template #name-cell="{ row }">
         <div class="min-w-0">
-          <p
-            class="type-item-title truncate"
-            :class="!row.original.familiar && 'font-mono'"
-          >
+          <p class="type-item-title truncate">
             {{ row.original.name }}
           </p>
           <p class="text-xs text-muted truncate max-w-md">{{ row.original.line }}</p>

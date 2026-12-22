@@ -42,7 +42,6 @@
           size="sm"
           variant="subtle"
           color="neutral"
-          class="font-mono"
         />
         <UBadge
           v-if="costLabel"
@@ -50,11 +49,11 @@
           size="sm"
           variant="subtle"
           color="neutral"
-          class="font-mono tabular-nums"
+          class="tabular-nums"
         />
         <span
           v-if="durationLabel"
-          class="font-mono text-xs tabular-nums text-dimmed"
+          class="text-xs tabular-nums text-dimmed"
           >{{ durationLabel }}</span
         >
         <UBadge

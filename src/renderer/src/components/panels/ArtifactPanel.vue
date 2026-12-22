@@ -65,7 +65,7 @@
                   variant="ghost"
                   color="neutral"
                   trailing-icon="i-tabler-chevron-down"
-                  class="shrink-0 font-mono"
+                  class="shrink-0 tabular-nums"
                 />
               </UTooltip>
 
@@ -109,7 +109,7 @@
             </UPopover>
             <span
               v-else
-              class="shrink-0 font-mono text-xs text-dimmed"
+              class="shrink-0 text-xs tabular-nums text-dimmed"
               >{{ versionLabel }}</span
             >
 

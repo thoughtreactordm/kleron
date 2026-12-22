@@ -21,7 +21,7 @@
           color="neutral"
           variant="subtle"
           size="xs"
-          class="ml-1 font-mono"
+          class="ml-1"
         />
       </UButton>
       <template #content>

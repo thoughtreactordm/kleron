@@ -50,12 +50,12 @@
           :label="card.workstreamId"
           variant="subtle"
           color="neutral"
-          size="xs"
-          class="shrink-0 font-mono"
+          size="sm"
+          class="shrink-0 tabular-nums"
         />
         <span
           v-else-if="!cardWorkstream"
-          class="type-micro text-dimmed font-mono truncate max-w-32"
+          class="type-supporting text-muted truncate max-w-32 tabular-nums"
         >
           {{ card.taskId }}
         </span>
@@ -585,7 +585,7 @@
                     size="xs"
                     trailing-icon="i-tabler-external-link"
                     :label="cardWorkstream.ticket.key || cardWorkstream.ticket.url"
-                    class="min-w-0 max-w-full px-0 font-mono"
+                    class="min-w-0 max-w-full px-0 font-medium tabular-nums"
                     :ui="{ label: 'truncate' }"
                     @click="void openExternal(cardWorkstream.ticket.url)"
                   />
@@ -603,13 +603,13 @@
                   :label="cardWorkstream.ticketKey"
                   color="neutral"
                   variant="subtle"
-                  size="xs"
-                  class="font-mono"
+                  size="sm"
+                  class="tabular-nums"
                 />
               </div>
               <p
                 v-if="parentTicketSnapshot?.title"
-                class="type-micro text-muted line-clamp-2 break-words"
+                class="type-supporting text-muted line-clamp-2 break-words"
               >
                 {{ parentTicketSnapshot.title }}
               </p>
@@ -858,7 +858,7 @@
                 icon="i-tabler-ticket"
                 placeholder="e.g. PROJ-124"
                 size="xs"
-                class="w-full font-mono"
+                class="w-full"
                 data-kanban-prop-ticket
                 @blur="commitTicketKey"
                 @keydown.enter.prevent="commitTicketKey"
@@ -935,7 +935,7 @@
                     variant="subtle"
                     color="neutral"
                     size="xs"
-                    class="font-mono text-dimmed"
+                    class="text-muted tabular-nums"
                   />
                 </template>
               </div>
@@ -978,7 +978,7 @@
               <dt class="w-16 shrink-0">ID</dt>
               <dd class="min-w-0 flex-1">
                 <UTooltip :text="card.taskId">
-                  <span class="block truncate font-mono">{{ card.taskId }}</span>
+                  <span class="block truncate tabular-nums">{{ card.taskId }}</span>
                 </UTooltip>
               </dd>
             </div>
@@ -987,7 +987,7 @@
               class="flex min-w-0 items-baseline gap-2"
             >
               <dt class="w-16 shrink-0">Key</dt>
-              <dd class="min-w-0 font-mono text-muted">{{ card.workstreamId }}</dd>
+              <dd class="min-w-0 font-medium text-toned tabular-nums">{{ card.workstreamId }}</dd>
             </div>
             <div class="flex items-baseline gap-2">
               <dt class="w-16 shrink-0">Created</dt>

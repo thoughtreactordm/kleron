@@ -141,7 +141,7 @@
                     :style="workstreamDotStyle(item.group.workstream.color)"
                     aria-hidden="true"
                   />
-                  <span class="type-micro shrink-0 font-mono font-semibold text-toned">
+                  <span class="text-xs shrink-0 font-semibold text-toned tabular-nums">
                     {{ item.group.workstream.tag }}
                   </span>
                   <span class="type-item-title truncate text-highlighted">
@@ -223,7 +223,7 @@
                   variant="soft"
                   size="sm"
                   :label="item.group.workstream.ticket?.key ?? item.group.workstream.ticketKey"
-                  class="font-mono"
+                  class="tabular-nums"
                   data-list-group-ticket
                 />
 

@@ -11,7 +11,7 @@
       <div class="flex min-w-0 items-center gap-2">
         <span
           class="truncate"
-          :class="row.original.owner === 'orphan' ? 'font-mono text-xs text-muted' : 'text-sm'"
+          :class="row.original.owner === 'orphan' ? 'text-xs text-muted' : 'text-sm'"
           >{{ row.original.name }}</span
         >
         <UBadge

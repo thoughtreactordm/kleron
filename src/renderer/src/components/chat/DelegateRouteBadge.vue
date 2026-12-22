@@ -32,7 +32,9 @@
                 size="xs"
                 variant="subtle"
               />
-              <span class="truncate font-mono text-highlighted">{{ modelName(route.model) }}</span>
+              <span class="truncate font-medium text-highlighted">{{
+                modelName(route.model)
+              }}</span>
             </p>
           </div>
 
@@ -101,7 +103,7 @@
                     :class="hop.error ? 'text-error' : 'text-success'"
                   />
                   <span class="text-muted">{{ hop.tier }}</span>
-                  <span class="truncate font-mono text-default">{{ modelName(hop.model) }}</span>
+                  <span class="truncate text-default">{{ modelName(hop.model) }}</span>
                 </span>
                 <span
                   v-if="hop.error"

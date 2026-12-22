@@ -313,7 +313,7 @@
                   variant="outline"
                   size="sm"
                   :label="row.ws.ticket?.key ?? row.ws.ticketKey"
-                  class="font-mono"
+                  class="tabular-nums"
                 />
                 <UButton
                   v-if="row.ws.ticket?.hasDrift"
@@ -335,7 +335,7 @@
                   @click="kanban.requestImportTicketModal(row.ws.tag)"
                 />
                 <template v-if="row.ws.dependsOn?.length">
-                  <span class="type-micro text-dimmed ml-1">Depends on:</span>
+                  <span class="type-supporting text-muted ml-1">Depends on:</span>
                   <UBadge
                     v-for="depTag in row.ws.dependsOn"
                     :key="depTag"

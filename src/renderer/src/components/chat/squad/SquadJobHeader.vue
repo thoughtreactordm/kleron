@@ -47,18 +47,18 @@
       <!-- A Hub job (the brief) has no space, branch or worktree: it reads every space. -->
       <p
         v-if="!job.spaceId"
-        class="type-micro truncate text-muted"
+        class="type-supporting truncate text-muted"
         :title="modelLine ?? undefined"
       >
         {{ jc.name.value }}'s job in the Hub · every space · read-only · unattended<template
           v-if="modelLine"
         >
-          · <span class="font-mono">{{ modelLine }}</span>
+          · <span>{{ modelLine }}</span>
         </template>
       </p>
       <p
         v-else
-        class="type-micro truncate text-muted"
+        class="type-supporting truncate text-muted"
         :title="modelLine ?? undefined"
       >
         {{ jc.name.value }}'s job in {{ spaceName }} ·
@@ -69,7 +69,7 @@
         <span class="font-mono">{{ job.branch }}</span> · worktree · unattended<template
           v-if="modelLine"
         >
-          · <span class="font-mono">{{ modelLine }}</span>
+          · <span>{{ modelLine }}</span>
         </template>
       </p>
     </div>

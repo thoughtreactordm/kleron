@@ -417,7 +417,7 @@
   >
     <template #body>
       <div class="flex flex-col items-center gap-3 py-2 text-center">
-        <span class="font-mono text-lg font-medium text-primary">
+        <span class="text-primary">
           <Logo
             width="172"
             height="172"

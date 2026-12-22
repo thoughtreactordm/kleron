@@ -47,7 +47,7 @@
           :color="row.workstream.color"
           variant="subtle"
           size="sm"
-          class="shrink-0 font-mono"
+          class="shrink-0 tabular-nums"
         />
       </UButton>
     </div>

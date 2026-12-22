@@ -80,7 +80,7 @@
     <template #name-cell="{ row }">
       <div class="min-w-0">
         <div class="flex items-center gap-2 min-w-0">
-          <span class="truncate font-mono text-sm">
+          <span class="truncate text-sm">
             {{ row.original.id === DRAFT_ID ? 'New server' : row.original.id }}
           </span>
           <UBadge

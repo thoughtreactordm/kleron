@@ -3,7 +3,7 @@
     <p class="type-section-label text-muted mb-1">Stack trace</p>
     <div
       tabindex="0"
-      class="bg-muted rounded-md p-2 font-mono type-micro leading-relaxed space-y-0.5 max-h-48 overflow-y-auto overflow-x-hidden"
+      class="bg-muted rounded-md p-2 font-mono text-xs leading-relaxed space-y-0.5 max-h-48 overflow-y-auto overflow-x-hidden"
     >
       <div
         v-for="(frame, idx) in trace.callFrames"

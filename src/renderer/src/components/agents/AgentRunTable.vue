@@ -33,7 +33,7 @@
         :text="group.models.join(', ')"
         :disabled="group.models.length < 2"
       >
-        <span class="block min-w-0 truncate font-mono text-xs text-dimmed">
+        <span class="block min-w-0 truncate text-xs text-muted">
           {{ group.models[0]
           }}<template v-if="group.models.length > 1"> +{{ group.models.length - 1 }}</template>
         </span>

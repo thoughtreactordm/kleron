@@ -74,7 +74,7 @@
           :class="result.pick ? 'text-primary' : 'text-error'"
         />
         <template v-if="result.pick">
-          <span class="font-mono text-sm text-highlighted">{{ result.pick.model }}</span>
+          <span class="type-item-title text-highlighted">{{ result.pick.model }}</span>
           <UBadge
             :color="TIER_COLOR[result.pick.tier]"
             variant="subtle"
@@ -91,7 +91,7 @@
         <span
           v-if="result.fallback"
           class="text-xs text-muted"
-          >on failure → <span class="font-mono">{{ result.fallback }}</span></span
+          >on failure → <span class="font-medium text-default">{{ result.fallback }}</span></span
         >
       </div>
     </template>

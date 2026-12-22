@@ -327,7 +327,7 @@
               <div class="text-xs text-default truncate">
                 {{ frame.caption || 'Key frame' }}
               </div>
-              <div class="type-micro text-muted font-mono tabular-nums truncate">
+              <div class="text-xs text-muted tabular-nums truncate">
                 #{{ frame.frameIndex + 1 }} · +{{ frame.timestampMs }}ms
               </div>
             </button>
@@ -349,9 +349,7 @@
                 variant="subtle"
                 class="shrink-0"
               />
-              <span class="font-mono text-muted tabular-nums shrink-0"
-                >+{{ ev.timestampMs }}ms</span
-              >
+              <span class="text-muted tabular-nums shrink-0">+{{ ev.timestampMs }}ms</span>
               <span class="text-muted truncate">{{ ev.summary }}</span>
             </div>
             <UBadge
