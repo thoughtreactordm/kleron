@@ -1,4 +1,4 @@
-import type { ComputedRef, Ref } from 'vue'
+import { computed, type ComputedRef, type Ref } from 'vue'
 import { useCodeStore } from '@renderer/stores/code'
 import { useEditorPanel } from './useEditorPanel'
 import { isMediaPath } from './useMediaPanel'
@@ -42,14 +42,18 @@ export function useEditorDeckSource(
 ): {
   groups: ComputedRef<RecentGroup<string>[]>
   items: Ref<RecentEntry<string>[]>
-  loading: Ref<boolean>
+  loading: ComputedRef<boolean>
   actions: ScopeDeckAction[]
   open: (path: string, intent?: OpenIntent) => Promise<void>
 } {
   const codeStore = useCodeStore()
   const editorPanel = useEditorPanel()
 
-  const { groups, drop } = useRecentDiskFiles({
+  const {
+    groups,
+    loading: recentsLoading,
+    drop
+  } = useRecentDiskFiles({
     opened: () => codeStore.recents,
     include: isCodeFile,
     tag: 'editor:recents',
@@ -86,7 +90,8 @@ export function useEditorDeckSource(
     }
   ]
 
-  const { items, loading } = useProjectFileItems(isEditorFile, deckOpen)
+  const { items, loading: itemsLoading } = useProjectFileItems(isEditorFile, deckOpen)
+  const loading = computed(() => itemsLoading.value || recentsLoading.value)
 
   return { groups, items, loading, actions, open }
 }

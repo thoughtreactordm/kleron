@@ -262,6 +262,7 @@
               v-model="paletteValue"
               v-model:search-term="searchTerm"
               :groups="groups"
+              :loading="refreshing"
               :ignore-filter="!searching"
               :disabled="disabled || listDisabled"
               :placeholder="searchPlaceholder"
@@ -371,6 +372,7 @@ import type {
   ContextMenuItem,
   NavigationMenuItem
 } from '@nuxt/ui'
+import { usePaletteGroups } from '@renderer/composables/usePaletteGroups'
 import { useAgentConfig, ensureLazyCatalogsLoaded } from '@renderer/composables/useAgentConfig'
 import { openSettingsAt } from '@renderer/composables/openSettingsAt'
 import { useOrderedGroups } from '@renderer/composables/useOrderedGroups'
@@ -439,14 +441,14 @@ const paletteFuse = {
   resultLimit: 40,
   matchAllWhenSearchEmpty: true
 }
-const paletteUi = {
+const paletteUi = computed(() => ({
   root: 'min-h-0',
   input: '[&>input]:text-sm',
   content: 'flex-1 min-h-0',
-  viewport: 'min-h-0',
+  viewport: `min-h-0 ${listClass.value}`,
   item: 'py-2',
   footer: 'shrink-0 px-2 py-1.5'
-}
+}))
 
 const railMenuUi = {
   list: 'gap-0.5',
@@ -936,18 +938,6 @@ function buildGroups(): CommandPaletteGroup<AgentPaletteItem>[] {
   return [buildGroup(activeBrand.value)]
 }
 
-/**
- * Keeps the previous array when the rows are unchanged. UCommandPalette
- * re-highlights its first row (scrolling the list to the top) whenever `groups`
- * changes identity, and the inputs rebuild with fresh-but-equal values all the
- * time: every settings write broadcasts the whole snapshot back, and catalogs
- * and capabilities refresh on their own.
- */
-const groups = computed((previous?: CommandPaletteGroup<AgentPaletteItem>[]) => {
-  const next = buildGroups()
-  return previous && JSON.stringify(previous) === JSON.stringify(next) ? previous : next
-})
-
 const hiddenMatchesCount = computed(() => {
   if (!searching.value || showHiddenForSearch.value || hiddenBrandKeys.value.length === 0) {
     return 0
@@ -978,6 +968,17 @@ const railVisible = computed(
     !searching.value &&
     (brandKeys.value.length > 1 || quickCount.value > 0 || hiddenBrandKeys.value.length > 0)
 )
+
+const { groups, refreshing, listClass } = usePaletteGroups<AgentPaletteItem>({
+  open: () => open.value,
+  view: [
+    () => searchTerm.value,
+    () => activeBrand.value,
+    () => railVisible.value,
+    () => showHiddenForSearch.value
+  ],
+  build: buildGroups
+})
 
 function focusSearchInput(): void {
   popoverBodyRef.value?.querySelector<HTMLInputElement>('input')?.focus({ preventScroll: true })

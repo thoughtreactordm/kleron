@@ -14,7 +14,7 @@ import KanbanWorkstreamsManager from '@renderer/components/panels/kanban/KanbanW
 import KanbanWorkstreamContextStrip from '@renderer/components/panels/kanban/KanbanWorkstreamContextStrip.vue'
 import { useKanbanStore } from '@renderer/stores/kanban'
 import { useSettingsStore } from '@renderer/stores/settings'
-import { mountInApp, settle, stubWindowApi } from '@renderer/__tests__/mount'
+import { mountInApp, press, settle, stubWindowApi } from '@renderer/__tests__/mount'
 
 const COLUMNS: KanbanColumn[] = [
   { id: 'todo', title: 'To Do', order: 0 },
@@ -198,6 +198,93 @@ describe('WS51-3 Scope Deck, Filter Strip, Triage Queue & Workstreams Manager', 
       (el) => el.textContent?.includes('WS52 · Kanban Polish')
     )
     expect(matchesSlash).toHaveLength(1)
+  })
+
+  describe('open deck while the board changes (WS69-4)', () => {
+    const options = (): HTMLElement[] => [
+      ...document.body.querySelectorAll<HTMLElement>('[role="option"]')
+    ]
+    const highlighted = (): string | undefined =>
+      options()
+        .find((el) => el.hasAttribute('data-highlighted'))
+        ?.textContent?.trim()
+    const setStreams = (
+      kanban: ReturnType<typeof useKanbanStore>,
+      workstreams: Workstream[]
+    ): void => {
+      kanban.workstreamSnapshot = { ...kanban.workstreamSnapshot!, workstreams }
+    }
+    const moveCards = (kanban: ReturnType<typeof useKanbanStore>, cards: KanbanCard[]): void => {
+      kanban.snapshot = { ...kanban.snapshot!, cards }
+    }
+
+    async function openDeck(): Promise<ReturnType<typeof useKanbanStore>> {
+      wrapper = mountInApp(KanbanScopeDeck, { props: { workstreamsEnabled: true } }).wrapper
+      const { kanban } = seedStore([makeCard('c1', 'todo', 0, { workstream: 'WS1' })])
+      await settle()
+      kanban.requestScopeDeckOpen()
+      await settle(10)
+      return kanban
+    }
+
+    const deckInput = (): HTMLInputElement =>
+      document.body.querySelector<HTMLInputElement>('input[placeholder*="Switch view"]')!
+
+    it('keeps its scroll and highlight, then refreshes on search and on reopen', async () => {
+      const kanban = await openDeck()
+      deckInput().focus()
+      for (let i = 0; i < 4; i++) {
+        press('ArrowDown', {}, deckInput())
+        await settle()
+      }
+      const row = highlighted()
+      expect(row).toBeTruthy()
+      expect(row).not.toContain('All Work')
+      const list = document.body.querySelector<HTMLElement>('[role="listbox"]')!
+      list.scrollTop = 120
+      const scrolled = vi.spyOn(Element.prototype, 'scrollIntoView')
+
+      moveCards(kanban, [
+        makeCard('c1', 'done', 0, { workstream: 'WS1' }),
+        makeCard('c2', 'in-progress', 0, { workstream: 'WS1' })
+      ])
+      await new Promise((r) => setTimeout(r, 300))
+      await settle()
+
+      expect(highlighted()).toBe(row)
+      expect(list.scrollTop).toBe(120)
+      expect(scrolled).not.toHaveBeenCalled()
+      scrolled.mockRestore()
+
+      const el = deckInput()
+      el.value = 'WS1'
+      el.dispatchEvent(new Event('input', { bubbles: true }))
+      await settle()
+      expect(options().find((o) => o.textContent?.includes('WS1 ·'))?.textContent).toContain('1/2')
+    })
+
+    it('quick-picks the numbered row on screen after the order changed underneath', async () => {
+      const kanban = await openDeck()
+      setStreams(kanban, [{ ...WORKSTREAMS[0], order: 9 }, ...WORKSTREAMS.slice(1)])
+      await settle()
+
+      press('5', {}, deckInput())
+      await settle()
+      expect(kanban.activeScope).toBe('WS1')
+    })
+
+    it('reports a workstream deleted meanwhile and drops its row', async () => {
+      const kanban = await openDeck()
+      setStreams(kanban, WORKSTREAMS.slice(1))
+      await settle()
+
+      press('5', {}, deckInput())
+      await settle()
+      expect(kanban.activeScope).toBe('all')
+      await new Promise((r) => setTimeout(r, 300))
+      expect(document.body.textContent).toContain("Couldn't open WS1")
+      expect(options().some((o) => o.textContent?.includes('WS1 ·'))).toBe(false)
+    })
   })
 
   it('KanbanActiveFilterStrip shows removable chips and clears individual or all filters', async () => {

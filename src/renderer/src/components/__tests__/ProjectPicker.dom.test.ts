@@ -5,12 +5,14 @@ import type { VueWrapper } from '@vue/test-utils'
 import UTooltip from '@nuxt/ui/components/Tooltip.vue'
 import ProjectPicker from '@renderer/components/ProjectPicker.vue'
 import { useWorkspaceStore } from '@renderer/stores/workspace'
+import { useKanbanStore } from '@renderer/stores/kanban'
 import { useGitStore } from '@renderer/stores/git'
 import { useProjectPicker } from '@renderer/composables/useProjectPicker'
 import { shownSpaceId } from '@renderer/composables/spaceScope'
 import { atHub } from '@renderer/composables/hubState'
 import { clearSpaceFade } from '@renderer/composables/spaceVeil'
-import { mountInApp, settle, stubWindowApi } from '@renderer/__tests__/mount'
+import { mountInApp, press, settle, stubWindowApi } from '@renderer/__tests__/mount'
+import type { KanbanCard } from '@shared/kanban'
 import type { Workspace } from '@shared/workspace'
 
 function makeWorkspace(overrides: Partial<Workspace> = {}): Workspace {
@@ -275,5 +277,42 @@ describe('ProjectPicker', () => {
     await nextTick()
     expect(rowEl()).toBe(rolledEl)
     expect(mounted.find('.type-item-title').text()).toBe('alpha')
+  })
+
+  it('keeps the open navigator on its row while cards change in the background (WS69-4)', async () => {
+    useWorkspaceStore().workspace = makeWorkspace()
+    const git = useGitStore()
+    git.branch = 'main'
+    git.branches = { ...git.branches, local: ['main', 'one', 'two', 'three'] }
+    const kanban = useKanbanStore()
+    const board = (title: string): void => {
+      kanban.snapshot = {
+        board: { version: 1, columns: [] },
+        cards: [{ taskId: 'c1', title } as KanbanCard],
+        checks: { status: 'missing' }
+      }
+    }
+    board('before')
+    await mountPicker()
+    useProjectPicker().isProjectPickerOpen.value = true
+    await settle(10)
+
+    const input = document.body.querySelector<HTMLInputElement>('input[placeholder*="Switch"]')!
+    input.focus()
+    for (let i = 0; i < 4; i++) {
+      press('ArrowDown', {}, input)
+      await settle()
+    }
+    const highlighted = (): string | null | undefined =>
+      document.body.querySelector('[role="option"][data-highlighted]')?.textContent
+    const row = highlighted()
+    expect(row).toBeTruthy()
+    expect(row).not.toContain('oscine-web')
+
+    board('after')
+    git.branches = { ...git.branches, local: [...git.branches.local] }
+    await new Promise((r) => setTimeout(r, 300))
+    await settle()
+    expect(highlighted()).toBe(row)
   })
 })
