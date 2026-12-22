@@ -9,6 +9,7 @@ import {
   isWithinProjectRoot,
   realpathOrAncestor
 } from '../util/pathConfinement'
+import { isIsolationWorktree } from '../util/resolveCwd'
 import fs from 'fs'
 import { ulid } from 'ulid'
 import {
@@ -92,8 +93,7 @@ export function getCurrentProjectPath(): string | null {
  * Opus ignores lone MCP tool descriptions and assumes a single root, so `kleron_workspace_info`
  * alone never gets called. This names the folders up front and points at the tool.
  */
-export function getWorkspaceSteer(): string | null {
-  const ws = getWorkspace()
+export function getWorkspaceSteer(ws: Workspace | null = getWorkspace()): string | null {
   if (!ws || ws.folders.length <= 1) return null
   const { activeRepo } = ws
   const lines = ws.folders.map((f) => {
@@ -111,18 +111,33 @@ export function getWorkspaceSteer(): string | null {
   )
 }
 
+/** The workspace of the live space owning `root`, preferring the visible space. */
+export function workspaceOfLiveRoot(root: string): Workspace | null {
+  const ordered = [...spaces.values()].sort(
+    (a, b) => Number(b.id === visibleId) - Number(a.id === visibleId)
+  )
+  return ordered.find((ctx) => hasLocalPath(ownedRoots(ctx.workspace), root))?.workspace ?? null
+}
+
+/**
+ * The other available folders of the workspace an interactive session in `cwd` belongs to.
+ * Empty for bound sessions (`projectRoot`) and isolation worktrees, which stay in their checkout.
+ */
+export function getAdditionalWorkspaceDirs(opts: { cwd: string; projectRoot?: string }): string[] {
+  if (opts.projectRoot || !opts.cwd || isIsolationWorktree(opts.cwd)) return []
+  const folders = workspaceOfLiveRoot(opts.cwd)?.folders ?? []
+  return uniqueLocalPaths(
+    folders.filter((f) => f.available && !sameLocalPath(f.path, opts.cwd)).map((f) => f.path)
+  )
+}
+
 export function getLiveRoots(): string[] {
   return uniqueLocalPaths([...spaces.values()].flatMap((ctx) => ownedRoots(ctx.workspace)))
 }
 
 export function pmRootOfLiveRoot(root: string): string | null {
-  const ordered = [...spaces.values()].sort(
-    (a, b) => Number(b.id === visibleId) - Number(a.id === visibleId)
-  )
-  for (const ctx of ordered) {
-    if (hasLocalPath(ownedRoots(ctx.workspace), root)) return pmRootOf(ctx.workspace)
-  }
-  return null
+  const ws = workspaceOfLiveRoot(root)
+  return ws ? pmRootOf(ws) : null
 }
 
 export function getVisibleSpaceId(): SpaceId | null {

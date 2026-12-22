@@ -10,6 +10,11 @@ export function isReadableDirectory(dirPath: string): boolean {
   }
 }
 
+/** Whether `cwd` is inside a Kleron isolation or Familiar worktree. */
+export function isIsolationWorktree(cwd: string | undefined): boolean {
+  return !!cwd && /[\\/]\.claude[\\/]worktrees[\\/]/.test(cwd)
+}
+
 /**
  * Resolve a working directory for an agent process, falling back to the user's
  * home directory when the requested cwd is empty or not a readable directory.

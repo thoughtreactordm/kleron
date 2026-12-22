@@ -8,6 +8,7 @@ import { sessionSteer } from '../../kleron-tools/modeSteer'
 import { buildAgentSpawnEnv } from '../../platform/environment'
 import { bindAcpSessionMcp, releaseSessionMcp } from '../../services/sessionMcp'
 import { requestKleronDecision } from '../../services/requestKleronDecision'
+import { getAdditionalWorkspaceDirs } from '../../services/projectState'
 import { settingsService } from '../../services/SettingsService'
 import { broadcast, queueBroadcast } from '../../services/windowBroadcast'
 import { resolveAgentCwd } from '../../util/resolveCwd'
@@ -75,11 +76,12 @@ export const kiroAcpSession = new KiroAcpSession({
   // never written. The name maps Kiro's `@kleron/<tool>` titles onto the
   // `mcp__kleron__<tool>` names the chat already renders.
   attachMcp: (opts) => bindAcpSessionMcp({ ...opts, brand: 'kiro' }),
-  modeSteer: (cwd, conversationId, projectRoot) =>
+  additionalDirectories: getAdditionalWorkspaceDirs,
+  modeSteer: (cwd, conversationId, projectRoot, roots) =>
     sessionSteer(cwd, conversationId, {
       projectRoot,
       includeDelegator: true,
-      workspaceBoundary: true
+      workspaceRoots: roots
     }),
   onConfigOptions: (options) => kiroCatalog.applyLive(options),
   defaultModel: () => kiroCatalog.current()?.catalog.defaultModel,

@@ -10,6 +10,7 @@ import { sessionSteer } from '../../kleron-tools/modeSteer'
 import { buildAgentSpawnEnv } from '../../platform/environment'
 import { bindAcpSessionMcp, releaseSessionMcp } from '../../services/sessionMcp'
 import { requestKleronDecision } from '../../services/requestKleronDecision'
+import { getAdditionalWorkspaceDirs } from '../../services/projectState'
 import { settingsService } from '../../services/SettingsService'
 import { broadcast, queueBroadcast } from '../../services/windowBroadcast'
 import { wellKnownExecutableDirs } from '../../platform/executable'
@@ -80,13 +81,14 @@ export const museAcpSession = new MuseAcpSession({
   // Declared per process as an ACP HTTP MCP server: Muse's own MCP config is
   // never written.
   attachMcp: (opts) => bindAcpSessionMcp({ ...opts, brand: 'muse' }),
-  modeSteer: (cwd, conversationId, projectRoot) => {
+  additionalDirectories: getAdditionalWorkspaceDirs,
+  modeSteer: (cwd, conversationId, projectRoot, roots) => {
     const steer = sessionSteer(cwd, conversationId, {
       projectRoot,
       // WS31-19: Muse does not consume Kleron's MCP server, so omitting the
       // delegator steer avoids contradicting MUSE_MCP_UNAVAILABLE_STEER below.
       includeDelegator: false,
-      workspaceBoundary: true
+      workspaceRoots: roots
     })
     // WS31-19: Muse never sees Kleron tools, so the steer's tool references
     // would mislead it. Correct the record on every steer (the user-facing

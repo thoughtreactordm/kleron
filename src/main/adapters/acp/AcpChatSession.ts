@@ -626,13 +626,17 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     link.mcp = await this.attachMcp(entry)
 
     if (link.closing || link.down) this.releaseMcp(link)
-    const extraDirs = this.deps.additionalDirectories?.(conversationId) ?? []
-
+    const extraDirs = entry.gated
+      ? []
+      : (this.deps.additionalDirectories?.({ cwd: entry.cwd, projectRoot: entry.projectRoot }) ??
+        [])
+    const sendDirs =
+      extraDirs.length > 0 && !!init.agentCapabilities?.sessionCapabilities?.additionalDirectories
     entry.roots = acpAllowedRoots(entry.cwd, extraDirs)
     const common: AcpSessionParams = {
       cwd: entry.cwd,
       mcpServers: link.mcp ? [link.mcp.server, ...(link.mcp.extraServers ?? [])] : [],
-      ...(extraDirs.length ? { additionalDirectories: extraDirs } : {})
+      ...(sendDirs ? { additionalDirectories: extraDirs } : {})
     }
 
     const resumeId = entry.sessionId
@@ -1327,7 +1331,12 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     prompt: ContentBlock[]
   ): ContentBlock[] {
     if (!link.mcp) return prompt
-    const steer = this.deps.modeSteer?.(entry.cwd, entry.conversationId, entry.projectRoot)
+    const steer = this.deps.modeSteer?.(
+      entry.cwd,
+      entry.conversationId,
+      entry.projectRoot,
+      entry.roots
+    )
     if (!steer || steer === entry.modeSteerSent) return prompt
     entry.modeSteerSent = steer
     return [{ type: 'text', text: `<kleron-context>\n${steer}\n</kleron-context>` }, ...prompt]
