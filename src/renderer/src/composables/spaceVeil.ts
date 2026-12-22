@@ -36,7 +36,7 @@ export const spaceFading = computed(() => fadingSpaceId.value !== null)
 
 let fadeTimer: ReturnType<typeof setTimeout> | null = null
 
-function prefersReducedMotion(): boolean {
+export function prefersReducedMotion(): boolean {
   return (
     typeof window !== 'undefined' &&
     typeof window.matchMedia === 'function' &&

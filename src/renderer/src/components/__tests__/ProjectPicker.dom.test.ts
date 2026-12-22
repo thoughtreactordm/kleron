@@ -200,7 +200,7 @@ describe('ProjectPicker', () => {
     expect(tooltip.props('text')).toBe('app')
   })
 
-  it('fades the workspace name on warm space switches and skips the fade under reduced motion', async () => {
+  it('fades the pill content on warm space and active-folder switches and skips the fade under reduced motion', async () => {
     let reduced = false
     vi.spyOn(window, 'matchMedia').mockImplementation(
       (query) =>
@@ -219,35 +219,49 @@ describe('ProjectPicker', () => {
     atHub.value = false
     shownSpaceId.value = 'space:a'
     const workspaceStore = useWorkspaceStore()
+    const gitStore = useGitStore()
     workspaceStore.workspace = makeWorkspace({
       name: 'alpha',
       folders: [{ id: 'f-1', path: '/tmp/alpha', name: 'alpha', available: true }]
     })
 
     const mounted = await mountPicker()
-    expect(mounted.find('.type-item-title').classes()).not.toContain('animate-space-fade-in')
+    const content = (): ReturnType<VueWrapper['find']> => mounted.find('button .justify-center')
+    expect(content().classes()).not.toContain('animate-space-fade-in')
 
     vi.useFakeTimers()
 
-    // Warm switch A -> B applies the 120ms fade class with a reduced-motion guard.
+    // While a switch is waiting for git status, hold the pill content hidden so
+    // it never snaps without its branch or folder before fading in once.
+    gitStore.branchPending = true
     shownSpaceId.value = 'space:b'
     workspaceStore.workspace = makeWorkspace({
       name: 'beta',
-      folders: [{ id: 'f-1', path: '/tmp/beta', name: 'beta', available: true }]
+      folders: [
+        { id: 'f-1', path: '/tmp/beta', name: 'beta', available: true },
+        { id: 'f-2', path: '/tmp/beta-site', name: 'beta-site', available: true }
+      ],
+      activeRepo: { kind: 'folder', folderId: 'f-2' }
     })
     await nextTick()
-    const titleClasses = mounted.find('.type-item-title').classes()
-    expect(titleClasses).toContain('animate-space-fade-in')
-    expect(titleClasses).toContain('motion-reduce:animate-none')
+    expect(content().classes()).toContain('opacity-0')
+
+    // Once branch settles, the full centered cluster fades in over 120ms.
+    gitStore.branch = 'main'
+    gitStore.branchPending = false
+    await nextTick()
+    expect(content().classes()).not.toContain('opacity-0')
+    expect(content().classes()).toContain('animate-space-fade-in')
+    expect(content().classes()).toContain('motion-reduce:animate-none')
 
     vi.advanceTimersByTime(SPACE_FADE_MS)
     await nextTick()
-    expect(mounted.find('.type-item-title').classes()).not.toContain('animate-space-fade-in')
+    expect(content().classes()).not.toContain('animate-space-fade-in')
 
     // Under prefers-reduced-motion: reduce, no fade class is applied.
     reduced = true
     shownSpaceId.value = 'space:a'
     await nextTick()
-    expect(mounted.find('.type-item-title').classes()).not.toContain('animate-space-fade-in')
+    expect(content().classes()).not.toContain('animate-space-fade-in')
   })
 })

@@ -22,7 +22,15 @@
         "
         :aria-label="triggerLabel"
       >
-        <div class="flex min-w-0 flex-1 items-center justify-center gap-2">
+        <div
+          :key="contentFadeKey"
+          class="flex min-w-0 flex-1 items-center justify-center gap-2"
+          :class="
+            contentHidden
+              ? 'opacity-0'
+              : contentFading && 'animate-space-fade-in motion-reduce:animate-none'
+          "
+        >
           <span
             class="flex size-5 shrink-0 items-center justify-center rounded-md bg-primary/15 text-primary ring-1 ring-inset ring-primary/25 transition-colors group-hover:bg-primary/20"
             aria-hidden="true"
@@ -32,21 +40,14 @@
               class="size-3.5"
             />
           </span>
-          <span
-            :key="shownSpaceId ?? workspaceName"
-            class="type-item-title min-w-0 truncate text-highlighted"
-            :class="spaceFading && 'animate-space-fade-in motion-reduce:animate-none'"
-            >{{ workspaceName }}</span
-          >
+          <span class="type-item-title min-w-0 truncate text-highlighted">{{ workspaceName }}</span>
           <UBadge
             v-if="activeFolderName && activeFolderName !== workspaceName"
-            :key="`folder:${shownSpaceId ?? activeFolderName}`"
             :label="activeFolderName"
             color="secondary"
             variant="subtle"
             size="md"
             class="shrink-0 max-w-[120px] py-0.5"
-            :class="spaceFading && 'animate-space-fade-in motion-reduce:animate-none'"
           />
           <template v-if="branchLabel">
             <span
@@ -90,20 +91,105 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useAppStore } from '@renderer/stores/app'
 import { useGitStore } from '@renderer/stores/git'
 import { useWorkspaceStore } from '@renderer/stores/workspace'
 import { useProjectPicker } from '@renderer/composables/useProjectPicker'
 import { useDetachedHeadSha } from '@renderer/composables/useDetachedHeadSha'
 import { shownSpaceId } from '@renderer/composables/spaceScope'
-import { spaceFading } from '@renderer/composables/spaceVeil'
+import { atHub } from '@renderer/composables/hubState'
+import { prefersReducedMotion, SPACE_FADE_MS, veilUp } from '@renderer/composables/spaceVeil'
 import RepoSwitcher from './picker/RepoSwitcher.vue'
 
 const appStore = useAppStore()
 const gitStore = useGitStore()
 const workspaceStore = useWorkspaceStore()
 const { isProjectPickerOpen } = useProjectPicker()
+
+// Cap how long the pill waits for a slow repo's `gitStatus` before revealing
+// the workspace name anyway.
+const BRANCH_WAIT_CAP_MS = 150
+
+const branchWaitExpired = ref(false)
+const contentFadeKey = ref(0)
+const contentFading = ref(false)
+let branchCapTimer: ReturnType<typeof setTimeout> | null = null
+let contentFadeTimer: ReturnType<typeof setTimeout> | null = null
+
+const contentHidden = computed(
+  () => appStore.isSwitchingSpace || (gitStore.branchPending && !branchWaitExpired.value)
+)
+
+function clearTimers(): void {
+  if (branchCapTimer !== null) {
+    clearTimeout(branchCapTimer)
+    branchCapTimer = null
+  }
+  if (contentFadeTimer !== null) {
+    clearTimeout(contentFadeTimer)
+    contentFadeTimer = null
+  }
+}
+
+function triggerContentFade(): void {
+  if (contentFadeTimer !== null) {
+    clearTimeout(contentFadeTimer)
+    contentFadeTimer = null
+  }
+  if (atHub.value || veilUp.value || prefersReducedMotion()) {
+    contentFading.value = false
+    return
+  }
+  contentFadeKey.value += 1
+  contentFading.value = true
+  contentFadeTimer = setTimeout(() => {
+    contentFadeTimer = null
+    contentFading.value = false
+  }, SPACE_FADE_MS)
+}
+
+watch(
+  () => gitStore.branchPending,
+  (pending) => {
+    if (branchCapTimer !== null) {
+      clearTimeout(branchCapTimer)
+      branchCapTimer = null
+    }
+    branchWaitExpired.value = false
+    if (!pending) return
+    branchCapTimer = setTimeout(() => {
+      branchCapTimer = null
+      branchWaitExpired.value = true
+    }, BRANCH_WAIT_CAP_MS)
+  },
+  { flush: 'sync' }
+)
+
+// Hold the centered content hidden while a space or active-repo switch clears
+// and reloads git state, then fade the whole settled cluster in together once.
+watch(
+  contentHidden,
+  (hidden, prev) => {
+    if (prev && !hidden) triggerContentFade()
+  },
+  { flush: 'sync' }
+)
+
+// When space or active folder changes without an async git wait (e.g. a switch
+// where branch state was already settled), still run the 120ms content fade.
+watch(
+  [shownSpaceId, () => workspaceStore.activeRepoPath],
+  ([nextSpace, nextRepo], [prevSpace, prevRepo]) => {
+    if (contentHidden.value) return
+    const spaceChanged = nextSpace !== null && prevSpace !== null && nextSpace !== prevSpace
+    const repoChanged = nextRepo !== null && prevRepo !== null && nextRepo !== prevRepo
+    if (spaceChanged || repoChanged) triggerContentFade()
+  },
+  { flush: 'sync' }
+)
+
+onBeforeUnmount(clearTimers)
 
 const branch = computed(() => gitStore.branch)
 const isDirty = computed(() => gitStore.isDirty)
