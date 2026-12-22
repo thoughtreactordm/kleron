@@ -26,6 +26,16 @@ vi.mock('electron', () => ({
 // in WindowManager/PopoutWindowManager drags in @electron-toolkit/utils, which
 // needs a much larger 'electron' surface than this test cares about. Established
 // pattern — see StreamParserService.cursor.test.ts / LoopWatcher.test.ts.
+const diag = vi.hoisted(() => ({
+  records: [] as Array<{ tag: string; msg: string; data?: Record<string, unknown> }>
+}))
+vi.mock('../../diagnostics/record', () => ({
+  recordDiagnostic: (r: { tag: string; msg: string; data?: Record<string, unknown> }) => {
+    diag.records.push(r)
+    return true
+  },
+  createDropRecorder: () => () => {}
+}))
 vi.mock('../windowBroadcast', () => ({ broadcast: vi.fn(), onBroadcast: () => () => {} }))
 
 import { kleronMcpService } from '../KleronMcpService'
@@ -225,15 +235,15 @@ describe('KleronMcpService — declared-vs-consumed tripwire (WS31-19)', () => {
   })
 
   /** `[KleronMcp] {...}` log lines carrying the given event name. */
-  function mcpLogLines(calls: readonly unknown[][], event: string): string[] {
-    return calls
-      .map((c) => String(c[0]))
-      .filter((l) => l.startsWith('[KleronMcp]') && l.includes(`"event":"${event}"`))
+  function mcpEvents(event: string): Array<Record<string, unknown>> {
+    return diag.records
+      .filter((r) => r.tag === 'mcp:session' && r.msg === event)
+      .map((r) => r.data ?? {})
   }
 
   it('logs session-consumed once on the first request and the total at revoke', async () => {
-    const log = vi.spyOn(console, 'log').mockImplementation(() => {})
-    try {
+    diag.records.length = 0
+    {
       const ep = await kleronMcpService.issueSession({
         conversationId: 'conv-tripwire',
         brand: 'antigravity',
@@ -245,22 +255,19 @@ describe('KleronMcpService — declared-vs-consumed tripwire (WS31-19)', () => {
       await callReportProgress(ep, 'second')
       kleronMcpService.revoke(ep.sessionToken)
 
-      const consumed = mcpLogLines(log.mock.calls, 'session-consumed')
+      const consumed = mcpEvents('session-consumed')
       expect(consumed).toHaveLength(1)
-      expect(consumed[0]).toContain('"brand":"antigravity"')
-      expect(consumed[0]).toContain('"method":"tools/call"')
+      expect(consumed[0]).toMatchObject({ brand: 'antigravity', method: 'tools/call' })
 
-      const revoked = mcpLogLines(log.mock.calls, 'session-revoked')
+      const revoked = mcpEvents('session-revoked')
       expect(revoked).toHaveLength(1)
-      expect(revoked[0]).toContain('"requests":2')
-    } finally {
-      log.mockRestore()
+      expect(revoked[0]).toMatchObject({ requests: 2 })
     }
   })
 
   it('reports requests: 0 at revoke for a bridge nobody connected to', async () => {
-    const log = vi.spyOn(console, 'log').mockImplementation(() => {})
-    try {
+    diag.records.length = 0
+    {
       const ep = await kleronMcpService.issueSession({
         conversationId: 'conv-silent',
         brand: 'antigravity',
@@ -270,12 +277,10 @@ describe('KleronMcpService — declared-vs-consumed tripwire (WS31-19)', () => {
 
       kleronMcpService.revoke(ep.sessionToken)
 
-      expect(mcpLogLines(log.mock.calls, 'session-consumed')).toHaveLength(0)
-      const revoked = mcpLogLines(log.mock.calls, 'session-revoked')
+      expect(mcpEvents('session-consumed')).toHaveLength(0)
+      const revoked = mcpEvents('session-revoked')
       expect(revoked).toHaveLength(1)
-      expect(revoked[0]).toContain('"requests":0')
-    } finally {
-      log.mockRestore()
+      expect(revoked[0]).toMatchObject({ requests: 0 })
     }
   })
 })

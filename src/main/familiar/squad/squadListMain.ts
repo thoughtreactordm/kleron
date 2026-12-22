@@ -1,8 +1,7 @@
-// familiar/squad/squadListMain.ts — the squad list (spec-familiar-squad U7,
-// U9), the first-run card (U10), new Familiars from a sentence (R11, U19) and
-// the shared `~/.kleron/familiars/you.md` file (FP5). They work whether or not
-// the squad is on: with it off, the list reads a cold roster of the domain files.
-
+// The squad list, the first-run card and the shared you.md file. These work whether or not the
+// squad is on.
+import { recordDiagnostic } from '../../diagnostics/record'
+import { serializeError } from '@shared/diagnostics'
 import { app } from 'electron'
 import fs from 'fs'
 import path from 'path'
@@ -30,34 +29,26 @@ import type { SquadHost } from './SquadHost'
 import { SquadRoster } from './SquadRoster'
 import { familiarsDir } from './squadGate'
 
-/** The running squad's parts the list reads. */
 export interface ListedSquad {
   roster: SquadRoster
   host: SquadHost
 }
 
-/** The running squad, or null while it is off. Set by {@link installListIpc}. */
 let running: () => ListedSquad | null = () => null
 
 let aboutYouStore: SquadAboutYou | null = null
 
-/**
- * Shared owner preferences (`~/.kleron/familiars/you.md`, FP5), one instance
- * for the host and Settings. Every write notifies windows on `squad:changed`.
- */
 export function squadAboutYou(): SquadAboutYou {
   if (!aboutYouStore) {
     aboutYouStore = new SquadAboutYou(familiarsDir(), () => broadcast(SQUAD_CHANGED_CHANNEL))
-    // Warm the async cache on startup so synchronous thread-steer reads see existing content.
+
     void aboutYouStore.read()
   }
   return aboutYouStore
 }
 
-/** The roster the squad list reads while the squad is off (U7, U10). Never watched. */
 let coldRoster: SquadRoster | null = null
 
-/** The running squad's roster, or the folder read fresh while the squad is off. */
 export async function listRoster(): Promise<SquadRoster> {
   const live = running()
   if (live) {
@@ -70,15 +61,14 @@ export async function listRoster(): Promise<SquadRoster> {
   return coldRoster
 }
 
-/** How many more Familiars may switch on before the domain cap (R7), not counting `except`. */
 function roomUnderCap(roster: SquadRoster, except?: FamiliarId): number {
   const on = roster.squad.familiars.filter((f) => f.on && f.id !== except).length
   return settingsService.get('familiar.squad.maxDomains') - on
 }
 
 /**
- * Run a squad list write and answer with the list after it. The running
- * roster tells the windows itself, as it does on a hand edit; a cold one can't.
+ * Run a squad list write and answer with the list after it. The running roster tells the windows
+ * itself, as it does on a hand edit; a cold one can't.
  */
 async function listWrite(write: (roster: SquadRoster) => Promise<unknown>): Promise<SquadList> {
   const roster = await listRoster()
@@ -87,7 +77,6 @@ async function listWrite(write: (roster: SquadRoster) => Promise<unknown>): Prom
   return roster.list()
 }
 
-/** What a new Familiar's draft must fit around (R11). */
 function draftContext(roster: SquadRoster): DraftContext {
   return {
     familiars: roster.squad.familiars,
@@ -98,10 +87,6 @@ function draftContext(roster: SquadRoster): DraftContext {
 const DRAFT_OWNER = `${DETACHED_TASK_OWNER_PREFIX}squad-draft`
 const DRAFT_TIMEOUT_SECONDS = 180
 
-/**
- * Draft a domain file from your sentence (R11, U19): one tool-less `writing`
- * completion under the default routing profile, checked as the roster loads it.
- */
 async function draftFamiliar(sentence: string): Promise<FamiliarDraftCheck> {
   if (!sentence.trim()) throw new Error('Describe the domain in a sentence first.')
   const roster = await listRoster()
@@ -122,7 +107,6 @@ async function draftFamiliar(sentence: string): Promise<FamiliarDraftCheck> {
   return checkDraft(fileFromReply(done.text), draftContext(roster))
 }
 
-/** The squad list (U7, U9) and the first-run card (U10): they work whether or not the squad is on. */
 export function installListIpc(current: () => ListedSquad | null): void {
   running = current
   handleIpc('squad:list', async (): Promise<SquadList> => (await listRoster()).list())
@@ -169,7 +153,7 @@ export function installListIpc(current: () => ListedSquad | null): void {
       await roster.remove(input.familiar)
     })
   )
-  // Each comes back on as shipped while there's room under the cap, else off.
+
   handleIpc('squad:restore-built-ins', () =>
     listWrite(async (roster) => {
       for (const id of roster.squad.removedBuiltIns) {
@@ -177,12 +161,12 @@ export function installListIpc(current: () => ListedSquad | null): void {
       }
     })
   )
-  // New Familiar from a sentence (R11, U19): draft, check your edits, add.
+
   handleIpc('squad:draft-familiar', (_e, sentence: string) => draftFamiliar(sentence))
   handleIpc('squad:check-familiar', async (_e, file: string): Promise<FamiliarDraftCheck> =>
     checkDraft(file, draftContext(await listRoster()))
   )
-  // On while there's room under the cap (R7), else off.
+
   handleIpc('squad:add-familiar', (_e, file: string) =>
     listWrite(async (roster) => {
       const check = checkDraft(file, draftContext(roster))
@@ -191,20 +175,14 @@ export function installListIpc(current: () => ListedSquad | null): void {
       await roster.add(check.familiar.id, withOn(file, on))
     })
   )
-  // Outside every repo (R21): the editor opens it through the app root installSquad allows.
+
   handleIpc('squad:domain-file', async (_e, familiar: FamiliarId): Promise<string> =>
     (await listRoster()).fileFor(familiar)
   )
-  // Shared `~/.kleron/familiars/you.md` (FP5 §7.1): lazily creates starter file and returns its path.
+
   handleIpc('squad:about-you-file', (): Promise<string> => squadAboutYou().ensureFile())
 }
 
-/**
- * The old Familiar's brief schedule becomes Orin's morning pass (spec-familiar-squad
- * §10.1). Runs once, on the launch that migrated settings.json; an Orin file you've
- * already reworded keeps its own schedule. Called once the roster has loaded:
- * the running one's first load, or the cold one while the squad is off.
- */
 export async function carryBriefSchedule(from: SquadRoster | Promise<SquadRoster>): Promise<void> {
   const schedule = settingsService.takeLegacyBriefSchedule()
   if (!schedule) return
@@ -213,6 +191,11 @@ export async function carryBriefSchedule(from: SquadRoster | Promise<SquadRoster
     if (!roster.squad.familiars.some((f) => f.id === 'orin')) return
     await roster.setSectionSchedule('orin', ORIN_BRIEF_SECTION, schedule)
   } catch (err) {
-    console.warn("[squad] couldn't move the brief's schedule into orin.md:", err)
+    recordDiagnostic({
+      level: 'warn',
+      tag: 'squad',
+      msg: "couldn't move the brief's schedule into orin.md",
+      data: { error: serializeError(err) }
+    })
   }
 }

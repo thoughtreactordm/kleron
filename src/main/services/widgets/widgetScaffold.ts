@@ -1,13 +1,5 @@
-// =============================================================================
-// widgetScaffold — write a new widget from an HTML artifact (WS3-22).
-// =============================================================================
-// spec-widget-sdk-inspectors §4.6 items 1, 2 and 6. `planWidget` works out the
-// manifest and files (pure but for reading the artifact); `writeWidgetFolder`
-// puts them on disk in one rename, so discovery never sees half a widget.
-// Trust and approval are the caller's: widgetHandlers records them right after
-// the rename, before the file watcher's change event is handled.
-// =============================================================================
-
+// widgetScaffold: writes a new widget from an HTML artifact.
+import { recordDiagnostic } from '../../diagnostics/record'
 import * as fs from 'fs'
 import * as path from 'path'
 import { ArtifactStoreService } from '../artifacts/ArtifactStoreService'
@@ -20,23 +12,18 @@ import {
   type WidgetScaffoldSource
 } from '../../../shared/widgetScaffold'
 import type { WidgetManifest } from '../../../shared/widgets'
-/** What a new widget is made of, before anything is written. */
+
 export interface WidgetPlan {
   manifest: WidgetManifest
-  /** Text files, by path inside the folder. `manifest.json` included. */
+
   files: Record<string, string>
-  /** Remote files to copy in when the widget is created. */
+
   vendor: VendorFile[]
   warnings: string[]
-  /** The file to open for editing first. */
+
   editFile: string
 }
 
-/**
- * Work out a widget's manifest and files. `pmRoot` is the project whose
- * artifacts are read (the request's space). Throws with a message the user can
- * act on when the source can't be used.
- */
 export function planWidget(
   source: WidgetScaffoldSource,
   folder: string,
@@ -51,7 +38,6 @@ export function planWidget(
   const content = store.readVersion(source.artifactId, source.version ?? 'latest')
   if (!content) throw new Error(`Version ${source.version} of that artifact no longer exists.`)
 
-  // The widget may reach what the artifact could, and nothing more.
   const configured = settingsService.get('artifacts.networkAllowlist')
   const allowlist = [...(Array.isArray(configured) ? configured : []), ...(meta.network ?? [])]
   const page = convertArtifactPage(
@@ -63,7 +49,6 @@ export function planWidget(
     folder,
     name,
     icon: 'i-tabler-app-window',
-    // The page never calls kleron.select, so it doesn't ask for context cards.
     permissions: {
       ...(page.network.length ? { network: page.network } : {}),
       contextCards: false
@@ -82,14 +67,13 @@ function manifestJson(manifest: WidgetManifest): string {
   return `${JSON.stringify(manifest, null, 2)}\n`
 }
 
-/** Largest CDN file copied into a widget. */
 const MAX_VENDOR_BYTES = 5 * 1024 * 1024
 const VENDOR_TIMEOUT_MS = 20_000
 
 /**
- * Download the plan's CDN files. `allowed` is checked again on the final URL,
- * so a redirect can't pull in a host the artifact couldn't reach. A file that
- * can't be fetched is reported, not fatal: the rest of the page may still work.
+ * Download the plan's CDN files. `allowed` is checked again on the final URL, so a redirect
+ * can't pull in a host the artifact couldn't reach. A file that can't be fetched is reported,
+ * not fatal: the rest of the page may still work.
  */
 export async function fetchVendorFiles(
   vendor: readonly VendorFile[],
@@ -108,7 +92,12 @@ export async function fetchVendorFiles(
         files[v.file] = bytes
       } catch (error) {
         const why = error instanceof Error ? error.message : String(error)
-        console.warn('[widgets] could not copy a CDN file into a new widget', { url: v.url, why })
+        recordDiagnostic({
+          level: 'warn',
+          tag: 'widgets',
+          msg: 'could not copy a CDN file into a new widget',
+          data: { url: v.url, why }
+        })
         warnings.push(`Couldn't copy ${v.url} into the widget (${why}), so the page may not work.`)
       }
     })
@@ -117,9 +106,9 @@ export async function fetchVendorFiles(
 }
 
 /**
- * Write `files` as `<root>/<folder>/`. They go to a temporary folder beside
- * `root` first and land with one rename, so a half-written widget is never
- * discovered. Refuses a folder that already exists. Returns its path.
+ * Write `files` as `<root>/<folder>/`. They go to a temporary folder beside `root` first and
+ * land with one rename, so a half-written widget is never discovered. Refuses a folder that
+ * already exists. Returns its path.
  */
 export function writeWidgetFolder(
   root: string,

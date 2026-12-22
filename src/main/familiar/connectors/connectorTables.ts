@@ -1,11 +1,7 @@
-// familiar/connectors/connectorTables.ts — the chat app's rows: the pairing
-// (`connector_binding`), the thread map (`connector_refs`) and catch-up floors
-// (`connector_cursors`), as familiar 029/030 shaped them. The old FamiliarStore
-// keeps them in familiar.db and the squad in squad.db (squad 008), so the old
-// engine can go without taking the squad's chat app with it. squad.db also
-// keeps each Familiar's channel webhook (`connector_webhooks`, WS37-21), its
-// token encrypted at rest (WS38-1).
-
+// The chat app's rows: the pairing, the thread map, catch-up floors and each Familiar's channel
+// webhook.
+import { serializeError } from '@shared/diagnostics'
+import { recordDiagnostic } from '../../diagnostics/record'
 import { SECRET_ENC_PREFIX, plainSecretValue } from '../../../shared/settings/secrets'
 import type { SecretsService } from '../../services/SecretsService'
 import type {
@@ -16,7 +12,6 @@ import type {
   ConnectorWebhook
 } from './types'
 
-/** The slice of better-sqlite3 it uses (node:sqlite matches it). */
 interface Db {
   prepare(sql: string): {
     run(...params: unknown[]): unknown
@@ -71,29 +66,23 @@ export interface ConnectorTables {
 }
 
 export interface ConnectorWebhookTable {
-  /** The webhook with its token decrypted, or null when there's none or it won't decrypt. */
   getConnectorWebhook(
     provider: ConnectorProvider,
     channelId: string,
     familiar: string
   ): ConnectorWebhook | null
-  /** Encrypt the token and keep the webhook. Rejects when the token can't be kept. */
+
   saveConnectorWebhook(hook: ConnectorWebhook): Promise<void>
   deleteConnectorWebhook(provider: ConnectorProvider, channelId: string, familiar: string): void
-  /** Whether a new token can be kept: a keyring, or the plaintext fallback allowed (WS38-1). */
+
   canSaveConnectorWebhook(): boolean
 }
 
-/**
- * How webhook tokens are kept at rest: SecretsService's `enc:v1:` blobs, or
- * its `plain:v1:` fallback where the owner allowed it (WS38-1).
- */
 export type WebhookTokenCodec = Pick<
   SecretsService,
   'isEncryptionAvailable' | 'canStoreSecret' | 'encodeSecret' | 'decodeSecret'
 >
 
-/** A codec that keeps nothing: for stores that never hold a webhook (tests). */
 export const NO_WEBHOOK_TOKENS: WebhookTokenCodec = {
   isEncryptionAvailable: () => false,
   canStoreSecret: () => false,
@@ -103,7 +92,6 @@ export const NO_WEBHOOK_TOKENS: WebhookTokenCodec = {
 
 export function connectorTables(db: Db): ConnectorTables {
   return {
-    /** The pairing for a provider, or null while it's unpaired. */
     getConnectorBinding(provider: ConnectorProvider): ConnectorBinding | null {
       const r = db
         .prepare(
@@ -121,7 +109,6 @@ export function connectorTables(db: Db): ConnectorTables {
       }
     },
 
-    /** Pair a provider, replacing its old pairing. */
     saveConnectorBinding(b: ConnectorBinding): void {
       db.prepare(
         `INSERT INTO connector_binding (provider, guild_id, channel_id, owner_user_id, paired_at)
@@ -132,12 +119,10 @@ export function connectorTables(db: Db): ConnectorTables {
       ).run(b.provider, b.guildId ?? null, b.channelId, b.ownerUserId, b.pairedAt)
     },
 
-    /** Unpair a provider. Its thread map stays, so pairing the same channel again picks it up. */
     deleteConnectorBinding(provider: ConnectorProvider): void {
       db.prepare('DELETE FROM connector_binding WHERE provider = ?').run(provider)
     },
 
-    /** Record a sent message in the thread map. */
     addConnectorRef(ref: ConnectorRef): void {
       db.prepare(
         `INSERT INTO connector_refs (provider, kind, item_id, channel_id, message_id, thread_id, created_at)
@@ -153,7 +138,6 @@ export function connectorTables(db: Db): ConnectorTables {
       )
     },
 
-    /** The newest message sent for an item: the one to edit, or the thread to post in. */
     latestConnectorRef(
       provider: ConnectorProvider,
       kind: ConnectorRefKind,
@@ -168,7 +152,6 @@ export function connectorTables(db: Db): ConnectorTables {
       return r ? toConnectorRef(r) : null
     },
 
-    /** Every message sent for an item, oldest first: what a decision edits (C12). */
     listConnectorRefs(
       provider: ConnectorProvider,
       kind: ConnectorRefKind,
@@ -183,12 +166,10 @@ export function connectorTables(db: Db): ConnectorTables {
       return rows.map(toConnectorRef)
     },
 
-    /** The row a thread, or a message's button, belongs to: what an inbound reply or action is about. */
     findConnectorRef(
       provider: ConnectorProvider,
       by: { threadId: string } | { messageId: string }
     ): ConnectorRef | null {
-      // Only a request opens a thread; an approval posted in it shares its thread id.
       const [where, value] =
         'threadId' in by
           ? ["thread_id = ? AND kind = 'request'", by.threadId]
@@ -202,7 +183,6 @@ export function connectorTables(db: Db): ConnectorTables {
       return r ? toConnectorRef(r) : null
     },
 
-    /** Catch-up's floor in a channel or thread: the newest message id seen there. */
     getConnectorCursor(provider: ConnectorProvider, channelId: string): string | null {
       const r = db
         .prepare('SELECT last_seen_id FROM connector_cursors WHERE provider = ? AND channel_id = ?')
@@ -215,7 +195,6 @@ export function connectorTables(db: Db): ConnectorTables {
       db.prepare('DELETE FROM connector_cursors WHERE provider = ?').run(provider)
     },
 
-    /** Move a floor. The adapter only ever moves it forward; the store writes what it's given. */
     setConnectorCursor(
       provider: ConnectorProvider,
       channelId: string,
@@ -244,27 +223,16 @@ function toWebhook(r: Row): ConnectorWebhook {
   }
 }
 
-/**
- * Each Familiar's channel webhook (squad 008, U30). squad.db only.
- *
- * The token is a credential: anyone holding it posts as the Familiar. It's
- * kept as a SecretsService `enc:v1:` blob in the `token` column (WS38-1), and
- * reads stay synchronous the way SecretsService's do: `loadConnectorWebhooks()`
- * decrypts every row once at startup into a cache, and each entry remembers
- * the blob it came from, so a row changed underneath reads as a miss.
- */
 export function connectorWebhookTable(
   db: Db,
   tokens: WebhookTokenCodec
 ): ConnectorWebhookTable & {
-  /** Decrypt every token, and encrypt any kept as plaintext. Resolves with how many moved. */
   loadConnectorWebhooks(): Promise<number>
 } {
   const cache = new Map<string, { stored: string; plaintext: string }>()
   const keyOf = (provider: string, channelId: string, familiar: string): string =>
     JSON.stringify([provider, channelId, familiar])
 
-  /** The token a stored value holds, or null when it's ciphertext not decrypted. */
   const tokenOf = (key: string, stored: string): string | null => {
     if (!stored.startsWith(SECRET_ENC_PREFIX)) return plainSecretValue(stored)
     const cached = cache.get(key)
@@ -284,7 +252,7 @@ export function connectorWebhookTable(
           const plain = !stored.startsWith(SECRET_ENC_PREFIX)
           if ((plain || shouldReEncrypt) && tokens.isEncryptionAvailable()) {
             const sealed = await tokens.encodeSecret(plaintext)
-            // Only over the value just read: a save that landed meanwhile wins.
+
             const res = db
               .prepare(
                 `UPDATE connector_webhooks SET token = ?
@@ -301,12 +269,13 @@ export function connectorWebhookTable(
             cache.set(key, { stored, plaintext })
           }
         } catch (err) {
-          // Unreadable (the keyring changed): a miss, so the next post makes a new webhook.
           cache.delete(key)
-          console.warn(
-            `[familiar] webhook token for ${row.familiar} won't decrypt:`,
-            err instanceof Error ? err.message : String(err)
-          )
+          recordDiagnostic({
+            level: 'warn',
+            tag: 'familiar',
+            msg: "a connector webhook token won't decrypt; the next post makes a new webhook",
+            data: { familiar: row.familiar, error: serializeError(err) }
+          })
         }
       }
       return moved
@@ -330,7 +299,7 @@ export function connectorWebhookTable(
 
     async saveConnectorWebhook(hook: ConnectorWebhook): Promise<void> {
       const stored = await tokens.encodeSecret(hook.token)
-      // Cache first, so a read right after the write hits.
+
       cache.set(keyOf(hook.provider, hook.channelId, hook.familiar), {
         stored,
         plaintext: hook.token

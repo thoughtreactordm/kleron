@@ -152,7 +152,7 @@ describe('main-process stall probe', () => {
     const stall = getDiagnosticsLog()
       .dump()
       .entries.find((e) => e.tag === 'main:stall')
-    expect(stall?.data).toEqual({ ms: 600 })
+    expect(stall?.data).toEqual(expect.objectContaining({ ms: 600 }))
   })
 
   it('summarises IPC activity per window and resets after each take', async () => {

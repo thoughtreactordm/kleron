@@ -1,12 +1,6 @@
-// =============================================================================
-// TrackerService — Pull-only external tracker orchestration (spec-kanban-v2 §5.2)
-// =============================================================================
-// Coordinates the 4 pull-only adapters (Jira → GitHub → Linear → Link-only),
-// WorkstreamService ticket bindings, and per-project SQLite ticket snapshots.
-// Electron-free: main wires settings, secrets, chat.db, and broadcasts in
-// `src/main/services/trackers/index.ts`.
-// =============================================================================
-
+// TrackerService: pull-only sync from external trackers. Electron-free.
+import { recordDiagnostic } from '../../diagnostics/record'
+import { serializeError } from '@shared/diagnostics'
 import type { Workstream } from '../../../shared/kanban'
 import {
   computeTicketDrift,
@@ -40,14 +34,13 @@ export type TrackerWorkstreamsPort = Pick<
 >
 
 export interface TrackerServiceOptions {
-  /** Ordered adapters — `parseUrl` tries them in this order (Jira → GitHub → Linear → Link). */
   adapters: readonly TrackerAdapter[]
   workstreams: TrackerWorkstreamsPort
   getSnapshotStore: (pmRoot: string) => TicketSnapshotStore
   resolvePmRoot: () => string | null
-  /** Optional hook to broadcast `workstreams:changed` after ticket mutations. */
+
   onWorkstreamsChanged?: (pmRoot: string) => void
-  /** Injectable clock (epoch ms) for deterministic TTL & snapshot tests. */
+
   now?: () => number
 }
 
@@ -114,14 +107,15 @@ export class TrackerService {
     try {
       this.onWorkstreamsChanged?.(pmRoot)
     } catch (err) {
-      console.warn('[trackers] workstreams:changed broadcast failed', safeErrorSummary(err))
+      recordDiagnostic({
+        level: 'warn',
+        tag: 'trackers',
+        msg: 'workstreams:changed broadcast failed',
+        data: { error: serializeError(err) }
+      })
     }
   }
 
-  /**
-   * Detect which registered adapter recognizes `url` (Jira → GitHub → Linear → Link-only).
-   * Returns `{ provider, key, url }` on match, or `null` for unrecognized/invalid input.
-   */
   parseUrl(url: string): TrackerParsedUrl | null {
     const trimmed = url.trim()
     if (!trimmed) return null
@@ -134,7 +128,6 @@ export class TrackerService {
     return null
   }
 
-  /** Parse `url` via the adapter registry and pull its normalized ticket snapshot. */
   async fetchUrl(url: string): Promise<NormalizedTicket> {
     const parsed = this.parseUrl(url)
     if (!parsed) {
@@ -147,24 +140,23 @@ export class TrackerService {
     return this.fetchRef(parsed.provider, { key: parsed.key, url: parsed.url })
   }
 
-  /** Pull a normalized ticket snapshot directly from a specific provider adapter. */
   async fetchRef(provider: TrackerProvider, ref: TrackerRef): Promise<NormalizedTicket> {
     const adapter = this.requireAdapter(provider)
     try {
       return await adapter.fetch(ref)
     } catch (err) {
       if (!isTrackerError(err) || (err.code !== 'not-configured' && err.code !== 'invalid-ref')) {
-        console.warn('[trackers] fetch failed', {
-          provider,
-          key: ref.key,
-          ...safeErrorSummary(err)
+        recordDiagnostic({
+          level: 'warn',
+          tag: 'trackers',
+          msg: 'fetch failed',
+          data: { provider, key: ref.key, ...safeErrorSummary(err) }
         })
       }
       throw err
     }
   }
 
-  /** Search issues on `provider` (empty query returns "Assigned to me"). */
   async search(provider: TrackerProvider, query: string): Promise<TrackerSearchResult> {
     const adapter = this.requireAdapter(provider)
     if (!adapter.search) {
@@ -175,16 +167,17 @@ export class TrackerService {
       return { provider, query, items }
     } catch (err) {
       if (!isTrackerError(err) || err.code !== 'not-configured') {
-        console.warn('[trackers] search failed', {
-          provider,
-          ...safeErrorSummary(err)
+        recordDiagnostic({
+          level: 'warn',
+          tag: 'trackers',
+          msg: 'search failed',
+          data: { provider, ...safeErrorSummary(err) }
         })
       }
       throw err
     }
   }
 
-  /** Test credentials / CLI auth for `provider` (used by Settings → Kanban). */
   async testConnection(provider: TrackerProvider): Promise<TrackerConnectionTestResult> {
     const adapter = this.requireAdapter(provider)
     if (!adapter.testConnection) {
@@ -193,19 +186,16 @@ export class TrackerService {
     try {
       return await adapter.testConnection()
     } catch (err) {
-      console.warn('[trackers] testConnection failed', {
-        provider,
-        ...safeErrorSummary(err)
+      recordDiagnostic({
+        level: 'warn',
+        tag: 'trackers',
+        msg: 'testConnection failed',
+        data: { provider, ...safeErrorSummary(err) }
       })
       return trackerErrorToConnectionResult(provider, err)
     }
   }
 
-  /**
-   * Fetch a ticket (or build a link-only snapshot), create or update the target
-   * Workstream, store the baseline + current snapshot in SQLite, and broadcast
-   * `workstreams:changed`.
-   */
   async bindWorkstream(
     input: TrackerBindWorkstreamInput
   ): Promise<TrackerBindWorkstreamResult<Workstream>> {
@@ -305,7 +295,6 @@ export class TrackerService {
     }
   }
 
-  /** Clear `Workstream.ticket` and remove the cached SQLite snapshot for `tag`. */
   unbindWorkstream(tag: string): boolean {
     const pmRoot = this.requirePmRoot()
     const existing = this.workstreams.getWorkstream(tag)
@@ -315,16 +304,17 @@ export class TrackerService {
     try {
       this.getSnapshotStore(pmRoot).delete(tag)
     } catch (err) {
-      console.warn('[trackers] failed to delete ticket snapshot on unbind', {
-        workstreamTag: tag,
-        ...safeErrorSummary(err)
+      recordDiagnostic({
+        level: 'warn',
+        tag: 'trackers',
+        msg: 'failed to delete ticket snapshot on unbind',
+        data: { workstreamTag: tag, ...safeErrorSummary(err) }
       })
     }
     this.notifyChanged(pmRoot)
     return true
   }
 
-  /** Read `{ current, baseline, drift }` for a single workstream from SQLite. */
   getSnapshot(tag: string): TicketSnapshotView | null {
     const pmRoot = this.resolvePmRoot()
     if (!pmRoot) return null
@@ -332,31 +322,32 @@ export class TrackerService {
       const record = this.getSnapshotStore(pmRoot).get(tag)
       return record ? toSnapshotView(record) : null
     } catch (err) {
-      console.warn('[trackers] failed to read ticket snapshot', {
-        workstreamTag: tag,
-        ...safeErrorSummary(err)
+      recordDiagnostic({
+        level: 'warn',
+        tag: 'trackers',
+        msg: 'failed to read ticket snapshot',
+        data: { workstreamTag: tag, ...safeErrorSummary(err) }
       })
       return null
     }
   }
 
-  /** Read all stored workstream ticket snapshots (with computed drift) from SQLite. */
   listSnapshots(): TicketSnapshotView[] {
     const pmRoot = this.resolvePmRoot()
     if (!pmRoot) return []
     try {
       return this.getSnapshotStore(pmRoot).getAll().map(toSnapshotView)
     } catch (err) {
-      console.warn('[trackers] failed to list ticket snapshots', safeErrorSummary(err))
+      recordDiagnostic({
+        level: 'warn',
+        tag: 'trackers',
+        msg: 'failed to list ticket snapshots',
+        data: { error: serializeError(err) }
+      })
       return []
     }
   }
 
-  /**
-   * Re-fetch a bound workstream's ticket, respecting passive refresh TTL.
-   * Pass `{ minTtlMs: 0 }` for an explicit manual refresh; omit for the default
-   * passive TTL (~5 minutes). Preserves `baseline` so drift diffs stay intact.
-   */
   async refreshWorkstream(
     tag: string,
     opts?: TrackerRefreshOptions
@@ -414,7 +405,6 @@ export class TrackerService {
     }
   }
 
-  /** Advance `baseline = current` in SQLite and clear `Workstream.ticket.hasDrift`. */
   markDriftReviewed(tag: string): TicketSnapshotView | null {
     const pmRoot = this.requirePmRoot()
     const store = this.getSnapshotStore(pmRoot)

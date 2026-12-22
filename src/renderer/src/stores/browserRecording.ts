@@ -7,9 +7,9 @@
 // =============================================================================
 
 import { defineStore } from 'pinia'
-import { toRaw } from 'vue'
 import { useProjectLifecycle } from '@renderer/composables/useProjectLifecycle'
 import { notifyError } from '@renderer/utils/notifyError'
+import { toPlain } from '@renderer/utils/plainCopy'
 import { spaceSlots, type SlotKey } from '@renderer/composables/spaceScope'
 import { useBrowserReviewTrayStore } from './browserReviewTray'
 import { usePreviewStore } from './preview'
@@ -75,23 +75,6 @@ function resetSlotState(slot: BrowserRecordingSlot): void {
   slot.correlatedErrorCount = 0
   slot.pendingClip = null
   slot.theme = null
-}
-
-function toPlain<T>(value: T): T {
-  if (value === null || typeof value !== 'object') return value
-  const raw = toRaw(value)
-  if (Array.isArray(raw)) {
-    return raw.map((item) => toPlain(item)) as unknown as T
-  }
-  const proto = Object.getPrototypeOf(raw)
-  if (proto === Object.prototype || proto === null) {
-    const out: Record<string, unknown> = {}
-    for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
-      out[k] = toPlain(v)
-    }
-    return out as T
-  }
-  return raw
 }
 
 const DEFAULT_IDLE_SLOT: BrowserRecordingSlot = Object.freeze(emptySlot())

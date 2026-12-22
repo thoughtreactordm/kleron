@@ -1,19 +1,5 @@
-// ---------------------------------------------------------------------------
-// codexUsage.ts — OpenAI Codex subscription windows and token usage.
-//
-// Kleron brand: 'openai'
-//
-// Kleron never reads Codex's login or calls OpenAI itself (provider terms
-// audit §4.2 / §7 item 6; the `chatgpt.com/backend-api/wham/usage` call is gone):
-//   • Sign-in: `codex login status`, which prints `Logged in using ChatGPT`,
-//     `Logged in using an API key …` or `Not logged in` (exit 1; codex-cli 0.168).
-//   • Windows: the most recent `rollout-*.jsonl` files in
-//     `<CODEX_HOME | ~/.codex>/sessions/<year>/<month>/<day>/`, scanned from
-//     the end backwards for active rate_limits and token_usage telemetry that
-//     Codex itself wrote after each turn.
-//   • API key: reports source 'api-key' with limits unavailable.
-// ---------------------------------------------------------------------------
-
+// OpenAI Codex usage. Kleron never reads Codex's login or calls OpenAI itself: sign-in comes
+// from `codex login status`, and the figures from its local session files.
 import { readdir, readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
@@ -26,6 +12,9 @@ import {
 } from '@shared/providerUsage'
 import { cliRunner, type CliCommandRunner } from './cliCommand'
 import { toEpochMs, type ProviderUsageFetcher, type UsageFetchContext } from './types'
+import { createDropRecorder } from '../../diagnostics/record'
+
+const usageDrop = createDropRecorder('usage:probe')
 
 export const CODEX_LOGIN_STATUS_ARGV = ['login', 'status']
 const CODEX_COMMAND_TIMEOUT_MS = 20_000
@@ -38,7 +27,7 @@ export interface CodexRateLimitWindow {
 
 export interface CodexRateLimits {
   limit_id?: string
-  /** The ChatGPT plan (`free`, `plus`, `pro`), as Codex recorded it with the limits. */
+
   plan_type?: string | null
   primary?: CodexRateLimitWindow | null
   secondary?: CodexRateLimitWindow | null
@@ -59,7 +48,7 @@ export interface CodexUsageFetcherOptions {
   readFile?: (path: string) => Promise<string>
   listDir?: (path: string) => Promise<string[]>
   stat?: (path: string) => Promise<{ mtimeMs: number; isDirectory: boolean }>
-  /** Runs `codex` with the given argv (`login status`); injected by tests. */
+
   runCommand?: CliCommandRunner
 }
 
@@ -68,7 +57,6 @@ interface SessionScanResult {
   sawTokenCount: boolean
 }
 
-/** `$CODEX_HOME` when set, else `~/.codex`. Evaluated per call. */
 export function resolveCodexHome(env: NodeJS.ProcessEnv, homeDir: string): string {
   const custom = env.CODEX_HOME?.trim()
   return custom ? custom : join(homeDir, '.codex')
@@ -77,11 +65,6 @@ export function resolveCodexHome(env: NodeJS.ProcessEnv, homeDir: string): strin
 export function resolveCodexSessionsDir(env: NodeJS.ProcessEnv, homeDir: string): string {
   return join(resolveCodexHome(env, homeDir), 'sessions')
 }
-
-// ---------------------------------------------------------------------------
-// Rate-limit parser: a session log's `rate_limits` block into windows. Parsing
-// is defensive, so an unexpected shape never throws.
-// ---------------------------------------------------------------------------
 
 export function parseCodexRateLimits(raw: unknown, now: number): ParsedCodexRateLimits {
   const windows: ProviderUsageWindow[] = []
@@ -187,17 +170,9 @@ export function parseCodexRateLimits(raw: unknown, now: number): ParsedCodexRate
   return { planName, windows, credits }
 }
 
-// ---------------------------------------------------------------------------
-// Session log helpers and parsers
-// ---------------------------------------------------------------------------
-
 /**
- * Drop expired windows from a CodexRateLimits block.
- *
- * Each slot carries its own `resets_at` Unix-seconds timestamp. Because JSONL
- * session files are append-only, older events contain stale percentages after
- * a reset occurs (bug #120). Drops windows whose resets_at <= nowSeconds.
- * Returns null when neither window is active.
+ * Session files are append-only, so older events keep stale percentages after a reset. Drop any
+ * window whose `resets_at` has passed.
  */
 export function filterRateLimitsByExpiry(
   rateLimits: CodexRateLimits,
@@ -221,18 +196,14 @@ export function filterRateLimitsByExpiry(
   }
 }
 
-/**
- * Extract token_count payload from a single JSONL event line.
- * Handles both top-level token_count events and wrapped event_msg envelopes.
- */
 export function parseCodexTokenCountLine(line: string): Record<string, unknown> | null {
   const trimmed = line.trim()
   if (!trimmed) return null
   let parsed: unknown
   try {
     parsed = JSON.parse(trimmed)
-  } catch {
-    // partially written or non-JSON log line: skip it (per line, so not logged)
+  } catch (err) {
+    usageDrop('codexUsage.ts:parse', err)
     return null
   }
   if (!parsed || typeof parsed !== 'object') return null
@@ -250,11 +221,6 @@ export function parseCodexTokenCountLine(line: string): Record<string, unknown> 
   return null
 }
 
-/**
- * Numeric session dirs (year, month, day), newest first. Anything else
- * (`archived`, a backup folder) is dropped: sorted in, it landed ahead of the
- * year dirs and the `.slice(0, 2)` below then hid the current year.
- */
 function sortNumericDesc(names: string[]): string[] {
   return names.filter((name) => /^\d+$/.test(name)).sort((a, b) => Number(b) - Number(a))
 }
@@ -273,13 +239,13 @@ async function getSubdirs(
         if (s.isDirectory) {
           subdirs.push(name)
         }
-      } catch {
-        // Skip entry if stat fails
+      } catch (err) {
+        usageDrop('codexUsage.ts:push', err)
       }
     }
     return sortNumericDesc(subdirs)
-  } catch {
-    // no Codex sessions directory yet: no sessions to read
+  } catch (err) {
+    usageDrop('codexUsage.ts:sortNumericDesc', err)
     return []
   }
 }
@@ -312,12 +278,12 @@ async function getRecentRolloutFiles(
               if (!s.isDirectory) {
                 files.push({ path: filePath, mtimeMs: s.mtimeMs })
               }
-            } catch {
-              // Skip un-statable file
+            } catch (err) {
+              usageDrop('codexUsage.ts:push', err)
             }
           }
-        } catch {
-          // Skip day if listDir fails
+        } catch (err) {
+          usageDrop('codexUsage.ts:push', err)
         }
       }
     }
@@ -348,7 +314,8 @@ async function scanCodexSessions(
     let content = ''
     try {
       content = await readFileFn(filePath)
-    } catch {
+    } catch (err) {
+      usageDrop('codexUsage.ts:readFileFn', err)
       // rollout file rotated or removed since listing: try the next one
       continue
     }
@@ -451,10 +418,6 @@ const defaultStat = async (p: string): Promise<{ mtimeMs: number; isDirectory: b
   return { mtimeMs: s.mtimeMs, isDirectory: s.isDirectory() }
 }
 
-// ---------------------------------------------------------------------------
-// ProviderUsageFetcher factory
-// ---------------------------------------------------------------------------
-
 function codexSignedOut(ctx: UsageFetchContext): ProviderUsageSnapshot {
   return makeUsageSnapshot('openai', {
     updatedAt: ctx.now,
@@ -463,7 +426,6 @@ function codexSignedOut(ctx: UsageFetchContext): ProviderUsageSnapshot {
   })
 }
 
-/** How `codex login status` says the CLI is signed in, from its output. */
 export function codexLoginKind(output: string): 'chatgpt' | 'api-key' | 'signed-out' | null {
   if (/not logged in/i.test(output)) return 'signed-out'
   if (/logged in using an? api key/i.test(output)) return 'api-key'
@@ -479,7 +441,6 @@ export function createCodexUsageFetcher(
   const statFn = options.stat ?? defaultStat
   const run =
     options.runCommand ??
-    // Bare name: cliRunner spawns via resolveSpawnTarget, which walks PATHEXT.
     cliRunner('codex', {
       cwdName: 'kleron-codex-usage',
       timeoutMs: CODEX_COMMAND_TIMEOUT_MS
@@ -487,7 +448,7 @@ export function createCodexUsageFetcher(
 
   return {
     brand: 'openai',
-    // Gated by `usage.readLogin.codex`: off, Kleron neither runs codex nor reads its logs.
+
     readsCliLogin: true,
     async fetch(ctx): Promise<ProviderUsageSnapshot> {
       try {

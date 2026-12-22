@@ -1,26 +1,6 @@
-// =============================================================================
-// KanbanService — the `.kleron/` project data layer (main process).
-// =============================================================================
-// Reads and writes a git-tracked, Obsidian-compatible kanban board:
-//   <project>/.kleron/board.json          column definitions
-//   <project>/.kleron/board/<id>-<slug>.md one frontmatter-markdown card each
-//
-// Design notes:
-//  - Paths resolve per call against a PM root, never an agent cwd. Worktree
-//    agents must not write boards into their worktrees, so the resolver is
-//    injected. The `kanbanService` singleton resolves the visible space's
-//    (getPmRoot); work bound to another space uses `kanbanServiceFor(root)`.
-//  - Writes are atomic (write tmp in the same dir, then rename) so a crash mid-
-//    write never leaves a half-written card or board.
-//  - I/O is async (fs.promises). Mutations queue per PM root (`serialByKey`), so
-//    two edits to one card can't interleave and lose one; reads don't queue.
-//  - Unknown frontmatter keys are preserved verbatim (`card.extra`) — Obsidian
-//    users add their own keys and round-tripping must not clobber them.
-//  - This module is intentionally free of Electron imports so it is unit-
-//    testable in a node environment. The chokidar watcher + `kanban:changed`
-//    broadcast live in kanbanWatcher.ts.
-// =============================================================================
-
+// KanbanService: reads and writes the `.kleron/` board as frontmatter-markdown cards.
+// Paths resolve against the PM root, never an agent's cwd, so worktree agents don't write boards
+// into their worktrees.
 import fs from 'fs/promises'
 import path from 'path'
 import { parse as parseFrontmatter, stringify as stringifyFrontmatter } from '../util/frontmatter'
@@ -60,6 +40,8 @@ import {
   KANBAN_AGENT_EFFORTS
 } from '../../shared/kanban'
 import type { ReasoningEffort } from '../../shared/modelCapabilities'
+import { createRepeatCollapser, serializeError } from '../../shared/diagnostics'
+import { recordDiagnostic } from '../diagnostics/record'
 
 const KNOWN_FRONTMATTER_KEYS = new Set([
   'taskId',
@@ -86,7 +68,6 @@ const KNOWN_FRONTMATTER_KEYS = new Set([
   'updated'
 ])
 
-/** Columns retired in board v5 (spec-kanban-v2 V1, V2, V4). */
 const RETIRED_COLUMNS = new Set(['blocked', 'agent-planning', 'verify'])
 
 const VALID_PRIORITIES: ReadonlySet<KanbanPriority> = new Set([
@@ -105,17 +86,65 @@ const VALID_TRIAGE_KINDS: ReadonlySet<KanbanTriageKind> = new Set([
 
 const VALID_EFFORTS: ReadonlySet<ReasoningEffort> = new Set(KANBAN_AGENT_EFFORTS)
 
-/** Board mutations, queued per PM root across every instance bound to it. */
 const serialByRoot = createKeyedSerial()
 
-/** Trim a single-string field (agent id, spec anchor, taskId); undefined when blank. */
+const BOARD_RECOVERY_REPEAT_MS = 10 * 60_000
+const boardRecoveryRepeats = createRepeatCollapser(BOARD_RECOVERY_REPEAT_MS)
+const RECOVERY_FILES_LISTED = 20
+
+export interface BoardRecoverySummary {
+  root: string
+
+  persist: boolean
+  cardCount: number
+
+  unparseable: string[]
+
+  cardsDirError: string | null
+  workstreamsError: string | null
+}
+
+export function recordBoardRecovery(s: BoardRecoverySummary, now: number = Date.now()): void {
+  const lost = s.unparseable.length > 0 || !!s.workstreamsError
+  const dirFailed = !!s.cardsDirError && s.cardsDirError !== 'ENOENT'
+  const level = lost || s.persist || dirFailed ? 'warn' : s.cardsDirError ? 'info' : 'debug'
+  const key = [s.root, s.persist, s.cardsDirError, s.workstreamsError, ...s.unparseable].join(
+    '\u0000'
+  )
+  const { report, repeats } = boardRecoveryRepeats(key, now)
+  if (!report) return
+  const msg = s.unparseable.length
+    ? 'recovered board skipped unparseable card files'
+    : s.workstreamsError
+      ? 'board recovered but workstream recovery failed'
+      : s.persist
+        ? 'recreated missing board.json from existing cards on disk'
+        : s.cardsDirError
+          ? 'board.json and cards dir missing; using default columns'
+          : 'synthesized board from card files (board.json missing)'
+  recordDiagnostic({
+    level,
+    tag: 'kanban:recovery',
+    msg,
+    data: {
+      pmRoot: s.root,
+      persist: s.persist,
+      cardCount: s.cardCount,
+      unparseableCount: s.unparseable.length,
+      ...(s.unparseable.length ? { files: s.unparseable.slice(0, RECOVERY_FILES_LISTED) } : {}),
+      ...(s.cardsDirError ? { cardsDirError: s.cardsDirError } : {}),
+      ...(s.workstreamsError ? { workstreamsError: s.workstreamsError } : {}),
+      ...(repeats ? { repeats } : {})
+    }
+  })
+}
+
 function normalizeText(value?: string): string | undefined {
   if (typeof value !== 'string') return undefined
   const trimmed = value.trim()
   return trimmed || undefined
 }
 
-/** Validate a reasoning-effort token against the known set; undefined otherwise. */
 function normalizeEffort(effort?: string): ReasoningEffort | undefined {
   return typeof effort === 'string' && VALID_EFFORTS.has(effort as ReasoningEffort)
     ? (effort as ReasoningEffort)
@@ -125,20 +154,16 @@ function normalizeEffort(effort?: string): ReasoningEffort | undefined {
 export class KanbanService {
   constructor(
     private readonly resolveRoot: () => string | null = getPmRoot,
-    /** Allocates workstream static ids on assign/reassign. */
+
     private readonly workstreams: WorkstreamAllocator = workstreamService
   ) {}
 
-  // ── Path helpers ─────────────────────────────────────────────────────────
-
-  /** Absolute project root; throws if no project is open. */
   private root(): string {
     const root = this.resolveRoot()
     if (!root) throw new Error('No project is open in Kleron.')
     return root
   }
 
-  /** `<project>/.kleron` for the open project (no existence guarantee). */
   kleronDir(): string {
     return path.join(this.root(), KLERON_DIR)
   }
@@ -151,20 +176,15 @@ export class KanbanService {
     return path.join(this.kleronDir(), KANBAN_CARDS_DIR)
   }
 
-  /** Run a mutation after every earlier one on this root has finished. */
   private serial<T>(task: () => Promise<T>): Promise<T> {
     return serialByRoot(this.root(), task)
   }
 
-  // ── Initialization ───────────────────────────────────────────────────────
-
-  /** True when `.kleron/board.json` exists OR card files already sit in `.kleron/board/`. */
   async isInitialized(): Promise<boolean> {
     let file: string
     try {
       file = this.boardFilePath()
     } catch {
-      // no project open: nothing is initialized
       return false
     }
     if ((await statOrNull(file)) !== null) return true
@@ -176,26 +196,25 @@ export class KanbanService {
       const entries = await fs.readdir(this.cardsDir())
       return entries.some((f) => f.endsWith('.md'))
     } catch {
-      // cards dir missing
       return false
     }
   }
 
   /**
-   * Synthesize a `KanbanBoard` from surviving `.kleron/board/*.md` card files when
-   * `board.json` is missing on disk (e.g. after git deleted an excluded `board.json`
-   * with no mirror available). Pure read unless `persist: true` is passed — keeps
-   * background readers (`ProjectModelService`, watchers) free of side-effect writes.
+   * A pure read unless `persist` is set, so background readers (`ProjectModelService`, watchers)
+   * never write.
    */
   private async synthesizeBoardFromCards(opts?: { persist?: boolean }): Promise<KanbanBoard> {
     const columns: KanbanColumn[] = DEFAULT_KANBAN_COLUMNS.map((c) => ({ ...c }))
     const knownIds = new Set(columns.map((c) => c.id))
     let files: string[] = []
+    let cardsDirError: string | null = null
     try {
       files = (await fs.readdir(this.cardsDir())).filter((f) => f.endsWith('.md'))
-    } catch {
-      // No cards dir; fall back to default columns.
+    } catch (err) {
+      cardsDirError = (err as NodeJS.ErrnoException)?.code ?? 'unknown'
     }
+    const unparseable: string[] = []
     for (const file of files) {
       try {
         const card = await this.parseCardFile(path.join(this.cardsDir(), file))
@@ -209,30 +228,31 @@ export class KanbanService {
           columns.push({ id: card.status, title: card.status, order: columns.length })
         }
       } catch {
+        unparseable.push(file)
         // Ignore unparseable card files while recovering board.json.
       }
     }
     const board: KanbanBoard = { version: KANBAN_BOARD_VERSION, columns }
+    let workstreamsError: string | null = null
     if (opts?.persist) {
       await this.writeBoard(board)
       try {
         workstreamService.forRoot(this.root()).recoverFromBoardCardsIfMissing()
-      } catch {
-        // Best-effort workstream recovery; board recovery already succeeded.
+      } catch (err) {
+        workstreamsError = err instanceof Error ? err.message : String(err)
       }
-      console.warn('[kanban:recovery] recreated missing board.json from existing cards on disk', {
-        root: this.root(),
-        cardCount: files.length
-      })
     }
+    recordBoardRecovery({
+      root: this.root(),
+      persist: !!opts?.persist,
+      cardCount: files.length,
+      unparseable,
+      cardsDirError,
+      workstreamsError
+    })
     return board
   }
 
-  /**
-   * Create the board scaffold (`board.json` + `board/`) with default columns,
-   * applying the configured git exclude rules inside a git repo (spec-kanban-v2 V6).
-   * Idempotent — returns the existing board untouched if already initialized.
-   */
   async init(options?: KanbanInitOptions): Promise<KanbanBoard> {
     return this.serial(() => this.initNow(options))
   }
@@ -251,14 +271,10 @@ export class KanbanService {
     return board
   }
 
-  /** Initialize lazily on first write so agents never have to call an init tool. */
   private async ensureInitialized(): Promise<void> {
     if ((await statOrNull(this.boardFilePath())) === null) await this.initNow()
   }
 
-  // ── Board read/write ───────────────────────────────────────────────────────
-
-  /** Read and normalize `board.json`. Auto-heals if missing while cards exist on disk. */
   async readBoard(): Promise<KanbanBoard> {
     let raw: string
     try {
@@ -303,7 +319,7 @@ export class KanbanService {
       columns: normalized.length > 0 ? normalized : DEFAULT_KANBAN_COLUMNS.map((c) => ({ ...c }))
     }
     const next = board.version < KANBAN_BOARD_VERSION ? this.migrateBoard(board) : board
-    // An upgrade writes the same bytes whichever reader gets there first.
+
     if (next !== board) {
       await this.writeBoard(next)
       if (board.version < 5) await this.migrateRetiredColumnCards()
@@ -311,17 +327,12 @@ export class KanbanService {
     return next
   }
 
-  /**
-   * Move cards left in columns retired by board v5 (`blocked` → `todo` with
-   * `blocked: true`, `agent-planning` → `backlog`, `verify` → `in-review`).
-   */
   private async migrateRetiredColumnCards(): Promise<void> {
     const dir = this.cardsDir()
     let files: string[]
     try {
       files = (await fs.readdir(dir)).filter((f) => f.endsWith('.md'))
     } catch {
-      // No cards directory yet — nothing to migrate.
       return
     }
     for (const file of files) {
@@ -330,7 +341,6 @@ export class KanbanService {
       try {
         card = await this.parseCardFile(filePath)
       } catch {
-        // Skip unparseable files during migration.
         continue
       }
       if (!RETIRED_COLUMNS.has(card.status)) continue
@@ -355,15 +365,11 @@ export class KanbanService {
     await mirrorWriteBoard(this.root(), json)
   }
 
-  // ── Snapshot / queries ─────────────────────────────────────────────────────
-
-  /** Board + all cards, or null when the board has not been initialized. */
   async getBoard(): Promise<KanbanBoardSnapshot | null> {
     let root: string
     try {
       root = this.root()
     } catch {
-      // No project open.
       return null
     }
     await detectAndHealGitWipe(root).catch(() => {
@@ -372,7 +378,7 @@ export class KanbanService {
     if (!(await this.isInitialized())) return null
     const board = await this.readBoard()
     const cards = await this.listCards(undefined, board)
-    // Keep the git-immune mirror warm on healthy reads (anti-clobber protected).
+
     void snapshotBoard(root).catch(() => {
       // Best-effort background mirror seed.
     })
@@ -383,16 +389,9 @@ export class KanbanService {
     }
   }
 
-  /**
-   * All cards, sorted by column order then per-card order.
-   *
-   * `filter.workstream` matches a card's workstream tag (e.g. "WA" → every card
-   * in that stream) or its static workstreamId (e.g. "WA-12" → that one card),
-   * so callers handed either form can scope without fetching the whole board.
-   */
   async listCards(
     filter?: { status?: string; workstream?: string },
-    /** The board already read by the caller, to skip reading it again. */
+
     board?: KanbanBoard
   ): Promise<KanbanCard[]> {
     if (!board && !(await this.isInitialized())) return []
@@ -401,7 +400,6 @@ export class KanbanService {
     try {
       files = (await fs.readdir(dir)).filter((f) => f.endsWith('.md'))
     } catch {
-      // cards directory missing: an empty board
       return []
     }
     const parsed = await Promise.all(
@@ -429,21 +427,16 @@ export class KanbanService {
     })
   }
 
-  /** A single card by taskId, or null if not found. */
   async getCard(taskId: string): Promise<KanbanCard | null> {
     const file = await this.findCardFile(taskId)
     if (!file) return null
     try {
       return await this.parseCardFile(file)
     } catch {
-      // unreadable or malformed card file: report it as not found (listCards skips these too)
       return null
     }
   }
 
-  // ── Mutations ──────────────────────────────────────────────────────────────
-
-  /** Create a card; auto-initializes the board on first write. */
   async createCard(input: KanbanCardCreate): Promise<KanbanCard> {
     const title = input.title?.trim()
     if (!title) throw new Error('A card title is required.')
@@ -469,7 +462,7 @@ export class KanbanService {
       priority,
       labels: Array.isArray(input.labels) ? input.labels.filter((l) => typeof l === 'string') : [],
       workstream,
-      // Allocate a re-sequenced static id from the assigned stream's counter.
+
       workstreamId: workstream ? this.workstreams.allocateCardId(workstream) : undefined,
       workstreamDependsOn: normalizeWorkstreamTags(input.workstreamDependsOn),
       dependsOn: normalizeWorkstreamTags(input.dependsOn),
@@ -495,7 +488,6 @@ export class KanbanService {
     return card
   }
 
-  /** Patch an existing card. Renames the file if the title (slug) changed. */
   async updateCard(taskId: string, patch: KanbanCardUpdate): Promise<KanbanCard> {
     return this.serial(() => this.updateCardNow(taskId, patch))
   }
@@ -525,8 +517,8 @@ export class KanbanService {
     if (Object.prototype.hasOwnProperty.call(patch, 'workstream')) {
       const next = patch.workstream?.trim() || undefined
       if (next !== card.workstream) {
-        // Reassign: retire the old id and mint a fresh one from the TARGET
-        // stream's counter (the source is never decremented — no reuse).
+        // Reassign: retire the old id and mint a fresh one from the TARGET stream's counter (the source
+        // is never decremented — no reuse).
         card.workstream = next
         card.workstreamId = next ? this.workstreams.allocateCardId(next) : undefined
       }
@@ -574,10 +566,9 @@ export class KanbanService {
 
     const nextPath = this.cardFilePath(card)
     const renamed = path.resolve(nextPath) !== path.resolve(existingPath)
-    // Idempotent write: if the patch changed nothing material (a no-op move, a
-    // redundant re-save), keep the existing `updated` timestamp and skip the
-    // rewrite entirely. This keeps the tracked card file byte-stable in git so
-    // agents don't see phantom diffs on files they didn't meaningfully change.
+
+    // If nothing material changed, keep `updated` and skip the write, so tracked card files don't
+    // show phantom diffs in git.
     if (!renamed && cardContentSignature(card) === beforeSignature) {
       return card
     }
@@ -590,15 +581,12 @@ export class KanbanService {
       try {
         await fs.rm(existingPath, { force: true })
       } catch (err) {
-        // The card is saved under its new name; the old file is a stale duplicate.
-        console.warn(
-          '[kanban:update] could not remove the renamed card file',
-          {
-            taskId,
-            file: existingPath
-          },
-          err
-        )
+        recordDiagnostic({
+          level: 'warn',
+          tag: 'kanban:update',
+          msg: 'could not remove the renamed card file',
+          data: { taskId, file: existingPath, error: serializeError(err) }
+        })
       }
     }
     await mirrorWriteCard(
@@ -610,7 +598,6 @@ export class KanbanService {
     return card
   }
 
-  /** Move a card to another column (and optionally a position within it). */
   async moveCard(taskId: string, status: string, order?: number): Promise<KanbanCard> {
     return this.serial(async () => {
       const board = await this.readBoard()
@@ -620,11 +607,6 @@ export class KanbanService {
     })
   }
 
-  /**
-   * Delete a card file. Returns false if no such card exists. When `opts.archive`
-   * is set, the card is soft-deleted into `.kleron/board/.arch/` instead of being
-   * unlinked.
-   */
   async deleteCard(taskId: string, opts?: { archive?: boolean }): Promise<boolean> {
     return this.serial(() => this.deleteCardNow(taskId, opts))
   }
@@ -638,12 +620,15 @@ export class KanbanService {
       await mirrorRemoveCard(this.root(), path.basename(file))
       return true
     } catch (err) {
-      console.error('[kanban:delete] could not delete card file', { taskId, file }, err)
+      recordDiagnostic({
+        level: 'error',
+        tag: 'kanban:delete',
+        msg: 'could not delete card file',
+        data: { taskId, file, error: serializeError(err) }
+      })
       return false
     }
   }
-
-  // ── Internals ──────────────────────────────────────────────────────────────
 
   private assertColumn(board: KanbanBoard, status: string): void {
     if (status === TRIAGE_STATUS) return
@@ -663,7 +648,6 @@ export class KanbanService {
     return VALID_TRIAGE_KINDS.has(triageKind) ? triageKind : undefined
   }
 
-  /** One past the highest order in the column (cards appended to the bottom). */
   private async nextOrderInColumn(status: string, board: KanbanBoard): Promise<number> {
     const orders = (await this.listCards({ status }, board)).map((c) => c.order)
     return orders.length === 0 ? 0 : Math.max(...orders) + 1
@@ -673,12 +657,10 @@ export class KanbanService {
     return path.join(this.cardsDir(), `${card.taskId}-${slugify(card.title)}.md`)
   }
 
-  /** Return the on-disk path for a card by taskId, or null if not found. */
   async getCardPath(taskId: string): Promise<string | null> {
     return this.findCardFile(taskId)
   }
 
-  /** Locate a card file by its `<taskId>-` filename prefix. */
   private async findCardFile(taskId: string): Promise<string | null> {
     const dir = this.cardsDir()
     let files: string[]
@@ -702,10 +684,8 @@ export class KanbanService {
       if (!KNOWN_FRONTMATTER_KEYS.has(key)) extra[key] = value
     }
 
-    // taskId falls back to the filename prefix so a hand-authored card without
-    // an explicit id is still addressable.
     const fileBaseId = path.basename(filePath).split('-')[0]
-    // null when the file vanished between read and stat; mtime is optional
+
     const stat = await statOrNull(filePath)
     const fallbackTime = stat?.mtime.toISOString() ?? new Date().toISOString()
 
@@ -745,21 +725,18 @@ export class KanbanService {
     }
   }
 
-  /** Bring an older board up to date. Each step runs once for older schema versions. */
   private migrateBoard(board: KanbanBoard): KanbanBoard {
     let columns = board.columns.map((column) => ({ ...column }))
     if (board.version < 3) {
-      // v2
       insertColumnIfMissing(columns, { id: 'in-review', title: 'In Review', order: 0 }, 'done')
-      // v3: the squad's column, ahead of In Progress (spec-familiar-squad R5).
+
       insertColumnIfMissing(
         columns,
         { id: AGENT_TODO_STATUS, title: 'Agent To Do', order: 0 },
         'in-progress'
       )
     }
-    // v5 (spec-kanban-v2 V1, V2, V4): drop retired columns; Blocked is now a card flag
-    // and Verify runs in-place on In Review.
+
     columns = columns.filter((column) => !RETIRED_COLUMNS.has(column.id))
 
     return {
@@ -772,13 +749,6 @@ export class KanbanService {
   }
 }
 
-// ── Module-level helpers ─────────────────────────────────────────────────────
-
-/**
- * Serialize a card to frontmatter-markdown with a stable key order (clean git
- * diffs). `priority: none` and empty extras are omitted; foreign keys are
- * re-emitted after the known ones.
- */
 function serializeCard(card: KanbanCard): string {
   const frontmatter: Record<string, unknown> = {
     taskId: card.taskId,
@@ -813,17 +783,10 @@ function serializeCard(card: KanbanCard): string {
   return stringifyFrontmatter(body ? `${body}\n` : '', frontmatter)
 }
 
-/**
- * Serialized form of a card with the volatile `updated` timestamp neutralized.
- * Two cards with the same signature persist to identical bytes (modulo the
- * timestamp), so an unchanged signature means a write would only churn the
- * timestamp — the idempotent-write check in `updateCard` skips those.
- */
 function cardContentSignature(card: KanbanCard): string {
   return serializeCard({ ...card, updated: '' })
 }
 
-/** Trim, drop empties, and de-dupe a string list (tags, taskIds); undefined when empty. */
 function normalizeWorkstreamTags(tags?: string[]): string[] | undefined {
   if (!Array.isArray(tags)) return undefined
   const cleaned = [
@@ -837,7 +800,6 @@ function normalizeWorkstreamTags(tags?: string[]): string[] | undefined {
   return cleaned.length > 0 ? cleaned : undefined
 }
 
-/** Filesystem-safe slug derived from a card title (cosmetic — id ensures uniqueness). */
 function slugify(title: string): string {
   const slug = title
     .toLowerCase()
@@ -870,51 +832,36 @@ function insertColumnIfMissing(
   columns.push(column)
 }
 
-/** Shared singleton bound to the visible space. Background work binds its own root. */
 export const kanbanService = new KanbanService()
 
 /**
- * The singleton when `root` is unset, else a fresh instance bound to `root`,
- * workstream allocation included (WS31-5). Never re-point the singleton.
+ * The singleton when `root` is unset, else a fresh instance bound to `root`, workstream
+ * allocation included. Never re-point the singleton.
  */
 export function kanbanServiceFor(root: string | undefined): KanbanService {
   return root ? new KanbanService(() => root, workstreamService.forRoot(root)) : kanbanService
 }
 
-/** Default git storage mode resolver for new boards (injected from SettingsService in main). */
 type DefaultBoardStorageResolver = () => KanbanBoardStorage
 
 let defaultBoardStorageResolver: DefaultBoardStorageResolver = () => 'exclude'
 
-/**
- * Registered at wiring time in `src/main/index.ts` so KanbanService stays
- * Electron-free (unit-testable in node) while honouring `kanban.defaultBoardStorage`.
- */
 export function registerDefaultBoardStorageResolver(fn: DefaultBoardStorageResolver): void {
   defaultBoardStorageResolver = fn
 }
 
-/** Releases a card's chat-only checkout in `projectPath` (TaskWorktreeService). */
 type ReviewCheckoutRelease = (projectPath: string, taskId: string) => void
 
 let reviewCheckoutRelease: ReviewCheckoutRelease | null = null
 
 /**
- * Registered at wiring time in `src/main/index.ts` with
- * `releaseChatAssignmentOnReview`. Injected rather than imported because
- * TaskWorktreeService imports this module (WS47-2).
+ * Registered at wiring time in `src/main/index.ts` with `releaseChatAssignmentOnReview`.
+ * Injected rather than imported because TaskWorktreeService imports this module.
  */
 export function registerReviewCheckoutRelease(fn: ReviewCheckoutRelease): void {
   reviewCheckoutRelease = fn
 }
 
-/**
- * When a card lands in `in-review`, release any chat-only checkout so the
- * agent hands the card back to the user (WS1-15). Every card write path calls
- * it after the write (IPC drag/drop and edits, the MCP task and card tools).
- * `projectPath` is the repo whose bindings to release in; nothing happens
- * without one. Best-effort: the release logs its own failures. Returns `card`.
- */
 export function releaseCheckoutOnReview(
   card: KanbanCard,
   projectPath: string | null | undefined

@@ -205,6 +205,10 @@ describe('getWorktreeChanges', () => {
     const wt = await newWorktree()
     expect(await getWorktreeChanges(wt.id, repo)).toEqual({ files: [] })
   })
+
+  it('reports missing instead of throwing when the worktree no longer exists', async () => {
+    expect(await getWorktreeChanges('wt-gone', repo)).toEqual({ files: [], missing: true })
+  })
 })
 
 describe('getWorktreeChurn', () => {
@@ -256,6 +260,12 @@ describe('discardWorktreeChanges', () => {
     expect(await worktreeExists(wt.id)).toBe(false)
     expect(git(repo, 'branch', '--list', wt.branch).trim()).toBe('')
     expect(status()).toBe('')
+  })
+
+  it('is a no-op when the worktree was already removed', async () => {
+    await expect(discardWorktreeChanges('wt-already-gone', { folderPath: repo })).resolves.toBe(
+      undefined
+    )
   })
 })
 

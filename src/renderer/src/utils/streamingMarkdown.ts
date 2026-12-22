@@ -3,10 +3,10 @@
 // blocks, blockquotes/callouts) hold off with a compact placeholder until
 // complete, then fade in once without layout thrash.
 
-export type StreamingBlockKind = 'prose' | 'table' | 'code' | 'blockquote'
+export type StreamingBlockKind = 'prose' | 'table' | 'code' | 'blockquote' | 'details'
 
 export interface PendingBlockPlaceholder {
-  kind: 'table' | 'code' | 'blockquote'
+  kind: 'table' | 'code' | 'blockquote' | 'details'
   icon: string
   label: string
   detail?: string
@@ -35,7 +35,11 @@ const FENCE_OPEN_RE = /^( {0,3})(`{3,}|~{3,})(.*)$/
 const FENCE_CLOSE_RE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/
 const BLANK_LINE_RE = /^[ \t]*$/
 const LIST_ITEM_RE = /^ {0,3}(?:[-+*]|\d+[.)])[ \t]+/
-const BLOCK_OPENER_RE = /^ {0,3}(?:#{1,6}[ \t]|`{3,}|~{3,}|>|(?:[-+*]|\d+[.)])[ \t])/
+const BLOCK_OPENER_RE =
+  /^ {0,3}(?:#{1,6}[ \t]|`{3,}|~{3,}|>|(?:[-+*]|\d+[.)])[ \t]|<details(?:\s|>))/i
+const DETAILS_OPEN_RE = /^( {0,3})<details(?:\s+open(?:\s*=\s*(?:""|''|"open"|'open'))?)?\s*>/i
+const DETAILS_CLOSE_RE = /<\/details\s*>/i
+const SUMMARY_INLINE_RE = /<summary\s*>([\s\S]*?)<\/summary\s*>/i
 const LEADING_PIPE_RE = /^ {0,3}\|/
 const UNESCAPED_PIPE_RE = /(?:^|[^\\])\|/
 const TABLE_DELIM_RE =
@@ -134,6 +138,20 @@ function blockquotePlaceholder(firstLine: string): PendingBlockPlaceholder {
   }
 }
 
+function detailsPlaceholder(
+  summary: string | undefined,
+  bodyLineCount: number
+): PendingBlockPlaceholder {
+  const detail =
+    bodyLineCount > 0 ? `${bodyLineCount} ${bodyLineCount === 1 ? 'line' : 'lines'}` : undefined
+  return {
+    kind: 'details',
+    icon: 'i-tabler-chevron-right',
+    label: summary ? `Formatting ${summary}…` : 'Formatting section…',
+    ...(detail ? { detail } : {})
+  }
+}
+
 function isFenceOpen(
   line: string
 ): { indent: number; ch: string; len: number; info: string } | null {
@@ -189,6 +207,95 @@ export function splitStreamingMarkdown(text: string, streaming: boolean): Stream
   let idx = 0
   while (idx < lines.length) {
     const line = lines[idx]
+
+    // 0. Collapsible `<details>...</details>` block (may contain code fences,
+    // tables, blockquotes, or nested `<details>`, so keep it in one chunk).
+    const detailsOpen = DETAILS_OPEN_RE.exec(line.text)
+    if (detailsOpen && (detailsOpen[1].length === 0 || !prevWasList)) {
+      flushProse(true)
+      const blockStart = line.start
+      let blockEnd = line.end
+      let j = idx + 1
+      let closed = false
+      let bodyLines = 0
+
+      const afterFirstOpen = line.text.slice(detailsOpen[0].length)
+      let summary = SUMMARY_INLINE_RE.exec(afterFirstOpen)?.[1]?.trim() || undefined
+
+      if (DETAILS_CLOSE_RE.test(afterFirstOpen)) {
+        // Single-line `<details>...</details>`
+        if (!streaming || line.hasNewline) {
+          closed = true
+        }
+      } else {
+        let depth = 1
+        let innerFence: { ch: string; len: number } | null = null
+
+        while (j < lines.length) {
+          const cur = lines[j]
+          blockEnd = cur.end
+
+          if (innerFence) {
+            if (isFenceClose(cur.text, innerFence.ch, innerFence.len)) {
+              innerFence = null
+            } else {
+              bodyLines++
+            }
+            j++
+            continue
+          }
+
+          const maybeFence = isFenceOpen(cur.text)
+          if (maybeFence) {
+            innerFence = { ch: maybeFence.ch, len: maybeFence.len }
+            j++
+            continue
+          }
+
+          if (!summary) {
+            const m = SUMMARY_INLINE_RE.exec(cur.text)
+            if (m?.[1]?.trim()) summary = m[1].trim()
+          }
+
+          const nestedOpen = DETAILS_OPEN_RE.exec(cur.text)
+          if (nestedOpen) {
+            const afterNested = cur.text.slice(nestedOpen[0].length)
+            if (!DETAILS_CLOSE_RE.test(afterNested)) {
+              depth++
+            }
+            bodyLines++
+            j++
+            continue
+          }
+
+          if (DETAILS_CLOSE_RE.test(cur.text)) {
+            depth--
+            if (depth === 0) {
+              if (!streaming || cur.hasNewline) {
+                closed = true
+                j++
+                break
+              }
+            }
+          } else if (!BLANK_LINE_RE.test(cur.text)) {
+            bodyLines++
+          }
+          j++
+        }
+      }
+
+      if (!closed && !streaming) closed = true
+      blocks.push({
+        kind: 'details',
+        start: blockStart,
+        end: blockEnd,
+        closed,
+        ...(!closed ? { pending: detailsPlaceholder(summary, bodyLines) } : {})
+      })
+      prevWasList = false
+      idx = j
+      continue
+    }
 
     // 1. Fenced code block (top-level: column 0, or indented 0-3 outside a list)
     const fence = isFenceOpen(line.text)

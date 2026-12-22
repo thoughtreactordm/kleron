@@ -1,16 +1,9 @@
-// =============================================================================
-// Preview Mode — PreviewViewHost
-// =============================================================================
-// Owns each preview session's embedded WebContentsViews (one per live tab):
-// mount into the parent window, listeners wired onto each view, window-open
-// interception, CDP debugger arm/disarm, scroll capture/restore, bounds /
-// visibility / zoom, and the strict detach → removeChildView → close teardown.
-// PreviewSessionManager holds one and routes surface + tab calls through it;
-// PreviewServerLifecycle mounts and disposes through it.
-// =============================================================================
-
+// PreviewViewHost: owns each preview session's embedded WebContentsViews. Teardown must detach,
+// removeChildView, then close.
 import { randomUUID } from 'node:crypto'
 import path from 'node:path'
+import { createDropRecorder, recordDiagnostic } from '../diagnostics/record'
+import { serializeError } from '@shared/diagnostics'
 import { isMac, isPrimaryModifier } from '@shared/platform'
 import { BrowserWindow, WebContentsView } from 'electron'
 import { getDiagnosticsLog } from '../diagnostics/mainDiagnostics'
@@ -28,6 +21,8 @@ import {
   type InternalPreviewSessionRecord,
   type PreviewSessionEvents
 } from './previewSessionRecord'
+
+const previewDrop = createDropRecorder('preview:drop', 'preview best-effort step failed')
 
 type Bounds = { x: number; y: number; width: number; height: number }
 
@@ -71,11 +66,12 @@ function zoomKeyFromCode(code: string): 'in' | 'out' | 'reset' | null {
   }
 }
 
-/** Renderer crashes inside the window that mark the session crashed (C8). */
 const RENDER_CRASH_LIMIT = 3
 const RENDER_CRASH_WINDOW_MS = 30_000
+
 /** Chromium's net::ERR_CONNECTION_REFUSED: nothing is listening at the address. */
 const ERR_CONNECTION_REFUSED = -102
+
 /** Cap on each CDP domain enable while arming a debugger; the mount must not hang on one. */
 const ARM_ENABLE_TIMEOUT_MS = 3_000
 /** Cap on scrollY capture before hibernation or tab switch. */
@@ -84,7 +80,6 @@ const SCROLL_CAPTURE_TIMEOUT_MS = 300
 /** Chromium's net::ERR_ABORTED: the load was replaced by another navigation. */
 const ERR_ABORTED = -3
 
-/** True when `loadURL` rejected because another navigation replaced it. */
 function isAbortedLoad(err: unknown): boolean {
   const e = err as { errno?: number; code?: string; message?: string }
   return e?.errno === ERR_ABORTED || e?.code === 'ERR_ABORTED'
@@ -136,7 +131,6 @@ function waitForReplacementLoad(
       validatedURL: string,
       isMainFrame: boolean
     ): void => {
-      // Yet another replacement (a second reload) keeps us waiting.
       if (!isMainFrame || errorCode === ERR_ABORTED) return
       done(
         new Error(`loadURL failed: ${errorDescription} (${errorCode}) loading '${validatedURL}'`)
@@ -149,7 +143,6 @@ function waitForReplacementLoad(
   })
 }
 
-/** Reject with `${what} timed out` if `promise` hasn't settled within `ms`. */
 function boundedWait<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
   let timer: NodeJS.Timeout
   const timeout = new Promise<never>((_resolve, reject) => {
@@ -158,17 +151,14 @@ function boundedWait<T>(promise: Promise<T>, ms: number, what: string): Promise<
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer))
 }
 
-/** The origin of `url`, or null when it doesn't parse. */
 function safeOrigin(url: string): string | null {
   try {
     return new URL(url).origin
   } catch {
-    // unparseable URL: the caller treats null as "no origin"
     return null
   }
 }
 
-/** Minimal Electron `Input` shape needed to decide whether to forward to the renderer. */
 export interface PreviewKeyInputLike {
   key: string
   code?: string
@@ -178,22 +168,14 @@ export interface PreviewKeyInputLike {
   shift: boolean
 }
 
-/**
- * Decide whether a keydown inside an embedded preview `WebContentsView` should
- * be forwarded to the parent renderer so Kleron's capture-phase shortcuts fire.
- * Uses the platform primary modifier (`Cmd` on macOS, `Ctrl` on Win/Linux) and
- * checks `input.code` so macOS Option dead keys (`Option+R` → `®`) still forward.
- */
+/** Checks `input.code` so macOS Option dead keys (`Option+R` → `®`) still forward. */
 export function shouldForwardPreviewInput(input: PreviewKeyInputLike): boolean {
   const key = input.key.toLowerCase()
   const code = input.code ?? ''
   const primary = isPrimaryModifier(input) && !(isMac() ? input.control : input.meta)
   return (
-    // Mod+I — chat run / palette
     ((key === 'i' || code === 'KeyI') && primary && !input.alt && !input.shift) ||
-    // Mod+K — chord leader (Mod+K Mod+P, Mod+K Mod+O, etc.)
     ((key === 'k' || code === 'KeyK') && primary && !input.alt && !input.shift) ||
-    // Mod+Alt+R — preview reload
     ((key === 'r' || code === 'KeyR') && primary && input.alt && !input.shift) ||
     // Mod+Alt+T — new browser tab
     ((key === 't' || code === 'KeyT') && primary && input.alt && !input.shift) ||
@@ -201,14 +183,11 @@ export function shouldForwardPreviewInput(input: PreviewKeyInputLike): boolean {
     ((key === 'w' || code === 'KeyW') && primary && input.alt && !input.shift) ||
     // Mod+Shift+. — pin selection as context card
     ((key === '>' || key === '.' || code === 'Period') && primary && !input.alt && input.shift) ||
-    // Mod+Shift+Backspace — dismiss all context cards
     ((key === 'backspace' || code === 'Backspace') && primary && !input.alt && input.shift) ||
-    // Escape — exit picker / dismiss diff modal
     (key === 'escape' && !input.control && !input.alt && !input.meta)
   )
 }
 
-/** Key code sent to `webContents.sendInputEvent` so macOS Option-rewritten keys still match. */
 export function forwardedPreviewKeyCode(input: PreviewKeyInputLike): string {
   if (input.alt && input.code === 'KeyR') return 'r'
   if (input.alt && input.code === 'KeyT') return 't'
@@ -232,10 +211,8 @@ function safeRecordDiagnostic(
 
 export class PreviewViewHost {
   /**
-   * Parent window the embedded `WebContentsView`s attach into. Injected from
-   * src/main/index.ts after the main `BrowserWindow` is created. Null until
-   * then, in which case mount calls fail loudly so we never silently lose a
-   * preview into the void.
+   * Null until index.ts creates the main window. Mounting before then fails loudly, so a preview
+   * is never silently lost.
    */
   private parentWindow: BrowserWindow | null = null
   /** Views currently running `armTabDebugger`, to prevent concurrent attach races. */
@@ -261,9 +238,10 @@ export class PreviewViewHost {
     if (!view || view.webContents.isDestroyed()) return
     try {
       view.setBounds(this.toWindowBounds(bounds))
-    } catch {
-      // setBounds throws if the view has been removed mid-call. Safe to swallow —
-      // the next setBounds (or session teardown) will reconcile state.
+    } catch (err) {
+      previewDrop('PreviewViewHost.ts:toWindowBounds', err)
+      // setBounds throws if the view has been removed mid-call. Safe to swallow — the next setBounds
+      // (or session teardown) will reconcile state.
     }
   }
 
@@ -273,8 +251,8 @@ export class PreviewViewHost {
     if (!view || view.webContents.isDestroyed()) return
     try {
       view.setVisible(visible)
-    } catch {
-      // Same rationale as applyBounds — never throw past the IPC boundary.
+    } catch (err) {
+      previewDrop('PreviewViewHost.ts:setVisible', err)
     }
   }
 
@@ -286,8 +264,8 @@ export class PreviewViewHost {
     try {
       view.setBounds(this.toWindowBounds(bounds))
       view.setVisible(record.lastVisible)
-    } catch {
-      // Non-fatal — the next resize or surface sync reconciles placement.
+    } catch (err) {
+      previewDrop('PreviewViewHost.ts:setVisible', err)
     }
     this.applyZoomToTab(record, tab)
   }
@@ -298,8 +276,8 @@ export class PreviewViewHost {
     if (!view || view.webContents.isDestroyed()) return
     try {
       view.setVisible(false)
-    } catch {
-      // Non-fatal — view may be closing concurrently.
+    } catch (err) {
+      previewDrop('PreviewViewHost.ts:setVisible', err)
     }
   }
 
@@ -356,8 +334,8 @@ export class PreviewViewHost {
       if (!view || !record.lastBounds || view.webContents.isDestroyed()) continue
       try {
         view.setBounds(this.toWindowBounds(record.lastBounds))
-      } catch {
-        // Removed mid-call; the next setBounds reconciles.
+      } catch (err) {
+        previewDrop('PreviewViewHost.ts:toWindowBounds', err)
       }
       const active = getActiveTab(record)
       if (
@@ -389,8 +367,8 @@ export class PreviewViewHost {
       if (Math.abs(view.webContents.getZoomFactor() - record.session.zoomFactor) > 0.001) {
         view.webContents.setZoomFactor(record.session.zoomFactor)
       }
-    } catch {
-      // View torn down mid-call — the next mount re-applies from the record.
+    } catch (err) {
+      previewDrop('PreviewViewHost.ts:setZoomFactor', err)
     }
   }
 
@@ -584,8 +562,8 @@ export class PreviewViewHost {
     try {
       view.setBounds(this.toWindowBounds(initialBounds))
       view.setVisible(activate ? record.lastVisible : false)
-    } catch {
-      // Non-fatal — bounds may not yet be valid; renderer will push an update.
+    } catch (err) {
+      previewDrop('PreviewViewHost.ts:setVisible', err)
     }
   }
 
@@ -742,7 +720,10 @@ export class PreviewViewHost {
       throw new Error('webContents was destroyed before debugger.attach')
     }
     // Load about:blank first so CDP domain enables have a target document.
-    await view.webContents.loadURL('about:blank').catch(() => undefined)
+    await view.webContents.loadURL('about:blank').catch((err) => {
+      previewDrop('PreviewViewHost.ts:Error', err)
+      return undefined
+    })
     if (!this.isTabViewLive(tab, view)) {
       throw new Error('webContents was destroyed before debugger.attach')
     }
@@ -816,7 +797,12 @@ export class PreviewViewHost {
     } catch (err) {
       if (!this.isTabViewLive(tab, view)) return
       if (!isAbortedLoad(err)) {
-        console.warn(`[PreviewSession ${record.session.id}] background tab load failed:`, err)
+        recordDiagnostic({
+          level: 'warn',
+          tag: 'preview:lifecycle',
+          msg: 'background tab load failed',
+          data: { sessionId: record.session.id, error: serializeError(err) }
+        })
         return
       }
       await waitForReplacementLoad(view.webContents, PREVIEW_NAV_TIMEOUT_MS).catch(() => {
@@ -850,9 +836,16 @@ export class PreviewViewHost {
       if (!this.isTabViewLive(tab, view)) return
       if (record.session.status !== 'ready') return
 
-      console.warn(
-        `[PreviewSession ${record.session.id}] renderer process gone: ${details.reason} (exit ${details.exitCode})`
-      )
+      recordDiagnostic({
+        level: 'warn',
+        tag: 'preview:lifecycle',
+        msg: 'renderer process gone',
+        data: {
+          sessionId: record.session.id,
+          reason: details.reason,
+          exitCode: details.exitCode
+        }
+      })
       // Background tab crash: hibernate just that tab so the active tab stays healthy.
       if (!this.isActiveTab(record, tab)) {
         tab.state = 'hibernated'
@@ -878,17 +871,30 @@ export class PreviewViewHost {
         return
       }
       if (tab.url) {
-        view.webContents.loadURL(tab.url).catch(() => {
+        view.webContents.loadURL(tab.url).catch((err) => {
+          previewDrop('PreviewViewHost.ts:render-process-gone reload', err, {
+            sessionId: record.session.id
+          })
           // If reload also fails, the screenshot loop surfaces it and user can restart.
         })
       }
     })
 
     view.webContents.on('unresponsive', () => {
-      console.warn(`[PreviewSession ${record.session.id}] page became unresponsive`)
+      recordDiagnostic({
+        level: 'warn',
+        tag: 'preview:lifecycle',
+        msg: 'page became unresponsive',
+        data: { sessionId: record.session.id }
+      })
     })
     view.webContents.on('responsive', () => {
-      console.log(`[PreviewSession ${record.session.id}] page responsive again`)
+      recordDiagnostic({
+        level: 'info',
+        tag: 'preview:lifecycle',
+        msg: 'page responsive again',
+        data: { sessionId: record.session.id }
+      })
     })
 
     view.webContents.on('did-finish-load', () => {
@@ -915,7 +921,12 @@ export class PreviewViewHost {
           },
           (err) => {
             if (!this.isTabViewLive(tab, view) || !this.isActiveTab(record, tab)) return
-            console.warn(`[PreviewSession ${record.session.id}] debugger re-attach failed:`, err)
+            recordDiagnostic({
+              level: 'warn',
+              tag: 'preview:lifecycle',
+              msg: 'debugger re-attach failed',
+              data: { sessionId: record.session.id, error: serializeError(err) }
+            })
             record.session.debuggerAttached = false
             this.events.emitChanged(record.session)
           }
@@ -931,9 +942,18 @@ export class PreviewViewHost {
         if (!this.isTabViewLive(tab, view)) return
         if (record.session.status !== 'ready') return
         if (errorCode !== ERR_ABORTED) {
-          console.warn(
-            `[PreviewSession ${record.session.id}] did-fail-load: ${errorCode} ${errorDescription}`
-          )
+          recordDiagnostic({
+            level: 'warn',
+            tag: 'preview:lifecycle',
+            msg: 'main-frame load failed',
+            data: {
+              sessionId: record.session.id,
+              errorCode,
+              errorDescription,
+              origin: safeOrigin(validatedURL),
+              isMainFrame
+            }
+          })
         }
         if (
           this.isActiveTab(record, tab) &&
@@ -993,16 +1013,23 @@ export class PreviewViewHost {
           try {
             listener(method, params)
           } catch (err) {
-            console.warn(
-              `[PreviewSession ${record.session.id}] CDP listener threw on ${method}:`,
-              err
-            )
+            recordDiagnostic({
+              level: 'warn',
+              tag: 'preview:lifecycle',
+              msg: 'a CDP listener threw',
+              data: { sessionId: record.session.id, method, error: serializeError(err) }
+            })
           }
         }
       }
       const onDetach = (_event: Electron.Event, reason: string): void => {
         if (!this.isTabViewLive(tab, view) || !this.isActiveTab(record, tab)) return
-        console.warn(`[PreviewSession ${record.session.id}] CDP debugger detached: ${reason}`)
+        recordDiagnostic({
+          level: 'warn',
+          tag: 'preview:lifecycle',
+          msg: 'CDP debugger detached',
+          data: { sessionId: record.session.id, reason }
+        })
         if (record.session.debuggerAttached) {
           record.session.debuggerAttached = false
           this.events.emitChanged(record.session)
@@ -1035,7 +1062,10 @@ export class PreviewViewHost {
             `${domain}.enable`
           )
         } catch (err) {
-          console.warn(`[PreviewSession ${record.session.id}] re-enable ${domain} failed:`, err)
+          previewDrop('PreviewViewHost.ts:re-enable-domain', err, {
+            sessionId: record.session.id,
+            domain
+          })
         }
       }
       if (!this.isTabViewLive(tab, view) || !this.isActiveTab(record, tab) || !dbg.isAttached()) {
@@ -1062,7 +1092,9 @@ export class PreviewViewHost {
             'Emulation.setDeviceMetricsOverride'
           )
         } catch (err) {
-          console.warn(`[PreviewSession ${record.session.id}] re-apply viewport failed:`, err)
+          previewDrop('PreviewViewHost.ts:re-apply-viewport', err, {
+            sessionId: record.session.id
+          })
         }
       }
       if (!this.isTabViewLive(tab, view) || !this.isActiveTab(record, tab)) {
@@ -1082,7 +1114,8 @@ export class PreviewViewHost {
         const pending = record.pendingEnables
         record.pendingEnables = null
         await boundedWait(Promise.all(pending), ARM_ENABLE_TIMEOUT_MS, 'domain enables').catch(
-          (err) => console.warn(`[PreviewSession ${record.session.id}] ${(err as Error).message}`)
+          (err) =>
+            previewDrop('PreviewViewHost.ts:domain-enables', err, { sessionId: record.session.id })
         )
       }
     } finally {
@@ -1115,7 +1148,8 @@ export class PreviewViewHost {
     }
     try {
       if (dbg.isAttached()) dbg.detach()
-    } catch {
+    } catch (err) {
+      previewDrop('PreviewViewHost.ts:detach', err)
       // Detach failures are logged by Electron; do not halt teardown or switch.
     }
   }
@@ -1141,7 +1175,8 @@ export class PreviewViewHost {
       if (this.parentWindow && !this.parentWindow.isDestroyed()) {
         this.parentWindow.contentView.removeChildView(view)
       }
-    } catch {
+    } catch (err) {
+      previewDrop('PreviewViewHost.ts:removeChildView', err)
       // removeChildView throws if the view was never attached or parent is closing.
     }
 
@@ -1149,8 +1184,8 @@ export class PreviewViewHost {
       if (!view.webContents.isDestroyed()) {
         view.webContents.close()
       }
-    } catch {
-      // close() throws on already-closed contents.
+    } catch (err) {
+      previewDrop('PreviewViewHost.ts:close', err)
     }
 
     if (opts.emitViewDisposed) {
@@ -1175,20 +1210,20 @@ export class PreviewViewHost {
         if (!stray.webContents.isDestroyed() && stray.webContents.debugger.isAttached()) {
           stray.webContents.debugger.detach()
         }
-      } catch {
-        // Detach best-effort.
+      } catch (err) {
+        previewDrop('PreviewViewHost.ts:detach', err)
       }
       try {
         if (this.parentWindow && !this.parentWindow.isDestroyed()) {
           this.parentWindow.contentView.removeChildView(stray)
         }
-      } catch {
-        // removeChildView best-effort.
+      } catch (err) {
+        previewDrop('PreviewViewHost.ts:removeChildView', err)
       }
       try {
         if (!stray.webContents.isDestroyed()) stray.webContents.close()
-      } catch {
-        // close best-effort.
+      } catch (err) {
+        previewDrop('PreviewViewHost.ts:close', err)
       }
     }
     if (hadActiveView) {

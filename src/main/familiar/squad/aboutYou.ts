@@ -1,15 +1,7 @@
-// familiar/squad/aboutYou.ts — shared owner preferences `~/.kleron/familiars/you.md`
-// and pure markdown doc-edit helpers shared with `SquadRoster.editPlaybook`
-// (spec-familiar-polish-2 §7.1–7.2, FP5).
-//
-// - One plain markdown file at `~/.kleron/familiars/you.md`, read into every
-//   Familiar's job brief (`## About you`) and Hub thread (`About the owner:`).
-// - Created lazily on first "Edit file" (`ensureFile`) or when the user accepts
-//   a `target: 'you'` edit proposal (`applyEdit`).
-// - One-time non-destructive migration: if `you.md` does not exist and legacy
-//   `memory/you/*.md` notes are present, fold them into `you.md` as bullets and
-//   leave `memory/` untouched on disk as backup.
-
+// The owner's shared preferences file (`~/.kleron/familiars/you.md`), plus the markdown edit
+// helpers it shares with `SquadRoster`.
+import { recordDiagnostic } from '../../diagnostics/record'
+import { serializeError } from '@shared/diagnostics'
 import fs from 'fs/promises'
 import path from 'path'
 import { atomicWriteFile } from '../../util/atomicWrite'
@@ -18,10 +10,8 @@ import { parse as parseFrontmatter } from '../../util/frontmatter'
 export const ABOUT_YOU_FILENAME = 'you.md'
 export const ABOUT_YOU_STARTER = '# About you\n\n'
 
-/** Max chars injected from `you.md` into a prompt (~1k tokens). */
 export const ABOUT_YOU_MAX_CHARS = 4_000
 
-/** Max chars kept in a `doc-edit` ask's `before`/`after` preview snippet. */
 export const DOC_EDIT_PREVIEW_MAX = 600
 
 const isMissing = (err: unknown): boolean => (err as NodeJS.ErrnoException)?.code === 'ENOENT'
@@ -30,11 +20,11 @@ export type DocEditOp = 'append' | 'replace'
 
 export interface MarkdownDocEdit {
   op: DocEditOp
-  /** Heading (without `##`) under which to append. Used with `op: 'append'`. */
+
   section?: string
-  /** Exact existing substring to replace. Required with `op: 'replace'`. */
+
   find?: string
-  /** Text to append or substitute (empty string deletes the matched `find` snippet). */
+
   content: string
 }
 
@@ -113,12 +103,6 @@ function joinAppend(existing: string, addition: string): string {
   return `${left}${sep}${right}`
 }
 
-/**
- * Validate `edit` against `current` markdown body, apply it, and return both
- * the updated markdown text and concise `before`/`after` preview snippets.
- * Throws {@link DocEditError} on invalid arguments, missing `find`, or
- * ambiguous (multi-match) `find`.
- */
 export function applyMarkdownEdit(
   current: string,
   edit: MarkdownDocEdit,
@@ -206,10 +190,6 @@ export function applyMarkdownEdit(
   throw new DocEditError('invalid', `Unsupported edit op "${String(edit.op)}"`)
 }
 
-/**
- * Strip a leading `# About you` title, return `null` when empty or starter-only,
- * and cap the remainder at {@link ABOUT_YOU_MAX_CHARS} with a clean truncation note.
- */
 export function formatAboutYouForPrompt(
   raw: string,
   maxChars = ABOUT_YOU_MAX_CHARS
@@ -263,11 +243,6 @@ export class SquadAboutYou {
     this.filePath = path.join(this.dir, ABOUT_YOU_FILENAME)
   }
 
-  /**
-   * Read `you.md` from disk (running the one-time legacy `memory/you/*.md`
-   * migration first when `you.md` does not yet exist) and refresh the cache.
-   * Returns `''` when the file does not exist.
-   */
   async read(): Promise<string> {
     await this.migrateIfNeeded()
     try {
@@ -279,14 +254,19 @@ export class SquadAboutYou {
         this.cache = ''
         return ''
       }
-      console.warn(`[squad] couldn't read ${this.filePath}:`, err)
+      recordDiagnostic({
+        level: 'warn',
+        tag: 'squad',
+        msg: "couldn't read {filePath}",
+        data: { filePath: this.filePath, error: serializeError(err) }
+      })
       return this.cache
     }
   }
 
   /**
-   * Synchronous snapshot for prompt builders that can't await (e.g. Hub thread
-   * steers). Refreshes in the background so hand edits show up on the next turn.
+   * Synchronous snapshot for prompt builders that can't await (e.g. Hub thread steers). Refreshes
+   * in the background so hand edits show up on the next turn.
    */
   readCached(): string {
     if (!this.inFlightRead) {
@@ -297,10 +277,6 @@ export class SquadAboutYou {
     return this.cache
   }
 
-  /**
-   * Ensure `you.md` exists on disk (migrating legacy `memory/you/*.md` if
-   * present, or creating the `# About you` starter file lazily) and return its path.
-   */
   async ensureFile(): Promise<string> {
     return this.serial(async () => {
       await this.migrateIfNeededUnlocked()
@@ -317,11 +293,6 @@ export class SquadAboutYou {
     })
   }
 
-  /**
-   * Atomically apply an approved `doc-edit` to `you.md`, creating the starter
-   * file lazily for `append` when missing, updating the cache, and notifying
-   * listeners.
-   */
   async applyEdit(edit: MarkdownDocEdit): Promise<string> {
     return this.serial(async () => {
       await this.migrateIfNeededUnlocked()
@@ -356,7 +327,12 @@ export class SquadAboutYou {
       return
     } catch (err) {
       if (!isMissing(err)) {
-        console.warn(`[squad] couldn't check ${this.filePath}:`, err)
+        recordDiagnostic({
+          level: 'warn',
+          tag: 'squad',
+          msg: "couldn't check {filePath}",
+          data: { filePath: this.filePath, error: serializeError(err) }
+        })
         return
       }
     }
@@ -369,7 +345,12 @@ export class SquadAboutYou {
         .sort()
     } catch (err) {
       if (!isMissing(err)) {
-        console.warn(`[squad] couldn't list legacy memory/you dir:`, err)
+        recordDiagnostic({
+          level: 'warn',
+          tag: 'squad',
+          msg: "couldn't list legacy memory/you dir",
+          data: { error: serializeError(err) }
+        })
       }
       return
     }
@@ -398,7 +379,12 @@ export class SquadAboutYou {
           createdAt: legacyTime(data.createdAt, stat.mtimeMs)
         })
       } catch (err) {
-        console.warn(`[squad] skipping unreadable legacy memory file ${name}:`, err)
+        recordDiagnostic({
+          level: 'warn',
+          tag: 'squad',
+          msg: 'skipping unreadable legacy memory file {name}',
+          data: { name: name, error: serializeError(err) }
+        })
       }
     }
     if (notes.length === 0) return
@@ -419,7 +405,7 @@ export class SquadAboutYou {
 
   private serial<T>(fn: () => Promise<T>): Promise<T> {
     const next = this.queue.then(fn)
-    this.queue = next.catch(() => undefined) // caller receives the rejection; queue keeps moving
+    this.queue = next.catch(() => undefined)
     return next
   }
 }

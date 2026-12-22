@@ -1,9 +1,7 @@
-// familiar/squad/squadHostAsks.ts — the SquadHost's ask and hand-back flow
-// (spec-familiar-squad §6.2, R13, R14, R32–R34): a job files an ask into Needs
-// you and carries on; your click runs its action from the host. Cross-domain
-// hand-offs file a card into Agent To Do, or past the depth wait for your OK
-// as an ask. Electron-free.
-
+// The SquadHost's asks and hand-backs: a job files an ask into Needs you and carries on; your
+// click runs its action from the host. Electron-free.
+import { recordDiagnostic } from '../../diagnostics/record'
+import { serializeError } from '@shared/diagnostics'
 import {
   HANDOFF_MAX_DEPTH,
   type CardHandoff,
@@ -30,7 +28,6 @@ import {
   type JobAskInput
 } from './squadHostTypes'
 
-/** Canonical identity of a delete target so `branch origin/x` and `branch x` dedupe together. */
 function canonicalDeleteKey(target: string): string {
   const parsed = parseDeleteTarget(target)
   if ('error' in parsed) return target.trim()
@@ -50,7 +47,6 @@ function deleteKeyOf(target: DeleteTarget): string {
   }
 }
 
-/** An ask read from a job's input, or a throw that says what it lacks. */
 function askOf(jobId: string, input: JobAskInput): SquadAsk {
   const need = (text: string | undefined, what: string): string => {
     const t = text?.trim()
@@ -93,20 +89,14 @@ export class SquadAskFlow {
     return this.core.deps
   }
 
-  /** Asks in `states`, oldest first: the open ones by default. */
   asks(states: readonly SquadAskState[] = ['open']): SquadAskRecord[] {
     return this.deps.store.listAsks(states)
   }
 
-  /** The open asks as Needs you lists them (R23, U2). */
   views(familiars: readonly Familiar[]): SquadAskView[] {
     return askViews({ familiars, jobs: this.deps.store.listJobs(), asks: this.asks() })
   }
 
-  /**
-   * Record an ask in Needs you. With its job, the Familiar's thread hears of
-   * it (`onAsk`, R25).
-   */
   record(rec: SquadAskRecord, job?: Job): void {
     this.deps.store.insertAsk(rec)
     this.deps.onChange?.()
@@ -114,11 +104,15 @@ export class SquadAskFlow {
     try {
       this.deps.onAsk?.(rec, job)
     } catch (err) {
-      console.warn(`[squad] reporting ask ${rec.id} failed:`, err)
+      recordDiagnostic({
+        level: 'warn',
+        tag: 'squad',
+        msg: 'reporting ask {recId} failed',
+        data: { recId: rec.id, error: serializeError(err) }
+      })
     }
   }
 
-  /** A fresh open ask record. */
   open(
     ask: SquadAsk,
     job: Pick<Job, 'familiar'>,
@@ -134,12 +128,6 @@ export class SquadAskFlow {
     }
   }
 
-  /**
-   * Look up an existing open ask matching `ask` to avoid duplicate rows (SH8, FP5):
-   * - `delete`: same `(spaceId, canonicalTarget)`
-   * - `handoff`: same `(spaceId, title)`
-   * - `doc-edit`: same `(familiar, target, op, section ?? '', content.trim())`
-   */
   private findOpenDuplicate(
     ask: SquadAsk,
     spaceId?: string,
@@ -185,11 +173,6 @@ export class SquadAskFlow {
     )
   }
 
-  /**
-   * File a hand-back from `jobId`. It lands in Needs you, and the job carries on
-   * (R13). Throws with what to fix when the ask can't be read. Deduplicates
-   * open `delete` asks on `(spaceId, target)` (SH8).
-   */
   fileAsk(
     jobId: string,
     input: JobAskInput,
@@ -204,11 +187,6 @@ export class SquadAskFlow {
     return rec
   }
 
-  /**
-   * File multiple asks from `jobId` atomically: validates every input before
-   * inserting, deduplicates against open asks (and within this call), and emits
-   * a single `onChange()` when any new row is inserted (SH8).
-   */
   fileAsks(
     jobId: string,
     inputs: readonly JobAskInput[],
@@ -238,17 +216,18 @@ export class SquadAskFlow {
         try {
           this.deps.onAsk?.(rec, job)
         } catch (err) {
-          console.warn(`[squad] reporting ask ${rec.id} failed:`, err)
+          recordDiagnostic({
+            level: 'warn',
+            tag: 'squad',
+            msg: 'reporting ask {recId} failed',
+            data: { recId: rec.id, error: serializeError(err) }
+          })
         }
       }
     }
     return results
   }
 
-  /**
-   * File a `doc-edit` ask (FP5 §7.2), deduplicating open asks on
-   * `(familiar, target, op, section ?? '', content.trim())`.
-   */
   fileDocEditAsk(
     ask: Extract<SquadAsk, { kind: 'doc-edit' }>,
     familiar: FamiliarId,
@@ -261,7 +240,6 @@ export class SquadAskFlow {
     return rec
   }
 
-  /** Close the job's open asks of `kind`, all of them or only those `raisedBy`. */
   closeOpen(jobId: string, kind: SquadAsk['kind'], raisedBy?: SquadAskRecord['raisedBy']): void {
     for (const ask of this.deps.store.openAsksFor(jobId, kind)) {
       if (!raisedBy || ask.raisedBy === raisedBy) {
@@ -270,7 +248,6 @@ export class SquadAskFlow {
     }
   }
 
-  /** A job the allowance holds raises its own spend ask, once (U18). */
   raiseSpendAsk(job: Job, reason: string): void {
     if (this.deps.store.hasAsk(job.id, 'spend', 'host')) return
     const runsOn = job.brand ?? this.allowance.brandForId(job.familiar)
@@ -284,13 +261,6 @@ export class SquadAskFlow {
     )
   }
 
-  /**
-   * A click on an ask (§6.2). `do` runs its action from the host: Send posts
-   * the draft, Delete deletes, Allow once lets that one job spend past the
-   * allowance (U18), and a stuck note is just read. `dismiss` drops it. A failed
-   * action keeps the ask open with the error on it, and throws. `draft` is a
-   * post's text as you edited it, sent in place of the job's.
-   */
   async act(id: string, action: AskAction, draft?: string): Promise<SquadAskRecord> {
     const rec = this.deps.store.getAsk(id)
     if (!rec) throw new Error(`No squad ask "${id}".`)
@@ -317,9 +287,9 @@ export class SquadAskFlow {
   }
 
   /**
-   * Act on multiple asks sequentially (SH8), avoiding parallel `git push origin --delete`
-   * lock races. Emits one `onChange()` at the end. Failed asks remain open with
-   * their error message recorded, and later asks still execute.
+   * Act on multiple asks sequentially, avoiding parallel `git push origin --delete` lock races.
+   * Emits one `onChange()` at the end. Failed asks remain open with their error message recorded,
+   * and later asks still execute.
    */
   async actMany(ids: readonly string[], action: AskAction): Promise<SquadAskBulkResult> {
     const succeeded: string[] = []
@@ -386,7 +356,6 @@ export class SquadAskFlow {
       case 'stuck':
         return
       case 'handoff':
-        // Your OK files it past the depth (R33).
         await this.file(
           job!,
           {
@@ -418,7 +387,6 @@ export class SquadAskFlow {
         })
         return
       case 'memory':
-        // Retired by FP5; historical closed rows stay readable, open ones can only be dismissed.
         throw new Error(
           'Squad memory was retired in favor of you.md and Playbook edits. Dismiss this item.'
         )
@@ -430,12 +398,6 @@ export class SquadAskFlow {
     }
   }
 
-  // ── Hand-offs (R32–R34) ───────────────────────────────────────────────────
-
-  /**
-   * The job that filed `cardId`, as the receiving brief tells it (R34). Its
-   * checkpoint is read now, so a pickup gets where it has got to since filing.
-   */
   originOf(spaceId: string, cardId: string): JobOrigin | null {
     const h = this.deps.store.handoffForCard(spaceId, cardId)
     if (!h) return null
@@ -448,17 +410,11 @@ export class SquadAskFlow {
     }
   }
 
-  /** How "Filed by Pip · from …" names a job: its card's workstream id, else its title. */
   private async fromLabel(job: Job): Promise<string> {
     const ref = job.cardId ? (await this.deps.card(job.spaceId, job.cardId))?.ref : undefined
     return ref ?? `"${job.title}"`
   }
 
-  /**
-   * File cross-domain work from `jobId` into Agent To Do (R32). Routing sends
-   * it on like any card. A job that itself came from a hand-off can't hand off
-   * again: the card waits in Needs you for your OK instead (R33).
-   */
   async fileHandoff(jobId: string, input: HandoffInput): Promise<HandoffOutcome> {
     const job = this.core.jobOf(jobId)
     const title = input.title.trim()
@@ -492,7 +448,6 @@ export class SquadAskFlow {
     return this.file(job, card, depth)
   }
 
-  /** The depth a card filed from `job` has: one past the hand-off its own card came from. */
   private depthFrom(job: Job): number {
     const origin = job.cardId ? this.deps.store.handoffForCard(job.spaceId, job.cardId) : null
     return (origin?.depth ?? 0) + 1
@@ -500,7 +455,7 @@ export class SquadAskFlow {
 
   private async file(job: Job, input: HandoffInput, depth: number): Promise<HandoffOutcome> {
     if (!this.deps.fileCard) throw new Error("Kleron can't file cards from here.")
-    // Where the job has got to, fresh: the receiving brief carries it (R34).
+
     const chat = job.chatId ? this.deps.readChat(job.chatId) : null
     const progress = chat ? jobProgress(job, chat, this.core.now()) : {}
     const current = Object.keys(progress).length ? (this.core.update(job.id, progress) ?? job) : job

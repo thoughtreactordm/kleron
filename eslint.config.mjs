@@ -84,6 +84,38 @@ export default defineConfig(
     }
   },
   {
+    // Production main-process code must spawn through src/main/platform/process,
+    // which applies windowsHide: true by default on Windows. Tests and the live
+    // harness may import child_process directly.
+    files: ['src/main/**/*.ts'],
+    ignores: [
+      'src/main/platform/process.ts',
+      'src/main/**/__tests__/**',
+      'src/main/**/__live__/**',
+      'src/main/**/*.test.ts',
+      'src/main/**/*.spec.ts'
+    ],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            {
+              name: 'child_process',
+              message:
+                'Import spawn/execFile/execFileSync from src/main/platform/process so windowsHide: true is applied by default on Windows.'
+            },
+            {
+              name: 'node:child_process',
+              message:
+                'Import spawn/execFile/execFileSync from src/main/platform/process so windowsHide: true is applied by default on Windows.'
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
     // Edge rails hold only what a preset seeds there plus what the user places
     // there deliberately (a rail's own `+` picker, or a drag). Programmatic
     // panel opens must go through the layout store instead, so they always

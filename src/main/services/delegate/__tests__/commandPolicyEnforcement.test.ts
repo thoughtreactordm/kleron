@@ -1,28 +1,36 @@
-// `commandPolicy.test.ts` proves the decision function is right. This proves it
-// is actually *wired*: that `makeRunTool` consults the policy before a refused
-// command can reach `dispatchToolCall` (and from there `spawn(..., shell: true)`).
-// A correct policy nobody calls is worth nothing.
-
+// Proves the policy is wired: `makeRunTool` must consult it before a refused command can reach
+// `dispatchToolCall`.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const dispatchToolCall = vi.fn(async () => ({ content: 'dispatched', isError: false }))
 
-// `delegate/index` is electron-bound; stub the seams so the dispatcher under
-// test can be imported without an electron runtime ([[vitest-no-electron-stub]]).
+const diag = vi.hoisted(() => ({
+  records: [] as Array<{
+    level: string
+    tag: string
+    msg: string
+    data?: Record<string, unknown>
+  }>
+}))
+vi.mock('../../../diagnostics/record', () => ({
+  recordDiagnostic: (r: (typeof diag.records)[number]) => {
+    diag.records.push(r)
+    return true
+  }
+}))
+
 vi.mock('../../../adapters/http-agentic/tools/dispatcher', () => ({ dispatchToolCall }))
 vi.mock('../../SettingsService', () => ({ settingsService: { get: vi.fn(() => true) } }))
 vi.mock('../../projectState', () => ({ getCurrentProjectPath: vi.fn(() => '/project') }))
 vi.mock('../../WikiService', () => ({
   wikiService: { read: vi.fn(() => null), search: vi.fn(() => []) }
 }))
-// WS23 wired the router, route log and agent-session lookups into the same
-// module; none are exercised by the dispatcher under test, so stub each seam
-// at its boundary rather than dragging sqlite/electron/session adapters in.
+
 vi.mock('electron', () => ({ app: { getPath: vi.fn(() => '/tmp') } }))
 vi.mock('../../ChatDatabase', () => ({ hashProjectPath: vi.fn(() => 'project-hash') }))
 vi.mock('../../AgentSessionService', () => ({ agentSessionService: {} }))
 vi.mock('../routeLogDb', () => ({ routeLogStore: {} }))
-// The CLI shell-gate hook route; the in-process dispatcher never opens one.
+
 vi.mock('../../KleronMcpService', () => ({ kleronMcpService: { openGate: vi.fn() } }))
 vi.mock('../roster', () => ({
   routeDeps: vi.fn(),
@@ -32,7 +40,6 @@ vi.mock('../roster', () => ({
 
 const { makeRunTool } = await import('../index')
 
-/** Invoke the delegate tool dispatcher with a `bash` call, allowBash on. */
 async function runBash(command: string): Promise<{ content: string; isError?: boolean }> {
   const runTool = makeRunTool('/project', new AbortController().signal, true, 'ollama')
   return runTool({
@@ -56,7 +63,7 @@ describe('makeRunTool — command policy enforcement', () => {
     const result = await runBash(command)
     expect(result.isError).toBe(true)
     expect(result.content).toMatch(/^Refused:/)
-    // The load-bearing assertion: no spawn, not even a rejected one.
+
     expect(dispatchToolCall).not.toHaveBeenCalled()
   })
 
@@ -105,14 +112,11 @@ describe('makeRunTool — command policy enforcement', () => {
     expect(dispatchToolCall).not.toHaveBeenCalled()
   })
 
-  it('logs the brand tag when a bash call is refused', async () => {
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    try {
-      await runBash('git push --force')
-      const lines = warnSpy.mock.calls.map((call) => String(call[0]))
-      expect(lines.some((line) => line.includes('brand=ollama'))).toBe(true)
-    } finally {
-      warnSpy.mockRestore()
-    }
+  it('records the brand when a bash call is refused', async () => {
+    diag.records.length = 0
+    await runBash('git push --force')
+    expect(diag.records.some((r) => r.tag === 'gate:policy' && r.data?.brand === 'ollama')).toBe(
+      true
+    )
   })
 })

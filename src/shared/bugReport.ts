@@ -1,23 +1,12 @@
-// =============================================================================
-// bugReport — shared data shapes & pure formatters for Error Reporting (WS56-9)
-// and Agent Diagnosis / Opt-In Fork & Draft PR (WS56-10).
-// =============================================================================
-// Pure TypeScript: no Vue, no Electron, no Node APIs. Consumed by main
-// (`bugReportBundle.ts`, `DiagnosisWorkspaceService.ts`), preload (`system.ts`),
-// and renderer (`BugReportModal`, `BugReportDiagnosisBar`, `BugDiagnosis*`,
-// `useBugReportStore`, `notifyError`).
-// =============================================================================
-
+// Shared shapes and pure formatters for error reporting and agent diagnosis. No Vue, Electron or
+// Node APIs.
 export const DEFAULT_BUG_REPORT_REPO = 'thoughtreactordm/kleron'
 export const DEFAULT_BUG_REPORT_TAIL_LINES = 150
-/** Directory under Electron `userData` holding explicit opt-in fork clones. */
+
 export const DIAGNOSIS_WORKSPACES_DIRNAME = 'diagnosis-workspaces'
-/** Disclosure footer appended to Draft PRs opened from Agent Diagnosis. */
+
 export const DIAGNOSIS_PR_DISCLOSURE_FOOTER = 'Diagnosed and drafted via Kleron'
-/**
- * Safe GitHub issue URL query length ceiling (browsers & GitHub's nginx
- * reliably accept ~8 KB URLs; leave headroom for encoding overhead).
- */
+
 export const MAX_GITHUB_ISSUE_URL_CHARS = 6500
 
 export interface BugReportErrorContext {
@@ -43,20 +32,29 @@ export interface BugReportBundle {
   experienceMode: string
   activePanel?: string
   error?: BugReportErrorContext
-  /** Last N lines of diagnostics, scrubbed of paths and secrets. */
+
   diagnosticsTail: string
-  /** Total number of paths, tokens, emails, and local IPs redacted. */
+
   redactionCount: number
+  diagnosticsMeta?: {
+    ringDropped: number
+    sinkDropped: number
+    logWritable: boolean
+    logBytes: number
+    osRelease: string
+    byLevel: Record<string, number>
+    topTags: Array<{ tag: string; count: number }>
+    diagnosticsConfig?: { mode: string; enabled: boolean; consoleTee: boolean }
+  }
 }
 
 export interface FormatBugReportOptions {
   bundle: BugReportBundle
   userNote?: string
-  /** Optional user-edited diagnostics tail (defaults to `bundle.diagnosticsTail`). */
+
   diagnosticsTail?: string
 }
 
-/** Validate and normalize an `owner/repo` slug, falling back to the upstream Kleron repo. */
 export function normalizeBugReportRepo(raw: string | undefined | null): string {
   const trimmed = (raw ?? '')
     .trim()
@@ -66,7 +64,6 @@ export function normalizeBugReportRepo(raw: string | undefined | null): string {
   return /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(trimmed) ? trimmed : DEFAULT_BUG_REPORT_REPO
 }
 
-/** Build a clean Markdown bug report from a scrubbed bundle and optional user note. */
 export function formatBugReportMarkdown(opts: FormatBugReportOptions): string {
   const { bundle } = opts
   const note = opts.userNote?.trim()
@@ -104,6 +101,23 @@ export function formatBugReportMarkdown(opts: FormatBugReportOptions): string {
   }
   lines.push(`- **Captured at:** ${bundle.capturedAt}`)
   lines.push(`- **Bundle ID:** \`${bundle.id}\``)
+  if (bundle.diagnosticsMeta) {
+    const m = bundle.diagnosticsMeta
+    lines.push(
+      `- **Diagnostics ring:** dropped ${m.ringDropped}, sink-dropped ${m.sinkDropped}, writable ${m.logWritable}, bytes ${m.logBytes}, OS release ${m.osRelease}`
+    )
+    if (m.diagnosticsConfig) {
+      lines.push(
+        `- **Diagnostics config:** mode ${m.diagnosticsConfig.mode}, enabled ${m.diagnosticsConfig.enabled}, consoleTee ${m.diagnosticsConfig.consoleTee}`
+      )
+    }
+    const levels = Object.entries(m.byLevel)
+      .map(([k, v]) => `${k}=${v}`)
+      .join(', ')
+    if (levels) lines.push(`- **Diagnostics by level (ring):** ${levels}`)
+    const tags = m.topTags.map((t) => `${t.tag}=${t.count}`).join(', ')
+    if (tags) lines.push(`- **Top diagnostics tags (ring):** ${tags}`)
+  }
   lines.push('')
 
   lines.push('## Scrubbed Diagnostics')
@@ -126,14 +140,13 @@ export function formatBugReportMarkdown(opts: FormatBugReportOptions): string {
 
 export interface GitHubIssueUrlResult {
   url: string
-  /** True when the diagnostics tail had to be truncated to fit URL length limits. */
+
   truncated: boolean
 }
 
 /**
- * Build a pre-filled `https://github.com/<owner>/<repo>/issues/new?...` URL.
- * Truncates the diagnostics section when needed so the browser / GitHub never
- * rejects the URL with HTTP 414.
+ * Build a pre-filled `https://github.com/<owner>/<repo>/issues/new?...` URL. Truncates the
+ * diagnostics section when needed so the browser / GitHub never rejects the URL with HTTP 414.
  */
 export function buildGitHubIssueUrl(
   repo: string,
@@ -155,7 +168,6 @@ export function buildGitHubIssueUrl(
     return { url: fullUrl, truncated: false }
   }
 
-  // Binary-search the longest diagnostics tail slice that fits inside maxUrlChars.
   const rawTail = (opts.diagnosticsTail ?? opts.bundle.diagnosticsTail).trim()
   const notice =
     '\n... [diagnostics truncated for URL length — full scrubbed report copied to clipboard; paste here]'
@@ -166,7 +178,6 @@ export function buildGitHubIssueUrl(
       '_Diagnostics truncated for URL length — paste full scrubbed report from clipboard._'
   })
   if (encode(withoutTailBody).length > maxUrlChars) {
-    // Even without diagnostics, cap the body itself.
     const clipped = withoutTailBody.slice(0, Math.max(200, Math.floor(maxUrlChars / 3)))
     return {
       url: encode(`${clipped}\n\n_(Truncated — full report copied to clipboard)_`),
@@ -174,7 +185,6 @@ export function buildGitHubIssueUrl(
     }
   }
 
-  // Keep the *newest* tail lines (end of the log) up to the budget.
   let low = 0
   let high = rawTail.length
   let bestTail = ''
@@ -206,7 +216,6 @@ export function buildGitHubIssueUrl(
   return { url: encode(finalBody), truncated: true }
 }
 
-/** Suggest a concise default issue title from the error context or user note. */
 export function defaultBugReportTitle(bundle: BugReportBundle, userNote?: string): string {
   const errTitle = bundle.error?.title?.trim()
   if (errTitle) {
@@ -218,12 +227,6 @@ export function defaultBugReportTitle(bundle: BugReportBundle, userNote?: string
   return `Bug report (v${bundle.appVersion})`
 }
 
-/**
- * Build the structured prompt sent to the dedicated Bug Report agent chat.
- * Instructs the agent to summarize, inspect for obvious causes, propose the
- * GitHub issue title/body/labels, and wait for explicit user approval before
- * running `gh issue create`.
- */
 export function buildBugReportAgentPrompt(repo: string, opts: FormatBugReportOptions): string {
   const slug = normalizeBugReportRepo(repo)
   const reportMarkdown = formatBugReportMarkdown(opts)
@@ -248,10 +251,6 @@ export function buildBugReportAgentPrompt(repo: string, opts: FormatBugReportOpt
   ].join('\n')
 }
 
-// =============================================================================
-// Phase 2 — Agent Diagnosis & Explicit Opt-In Fork / Draft PR (WS56-10)
-// =============================================================================
-
 export type DiagnosisWorkspaceSource = 'local-worktree' | 'fork-clone'
 
 export interface DiagnosisGhAuthStatus {
@@ -268,19 +267,18 @@ export interface DiagnosisEnvInspectInput {
 }
 
 export interface DiagnosisRepoDetection {
-  /** Absolute path to a local Kleron checkout when available, else null. */
   localRepoPath: string | null
-  /** Where `localRepoPath` came from. */
+
   source: 'setting' | 'current-space' | 'none'
-  /** Normalized upstream GitHub `owner/repo`. */
+
   upstreamRepo: string
-  /** Exact path for a local worktree (when `localRepoPath` is present), else null. */
+
   plannedLocalWorktreePath: string | null
-  /** Exact path where a fork clone would live under `<userData>/diagnosis-workspaces/issue-<N>`. */
+
   plannedForkClonePath: string
-  /** Planned branch name (`fix/issue-<N>`). */
+
   plannedBranch: string
-  /** Current `gh auth status` probe result. */
+
   ghAuth: DiagnosisGhAuthStatus
 }
 
@@ -288,9 +286,9 @@ export interface DiagnosisWorkspacePrepareInput {
   issueNumber: number
   repo?: string
   workspacePaths?: string[]
-  /** Explicit user confirmation — main refuses without `confirmed: true`. */
+
   confirmed: boolean
-  /** Force fork-clone into `<userData>/diagnosis-workspaces/issue-<N>` even when a local repo exists. */
+
   preferForkClone?: boolean
 }
 
@@ -300,11 +298,11 @@ export interface DiagnosisWorkspaceHandle {
   workspacePath: string
   branch: string
   source: DiagnosisWorkspaceSource
-  /** Parent repo path when `source === 'local-worktree'`. */
+
   localRepoPath?: string
-  /** Fork owner login if known. */
+
   forkOwner?: string
-  /** Remote name to push the fix branch to (`origin` for fork-clone, etc.). */
+
   pushRemote: string
 }
 
@@ -326,7 +324,7 @@ export interface DiagnosisDiffSummary {
   totalAdditions: number
   totalDeletions: number
   statText: string
-  /** Bounded unified diff preview for explicit review before push/PR. */
+
   diffPreview: string
   truncated: boolean
 }
@@ -339,7 +337,7 @@ export interface DiagnosisDraftPrInput {
   title: string
   body: string
   pushRemote?: string
-  /** Explicit user approval — main refuses without `approved: true`. */
+
   approved: boolean
 }
 
@@ -356,18 +354,12 @@ export interface DiagnosisWorkspaceRemoveInput {
   localRepoPath?: string
 }
 
-/** Canonical diagnosis fix branch name for an issue number. */
 export function diagnosisBranchName(issueNumber: number): string {
   const n = Math.floor(issueNumber)
   if (!Number.isFinite(n) || n <= 0) return 'fix/issue-unknown'
   return `fix/issue-${n}`
 }
 
-/**
- * Extract the most recent GitHub issue number mentioned in a Bug Report thread.
- * Prefers full GitHub issue URLs (`https://github.com/<owner>/<repo>/issues/<N>`)
- * before falling back to explicit `#<N>` issue references.
- */
 export function extractIssueNumberFromText(text: string, repo?: string): number | null {
   const slug = repo ? normalizeBugReportRepo(repo) : null
 
@@ -402,10 +394,6 @@ export function extractIssueNumberFromText(text: string, repo?: string): number 
   return lastRef
 }
 
-/**
- * Guarantee that a Draft PR body references `Fixes #<N>` and ends with the
- * Kleron diagnosis disclosure footer without duplicating either.
- */
 export function ensurePrDisclosureAndLink(body: string, issueNumber: number): string {
   const trimmed = body.trim()
   const parts: string[] = trimmed ? [trimmed] : []
@@ -429,13 +417,6 @@ export interface ReadOnlyDiagnosisPromptOptions {
   localRepoSource?: 'setting' | 'current-space' | 'none'
 }
 
-/**
- * Build the Stage 1 read-only diagnosis prompt sent inside the Bug Report chat.
- * Strictly prohibits editing files or creating branches/PRs; instructs the agent
- * to trace root cause from a local Kleron repo (if configured/open) or read-only
- * `gh api` / logs, and append a technical diagnosis comment to the filed issue
- * after user confirmation.
- */
 export function buildReadOnlyDiagnosisPrompt(opts: ReadOnlyDiagnosisPromptOptions): string {
   const slug = normalizeBugReportRepo(opts.repo)
   const issueRef =
@@ -480,10 +461,6 @@ export interface DiagnosisFixPromptOptions {
   diagnosisSummary?: string
 }
 
-/**
- * Build the Stage 2 prompt for an isolated fix session running inside a
- * dedicated worktree or fork clone prepared by `DiagnosisWorkspaceService`.
- */
 export function buildDiagnosisFixPrompt(opts: DiagnosisFixPromptOptions): string {
   const slug = normalizeBugReportRepo(opts.repo)
   const lines = [

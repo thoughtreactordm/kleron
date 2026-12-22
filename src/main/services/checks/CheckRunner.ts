@@ -1,26 +1,12 @@
-// =============================================================================
-// Headless check runner (WS43-7, spec-spec-to-ship §v1 F Runner, K25, K27, K46)
-// =============================================================================
-// Runs a stage's checks in a directory (a card worktree or the checkout) as
-// plain child processes, no pty. One run per directory: a new request cancels
-// the one in flight. Checks go in file order and stop at the first `hard`
-// failure; a timeout or a cancel kills the whole process tree.
-//
-// Each run is a `CheckRun` record. Full output stays in memory for the last
-// few runs; the record and a capped tail per check go to the project's
-// chat.db. Failed checks are parsed into a ~40-line digest, and output no
-// parser can read is summarised by a cheap delegate (K25).
-//
-// Electron-free: spawning, the store, the checks loader and the summariser
-// are injected (`index.ts` wires production), so tests drive real processes
-// against fixtures without the app.
-// =============================================================================
-
+// Runs a stage's checks as child processes, one run per directory: a new request cancels the one
+// in flight. A timeout or cancel kills the whole process tree.
+import { createDropRecorder, recordDiagnostic } from '../../diagnostics/record'
+import { serializeError } from '@shared/diagnostics'
 import { randomBytes } from 'crypto'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
-import type { ChildProcess } from 'child_process'
+import type { ChildProcess } from '../../platform/process'
 import type {
   CheckDefinition,
   CheckResult,
@@ -34,21 +20,22 @@ import { buildDigest } from './digest'
 import { errorExcerpt, parseCheckOutput } from './parsers'
 import type { CheckRunStore } from './runStore'
 
-/** Lines kept as the digest detail when no delegate can summarise. */
+const checkDrop = createDropRecorder('checks:probe')
+
 const RAW_LINES = 10
-/** Report files a `report` directory may hold. */
+
 const REPORT_FILE = /\.(xml|sarif|json)$/i
-/** Filesystem mtime slack: a report written as the check started still counts. */
+
 const REPORT_MTIME_SLACK_MS = 2000
-/** Output kept in memory per check: stdout whole for the JSON reporters, the log as a tail. */
+
 const STDOUT_CAP = 32 * 1024 * 1024
 const LOG_CAP = 2 * 1024 * 1024
-/** Output tail persisted per check. */
+
 export const PERSISTED_TAIL_CHARS = 16 * 1024
-/** Runs whose full output stays in memory. */
+
 const RUNS_IN_MEMORY = 20
 const DEFAULT_KILL_GRACE_MS = 3000
-/** Stored runs scanned for each card's newest (the store keeps 200 per project). */
+
 const CARD_RUNS_SCANNED = 200
 
 const ANSI_BOLD = '\x1b[1m'
@@ -62,7 +49,6 @@ function seconds(ms: number | undefined): string {
   return ms === undefined ? '' : ` in ${(ms / 1000).toFixed(1)}s`
 }
 
-/** One finished check's closing line in the log. */
 function outcomeLine(r: CheckResult): string {
   const note = r.note ? ` (${r.note})` : ''
   switch (r.status) {
@@ -81,10 +67,6 @@ function outcomeLine(r: CheckResult): string {
   }
 }
 
-/**
- * A run's log text (K27). Pending checks are left out and a check's closing
- * line only follows its output once it finished, so the text only grows.
- */
 export function composeRunLog(run: CheckRun, output: (name: string) => string | null): string {
   let text = `${ANSI_DIM}${run.dir}${ANSI_RESET}\n`
   if (run.sharedCheckout) text += `${ANSI_YELLOW}${SHARED_CHECKOUT_LABEL}${ANSI_RESET}\n`
@@ -92,10 +74,11 @@ export function composeRunLog(run: CheckRun, output: (name: string) => string | 
     if (r.status === 'pending') continue
     const ran = r.startedAt !== undefined && r.status !== 'skipped'
     text += ran ? `\n${ANSI_BOLD}$ ${r.command}${ANSI_RESET}\n` : '\n'
-    // Output goes in as it is, so a line still being written only grows.
+
     if (ran) text += output(r.name) ?? ''
-    // A check's status settles before its duration is stamped (a failure is
-    // summarised in between): its closing line waits for both.
+
+    // A check's status settles before its duration is stamped (a failure is summarised in between):
+    // its closing line waits for both.
     if (ran && r.finishedAt === undefined) continue
     if (!text.endsWith('\n')) text += '\n'
     text += `${outcomeLine(r)}\n`
@@ -106,10 +89,6 @@ export function composeRunLog(run: CheckRun, output: (name: string) => string | 
   return text
 }
 
-/**
- * Ask a cheap model to summarise a failed check from its output's error
- * lines (`errorExcerpt`). Null → no delegate.
- */
 export type SummarizeFailure = (input: {
   check: CheckDefinition
   exitCode: number | null
@@ -120,34 +99,29 @@ export type SummarizeFailure = (input: {
 }) => Promise<string | null>
 
 export interface CheckRunnerDeps {
-  /** Start a check's command in `cwd`. Must give the child its own process group on POSIX. */
   spawn: (command: string, cwd: string) => ChildProcess
-  /**
-   * Resolve the program a command starts with. Return null when it is not
-   * found (the check errors without spawning), undefined to skip the probe.
-   */
+
   resolveProgram?: (command: string) => string | null | undefined
   loadChecks: (pmRoot: string) => ChecksState
-  /** The project's run store; null keeps runs in memory only. */
+
   store?: (pmRoot: string) => CheckRunStore | null
   summarize?: SummarizeFailure
-  /** True when `dir` is the shared main checkout (K46). Defaults to `.git` being a directory. */
+
   isSharedCheckout?: (dir: string) => boolean
   killGraceMs?: number
   now?: () => number
 }
 
 export interface CheckRunRequest {
-  /** Where the checks run: a card worktree or the checkout. */
   dir: string
-  /** PM root: its `.kleron/checks.json` and its chat.db. */
+
   pmRoot: string
   cardId?: string | null
-  /** Defaults to `verify`, the only stage v1 runs (K62). */
+
   stage?: CheckStage
-  /** Run only these checks by name (`kleron_run_checks { checks }`). */
+
   only?: string[]
-  /** Overrides the shared-checkout probe. */
+
   sharedCheckout?: boolean
 }
 
@@ -157,14 +131,13 @@ interface ActiveRun {
   run: CheckRun
   done: Promise<CheckRun>
   cancelled: boolean
-  /** Kills the check in flight, if any. */
+
   stop: (() => void) | null
   summaryAbort: AbortController
-  /** The check in flight's output so far, for the live log tab (K27). */
+
   liveLog: { name: string; log: TailBuffer } | null
 }
 
-/** Keeps the last `cap` characters of what is appended. */
 class TailBuffer {
   private chunks: string[] = []
   private length = 0
@@ -192,16 +165,16 @@ class TailBuffer {
 }
 
 /**
- * The text of a check's `report`: the file, or the report files in the
- * directory, written since the check started. Stale reports from an earlier
- * run (Gradle and Maven leave them behind) don't count.
+ * The text of a check's `report`: the file, or the report files in the directory, written since
+ * the check started. Stale reports from an earlier run (Gradle and Maven leave them behind)
+ * don't count.
  */
 function readReports(target: string, since: number): string[] {
   const fresh = (file: string): boolean => {
     try {
       return fs.statSync(file).mtimeMs >= since - REPORT_MTIME_SLACK_MS
-    } catch {
-      // missing: the tool wrote nothing there
+    } catch (err) {
+      checkDrop('CheckRunner.ts:statSync', err)
       return false
     }
   }
@@ -213,26 +186,30 @@ function readReports(target: string, since: number): string[] {
           .filter((f) => REPORT_FILE.test(f))
           .map((f) => path.join(target, f))
       : [target]
-  } catch {
-    // no report at all: the caller falls back to a summary
+  } catch (err) {
+    checkDrop('CheckRunner.ts:join', err)
     return []
   }
   return files.filter(fresh).flatMap((file) => {
     try {
       return [fs.readFileSync(file, 'utf8')]
     } catch (err) {
-      console.warn('[checks] could not read a check report', { file }, err)
+      recordDiagnostic({
+        level: 'warn',
+        tag: 'checks',
+        msg: 'could not read a check report',
+        data: { file, error: serializeError(err) }
+      })
       return []
     }
   })
 }
 
-/** A worktree's `.git` is a file; the main checkout's is a directory. */
 export function isMainCheckout(dir: string): boolean {
   try {
     return fs.statSync(path.join(dir, '.git')).isDirectory()
-  } catch {
-    // no .git at all: not a git checkout, so not the shared one
+  } catch (err) {
+    checkDrop('CheckRunner.ts:isDirectory', err)
     return false
   }
 }
@@ -249,33 +226,25 @@ export class CheckRunner {
 
   constructor(private readonly deps: CheckRunnerDeps) {}
 
-  /** Called with a copy of the record each time a run or one of its checks changes state. */
   subscribe(listener: CheckRunListener): () => void {
     this.listeners.add(listener)
     return () => this.listeners.delete(listener)
   }
 
-  /** The run in flight in a directory, or null. */
   current(dir: string): CheckRun | null {
     const active = this.active.get(path.resolve(dir))
     return active ? structuredClone(active.run) : null
   }
 
-  /** A run's record: in flight, else from the project's store. */
   getRun(pmRoot: string, runId: string): CheckRun | null {
     for (const a of this.active.values()) if (a.run.id === runId) return structuredClone(a.run)
     return this.deps.store?.(pmRoot)?.get(runId) ?? null
   }
 
-  /** The newest run for a card, from the store. */
   latestForCard(pmRoot: string, cardId: string): CheckRun | null {
     return this.deps.store?.(pmRoot)?.latestForCard(cardId, 1)[0] ?? null
   }
 
-  /**
-   * A check's output for the log tab (K27): the full log while the run is in
-   * memory, else the persisted tail.
-   */
   output(pmRoot: string, runId: string, checkName: string): string | null {
     const inFlight = this.activeById(runId)?.liveLog
     if (inFlight?.name === checkName) return inFlight.log.toString()
@@ -284,20 +253,11 @@ export class CheckRunner {
     return this.deps.store?.(pmRoot)?.tail(runId, checkName) ?? null
   }
 
-  /**
-   * A run's whole log for the read-only log tab (K27): each started check's
-   * command, output and outcome, in order. It only grows while the run goes
-   * (a check's lines are final once the next starts), so the tab appends.
-   */
   log(pmRoot: string, runId: string): string | null {
     const run = this.getRun(pmRoot, runId)
     return run ? composeRunLog(run, (name) => this.output(pmRoot, runId, name)) : null
   }
 
-  /**
-   * Wait up to `ms` for a run to settle. Returns its record — still `running`
-   * when the wait ran out — or null for an unknown run.
-   */
   async wait(pmRoot: string, runId: string, ms: number): Promise<CheckRun | null> {
     const active = this.activeById(runId)
     if (!active) return this.getRun(pmRoot, runId)
@@ -308,12 +268,11 @@ export class CheckRunner {
     return settled ?? structuredClone(active.run)
   }
 
-  /** The newest run per card and in `dir` (the chip's start state): in flight, else stored. */
   latest(pmRoot: string, dir?: string | null): { cards: CheckRun[]; dir: CheckRun | null } {
     const byCard = new Map<string, CheckRun>()
     const inFlight = [...this.active.values()].map((a) => a.run).filter((r) => r.pmRoot === pmRoot)
     const stored = this.deps.store?.(pmRoot)?.recent(CARD_RUNS_SCANNED) ?? []
-    // In flight first, then newest first: the first run seen per card wins.
+
     for (const run of [...inFlight, ...stored]) {
       if (run.cardId && !byCard.has(run.cardId)) byCard.set(run.cardId, structuredClone(run))
     }
@@ -324,11 +283,6 @@ export class CheckRunner {
     return { cards: [...byCard.values()], dir: inDir }
   }
 
-  /**
-   * Run a stage's checks. Cancels a run already going in the same directory
-   * first. Rejects when the project's checks can't be loaded or none match;
-   * a check that fails to start is a result, not a rejection.
-   */
   async run(req: CheckRunRequest): Promise<CheckRun> {
     if (this.shutDown) throw new Error('Checks are shutting down with the app.')
     const dir = path.resolve(req.dir)
@@ -338,7 +292,7 @@ export class CheckRunner {
       await previous.done
     }
     const checks = this.selectChecks(req)
-    // A second request may have arrived while the previous run wound down.
+
     const raced = this.active.get(dir)
     if (raced) {
       this.cancelActive(raced)
@@ -381,7 +335,6 @@ export class CheckRunner {
     return active.done
   }
 
-  /** Cancel the run in a directory. False when none is running. */
   cancel(dir: string): boolean {
     const active = this.active.get(path.resolve(dir))
     if (!active) return false
@@ -389,7 +342,6 @@ export class CheckRunner {
     return true
   }
 
-  /** App quit: kill every running check tree now and stop writing records. */
   shutdown(): void {
     this.shutDown = true
     for (const active of this.active.values()) this.cancelActive(active)
@@ -435,7 +387,12 @@ export class CheckRunner {
       try {
         listener(copy)
       } catch (err) {
-        console.warn('[checks] run listener threw', err)
+        recordDiagnostic({
+          level: 'warn',
+          tag: 'checks',
+          msg: 'run listener threw',
+          data: { error: serializeError(err) }
+        })
       }
     }
   }
@@ -447,8 +404,12 @@ export class CheckRunner {
     try {
       this.deps.store?.(run.pmRoot)?.save(run, tails)
     } catch (err) {
-      // The run goes on: its record stays in memory and on the listeners.
-      console.warn('[checks] could not save check run', { runId: run.id, pmRoot: run.pmRoot }, err)
+      recordDiagnostic({
+        level: 'warn',
+        tag: 'checks',
+        msg: 'could not save check run',
+        data: { runId: run.id, pmRoot: run.pmRoot, error: serializeError(err) }
+      })
     }
   }
 
@@ -506,11 +467,6 @@ export class CheckRunner {
     return structuredClone(run)
   }
 
-  /**
-   * Run one check. A `{reportDir}` in its command or report becomes a fresh
-   * temp folder for this run, removed afterwards, so report files never land
-   * in the project.
-   */
   private async runCheck(
     active: ActiveRun,
     check: CheckDefinition,
@@ -544,7 +500,13 @@ export class CheckRunner {
       )
     } finally {
       fs.rm(reportDir, { recursive: true, force: true }, (err) => {
-        if (err) console.warn('[checks] could not remove a report folder', { reportDir }, err)
+        if (err)
+          recordDiagnostic({
+            level: 'warn',
+            tag: 'checks',
+            msg: 'could not remove a report folder',
+            data: { reportDir, error: serializeError(err) }
+          })
       })
     }
   }
@@ -554,7 +516,7 @@ export class CheckRunner {
     check: CheckDefinition,
     result: CheckResult,
     logs: Map<string, string>,
-    /** The report path as checks.json writes it, for notes. */
+
     reportLabel: string | undefined
   ): Promise<void> {
     const { run } = active
@@ -622,7 +584,7 @@ export class CheckRunner {
         spawnError = err
         resolve(null)
       })
-      // 'close' waits for the pipes, so the output is complete.
+
       child.once('close', (code) => resolve(code))
     })
     clearTimeout(timeout)
@@ -673,10 +635,6 @@ export class CheckRunner {
     await this.summarizeFailure(active, check, result, log.toString())
   }
 
-  /**
-   * K25 fallback: a cheap delegate reads the output's error lines; without
-   * one, the digest keeps a few of them.
-   */
   private async summarizeFailure(
     active: ActiveRun,
     check: CheckDefinition,
@@ -709,14 +667,12 @@ export class CheckRunner {
           return
         }
       } catch (err) {
-        console.warn(
-          '[checks] delegate summary failed; keeping the raw error lines',
-          {
-            runId: active.run.id,
-            check: check.name
-          },
-          err
-        )
+        recordDiagnostic({
+          level: 'warn',
+          tag: 'checks',
+          msg: 'delegate summary failed; keeping the raw error lines',
+          data: { runId: active.run.id, check: check.name, error: serializeError(err) }
+        })
       }
     }
     result.summary =

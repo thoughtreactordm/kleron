@@ -1,15 +1,7 @@
-// familiar/squad/FamiliarLibraryService.ts — Hybrid Familiar Library
-// (spec-familiar-polish-2 §6, FP4).
-//
-// Tracks both:
-//   - space-managed wikis (.kleron/wiki/<slug>.md with extra.managedBy) and
-//     artifacts (.kleron/artifacts/<id>/meta.json with managedBy)
-//   - personal cross-space wikis & artifacts under
-//     `<userData>/squad/library/<familiarId>/{wiki,artifacts}/`
-//
-// Reuses WikiService frontmatter/confinement and ArtifactStoreService
-// layout/versioning. Electron-free: tests run it on node:sqlite + temp dirs.
-
+// The Familiar library: wikis and artifacts a Familiar manages in a space, plus its personal
+// cross-space ones under userData.
+import { recordDiagnostic } from '../../diagnostics/record'
+import { serializeError } from '@shared/diagnostics'
 import fs from 'fs'
 import path from 'path'
 import { ulid } from 'ulid'
@@ -40,9 +32,9 @@ const FAMILIAR_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/i
 
 export interface FamiliarLibraryDeps {
   db: FamiliarDb
-  /** Base directory for personal libraries: `<userData>/squad/library`. */
+
   personalBaseDir: string
-  /** Resolve a space's PM root on disk from its spaceId, or null if unavailable. */
+
   spaceRoot(spaceId: string): string | null
   now?: () => number
   onChange?: () => void
@@ -89,7 +81,13 @@ function parseTags(raw: string): string[] {
     const parsed = JSON.parse(raw)
     if (!Array.isArray(parsed)) return []
     return parsed.filter((t): t is string => typeof t === 'string')
-  } catch {
+  } catch (err) {
+    recordDiagnostic({
+      level: 'debug',
+      tag: 'squad:library-tags',
+      msg: 'unparseable familiar tags; treating as none',
+      data: { error: serializeError(err) }
+    })
     // corrupt tags_json: treat as empty rather than failing the listing
     return []
   }
@@ -129,8 +127,6 @@ export class FamiliarLibraryService {
     this.now = deps.now ?? Date.now
   }
 
-  // ── Backing stores ───────────────────────────────────────────────────────
-
   personalWikiDir(familiarId: FamiliarId): string {
     const id = assertFamiliarId(familiarId)
     return path.join(this.deps.personalBaseDir, id, 'wiki')
@@ -161,15 +157,17 @@ export class FamiliarLibraryService {
     return root ? new ArtifactStoreService(() => root) : null
   }
 
-  /**
-   * Direct-root artifact stores for every Familiar that has a personal
-   * artifacts directory on disk. Consulted by `kleron-artifact://` rendering.
-   */
   personalArtifactStores(): ArtifactStoreService[] {
     let entries: fs.Dirent[]
     try {
       entries = fs.readdirSync(this.deps.personalBaseDir, { withFileTypes: true })
-    } catch {
+    } catch (err) {
+      recordDiagnostic({
+        level: 'warn',
+        tag: 'squad:library-stores',
+        msg: 'could not list personal artifact stores',
+        data: { error: serializeError(err) }
+      })
       // personal library folder doesn't exist until the first personal save
       return []
     }
@@ -182,8 +180,6 @@ export class FamiliarLibraryService {
     }
     return stores
   }
-
-  // ── DB lookups ───────────────────────────────────────────────────────────
 
   private rowById(id: string): LibraryRow | null {
     const row = stmt(this.deps.db, 'SELECT * FROM familiar_library_items WHERE id = ?').get(id) as
@@ -206,16 +202,11 @@ export class FamiliarLibraryService {
     return row ?? null
   }
 
-  /** Direct DB lookup without disk I/O (used for ownership checks). */
   get(id: string): FamiliarLibraryItem | null {
     const row = this.rowById(id)
     return row ? rowToItem(row) : null
   }
 
-  /**
-   * Compact, synchronous index for prompt injection (`## Your Library (N items)`):
-   * top pinned/recent items capped at `limit` (default 15).
-   */
   listIndex(familiarId: FamiliarId, limit = FAMILIAR_LIBRARY_INDEX_CAP): FamiliarLibraryIndex {
     const countRow = stmt(
       this.deps.db,
@@ -245,8 +236,6 @@ export class FamiliarLibraryService {
     }
   }
 
-  // ── Lazy reconciliation ──────────────────────────────────────────────────
-
   private syncTitleIfChanged(row: LibraryRow, diskTitle: string): LibraryRow {
     if (!diskTitle || diskTitle === row.title) return row
     stmt(this.deps.db, 'UPDATE familiar_library_items SET title = ? WHERE id = ?').run(
@@ -268,8 +257,13 @@ export class FamiliarLibraryService {
       let doc: Awaited<ReturnType<WikiService['read']>>
       try {
         doc = await wiki.read(row.ref_key)
-      } catch {
-        // invalid path or unreadable vault: flag missing
+      } catch (err) {
+        recordDiagnostic({
+          level: 'warn',
+          tag: 'squad:library-read',
+          msg: 'wiki read failed in familiar library; returning stale row',
+          data: { refKey: row.ref_key, error: serializeError(err) }
+        })
         return rowToItem(row, true)
       }
       if (!doc) return rowToItem(row, true)
@@ -286,20 +280,19 @@ export class FamiliarLibraryService {
     let meta: ReturnType<ArtifactStoreService['get']>
     try {
       meta = store.get(row.ref_key)
-    } catch {
-      // invalid id or unreadable store: flag missing
+    } catch (err) {
+      recordDiagnostic({
+        level: 'warn',
+        tag: 'squad:library-read',
+        msg: 'artifact meta read failed in familiar library; returning stale row',
+        data: { refKey: row.ref_key, error: serializeError(err) }
+      })
       return rowToItem(row, true)
     }
     if (!meta) return rowToItem(row, true)
     return rowToItem(this.syncTitleIfChanged(row, meta.title))
   }
 
-  // ── Reads ────────────────────────────────────────────────────────────────
-
-  /**
-   * List a Familiar's library items with lazy reconciliation on disk.
-   * Ordered pinned first, then most recently updated.
-   */
   async list(filter: FamiliarLibraryListFilter): Promise<FamiliarLibraryItem[]> {
     const clauses: string[] = ['familiar_id = ?']
     const params: unknown[] = [filter.familiarId]
@@ -336,10 +329,6 @@ export class FamiliarLibraryService {
     )
   }
 
-  /**
-   * Read a library item and its backing content, reconciling title / missing
-   * state lazily against disk.
-   */
   async read(id: string): Promise<FamiliarLibraryReadResult | null> {
     const row = this.rowById(id)
     if (!row) return null
@@ -355,8 +344,13 @@ export class FamiliarLibraryService {
       let doc: Awaited<ReturnType<WikiService['read']>>
       try {
         doc = await wiki.read(row.ref_key)
-      } catch {
-        // invalid path or unreadable vault: report missing
+      } catch (err) {
+        recordDiagnostic({
+          level: 'warn',
+          tag: 'squad:library-read',
+          msg: 'wiki read failed in familiar library; returning stale row without body',
+          data: { refKey: row.ref_key, error: serializeError(err) }
+        })
         return { item: rowToItem(row, true), body: null }
       }
       if (!doc) return { item: rowToItem(row, true), body: null }
@@ -376,8 +370,13 @@ export class FamiliarLibraryService {
     try {
       meta = store.get(row.ref_key)
       content = meta ? store.readVersion(row.ref_key, 'latest') : null
-    } catch {
-      // invalid id or unreadable store: report missing
+    } catch (err) {
+      recordDiagnostic({
+        level: 'warn',
+        tag: 'squad:library-read',
+        msg: 'artifact read failed in familiar library; returning stale row without body',
+        data: { refKey: row.ref_key, error: serializeError(err) }
+      })
       return { item: rowToItem(row, true), body: null }
     }
     if (!meta || !content) return { item: rowToItem(row, true), body: null }
@@ -391,12 +390,6 @@ export class FamiliarLibraryService {
     }
   }
 
-  // ── Writes ───────────────────────────────────────────────────────────────
-
-  /**
-   * Create a new library item or update an existing one in place when `refKey`
-   * matches an item already tracked for `(familiarId, scope, spaceId, kind)`.
-   */
   async save(input: FamiliarLibrarySaveInput): Promise<FamiliarLibrarySaveResult> {
     const familiarId = assertFamiliarId(input.familiarId)
     const title = input.title?.trim()
@@ -649,10 +642,6 @@ export class FamiliarLibraryService {
     )
   }
 
-  /**
-   * Register an existing space wiki or artifact into a Familiar's managed
-   * library and stamp its lightweight `managedBy` metadata on disk.
-   */
   async claim(input: FamiliarLibraryClaimInput): Promise<FamiliarLibraryItem> {
     const familiarId = assertFamiliarId(input.familiarId)
     if (input.scope !== 'space') {
@@ -724,7 +713,6 @@ export class FamiliarLibraryService {
     return rowToItem(row)
   }
 
-  /** Pin or unpin a library item (pinned items sort first in UI and prompt index). */
   pin(id: string, pinned: boolean): FamiliarLibraryItem {
     const existing = this.rowById(id)
     if (!existing) throw new Error(`Library item not found: ${id}`)
@@ -739,10 +727,6 @@ export class FamiliarLibraryService {
     return rowToItem({ ...existing, pinned: nextPinned })
   }
 
-  /**
-   * Copy a personal library item into a space's `.kleron/wiki/` or
-   * `.kleron/artifacts/` and register the space copy in the Familiar's library.
-   */
   async promoteToSpace(input: FamiliarLibraryPromoteInput): Promise<FamiliarLibraryItem> {
     const loaded = await this.read(input.id)
     if (!loaded) throw new Error(`Library item not found: ${input.id}`)
@@ -790,11 +774,6 @@ export class FamiliarLibraryService {
     return saved.item
   }
 
-  /**
-   * Unregister an item from the library. When `deleteFile` is true and the item
-   * is `personal`, removes its backing file/artifact directory on disk.
-   * Never deletes space repo files.
-   */
   async remove(input: FamiliarLibraryRemoveInput): Promise<FamiliarLibraryRemoveResult> {
     const existing = this.rowById(input.id)
     if (!existing) return { removed: false, deletedFile: false }
@@ -810,10 +789,11 @@ export class FamiliarLibraryService {
           deletedFile = this.personalArtifacts(existing.familiar_id).delete(existing.ref_key)
         }
       } catch (err) {
-        console.warn('[squad] deleting personal library file failed:', {
-          id: existing.id,
-          kind: existing.kind,
-          err
+        recordDiagnostic({
+          level: 'warn',
+          tag: 'squad',
+          msg: 'deleting personal library file failed',
+          data: { id: existing.id, kind: existing.kind, err }
         })
       }
     }

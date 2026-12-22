@@ -19,12 +19,14 @@ const COLON_CHAT_BRANDS = new Set(['openrouter', 'vercel-gateway', 'ollama'])
 /** Built-in CLI chat catalog entries (mirrors `PHASE1_AGENTS` in `useAgentConfig.ts`). */
 const BUILTIN_CLI_CATALOG: readonly AgentCatalogEntry[] = [
   // Claude Code (`claude` CLI)
+  { id: 'claude-opus-5.6', brand: 'claude', model: 'claude-opus-5-6' },
   { id: 'claude-opus-5.5', brand: 'claude', model: 'claude-opus-5-5' },
   { id: 'claude-opus-5', brand: 'claude', model: 'claude-opus-5' },
   { id: 'claude-opus-4.8', brand: 'claude', model: 'claude-opus-4-8' },
   { id: 'claude-opus-4.7', brand: 'claude', model: 'claude-opus-4-7' },
   { id: 'claude-opus-4.6-1m', brand: 'claude', model: 'claude-opus-4-6[1m]' },
   { id: 'claude-opus-4.6', brand: 'claude', model: 'claude-opus-4-6' },
+  { id: 'claude-sonnet-5.6', brand: 'claude', model: 'claude-sonnet-5-6' },
   { id: 'claude-sonnet-5.5', brand: 'claude', model: 'claude-sonnet-5-5' },
   { id: 'claude-sonnet-5', brand: 'claude', model: 'claude-sonnet-5' },
   { id: 'claude-sonnet', brand: 'claude', model: 'claude-sonnet-4-6' },
@@ -69,11 +71,13 @@ const BUILTIN_CLI_CATALOG: readonly AgentCatalogEntry[] = [
   { id: 'cursor-gpt-5.4-pro', brand: 'cursor', model: 'gpt-5.4-pro' },
   { id: 'cursor-gpt-5.4', brand: 'cursor', model: 'gpt-5.4' },
   { id: 'cursor-gpt-5.4-mini', brand: 'cursor', model: 'gpt-5.4-mini' },
+  { id: 'cursor-opus-5.6', brand: 'cursor', model: 'claude-opus-5-6' },
   { id: 'cursor-opus-5.5', brand: 'cursor', model: 'claude-opus-5-5' },
   { id: 'cursor-opus-5', brand: 'cursor', model: 'claude-opus-5' },
   { id: 'cursor-opus-4.8', brand: 'cursor', model: 'claude-opus-4-8' },
   { id: 'cursor-opus-4.7', brand: 'cursor', model: 'claude-opus-4-7' },
   { id: 'cursor-opus-4.6', brand: 'cursor', model: 'claude-opus-4-6' },
+  { id: 'cursor-sonnet-5.6', brand: 'cursor', model: 'claude-sonnet-5-6' },
   { id: 'cursor-sonnet-5.5', brand: 'cursor', model: 'claude-sonnet-5-5' },
   { id: 'cursor-sonnet-5', brand: 'cursor', model: 'claude-sonnet-5' },
   { id: 'cursor-sonnet', brand: 'cursor', model: 'claude-sonnet-4-6' },

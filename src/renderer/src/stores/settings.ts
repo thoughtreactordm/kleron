@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { errorMessage } from '@shared/errorStrategy'
 import { notifyError, type NotifyErrorAction } from '@renderer/utils/notifyError'
+import { toPlain } from '@renderer/utils/plainCopy'
 import { settingLabel } from '@renderer/composables/useSettingsFields'
 import { computed, ref, toRaw } from 'vue'
 import {
@@ -219,27 +220,6 @@ function reportSetFailure(
     description: `${errorMessage(error)}. The previous value is back. Try again, or check settings.json is writable.`,
     actions
   })
-}
-
-/**
- * Deeply unwrap Vue reactive proxies into plain objects/arrays before sending
- * a setting across Electron's structured-clone IPC boundary.
- */
-function toPlain<T>(value: T): T {
-  if (value === null || typeof value !== 'object') return value
-  const raw = toRaw(value)
-  if (Array.isArray(raw)) {
-    return raw.map((item) => toPlain(item)) as unknown as T
-  }
-  const proto = Object.getPrototypeOf(raw)
-  if (proto === Object.prototype || proto === null) {
-    const out: Record<string, unknown> = {}
-    for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
-      out[k] = toPlain(v)
-    }
-    return out as T
-  }
-  return raw
 }
 
 // ── Settings file path ─────────────────────────────────────────────────────

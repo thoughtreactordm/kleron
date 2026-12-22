@@ -1,3 +1,5 @@
+// Widget IPC — widget registry/lifecycle channels and dev-widget linking.
+import { recordDiagnostic } from '../diagnostics/record'
 import { app, dialog, shell } from 'electron'
 import { createHash } from 'crypto'
 import * as fs from 'fs'
@@ -58,14 +60,6 @@ import { broadcast, onBroadcast } from '../services/windowBroadcast'
 import { listSpaceEntries } from '../kleron-tools/spaces'
 import { handleIpc } from './typedIpc'
 
-/**
- * Fail-closed validation of one `~/.kleron/widgets/<folder>/` directory. Returns
- * a discovery result, or null when the folder is not a widget at all (no
- * manifest.json — a stray directory, silently ignored). Manifest *shape* is
- * validated by the pure `validateWidgetManifest`; only the fs-bound checks
- * (JSON read, entry-file existence) live here. Every failure is reported so
- * Settings can explain the skip (Q7).
- */
 function validateWidgetFolder(root: string, folder: string): WidgetDiscoveryResult | null {
   const manifestPath = path.join(root, folder, 'manifest.json')
   if (!fs.existsSync(manifestPath)) return null
@@ -74,7 +68,6 @@ function validateWidgetFolder(root: string, folder: string): WidgetDiscoveryResu
   try {
     raw = JSON.parse(fs.readFileSync(manifestPath, 'utf-8'))
   } catch {
-    // surfaced: reported in the discovery result so Settings can explain the skip
     return { ok: false, id: folder, manifest: null, error: 'manifest.json is not valid JSON' }
   }
 
@@ -84,7 +77,6 @@ function validateWidgetFolder(root: string, folder: string): WidgetDiscoveryResu
   }
   const manifest = validation.manifest
 
-  // Entry document must exist on disk (shape/traversal already checked).
   const entryFile =
     validation.entry ?? (fileExists(root, folder, 'index.html') ? 'index.html' : 'index.js')
   if (!fileExists(root, folder, entryFile)) {
@@ -97,8 +89,6 @@ function validateWidgetFolder(root: string, folder: string): WidgetDiscoveryResu
     }
   }
 
-  // apiVersion 3 companion backend entries must stay confined inside the widget
-  // folder (following symlinks) and exist as regular files.
   if (manifest.backend) {
     const widgetDir = path.join(root, folder)
     const entryError = verifyConfinedFile(widgetDir, manifest.backend.entry, 'backend.entry')
@@ -126,7 +116,6 @@ function verifyConfinedFile(widgetDir: string, rel: string, field: string): stri
   try {
     if (!fs.statSync(resolved).isFile()) return `${field} "${rel}" is not a file`
   } catch {
-    // missing file fails closed at discovery
     return `${field} "${rel}" not found`
   }
   return null
@@ -136,21 +125,14 @@ function fileExists(root: string, folder: string, rel: string): boolean {
   try {
     return fs.statSync(path.join(root, folder, rel)).isFile()
   } catch {
-    // the entry file does not exist: the caller reports it as a missing entry
     return false
   }
 }
 
-/** `~/.kleron/widgets/`, where custom widgets are discovered. */
 function widgetsRoot(): string {
   return path.join(app.getPath('home'), '.kleron', 'widgets')
 }
 
-/**
- * Settings → Widgets "Open folder" (no id: opens the root, creating it first so a new
- * user lands somewhere) and a row's "Show in folder" (reveals that widget's folder).
- * `id` is a folder name inside the root, never a path.
- */
 async function openWidgetsFolder(id: unknown): Promise<void> {
   if (typeof id === 'string') {
     const devLink =
@@ -193,17 +175,6 @@ async function openWidgetsFolder(id: unknown): Promise<void> {
   shell.showItemInFolder(dir)
 }
 
-/**
- * Scan the widgets root, validate each folder, and sync the main registry.
- * A valid widget registers only when its permissions are within what the user
- * approved (W5); one that was never approved, or now asks for more, comes back
- * with its `approval` diff and stays unregistered, so it can't load.
- *
- * While `widgets.devMode` is on (WS55-4), persisted dev links are validated and
- * registered too (taking precedence over any installed global widget with the
- * same id) and `folder`-mode links are watched with chokidar. When devMode is
- * off, dev links stay inactive and all dev watchers are disposed.
- */
 export function scanWidgets(): WidgetDiscoveryResult[] {
   const devMode = widgetDevModeEnabled()
   const devEntries: DevWidgetEntry[] = []
@@ -216,8 +187,9 @@ export function scanWidgets(): WidgetDiscoveryResult[] {
       const scanned = scanDevWidget(stored)
       devResults.push(scanned.result)
       devIds.add(stored.id)
-      // Keep watching persisted folder links even during transient rebuilds
-      // (e.g. `vite build --watch` briefly emptying `dist/` before copying manifest.json).
+
+      // Keep watching persisted folder links even during transient rebuilds (e.g. `vite build --watch`
+      // briefly emptying `dist/` before copying manifest.json).
       if (stored.mode === 'folder') {
         const realDir = realpathOrNull(stored.dir)
         if (realDir) watchTargets.push({ id: stored.id, dir: realDir })
@@ -227,7 +199,12 @@ export function scanWidgets(): WidgetDiscoveryResult[] {
       }
     }
     widgetDevWatchers.sync(watchTargets, (widgetId) => {
-      console.info('[widgets] dev widget build changed; reloading', { widgetId })
+      recordDiagnostic({
+        level: 'info',
+        tag: 'widgets',
+        msg: 'dev widget build changed; reloading',
+        data: { widgetId }
+      })
       scanWidgets()
       broadcast('widgets:devReload', widgetId)
     })
@@ -252,7 +229,6 @@ export function scanWidgets(): WidgetDiscoveryResult[] {
     }
   }
 
-  // Only valid, approved widgets reach the protocol (CSP) and dispatcher (grants).
   widgetRegistry.setManifests(
     results
       .filter(
@@ -296,14 +272,6 @@ function scanGlobalWidgets(): WidgetDiscoveryResult[] {
   return results
 }
 
-// =============================================================================
-// Project-local widgets (W4, WS3-20)
-// =============================================================================
-// A live space's PM root may ship widgets in `.kleron/widgets/<folder>/`. Each
-// runs as `<folder>--<space key>`, so a project widget never shadows a global
-// one and gets its own origin per space. It loads only once the user trusts
-// its folder's content hash; trust lives in userData, never in the repo.
-
 interface ProjectSpace {
   id: string
   name: string
@@ -328,7 +296,6 @@ function projectWidgetsRoot(pmRoot: string): string {
   return path.join(pmRoot, '.kleron', 'widgets')
 }
 
-/** The 8 hex digits a space's project widget ids end in. */
 export function spaceWidgetKey(spaceId: string): string {
   return createHash('sha256').update(spaceId).digest('hex').slice(0, 8)
 }
@@ -349,22 +316,16 @@ function realpathOrNull(p: string): string | null {
   try {
     return fs.realpathSync(p)
   } catch {
-    // missing or a dangling link: the caller treats it as absent
     return null
   }
 }
 
 type ProjectScan = { result: WidgetDiscoveryResult; dir?: string }
 
-/**
- * Validate and hash every widget folder in `space`'s `.kleron/widgets/`.
- * `dir` is a folder's real path, set when it was hashed.
- */
 export function scanProjectWidgets(space: ProjectSpace): ProjectScan[] {
   const root = projectWidgetsRoot(space.pmRoot)
   if (!fs.existsSync(root)) return []
 
-  // `.kleron/widgets` itself must stay inside the project.
   const realPm = realpathOrNull(space.pmRoot)
   const realRoot = realpathOrNull(root)
   if (!realPm || !realRoot || !isWithin(realPm, realRoot)) {
@@ -391,7 +352,6 @@ export function scanProjectWidgets(space: ProjectSpace): ProjectScan[] {
   return out
 }
 
-/** One `.kleron/widgets/<folder>/`; null when it isn't a widget folder at all. */
 function scanProjectFolder(
   space: ProjectSpace,
   realRoot: string,
@@ -408,7 +368,6 @@ function scanProjectFolder(
     result: { ok: false, id, name, manifest: null, error, project: project() }
   })
 
-  // A folder (or a link to one) must stay inside `.kleron/widgets`.
   const real = realpathOrNull(path.join(realRoot, folder))
   if (!real || real === realRoot || !isWithin(realRoot, real)) {
     return fail('symlink leads out of .kleron/widgets')
@@ -443,11 +402,6 @@ function scanProjectFolder(
   }
 }
 
-/**
- * Record the user's approval of widget `id`, then rescan. `shown` is the grant
- * list the consent screen displayed: the manifest is re-read from disk, and if
- * it now asks for anything the user wasn't shown, the approval is refused.
- */
 export function approveWidget(
   id: unknown,
   shown: unknown,
@@ -484,11 +438,6 @@ export function approveWidget(
   return scanWidgets()
 }
 
-/**
- * Trust project widget `id` (W4). The folder is re-scanned: trust is refused
- * when its content no longer hashes to `hash`, the content the prompt showed,
- * or it asks for a permission the user wasn't shown.
- */
 function trustProjectWidget(id: string, shown: string[], hash: unknown): void {
   const located = locateProjectWidget(id)
   if (!located) throw new Error("That project widget's space is no longer open.")
@@ -507,11 +456,6 @@ function trustProjectWidget(id: string, shown: string[], hash: unknown): void {
   widgetRegistry.trustProject(id, result.project.hash, current)
 }
 
-/**
- * Tell windows to re-run discovery when a live space's `.kleron/widgets/`
- * changes on disk (FileWatcherService's `fs:changed`) or a project widget is
- * revoked for changing. Installed once.
- */
 let changeTapInstalled = false
 function installWidgetChangeTap(): void {
   if (changeTapInstalled) return
@@ -532,7 +476,6 @@ function installWidgetChangeTap(): void {
   })
   widgetRegistry.onRevoked(notify)
 
-  // Auto-deactivate (or re-activate) dev links when `widgets.devMode` flips.
   let lastDevMode = widgetDevModeEnabled()
   settingsService.on('changed', () => {
     const next = widgetDevModeEnabled()
@@ -541,7 +484,11 @@ function installWidgetChangeTap(): void {
     if (!next) {
       widgetDevWatchers.disposeAll()
       stopDevSdkServer()
-      console.info('[widgets] dev mode turned off; deactivated dev widget links')
+      recordDiagnostic({
+        level: 'info',
+        tag: 'widgets',
+        msg: 'dev mode turned off; deactivated dev widget links'
+      })
     }
     scanWidgets()
     broadcast('widgets:changed')
@@ -565,17 +512,12 @@ export function registerWidgetHandlers(): void {
     return results
   })
 
-  // Re-scan without an app restart. Identical to discover (discovery is a fresh
-  // filesystem read each call); a distinct channel keeps the renderer's reload
-  // action explicit. No chokidar in v1.
   handleIpc('widgets:reload', async (): Promise<WidgetDiscoveryResult[]> => {
     const results = scanWidgets()
     await waitForDevSdkServer()
     return results
   })
 
-  // The Settings "Source" link. `url` comes from a third-party manifest, so it
-  // gets the same http(s)-only rule as the widget capability.
   handleIpc('widgets:openExternal', async (_e, url: unknown) => {
     if (!isAllowedExternalUrl(url)) throw new Error('Only http(s) links can be opened')
     await shell.openExternal(url)
@@ -592,7 +534,6 @@ export function registerWidgetHandlers(): void {
   handleIpc('widgets:draft', async (_e, req: unknown) => draftWidget(req).draft)
   handleIpc('widgets:create', (_e, req: unknown, shown: unknown) => createWidget(req, shown))
 
-  // WS55-4: dev-mode-only live widget loader.
   handleIpc('widgets:linkDev', async (_e, req: unknown): Promise<WidgetDevLink> => {
     const link = linkDevWidget(req)
     await waitForDevSdkServer()
@@ -601,16 +542,20 @@ export function registerWidgetHandlers(): void {
   handleIpc('widgets:unlinkDev', async (_e, id: unknown): Promise<boolean> => unlinkDevWidget(id))
   handleIpc('widgets:listDevLinks', async (): Promise<WidgetDevLink[]> => listDevLinks())
 
-  // WS55-5: one-click staged widget install (local folder, .zip, or git URL).
   handleIpc('widgets:install', async (_e, req: unknown): Promise<WidgetInstallResult> => {
     const result = await installWidget(req, { targetRoot: widgetsRoot() })
     if (result.ok) {
       scanWidgets()
       broadcast('widgets:changed')
-      console.info('[widgets] installed widget', {
-        widgetId: result.id,
-        source: (req as { source?: unknown } | null)?.source,
-        overwritten: result.overwritten
+      recordDiagnostic({
+        level: 'info',
+        tag: 'widgets',
+        msg: 'installed widget',
+        data: {
+          widgetId: result.id,
+          source: (req as { source?: unknown } | null)?.source,
+          overwritten: result.overwritten
+        }
       })
     }
     return result
@@ -626,7 +571,6 @@ export function registerWidgetHandlers(): void {
     return result.filePaths[0]
   })
 
-  // WS55-6: companion backend restart & status query.
   handleIpc(
     'widgets:restartBackend',
     async (_e, widgetId: unknown): Promise<WidgetBackendStatus> => {
@@ -641,22 +585,17 @@ export function registerWidgetHandlers(): void {
       return widgetBackendManager.status(widgetId)
     }
   )
-  // WS55-7: companion MCP server status query.
+
   handleIpc('widgets:mcpStatus', async (_e, widgetId: unknown): Promise<WidgetMcpStatus> => {
     if (typeof widgetId !== 'string' || !widgetId) return { state: 'stopped' }
     return widgetBackendManager.mcpStatus(widgetId)
   })
 }
 
-// =============================================================================
-// Live dev widget loader (WS55-4, `widgets.devMode` only)
-// =============================================================================
-
 function widgetDevModeEnabled(): boolean {
   try {
     return settingsService.get('widgets.devMode') === true
   } catch {
-    // settings not readable yet (early boot or tests): dev mode is off by default
     return false
   }
 }
@@ -669,12 +608,6 @@ function requireDevMode(): void {
   }
 }
 
-/**
- * Fail-closed validation of a dev-linked directory (`dist/` for folder mode,
- * or the directory holding `manifest.json` for Vite mode). Unlike `~/.kleron/widgets/<id>`,
- * the folder basename need not equal `manifest.id` (e.g. `my-widget/dist`),
- * while every manifest rule and path confinement check still applies.
- */
 function validateDevWidgetDir(dir: string, mode: WidgetDevLinkMode): WidgetDiscoveryResult {
   const realDir = realpathOrNull(dir)
   const fallbackId = path.basename(dir) || 'dev-widget'
@@ -686,7 +619,6 @@ function validateDevWidgetDir(dir: string, mode: WidgetDevLinkMode): WidgetDisco
       return { ok: false, id: fallbackId, manifest: null, error: `Not a directory: ${dir}` }
     }
   } catch {
-    // unreadable directory fails closed
     return { ok: false, id: fallbackId, manifest: null, error: `Cannot access folder: ${dir}` }
   }
 
@@ -704,7 +636,6 @@ function validateDevWidgetDir(dir: string, mode: WidgetDevLinkMode): WidgetDisco
   try {
     raw = JSON.parse(fs.readFileSync(manifestPath, 'utf-8'))
   } catch {
-    // surfaced in discovery result / link error
     return {
       ok: false,
       id: fallbackId,
@@ -733,7 +664,6 @@ function validateDevWidgetDir(dir: string, mode: WidgetDevLinkMode): WidgetDisco
     }
   }
 
-  // Folder mode serves built files from `realDir`; entry must exist and stay confined.
   if (mode === 'folder') {
     const entryFile =
       validation.entry ?? (confineFileExists(realDir, 'index.html') ? 'index.html' : 'index.js')
@@ -783,7 +713,6 @@ function confineFileExists(rootDir: string, rel: string): boolean {
   try {
     return fs.statSync(resolved).isFile()
   } catch {
-    // missing file: caller falls back to index.js
     return false
   }
 }
@@ -863,10 +792,6 @@ function scanDevWidget(stored: StoredWidgetDevLink): {
   }
 }
 
-/**
- * Link a local watched build directory (`dist/`) or Vite dev server (HMR) as a
- * live dev widget. Refused unless `widgets.devMode` is enabled.
- */
 export function linkDevWidget(raw: unknown): WidgetDevLink {
   requireDevMode()
   if (!raw || typeof raw !== 'object') {
@@ -900,7 +825,6 @@ export function linkDevWidget(raw: unknown): WidgetDevLink {
     try {
       stat = fs.statSync(realTarget)
     } catch {
-      // unreadable path fails closed
       throw new Error(`Cannot access path: ${trimmed}`)
     }
     if (stat.isFile()) {
@@ -942,8 +866,7 @@ export function linkDevWidget(raw: unknown): WidgetDevLink {
     dir: targetDir,
     ...(devServerUrl ? { devServerUrl } : {})
   })
-  // Linking a local dev widget in Dev Mode is the author's explicit consent for
-  // its current manifest grants so the live loop starts immediately.
+
   widgetRegistry.approve(manifest.id, widgetPermissionList(manifest.permissions, manifest.backend))
 
   scanWidgets()
@@ -956,19 +879,20 @@ export function linkDevWidget(raw: unknown): WidgetDevLink {
     dir: targetDir,
     ...(devServerUrl ? { devServerUrl } : {})
   }
-  console.info('[widgets] linked dev widget', {
-    widgetId: link.id,
-    mode: link.mode,
-    dir: link.dir,
-    ...(link.devServerUrl ? { devServerUrl: link.devServerUrl } : {})
+  recordDiagnostic({
+    level: 'info',
+    tag: 'widgets',
+    msg: 'linked dev widget',
+    data: {
+      widgetId: link.id,
+      mode: link.mode,
+      dir: link.dir,
+      ...(link.devServerUrl ? { devServerUrl: link.devServerUrl } : {})
+    }
   })
   return link
 }
 
-/**
- * Unlink a dev widget, stop its watcher, and rescan so any installed copy
- * resumes cleanly. Refused unless `widgets.devMode` is enabled.
- */
 export function unlinkDevWidget(id: unknown): boolean {
   requireDevMode()
   if (typeof id !== 'string' || !id) {
@@ -979,14 +903,16 @@ export function unlinkDevWidget(id: unknown): boolean {
   if (removed) {
     scanWidgets()
     broadcast('widgets:changed')
-    console.info('[widgets] unlinked dev widget', { widgetId: id })
+    recordDiagnostic({
+      level: 'info',
+      tag: 'widgets',
+      msg: 'unlinked dev widget',
+      data: { widgetId: id }
+    })
   }
   return removed
 }
 
-/**
- * List persisted dev widget links. Refused unless `widgets.devMode` is enabled.
- */
 export function listDevLinks(): WidgetDevLink[] {
   requireDevMode()
   return widgetRegistry.storedDevLinks().map((stored) => {
@@ -1002,14 +928,6 @@ export function listDevLinks(): WidgetDevLink[] {
     }
   })
 }
-
-// =============================================================================
-// Creating a widget (WS3-22)
-// =============================================================================
-// "Make this a widget" on an artifact drafts here first (the consent step
-// shows the draft's grants), then creates. Creating is the user's consent: a project widget is
-// trusted at the hash just written and a global one approved, so it loads
-// without a second prompt.
 
 interface ResolvedDraft {
   draft: WidgetScaffoldDraft
@@ -1065,7 +983,7 @@ async function createWidget(raw: unknown, shown: unknown): Promise<WidgetScaffol
     throw new Error('Approved permissions must be a list of strings')
   }
   const { draft, plan, root, space } = draftWidget(raw)
-  // The consent step showed a draft; if the source now asks for more, stop.
+
   const seen = new Set<string>(shown as string[])
   if (draft.grants.some((g) => !seen.has(g))) {
     throw new Error('What the widget asks for changed while you were reviewing it. Try again.')
@@ -1087,10 +1005,15 @@ async function createWidget(raw: unknown, shown: unknown): Promise<WidgetScaffol
     widgetRegistry.approve(draft.folder, draft.grants)
   }
   scanWidgets()
-  console.info('[widgets] created a widget', {
-    widgetId: draft.widgetId,
-    source: (raw as WidgetScaffoldRequest).source.kind,
-    files: draft.files.length
+  recordDiagnostic({
+    level: 'info',
+    tag: 'widgets',
+    msg: 'created a widget',
+    data: {
+      widgetId: draft.widgetId,
+      source: (raw as WidgetScaffoldRequest).source.kind,
+      files: draft.files.length
+    }
   })
   return {
     widgetId: draft.widgetId,
@@ -1099,7 +1022,6 @@ async function createWidget(raw: unknown, shown: unknown): Promise<WidgetScaffol
   }
 }
 
-/** Vendored files come from hosts the artifact itself could reach. */
 function vendorPolicy(plan: WidgetPlan): (url: string) => boolean {
   const hosts = new Set(plan.vendor.map((v) => new URL(v.url).hostname))
   return (url) => {
@@ -1107,7 +1029,6 @@ function vendorPolicy(plan: WidgetPlan): (url: string) => boolean {
       const host = new URL(url).hostname
       return [...hosts].some((h) => host === h || host.endsWith(`.${h}`))
     } catch {
-      // an unparsable redirect target is refused
       return false
     }
   }

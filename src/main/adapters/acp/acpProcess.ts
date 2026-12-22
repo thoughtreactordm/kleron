@@ -4,7 +4,7 @@
  * specifics (argv, sign-in, `_meta.*`) stay in each adapter. Electron-free so
  * the sessions and runners built on it stay reachable from vitest.
  */
-import { spawn } from 'child_process'
+import { spawn } from '../../platform/process'
 import { Readable, Writable } from 'stream'
 import { ndJsonStream, type Stream } from '@agentclientprotocol/sdk'
 import { resolveSpawnTarget } from '../../platform/executable'

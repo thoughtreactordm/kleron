@@ -1,9 +1,7 @@
-// familiar/retiredData.ts — drops what the retired Familiar v1 (WS31) left in
-// userData/familiar, next to the squad's own squad.db. The squad replaced that
-// engine (WS37-15) and its data is dropped, not migrated (U11). Kept for one
-// release window after the engine's code was deleted (spec-codebase-hardening D2);
-// delete this file and its call in index.ts after that.
-
+// Drops the data the retired first Familiar engine left in userData/familiar.
+// Kept for one release window; delete this file and its call in index.ts after that.
+import { recordDiagnostic } from '../diagnostics/record'
+import { serializeError } from '@shared/diagnostics'
 import { app } from 'electron'
 import fs from 'fs'
 import path from 'path'
@@ -24,7 +22,12 @@ export function dropRetiredFamiliarData(): void {
     try {
       fs.rmSync(path.join(dir, name), { recursive: true, force: true })
     } catch (err) {
-      console.warn(`[familiar] couldn't remove the old Familiar's ${name}:`, err)
+      recordDiagnostic({
+        level: 'warn',
+        tag: 'familiar',
+        msg: "couldn't remove the old Familiar's {name}",
+        data: { name: name, error: serializeError(err) }
+      })
     }
   }
 }

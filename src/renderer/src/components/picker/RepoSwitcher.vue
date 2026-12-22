@@ -109,6 +109,7 @@
 </template>
 
 <script setup lang="ts">
+// RepoSwitcher — palette for switching folder, branch, worktree, and recent projects.
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { useIpcListener } from '@renderer/composables/useIpcListener'
 import type { CommandPaletteGroup, CommandPaletteItem, DropdownMenuItem } from '@nuxt/ui'
@@ -122,6 +123,7 @@ import {
   openWorkspaceAt,
   workspacesEnabled
 } from '@renderer/composables/commands/useWorkspaceCommands'
+import { serializeError } from '@shared/diagnostics'
 import { notifyError } from '@renderer/utils/notifyError'
 import { notifyClaimRefused } from '@renderer/utils/notifyClaimRefused'
 import { samePath } from '@renderer/utils/samePath'
@@ -134,17 +136,7 @@ import type { WorktreeInfo } from '@renderer/types/worktree'
 import type { TaskWorktreeBinding } from '@shared/kanban'
 import type { WorkspaceFolder } from '@shared/workspace'
 
-/**
- * Searchable folder / branch / worktree switcher behind the top-bar Project
- * Picker and the Git panel's mini-picker, in the add-panel popover's
- * UCommandPalette shape. An empty query shows a short list per group (current
- * first, then the most recently committed branches); search reaches every
- * entry. Renames and branch creation reuse the palette input as a one-line
- * prompt. Mounted only while the host popover is open, so mount = open. Emits
- * `close` once an action lands.
- */
 const props = defineProps<{
-  /** Folders, recents and workspace actions. Off for the Git panel mini-picker. */
   workspace?: boolean
 }>()
 
@@ -165,19 +157,16 @@ interface SwitcherItem extends CommandPaletteItem {
   keywords?: string
   badges?: string[]
   dirty?: boolean
-  /** Folder rows carry the rename / PM root / remove menu. */
+
   folder?: WorkspaceFolder
 }
 
-/** Slot items come back as the base palette item type. */
 const switcherItem = (item: CommandPaletteItem): SwitcherItem => item as SwitcherItem
 
-/** Rows shown per group on an empty query; search reaches every entry. */
 const BRANCH_LIMIT = 6
 const WORKTREE_LIMIT = 4
 const RECENT_LIMIT = 3
 
-/** Leading-icon tint for the current folder / branch / worktree. */
 const PRIMARY_ICON = { itemLeadingIcon: 'text-primary' }
 
 const rootRef = ref<HTMLElement | null>(null)
@@ -209,15 +198,12 @@ async function run(task: () => Promise<unknown>): Promise<void> {
   }
 }
 
-// ── Prompt (palette input as a one-line text field) ──────────────────────────
-
 interface Prompt {
-  /** Row label prefix, e.g. `Rename to` → `Rename to “foo”`. */
   verb: string
   placeholder: string
   icon: string
   validate?: (value: string) => string | null
-  /** Resolves true once done; false keeps the prompt open. */
+
   confirm: (value: string) => Promise<boolean>
 }
 
@@ -266,17 +252,13 @@ function onKeydown(e: KeyboardEvent): void {
   cancelPrompt()
 }
 
-// A folder menu closing hands focus back to the palette input, not the kebab,
-// so keyboard navigation and any prompt it opened keep working.
+// A folder menu closing hands focus back to the palette input, not the kebab, so keyboard
+// navigation and any prompt it opened keep working.
 function onMenuCloseAutoFocus(e: Event): void {
   e.preventDefault()
   focusInput()
 }
 
-// ── Folders ──────────────────────────────────────────────────────────────────
-
-// With multi-folder workspaces off (WS24-10), a single folder needs no Folders
-// group, except on a worktree, where its row is the way back to the folder.
 const showFolders = computed(
   () =>
     !!props.workspace &&
@@ -286,8 +268,6 @@ const showFolders = computed(
 )
 const allowMultiFolder = computed(() => workspacesEnabled())
 
-// Per-folder branch + dirty, keyed by absolute path. Git itself stays pinned to
-// the active repo (WS19-12); git:branchesForRoots is the cheap per-root read.
 const gitByPath = ref<Record<string, { branch: string | null; dirty: boolean }>>({})
 
 let folderGitSeq = 0
@@ -303,7 +283,15 @@ async function refreshFolderGit(): Promise<void> {
     const result = await window.api.gitBranchesForRoots(paths)
     if (seq !== folderGitSeq) return
     gitByPath.value = result
-  } catch {
+  } catch (err) {
+    diagEvent(
+      'repo-switcher',
+      'folder git labels refresh failed; keeping the last known labels',
+      {
+        error: serializeError(err)
+      },
+      'debug'
+    )
     // Transient git failure — keep the last known labels rather than blanking.
   }
 }
@@ -408,8 +396,8 @@ function folderMenu(folder: WorkspaceFolder): DropdownMenuItem[][] {
       {
         label: 'Set as PM Root',
         icon: 'i-tabler-folder-root',
-        // Never re-point the PM root at a folder another window holds — main
-        // would stand up the board/wiki/chat watchers on a contested root.
+        // Never re-point the PM root at a folder another window holds — main would stand up the
+        // board/wiki/chat watchers on a contested root.
         disabled: isPmRoot || !folder.available,
         onSelect: () => void setPmRoot(folder)
       }
@@ -456,10 +444,6 @@ function addFolder(): Promise<void> {
   })
 }
 
-// ── Branches ─────────────────────────────────────────────────────────────────
-
-// The Project Picker hides git for a non-git folder; the Git panel only mounts
-// its mini-picker on a repo.
 const showBranches = computed(() => !props.workspace || !!gitStore.branch)
 
 const localBranches = computed(() => gitStore.branches.local)
@@ -467,7 +451,7 @@ const localBranches = computed(() => gitStore.branches.local)
 const branchItems = computed<SwitcherItem[]>(() => {
   if (!showBranches.value) return []
   const current = gitStore.branch
-  // Current first, then git:branches' most-recent-commit order.
+
   const ordered =
     current && localBranches.value.includes(current)
       ? [current, ...localBranches.value.filter((b) => b !== current)]
@@ -487,9 +471,8 @@ const branchItems = computed<SwitcherItem[]>(() => {
 })
 
 /**
- * Git refuses to check out a branch another worktree holds, so its row never
- * starts a checkout. It opens that worktree when a workspace folder owns it,
- * and is disabled otherwise.
+ * Git refuses to check out a branch another worktree holds, so its row never starts a checkout.
+ * It opens that worktree when a workspace folder owns it, and is disabled otherwise.
  */
 function heldBranchItem(name: string, path: string): SwitcherItem {
   const canOpen = !!workspaceStore.folderForPath(path)
@@ -511,7 +494,6 @@ function validateBranchName(name: string): string | null {
   return null
 }
 
-/** A query that names no existing branch offers to create it. */
 const createFromSearch = computed<SwitcherItem[]>(() => {
   const name = searchTerm.value.trim()
   if (!showBranches.value || prompt.value || !name || localBranches.value.includes(name)) return []
@@ -549,10 +531,8 @@ function selectBranch(name: string): Promise<void> {
       return
     }
     if (gitStore.isDirty && useSettingsStore().get('general.confirmBeforeCheckout')) {
-      // Closing the host popover unmounts this palette, so the confirm runs as
-      // an app-level overlay and the checkout continues from this closure.
       emit('close')
-      // QA reads the dirty-checkout outcome from diagnostics.jsonl (WS26-6).
+
       const confirmData = { branch: name, spaceId: shownSpaceId.value }
       diagEvent(CHECKOUT_CONFIRM_TAG, 'shown', confirmData)
       const proceed = await overlay
@@ -578,10 +558,6 @@ async function checkout(name: string): Promise<boolean> {
   }
 }
 
-// ── Worktrees ────────────────────────────────────────────────────────────────
-
-// Bound-card labels: join the worktree list against task bindings and resolve
-// each bound card's workstream tag (falling back to a truncated title).
 const bindings = ref<TaskWorktreeBinding[]>([])
 
 let bindingsSeq = 0
@@ -594,7 +570,14 @@ async function refreshBindings(): Promise<void> {
     bindings.value = result
   } catch (err) {
     if (seq !== bindingsSeq) return
-    console.warn('[task-bindings] could not list task worktree bindings', err)
+    diagEvent(
+      'repo-switcher',
+      'could not list task worktree bindings',
+      {
+        error: serializeError(err)
+      },
+      'warn'
+    )
     bindings.value = []
   }
 }
@@ -625,8 +608,6 @@ const worktreeItems = computed<SwitcherItem[]>(() => {
   })
 })
 
-// Selecting a worktree makes it the active repo in place (WS19-13): it is never
-// added to `folders`, so the owning folder's row reverts it in one click.
 function selectWorktree(wt: Pick<WorktreeInfo, 'path' | 'branch'>): Promise<void> {
   return run(async () => {
     if (samePath(wt.path, workspaceStore.activeRepoPath)) {
@@ -653,9 +634,6 @@ function selectWorktree(wt: Pick<WorktreeInfo, 'path' | 'branch'>): Promise<void
   })
 }
 
-// ── Recent ───────────────────────────────────────────────────────────────────
-
-// The space registry (WS35-1), minus what is open now.
 const spaceRegistry = useSpaceRegistry()
 const recentProjects = computed(() =>
   localSpaces(spaceRegistry.entries.value, 'project').filter(
@@ -721,8 +699,6 @@ const recentProjectItems = computed<SwitcherItem[]>(() =>
     : []
 )
 
-// ── Actions ──────────────────────────────────────────────────────────────────
-
 const actionItems = computed<SwitcherItem[]>(() => {
   const items: SwitcherItem[] = []
   if (showBranches.value) {
@@ -773,9 +749,6 @@ const actionItems = computed<SwitcherItem[]>(() => {
   return items
 })
 
-// ── Groups ───────────────────────────────────────────────────────────────────
-
-/** Rows an empty query trims away; the footer says search reaches them. */
 const hiddenCount = computed(() => {
   if (searching.value) return 0
   const over = (total: number, limit: number): number => Math.max(0, total - limit)
@@ -803,8 +776,6 @@ const groups = computed<CommandPaletteGroup[]>(() => {
     { id: 'actions', label: 'Actions', items: actionItems.value }
   ].filter((group) => group.items.length > 0)
 })
-
-// ── Lifecycle ────────────────────────────────────────────────────────────────
 
 useIpcListener(window.api.onTaskBindingsChanged, () => void refreshBindings())
 

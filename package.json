@@ -1,6 +1,6 @@
 {
   "name": "Kleron",
-  "version": "0.30.0-beta.3",
+  "version": "0.30.0-beta.4",
   "description": "A development engine for you and your agents",
   "main": "./out/main/index.js",
   "workspaces": [
@@ -16,6 +16,7 @@
     "audit:typography": "node scripts/audit-typography.mjs",
     "audit:cycles": "node scripts/audit-cycles.mjs",
     "audit:a11y": "node scripts/audit-a11y.mjs",
+    "diagnostics:e2e": "node scripts/diagnostics-e2e.mjs",
     "format": "prettier --write .",
     "lint": "eslint --cache . && npm run audit:colours && npm run audit:typography && npm run audit:cycles",
     "typecheck:node": "tsc --noEmit -p tsconfig.node.json --composite false",

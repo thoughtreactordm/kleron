@@ -1,13 +1,7 @@
-// familiar/squad/squadConnector.ts — the squad's side of the chat app
-// (spec-familiar-squad §8, R20, U30, U31; spec-squad-hardening §4.3, SH8).
-// Each open ask (or coalesced batch of >= 2 asks sharing familiar/job/kind/subKind)
-// is posted once, from the bot with its Familiar as the embed author, and with
-// Needs you's buttons when `familiar.connector.answerAsks` is on. A button press
-// answers through the same calls as the Hub's Needs you, and the message then
-// says who answered it and where, also when the answer came from the Hub.
-// Familiars post as themselves through `say`. Electron-free: the hub and the
-// answers come in.
-
+// The squad's side of the chat app: posts each open ask once, and answers button presses through
+// the same calls as the Hub.
+import { recordDiagnostic } from '../../diagnostics/record'
+import { serializeError } from '@shared/diagnostics'
 import {
   askEventOn,
   type FamiliarId,
@@ -42,19 +36,14 @@ import type {
 import type { SquadStore } from './SquadStore'
 import { askLabel } from './squadStatus'
 
-/** How long settlement edits debounce when Kleron resolves asks. */
 export const SYNC_DEBOUNCE_MS = 300
 
-/** How long new asks coalesce before posting so bursts become one Discord message (SH8). */
 export const ASK_COALESCE_MS = 4_000
 
-/** Max constituent items listed explicitly inside one batched Discord message. */
 const BATCH_MAX_ITEMS = 10
 
-/** Single-ask button ids: `ask:<askId>:<verb>` or `ask:<askId>:pick:<familiar>`. */
 const ACTION_PREFIX = 'ask:'
 
-/** Batched-ask button ids: `batch:<batchId>:do` or `batch:<batchId>:dismiss`. */
 const BATCH_PREFIX = 'batch:'
 
 type Verb = 'do' | 'dismiss' | 'todo' | 'pick'
@@ -63,44 +52,38 @@ export interface SquadConnectorDeps {
   hub: Pick<ConnectorHub, 'post' | 'live' | 'editSent'>
   store: Pick<SquadStore, 'getAsk' | 'listAsks' | 'getJob' | 'connector'>
   squad: () => SquadSnapshot
-  /** A Familiar's avatar render, once the window has drawn it. */
+
   avatar: (familiar: FamiliarId) => SpeakerAvatar | undefined
   settings: () => {
-    /** The squad's event set (`familiar.notify.*`): which asks post. */
     events: SquadEventSwitches
-    /** `familiar.connector.answerAsks`. */
+
     answerAsks: boolean
   }
-  /** Needs you's own answers (squadMain's `squad:*` handlers). */
+
   answer: {
     act(askId: string, action: 'do' | 'dismiss'): Promise<unknown>
     actMany?(askIds: string[], action: 'do' | 'dismiss'): Promise<SquadAskBulkResult>
     route(askId: string, familiar: FamiliarId): unknown
     toTodo(jobId: string): unknown
   }
-  /** Who a route ask's card went to, once it's answered. */
+
   routedTo?: (askId: string) => FamiliarId | null
-  /**
-   * `@name …` from the chat app, to that Familiar's Hub thread (U33): the
-   * window delivers it the way the Hub's `!name` does, and mirrors the reply.
-   */
+
   deliver?: (text: string, familiar: FamiliarId) => Promise<SquadRouteOutcome>
   now?: () => number
 }
 
 export class SquadConnector {
-  /** Asks answered from the chat app this session: their message says so. */
   private readonly fromChat = new Map<string, string>()
   private queue: Promise<void> = Promise.resolve()
   private settleTimer: ReturnType<typeof setTimeout> | null = null
   private postTimer: ReturnType<typeof setTimeout> | null = null
-  /** Ask ids already seen and waiting in the current `ASK_COALESCE_MS` window. */
+
   private readonly scheduledAskIds = new Set<string>()
   private disposed = false
 
   constructor(private readonly deps: SquadConnectorDeps) {}
 
-  /** The switched-on Familiars, as the chat app shows them. */
   speakers(): ConnectorSpeaker[] {
     return this.deps
       .squad()
@@ -109,17 +92,12 @@ export class SquadConnector {
       .filter((s): s is ConnectorSpeaker => !!s)
   }
 
-  /** Post as a Familiar, through its webhook (U30). Null when the chat app isn't live. */
   say(familiar: FamiliarId, text: string): Promise<unknown> {
     const speaker = this.speakerOf(familiar)
     if (!speaker || !this.deps.hub.live()) return Promise.resolve(null)
     return this.deps.hub.post({ title: '', lines: [], prose: [formatText(text)], speaker })
   }
 
-  /**
-   * A Familiar's reply to a message from the chat app, posted back as it
-   * (U33): a long one goes as several messages, split on paragraphs.
-   */
   async mirror(familiar: FamiliarId, text: string): Promise<void> {
     const speaker = this.speakerOf(familiar)
     if (!speaker) return
@@ -129,12 +107,6 @@ export class SquadConnector {
     }
   }
 
-  /**
-   * Post and settle asks: called on every squad change. Settlements edit
-   * quickly (`SYNC_DEBOUNCE_MS`), while new asks wait in a 4s coalescing window
-   * (`ASK_COALESCE_MS`) so bursts from one job become a single Discord message
-   * (SH8). Call {@link flushJob} when a job leaves `'running'` to post at once.
-   */
   syncSoon(): void {
     if (this.disposed) return
     if (!this.settleTimer) {
@@ -159,10 +131,6 @@ export class SquadConnector {
     }
   }
 
-  /**
-   * Flush any coalesced new asks immediately when `jobId` leaves `'running'`
-   * so the owner sees them right away without waiting the full 4s window (SH8).
-   */
   flushJob(jobId?: string): void {
     if (this.disposed || !this.postTimer) return
     if (jobId && this.scheduledAskIds.size > 0) {
@@ -182,11 +150,6 @@ export class SquadConnector {
     void this.sync()
   }
 
-  /**
-   * Bring the channel up to date, one pass at a time: each answered ask's
-   * message says who answered it, and each open ask (or batch of asks) raised
-   * since pairing is posted once. Never rejects.
-   */
   sync(): Promise<void> {
     if (this.postTimer) {
       clearTimeout(this.postTimer)
@@ -195,14 +158,28 @@ export class SquadConnector {
     this.scheduledAskIds.clear()
     this.queue = this.queue
       .then(() => this.syncNow(true))
-      .catch((err) => console.warn('[squad] chat app sync failed:', errorText(err)))
+      .catch((err) => {
+        recordDiagnostic({
+          level: 'warn',
+          tag: 'squad',
+          msg: 'chat app sync failed',
+          data: { error: serializeError(err) }
+        })
+      })
     return this.queue
   }
 
   private syncSettleOnly(): Promise<void> {
     this.queue = this.queue
       .then(() => this.syncNow(false))
-      .catch((err) => console.warn('[squad] chat app settle failed:', errorText(err)))
+      .catch((err) => {
+        recordDiagnostic({
+          level: 'warn',
+          tag: 'squad',
+          msg: 'chat app settle failed',
+          data: { error: serializeError(err) }
+        })
+      })
     return this.queue
   }
 
@@ -250,12 +227,13 @@ export class SquadConnector {
         const ref = unsettled[0]
         const rec = this.deps.store.getAsk(ref.itemId)
         if (rec?.state === 'open') continue
+
         // A message deleted in the chat app can't be edited; don't try it forever.
         if (rec) await this.deps.hub.editSent(ref, this.outcome(rec))
         connector.settleAskRefs(binding.provider, ref.itemId, this.now())
         continue
       }
-      // Batched Discord message: edit once if any constituent ask moved out of 'open'.
+
       const changed = unsettled.filter(
         (ref) => this.deps.store.getAsk(ref.itemId)?.state !== 'open'
       )
@@ -330,13 +308,6 @@ export class SquadConnector {
     }
   }
 
-  // ── Buttons ─────────────────────────────────────────────────────────────────
-
-  /**
-   * An inbound event that passed the hub's owner check. `@name …` goes to that
-   * Familiar's thread, buttons on an ask (or batch) answer it, and the squad's
-   * slash commands aren't wired yet, so they say so.
-   */
   async inbound(event: InboundEvent, binding: ConnectorBinding): Promise<void> {
     if (event.kind === 'text') return this.addressed(event.text)
     if (event.kind === 'command') {
@@ -374,7 +345,6 @@ export class SquadConnector {
     try {
       await this.run(rec, verb, arg)
     } catch (err) {
-      // surfaced: acked back to the chat app as "Couldn't do that"
       this.fromChat.delete(askId)
       const fresh = this.deps.store.getAsk(askId) ?? rec
       await event.ack(this.message(fresh, binding, `Couldn't do that: ${errorText(err)}`))
@@ -465,13 +435,6 @@ export class SquadConnector {
     return { succeeded, failed }
   }
 
-  // ── Messages to a Familiar (U33) ────────────────────────────────────────────
-
-  /**
-   * `@name …` or `!name …`: to that Familiar's thread, whose reply the window
-   * mirrors back. Text that names no one is the owner's own chatter and left
-   * alone; a name that isn't a switched-on Familiar gets the list of those.
-   */
   private async addressed(text: string): Promise<void> {
     const address = addressOf(text, '@!')
     if (!address || NOT_NAMES.has(address.name)) return
@@ -506,7 +469,7 @@ export class SquadConnector {
         lines: [escapeText(outcome.error)]
       })
     } else if ('steered' in outcome && outcome.steered) {
-      // A running job hears it instead of the thread (U15): its reply is in the job chat.
+      // A running job hears it instead of the thread: its reply is in the job chat.
       await this.say(familiar.id, `Passed to my running job, *${outcome.steered.title}*.`)
     }
   }
@@ -528,9 +491,6 @@ export class SquadConnector {
     this.deps.store.connector.settleAskRefs(binding.provider, askId, this.now())
   }
 
-  // ── Messages ────────────────────────────────────────────────────────────────
-
-  /** An open ask: what it asks, and its buttons (or where to answer it). */
   private message(
     rec: SquadAskRecord,
     binding: ConnectorBinding,
@@ -547,7 +507,6 @@ export class SquadConnector {
     })
   }
 
-  /** An answered ask: what it asked, and who answered it, where and when. */
   private outcome(rec: SquadAskRecord): OutboundMessage {
     const who = this.fromChat.get(rec.id)
     const where = who ? `by <@${who}> from Discord` : 'by you in Kleron'
@@ -558,7 +517,6 @@ export class SquadConnector {
     })
   }
 
-  /** One Discord message for a batch of `>= 2` asks (or a partially settled batch, SH8). */
   private batchMessage(
     openRecs: readonly SquadAskRecord[],
     allRecs: readonly SquadAskRecord[],
@@ -610,13 +568,13 @@ export class SquadConnector {
       ...(speaker && { speaker }),
       lines,
       ...(buttons && { actions }),
+
       // Only ping the owner on the initial batch post, never on edits/errors.
       mentionOwner:
         !note && resolvedCount === 0 && openRecs.some((r) => r.createdAt >= binding.pairedAt)
     })
   }
 
-  /** A fully settled batch: what was asked, and how all constituent asks were answered. */
   private batchOutcome(allRecs: readonly SquadAskRecord[]): OutboundMessage {
     const first = allRecs[0]
     const subKind = askSubKind(first.ask)
@@ -667,7 +625,6 @@ export class SquadConnector {
     }
   }
 
-  /** The lines under the title: where it goes, what it names, and the job it came from. */
   private detail(rec: SquadAskRecord): string[] {
     const a = rec.ask
     const job = 'jobId' in a ? this.deps.store.getJob(a.jobId) : null
@@ -680,7 +637,6 @@ export class SquadConnector {
     return lines
   }
 
-  /** Needs you's buttons for each kind (HubSquadAsk.vue), less what needs the desktop. */
   private actions(rec: SquadAskRecord): ConnectorAction[] {
     const a = rec.ask
     const id = (verb: string): string => `${ACTION_PREFIX}${rec.id}:${verb}`
@@ -705,7 +661,7 @@ export class SquadConnector {
       case 'stuck': {
         const job = this.deps.store.getJob(a.jobId)
         if (job?.state !== 'stuck') return [{ id: id('do'), label: 'Got it', style: 'secondary' }]
-        // A hint and Take over need the desktop.
+
         return job.cardId
           ? [{ id: id('todo'), label: 'Move to To Do', style: 'secondary' }]
           : [{ id: id('do'), label: 'Dismiss', style: 'secondary' }]
@@ -731,7 +687,6 @@ export class SquadConnector {
     }
   }
 
-  /** What happened, in a word or two. */
   private verdict(rec: SquadAskRecord): string {
     const a = rec.ask
     if (rec.state === 'dismissed') {
@@ -775,7 +730,6 @@ export class SquadConnector {
   }
 }
 
-/** A post's draft, a hand-off's body, a doc-edit diff, or a legacy memory's text: shown as an embed. */
 function quoteOf(rec: SquadAskRecord): string | null {
   const a = rec.ask
   if (a.kind === 'post') return a.draft
@@ -790,7 +744,6 @@ function quoteOf(rec: SquadAskRecord): string | null {
   return null
 }
 
-/** Discord's own mentions, never a Familiar's name. */
 const NOT_NAMES: ReadonlySet<string> = new Set(['everyone', 'here'])
 
 const ANSWER_IN_KLERON = "Answer it in Kleron's Needs you."

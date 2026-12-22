@@ -25,7 +25,7 @@
  * Electron stubs (same pattern as `keepAwake.ts`).
  */
 
-import { execFile, execFileSync } from 'child_process'
+import { execFile, execFileSync } from './process'
 import os from 'os'
 import { resolveMemoryLimitBytes, type AgentMemoryLimit } from '../../shared/agentMemory'
 import type { SpawnTarget } from './executable'

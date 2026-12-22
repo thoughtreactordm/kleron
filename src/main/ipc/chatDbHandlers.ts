@@ -1,3 +1,4 @@
+// Chat IPC — conversation/message/agent-run/group persistence routed to each space's chat database.
 import {
   createConversation,
   getConversation,
@@ -40,28 +41,22 @@ import type {
   UpsertSubagentRunInput
 } from '../../shared/chatDb'
 import { handleIpc } from './typedIpc'
+import { recordIpcRefusal } from './ipcFailure'
 
 export function registerChatDbHandlers(router: ChatDbRouter = chatDbRouter): void {
-  // Routing (which db each call lands in) lives in services/chatDbRouting, so
-  // session start can pin a chat's space from it too (WS35-9).
   const pin = router.pin
   const projectFor = router.projectFor
   const scopeKey = router.scopeKey
-  // Fall back to the scratch key (instead of throwing) so chat persistence works
-  // before any project is opened.
+
   const requireProject = router.visibleKey
 
   function dropped(channel: string, conversationId: string): null {
-    console.warn(
-      `[chat-db] ${channel} dropped — conversation ${conversationId} belongs to a space that is no longer live`
-    )
+    recordIpcRefusal('chat-db', channel, 'conversation belongs to a space that is no longer live', {
+      conversationId
+    })
     return null
   }
 
-  /**
-   * A create call's db: its scope's, or a named live space's. A Hub dispatch
-   * (spec-hub H35) creates its chat in a space that may not be shown.
-   */
   function createKey(target: ChatCreateTarget | undefined): string {
     if (typeof target !== 'object' || target === null) return scopeKey(target)
     const pmRoot = getSpacePmRoot(target.spaceId)
@@ -156,8 +151,6 @@ export function registerChatDbHandlers(router: ChatDbRouter = chatDbRouter): voi
     }
   )
 
-  // With `options` → paged envelope ({ messages, hasMore, nextBeforeSortOrder });
-  // without → the full ascending history (legacy shape, unchanged).
   handleIpc(
     'chat:getMessages',
     (_event, conversationId: string, options?: ChatMessagesPageOptions) => {
@@ -168,8 +161,6 @@ export function registerChatDbHandlers(router: ChatDbRouter = chatDbRouter): voi
     }
   )
 
-  // Routed like `chat:addMessage`, by the conversation's own db: the open
-  // project's would miss a row its insert put elsewhere, and the row survives.
   handleIpc(
     'chat:deleteMessage',
     (_event, { conversationId, messageId }: { conversationId: string; messageId: string }) => {
@@ -220,8 +211,6 @@ export function registerChatDbHandlers(router: ChatDbRouter = chatDbRouter): voi
   handleIpc('chat:countSubagentRuns', () => {
     return countSubagentRuns(requireProject())
   })
-
-  // --- Chat groups (WS57-1) ---
 
   handleIpc('chat:listGroups', (_event, scope?: ChatScope) => {
     return listGroups(scopeKey(scope))

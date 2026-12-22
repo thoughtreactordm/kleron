@@ -1,13 +1,7 @@
 // SecretsService — encrypt provider API keys at rest via Electron safeStorage.
-// Ciphertext (or a prefixed plaintext fallback) lives in settings.json under
-// the schema keys; the renderer never sees plaintext. See [[kra-runtime-design]] Q7.
-//
-// Electron-free — settings (and crypto, in tests) are injected. Production
-// wiring lives in `secretsHost.ts`; a lazy `require('./SettingsService')` is
-// NOT an option, since relative requires do not survive the bundle into
-// `out/main/index.js`.
-
 import { isLinux } from '@shared/platform'
+import { createRepeatCollapser } from '@shared/diagnostics'
+import { recordDiagnostic } from '../diagnostics/record'
 import {
   SECRET_ENC_PREFIX,
   SECRET_PLAIN_PREFIX,
@@ -19,11 +13,10 @@ import {
 } from '../../shared/settings/secrets'
 import type { SettingsSchema } from '../../shared/settings/types'
 
-/** Injected so unit tests don't load Electron. Mirrors safeStorage's async API. */
 export interface SecretCrypto {
   isAvailable(): Promise<boolean>
   encrypt(plaintext: string): Promise<Buffer>
-  /** `shouldReEncrypt`: the OS key rotated; persist a fresh ciphertext. */
+
   decrypt(ciphertext: Buffer): Promise<{ plaintext: string; shouldReEncrypt: boolean }>
 }
 
@@ -34,9 +27,6 @@ export interface SecretSettingsStore {
 }
 
 function electronCrypto(): SecretCrypto {
-  // Lazy require keeps this module importable in vitest when a mock is injected.
-  // `electron` is an external runtime module, so this survives the asar bundle
-  // (unlike a relative require of a source file, which does not — see secretsHost).
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { safeStorage } = require('electron') as typeof import('electron')
   return {
@@ -44,15 +34,19 @@ function electronCrypto(): SecretCrypto {
       try {
         if (!(await safeStorage.isAsyncEncryptionAvailable())) return false
         if (!isLinux()) return true
-        // With no reachable keyring the async API still reports available but
-        // encrypts under Chromium's hardcoded Linux key (`v10`), where the sync
-        // API reported unavailable. Only `v11` is keyring-backed; treat anything
-        // else as unavailable so the plaintext-fallback status stays honest.
-        // getSelectedStorageBackend() can't tell: it reflects the sync backend.
+
+        // With no reachable keyring the async API still reports available but encrypts under Chromium's
+        // hardcoded Linux key (`v10`). Only `v11` is keyring-backed. getSelectedStorageBackend() can't
+        // tell: it reflects the sync backend.
         const probe = await safeStorage.encryptStringAsync('kleron-probe')
         return probe.subarray(0, 3).toString('latin1') === 'v11'
-      } catch {
-        // keyring probe threw: report encryption unavailable so the plaintext fallback applies
+      } catch (err) {
+        recordDiagnostic({
+          level: 'warn',
+          tag: 'secrets:keyring',
+          msg: 'OS keyring probe failed; treating encryption as unavailable',
+          data: { error: errorMessage(err) }
+        })
         return false
       }
     },
@@ -65,24 +59,15 @@ function electronCrypto(): SecretCrypto {
 }
 
 interface CachedSecret {
-  /** The settings.json value this plaintext was decrypted from. */
   stored: string
   plaintext: string
 }
 
 /**
- * Secrets at rest go through safeStorage's async API (Electron 46 drops the
- * sync one), but reads stay synchronous: `init()` decrypts every stored secret
- * once at boot into an in-memory cache, and `get()` serves from it.
- *
- * Trade-off: the cache holds plaintext in main-process memory for the app's
- * lifetime. That matches practice before the cache — every consumer decrypted
- * on demand and kept the key in its own clients and closures — and the renderer
- * still never receives plaintext.
- *
- * Each cache entry remembers the ciphertext it came from, so a hand edit to
- * settings.json can't serve a stale key: a mismatch is a miss, and `refresh()`
- * (run by secretsHost on every settings change) decrypts the new value.
+ * `init()` decrypts every secret once at boot, because safeStorage is async-only from Electron
+ * 46 and reads must stay synchronous.
+ * Each entry remembers its ciphertext, so a hand edit to settings.json is a miss, never a stale
+ * key.
  */
 export class SecretsService {
   private readonly crypto: SecretCrypto
@@ -90,29 +75,23 @@ export class SecretsService {
   private readonly strict: boolean
   private readonly cache = new Map<SecretSettingKey, CachedSecret>()
   private available = false
+
+  private recordedAvailable: boolean | null = null
+  private readonly staleReads = createRepeatCollapser(60_000)
   private initialized = false
   private loading: Promise<void> = Promise.resolve()
 
-  /**
-   * `strict`: throw when a secret is read before `init()` resolves (dev).
-   * Otherwise the misuse is logged, which the main console tee records.
-   */
   constructor(opts: { crypto?: SecretCrypto; settings: SecretSettingsStore; strict?: boolean }) {
     this.crypto = opts.crypto ?? electronCrypto()
     this.settings = opts.settings
     this.strict = opts.strict ?? false
   }
 
-  /** Check OS encryption and decrypt every stored secret. Await before any `get()`. */
   async init(): Promise<void> {
     await this.refresh()
     this.initialized = true
   }
 
-  /**
-   * Re-check OS encryption and decrypt any stored secret the cache doesn't
-   * match. Serialised, so overlapping calls never race each other.
-   */
   refresh(): Promise<void> {
     this.loading = this.loading.then(() => this.load())
     return this.loading
@@ -139,31 +118,36 @@ export class SecretsService {
     return this.stored(key).length > 0
   }
 
-  /**
-   * A stored secret's plaintext for main-process consumers (HTTP adapters).
-   * Returns '' when unset or not yet decrypted. Never logs the value.
-   */
   get(key: SecretSettingKey): string {
     if (!this.initialized) {
       const message = `[SecretsService] get(${key}) before init() resolved`
       if (this.strict) throw new Error(message)
-      console.error(message)
+      recordDiagnostic({
+        level: 'error',
+        tag: 'secrets:read-before-init',
+        msg: 'secret read before stored secrets were decrypted',
+        data: { key }
+      })
     }
     const stored = this.stored(key)
     if (!stored) return ''
     if (!stored.startsWith(SECRET_ENC_PREFIX)) return plainSecretValue(stored)
     const cached = this.cache.get(key)
     if (cached?.stored === stored) return cached.plaintext
-    // Changed underneath us (hand edit) and refresh() hasn't caught up yet.
-    console.warn(`[SecretsService] ${key} is not decrypted yet; refreshing`)
+
+    const { report, repeats } = this.staleReads(key, Date.now())
+    if (report) {
+      recordDiagnostic({
+        level: 'warn',
+        tag: 'secrets:stale-read',
+        msg: 'secret changed on disk and is not decrypted yet; refreshing',
+        data: { key, ...(repeats ? { repeats } : {}) }
+      })
+    }
     void this.refresh()
     return ''
   }
 
-  /**
-   * Encrypt and persist. Empty / whitespace-only values clear the key.
-   * Rejects if OS encryption is unavailable and plaintext fallback is off.
-   */
   async set(key: SecretSettingKey, plaintext: string): Promise<void> {
     const value = plaintext.trim()
     if (!value) {
@@ -171,17 +155,17 @@ export class SecretsService {
       return
     }
     const encoded = await this.encodeSecret(value)
-    // Cache first: settings.set emits `changed`, whose refresh() should hit.
+
     this.cache.set(key, { stored: encoded, plaintext: value })
     this.settings.set(key, encoded)
-    console.log(`[SecretsService] set ${key} (${this.storageKind(encoded)})`)
+    recordDiagnostic({
+      level: 'info',
+      tag: 'secrets:store',
+      msg: 'secret saved',
+      data: { key, storage: this.storageKind(encoded) }
+    })
   }
 
-  /**
-   * Re-encrypt secrets saved as plaintext while OS encryption was unavailable.
-   * Run at startup after `init()`; a no-op until a keyring is reachable.
-   * Resolves with the keys moved.
-   */
   async encryptPlaintextSecrets(): Promise<SecretSettingKey[]> {
     if (!this.isEncryptionAvailable()) return []
     const moved: SecretSettingKey[] = []
@@ -192,7 +176,12 @@ export class SecretsService {
         await this.set(key, plainSecretValue(stored))
         moved.push(key)
       } catch (err) {
-        console.warn(`[SecretsService] failed to encrypt ${key}: ${errorMessage(err)}`)
+        recordDiagnostic({
+          level: 'warn',
+          tag: 'secrets:encrypt-failed',
+          msg: 'could not re-encrypt a plaintext secret; it stays plaintext',
+          data: { key, error: errorMessage(err) }
+        })
       }
     }
     return moved
@@ -201,11 +190,23 @@ export class SecretsService {
   clear(key: SecretSettingKey): void {
     this.cache.delete(key)
     this.settings.reset(key)
-    console.log(`[SecretsService] cleared ${key}`)
+    recordDiagnostic({ level: 'info', tag: 'secrets:store', msg: 'secret cleared', data: { key } })
   }
 
   private async load(): Promise<void> {
     this.available = await this.crypto.isAvailable()
+    if (this.recordedAvailable !== this.available) {
+      this.recordedAvailable = this.available
+      const fallback = this.settings.get('secrets.allowPlaintextFallback')
+      recordDiagnostic({
+        level: this.available ? 'info' : 'warn',
+        tag: 'secrets:keyring',
+        msg: this.available
+          ? 'OS encryption available for secrets'
+          : 'OS encryption unavailable for secrets',
+        data: { available: this.available, plaintextFallbackAllowed: fallback }
+      })
+    }
     for (const key of SECRET_SETTING_KEYS) {
       const stored = this.stored(key)
       if (!stored.startsWith(SECRET_ENC_PREFIX)) {
@@ -215,13 +216,19 @@ export class SecretsService {
       if (this.cache.get(key)?.stored === stored) continue
       try {
         const { plaintext, shouldReEncrypt } = await this.decodeSecret(stored)
+
         // A set() that landed while we awaited wins; don't clobber it.
         if (this.stored(key) !== stored) continue
         this.cache.set(key, { stored, plaintext })
         if (shouldReEncrypt && this.available) await this.set(key, plaintext)
       } catch (err) {
         this.cache.delete(key)
-        console.warn(`[SecretsService] failed to decode ${key}: ${errorMessage(err)}`)
+        recordDiagnostic({
+          level: 'warn',
+          tag: 'secrets:decode-failed',
+          msg: 'stored secret could not be decrypted; it reads as unset',
+          data: { key, error: errorMessage(err) }
+        })
       }
     }
   }
@@ -231,16 +238,10 @@ export class SecretsService {
     return typeof raw === 'string' ? raw : ''
   }
 
-  /** Whether a secret can be kept at all: OS encryption, or the plaintext fallback allowed. */
   canStoreSecret(): boolean {
     return this.isEncryptionAvailable() || this.settings.get('secrets.allowPlaintextFallback')
   }
 
-  /**
-   * Encode a value for storage: `enc:v1:` ciphertext, or the `plain:v1:`
-   * fallback when allowed. Also used for secrets kept outside settings.json
-   * (squad.db's webhook tokens). Rejects when neither is possible.
-   */
   async encodeSecret(plaintext: string): Promise<string> {
     if (this.isEncryptionAvailable()) {
       const buf = await this.crypto.encrypt(plaintext)
@@ -254,7 +255,6 @@ export class SecretsService {
     return SECRET_PLAIN_PREFIX + plaintext
   }
 
-  /** Decode what `encodeSecret` wrote, or a legacy bare value. Rejects when ciphertext won't decrypt. */
   async decodeSecret(stored: string): Promise<{ plaintext: string; shouldReEncrypt: boolean }> {
     if (!stored.startsWith(SECRET_ENC_PREFIX)) {
       return { plaintext: plainSecretValue(stored), shouldReEncrypt: false }

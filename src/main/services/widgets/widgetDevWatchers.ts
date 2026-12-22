@@ -1,11 +1,6 @@
-// =============================================================================
 // widgetDevWatchers — debounced chokidar watchers for linked dev `dist/` dirs.
-// =============================================================================
-// Active only while `widgets.devMode` is enabled and at least one `folder` dev
-// link is registered (WS55-4). Every watcher is closed cleanly on unlink, when
-// devMode is toggled off, or on app quit.
-// =============================================================================
-
+import { recordDiagnostic } from '../../diagnostics/record'
+import { serializeError } from '@shared/diagnostics'
 import chokidar, { type FSWatcher } from 'chokidar'
 
 interface WatchedEntry {
@@ -21,11 +16,6 @@ export class WidgetDevWatchers {
 
   constructor(private readonly debounceMs = DEFAULT_DEBOUNCE_MS) {}
 
-  /**
-   * Reconcile active watchers against the desired list of `(id, dir)` folder
-   * links. Unchanged entries stay running; removed or moved entries are closed
-   * cleanly; new entries start watching.
-   */
   sync(
     targets: ReadonlyArray<{ id: string; dir: string }>,
     onRebuild: (widgetId: string) => void
@@ -57,29 +47,36 @@ export class WidgetDevWatchers {
         watcher.on('change', schedule)
         watcher.on('unlink', schedule)
         watcher.on('error', (err) => {
-          console.warn('[widgets] dev folder watcher error', { widgetId: id, dir }, err)
+          recordDiagnostic({
+            level: 'warn',
+            tag: 'widgets',
+            msg: 'dev folder watcher error',
+            data: { widgetId: id, dir, error: serializeError(err) }
+          })
         })
         this.entries.set(id, entry)
       } catch (err) {
-        console.warn('[widgets] failed to watch dev widget folder', { widgetId: id, dir }, err)
+        recordDiagnostic({
+          level: 'warn',
+          tag: 'widgets',
+          msg: 'failed to watch dev widget folder',
+          data: { widgetId: id, dir, error: serializeError(err) }
+        })
       }
     }
   }
 
-  /** Stop watching a single widget id. */
   stop(id: string): void {
     const entry = this.entries.get(id)
     if (entry) this.stopEntry(id, entry)
   }
 
-  /** Stop all active watchers and clear pending debounce timers. */
   disposeAll(): void {
     for (const [id, entry] of [...this.entries]) {
       this.stopEntry(id, entry)
     }
   }
 
-  /** Currently watched widget ids (for diagnostics and tests). */
   watchedIds(): string[] {
     return [...this.entries.keys()]
   }
@@ -91,7 +88,12 @@ export class WidgetDevWatchers {
       entry.timer = null
     }
     void entry.watcher.close().catch((err: unknown) => {
-      console.warn('[widgets] error closing dev widget watcher', { widgetId: id }, err)
+      recordDiagnostic({
+        level: 'warn',
+        tag: 'widgets',
+        msg: 'error closing dev widget watcher',
+        data: { widgetId: id, error: serializeError(err) }
+      })
     })
   }
 }

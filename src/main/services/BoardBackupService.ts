@@ -1,30 +1,12 @@
-// =============================================================================
-// BoardBackupService — git-immune local board mirror & auto-recovery
-// =============================================================================
-// Protects locally-excluded Kanban boards (`.git/info/exclude` or `.gitignore`)
-// from git's ignored-file clobber/delete trap:
-//   When a project previously tracked `.kleron/board*` in git and later ran
-//   `git rm --cached` + `.git/info/exclude`, checking out any older branch
-//   silently overwrites ignored board files with the old tracked copies, and
-//   switching back deletes `.kleron/board.json`, `.kleron/workstreams.json`,
-//   and every previously-tracked card off disk.
-//
-// Defense in depth:
-//   1. Live incremental mirror in `<userData>/board-mirrors/<hash>/` — outside
-//      any git working tree, so git can never overwrite or delete it.
-//   2. Anti-clobber guard — never overwrites a healthy mirror with a wiped or
-//      stale-branch state.
-//   3. `detectAndHealGitWipe(pmRoot)` — restores missing `board.json`,
-//      `workstreams.json`, and git-wiped cards on watcher events, git HEAD
-//      changes, or board reads.
-//   4. `withLocalBoardPreserved(cwd, fn)` — wraps Kleron-driven git checkout /
-//      merge / pull / rebase / discard operations to preserve local board files.
-//
-// Electron-free: main wires `setBoardMirrorBaseDirResolver` at startup.
-// =============================================================================
+// BoardBackupService: a local board mirror git can't touch.
+// Checking out a branch that still tracks `.kleron/board` overwrites the ignored files, and
+// switching back deletes them.
+import { recordDiagnostic } from '../diagnostics/record'
+import { createRepeatCollapser, serializeError } from '@shared/diagnostics'
 
+const mirrorDrops = createRepeatCollapser(60_000)
 import { createHash } from 'crypto'
-import { execFile } from 'child_process'
+import { execFile } from '../platform/process'
 import fsSync from 'fs'
 import fs from 'fs/promises'
 import path from 'path'
@@ -63,7 +45,6 @@ export interface BoardHealResult {
 
 let mirrorBaseDirResolver: () => string | null = () => null
 
-/** Wire the `<userData>/board-mirrors` base directory from main process startup. */
 export function setBoardMirrorBaseDirResolver(resolver: () => string | null): void {
   mirrorBaseDirResolver = resolver
 }
@@ -73,7 +54,6 @@ function normalizeRootKey(pmRoot: string): string {
   return process.platform === 'win32' ? resolved.toLowerCase() : resolved
 }
 
-/** Deterministic mirror directory under `<userData>/board-mirrors/<hash>`, or null if unconfigured. */
 export function mirrorDirFor(pmRoot: string): string | null {
   const base = mirrorBaseDirResolver()
   if (!base) return null
@@ -95,7 +75,6 @@ async function listMdFiles(dir: string): Promise<string[]> {
   try {
     return (await fs.readdir(dir)).filter((f) => f.endsWith('.md'))
   } catch {
-    // Directory doesn't exist yet.
     return []
   }
 }
@@ -105,7 +84,6 @@ async function readMeta(mirrorDir: string): Promise<BoardMirrorMeta | null> {
     const raw = await fs.readFile(path.join(mirrorDir, META_FILE), 'utf8')
     return JSON.parse(raw) as BoardMirrorMeta
   } catch {
-    // Mirror not created yet or unreadable meta.
     return null
   }
 }
@@ -115,7 +93,6 @@ function readMetaSync(mirrorDir: string): BoardMirrorMeta | null {
     const raw = fsSync.readFileSync(path.join(mirrorDir, META_FILE), 'utf8')
     return JSON.parse(raw) as BoardMirrorMeta
   } catch {
-    // Mirror not created yet.
     return null
   }
 }
@@ -132,12 +109,6 @@ function atomicWriteSync(filePath: string, content: string): void {
   fsSync.renameSync(tmp, filePath)
 }
 
-/**
- * Snapshot `<pmRoot>/.kleron/` board state into the git-immune mirror.
- * Refuses to clobber a healthier existing mirror (e.g. if git just wiped
- * `board.json`, `workstreams.json`, or a batch of cards, or if the user
- * temporarily checked out an older branch where board files are git-tracked).
- */
 export async function snapshotBoard(pmRoot: string, opts?: { force?: boolean }): Promise<boolean> {
   const mirrorDir = mirrorDirFor(pmRoot)
   if (!mirrorDir || !fsSync.existsSync(pmRoot)) return false
@@ -161,19 +132,17 @@ export async function snapshotBoard(pmRoot: string, opts?: { force?: boolean }):
 
     const localOnly = !gitStatus.inGitRepo || gitStatus.trackedFiles.length === 0
 
-    // Never mirror an empty/uninitialized folder.
     if (!hasBoard && !hasWorkstreams && cardFiles.length === 0) {
       return false
     }
 
     if (!opts?.force && existingMeta) {
-      // If user temporarily switched to an old branch that still tracks `.kleron/board*`,
-      // preserve the local-only mirror untouched so switching back restores it cleanly.
       if (existingMeta.localOnly && !localOnly) {
         return false
       }
-      // Anti-clobber: never overwrite a healthy mirror with missing board/workstreams
-      // or an abrupt bulk drop of cards (classic git checkout wipe).
+
+      // Anti-clobber: never overwrite a healthy mirror with missing board/workstreams or an abrupt
+      // bulk drop of cards (classic git checkout wipe).
       if (existingMeta.hasBoard && !hasBoard) return false
       if (existingMeta.hasWorkstreams && !hasWorkstreams) return false
       const dropped = existingMeta.cardCount - cardFiles.length
@@ -206,14 +175,13 @@ export async function snapshotBoard(pmRoot: string, opts?: { force?: boolean }):
       })
     )
 
-    // Prune cards removed intentionally when mirroring a healthy state.
     const existingMirrorCards = await listMdFiles(mirrorCardsDir)
     await Promise.all(
       existingMirrorCards
         .filter((f) => !diskSet.has(f))
         .map((f) =>
           fs.rm(path.join(mirrorCardsDir, f), { force: true }).catch(() => {
-            // Already removed by a concurrent write.
+            // already removed by a concurrent write
           })
         )
     )
@@ -231,7 +199,6 @@ export async function snapshotBoard(pmRoot: string, opts?: { force?: boolean }):
   })
 }
 
-/** Incrementally mirror an intentional `board.json` write from KanbanService. */
 export async function mirrorWriteBoard(pmRoot: string, content: string): Promise<void> {
   const mirrorDir = mirrorDirFor(pmRoot)
   if (!mirrorDir) return
@@ -256,11 +223,15 @@ export async function mirrorWriteBoard(pmRoot: string, content: string): Promise
       })
     })
   } catch (err) {
-    console.warn('[kanban:mirror] failed to mirror board.json', { pmRoot }, err)
+    recordDiagnostic({
+      level: 'warn',
+      tag: 'kanban:mirror',
+      msg: 'failed to mirror board.json',
+      data: { pmRoot, error: serializeError(err) }
+    })
   }
 }
 
-/** Incrementally mirror an intentional card create/update/rename from KanbanService. */
 export async function mirrorWriteCard(
   pmRoot: string,
   filename: string,
@@ -276,7 +247,7 @@ export async function mirrorWriteCard(
       await atomicWriteFile(path.join(mirrorCardsDir, filename), content)
       if (removedOldFilename && removedOldFilename !== filename) {
         await fs.rm(path.join(mirrorCardsDir, removedOldFilename), { force: true }).catch(() => {
-          // Old mirror filename already absent.
+          // old mirror filename already absent
         })
       }
       const [prev, headSha, cardFiles, tracked] = await Promise.all([
@@ -296,11 +267,15 @@ export async function mirrorWriteCard(
       })
     })
   } catch (err) {
-    console.warn('[kanban:mirror] failed to mirror card', { pmRoot, filename }, err)
+    recordDiagnostic({
+      level: 'warn',
+      tag: 'kanban:mirror',
+      msg: 'failed to mirror card',
+      data: { pmRoot, filename, error: serializeError(err) }
+    })
   }
 }
 
-/** Remove a card from the mirror on intentional delete/archive from KanbanService. */
 export async function mirrorRemoveCard(pmRoot: string, filename: string): Promise<void> {
   const mirrorDir = mirrorDirFor(pmRoot)
   if (!mirrorDir) return
@@ -308,7 +283,7 @@ export async function mirrorRemoveCard(pmRoot: string, filename: string): Promis
     await serialByRoot(pmRoot, async () => {
       const mirrorCardsDir = path.join(mirrorDir, KANBAN_CARDS_DIR)
       await fs.rm(path.join(mirrorCardsDir, filename), { force: true }).catch(() => {
-        // Card not present in mirror.
+        // card not present in the mirror
       })
       const [prev, cardFiles] = await Promise.all([
         readMeta(mirrorDir),
@@ -323,11 +298,15 @@ export async function mirrorRemoveCard(pmRoot: string, filename: string): Promis
       }
     })
   } catch (err) {
-    console.warn('[kanban:mirror] failed to remove card from mirror', { pmRoot, filename }, err)
+    recordDiagnostic({
+      level: 'warn',
+      tag: 'kanban:mirror',
+      msg: 'failed to remove card from mirror',
+      data: { pmRoot, filename, error: serializeError(err) }
+    })
   }
 }
 
-/** Synchronously mirror an intentional `workstreams.json` write from WorkstreamService. */
 export function mirrorWriteWorkstreamsSync(pmRoot: string, content: string): void {
   const mirrorDir = mirrorDirFor(pmRoot)
   if (!mirrorDir) return
@@ -338,8 +317,16 @@ export function mirrorWriteWorkstreamsSync(pmRoot: string, content: string): voi
     let cardCount = prev?.cardCount ?? 0
     try {
       cardCount = fsSync.readdirSync(mirrorCardsDir).filter((f) => f.endsWith('.md')).length
-    } catch {
-      // Mirror cards dir not created yet.
+    } catch (err) {
+      const { report, repeats } = mirrorDrops(`meta\u0000${mirrorDir}`, Date.now())
+      if (report) {
+        recordDiagnostic({
+          level: 'debug',
+          tag: 'kanban:mirror',
+          msg: 'could not count mirrored cards; keeping the previous count',
+          data: { mirrorDir, ...(repeats ? { repeats } : {}), error: serializeError(err) }
+        })
+      }
     }
     atomicWriteSync(
       path.join(mirrorDir, META_FILE),
@@ -358,35 +345,30 @@ export function mirrorWriteWorkstreamsSync(pmRoot: string, content: string): voi
       ) + '\n'
     )
   } catch (err) {
-    console.warn('[kanban:mirror] failed to mirror workstreams.json', { pmRoot }, err)
+    recordDiagnostic({
+      level: 'warn',
+      tag: 'kanban:mirror',
+      msg: 'failed to mirror workstreams.json',
+      data: { pmRoot, error: serializeError(err) }
+    })
   }
 }
 
-/** Synchronously read mirrored `workstreams.json` content if present, else null. */
 export function readMirroredWorkstreamsSync(pmRoot: string): string | null {
   const mirrorDir = mirrorDirFor(pmRoot)
   if (!mirrorDir) return null
   try {
     return fsSync.readFileSync(path.join(mirrorDir, WORKSTREAMS_FILE), 'utf8')
   } catch {
-    // No mirrored workstreams.json available.
     return null
   }
 }
 
 /**
- * Detect and auto-heal a git-induced wipe of a locally-excluded board.
- *
- * Restores from the `<userData>` mirror when:
- * - `.kleron/board.json` vanished while the mirror has `board.json`
- * - `.kleron/workstreams.json` vanished while the mirror has `workstreams.json`
- * - Mirrored cards vanished on disk alongside a git `HEAD` change, a missing
- *   `board.json`/`workstreams.json`, or a bulk wipe (≥ 3 cards) on a locally
- *   excluded board.
- *
- * Never interferes when the current git `HEAD` genuinely tracks board files
- * (so git-tracked board users keep normal branch behavior, and temporarily
- * checking out a pre-migration branch leaves the mirror intact until return).
+ * Heals only when a git `HEAD` change, a missing board or workstreams file, or a bulk wipe (3+
+ * cards) points to git.
+ * Never acts while `HEAD` tracks the board files: there, a branch switch is meant to change
+ * them.
  */
 export async function detectAndHealGitWipe(pmRoot: string): Promise<BoardHealResult> {
   const noop: BoardHealResult = {
@@ -403,6 +385,7 @@ export async function detectAndHealGitWipe(pmRoot: string): Promise<BoardHealRes
     if (!meta) return noop
 
     const gitStatus = await probeKanbanGitStatus(pmRoot)
+
     // On a branch where board files are tracked in git, don't fight git's checkout.
     if (gitStatus.inGitRepo && gitStatus.trackedFiles.length > 0) {
       return noop
@@ -486,12 +469,11 @@ export async function detectAndHealGitWipe(pmRoot: string): Promise<BoardHealRes
       cardCount: diskCards.length + restoredCards
     })
 
-    console.warn('[kanban:recovery] restored local board files after external/git wipe', {
-      pmRoot,
-      restoredBoard,
-      restoredWorkstreams,
-      restoredCards,
-      headChanged
+    recordDiagnostic({
+      level: 'warn',
+      tag: 'kanban:recovery',
+      msg: 'restored local board files after external/git wipe',
+      data: { pmRoot, restoredBoard, restoredWorkstreams, restoredCards, headChanged }
     })
 
     return {
@@ -512,13 +494,11 @@ interface InMemoryBoardSnapshot {
 async function captureInMemorySnapshot(pmRoot: string): Promise<InMemoryBoardSnapshot> {
   const kleronDir = path.join(pmRoot, KLERON_DIR)
   const boardJson = await fs.readFile(path.join(kleronDir, KANBAN_BOARD_FILE), 'utf8').catch(() => {
-    // board.json absent
     return null
   })
   const workstreamsJson = await fs
     .readFile(path.join(kleronDir, WORKSTREAMS_FILE), 'utf8')
     .catch(() => {
-      // workstreams.json absent
       return null
     })
   const cardsDir = path.join(kleronDir, KANBAN_CARDS_DIR)
@@ -533,18 +513,21 @@ async function captureInMemorySnapshot(pmRoot: string): Promise<InMemoryBoardSna
   return { boardJson, workstreamsJson, cards }
 }
 
-/**
- * Wrap a Kleron-driven git operation (`checkout`, `pull`, `merge`, `rebase`,
- * `discardAll`) so a locally-excluded board cannot be silently overwritten or
- * deleted when crossing a branch/commit boundary that tracked `.kleron/board*`.
- */
 export async function withLocalBoardPreserved<T>(cwd: string, fn: () => Promise<T>): Promise<T> {
   let preOp: InMemoryBoardSnapshot | null = null
   try {
     const status = await probeKanbanGitStatus(cwd)
     if (status.inGitRepo && status.excludedBy !== null && status.trackedFiles.length === 0) {
-      // Refresh durable mirror AND keep an in-memory copy for immediate post-op restore.
-      await snapshotBoard(cwd).catch(() => {
+      await snapshotBoard(cwd).catch((err) => {
+        const { report, repeats } = mirrorDrops(`snapshot\u0000${cwd}`, Date.now())
+        if (report) {
+          recordDiagnostic({
+            level: 'debug',
+            tag: 'kanban:recovery',
+            msg: 'pre-operation board snapshot failed; continuing without it',
+            data: { cwd, ...(repeats ? { repeats } : {}), error: serializeError(err) }
+          })
+        }
         // Best-effort mirror refresh before git op; in-memory snapshot below still protects us.
       })
       const snap = await captureInMemorySnapshot(cwd)
@@ -552,8 +535,24 @@ export async function withLocalBoardPreserved<T>(cwd: string, fn: () => Promise<
         preOp = snap
       }
     }
-  } catch {
-    // Probe failure must never block the git operation itself.
+  } catch (err) {
+    const { report, repeats } = mirrorDrops(`preserve-probe\u0000${cwd}`, Date.now())
+    if (report) {
+      recordDiagnostic({
+        level: 'debug',
+        tag: 'kanban:recovery',
+        msg: 'probing the board before a git operation failed; continuing',
+        data: {
+          cwd,
+          ...(repeats
+            ? { repeats }
+            : {
+                // Probe failure must never block the git operation itself.
+              }),
+          error: serializeError(err)
+        }
+      })
+    }
   }
 
   try {
@@ -599,21 +598,24 @@ export async function withLocalBoardPreserved<T>(cwd: string, fn: () => Promise<
           }
 
           if (restoredBoard || restoredWorkstreams || restoredCards > 0) {
-            console.warn('[kanban:recovery] preserved local board across git operation', {
-              cwd,
-              restoredBoard,
-              restoredWorkstreams,
-              restoredCards
+            recordDiagnostic({
+              level: 'warn',
+              tag: 'kanban:recovery',
+              msg: 'preserved local board across git operation',
+              data: { cwd, restoredBoard, restoredWorkstreams, restoredCards }
             })
           }
         } else {
-          // Returning from an old branch (where board WAS tracked before `fn`) to a branch
-          // where board is local/excluded: heal immediately from the durable `<userData>` mirror!
           await detectAndHealGitWipe(cwd)
         }
       }
     } catch (err) {
-      console.warn('[kanban:recovery] post-git local board preservation check failed', { cwd }, err)
+      recordDiagnostic({
+        level: 'warn',
+        tag: 'kanban:recovery',
+        msg: 'post-git local board preservation check failed',
+        data: { cwd, error: serializeError(err) }
+      })
     }
   }
 }

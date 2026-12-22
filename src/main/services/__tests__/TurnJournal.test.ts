@@ -1,4 +1,16 @@
-import { describe, it, expect, beforeEach } from 'vitest'
+// TurnJournal tests — turn open/replay/terminal behavior and drop recording.
+import { describe, it, expect, beforeEach, vi } from 'vitest'
+
+const diag = vi.hoisted(() => ({
+  records: [] as Array<{ level: string; tag: string; data?: Record<string, unknown> }>
+}))
+vi.mock('../../diagnostics/record', () => ({
+  recordDiagnostic: (r: { level: string; tag: string; data?: Record<string, unknown> }) => {
+    diag.records.push(r)
+    return true
+  }
+}))
+
 import { TurnJournal } from '../TurnJournal'
 import type { StreamEvent } from '@shared/streamEvents'
 
@@ -121,7 +133,6 @@ describe('TurnJournal', () => {
     const start = makeEvent('turn:start', 'stream:conv-1', { agentLabel: 'Claude' })
     journal.record([start])
 
-    // Push 1005 content events
     const batch: StreamEvent[] = []
     for (let i = 1; i <= 1005; i++) {
       batch.push(makeEvent('agent:text', 'stream:conv-1', { seq: i }))
@@ -131,10 +142,10 @@ describe('TurnJournal', () => {
     const active = journal.activeTurn('stream:conv-1')
     expect(active).not.toBeNull()
     expect(active?.length).toBe(1000)
-    expect(active?.[0]).toEqual(start) // Index 0 must be preserved
-    // Oldest items (1..6) should have been shifted out; index 1 should be seq: 7
+    expect(active?.[0]).toEqual(start)
+
     expect((active?.[1] as unknown as { seq: number }).seq).toBe(7)
-    // Last item should be seq: 1005
+
     expect((active?.[999] as unknown as { seq: number }).seq).toBe(1005)
   })
 
@@ -167,5 +178,18 @@ describe('TurnJournal', () => {
 
     expect(journal.has('stream:conv-1')).toBe(true)
     expect(journal.activeTurn('stream:conv-1')).toEqual([start, thinking, text])
+  })
+
+  it('records pre-turn drops once per cause at debug level', () => {
+    diag.records.length = 0
+    journal.record([makeEvent('agent:text', 'stream:record-test-drop')])
+    journal.record([makeEvent('agent:text', 'stream:record-test-drop')])
+    expect(diag.records).toEqual([
+      expect.objectContaining({
+        level: 'debug',
+        tag: 'turn:journal',
+        data: expect.objectContaining({ agentId: 'stream:record-test-drop', type: 'agent:text' })
+      })
+    ])
   })
 })

@@ -113,7 +113,9 @@ export async function readTaskLogTailLine(
   } catch {
     return null
   } finally {
-    await handle?.close().catch(() => {})
+    await handle?.close().catch(() => {
+      // closing a read handle; nothing to recover
+    })
   }
 }
 

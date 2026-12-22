@@ -8,7 +8,10 @@ describe('delegateIdToAgentId (WS52-4)', () => {
     expect(delegateIdToAgentId('claude:sonnet')).toBe('claude-sonnet')
     expect(delegateIdToAgentId('claude:claude-sonnet-4-6')).toBe('claude-sonnet')
     expect(delegateIdToAgentId('claude:claude-sonnet-5-5')).toBe('claude-sonnet-5.5')
-    expect(delegateIdToAgentId('claude:opus')).toBe('claude-opus-5.5')
+    expect(delegateIdToAgentId('claude:claude-sonnet-5-6')).toBe('claude-sonnet-5.6')
+    expect(delegateIdToAgentId('claude:opus')).toBe('claude-opus-5.6')
+    expect(delegateIdToAgentId('claude:claude-opus-5-6')).toBe('claude-opus-5.6')
+    expect(delegateIdToAgentId('claude:claude-opus-5-5')).toBe('claude-opus-5.5')
     expect(delegateIdToAgentId('claude:claude-opus-4-8')).toBe('claude-opus-4.8')
     expect(delegateIdToAgentId('claude:claude-opus-4-6[1m]')).toBe('claude-opus-4.6-1m')
   })
@@ -22,7 +25,8 @@ describe('delegateIdToAgentId (WS52-4)', () => {
     expect(delegateIdToAgentId('cursor:grok-4.7')).toBe('cursor-grok-4.7')
     expect(delegateIdToAgentId('cursor:claude-sonnet-5-5')).toBe('cursor-sonnet-5.5')
     expect(delegateIdToAgentId('cursor:sonnet')).toBe('cursor-sonnet')
-    expect(delegateIdToAgentId('cursor:opus')).toBe('cursor-opus-5.5')
+    expect(delegateIdToAgentId('cursor:opus')).toBe('cursor-opus-5.6')
+    expect(delegateIdToAgentId('cursor:claude-opus-5-5')).toBe('cursor-opus-5.5')
   })
 
   it('preserves brand-qualified ids for OpenRouter, Vercel AI Gateway, and Ollama', () => {

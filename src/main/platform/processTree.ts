@@ -1,5 +1,5 @@
 import { isWindows } from '@shared/platform'
-import { spawn, type ChildProcess } from 'child_process'
+import { spawn, type ChildProcess } from './process'
 
 /**
  * Signal a child's whole process tree. On POSIX the child must have been
