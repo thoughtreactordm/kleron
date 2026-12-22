@@ -23,12 +23,17 @@ import { PerTurnCliSession, type PerTurnSessionEntry } from '../perTurnCliSessio
 /**
  * How a chat turn's Codex is sandboxed. Sandboxed, the `-c` config keys work
  * on `codex exec resume` too, which has no `--sandbox` flag (codex-cli 0.168:
- * both validate `sandbox_mode`).
+ * both validate `sandbox_mode`). `siblings` are the workspace's other folders:
+ * writable, but their `.git` stays read-only, so a turn can't commit there.
  */
-export function codexChatSandboxArgs(sandboxed: boolean, cwd?: string): string[] {
+export function codexChatSandboxArgs(
+  sandboxed: boolean,
+  cwd?: string,
+  siblings: readonly string[] = []
+): string[] {
   if (!sandboxed) return ['--dangerously-bypass-approvals-and-sandbox']
   const args = ['-c', 'sandbox_mode="workspace-write"', '-c', 'approval_policy="never"']
-  const roots = codexGitWritableRoots(cwd)
+  const roots = [...codexGitWritableRoots(cwd), ...siblings]
   // A JSON array of strings is also a valid TOML array, which `-c` parses.
   if (roots.length)
     args.push('-c', `sandbox_workspace_write.writable_roots=${JSON.stringify(roots)}`)
@@ -83,7 +88,10 @@ export class CodexExecSession extends PerTurnCliSession<CodexSessionEntry> {
   protected buildTurnArgs(entry: CodexSessionEntry): string[] {
     const args = ['exec']
     if (entry.resumeId) args.push('resume')
-    args.push('--json', ...codexChatSandboxArgs(entry.sandboxed === true, entry.cwd))
+    args.push(
+      '--json',
+      ...codexChatSandboxArgs(entry.sandboxed === true, entry.cwd, this.siblingDirs(entry))
+    )
     if (entry.model) args.push('-m', entry.model)
     if (entry.effort) args.push('-c', `model_reasoning_effort="${entry.effort}"`)
     args.push(...entry.mcpArgs, ...entry.gateArgs)

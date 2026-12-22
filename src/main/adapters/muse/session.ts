@@ -88,7 +88,8 @@ export const museAcpSession = new MuseAcpSession({
       // WS31-19: Muse does not consume Kleron's MCP server, so omitting the
       // delegator steer avoids contradicting MUSE_MCP_UNAVAILABLE_STEER below.
       includeDelegator: false,
-      workspaceRoots: roots
+      workspaceRoots: roots,
+      workspaceBoundary: true
     })
     // WS31-19: Muse never sees Kleron tools, so the steer's tool references
     // would mislead it. Correct the record on every steer (the user-facing

@@ -179,6 +179,7 @@ export class CursorExecSession extends PerTurnCliSession<CursorSessionEntry> {
       // Kleron's included, even with `--approve-mcps` (agent 2026.11.22, WS11-10).
       args.push('-p', '--force', '--trust', '--output-format', 'stream-json')
     }
+    for (const dir of this.siblingDirs(entry)) args.push('--add-dir', dir)
     if (entry.model) args.push('--model', entry.model)
     args.push(...entry.mcpArgs, ...entry.gateArgs)
     return args

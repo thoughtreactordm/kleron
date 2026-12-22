@@ -196,7 +196,8 @@ export const agyAcpChat = new AgyAcpChat({
     sessionSteer(cwd, conversationId, {
       projectRoot,
       includeDelegator: true,
-      workspaceRoots: roots
+      workspaceRoots: roots,
+      workspaceBoundary: true
     }),
   onSessionEnd: (conversationId) => {
     disposeLogWatchdog(conversationId)

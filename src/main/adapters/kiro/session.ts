@@ -81,7 +81,8 @@ export const kiroAcpSession = new KiroAcpSession({
     sessionSteer(cwd, conversationId, {
       projectRoot,
       includeDelegator: true,
-      workspaceRoots: roots
+      workspaceRoots: roots,
+      workspaceBoundary: true
     }),
   onConfigOptions: (options) => kiroCatalog.applyLive(options),
   defaultModel: () => kiroCatalog.current()?.catalog.defaultModel,

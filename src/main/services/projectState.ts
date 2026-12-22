@@ -101,13 +101,14 @@ export function getWorkspaceSteer(ws: Workspace | null = getWorkspace()): string
     if (f.id === ws.pmRootId) roles.push('PM root')
     if (activeRepo.kind === 'folder' && f.id === activeRepo.folderId) roles.push('active repo')
     if (!f.available) roles.push('unavailable')
-    return `- ${f.name}${roles.length ? ` (${roles.join(', ')})` : ''}`
+    return `- ${f.name}${roles.length ? ` (${roles.join(', ')})` : ''}: ${f.path}`
   })
   return (
     `This Kleron workspace spans ${ws.folders.length} folders — they are separate roots ` +
     `on disk, so do not assume a single directory:\n${lines.join('\n')}\n` +
-    "Call the kleron_workspace_info tool for each folder's absolute path, git branch, dirty " +
-    'state, and worktrees before reading or editing files that may live outside the active repo.'
+    'Use absolute paths for files outside your working directory. Call the ' +
+    "kleron_workspace_info tool for each folder's git branch, dirty state, and worktrees before " +
+    'reading or editing files that may live outside the active repo.'
   )
 }
 
