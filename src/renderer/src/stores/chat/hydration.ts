@@ -102,16 +102,11 @@ export function createHydration(c: HydrationContext) {
     evictStaleConversations()
   })
 
-  function resolveMessageIndex(conversationId: string, msg: ChatMessage): number {
-    const state = convStates.get(conversationId)
-    if (state) {
-      const idx = state.messages.indexOf(msg)
-
-      // `messages` may hold only the tail, so add the oldest loaded message's sortOrder. Without it a
-      // new message would get a sortOrder near 0 and sort before the older history on reload.
-      if (idx !== -1) return state.windowBaseSortOrder + idx
-    }
-    return Date.now()
+  /** What `msg` goes in front of when it is saved. Empty for the newest message. */
+  function idsAfter(conversationId: string, msg: ChatMessage): string[] {
+    const messages = convStates.get(conversationId)?.messages ?? []
+    const at = messages.indexOf(msg)
+    return at === -1 ? [] : messages.slice(at + 1).map((m) => m.id)
   }
 
   /**
@@ -174,7 +169,7 @@ export function createHydration(c: HydrationContext) {
       terminalId: rawMsg.terminalId ?? undefined,
       agentLabel: rawMsg.agentLabel ?? undefined,
       agentIcon: rawMsg.agentIcon ?? undefined,
-      sortOrder: resolveMessageIndex(conversationId, msg),
+      before: idsAfter(conversationId, msg),
       parts: rawParts
     }
     const res = await runConvWrite(conversationId, 'Saving message', () =>
@@ -405,7 +400,6 @@ export function createHydration(c: HydrationContext) {
     touchConversationFocus,
     boundChatConversationIds,
     evictStaleConversations,
-    resolveMessageIndex,
     inflightPersist,
     trackPersist,
     persistMessage,

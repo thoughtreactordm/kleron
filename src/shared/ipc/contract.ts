@@ -655,7 +655,7 @@ export interface IpcInvokeMap {
   'squad:compact-thread': (input: {
     conversationId: string
     foldIds: string[]
-    summary: Omit<CreateMessageInput, 'sortOrder'>
+    summary: Omit<CreateMessageInput, 'before'>
   }) => void
   'familiar:loginItem': () => FamiliarLoginItem
 

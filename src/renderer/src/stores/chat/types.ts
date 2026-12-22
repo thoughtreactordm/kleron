@@ -150,11 +150,8 @@ export interface ConversationState {
   promptHistoryDraft: string
   /**
    * Windowed rendering (WS20-9). Persisted `sortOrder` of the oldest message
-   * currently loaded into `messages`. Two jobs: (1) the offset that keeps
-   * `resolveMessageIndex` producing globally-correct sortOrders even though
-   * only the tail is in memory — a new tail message's DB sortOrder is
-   * `windowBaseSortOrder + localIndex`, not its bare array index; (2) the
-   * exclusive `beforeSortOrder` cursor for fetching the next older page.
+   * currently loaded into `messages`: the exclusive `beforeSortOrder` cursor
+   * for fetching the next older page.
    * 0 for the draft, empty threads, and in-session-minted conversations.
    */
   windowBaseSortOrder: number

@@ -986,6 +986,34 @@ function rowToMessage(row: MessageRow, partRows: MessagePartRow[]): PersistedCha
   }
 }
 
+/**
+ * The place of a new message: in front of the first of `before` that is saved, moving that row and
+ * the ones after it down by one, or else at the end. Rows are numbered here because the renderer
+ * also holds messages that are not saved yet, so its positions do not match these.
+ */
+function claimSortOrder(
+  db: Database.Database,
+  conversationId: string,
+  before: readonly string[] = []
+): number {
+  const { slot, last } = stmt(
+    db,
+    `SELECT
+       (SELECT MIN(sortOrder) FROM messages
+         WHERE conversationId = @id AND id IN (SELECT value FROM json_each(@before))) AS slot,
+       (SELECT MAX(sortOrder) FROM messages WHERE conversationId = @id) AS last`
+  ).get({ id: conversationId, before: JSON.stringify(before) }) as {
+    slot: number | null
+    last: number | null
+  }
+  if (slot === null) return last === null ? 0 : last + 1
+  stmt(
+    db,
+    'UPDATE messages SET sortOrder = sortOrder + 1 WHERE conversationId = ? AND sortOrder >= ?'
+  ).run(conversationId, slot)
+  return slot
+}
+
 export function createMessage(
   projectPath: string,
   conversationId: string,
@@ -1005,7 +1033,9 @@ export function createMessage(
      VALUES (@messageId, @partIndex, @type, @data)`
   )
 
+  let sortOrder = 0
   const run = db.transaction(() => {
+    sortOrder = claimSortOrder(db, conversationId, input.before)
     insertMsg.run({
       id: input.id,
       conversationId,
@@ -1016,7 +1046,7 @@ export function createMessage(
       terminalId: input.terminalId ?? null,
       agentLabel: input.agentLabel ?? null,
       agentIcon: input.agentIcon ?? null,
-      sortOrder: input.sortOrder
+      sortOrder
     })
 
     if (input.parts) {
@@ -1076,7 +1106,7 @@ export function createMessage(
         terminalId: input.terminalId ?? null,
         agentLabel: input.agentLabel ?? null,
         agentIcon: input.agentIcon ?? null,
-        sortOrder: input.sortOrder,
+        sortOrder,
         parts: input.parts ?? []
       }
     }
@@ -1093,7 +1123,7 @@ export function createMessage(
     terminalId: input.terminalId ?? null,
     agentLabel: input.agentLabel ?? null,
     agentIcon: input.agentIcon ?? null,
-    sortOrder: input.sortOrder,
+    sortOrder,
     parts: input.parts ?? []
   }
 }
@@ -1305,9 +1335,8 @@ export function deleteMessage(projectPath: string, messageId: string): void {
 
 /**
  * Fold a conversation's older messages into one summary (a Familiar's thread,
- * spec-familiar-squad R25): the folded messages go, the summary takes the
- * first one's place, and the rest are renumbered 0…n-1, so the renderer's
- * windowed index math (WS20-9) holds on the next load. One transaction
+ * spec-familiar-squad R25): the folded messages go, and the summary takes the
+ * first one's place. One transaction
  * (WS48-5): a crash part-way leaves the thread as it was, never with messages
  * folded and no summary, and the writes commit once instead of per message.
  */
@@ -1315,27 +1344,15 @@ export function compactConversationMessages(
   projectPath: string,
   conversationId: string,
   foldIds: readonly string[],
-  summary: Omit<CreateMessageInput, 'sortOrder'>
+  summary: Omit<CreateMessageInput, 'before'>
 ): void {
   const db = getChatDatabase(projectPath)
-  const orderOf = stmt(db, 'SELECT sortOrder FROM messages WHERE id = ? AND conversationId = ?')
-  const listIds = stmt(
-    db,
-    'SELECT id FROM messages WHERE conversationId = ? ORDER BY sortOrder, rowid'
-  )
-  const renumber = stmt(db, 'UPDATE messages SET sortOrder = ? WHERE id = ?')
+  const has = stmt(db, 'SELECT 1 FROM messages WHERE id = ? AND conversationId = ?')
   db.transaction(() => {
-    const orders = foldIds
-      .map(
-        (id) => (orderOf.get(id, conversationId) as { sortOrder: number } | undefined)?.sortOrder
-      )
-      .filter((o): o is number => o !== undefined)
-    if (!orders.length) return
-    // deleteMessage / createMessage nest their own transactions as savepoints.
+    if (!foldIds.some((id) => has.get(id, conversationId))) return
+    // createMessage / deleteMessage nest their own transactions as savepoints.
+    createMessage(projectPath, conversationId, { ...summary, before: foldIds })
     for (const id of foldIds) deleteMessage(projectPath, id)
-    createMessage(projectPath, conversationId, { ...summary, sortOrder: Math.min(...orders) })
-    const rows = listIds.all(conversationId) as { id: string }[]
-    rows.forEach((row, i) => renumber.run(i, row.id))
   })()
 }
 

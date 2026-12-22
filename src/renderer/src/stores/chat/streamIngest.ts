@@ -572,7 +572,7 @@ export function createStreamIngest(c: StreamIngestContext) {
     terminalId: string,
     msg: ChatMessage
   ): Promise<void> {
-    // The row's sort order is its place in the loaded window, so load it first.
+    // Load the chat first, or this row would be all it holds.
     await c.hydrateConversation(convKey)
     const state = ensureConvState(convKey)
     if (state.messages.some((m) => m.id === msg.id)) return

@@ -123,7 +123,11 @@ export interface CreateMessageInput {
   terminalId?: string
   agentLabel?: string
   agentIcon?: string
-  sortOrder: number
+  /**
+   * Ids of the messages this one goes in front of, oldest first. Ones that are not saved yet are
+   * skipped. Without any, the message goes at the end.
+   */
+  before?: readonly string[]
   parts?: ChatMessagePart[]
 }
 
