@@ -28,7 +28,8 @@ import {
   replyIdForTurn,
   type StreamEvent
 } from '@shared/streamEvents'
-import { getDiagnosticsLog } from '../diagnostics/mainDiagnostics'
+import { serializeError } from '@shared/diagnostics'
+import { recordDiagnostic } from '../diagnostics/record'
 import { createMessage, nextMessageSortOrder } from './ChatDatabase'
 import { chatDbRouter, type ChatDbRouter } from './chatDbRouting'
 
@@ -129,16 +130,13 @@ export function createTurnReplyWriter(deps: TurnReplyWriterDeps): TurnReplyWrite
         onConflict: 'ignore'
       })
     } catch (err) {
-      getDiagnosticsLog().record({
-        src: 'main',
+      // `recordDiagnostic` over the log directly: this runs inside the stream
+      // tap, where a throw from the recorder would take the broadcast with it.
+      recordDiagnostic({
         level: 'warn',
         tag: 'chat:reply-write-failed',
         msg: 'could not write a streamed reply from main',
-        data: {
-          conversationId,
-          messageId: row.id,
-          error: err instanceof Error ? err.message : String(err)
-        }
+        data: { conversationId, messageId: row.id, error: serializeError(err) }
       })
     }
   }

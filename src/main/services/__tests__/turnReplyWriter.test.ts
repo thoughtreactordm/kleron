@@ -3,15 +3,17 @@ import { describe, expect, it, vi, beforeEach } from 'vitest'
 import type { StreamEvent } from '../../../shared/streamEvents'
 import type { CreateMessageInput } from '../../../shared/chatDb'
 
-// The failure R1-10 fixes: `chat:addMessage` is the only writer of a transcript
-// row, and a device may only send `role: 'user'` through it, so a turn driven
-// from a phone kept its question and lost the answer on the next hydrate unless
-// a desktop renderer happened to be ingesting the same stream. Main writes the
-// row itself now — these pin what it writes, and what it leaves alone.
+// A device may only send `role: 'user'` through `chat:addMessage`, so without
+// main writing the row itself a phone's turn kept its question and lost the
+// answer unless a desktop renderer happened to ingest the same stream (R1-10).
 
 const record = vi.fn()
-vi.mock('../../diagnostics/mainDiagnostics', () => ({
-  getDiagnosticsLog: () => ({ record })
+// The factory is hoisted above `record`, so it has to read it at call time.
+vi.mock('../../diagnostics/record', () => ({
+  recordDiagnostic: (r: unknown) => {
+    record(r)
+    return true
+  }
 }))
 
 import { createTurnReplyWriter } from '../turnReplyWriter'
@@ -183,7 +185,7 @@ describe('turnReplyWriter', () => {
         data: expect.objectContaining({
           conversationId: 'conv-1',
           messageId: 'reply-stream:conv-1-1000',
-          error: 'db is gone'
+          error: expect.objectContaining({ message: 'db is gone' })
         })
       })
     )

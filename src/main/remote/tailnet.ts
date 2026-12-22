@@ -6,8 +6,8 @@
  * Settings falls back to the typed code rather than showing a QR that points
  * nowhere.
  */
-import { execFile } from 'child_process'
 import { promisify } from 'util'
+import { execFile } from '../platform/process'
 import { resolveExecutable } from '../platform/executable'
 
 const execFileAsync = promisify(execFile)
