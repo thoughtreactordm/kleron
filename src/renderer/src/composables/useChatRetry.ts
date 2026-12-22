@@ -76,7 +76,9 @@ export function useChatRetry(opts: ChatRetryOptions): ChatRetry {
     const terminalId = `stream:${convId}`
 
     // 1. Kill existing process and drain its terminal events.
-    if (await window.api.claudeStreamIsAlive(convId)) await endStreamSession(convId)
+    if (await window.api.claudeStreamIsAlive(convId)) await endStreamSession(convId, 'retry')
+    // No session, but its delegates may still be running.
+    else await window.api.claudeStreamEnd(convId, 'retry')
 
     // 2. Remove last turn from in-memory + SQLite
     const { userMsg } = chatStore.removeLastTurn(convId)

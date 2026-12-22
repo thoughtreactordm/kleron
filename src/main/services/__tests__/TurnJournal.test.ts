@@ -34,6 +34,19 @@ describe('TurnJournal', () => {
     } as StreamEvent
   }
 
+  it('leaves out moves in the delegate queue, but keeps the job starting', () => {
+    const task = (status: string): Record<string, unknown> => ({
+      backgroundTask: { id: 'j', status }
+    })
+    journal.record([
+      makeEvent('turn:start'),
+      makeEvent('agent:task-started', undefined, task('queued')),
+      makeEvent('agent:task-updated', undefined, task('queued')),
+      makeEvent('agent:task-updated', undefined, task('running'))
+    ])
+    expect(journal.activeTurn('stream:conv-1')).toHaveLength(3)
+  })
+
   it('opens an active turn on turn:start', () => {
     const start = makeEvent('turn:start', 'stream:conv-1', { agentLabel: 'Claude' })
     journal.record([start])

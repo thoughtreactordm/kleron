@@ -818,6 +818,12 @@ const CHAT_SEEDS: CommandSeed[] = [
     icon: 'i-tabler-square'
   },
   {
+    id: 'chat:stop-delegates',
+    label: 'Chat: Stop Delegates',
+    category: 'Chat',
+    icon: 'i-tabler-square'
+  },
+  {
     id: 'chat:push-queued',
     label: 'Chat: Push Next Queued Message',
     category: 'Chat',
@@ -1896,6 +1902,7 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   'chat:toggle-dictation': 'chat.speech.dictate',
   'chat:push-queued': 'chat.queue.pushNext',
   'chat:stop-turn': 'chat.stopTurn',
+  'chat:stop-delegates': 'chat.stopDelegates',
   'chat:rolodex-next': 'chat.rolodex.next',
   'chat:rolodex-previous': 'chat.rolodex.previous',
   // Git

@@ -2137,7 +2137,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'string',
     default: 'cancel-all',
     description:
-      "What Stop does to a chat's delegate jobs: cancel all, cancel queued only, or keep them running.",
+      "What Stop, Clear and Retry do to a chat's delegates. Switching models or compacting never stops them.",
     group: 'delegation',
     agentAccess: 'write-gated',
     enum: [...DELEGATE_STOP_POLICIES],

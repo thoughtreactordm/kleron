@@ -110,6 +110,8 @@ export interface BackgroundTask {
   subagent?: SubagentDetails
   /** Auto-routed `kleron_delegate` jobs only: tier, model and escalation hops (WS23-8). */
   route?: DelegateRouteInfo
+  /** Delegates only: someone stopped it, so `failed` does not mean it went wrong. How far it was. */
+  cancelled?: 'queued' | 'running'
 }
 
 /**

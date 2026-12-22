@@ -17,6 +17,7 @@ import type {
   UpsertSubagentRunInput
 } from '@shared/chatDb'
 import type { PermissionDecision } from '@shared/permissions'
+import type { SessionStopReason } from '@shared/sessionStop'
 import type {
   ActiveTurnSnapshot,
   AgentCostData,
@@ -124,7 +125,12 @@ export const chatApi = {
   ) => invokeIpc('claudeStream:setPermissionMode', conversationId, mode),
   claudeStreamRespondToPermission: (conversationId: string, decision: PermissionDecision) =>
     invokeIpc('claudeStream:respondToPermission', conversationId, decision),
-  claudeStreamEnd: (conversationId: string) => invokeIpc('claudeStream:end', conversationId),
+  claudeStreamEnd: (conversationId: string, reason: SessionStopReason) =>
+    invokeIpc('claudeStream:end', conversationId, reason),
+  claudeStreamStopDelegates: (conversationId: string) =>
+    invokeIpc('claudeStream:stopDelegates', conversationId),
+  claudeStreamStopDelegate: (conversationId: string, jobId: string) =>
+    invokeIpc('claudeStream:stopDelegate', conversationId, jobId),
   claudeStreamIsAlive: (conversationId: string) =>
     invokeIpc('claudeStream:isAlive', conversationId),
   claudeStreamGetAgent: (conversationId: string) =>

@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { mountInApp, stubWindowApi } from '@renderer/__tests__/mount'
 import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
@@ -73,6 +73,69 @@ describe('Queued delegate rows (WS21-20)', () => {
     expect(runningTask?.status).toBe('running')
     expect(runningTask?.queuePosition).toBeUndefined()
     expect(runningTask?.runningSiblings).toBeUndefined()
+  })
+
+  it('offers Stop delegates only while the chat has delegates, and with no turn running', async () => {
+    const stop = vi.fn(async () => 2)
+    window.api.claudeStreamStopDelegates = stop
+    const conversationId = 'detached:stop-conv'
+    const shell: BackgroundTask = { ...makeDelegateTask('sh-1', 'running'), taskType: 'shell' }
+    const { wrapper } = mountInApp(ChatWaitingBar, { props: { tasks: [shell], conversationId } })
+    const button = (): ReturnType<typeof wrapper.findAll>[number] | undefined =>
+      wrapper.findAll('button').find((b) => b.text() === 'Stop delegates')
+    expect(button()).toBeUndefined()
+
+    useBackgroundTasksStore().ingestEvent({
+      type: 'agent:task-started',
+      agentId: conversationId,
+      timestamp: Date.now(),
+      message: 'Delegate',
+      backgroundTask: makeDelegateTask('dlg-1', 'running')
+    })
+    await wrapper.vm.$nextTick()
+    await button()!.trigger('click')
+    expect(stop).toHaveBeenCalledWith(conversationId)
+  })
+
+  it('reveals a per-delegate stop on each line, and stops only that job', async () => {
+    const stopOne = vi.fn(async () => true)
+    window.api.claudeStreamStopDelegate = stopOne
+    const conversationId = 'detached:line-stop-conv'
+    const shell: BackgroundTask = { ...makeDelegateTask('sh-1', 'running'), taskType: 'shell' }
+    const { wrapper } = mountInApp(ChatWaitingBar, {
+      props: {
+        tasks: [makeDelegateTask('dlg-1', 'running'), makeDelegateTask('dlg-2', 'queued'), shell],
+        conversationId
+      }
+    })
+    const stops = wrapper
+      .findAll('button')
+      .filter((b) => b.attributes('aria-label') === 'Stop this delegate')
+    expect(stops).toHaveLength(2)
+    let reveal: HTMLElement | null = stops[0]!.element as HTMLElement
+    while (reveal && !reveal.className.includes('group-hover:opacity-100')) {
+      reveal = reveal.parentElement
+    }
+    expect(reveal).not.toBeNull()
+    expect(reveal!.className).toContain('opacity-0')
+    expect(reveal!.className).toContain('group-hover:opacity-100')
+    expect(reveal!.className).toContain('group-focus-within:opacity-100')
+    await stops[1]!.trigger('click')
+    expect(stopOne).toHaveBeenCalledWith(conversationId, 'dlg-2')
+    wrapper.unmount()
+  })
+
+  it('says Cancelled, not Failed, on a job someone stopped', () => {
+    const { wrapper } = mountInApp(ChatSubagentCard, {
+      props: {
+        spec: { source: 'kleron-delegate', prompt: 'Audit files' } satisfies SubagentSpec,
+        task: makeDelegateTask('dlg-1', 'failed', { cancelled: 'running' })
+      }
+    })
+    expect(wrapper.text()).toContain('Cancelled')
+    expect(wrapper.text()).not.toContain('Failed')
+    expect(wrapper.find('.chat-card--error').exists()).toBe(false)
+    wrapper.unmount()
   })
 
   it('ChatSubagentCard renders a queued delegate as "Delegate:" + "Queued" + slot hint (never "Not tracked")', () => {

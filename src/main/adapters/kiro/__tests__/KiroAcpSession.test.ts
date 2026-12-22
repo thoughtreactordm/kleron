@@ -906,7 +906,7 @@ describe('KiroAcpSession permissions', () => {
     await h.session.start({ conversationId: 's', cwd: ws })
     h.session.sendUser('s', 'run something slow')
     await until(() => !!signal)
-    h.session.stop('s')
+    h.session.stop('s', 'model-switch')
     await h.session.whenIdle()
     expect(signal?.aborted).toBe(true)
     expect(h.logs.filter((l) => l.event === 'permission-cancelled')).toHaveLength(1)
@@ -1118,7 +1118,7 @@ describe('KiroAcpSession Kleron MCP', () => {
       toolName: 'kleron_ask_user'
     })
     const cleared = expect(pending).rejects.toThrow('Cancelled')
-    h.session.stop('s')
+    h.session.stop('s', 'model-switch')
     await cleared
     expect(mcp.issued[0].released).toBe(true)
     expect(mcp.broker.hasPendingFor('s')).toBe(false)

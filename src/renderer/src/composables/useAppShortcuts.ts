@@ -7,6 +7,7 @@ import {
   type ShortcutAction
 } from '@shared/shortcuts'
 import { useAppStore } from '@renderer/stores/app'
+import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
 import { useChatStore } from '@renderer/stores/chat'
 import { useTerminalStore } from '@renderer/stores/terminal'
 import { useLayoutStore, dockviewApi } from '@renderer/stores/layout'
@@ -110,6 +111,7 @@ export const DIRECT_GLOBAL_SHORTCUT_ACTIONS: ReadonlySet<ShortcutAction> = new S
   'chat.effort.decrease',
   'chat.fafo.toggle',
   'chat.queue.pushNext',
+  'chat.stopDelegates',
   'chat.speech.speakMessage',
   'chat.speech.stop',
   'chat.speech.dictate',
@@ -186,6 +188,7 @@ export interface AppShortcuts {
 export function useAppShortcuts(): AppShortcuts {
   const store = useAppStore()
   const chatStore = useChatStore()
+  const backgroundTasks = useBackgroundTasksStore()
   const terminalStore = useTerminalStore()
   const layoutStore = useLayoutStore()
   const previewSessionsStore = usePreviewSessionsStore()
@@ -383,6 +386,16 @@ export function useAppShortcuts(): AppShortcuts {
     ],
     // Push the next queued message past the running turn; free when nothing is queued.
     ['chat.queue.pushNext', () => chatStore.requestQueuePush()],
+    // Free when the chat has no delegates.
+    [
+      'chat.stopDelegates',
+      () => {
+        const convId = chatStore.currentConversationId
+        if (!convId || !backgroundTasks.hasDelegates(convId)) return false
+        void backgroundTasks.stopDelegates(convId)
+        return true
+      }
+    ],
 
     // Speech: each only swallows the key when it has something to do.
     [

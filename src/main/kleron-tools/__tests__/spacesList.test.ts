@@ -29,7 +29,7 @@ vi.mock('../../services/ChatDatabase', () => ({
   hashProjectPath: (projectPath: string) => projectPath
 }))
 vi.mock('../../services/delegate', () => ({
-  delegateJobService: { start: () => 'job-1', clearConversation: () => {} },
+  delegateJobService: { start: () => 'job-1', sessionEnded: () => {}, takeEarlierJobs: () => [] },
   resolveDelegateModel: async () => ({ id: 'ollama:test', source: 'explicit' }),
   previewDelegateRoute: async () => ({})
 }))

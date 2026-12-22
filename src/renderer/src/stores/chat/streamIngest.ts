@@ -3,6 +3,7 @@
 import { markRaw, reactive, toRaw } from 'vue'
 import type { AgentTask, ChatMessage, ChatMessagePart } from '../../types'
 import type { CompactionDividerPart } from '@shared/chat'
+import { SESSION_STOP_RULES, type SessionStopReason } from '@shared/sessionStop'
 import { compactionLabel } from '@renderer/utils/compaction'
 import { notifyError } from '@renderer/utils/notifyError'
 import { openSettingsAt } from '@renderer/composables/openSettingsAt'
@@ -114,12 +115,14 @@ export function createStreamIngest(c: StreamIngestContext) {
    * turn with the new model starts a fresh session — a new run. No-op when the
    * conversation has no live session.
    */
-  function endSession(convId: string): void {
+  function endSession(convId: string, reason: SessionStopReason): void {
     const state = convStates.get(convId)
     const hasLiveSession =
       persistentStreamConvIds.has(convId) || state?.streamingTurnTerminalId != null
+    // Delegates can outlive the session, so a stop that may cancel them always reaches main.
+    if (!hasLiveSession && SESSION_STOP_RULES[reason].delegates === 'keep') return
+    window.api.claudeStreamEnd(convId, reason)
     if (!hasLiveSession) return
-    window.api.claudeStreamEnd(convId)
     persistentStreamConvIds.delete(convId)
     if (state) state.streamingTurnTerminalId = null
     recordSessionEnd(convId, 'completed')
@@ -1318,7 +1321,7 @@ export function createStreamIngest(c: StreamIngestContext) {
           // process alive — it never exits, so main would otherwise keep the
           // orphan (and its parser) until the idle timeout. claudeStreamEnd no-ops
           // when the process already exited (agent:complete / idle paths).
-          window.api.claudeStreamEnd(convId)
+          window.api.claudeStreamEnd(convId, 'error-reap')
         }
         // Freeze the session-lifetime timer: the session is over, so stop the
         // live `now - sessionStartedAt` clock while keeping the final cost/token

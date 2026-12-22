@@ -53,7 +53,7 @@ export function createTurns(c: TurnsContext) {
     const session = readState(convId).chatSession
     delete session.worktreeId
     delete session.worktreePath
-    endSession(convId)
+    endSession(convId, 'worktree-lost')
   }
 
   onAppEvent('worktree:conversation-unbound', ({ convId }) => unbindChatWorktree(convId))
@@ -89,7 +89,7 @@ export function createTurns(c: TurnsContext) {
       // Clear ends the CLI processes too; otherwise they keep running for hours. The session id is
       // already in SQLite, so the thread can still be resumed.
       const state = convStates.get(id)
-      endSession(id)
+      endSession(id, 'cleared')
       if (state?.activeTerminalId) {
         window.api.terminalKill({ id: state.activeTerminalId })
       }

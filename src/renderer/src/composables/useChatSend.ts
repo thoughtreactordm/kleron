@@ -10,6 +10,7 @@ import {
 import type { AgentConfig, ChatMessage } from '@renderer/types'
 import type { AgentImageBlock } from '@shared/agentImages'
 import type { StreamEvent } from '@shared/streamEvents'
+import type { SessionStopReason } from '@shared/sessionStop'
 import { buildEmulatedPlanPrompt, isHttpAgenticBrand } from '@shared/adapters'
 import { AGENT_BRAND_LABELS } from '@shared/agentBrands'
 import { normalizeReasoningEffort } from '@shared/modelCapabilities'
@@ -43,9 +44,9 @@ export function waitForParserEvent(
  * Stop a conversation's live session and wait for its closing event, so that
  * event cannot land on (and reap) the session started next.
  */
-export async function endStreamSession(convId: string): Promise<void> {
+export async function endStreamSession(convId: string, reason: SessionStopReason): Promise<void> {
   const killDone = waitForParserEvent(`stream:${convId}`, ['agent:complete', 'agent:error'], 5_000)
-  await window.api.claudeStreamEnd(convId)
+  await window.api.claudeStreamEnd(convId, reason)
   await killDone.catch(() => {
     // No closing event within 5 s: the session was already gone, so there is nothing to wait for.
   })
@@ -240,13 +241,12 @@ export function useChatSend() {
     const fafo = chatStore.fafoFor(convId)
     const live = await window.api.claudeStreamGetAgent(convId).catch(() => null)
     const fafoChanged = live?.fafo !== undefined && live.fafo !== fafo
-    if (
-      live &&
+    const agentChanged =
+      !!live &&
       (live.brand !== (agent.brand ?? 'claude') ||
-        live.model !== (agent.model?.trim() || undefined) ||
-        fafoChanged)
-    ) {
-      await endStreamSession(convId)
+        live.model !== (agent.model?.trim() || undefined))
+    if (agentChanged || fafoChanged) {
+      await endStreamSession(convId, agentChanged ? 'model-switch' : 'fafo-change')
       chatStore.clearPersistentStream(convId)
     }
 

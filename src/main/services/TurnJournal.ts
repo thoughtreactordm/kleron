@@ -37,6 +37,8 @@ export class TurnJournal {
   record(events: StreamEvent[]): void {
     for (const event of events) {
       if (TURN_JOURNAL_SKIP.has(event.type)) continue
+      // A long queue moves up often, and a reloaded window asks for the places anyway.
+      if (event.type === 'agent:task-updated' && event.backgroundTask?.status === 'queued') continue
       if (event.type === TURN_START) {
         this.entries.set(event.agentId, { active: true, events: [event] })
         continue

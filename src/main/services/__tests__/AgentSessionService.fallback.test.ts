@@ -47,7 +47,9 @@ vi.mock('../windowBroadcast', () => ({
   broadcast: () => {},
   queueBroadcast: () => {}
 }))
-vi.mock('../delegate', () => ({ delegateJobService: { cancelAll: vi.fn() } }))
+vi.mock('../delegate', () => ({
+  delegateJobService: { cancelAll: vi.fn(), sessionStarted: vi.fn() }
+}))
 
 import { AgentSessionService, agentSessionService } from '../AgentSessionService'
 
@@ -74,7 +76,7 @@ describe('AgentSessionService — brand fallback & unknown conversations', () =>
       )
       expect(agentSessionService.sendUser(conversationId, 'hello')).toBe(true)
       expect(h.codex.sendUser).toHaveBeenCalledTimes(1)
-      agentSessionService.stop(conversationId)
+      agentSessionService.stop(conversationId, 'model-switch')
     }
   )
 
@@ -85,7 +87,7 @@ describe('AgentSessionService — brand fallback & unknown conversations', () =>
     expect(svc.getSessionId('never-started')).toBeUndefined()
     expect(svc.setPermissionMode('never-started', 'default')).toBe(false)
     svc.interrupt('never-started')
-    svc.stop('never-started')
+    svc.stop('never-started', 'model-switch')
     expect(h.claude.isAlive).not.toHaveBeenCalled()
     expect(h.claude.sendUser).not.toHaveBeenCalled()
     expect(h.claude.interrupt).not.toHaveBeenCalled()

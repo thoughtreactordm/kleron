@@ -104,7 +104,7 @@ describe('useChatSend: sending after the composer model changed', () => {
 
     await useChatSend().sendMessage(CONV, queued('u1', 'which model are you?'))
 
-    expect(h.api.claudeStreamEnd).toHaveBeenCalledWith(CONV)
+    expect(h.api.claudeStreamEnd).toHaveBeenCalledWith(CONV, 'model-switch')
     expect(h.api.claudeStreamStart).toHaveBeenCalledWith(
       expect.objectContaining({ conversationId: CONV, brand: 'antigravity', model: 'gemini-flash' })
     )
@@ -121,7 +121,7 @@ describe('useChatSend: sending after the composer model changed', () => {
 
     await useChatSend().sendMessage(CONV, queued('u1', 'hello'))
 
-    expect(h.api.claudeStreamEnd).toHaveBeenCalledWith(CONV)
+    expect(h.api.claudeStreamEnd).toHaveBeenCalledWith(CONV, 'model-switch')
     expect(h.api.claudeStreamStart).toHaveBeenCalledWith(
       expect.objectContaining({ brand: 'claude', model: 'sonnet' })
     )
@@ -183,7 +183,7 @@ describe('useChatSend: sending after the composer model changed', () => {
 
     await useChatSend().sendMessage(CONV, queued('u1', 'work on the live branch now'))
 
-    expect(h.api.claudeStreamEnd).toHaveBeenCalledWith(CONV)
+    expect(h.api.claudeStreamEnd).toHaveBeenCalledWith(CONV, 'fafo-change')
     expect(h.api.claudeStreamStart).toHaveBeenCalledWith(
       expect.objectContaining({
         conversationId: CONV,
@@ -204,7 +204,7 @@ describe('useChatSend: sending after the composer model changed', () => {
 
     await useChatSend().sendMessage(CONV, queued('u1', 'isolate this next edit'))
 
-    expect(h.api.claudeStreamEnd).toHaveBeenCalledWith(CONV)
+    expect(h.api.claudeStreamEnd).toHaveBeenCalledWith(CONV, 'fafo-change')
     expect(h.api.claudeStreamStart).toHaveBeenCalledWith(
       expect.objectContaining({
         conversationId: CONV,

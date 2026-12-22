@@ -55,6 +55,7 @@ vi.mock('../KleronMcpService', () => ({
   kleronMcpService: { revoke: () => {}, revokeByConversation: () => {} }
 }))
 vi.mock('../projectState', () => ({ getWorkspaceSteer: () => null }))
+vi.mock('../sessionStop', () => ({ recordSessionStop: () => {} }))
 vi.mock('../../kleron-tools/modeSteer', () => ({ currentExperienceModeSteer: () => null }))
 vi.mock('../../preview/previewTarget', () => ({
   describePreviewTarget: () => '',
@@ -489,7 +490,7 @@ describe('ClaudeStreamSession process death', () => {
   it('ends cleanly when Kleron stops the session mid-turn', () => {
     service.sendUser(CONV, 'run sleep 120')
     emit(INIT)
-    service.stop(CONV)
+    service.stop(CONV, 'model-switch')
     proc().emit('exit', null, 'SIGTERM')
     proc().emit('close')
 

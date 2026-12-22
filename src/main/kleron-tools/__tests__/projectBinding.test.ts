@@ -57,7 +57,7 @@ const delegateStart = vi.hoisted(() =>
   vi.fn<(params: Record<string, unknown>) => string>(() => 'job-1')
 )
 vi.mock('../../services/delegate', () => ({
-  delegateJobService: { start: delegateStart, clearConversation: () => {} },
+  delegateJobService: { start: delegateStart, sessionEnded: () => {}, takeEarlierJobs: () => [] },
   resolveDelegateModel: async () => ({ id: 'ollama:test', source: 'explicit' }),
   previewDelegateRoute: async () => ({})
 }))

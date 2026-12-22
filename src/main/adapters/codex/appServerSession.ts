@@ -19,6 +19,7 @@ import {
 } from '../../platform/agentContainment'
 import { formatAgentOomMessage } from '@shared/agentMemory'
 import { settingsService } from '../../services/SettingsService'
+import type { SessionStopReason } from '@shared/sessionStop'
 import { AppServerRpc } from './appServerRpc'
 import { findKleronHook, trustOverride, verifyGateScript } from './hookTrust'
 import { codexHookOverride } from '@shared/adapters/codex'
@@ -111,10 +112,10 @@ export class CodexAppServerSession extends CodexExecSession {
 
   private starting = new Map<string, AbortController>()
 
-  override stop(id: string): void {
+  override stop(id: string, reason: SessionStopReason): void {
     this.starting.get(id)?.abort()
     this.missing.delete(id)
-    super.stop(id)
+    super.stop(id, reason)
   }
 
   override stopAll(): void {
@@ -135,7 +136,7 @@ export class CodexAppServerSession extends CodexExecSession {
     if (this.starting.has(id)) throw new Error('Codex is already connecting')
     const current: Entry | undefined = this.sessions.get(id)
     if (current?.turn) throw new Error('Codex is still processing this conversation')
-    if (current) this.stop(id)
+    if (current) this.stop(id, 'superseded')
     this.missing.delete(id)
     const start = new AbortController()
     this.starting.set(id, start)
@@ -258,7 +259,7 @@ export class CodexAppServerSession extends CodexExecSession {
           turn.requests.add(rpcId)
           const data = { ...record(params), rpcId }
           if (!turn.id) {
-            if (turn.early.length >= 4096) return this.stop(id)
+            if (turn.early.length >= 4096) return this.stop(id, 'error-reap')
             turn.early.push([method, data, true])
           } else this.approve(entry, turn, method, data)
         }
@@ -272,7 +273,7 @@ export class CodexAppServerSession extends CodexExecSession {
           if (!turn.id) {
             if (turn.awaitingStart && method === 'turn/started')
               return this.adoptStarted(entry, turn, data)
-            if (turn.early.length >= 4096) return this.stop(id)
+            if (turn.early.length >= 4096) return this.stop(id, 'error-reap')
             turn.early.push([method, data])
           } else this.receive(entry, turn, method, data)
         }
@@ -289,7 +290,7 @@ export class CodexAppServerSession extends CodexExecSession {
           )
         return terminal
       } catch (error) {
-        if (this.sessions.get(id) === entry) this.stop(id)
+        if (this.sessions.get(id) === entry) this.stop(id, 'error-reap')
         if (opts.resumeSessionId !== undefined) {
           this.missing.add(id)
           throw new Error(
@@ -335,12 +336,12 @@ export class CodexAppServerSession extends CodexExecSession {
   private handleUnexpectedDisconnect(entry: Entry): void {
     const scope = entry.scope
     if (!scope) {
-      this.stop(entry.conversationId)
+      this.stop(entry.conversationId, 'error-reap')
       return
     }
     const hadTurn = Boolean(entry.turn)
     entry.suppressDisconnectError = true
-    this.stop(entry.conversationId)
+    this.stop(entry.conversationId, 'error-reap')
     void scope
       .inspectExit(entry.lastExit)
       .then((oom) => {
@@ -476,7 +477,7 @@ export class CodexAppServerSession extends CodexExecSession {
       this.adoptStarted(entry, turn, data)
     } catch {
       // The request may have reached the server. Close through the uncertain outcome path.
-      if (!entry.dead) this.stop(entry.conversationId)
+      if (!entry.dead) this.stop(entry.conversationId, 'error-reap')
     }
   }
 
@@ -484,7 +485,7 @@ export class CodexAppServerSession extends CodexExecSession {
   private adoptStarted(entry: Entry, turn: Turn, data: Record<string, unknown>): void {
     turn.awaitingStart = false
     const { id } = record(data.turn)
-    if (typeof id !== 'string' || !id.trim()) return this.stop(entry.conversationId)
+    if (typeof id !== 'string' || !id.trim()) return this.stop(entry.conversationId, 'error-reap')
     this.adopt(entry, turn, id)
   }
 
@@ -533,7 +534,7 @@ export class CodexAppServerSession extends CodexExecSession {
       this.adopt(entry, turn, id, done ? record(result) : undefined)
     } catch {
       // Dispatch may have reached the server. Close through the uncertain outcome path.
-      if (!entry.dead) this.stop(entry.conversationId)
+      if (!entry.dead) this.stop(entry.conversationId, 'error-reap')
     }
   }
 

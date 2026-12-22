@@ -286,6 +286,7 @@ import type {
   WidgetScaffoldResult
 } from '../widgetScaffold'
 import type { ModelChangedEvent } from '../projectModel'
+import type { SessionStopReason } from '../sessionStop'
 import type {
   WikiBacklink,
   WikiDoc,
@@ -928,7 +929,9 @@ export interface IpcInvokeMap {
     delivered: boolean
     needsResume: boolean
   }
-  'claudeStream:end': (conversationId: string) => void
+  'claudeStream:end': (conversationId: string, reason: SessionStopReason) => void
+  'claudeStream:stopDelegates': (conversationId: string) => number
+  'claudeStream:stopDelegate': (conversationId: string, jobId: string) => boolean
   'claudeStream:isAlive': (conversationId: string) => boolean
   'claudeStream:getAgent': (conversationId: string) => {
     brand: AgentBrand

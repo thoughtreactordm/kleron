@@ -16,13 +16,19 @@ import type { BackgroundTask } from '@shared/streamEvents'
 import type { DelegateAwaitResult } from './useMessageSegments'
 
 /** `untracked` = no live or persisted task, only the prompt parsed from the tool input. */
-export type SubagentStatus = BackgroundTask['status'] | 'untracked'
+export type SubagentStatus = BackgroundTask['status'] | 'cancelled' | 'untracked'
+
+/** The status to show: a job someone stopped did not fail. */
+export function subagentStatus(task: BackgroundTask): SubagentStatus {
+  return task.status === 'failed' && task.cancelled ? 'cancelled' : task.status
+}
 
 export const SUBAGENT_STATUS_LABELS: Record<SubagentStatus, string> = {
   queued: 'Queued',
   running: 'Running',
   done: 'Done',
   failed: 'Failed',
+  cancelled: 'Cancelled',
   abandoned: 'Stopped waiting',
   untracked: 'Not tracked'
 }
@@ -35,6 +41,7 @@ export const SUBAGENT_STATUS_COLORS: Record<
   running: 'primary',
   done: 'success',
   failed: 'error',
+  cancelled: 'neutral',
   abandoned: 'neutral',
   untracked: 'neutral'
 }
@@ -44,6 +51,7 @@ export const SUBAGENT_STATUS_ICONS: Record<SubagentStatus, string> = {
   running: 'i-tabler-loader-2',
   done: 'i-tabler-check',
   failed: 'i-tabler-circle-x',
+  cancelled: 'i-tabler-ban',
   abandoned: 'i-tabler-robot',
   untracked: 'i-tabler-robot'
 }
@@ -243,7 +251,7 @@ export function useSubagentStatus(
 } {
   const status = computed<SubagentStatus>(() => {
     const t = task()
-    if (t) return t.status
+    if (t) return subagentStatus(t)
     const awaitRes = fallback?.()?.awaitResult
     if (awaitRes) return awaitRes.success ? 'done' : 'failed'
     return 'untracked'

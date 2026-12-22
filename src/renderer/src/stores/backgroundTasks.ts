@@ -8,6 +8,7 @@ import { useChatRoutingStore } from './chat/routing'
 import { serializeError } from '@shared/diagnostics'
 import { diagEvent } from '@renderer/diagnostics/install'
 import { emitAppEvent } from '@renderer/utils/appEvents'
+import { notifyError } from '@renderer/utils/notifyError'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 import type { SpaceId } from '@shared/spaces'
 
@@ -153,7 +154,13 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
     if (!convId) return []
     const m = byConversation.get(convId)
     if (!m) return []
-    return [...m.values()].sort((a, b) => a.startedAt - b.startedAt)
+    // Running first, then the queue in order: a job's start moves its `startedAt` past waiting ones.
+    return [...m.values()].sort(
+      (a, b) =>
+        Number(a.status === 'queued') - Number(b.status === 'queued') ||
+        (a.queuePosition ?? 0) - (b.queuePosition ?? 0) ||
+        a.startedAt - b.startedAt
+    )
   }
 
   function countFor(convId: string | null | undefined): number {
@@ -373,6 +380,28 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
     }
   }
 
+  /** Cancels every running and queued delegate of the chat, with or without a live session. */
+  async function stopDelegates(convId: string): Promise<void> {
+    try {
+      await window.api.claudeStreamStopDelegates(convId)
+    } catch (error) {
+      notifyError({ title: "Couldn't stop this chat's delegates", error })
+    }
+  }
+
+  /** Cancels one running or queued delegate of the chat. */
+  async function stopDelegate(convId: string, taskId: string): Promise<void> {
+    try {
+      await window.api.claudeStreamStopDelegate(convId, taskId)
+    } catch (error) {
+      notifyError({ title: "Couldn't stop this delegate", error })
+    }
+  }
+
+  function hasDelegates(convId: string | null | undefined): boolean {
+    return tasksFor(convId).some((task) => task.taskType === 'delegate')
+  }
+
   function dropConversation(convId: string): void {
     const dropped = subagentsByConversation.get(convId)
     if (dropped?.size) {
@@ -443,6 +472,9 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
     requestSubagentDrawer,
     subagentDrawerToggleSignal,
     toggleSubagentDrawer,
+    stopDelegates,
+    stopDelegate,
+    hasDelegates,
     dropConversation,
     hydrateConversation,
     isHydrated,

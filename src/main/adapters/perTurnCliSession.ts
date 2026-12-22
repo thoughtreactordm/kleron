@@ -19,6 +19,8 @@ import { spawn, type ChildProcess } from '../platform/process'
 import { streamParserService, type StreamErrorOverride } from '../services/StreamParserService'
 import { settingsService } from '../services/SettingsService'
 import { bindCliSessionMcp, releaseSessionMcp } from '../services/sessionMcp'
+import { recordSessionStop } from '../services/sessionStop'
+import type { SessionStopReason } from '@shared/sessionStop'
 import { SessionRegistry, type IdleTimer, type SessionEntryBase } from './sessionLifecycle'
 import { resolveAgentCwd } from '../util/resolveCwd'
 import { resolveSpawnTarget } from '../platform/executable'
@@ -154,7 +156,7 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
     const terminalId = `${STREAM_TERMINAL_PREFIX}${conversationId}`
     const agentLabel = opts.agentLabel ?? this.defaultLabel
 
-    if (this.sessions.has(conversationId)) this.stop(conversationId)
+    if (this.sessions.has(conversationId)) this.stop(conversationId, 'superseded')
 
     const cwd = resolveAgentCwd(opts.cwd)
     const lostResume = !!resumeSessionId && this.hasSession?.(cwd, resumeSessionId) === false
@@ -451,10 +453,15 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
     return false
   }
 
-  stop(conversationId: string): void {
+  stop(conversationId: string, reason: SessionStopReason): void {
     const entry = this.sessions.get(conversationId)
     if (!entry) return
-    this.slog('stop', conversationId, { lifetimeMs: Date.now() - entry.startedAt })
+    recordSessionStop({
+      conversationId,
+      reason,
+      lifetimeMs: Date.now() - entry.startedAt,
+      turnRunning: !!entry.proc
+    })
     entry.dead = true
     entry.idle.clear()
     this.sessions.delete(conversationId)
@@ -487,7 +494,7 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
   }
 
   stopAll(): void {
-    for (const conversationId of this.sessions.ids()) this.stop(conversationId)
+    for (const conversationId of this.sessions.ids()) this.stop(conversationId, 'app-quit')
   }
 
   /** The sole expiry: no live process between turns. Mirrors Claude's (same setting). */
@@ -503,7 +510,7 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
           timeoutMinutes: settingsService.get('chat.claudeSessionIdleTimeoutMinutes')
         })
         broadcast('stream:idle-end', { conversationId, terminalId })
-        this.stop(conversationId)
+        this.stop(conversationId, 'idle')
       }
     })
   }

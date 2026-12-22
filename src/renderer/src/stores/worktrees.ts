@@ -276,6 +276,12 @@ export const useWorktreesStore = defineStore('worktrees', {
      */
     forgetStaleWorktree(wt: WorktreeInfo): void {
       if (wt.conversationId && useChatRoutingStore().isTurnRunning(wt.conversationId)) return
+      diagEvent(
+        'worktrees',
+        'dropped a worktree that git does not list and whose folder is gone',
+        { worktreeId: wt.id, path: wt.path, branch: wt.branch, conversationId: wt.conversationId },
+        'warn'
+      )
       if (wt.conversationId) {
         this.forgetConversationWorktree(wt.conversationId, wt.id)
       } else {

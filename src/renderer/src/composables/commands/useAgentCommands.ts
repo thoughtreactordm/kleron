@@ -254,6 +254,16 @@ export function useAgentCommands(): void {
     toast.add({ title: 'Turn stopped', icon: 'i-tabler-square' })
   })
 
+  registerAction('chat:stop-delegates', () => {
+    if (!requireActiveChat()) return
+    const convId = chatStore.currentConversationId
+    if (!convId || !backgroundTasksStore.hasDelegates(convId)) {
+      toast.add({ title: 'No delegates running', icon: 'i-tabler-info-circle' })
+      return
+    }
+    void backgroundTasksStore.stopDelegates(convId)
+  })
+
   // ── Chat message queue ───────────────────────────────────────────────────
 
   registerAction('chat:push-queued', () => {

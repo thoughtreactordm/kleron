@@ -35,15 +35,17 @@ import { isHttpAgenticBrand, manualCompactOf } from '../../shared/adapters'
 import type { ChatCompactResult } from '@shared/chat'
 import { AGENT_BRAND_LABELS } from '@shared/agentBrands'
 import { getDiagnosticsLog } from '../diagnostics/mainDiagnostics'
+import { recordDiagnostic } from '../diagnostics/record'
 import type { AgentImageBlock } from '@shared/agentImages'
+import { delegateJobService } from './delegate'
 import { onBroadcast } from './windowBroadcast'
 import { TurnJournal } from './TurnJournal'
-import { delegateJobService } from './delegate'
+import { stopDelegatesFor } from './sessionStop'
 import { settingsService } from './SettingsService'
 import { cachedCapabilities } from './CapabilityService'
 import { ollamaService } from './OllamaService'
 import { pickFallbackBrand } from './executors/LocalAgentExecutor'
-import { DELEGATE_STOP_POLICIES, type DelegateStopPolicy } from '@shared/settings/types'
+import type { SessionStopReason } from '@shared/sessionStop'
 import { TOOL_GATE_BRANDS } from '@shared/permissions'
 import { squadToolGateFor } from '../familiar/squad/squadGate'
 import { squadThreadGateFor } from '../familiar/squad/squadThreads'
@@ -82,7 +84,7 @@ interface AgentSessionImpl {
   setPermissionMode(conversationId: string, mode: ClaudePermissionMode): boolean
   pendingPermission?(conversationId: string): StreamEvent | undefined
   respondToPermission(conversationId: string, decision: PermissionDecision): boolean
-  stop(conversationId: string): void
+  stop(conversationId: string, reason: SessionStopReason): void
   isAlive(conversationId: string): boolean
   getSessionId(conversationId: string): string | undefined
   /** Asked to resume a session its CLI no longer has, so it started empty. */
@@ -201,6 +203,19 @@ export class AgentSessionService {
     this.brandOf.set(opts.conversationId, brand)
     this.modelOf.set(opts.conversationId, opts.model?.trim() || undefined)
     this.fafoOf.set(opts.conversationId, opts.fafo)
+    recordDiagnostic({
+      level: 'info',
+      tag: 'session:start',
+      msg: 'session starting',
+      data: {
+        conversationId: opts.conversationId,
+        brand,
+        cwd: opts.cwd,
+        fafo: opts.fafo ?? null,
+        resumed: !!opts.resumeSessionId
+      }
+    })
+    delegateJobService.sessionStarted(opts.conversationId)
     return impl.start(toolGate ? { ...opts, toolGate } : opts)
   }
 
@@ -221,21 +236,7 @@ export class AgentSessionService {
     // The user's Stop also stops the delegates the conversation started, or
     // they run (and queued ones start) with nobody left to read the result.
     // How far that goes is the user's choice (`agents.delegator.onStop`).
-    if (!opts?.endCommands) return
-    const policy = this.delegateStopPolicy()
-    if (policy === 'keep') return
-    delegateJobService.cancelAll(conversationId, policy === 'cancel-queued' ? 'queued' : 'all')
-  }
-
-  /** The stored Stop policy; an unreadable or unknown value falls back to cancelling all. */
-  private delegateStopPolicy(): DelegateStopPolicy {
-    try {
-      const v = settingsService.get('agents.delegator.onStop')
-      return DELEGATE_STOP_POLICIES.includes(v) ? v : 'cancel-all'
-    } catch {
-      // settings key unreadable: use the documented default policy
-      return 'cancel-all'
-    }
+    stopDelegatesFor(conversationId, opts?.endCommands ? 'user-stop' : 'push-queued')
   }
 
   setPermissionMode(conversationId: string, mode: ClaudePermissionMode): boolean {
@@ -246,10 +247,15 @@ export class AgentSessionService {
     return this.resolve(conversationId)?.respondToPermission(conversationId, decision) ?? false
   }
 
-  stop(conversationId: string): void {
+  /**
+   * End the session. The reason alone decides what happens to the chat's
+   * delegates, which can outlive it, so this also runs with no live session.
+   */
+  stop(conversationId: string, reason: SessionStopReason): void {
     this.ensureTapped()
-    this.resolve(conversationId)?.stop(conversationId)
+    this.resolve(conversationId)?.stop(conversationId, reason)
     this.journal.forget(`${STREAM_TERMINAL_PREFIX}${conversationId}`)
+    stopDelegatesFor(conversationId, reason)
   }
 
   isAlive(conversationId: string): boolean {
@@ -336,11 +342,8 @@ export class AgentSessionService {
     const stopped: string[] = []
     for (const conversationId of [...this.brandOf.keys()]) {
       if (!pick(conversationId)) continue
-      if (this.isAlive(conversationId)) {
-        this.stop(conversationId)
-        stopped.push(conversationId)
-      }
-      delegateJobService.cancelAll(conversationId, 'all')
+      if (this.isAlive(conversationId)) stopped.push(conversationId)
+      this.stop(conversationId, 'space-closed')
     }
     return stopped
   }
@@ -378,6 +381,7 @@ export class AgentSessionService {
         console.warn(`[AgentSessionService] ${brand} stopAll failed`, err)
       }
     }
+    for (const conversationId of this.brandOf.keys()) stopDelegatesFor(conversationId, 'app-quit')
     // Shutdown must feel instant. A slow stop is the one line worth having
     // in the log; a fast one stays silent.
     const elapsedMs = Date.now() - startedAt
