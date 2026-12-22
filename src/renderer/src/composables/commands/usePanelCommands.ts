@@ -69,6 +69,10 @@ export function usePanelCommands(): void {
     registerAction(`layout:preset-${name.toLowerCase()}`, () => layoutStore.applyPreset(name))
   }
 
+  registerAction('layout:reset-preset', () => {
+    void layoutStore.resetActivePreset()
+  })
+
   registerAction('layout:toggle-mode', () => {
     void layoutStore.toggleWorkspaceMode()
   })

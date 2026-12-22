@@ -309,17 +309,19 @@ const PRESET_ICONS: Record<string, string> = {
 }
 
 const PRESET_SEEDS: CommandSeed[] = [
-  'Orchestration',
-  'Minimal',
-  'Writing',
-  'Designer',
-  'Agentic'
-].map((name) => ({
-  id: `layout:preset-${name.toLowerCase()}`,
-  label: `Switch to ${name} Layout`,
-  category: 'Layout' as CommandCategory,
-  icon: PRESET_ICONS[name]
-}))
+  ...['Orchestration', 'Minimal', 'Writing', 'Designer', 'Agentic'].map((name) => ({
+    id: `layout:preset-${name.toLowerCase()}`,
+    label: `Switch to ${name} Layout`,
+    category: 'Layout' as CommandCategory,
+    icon: PRESET_ICONS[name]
+  })),
+  {
+    id: 'layout:reset-preset',
+    label: 'Reset Current Layout Preset',
+    category: 'Layout',
+    icon: 'i-tabler-restore'
+  }
+]
 
 const MODE_SEEDS: CommandSeed[] = [
   {
@@ -1852,6 +1854,7 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   'layout:preset-writing': 'preset.writing',
   'layout:preset-designer': 'preset.designer',
   'layout:preset-agentic': 'preset.agentic',
+  'layout:reset-preset': 'preset.reset',
   'layout:toggle-mode': 'layout.toggleMode',
   // Context cards
   'context:clear-all': 'contextCards.clearAll',

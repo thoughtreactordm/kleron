@@ -6,7 +6,12 @@
  *   layout-state-v3:editor[:projectPath]
  *   layout-mode-v2:<spaceKey>
  *   layout-mode-v1 (global fallback)
- *   layout-preset-v1:chat | layout-preset-v1:editor
+ *   layout-preset-v1:<mode> (last picked anywhere; the default for a new project)
+ *   layout-preset-v1:<mode>:<projectPath>
+ *   layout-preset-state-v1:<mode>:<encoded preset name>[:projectPath]
+ *
+ * The v3 snapshot is always the live layout of the project's active preset. The preset-state
+ * slots hold only the presets that were switched away from, so an older build ignores them.
  *
  * Early WS17 drafts stored the second mode as `agent`. Reads still accept
  * those keys and rewrite them to `editor` on the next persist.
@@ -24,6 +29,7 @@ export const LAYOUT_SNAPSHOT_PREFIX = 'layout-state-v3'
 export const LAYOUT_MODE_KEY = 'layout-mode-v1'
 export const LAYOUT_MODE_V2_PREFIX = 'layout-mode-v2'
 export const LAYOUT_PRESET_PREFIX = 'layout-preset-v1'
+export const LAYOUT_PRESET_STATE_PREFIX = 'layout-preset-state-v1'
 export const LEGACY_V2_KEY = 'layout-state-v2'
 export const LEGACY_V1_KEY = 'layout-state-v1'
 
@@ -43,8 +49,17 @@ export function snapshotKey(mode: WorkspaceMode, projectPath?: string | null): s
   return keyFor(LAYOUT_SNAPSHOT_PREFIX, mode, projectPath)
 }
 
-export function presetKey(mode: WorkspaceMode): string {
-  return `${LAYOUT_PRESET_PREFIX}:${mode}`
+export function presetKey(mode: WorkspaceMode, projectPath?: string | null): string {
+  return keyFor(LAYOUT_PRESET_PREFIX, mode, projectPath)
+}
+
+/** The name is encoded because a custom preset's may contain the `:` separator. */
+export function presetStateKey(
+  mode: WorkspaceMode,
+  name: string,
+  projectPath?: string | null
+): string {
+  return keyFor(`${LAYOUT_PRESET_STATE_PREFIX}:${mode}`, encodeURIComponent(name), projectPath)
 }
 
 export function modeKey(spaceKey?: string | null): string {
@@ -134,6 +149,11 @@ export function writeStoredMode(mode: WorkspaceMode, spaceKey?: string | null): 
   return setItem(modeKey(spaceKey), mode)
 }
 
+/** The preset this project last used, without the fallback to the global one. */
+export function readProjectPreset(mode: WorkspaceMode, projectPath: string): string | null {
+  return getItem(presetKey(mode, projectPath))
+}
+
 export function readStoredPreset(mode: WorkspaceMode): string | null {
   for (const token of tokensFor(mode)) {
     const hit = getItem(`${LAYOUT_PRESET_PREFIX}:${token}`)
@@ -148,6 +168,63 @@ export function writeStoredPreset(mode: WorkspaceMode, name: string): boolean {
     removeItem(`${LAYOUT_PRESET_PREFIX}:${LEGACY_EDITOR_TOKEN}`)
   }
   return ok
+}
+
+export function writeProjectPreset(
+  mode: WorkspaceMode,
+  name: string,
+  projectPath: string
+): boolean {
+  return setItem(presetKey(mode, projectPath), name)
+}
+
+export function hasPresetState(
+  mode: WorkspaceMode,
+  name: string,
+  projectPath?: string | null
+): boolean {
+  return getItem(presetStateKey(mode, name, projectPath)) != null
+}
+
+export function readPresetState(
+  mode: WorkspaceMode,
+  name: string,
+  projectPath?: string | null
+): SerializedDockview | null {
+  const raw = getItem(presetStateKey(mode, name, projectPath))
+  return raw ? parseSnapshot(raw) : null
+}
+
+export function writePresetState(
+  mode: WorkspaceMode,
+  name: string,
+  state: SerializedDockview,
+  projectPath?: string | null
+): boolean {
+  return setItem(presetStateKey(mode, name, projectPath), JSON.stringify(state))
+}
+
+export function removePresetState(
+  mode: WorkspaceMode,
+  name: string,
+  projectPath?: string | null
+): void {
+  removeItem(presetStateKey(mode, name, projectPath))
+}
+
+/** Every project's state for a preset: a deleted preset's must not reach a new one of that name. */
+export function removePresetStateEverywhere(mode: WorkspaceMode, name: string): void {
+  const base = presetStateKey(mode, name)
+  const keys: string[] = []
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i)
+      if (key && (key === base || key.startsWith(`${base}:`))) keys.push(key)
+    }
+  } catch {
+    // Storage is unavailable, so there is nothing to remove.
+  }
+  for (const key of keys) removeItem(key)
 }
 
 export interface LegacyLayoutRead {

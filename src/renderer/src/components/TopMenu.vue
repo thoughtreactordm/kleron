@@ -265,21 +265,38 @@
                 <div class="py-5 text-center text-xs text-muted">No matching presets</div>
               </template>
               <template #footer>
-                <UButton
-                  label="Save current layout…"
-                  icon="i-tabler-plus"
-                  size="xs"
-                  variant="ghost"
-                  color="neutral"
-                  block
-                  :ui="{ base: 'justify-start' }"
-                  @click="
-                    () => {
-                      presetOpen = false
-                      promptSavePreset()
-                    }
-                  "
-                />
+                <div class="flex w-full flex-col">
+                  <UButton
+                    label="Save current layout…"
+                    icon="i-tabler-plus"
+                    size="xs"
+                    variant="ghost"
+                    color="neutral"
+                    block
+                    :ui="{ base: 'justify-start' }"
+                    @click="
+                      () => {
+                        presetOpen = false
+                        promptSavePreset()
+                      }
+                    "
+                  />
+                  <UButton
+                    label="Reset current preset"
+                    icon="i-tabler-restore"
+                    size="xs"
+                    variant="ghost"
+                    color="neutral"
+                    block
+                    :ui="{ base: 'justify-start' }"
+                    @click="
+                      () => {
+                        presetOpen = false
+                        void layoutStore.resetActivePreset()
+                      }
+                    "
+                  />
+                </div>
               </template>
             </UCommandPalette>
           </template>
@@ -378,7 +395,10 @@
     :ui="{ footer: 'justify-end' }"
   >
     <template #body>
-      <UFormField label="Preset name">
+      <UFormField
+        label="Preset name"
+        :error="savePresetNameTaken && 'A built-in preset already has this name.'"
+      >
         <UInput
           v-model="savePresetName"
           placeholder="e.g. My Layout"
@@ -398,7 +418,7 @@
       <UButton
         label="Save"
         color="primary"
-        :disabled="!savePresetName.trim()"
+        :disabled="!savePresetName.trim() || savePresetNameTaken"
         @click="confirmSavePreset"
       />
     </template>
@@ -482,7 +502,7 @@ import { useAppStore } from '@renderer/stores/app'
 import { useChatStore } from '@renderer/stores/chat'
 import { useCodeStore } from '@renderer/stores/code'
 import { useCommandPaletteStore } from '@renderer/stores/commandPalette'
-import { useLayoutStore, presetsForMode } from '@renderer/stores/layout'
+import { useLayoutStore, presetsForMode, BUILT_IN_PRESETS } from '@renderer/stores/layout'
 import { storeToRefs } from 'pinia'
 import { useOnboardingStore } from '@renderer/stores/onboarding'
 import type { LayoutPresetName } from '@renderer/stores/layout'
@@ -1084,6 +1104,9 @@ const presetIcons: Record<LayoutPresetName, string> = {
 
 const savePresetName = ref('')
 const showSavePresetModal = ref(false)
+const savePresetNameTaken = computed(() =>
+  BUILT_IN_PRESETS.includes(savePresetName.value.trim() as LayoutPresetName)
+)
 
 function promptSavePreset(): void {
   savePresetName.value = ''
@@ -1092,7 +1115,7 @@ function promptSavePreset(): void {
 
 async function confirmSavePreset(): Promise<void> {
   const name = savePresetName.value.trim()
-  if (!name) return
+  if (!name || savePresetNameTaken.value) return
   try {
     await layoutStore.saveCustomPreset(name)
     showSavePresetModal.value = false
@@ -1113,10 +1136,14 @@ interface PresetPaletteItem extends CommandPaletteItem {
   active: boolean
 }
 
+function presetDescription(name: string, fallback: string): string {
+  return layoutStore.keptPresets.includes(name) ? 'Opens as you left it' : fallback
+}
+
 const presetPaletteGroups = computed<CommandPaletteGroup[]>(() => {
   const builtIn: PresetPaletteItem[] = presetsForMode(workspaceMode.value).map((name) => ({
     label: name,
-    description: 'Built-in layout',
+    description: presetDescription(name, 'Built-in layout'),
     icon: presetIcons[name],
     presetName: name,
     custom: false,
@@ -1125,7 +1152,7 @@ const presetPaletteGroups = computed<CommandPaletteGroup[]>(() => {
 
   const custom: PresetPaletteItem[] = layoutStore.customPresetNames.map((name) => ({
     label: name,
-    description: 'Custom saved layout',
+    description: presetDescription(name, 'Custom saved layout'),
     icon: 'i-tabler-layout-grid',
     presetName: name,
     custom: true,
