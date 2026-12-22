@@ -929,6 +929,125 @@ const okHook = async (): Promise<AgyEditHook> => ({
   close: async () => {}
 })
 
+describe('AgyAcpChat in a multi-root workspace', () => {
+  const PM_ROOT = '/work/app'
+  const SITE = '/work/site'
+
+  /** Advertise the capability live agy 1.6.1 does. */
+  const withDirs = (entries: FixtureEntry[]): FixtureEntry[] => {
+    const out = structuredClone(entries)
+    const init = out
+      .flatMap((e) => (e.dir === 'agent' ? [e.msg.result] : []))
+      .find((r) => !!(r as { agentCapabilities?: unknown } | undefined)?.agentCapabilities) as {
+      agentCapabilities: Record<string, unknown>
+    }
+    init.agentCapabilities.sessionCapabilities = { load: {}, additionalDirectories: {} }
+    return out
+  }
+  const readAsk = (path: string): FixtureEntry => ({
+    dir: 'agent',
+    t: 0,
+    msg: {
+      jsonrpc: '2.0',
+      id: 7001,
+      method: 'session/request_permission',
+      params: {
+        sessionId: SESSION_ID,
+        toolCall: {
+          toolCallId: 'read-1',
+          title: 'File polish.css',
+          kind: 'read',
+          locations: [{ path }],
+          rawInput: { Path: path }
+        },
+        options: [
+          { optionId: 'allow', name: 'Allow', kind: 'allow_once' },
+          { optionId: 'deny', name: 'Deny', kind: 'reject_once' }
+        ]
+      }
+    } as WireMessage
+  })
+  const paramsOf = (h: Harness, method: string): Record<string, unknown> =>
+    h.spawned[0].fake.received.find((r) => r.method === method)!.params as Record<string, unknown>
+
+  it('opens on a secondary folder with the PM root as an extra root', async () => {
+    const asked: unknown[] = []
+    const h = (current = harness([withDirs(scripted({ setConfig: 1 }))], {
+      additionalDirectories: (opts) => {
+        asked.push(opts)
+        return [PM_ROOT]
+      }
+    }))
+    await h.chat.start({ conversationId: 'c', cwd: SITE })
+    expect(asked).toEqual([{ cwd: SITE, projectRoot: undefined }])
+    expect(paramsOf(h, 'session/new')).toMatchObject({
+      cwd: SITE,
+      additionalDirectories: [PM_ROOT]
+    })
+  })
+
+  it('sends the extra roots again when it reloads a session', async () => {
+    const entries = fixture('login-load-b')
+    const h = (current = harness([entries], { additionalDirectories: () => [PM_ROOT] }))
+    const load = entries
+      .flatMap((e) => (e.dir === 'client' ? [e.msg] : []))
+      .find((msg) => msg.method === 'session/load')!
+    const { sessionId } = load.params as { sessionId: string }
+    await h.chat.start({ conversationId: 'c', cwd: cwdOf(entries), resumeSessionId: sessionId })
+    expect(paramsOf(h, 'session/load')).toMatchObject({ additionalDirectories: [PM_ROOT] })
+  })
+
+  it.each([
+    ['lets the user decide on a sibling-folder read', [PM_ROOT], 'allow'],
+    ['refuses the same read when the folder is not a root', [], 'deny']
+  ])('%s', async (_name, dirs, optionId) => {
+    const requestDecision = vi.fn(async () => ({ requestId: 'r', behavior: 'allow' as const }))
+    const h = (current = harness(
+      [
+        withDirs(
+          scripted({ setConfig: 1, turn: [readAsk(`${PM_ROOT}/src/polish.css`), say('Done.')] })
+        )
+      ],
+      { additionalDirectories: () => dirs, requestDecision }
+    ))
+    await h.chat.start({ conversationId: 'c', cwd: SITE })
+    h.chat.sendUser('c', 'read it')
+    await until(() => h.of('turn:end').length === 1)
+    const ask = h.spawned[0].fake.exchanges.find((x) => x.method === 'session/request_permission')
+    expect(ask?.reply).toEqual({ outcome: { outcome: 'selected', optionId } })
+    expect(requestDecision).toHaveBeenCalledTimes(dirs.length)
+  })
+
+  it('gives the steer the enforced roots, and keeps the param from an agent without it', async () => {
+    const modeSteer = vi.fn(() => null)
+    const h = (current = harness([scripted({ setConfig: 1, turn: [say('Done.')] })], {
+      additionalDirectories: () => [PM_ROOT],
+      modeSteer,
+      attachMcp: async () => ({
+        server: { type: 'http', name: 'kleron', url: 'http://127.0.0.1:1/mcp', headers: [] },
+        release: () => {}
+      })
+    }))
+    await h.chat.start({ conversationId: 'c', cwd: SITE })
+    h.chat.sendUser('c', 'hi')
+    await until(() => h.of('turn:end').length === 1)
+    expect(paramsOf(h, 'session/new')).not.toHaveProperty('additionalDirectories')
+    expect(modeSteer).toHaveBeenCalledWith(SITE, 'c', undefined, [SITE, PM_ROOT])
+  })
+
+  it('never widens a gated run', async () => {
+    const additionalDirectories = vi.fn(() => [PM_ROOT])
+    const h = (current = harness([withDirs(scripted({ setConfig: 1 }))], {
+      signIn: KEY,
+      attachEditHook: okHook,
+      additionalDirectories
+    }))
+    await h.chat.start({ conversationId: 'c', cwd: SITE, toolGate: GATE })
+    expect(additionalDirectories).not.toHaveBeenCalled()
+    expect(paramsOf(h, 'session/new')).not.toHaveProperty('additionalDirectories')
+  })
+})
+
 describe('AgyAcpChat gated (a Familiar run)', () => {
   it('refuses the Google subscription before spawning agy', async () => {
     const h = (current = harness([scripted({ setConfig: 1 })], { attachEditHook: okHook }))

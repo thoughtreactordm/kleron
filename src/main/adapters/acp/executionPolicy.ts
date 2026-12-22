@@ -5,9 +5,8 @@
  * operations".
  *
  * - **Allowed roots** are the conversation's resolved cwd (a worktree included)
- *   plus any extra workspace root Kleron also sent the agent as
- *   `additionalDirectories`. Nothing else, so the agent is never handed a root
- *   it wasn't told about.
+ *   plus the workspace's other folders, which the agent is told about in its
+ *   steer and, where it supports it, as `additionalDirectories`.
  * - **Paths** must be absolute and land inside a root on their *real* path:
  *   agents send them un-normalized (`/ws/../outside.txt`), and a symlink inside
  *   a root that points out of it is an escape.

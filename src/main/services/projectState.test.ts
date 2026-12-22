@@ -7,6 +7,8 @@ import {
   assertWithinWorkspace,
   checkWithinWorkspace,
   addFolder,
+  getAdditionalWorkspaceDirs,
+  setActiveRepo,
   getActiveRepoPath,
   getPmRoot,
   getWorkspace,
@@ -244,6 +246,46 @@ describe('getWorkspaceSteer — the multi-root agent steer (WS19-15)', () => {
     expect(steer).toContain('lib')
     expect(steer).toContain('(PM root, active repo)')
     expect(steer).toContain('kleron_workspace_info')
+  })
+})
+
+describe('getAdditionalWorkspaceDirs — sibling folders for a session', () => {
+  const LIB = path.resolve('/other/lib')
+
+  const multiRoot = (): string => {
+    showOnlyFolder(ROOT)
+    const added = addFolder(LIB)
+    if (!added.ok) throw new Error('folder not added')
+    return added.folder.id
+  }
+
+  it('gives the PM root to a session in a secondary active repo, and the reverse', () => {
+    const folderId = multiRoot()
+    setActiveRepo({ kind: 'folder', folderId })
+    expect(getAdditionalWorkspaceDirs({ cwd: LIB })).toEqual([ROOT])
+    expect(getAdditionalWorkspaceDirs({ cwd: ROOT })).toEqual([LIB])
+  })
+
+  it('uses the space that owns the cwd, not the visible one', () => {
+    multiRoot()
+    showWorkspace(buildSingleFolderWorkspace(path.resolve('/elsewhere'))!)
+    expect(getAdditionalWorkspaceDirs({ cwd: LIB })).toEqual([ROOT])
+  })
+
+  it('keeps bound, worktree and unowned sessions to their own folder', () => {
+    const folderId = multiRoot()
+    const worktree = path.join(LIB, '.claude', 'worktrees', 'wt-1')
+    setActiveRepo({ kind: 'worktree', folderId, path: worktree, branch: 'wt/1' })
+    expect(getAdditionalWorkspaceDirs({ cwd: worktree })).toEqual([])
+    expect(getAdditionalWorkspaceDirs({ cwd: LIB, projectRoot: ROOT })).toEqual([])
+    expect(getAdditionalWorkspaceDirs({ cwd: path.resolve('/elsewhere') })).toEqual([])
+    expect(getAdditionalWorkspaceDirs({ cwd: '' })).toEqual([])
+  })
+
+  it('leaves out folders this window could not claim', () => {
+    multiRoot()
+    getWorkspace()!.folders[0].available = false
+    expect(getAdditionalWorkspaceDirs({ cwd: LIB })).toEqual([])
   })
 })
 

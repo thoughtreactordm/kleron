@@ -13,6 +13,7 @@ import { openGateHook } from '../../services/gateHook'
 import { kleronMcpService } from '../../services/KleronMcpService'
 import { bindAcpSessionMcp, releaseSessionMcp } from '../../services/sessionMcp'
 import { raiseTurnQuestion, requestKleronDecision } from '../../services/requestKleronDecision'
+import { getAdditionalWorkspaceDirs } from '../../services/projectState'
 import { settingsService } from '../../services/SettingsService'
 import { secretsReady } from '../../services/secretsHost'
 import { broadcast, queueBroadcast } from '../../services/windowBroadcast'
@@ -190,11 +191,12 @@ export const agyAcpChat = new AgyAcpChat({
     if (!hook) throw new Error("Antigravity's recipe has no tool hook")
     return { env: hook.env, close: hook.close }
   },
-  modeSteer: (cwd, conversationId, projectRoot) =>
+  additionalDirectories: getAdditionalWorkspaceDirs,
+  modeSteer: (cwd, conversationId, projectRoot, roots) =>
     sessionSteer(cwd, conversationId, {
       projectRoot,
       includeDelegator: true,
-      workspaceBoundary: true
+      workspaceRoots: roots
     }),
   onSessionEnd: (conversationId) => {
     disposeLogWatchdog(conversationId)

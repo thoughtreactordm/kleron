@@ -13,6 +13,8 @@ import {
 import { settingsService } from '../services/SettingsService'
 import { squadSessionSteer } from '../familiar/squad/squadThreads'
 import { currentDelegatorSteer } from '../services/delegate/sessionDelegatorSteer'
+import { getWorkspaceSteer, workspaceOfLiveRoot } from '../services/projectState'
+import { isIsolationWorktree } from '../util/resolveCwd'
 
 /**
  * Labels of the switched-off features: tiered booleans that are on by default
@@ -64,7 +66,7 @@ export function experienceModeSteer(
  * they're already there.
  */
 export function worktreeIsolationSteer(cwd: string | undefined): string | null {
-  if (!cwd || !/[\\/]\.claude[\\/]worktrees[\\/]/.test(cwd)) return null
+  if (!isIsolationWorktree(cwd)) return null
   return (
     "You are working in an isolated git worktree, not in the user's project checkout. Your " +
     'changes stay here until the user reviews them and chooses Apply in Kleron, which stages ' +
@@ -92,12 +94,21 @@ export function currentExperienceModeSteer(cwd?: string): string | null {
 /**
  * Standing workspace-confinement guidance for ACP sessions where a rejected
  * permission ask ends the turn without carrying the policy reason back to
- * the agent.
+ * the agent. `roots` are the folders Kleron enforces for this session.
  */
-export const WORKSPACE_BOUNDARY_STEER =
-  'Workspace boundary: Kleron confines file reads, edits, and shell commands to the active workspace. ' +
-  'If you need a file outside the workspace, do not call a file tool on it — tell the user the exact path ' +
-  'and suggest pinning it in chat or copying it into the workspace.'
+export function workspaceBoundarySteer(roots: readonly string[]): string {
+  const scope =
+    roots.length > 1
+      ? 'these workspace folders, and all of them are in bounds:\n' +
+        `${roots.map((root) => `- ${root}`).join('\n')}\n` +
+        'Use absolute paths for folders other than your working directory. '
+      : 'the active workspace. '
+  return (
+    `Workspace boundary: Kleron confines file reads, edits, and shell commands to ${scope}` +
+    'If you need a file outside the workspace, do not call a file tool on it — tell the user the exact path ' +
+    'and suggest pinning it in chat or copying it into the workspace.'
+  )
+}
 
 /**
  * What a session's system prompt carries from Kleron's own state: the mode
@@ -107,13 +118,20 @@ export const WORKSPACE_BOUNDARY_STEER =
 export function sessionSteer(
   cwd?: string,
   conversationId?: string,
-  opts?: { projectRoot?: string; includeDelegator?: boolean; workspaceBoundary?: boolean }
+  opts?: {
+    projectRoot?: string
+    includeDelegator?: boolean
+    /** The folders an ACP session may touch, its cwd first; adds the workspace steers. */
+    workspaceRoots?: readonly string[]
+  }
 ): string | null {
+  const roots = opts?.workspaceRoots
   return (
     [
       currentExperienceModeSteer(cwd),
+      roots && roots.length > 1 ? getWorkspaceSteer(workspaceOfLiveRoot(roots[0])) : null,
       opts?.includeDelegator ? currentDelegatorSteer({ cwd, projectRoot: opts.projectRoot }) : null,
-      opts?.workspaceBoundary ? WORKSPACE_BOUNDARY_STEER : null,
+      roots ? workspaceBoundarySteer(roots) : null,
       squadSessionSteer(conversationId)
     ]
       .filter(Boolean)
