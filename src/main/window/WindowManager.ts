@@ -207,7 +207,8 @@ export function setupApplicationMenu(): void {
   Menu.setApplicationMenu(Menu.buildFromTemplate([macAppMenu, ...schemaMenus]))
 }
 
-const TRAFFIC_LIGHTS = { x: 52, y: 19 }
+// Clears the 40px logo button (x=12..52 in the 64px cell) with an 8px gap.
+const TRAFFIC_LIGHTS = { x: 60, y: 19 }
 
 export function createWindow(opts: { hidden?: boolean } = {}): void {
   resetCloseGuard()
