@@ -6,6 +6,9 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import { CodexAppServerSession } from '../appServerSession'
 import { CODEX_SESSION_HOOK_KEY } from '../hookTrust'
 
+import { resolve } from 'path'
+import { addFolder } from '../../../services/projectState'
+import { closeAllSpaces, showOnlyFolder } from '../../../services/__tests__/spaceFixtures'
 vi.mock('../account', () => ({ watchAccount: () => () => {} }))
 vi.mock('../telemetry', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../telemetry')>()),
@@ -46,7 +49,10 @@ vi.mock('../../../platform/environment', () => ({ buildAgentSpawnEnv: () => ({})
 vi.mock('../../../platform/executable', () => ({
   resolveSpawnTarget: (command: string, args: string[]) => ({ command, args })
 }))
-vi.mock('../../../util/resolveCwd', () => ({ resolveAgentCwd: (cwd: string) => cwd }))
+vi.mock('../../../util/resolveCwd', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../util/resolveCwd')>()),
+  resolveAgentCwd: (cwd: string) => cwd
+}))
 vi.mock('../../../services/sessionMcp', () => ({
   bindCliSessionMcp: async ({ conversationId: id }: { conversationId: string }) => ({
     endpoint: { sessionToken: id },
@@ -126,6 +132,46 @@ it('runs Default-mode turns sandboxed even with the sandbox setting off', async 
     sandboxPolicy: { type: 'workspaceWrite', networkAccess: false }
   })
   session.stop('s')
+})
+
+it('lets a sandboxed chat write to, and ask about, the workspace siblings only', async () => {
+  const site = resolve('/w-site')
+  const app = resolve('/w-app')
+  showOnlyFolder(site)
+  addFolder(app)
+  const session = new CodexAppServerSession()
+  const server = fake()
+  h.spawn.mockReturnValueOnce(server.child)
+  const started = session.start({ conversationId: 'm', cwd: site })
+  await vi.waitFor(() => expect(server.sent).toHaveLength(1))
+  reply(server, 1, { userAgent: 'fake' })
+  await vi.waitFor(() => expect(server.sent[2]).toMatchObject({ method: 'thread/start' }))
+  reply(server, 2, { thread: { id: 't' } })
+  await started
+  session.setPermissionMode('m', 'default')
+  session.sendUser('m', 'hi')
+  await vi.waitFor(() => expect(server.sent.at(-1)).toMatchObject({ method: 'turn/start' }))
+  expect(server.sent.at(-1)!.params).toMatchObject({
+    sandboxPolicy: { type: 'workspaceWrite', writableRoots: [app] }
+  })
+  reply(server, 3, { turn: { id: 'turn' } })
+  const ask = (id: number, cwd: string): void => {
+    server.child.stdout.push(
+      JSON.stringify({
+        id,
+        method: 'item/commandExecution/requestApproval',
+        params: { threadId: 't', turnId: 'turn', itemId: `i${id}`, command: 'echo', cwd }
+      }) + '\n'
+    )
+  }
+  ask(8, resolve('/elsewhere'))
+  await vi.waitFor(() =>
+    expect(server.sent.at(-1)).toEqual({ id: 8, result: { decision: 'decline' } })
+  )
+  ask(9, app)
+  await vi.waitFor(() => expect(session.pendingPermission('m')?.permission).toBeDefined())
+  session.stop('m')
+  closeAllSpaces()
 })
 
 it('runs Auto turns with full access when the sandbox setting is off', async () => {

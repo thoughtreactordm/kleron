@@ -43,6 +43,7 @@ import { isToolRejection } from './providerErrors'
 import { resolveProvider } from './providers/resolve'
 import { buildToolCatalog } from './tools/catalog'
 import { sessionSteer } from '../../kleron-tools/modeSteer'
+import { getAdditionalWorkspaceDirs } from '../../services/projectState'
 import { ollamaKeepAliveValue } from '../../../shared/ollama'
 import type { ResolvedOllamaRuntime } from '../../../shared/ollamaRuntime'
 import { ollamaRuntimeFor } from '../../services/ollamaRuntime'
@@ -456,7 +457,8 @@ export class HttpAgenticSession {
     kleronGate: KleronToolGateInput | null,
     capabilities: AdapterCapabilities,
     cwd: string,
-    conversationId: string
+    conversationId: string,
+    extraRoots: readonly string[]
   ): string | null {
     const lines = [
       'You are an agent inside Kleron, a desktop development workspace. You have tools to read and' +
@@ -476,7 +478,7 @@ export class HttpAgenticSession {
       )
     }
     if (kleronGate) {
-      const modeSteer = sessionSteer(cwd, conversationId)
+      const modeSteer = sessionSteer(cwd, conversationId, { workspaceRoots: [cwd, ...extraRoots] })
       if (modeSteer) lines.push(modeSteer)
     }
     if (capabilities.usesMarkerFallback) {
@@ -938,6 +940,11 @@ export class HttpAgenticSession {
     this.refreshKleronGate(entry)
   }
 
+  /** The workspace's other folders the chat may use; a gated run stays in its own. */
+  private extraRoots(entry: HttpSessionEntry): string[] {
+    return entry.toolGate ? [] : getAdditionalWorkspaceDirs(entry)
+  }
+
   /** Recompute the gate from current settings and swap in the matching system prompt. */
   private refreshKleronGate(entry: HttpSessionEntry): void {
     entry.kleronGate = this.kleronGateFor(
@@ -951,7 +958,8 @@ export class HttpAgenticSession {
       entry.kleronGate,
       entry.capabilities,
       entry.cwd,
-      entry.conversationId
+      entry.conversationId,
+      this.extraRoots(entry)
     )
     // The base prompt is the leading system message; a checkpoint or plan
     // block may lead instead (a hydrated history), and stays.
@@ -1065,7 +1073,10 @@ export class HttpAgenticSession {
     // Snapshot the prior body for write_file BEFORE emit + execute so the
     // renderer can show a true before/after slice mid-stream (WS10-7).
     if (toolName === 'write_file') {
-      input = await attachWriteFileBeforeSnapshot(input, entry.cwd)
+      input = await attachWriteFileBeforeSnapshot(input, {
+        cwd: entry.cwd,
+        extraRoots: this.extraRoots(entry)
+      })
     }
 
     const eventType =
@@ -1082,7 +1093,11 @@ export class HttpAgenticSession {
       message: describeToolUse(toolName, input)
     })
 
-    const result = await dispatchToolCall(toolName, input, { cwd: entry.cwd, signal })
+    const result = await dispatchToolCall(toolName, input, {
+      cwd: entry.cwd,
+      extraRoots: this.extraRoots(entry),
+      signal
+    })
     this.emitToolResult(entry, call.id, result.content, result.isError)
     return result
   }

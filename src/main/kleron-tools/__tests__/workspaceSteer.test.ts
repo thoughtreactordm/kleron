@@ -13,7 +13,7 @@ const SITE = path.resolve('/work/site')
 
 afterEach(closeAllSpaces)
 
-describe('workspace steers for ACP sessions', () => {
+describe('workspace steers', () => {
   it('lists every enforced folder as in bounds', () => {
     const steer = workspaceBoundarySteer([SITE, APP])
     expect(steer).toContain(`- ${SITE}\n- ${APP}`)
@@ -29,17 +29,31 @@ describe('workspace steers for ACP sessions', () => {
     const added = addFolder(SITE)
     if (!added.ok) throw new Error('folder not added')
     setActiveRepo({ kind: 'folder', folderId: added.folder.id })
+    const steer = sessionSteer(SITE, undefined, {
+      workspaceRoots: [SITE, APP],
+      workspaceBoundary: true
+    })
+    expect(steer).toContain('spans 2 folders')
+    expect(steer).toContain(`- app (PM root): ${APP}`)
+    expect(steer).toContain(`- site (active repo): ${SITE}`)
+    expect(steer).toContain('Workspace boundary')
+  })
+
+  it('claims no confinement for a brand Kleron does not confine', () => {
+    showOnlyFolder(APP)
+    addFolder(SITE)
     const steer = sessionSteer(SITE, undefined, { workspaceRoots: [SITE, APP] })
     expect(steer).toContain('spans 2 folders')
-    expect(steer).toContain('- app (PM root)')
-    expect(steer).toContain('- site (active repo)')
-    expect(steer).toContain(`- ${APP}`)
+    expect(steer).not.toContain('Workspace boundary')
   })
 
   it('says nothing of siblings to a session confined to one root', () => {
     showOnlyFolder(APP)
     addFolder(SITE)
-    const steer = sessionSteer(SITE, undefined, { workspaceRoots: [SITE] })
+    const steer = sessionSteer(SITE, undefined, {
+      workspaceRoots: [SITE],
+      workspaceBoundary: true
+    })
     expect(steer).not.toContain('spans 2 folders')
     expect(steer).not.toContain(APP)
   })

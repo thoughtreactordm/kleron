@@ -106,6 +106,8 @@ vi.mock('../../../kleron-tools/modeSteer', () => ({
 vi.mock('../../../services/gateHook', () => ({ openGateHook: async () => null }))
 
 const { CursorExecSession } = await import('../session')
+const { addFolder } = await import('../../../services/projectState')
+const { closeAllSpaces, showOnlyFolder } = await import('../../../services/__tests__/spaceFixtures')
 
 const sessions: InstanceType<typeof CursorExecSession>[] = []
 afterEach(() => {
@@ -132,6 +134,32 @@ describe('Cursor chat sandbox (chat.cursorSandbox, retired in WS11-10)', () => {
     session.sendUser('s1', 'hi')
     expect(procs[0].args).toEqual(expect.arrayContaining(['--force', '--trust']))
     expect(procs[0].args).not.toContain('--sandbox')
+  })
+})
+
+describe('Cursor chat in a multi-root workspace', () => {
+  afterEach(closeAllSpaces)
+
+  it('adds the sibling folders to a chat, but not to a bound or headless run', async () => {
+    const site = mkdtempSync(join(tmpdir(), 'cursor-site-'))
+    const app = mkdtempSync(join(tmpdir(), 'cursor-app-'))
+    showOnlyFolder(app)
+    addFolder(site)
+    const session = newSession()
+    await session.start({ conversationId: 'chat', cwd: site })
+    session.sendUser('chat', 'hi')
+    expect(procs[0].args[procs[0].args.indexOf('--add-dir') + 1]).toBe(app)
+
+    await session.start({ conversationId: 'bound', cwd: site, projectRoot: app })
+    session.sendUser('bound', 'hi')
+    await session.start({
+      conversationId: 'headless',
+      cwd: site,
+      permissionHandler: (async () => ({ behavior: 'deny' })) as never
+    })
+    session.sendUser('headless', 'hi')
+    expect(procs).toHaveLength(3)
+    for (const proc of procs.slice(1)) expect(proc.args).not.toContain('--add-dir')
   })
 })
 

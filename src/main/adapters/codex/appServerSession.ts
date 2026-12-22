@@ -511,7 +511,7 @@ export class CodexAppServerSession extends CodexExecSession {
             sandboxPolicy: entry.sandboxed
               ? {
                   type: 'workspaceWrite',
-                  writableRoots: codexGitWritableRoots(entry.cwd),
+                  writableRoots: [...codexGitWritableRoots(entry.cwd), ...this.siblingDirs(entry)],
                   networkAccess: false
                 }
               : { type: 'dangerFullAccess' },
@@ -601,7 +601,7 @@ export class CodexAppServerSession extends CodexExecSession {
       data.networkApprovalContext != null
     )
       return decline()
-    const roots = [entry.cwd]
+    const roots = [entry.cwd, ...this.siblingDirs(entry)]
     let toolInput: Record<string, unknown>
     const shell = method === 'item/commandExecution/requestApproval'
     if (shell) {

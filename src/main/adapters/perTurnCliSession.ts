@@ -30,6 +30,7 @@ import { kleronMcpInteractionBroker } from '../services/KleronMcpInteractionBrok
 import { sessionSteer } from '../kleron-tools/modeSteer'
 import type { AgentBrand, KleronMcpEndpoint } from '../../shared/adapters/types'
 import { STREAM_TERMINAL_PREFIX } from '../../shared/streamEvents'
+import { getAdditionalWorkspaceDirs } from '../services/projectState'
 import { openGateHook, type OpenGateHook } from '../services/gateHook'
 import { answerToolHook } from '../services/delegate/shellGate'
 import type { StreamSessionStartOpts, ClaudePermissionMode } from '../services/ClaudeStreamSession'
@@ -38,6 +39,10 @@ export interface PerTurnSessionEntry extends SessionEntryBase {
   conversationId: string
   terminalId: string
   cwd: string
+  /** The PM root the session is bound to; unset for a chat on the open project. */
+  projectRoot: string | undefined
+  /** A Familiar or headless run, which never leaves its own folder. */
+  gated: boolean
   model: string | undefined
   effort: string | undefined
   agentLabel: string
@@ -112,6 +117,11 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
   /** Runs on stop, after the bridge is revoked. */
   protected onStop?(entry: E): void
 
+  /** The workspace's other folders this session may work in, read fresh each turn. */
+  protected siblingDirs(entry: E): string[] {
+    return entry.gated ? [] : getAdditionalWorkspaceDirs(entry)
+  }
+
   protected slog(event: string, conversationId: string, meta?: Record<string, unknown>): void {
     console.log(
       `[${this.logTag}] ${JSON.stringify({ event, conversationId, ts: Date.now(), ...meta })}`
@@ -127,7 +137,9 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
    */
   protected withModeSteer(entry: E, text: string): string {
     if (!entry.mcpToken) return text
-    const steer = sessionSteer(entry.cwd, entry.conversationId)
+    const steer = sessionSteer(entry.cwd, entry.conversationId, {
+      workspaceRoots: [entry.cwd, ...this.siblingDirs(entry)]
+    })
     if (!steer || steer === entry.modeSteerSent) return text
     entry.modeSteerSent = steer
     return `<kleron-context>\n${steer}\n</kleron-context>\n\n${text}`
@@ -151,6 +163,8 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
       conversationId,
       terminalId,
       cwd,
+      projectRoot: opts.projectRoot,
+      gated: !!opts.toolGate || !!opts.permissionHandler,
       model,
       effort,
       agentLabel,

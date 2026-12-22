@@ -100,8 +100,7 @@ export function workspaceBoundarySteer(roots: readonly string[]): string {
   const scope =
     roots.length > 1
       ? 'these workspace folders, and all of them are in bounds:\n' +
-        `${roots.map((root) => `- ${root}`).join('\n')}\n` +
-        'Use absolute paths for folders other than your working directory. '
+        `${roots.map((root) => `- ${root}`).join('\n')}\n`
       : 'the active workspace. '
   return (
     `Workspace boundary: Kleron confines file reads, edits, and shell commands to ${scope}` +
@@ -121,8 +120,10 @@ export function sessionSteer(
   opts?: {
     projectRoot?: string
     includeDelegator?: boolean
-    /** The folders an ACP session may touch, its cwd first; adds the workspace steers. */
+    /** The folders the session may work in, its cwd first; more than one adds the workspace steer. */
     workspaceRoots?: readonly string[]
+    /** Kleron enforces `workspaceRoots` on every tool call (ACP), so say so. */
+    workspaceBoundary?: boolean
   }
 ): string | null {
   const roots = opts?.workspaceRoots
@@ -131,7 +132,7 @@ export function sessionSteer(
       currentExperienceModeSteer(cwd),
       roots && roots.length > 1 ? getWorkspaceSteer(workspaceOfLiveRoot(roots[0])) : null,
       opts?.includeDelegator ? currentDelegatorSteer({ cwd, projectRoot: opts.projectRoot }) : null,
-      roots ? workspaceBoundarySteer(roots) : null,
+      roots && opts?.workspaceBoundary ? workspaceBoundarySteer(roots) : null,
       squadSessionSteer(conversationId)
     ]
       .filter(Boolean)

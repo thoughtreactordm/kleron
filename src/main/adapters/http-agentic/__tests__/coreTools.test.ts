@@ -30,16 +30,50 @@ describe('core tools', () => {
   })
 
   it('attachWriteFileBeforeSnapshot captures prior body or null for new files', async () => {
-    const missing = await attachWriteFileBeforeSnapshot({ path: 'nope.txt', content: 'x' }, dir)
+    const missing = await attachWriteFileBeforeSnapshot(
+      { path: 'nope.txt', content: 'x' },
+      { cwd: dir }
+    )
     expect(missing.before_content).toBeNull()
 
     await fs.writeFile(join(dir, 'exists.txt'), 'prior')
     const existing = await attachWriteFileBeforeSnapshot(
       { path: 'exists.txt', content: 'next' },
-      dir
+      { cwd: dir }
     )
     expect(existing.before_content).toBe('prior')
     expect(existing.content).toBe('next')
+  })
+
+  it('reaches sibling folders by absolute path, and nothing beyond them', async () => {
+    const site = join(dir, 'site')
+    const app = join(dir, 'app')
+    const other = join(dir, 'other')
+    for (const d of [site, app, other]) await fs.mkdir(d)
+    await fs.writeFile(join(app, 'a.txt'), 'needle')
+    await fs.writeFile(join(other, 'o.txt'), 'needle')
+    await fs.symlink(other, join(app, 'link'), 'junction')
+    const multi = { ...ctx(site), extraRoots: [app] }
+    const path = join(app, 'a.txt')
+
+    expect(await tool('read_file').execute({ path }, multi)).toBe('needle')
+    expect(await tool('list_dir').execute({ path: app }, multi)).toContain('a.txt')
+    // The path grep reports must work as the next call's `path`.
+    const hit = await tool('grep').execute({ pattern: 'needle', path: app }, multi)
+    expect(hit).toBe(`${path.replace(/\\/g, '/')}:1: needle`)
+    await tool('edit_file').execute({ path, old_string: 'needle', new_string: 'pin' }, multi)
+    expect(await attachWriteFileBeforeSnapshot({ path }, multi)).toMatchObject({
+      before_content: 'pin'
+    })
+
+    const escapes = /path escapes the project/
+    await expect(tool('read_file').execute({ path: join(other, 'o.txt') }, multi)).rejects.toThrow(
+      escapes
+    )
+    await expect(
+      tool('write_file').execute({ path: join(app, 'link', 'x.txt'), content: 'x' }, multi)
+    ).rejects.toThrow(escapes)
+    await expect(tool('read_file').execute({ path }, ctx(site))).rejects.toThrow(escapes)
   })
 
   it('edit_file requires a unique match unless replace_all', async () => {
