@@ -69,7 +69,8 @@ import {
   createMessage,
   deleteMessage,
   getChatDatabase,
-  getMessagesByConversation
+  getMessagesByConversation,
+  saveUnfinishedMessage
 } from '../ChatDatabase'
 
 const PROJECT = 'C:/projects/delete-message'
@@ -107,6 +108,72 @@ describe('deleteMessage summary maintenance', () => {
   afterEach(() => {
     closeAllChatDatabases()
     rmSync(join(dir, 'chat'), { recursive: true, force: true })
+  })
+
+  describe('a reply saved while it runs', () => {
+    const part = (text: string): { type: 'text'; text: string } => ({ type: 'text', text })
+    const save = (from: number, ...texts: string[]): boolean =>
+      saveUnfinishedMessage(
+        PROJECT,
+        CONV,
+        { id: 'r1', role: 'agent', content: '', timestamp: 't', parts: texts.map(part) },
+        from
+      )
+    const rows = (): Array<{ id: string; unfinished?: true; parts: unknown[] }> =>
+      getMessagesByConversation(PROJECT, CONV, { unfinished: true }).messages
+    const partRows = (): number =>
+      (
+        getChatDatabase(PROJECT)
+          .prepare("SELECT COUNT(*) AS n FROM message_parts WHERE messageId = 'r1'")
+          .get() as { n: number }
+      ).n
+
+    it('rewrites only from the first changed part', () => {
+      expect(save(0, 'a', 'b')).toBe(true)
+      expect(save(1, 'b2', 'c')).toBe(true)
+      expect(rows().at(-1)).toMatchObject({
+        id: 'r1',
+        unfinished: true,
+        parts: [part('a'), part('b2'), part('c')]
+      })
+    })
+
+    it('stays out of the count, the preview and normal reads until it is finished', () => {
+      const before = summary()
+      save(0, 'a')
+      expect(summary()).toEqual(before)
+      const plain = getMessagesByConversation(PROJECT, CONV)
+      const page = getMessagesByConversation(PROJECT, CONV, {}).messages
+      expect(plain.map((m) => m.id)).toEqual(['u1', 'a1', 'm1'])
+      expect(page.map((m) => m.id)).toEqual(['u1', 'a1', 'm1'])
+      deleteMessage(PROJECT, 'r1')
+      expect(summary()).toEqual(before)
+    })
+
+    it('is replaced in its place by the finished reply, with no rows left over', () => {
+      save(0, 'a', 'b', 'c')
+      add('late', 'user', 'next')
+      createMessage(PROJECT, CONV, {
+        id: 'r1',
+        role: 'agent',
+        content: 'done',
+        timestamp: 't',
+        parts: [part('done')]
+      })
+      expect(rows().map((m) => m.id)).toEqual(['u1', 'a1', 'm1', 'r1', 'late'])
+      expect(rows()[3].unfinished).toBeUndefined()
+      expect(partRows()).toBe(1)
+      expect(summary()).toEqual({ messageCount: 4, lastMessagePreview: 'next' })
+    })
+
+    it('never reopens a finished reply or one whose start is gone', () => {
+      expect(save(2, 'c')).toBe(false)
+      expect(rows()).toHaveLength(3)
+      add('r1', 'agent', 'done')
+      expect(save(0, 'stale')).toBe(true)
+      expect(rows().at(-1)).toMatchObject({ id: 'r1', parts: [] })
+      expect(rows().at(-1)?.unfinished).toBeUndefined()
+    })
   })
 
   it('counts the two messages and not the marker', () => {

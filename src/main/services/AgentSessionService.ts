@@ -144,7 +144,12 @@ export class AgentSessionService {
     const terminalId = `${STREAM_TERMINAL_PREFIX}${conversationId}`
     const events = this.journal.activeTurn(terminalId)
     const prompt = this.resolve(conversationId)?.pendingPermission?.(conversationId)
-    return events ? { terminalId, events: prompt ? [...events, prompt] : events } : null
+    if (!events) return null
+    return {
+      terminalId,
+      events: prompt ? [...events, prompt] : events,
+      ...(this.journal.isTruncated(terminalId) && { truncated: true })
+    }
   }
 
   private implFor(brand: AgentBrand): AgentSessionImpl {

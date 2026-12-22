@@ -31,7 +31,7 @@ import {
 import { kleronOp } from '@renderer/utils/toolPartUi'
 import { useAppStore } from '@renderer/stores/app'
 import { useUsageStore } from '@renderer/stores/usage'
-import { DRAFT_KEY, isBareBrandName, STREAM_PREFIX } from './shared'
+import { DRAFT_KEY, isBareBrandName, joinReplay, samePart, STREAM_PREFIX } from './shared'
 import {
   extractBackgroundTaskId,
   isBackgroundPendingResult
@@ -44,8 +44,14 @@ import {
   injectMCQPart,
   injectPlanPart
 } from '../../utils/chatPostProcess'
+import { createRepeatCollapser, serializeError } from '@shared/diagnostics'
 import type { ConversationState, SessionEndReason, SessionStatus } from './types'
 import type { StreamIngestContext } from './context'
+
+/** How often a running reply is saved, so a crash loses seconds of it and not hours. */
+const SAVE_REPLY_EVERY_MS = 5_000
+
+const unsavedReplies = createRepeatCollapser(60_000)
 
 // eslint-disable-next-line @typescript-eslint/explicit-function-return-type -- the API is the inferred return; see ./context
 export function createStreamIngest(c: StreamIngestContext) {
@@ -638,9 +644,12 @@ export function createStreamIngest(c: StreamIngestContext) {
     if (!state || idx < 0) return
     // A reply still being written keeps its live object; the edit is saved with it.
     if (state.messages[idx].streaming) {
-      for (const p of state.messages[idx].parts ?? []) {
-        if (p.type === 'compaction-divider' && p.checkpointId === checkpointId) p.summary = text
-      }
+      const live = state.messages[idx]
+      live.parts = live.parts?.map((p) =>
+        p.type === 'compaction-divider' && p.checkpointId === checkpointId
+          ? { ...p, summary: text }
+          : p
+      )
       return
     }
     const raw = toRaw(state.messages[idx])
@@ -936,22 +945,34 @@ export function createStreamIngest(c: StreamIngestContext) {
    * which then finds nothing to persist. Main journals the in-flight turn
    * (TurnJournal); feed it through the same ingestion switch as the live stream.
    * The first journaled event is always turn:start, which recreates the bubble
-   * and terminal ownership, so no state is set by hand here.
+   * and terminal ownership. `unfinished` are the replies the chat has rows for but
+   * never finished; the last is this turn's, and the bubble takes over its id and
+   * whatever the journal no longer has.
    */
-  async function replayActiveTurn(conversationId: string): Promise<void> {
+  async function replayActiveTurn(
+    conversationId: string,
+    unfinished: readonly string[] = []
+  ): Promise<void> {
     const snapshot = await window.api.claudeStreamGetActiveTurn(conversationId).catch((err) => {
       console.warn('[chat:replay] failed to fetch active turn snapshot', { conversationId, err })
       return null
     })
+    const state = convStates.get(conversationId)
+    const saved = snapshot && state?.messages.find((m) => m.id === unfinished.at(-1))
+    for (const id of unfinished) if (id !== saved?.id) settleUnfinished(conversationId, id)
     if (!snapshot) return
     // A turn that started in *this* renderer already has its bubble; replaying
     // would duplicate parts. (startAgentMessage marks the conv hydrated, so this
     // path is normally unreachable for such turns — the check is belt-and-braces.)
     if (findStreamingMessage(snapshot.terminalId)) return
-    for (const event of snapshot.events) {
+    if (saved) state!.messages.splice(state!.messages.indexOf(saved), 1)
+    const { head, events } = joinReplay(saved?.parts ?? [], snapshot)
+    for (const event of events) {
       if (event.type === 'agent:permission-request' && event.permission)
         c.ingestPermissionRequest(event.agentId, event.permission)
       else ingestStreamEvent(event)
+      const bubble = saved && event === events[0] && findStreamingMessage(snapshot.terminalId)?.msg
+      if (bubble) Object.assign(bubble, { id: saved.id, timestamp: saved.timestamp, parts: head })
     }
     persistentStreamConvIds.add(conversationId)
   }
@@ -1237,6 +1258,66 @@ export function createStreamIngest(c: StreamIngestContext) {
     }
   }
 
+  const saveTimers = new Map<string, ReturnType<typeof setTimeout>>()
+  /** The parts of each running reply as they were last saved. */
+  const savedParts = new WeakMap<ChatMessage, ChatMessagePart[]>()
+
+  function scheduleReplySave(terminalId: string): void {
+    if (saveTimers.has(terminalId)) return
+    const save = (): void => {
+      saveTimers.delete(terminalId)
+      void saveRunningReply(terminalId)
+    }
+    saveTimers.set(terminalId, setTimeout(save, SAVE_REPLY_EVERY_MS))
+  }
+
+  /** Save what a running reply has so far, from its first changed part on. Never rejects. */
+  async function saveRunningReply(terminalId: string): Promise<void> {
+    // A hidden window gets no animation frames, so the parts may still be buffered.
+    applyBufferedParts(terminalId)
+    const found = findStreamingMessage(terminalId)
+    if (!found || !replyStarted(terminalId, found.convKey)) return
+    const { msg, convKey } = found
+    if (convKey === DRAFT_KEY || closedSpaceConvIds.has(convKey) || isExecutorSessionId(convKey)) {
+      return
+    }
+    const raw = toRaw(msg)
+    const parts = (raw.parts ?? []).map((p) => ({ ...toRaw(p) }))
+    const saved = savedParts.get(raw) ?? []
+    const changed = parts.findIndex((p, i) => !saved[i] || !samePart(saved[i], p))
+    const from = changed === -1 ? parts.length : changed
+    if (from === parts.length && from === saved.length) return
+    savedParts.set(raw, parts)
+    try {
+      if (!(await c.persistUnfinished(convKey, msg, parts, from))) savedParts.delete(raw)
+    } catch (err) {
+      savedParts.delete(raw)
+      const { report, repeats } = unsavedReplies(convKey, Date.now())
+      if (!report) return
+      diagEvent(
+        'chat:persist',
+        'a running reply could not be saved; the next save tries again',
+        {
+          conversationId: convKey,
+          messageId: raw.id,
+          error: serializeError(err),
+          ...(repeats && { repeats })
+        },
+        'warn'
+      )
+    }
+  }
+
+  /** Save a reply that nothing will finish any more, as far as it got. */
+  function settleUnfinished(convKey: string, messageId: string): void {
+    const msg = convStates.get(convKey)?.messages.find((m) => m.id === messageId)
+    if (!msg) return
+    msg.content = buildFlatContent(msg.parts ?? []) || TOOL_CALLS_ONLY_PLACEHOLDER
+    c.persistMessage(convKey, msg)
+      .then((saved) => (saved ? countCompactions(convKey, msg) : undefined))
+      .catch(reportPersistFailure('unfinished reply'))
+  }
+
   /** Append a part to the agent message linked to the given terminal. */
   function appendPart(terminalId: string, part: ChatMessagePart): void {
     // WS20-1 perf harness: per-delta buffering cost. Noop unless enabled in dev.
@@ -1249,6 +1330,7 @@ export function createStreamIngest(c: StreamIngestContext) {
       }
       buf.push(part)
       scheduleStreamingFlush()
+      scheduleReplySave(terminalId)
     } finally {
       endPerf()
     }
@@ -1287,8 +1369,11 @@ export function createStreamIngest(c: StreamIngestContext) {
     // includes them (and, on a permission split, the fresh bubble doesn't
     // inherit the previous turn's tail). No-op when nothing is buffered.
     applyBufferedParts(terminalId)
+    clearTimeout(saveTimers.get(terminalId))
+    saveTimers.delete(terminalId)
 
     const found = findStreamingMessage(terminalId)
+    if (found) savedParts.delete(toRaw(found.msg))
     const streamTerminal = isStreamTerminal(terminalId)
     const cutOff = streamTerminal && sessionEnd ? takeCutOff(terminalId, endReason) : undefined
     const isCommand = !!found && commandBubbles.delete(found.msg.id)
@@ -1403,8 +1488,10 @@ export function createStreamIngest(c: StreamIngestContext) {
     }
 
     if (streamTerminal && !sessionEnd) {
-      // Turn completed but stream session is still alive — only clear per-turn state
-      if (ownerState?.streamingTurnTerminalId === terminalId)
+      // Turn completed but stream session is still alive — only clear per-turn state.
+      // A message sent while the CLI woke by itself has its own reply open already, which comes
+      // next: with nothing marked as streaming, stdoutParser would drop everything but its tool results.
+      if (ownerState?.streamingTurnTerminalId === terminalId && !findStreamingMessage(terminalId))
         ownerState.streamingTurnTerminalId = null
       if (ownerState?.softStopTerminal === terminalId) ownerState.softStopTerminal = null
     } else {
@@ -1461,6 +1548,7 @@ export function createStreamIngest(c: StreamIngestContext) {
     ingestStreamEvent,
     editCompactionSummary,
     replayActiveTurn,
+    settleUnfinished,
     pendingParts,
     flushRafId,
     scheduleStreamingFlush,

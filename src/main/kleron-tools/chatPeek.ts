@@ -309,7 +309,8 @@ function readTailMessages(
     const needed = tailCount - collected.length
     const page = getMessagesByConversation(dbKey, conversationId, {
       limit: needed + 6,
-      beforeSortOrder
+      beforeSortOrder,
+      unfinished: true
     })
     if (page.messages.length === 0) break
 

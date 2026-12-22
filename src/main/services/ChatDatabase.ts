@@ -956,6 +956,7 @@ interface MessageRow {
   agentLabel: string | null
   agentIcon: string | null
   sortOrder: number
+  unfinished: number
 }
 
 interface MessagePartRow {
@@ -982,8 +983,59 @@ function rowToMessage(row: MessageRow, partRows: MessagePartRow[]): PersistedCha
     agentLabel: row.agentLabel,
     agentIcon: row.agentIcon,
     sortOrder: row.sortOrder,
+    ...(row.unfinished ? { unfinished: true } : {}),
     parts: partRows.map(partRowToPart)
   }
+}
+
+/** A chat's preview: its newest finished message. A stop marker is bookkeeping, not a message. */
+const PREVIEW_SQL = `(
+  SELECT content FROM messages WHERE conversationId = @id
+    AND content NOT LIKE @marker AND unfinished = 0
+  ORDER BY sortOrder DESC LIMIT 1
+)`
+
+function insertMessageRow(
+  db: Database.Database,
+  conversationId: string,
+  input: CreateMessageInput,
+  sortOrder: number,
+  unfinished: 0 | 1
+): void {
+  stmt(
+    db,
+    `INSERT INTO messages (id, conversationId, role, content, displayContent, timestamp, terminalId, agentLabel, agentIcon, sortOrder, unfinished)
+     VALUES (@id, @conversationId, @role, @content, @displayContent, @timestamp, @terminalId, @agentLabel, @agentIcon, @sortOrder, @unfinished)`
+  ).run({
+    id: input.id,
+    conversationId,
+    role: input.role,
+    content: input.content,
+    displayContent: input.displayContent ?? null,
+    timestamp: input.timestamp,
+    terminalId: input.terminalId ?? null,
+    agentLabel: input.agentLabel ?? null,
+    agentIcon: input.agentIcon ?? null,
+    sortOrder,
+    unfinished
+  })
+}
+
+/** Add `parts` to a message, numbered from `from`. */
+function insertParts(
+  db: Database.Database,
+  messageId: string,
+  parts: readonly ChatMessagePart[],
+  from = 0
+): void {
+  const insert = stmt(
+    db,
+    `INSERT INTO message_parts (messageId, partIndex, type, data)
+     VALUES (@messageId, @partIndex, @type, @data)`
+  )
+  parts.forEach(({ type, ...data }, i) =>
+    insert.run({ messageId, partIndex: from + i, type, data: JSON.stringify(data) })
+  )
 }
 
 /**
@@ -1021,46 +1073,16 @@ export function createMessage(
 ): PersistedChatMessage {
   const db = getChatDatabase(projectPath)
 
-  const insertMsg = stmt(
-    db,
-    `INSERT INTO messages (id, conversationId, role, content, displayContent, timestamp, terminalId, agentLabel, agentIcon, sortOrder)
-     VALUES (@id, @conversationId, @role, @content, @displayContent, @timestamp, @terminalId, @agentLabel, @agentIcon, @sortOrder)`
-  )
-
-  const insertPart = stmt(
-    db,
-    `INSERT INTO message_parts (messageId, partIndex, type, data)
-     VALUES (@messageId, @partIndex, @type, @data)`
-  )
-
   let sortOrder = 0
   const run = db.transaction(() => {
-    sortOrder = claimSortOrder(db, conversationId, input.before)
-    insertMsg.run({
-      id: input.id,
-      conversationId,
-      role: input.role,
-      content: input.content,
-      displayContent: input.displayContent ?? null,
-      timestamp: input.timestamp,
-      terminalId: input.terminalId ?? null,
-      agentLabel: input.agentLabel ?? null,
-      agentIcon: input.agentIcon ?? null,
-      sortOrder
-    })
-
-    if (input.parts) {
-      for (let i = 0; i < input.parts.length; i++) {
-        const part = input.parts[i]
-        const { type, ...data } = part
-        insertPart.run({
-          messageId: input.id,
-          partIndex: i,
-          type,
-          data: JSON.stringify(data)
-        })
-      }
-    }
+    // A finished reply takes the place of the rows saved while it was being written.
+    const unfinished = stmt(
+      db,
+      'DELETE FROM messages WHERE id = ? AND unfinished = 1 RETURNING sortOrder'
+    ).get(input.id) as { sortOrder: number } | undefined
+    sortOrder = unfinished?.sortOrder ?? claimSortOrder(db, conversationId, input.before)
+    insertMessageRow(db, conversationId, input, sortOrder, 0)
+    insertParts(db, input.id, input.parts ?? [])
 
     // Maintain the denormalized summary columns (012) in the same transaction.
     // The preview re-derives from the highest-sortOrder message (an O(1) seek on
@@ -1070,11 +1092,7 @@ export function createMessage(
       `UPDATE conversations SET
          updatedAt = CASE WHEN @counted THEN @now ELSE updatedAt END,
          messageCount = messageCount + @counted,
-         lastMessagePreview = (
-           SELECT content FROM messages WHERE conversationId = @id
-             AND content NOT LIKE @marker
-           ORDER BY sortOrder DESC LIMIT 1
-         )
+         lastMessagePreview = ${PREVIEW_SQL}
        WHERE id = @id`
     ).run({
       now: Date.now(),
@@ -1130,6 +1148,45 @@ export function createMessage(
 }
 
 /**
+ * Save a reply that is still being written: its row, marked unfinished, and `input.parts` from
+ * index `fromPart` on. `createMessage` replaces it with the finished reply. False when the parts
+ * before `fromPart` are not there, so the caller has to save the whole reply again.
+ */
+export function saveUnfinishedMessage(
+  projectPath: string,
+  conversationId: string,
+  input: CreateMessageInput,
+  fromPart: number
+): boolean {
+  const db = getChatDatabase(projectPath)
+  let saved = true
+  db.transaction(() => {
+    const row = stmt(db, 'SELECT unfinished FROM messages WHERE id = ?').get(input.id) as
+      { unfinished: number } | undefined
+    if (row && !row.unfinished) return
+    if (!row) {
+      if (fromPart > 0) {
+        saved = false
+        return
+      }
+      insertMessageRow(
+        db,
+        conversationId,
+        input,
+        claimSortOrder(db, conversationId, input.before),
+        1
+      )
+    }
+    stmt(db, 'DELETE FROM message_parts WHERE messageId = ? AND partIndex >= ?').run(
+      input.id,
+      fromPart
+    )
+    insertParts(db, input.id, input.parts ?? [], fromPart)
+  })()
+  return saved
+}
+
+/**
  * Update an existing message's flat content and structured parts in place
  * (e.g. a late background tool result landing after turn end). Leaves
  * `messageCount` untouched while refreshing `updatedAt` and preview.
@@ -1145,12 +1202,6 @@ export function updateMessage(
     `UPDATE messages SET content = @content WHERE id = @id AND conversationId = @conversationId`
   )
   const deleteParts = stmt(db, 'DELETE FROM message_parts WHERE messageId = ?')
-  const insertPart = stmt(
-    db,
-    `INSERT INTO message_parts (messageId, partIndex, type, data)
-     VALUES (@messageId, @partIndex, @type, @data)`
-  )
-
   const run = db.transaction(() => {
     const info = updateMsg.run({
       id: input.id,
@@ -1160,26 +1211,13 @@ export function updateMessage(
     if (info.changes === 0) return false
     if (input.parts) {
       deleteParts.run(input.id)
-      for (let i = 0; i < input.parts.length; i++) {
-        const part = input.parts[i]
-        const { type, ...data } = part
-        insertPart.run({
-          messageId: input.id,
-          partIndex: i,
-          type,
-          data: JSON.stringify(data)
-        })
-      }
+      insertParts(db, input.id, input.parts)
     }
     stmt(
       db,
       `UPDATE conversations SET
          updatedAt = @now,
-         lastMessagePreview = (
-           SELECT content FROM messages WHERE conversationId = @id
-             AND content NOT LIKE @marker
-           ORDER BY sortOrder DESC LIMIT 1
-         )
+         lastMessagePreview = ${PREVIEW_SQL}
        WHERE id = @id`
     ).run({
       now: Date.now(),
@@ -1196,7 +1234,7 @@ export function countConversationMessages(projectPath: string, conversationId: s
   const db = getChatDatabase(projectPath)
   const row = stmt(
     db,
-    'SELECT COUNT(*) AS count FROM messages WHERE conversationId = ? AND content NOT LIKE ?'
+    'SELECT COUNT(*) AS count FROM messages WHERE conversationId = ? AND content NOT LIKE ? AND unfinished = 0'
   ).get(conversationId, STOP_MARKER_LIKE) as { count: number }
   return row.count
 }
@@ -1223,7 +1261,7 @@ export function getMessagesByConversation(
 
   const messageRows = stmt(
     db,
-    'SELECT * FROM messages WHERE conversationId = ? ORDER BY sortOrder ASC'
+    'SELECT * FROM messages WHERE conversationId = ? AND unfinished = 0 ORDER BY sortOrder ASC'
   ).all(conversationId) as MessageRow[]
 
   if (messageRows.length === 0) return []
@@ -1260,17 +1298,18 @@ function getMessagesPage(
 ): ChatMessagesPage {
   const limit = Math.max(1, Math.floor(options.limit ?? CHAT_MESSAGES_PAGE_SIZE))
   const beforeSortOrder = options.beforeSortOrder
+  const unfinished = options.unfinished ? 1 : 0
 
   const probeRows = (
     beforeSortOrder !== undefined
       ? stmt(
           db,
-          'SELECT * FROM messages WHERE conversationId = ? AND sortOrder < ? ORDER BY sortOrder DESC LIMIT ?'
-        ).all(conversationId, beforeSortOrder, limit + 1)
+          'SELECT * FROM messages WHERE conversationId = ? AND unfinished <= ? AND sortOrder < ? ORDER BY sortOrder DESC LIMIT ?'
+        ).all(conversationId, unfinished, beforeSortOrder, limit + 1)
       : stmt(
           db,
-          'SELECT * FROM messages WHERE conversationId = ? ORDER BY sortOrder DESC LIMIT ?'
-        ).all(conversationId, limit + 1)
+          'SELECT * FROM messages WHERE conversationId = ? AND unfinished <= ? ORDER BY sortOrder DESC LIMIT ?'
+        ).all(conversationId, unfinished, limit + 1)
   ) as MessageRow[]
 
   const hasMore = probeRows.length > limit
@@ -1305,9 +1344,10 @@ function getMessagesPage(
 
 export function deleteMessage(projectPath: string, messageId: string): void {
   const db = getChatDatabase(projectPath)
-  const owner = stmt(db, 'SELECT conversationId, content FROM messages WHERE id = ?').get(
-    messageId
-  ) as { conversationId: string; content: string } | undefined
+  const owner = stmt(
+    db,
+    'SELECT conversationId, content, unfinished FROM messages WHERE id = ?'
+  ).get(messageId) as { conversationId: string; content: string; unfinished: number } | undefined
   if (!owner) return
 
   // Delete + summary-column maintenance (012) in one transaction. The preview
@@ -1319,16 +1359,12 @@ export function deleteMessage(projectPath: string, messageId: string): void {
       db,
       `UPDATE conversations SET
          messageCount = MAX(messageCount - @counted, 0),
-         lastMessagePreview = (
-           SELECT content FROM messages WHERE conversationId = @id
-             AND content NOT LIKE @marker
-           ORDER BY sortOrder DESC LIMIT 1
-         )
+         lastMessagePreview = ${PREVIEW_SQL}
        WHERE id = @id`
     ).run({
       id: owner.conversationId,
-      // A stop marker was never counted (createMessage), so it takes nothing off.
-      counted: owner.content.startsWith(STOP_MARKER_PREFIX) ? 0 : 1,
+      // A stop marker or an unfinished reply was never counted, so it takes nothing off.
+      counted: owner.unfinished || owner.content.startsWith(STOP_MARKER_PREFIX) ? 0 : 1,
       marker: STOP_MARKER_LIKE
     })
   })()

@@ -274,6 +274,8 @@ export interface PersistedChatMessage {
   agentLabel: string | null
   agentIcon: string | null
   sortOrder: number
+  /** Still being written when it was last saved. */
+  unfinished?: true
   parts: ChatMessagePart[]
 }
 
@@ -294,6 +296,8 @@ export interface ChatMessagesPageOptions {
    * returned. Omit to fetch the newest page.
    */
   beforeSortOrder?: number
+  /** Also return a reply that is still being written. Reads leave it out otherwise. */
+  unfinished?: boolean
 }
 
 /** Envelope returned when `chatGetMessages` is called with page options. */

@@ -859,6 +859,11 @@ export interface IpcInvokeMap {
     conversationId: string
     input: CreateMessageInput
   }) => PersistedChatMessage | null
+  'chat:saveUnfinished': (payload: {
+    conversationId: string
+    input: CreateMessageInput
+    fromPart: number
+  }) => boolean | null
   'chat:updateMessage': (payload: {
     conversationId: string
     id: string

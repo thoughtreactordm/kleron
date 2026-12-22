@@ -58,6 +58,8 @@ export const chatApi = {
   chatDeleteConversation: (id: string) => invokeIpc('chat:deleteConversation', id),
   chatAddMessage: (conversationId: string, input: CreateMessageInput) =>
     invokeIpc('chat:addMessage', { conversationId, input }),
+  chatSaveUnfinished: (conversationId: string, input: CreateMessageInput, fromPart: number) =>
+    invokeIpc('chat:saveUnfinished', { conversationId, input, fromPart }),
   chatUpdateMessage: (
     conversationId: string,
     id: string,

@@ -29,6 +29,7 @@ function isTextDelta(event: StreamEvent): boolean {
 interface JournalEntry {
   active: boolean
   events: StreamEvent[]
+  truncated?: true
 }
 
 export class TurnJournal {
@@ -78,6 +79,7 @@ export class TurnJournal {
       }
       entry.events.push(event)
       if (entry.events.length > MAX_EVENTS) {
+        entry.truncated = true
         if (entry.events.length > 1) {
           entry.events.splice(1, 1)
         } else {
@@ -105,6 +107,11 @@ export class TurnJournal {
   activeTurn(terminalId: string): StreamEvent[] | null {
     const entry = this.entries.get(terminalId)
     return entry?.active ? entry.events : null
+  }
+
+  /** Whether the running turn has lost events to the cap. */
+  isTruncated(terminalId: string): boolean {
+    return this.entries.get(terminalId)?.truncated === true
   }
 
   has(terminalId: string): boolean {

@@ -73,6 +73,8 @@ export const STREAM_TERMINAL_PREFIX = 'stream:'
 export interface ActiveTurnSnapshot {
   terminalId: string
   events: StreamEvent[]
+  /** Set when the turn outgrew the journal, which then lost the events after `turn:start`. */
+  truncated?: true
 }
 
 /** A background task an agent is running out-of-band (a `run_in_background` Bash

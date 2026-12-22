@@ -8,7 +8,13 @@ import { markRaw, ref, toRaw, watch } from 'vue'
 import type { ChatMessage, ChatMessagePart } from '../../types'
 import type { CompactionDividerPart } from '@shared/chat'
 import { isExecutorSessionId } from '@shared/executors'
-import { CHAT_MESSAGES_PAGE_SIZE, type Conversation, type CreateMessageInput } from '@shared/chatDb'
+import {
+  CHAT_MESSAGES_PAGE_SIZE,
+  type ChatMessagesPage,
+  type Conversation,
+  type CreateMessageInput
+} from '@shared/chatDb'
+import type { SessionStopReason } from '@shared/sessionStop'
 import { stopMarkerKind } from '@renderer/utils/conversationHistory'
 import { perfSpan } from '../../utils/perfMarks'
 import type { AgentBrand } from '@shared/adapters/types'
@@ -37,6 +43,7 @@ export function createHydration(c: HydrationContext) {
     replayActiveTurn,
     runConvWrite,
     settingsStore,
+    settleUnfinished,
     skillSuggestionsByConv,
     spaceSlotsByChat,
     summaryOf
@@ -182,11 +189,9 @@ export function createHydration(c: HydrationContext) {
     return trackPersist(msg.id, run())
   }
 
-  async function writeMessage(conversationId: string, msg: ChatMessage): Promise<boolean> {
-    if (isExecutorSessionId(conversationId)) return true
+  function rowInput(conversationId: string, msg: ChatMessage): CreateMessageInput {
     const rawMsg = toRaw(msg)
-    const rawParts = rawMsg.parts ? rawMsg.parts.map((p) => ({ ...toRaw(p) })) : undefined
-    const input: CreateMessageInput = {
+    return {
       id: rawMsg.id,
       role: rawMsg.role,
       content: rawMsg.content,
@@ -195,8 +200,41 @@ export function createHydration(c: HydrationContext) {
       terminalId: rawMsg.terminalId ?? undefined,
       agentLabel: rawMsg.agentLabel ?? undefined,
       agentIcon: rawMsg.agentIcon ?? undefined,
-      before: idsAfter(conversationId, msg),
-      parts: rawParts
+      before: idsAfter(conversationId, msg)
+    }
+  }
+
+  /**
+   * Save a reply that is still being written: `parts` from `fromPart` on, which is all that
+   * changed. Its content stays empty until the final `persistMessage`. False when it has to be
+   * saved again from the start.
+   */
+  function persistUnfinished(
+    conversationId: string,
+    msg: ChatMessage,
+    parts: ChatMessagePart[],
+    fromPart: number
+  ): Promise<boolean> {
+    const input = {
+      ...rowInput(conversationId, msg),
+      content: '',
+      parts: parts.slice(fromPart)
+    }
+    const write = runConvWrite(conversationId, 'Saving message', () =>
+      window.api.chatSaveUnfinished(conversationId, input, fromPart)
+    )
+    return trackPersist(
+      msg.id,
+      write.then((saved) => saved === true)
+    )
+  }
+
+  async function writeMessage(conversationId: string, msg: ChatMessage): Promise<boolean> {
+    if (isExecutorSessionId(conversationId)) return true
+    const rawMsg = toRaw(msg)
+    const input: CreateMessageInput = {
+      ...rowInput(conversationId, msg),
+      parts: rawMsg.parts?.map((p) => ({ ...toRaw(p) }))
     }
     const res = await runConvWrite(conversationId, 'Saving message', () =>
       window.api.chatAddMessage(conversationId, input)
@@ -265,11 +303,35 @@ export function createHydration(c: HydrationContext) {
     return p.type === 'compaction-divider'
   }
 
-  /** The last prompt was never answered and Kleron has restarted since, so nothing will answer it. */
-  function leftUnanswered(conv: Conversation | null, messages: ChatMessage[]): boolean {
+  /**
+   * What cut the last turn off, when it never ended and no session is left to end it: its reply is
+   * still unfinished, or Kleron has restarted since a prompt that got none.
+   */
+  function neverEnded(
+    conv: Conversation | null,
+    messages: ChatMessage[],
+    unfinished: readonly string[]
+  ): SessionStopReason | null {
     const last = messages.at(-1)
     const ownChat = !!conv && (!conv.origin || conv.origin.kind === 'hub')
-    return ownChat && last?.role === 'user' && Date.parse(last.timestamp) < performance.timeOrigin
+    if (!ownChat || !last) return null
+    const restarted = Date.parse(last.timestamp) < performance.timeOrigin
+    if (unfinished.includes(last.id)) return restarted ? 'app-quit' : 'space-closed'
+    return last.role === 'user' && restarted ? 'app-quit' : null
+  }
+
+  /**
+   * The newest page, with a reply that was never finished. One whose final save is still under way
+   * is read again once that has landed, so it is not taken for cut off.
+   */
+  async function newestPage(conversationId: string): Promise<ChatMessagesPage> {
+    const read = (): Promise<ChatMessagesPage> =>
+      window.api.chatGetMessages(conversationId, { limit: messageWindowSize(), unfinished: true })
+    const page = await read()
+    const saves = page.messages.flatMap((m) => (m.unfinished && inflightPersist.get(m.id)) || [])
+    if (!saves.length) return page
+    await Promise.allSettled(saves)
+    return read()
   }
 
   function hydrateConversation(conversationId: string, restored?: Conversation): Promise<void> {
@@ -290,7 +352,7 @@ export function createHydration(c: HydrationContext) {
     const endPerf = perfSpan('chat:hydrateConversation')
     try {
       const [page, conv, alive] = await Promise.all([
-        window.api.chatGetMessages(conversationId, { limit: messageWindowSize() }),
+        newestPage(conversationId),
         restored ?? window.api.chatGetConversation(conversationId),
         window.api.claudeStreamIsAlive(conversationId).catch((err) => {
           diagEvent(
@@ -313,8 +375,11 @@ export function createHydration(c: HydrationContext) {
       state.hasMoreOlder = page.hasMore
       state.loadingOlder = false
       seedCompaction(conversationId, conv?.compactionCount ?? 0, state.messages)
-      if (!alive && leftUnanswered(conv, state.messages)) {
-        markCutOff(conversationId, state, 'app-quit')
+      const unfinished = page.messages.filter((m) => m.unfinished).map((m) => m.id)
+      if (!alive) {
+        for (const id of unfinished) settleUnfinished(conversationId, id)
+        const reason = neverEnded(conv, state.messages, unfinished)
+        if (reason) markCutOff(conversationId, state, reason, state.messages.at(-1)?.id)
       }
       state.cwd = conv?.cwd ?? null
 
@@ -368,7 +433,7 @@ export function createHydration(c: HydrationContext) {
       // A subagent often finishes after its spawning message was saved, so its card is backfilled
       // here. The store is called lazily to break the chat ↔ backgroundTasks import cycle.
       void useBackgroundTasksStore().hydrateConversation(conversationId)
-      if (alive) await replayActiveTurn(conversationId)
+      if (alive) await replayActiveTurn(conversationId, unfinished)
     } finally {
       endPerf()
     }
@@ -382,7 +447,8 @@ export function createHydration(c: HydrationContext) {
     try {
       const page = await window.api.chatGetMessages(conversationId, {
         limit: messageWindowSize(),
-        beforeSortOrder: state.windowBaseSortOrder
+        beforeSortOrder: state.windowBaseSortOrder,
+        unfinished: true
       })
       const s = convStates.get(conversationId)
       if (!s) return
@@ -440,6 +506,7 @@ export function createHydration(c: HydrationContext) {
     trackPersist,
     persistMessage,
     persistAfter,
+    persistUnfinished,
     persistMessageUpdate,
     writeMessage,
     messageWindowSize,

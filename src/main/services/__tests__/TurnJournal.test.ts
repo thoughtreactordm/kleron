@@ -193,6 +193,18 @@ describe('TurnJournal', () => {
     expect(journal.activeTurn('stream:conv-1')).toEqual([start, thinking, text])
   })
 
+  it('says when a running turn has lost events to the cap', () => {
+    const id = 'stream:conv-long'
+    journal.record([makeEvent('turn:start', id)])
+    for (let i = 0; i < 999; i++) journal.record([makeEvent('agent:tool-use', id)])
+    expect(journal.isTruncated(id)).toBe(false)
+    journal.record([makeEvent('agent:tool-use', id)])
+    expect(journal.isTruncated(id)).toBe(true)
+    expect(journal.activeTurn(id)?.[0].type).toBe('turn:start')
+    journal.record([makeEvent('turn:start', id)])
+    expect(journal.isTruncated(id)).toBe(false)
+  })
+
   it('records pre-turn drops once per cause at debug level', () => {
     diag.records.length = 0
     journal.record([makeEvent('agent:text', 'stream:record-test-drop')])
