@@ -208,6 +208,45 @@ describe('provisioning an isolated worktree for a remote start', () => {
     ])
   })
 
+  it('cuts nothing for a chat whose worktree belongs to a card', async () => {
+    // The card owns it and Merge drives the card to Done, so a second worktree
+    // here would be an orphan on disk and a duplicate record beside it.
+    folderRecords({
+      [OPEN]: [{ path: `${OPEN}/.claude/worktrees/wt-card`, conversationId: 'c1' }]
+    })
+    listTaskBindings.mockReturnValue([{ worktreeId: 'wt-card' }])
+
+    expect(await ensureRemoteWorktreeFor('space-1', 'c1', 'Claude', [OPEN])).toBeNull()
+    expect(createWorktree).not.toHaveBeenCalled()
+    expect(storeSet).not.toHaveBeenCalled()
+  })
+
+  it('cuts nothing while the bindings that say which are card-bound cannot be read', async () => {
+    folderRecords({
+      [OPEN]: [{ path: `${OPEN}/.claude/worktrees/wt-1`, conversationId: 'c1' }]
+    })
+    listTaskBindings.mockImplementation(() => {
+      throw new Error('database is away')
+    })
+
+    expect(await ensureRemoteWorktreeFor('space-1', 'c1', 'Claude', [OPEN])).toBeNull()
+    expect(createWorktree).not.toHaveBeenCalled()
+    expect(storeSet).not.toHaveBeenCalled()
+  })
+
+  it('still cuts one for a chat with no record of its own beside a blocked one', async () => {
+    // Blocked is about the asking conversation, not the folder: another chat's
+    // card-bound worktree says nothing about this one.
+    folderRecords({
+      [OPEN]: [{ path: `${OPEN}/.claude/worktrees/wt-card`, conversationId: 'c-other' }]
+    })
+    listTaskBindings.mockReturnValue([{ worktreeId: 'wt-card' }])
+
+    expect(await ensureRemoteWorktreeFor('space-1', 'c-new', 'Claude', [OPEN])).toBe(
+      `${OPEN}/.claude/worktrees/wt-created`
+    )
+  })
+
   it('reuses an existing persisted worktree without cutting a second one', async () => {
     folderRecords({
       [OPEN]: [{ path: `${OPEN}/.claude/worktrees/wt-existing`, conversationId: 'c1' }]

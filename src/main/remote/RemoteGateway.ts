@@ -215,6 +215,18 @@ export interface RemoteHost {
   }
 }
 
+/**
+ * What a start's own conversation row yields. `exists: false` covers a row the
+ * space does not have and one this lookup could not read, so neither provisions
+ * a worktree for a chat that may not be there.
+ */
+interface StartLookup {
+  exists: boolean
+  ids: string[]
+}
+
+const NO_START_CONVERSATION: StartLookup = { exists: false, ids: [] }
+
 export class RemoteGateway {
   private server: Server | null = null
   private port: number | null = null
@@ -486,10 +498,10 @@ export class RemoteGateway {
    * `resumeSessionFor` picks from exactly that slot, or from a session whose
    * agent id matches, which is the same brand again.
    */
-  private async sessionIdsForStart(args: unknown[]): Promise<string[]> {
+  private async sessionIdsForStart(args: unknown[]): Promise<StartLookup> {
     const opts = args[0] as { conversationId?: unknown; brand?: unknown } | undefined
     const conversationId = opts?.conversationId
-    if (typeof conversationId !== 'string') return []
+    if (typeof conversationId !== 'string') return NO_START_CONVERSATION
     // The renderer defaults a missing brand to Claude (`useChatSend.ts`), and
     // `claude` is also where a pre-brand row kept its only session. Anything
     // that is not a registered brand yields no ids at all: the guard refuses
@@ -497,19 +509,20 @@ export class RemoteGateway {
     // a key of the device's choosing — `sessionIds` holds `<brand>AgentId`
     // markers too (review, round 7).
     const asked = opts?.brand
-    if (asked !== undefined && !isAgentBrand(asked)) return []
+    if (asked !== undefined && !isAgentBrand(asked)) return NO_START_CONVERSATION
     const brand = typeof asked === 'string' && asked ? asked : 'claude'
     try {
       const row = (await this.host.invoke('chat:getConversation', [conversationId])) as
         { sessionIds?: Record<string, string> | null } | null | undefined
-      const own = row?.sessionIds?.[brand]
-      return typeof own === 'string' && own ? [own] : []
+      if (!row) return NO_START_CONVERSATION
+      const own = row.sessionIds?.[brand]
+      return { exists: true, ids: typeof own === 'string' && own ? [own] : [] }
     } catch (err) {
       console.warn('[remote] could not read a conversation before a start', {
         conversationId,
         error: err instanceof Error ? err.message : String(err)
       })
-      return []
+      return NO_START_CONVERSATION
     }
   }
 
@@ -841,13 +854,23 @@ export class RemoteGateway {
     let safeArgs: unknown[]
     try {
       const start = channel === 'claudeStream:start'
-      const known = start ? await inSpace(() => this.sessionIdsForStart(callArgs)) : []
-      let worktree: string | null = null
-      if (start) {
+      const conv = start
+        ? await inSpace(() => this.sessionIdsForStart(callArgs))
+        : NO_START_CONVERSATION
+      const worktree = start ? this.worktreeForStart(callArgs) : null
+      try {
+        safeArgs = guardRemoteArgs(channel, callArgs, this.guardContext(space, conv.ids, worktree))
+      } catch (err) {
+        // Cutting a worktree is the one thing a refusal can be answered with, and
+        // only once every other field has passed and the chat is really in this
+        // space: `git worktree add` writes to disk and to the worktree store, so
+        // a start that is refused anyway must not leave either behind.
+        if (!(err instanceof RemoteGuardError) || !err.needsWorktree || !conv.exists) throw err
+        let cut: string | null
         try {
-          worktree = await this.ensureWorktreeForStart(space, callArgs)
-        } catch (err) {
-          const message = err instanceof Error ? err.message : String(err)
+          cut = await this.ensureWorktreeForStart(space, callArgs)
+        } catch (cause) {
+          const message = cause instanceof Error ? cause.message : String(cause)
           console.error('[remote] could not create worktree for remote start', {
             space,
             error: message
@@ -859,8 +882,9 @@ export class RemoteGateway {
           })
           return
         }
+        if (!cut) throw err
+        safeArgs = guardRemoteArgs(channel, callArgs, this.guardContext(space, conv.ids, cut))
       }
-      safeArgs = guardRemoteArgs(channel, callArgs, this.guardContext(space, known, worktree))
     } catch (err) {
       if (!(err instanceof RemoteGuardError)) throw err
       console.warn('[remote] arguments refused', { channel, error: err.message })

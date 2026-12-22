@@ -100,29 +100,43 @@ function liveRoots(): string[] {
 }
 
 /**
- * Search one open folder's persisted worktree records for a conversation's
- * non-card-bound worktree.
+ * `blocked` is a conversation whose worktree a device may not have: a card owns
+ * it, or the bindings that would say so could not be read. Distinct from `none`
+ * because only `none` may be auto-provisioned — cutting a second worktree for a
+ * blocked chat orphans one on disk and duplicates its record.
  */
+export type WorktreeLookup =
+  | { kind: 'found'; path: string }
+  | { kind: 'blocked'; reason: 'card-bound' | 'bindings-unreadable' }
+  | { kind: 'none' }
+
+const NO_WORKTREE: WorktreeLookup = { kind: 'none' }
+
+/** Search one open folder's persisted records for a conversation's worktree. */
 function matchWorktreeInFolder(
   folder: string,
   records: unknown,
   conversationId: string
-): string | null {
-  if (!Array.isArray(records)) return null
+): WorktreeLookup {
+  if (!Array.isArray(records)) return NO_WORKTREE
   let cardBound: Set<string> | null | undefined
+  let blocked: WorktreeLookup | null = null
   for (const record of records as PersistedWorktree[]) {
     if (record?.conversationId !== conversationId) continue
     if (typeof record.path !== 'string' || record.path === '') continue
     if (cardBound === undefined) cardBound = cardBoundWorktreeIds(folder)
-    if (!cardBound) return null
+    if (!cardBound) return { kind: 'blocked', reason: 'bindings-unreadable' }
     // Per-folder records omit `id` (it is derived from the worktree directory
     // basename); keep `record.id` for unmigrated legacy records.
     const wtId = typeof record.id === 'string' && record.id ? record.id : basename(record.path)
-    if (cardBound.has(wtId)) continue
+    if (cardBound.has(wtId)) {
+      blocked = { kind: 'blocked', reason: 'card-bound' }
+      continue
+    }
     if (!existsSync(record.path)) continue
-    return record.path
+    return { kind: 'found', path: record.path }
   }
-  return null
+  return blocked ?? NO_WORKTREE
 }
 
 /**
@@ -137,27 +151,39 @@ function matchWorktreeInFolder(
  * whose answer D13 was about to refuse anyway (review, round 7). Checking the
  * folder first is cheap and keeps the read where it belongs.
  */
-export function worktreePathFor(
+export function lookupWorktree(
   conversationId: string,
   roots: string[] = liveRoots()
-): string | null {
+): WorktreeLookup {
+  let blocked: WorktreeLookup | null = null
   // Primary: per-folder keys written by `stores/worktrees.ts` (`worktrees.records.<slug>-<hash>`).
   for (const folder of roots) {
     const match = matchWorktreeInFolder(folder, store.get(worktreeStoreKey(folder)), conversationId)
-    if (match) return match
+    if (match.kind === 'found') return match
+    if (match.kind === 'blocked') blocked ??= match
   }
 
   // Fallback: legacy whole-map key (`worktrees.records`) for folders not yet migrated.
   const byFolder = store.get(LEGACY_WORKTREE_STORE_KEY) as
     Record<string, PersistedWorktree[]> | undefined
-  if (!byFolder) return null
+  if (!byFolder) return blocked ?? NO_WORKTREE
   const open = new Set(roots.map((root) => resolve(root)))
   for (const [folder, records] of Object.entries(byFolder)) {
     if (!open.has(resolve(folder))) continue
     const match = matchWorktreeInFolder(folder, records, conversationId)
-    if (match) return match
+    if (match.kind === 'found') return match
+    if (match.kind === 'blocked') blocked ??= match
   }
-  return null
+  return blocked ?? NO_WORKTREE
+}
+
+/** The path alone; `blocked` and `none` both read as no worktree. */
+export function worktreePathFor(
+  conversationId: string,
+  roots: string[] = liveRoots()
+): string | null {
+  const found = lookupWorktree(conversationId, roots)
+  return found.kind === 'found' ? found.path : null
 }
 
 /** In-flight worktree creations keyed by conversation id to prevent duplicate cuts. */
@@ -178,8 +204,9 @@ export async function ensureRemoteWorktreeFor(
   if (inflight) return inflight
 
   const task = (async (): Promise<string | null> => {
-    const existing = worktreePathFor(conversationId, roots)
-    if (existing) return existing
+    const existing = lookupWorktree(conversationId, roots)
+    if (existing.kind === 'found') return existing.path
+    if (existing.kind === 'blocked') return null
 
     let targetRoot: string | null = null
     for (const root of roots) {

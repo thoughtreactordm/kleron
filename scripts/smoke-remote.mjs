@@ -208,6 +208,10 @@ function reply(channel, args) {
     case 'chat:listSubagentRuns':
     case 'chat:listAgentRuns':
       return []
+    // The capability probe the agent pickers read. A real desktop answers a map;
+    // answering `null` crashed every `result()` call in the store.
+    case 'capabilities:detect':
+      return { 'cli.claude': { available: true, version: '2.0.0' } }
     case 'wiki:getIndex':
       return { entries: [] }
     // The Familiars tab reads the squad through the renderer's own store, so

@@ -34,9 +34,13 @@ import type { PermissionDecision } from '@shared/permissions'
 
 /** A guard refused the call. The message reaches the device as the RPC error. */
 export class RemoteGuardError extends Error {
-  constructor(message: string) {
+  /** The one refusal a caller may answer by provisioning, rather than by giving up. */
+  readonly needsWorktree: boolean
+
+  constructor(message: string, needsWorktree = false) {
     super(message)
     this.name = 'RemoteGuardError'
+    this.needsWorktree = needsWorktree
   }
 }
 
@@ -200,8 +204,9 @@ function streamCwd(ctx: RemoteGuardContext): string {
   // answer never comes from.
   if (!ctx.conversationWorktree) {
     throw new RemoteGuardError(
-      'This chat has no worktree yet, and a device cannot cut one. Start it at the desk; ' +
-        'a phone can carry it on once it has one.'
+      'This chat has no worktree a device may run in. A space with no git repo has none to ' +
+        'cut, and a chat whose worktree belongs to a card keeps it. Carry this one on at the desk.',
+      true
     )
   }
   // D13 governs the bound worktree too. `worktrees.records` keeps a bucket per
@@ -386,22 +391,26 @@ export const REMOTE_ARG_GUARDS: {
         'That session does not belong to this conversation, so it cannot be resumed from a device.'
       )
     }
+    // Every other field first: `streamCwd` is the one refusal a caller answers by
+    // cutting a worktree, and a start refused for its brand or its model must not
+    // leave one on disk.
+    const rest = {
+      conversationId: str(o.conversationId, 'opts.conversationId'),
+      ...(resumeSessionId === undefined ? {} : { resumeSessionId }),
+      // Forking is a flag on a resume, so it rides on the same check: with no
+      // accepted `resumeSessionId` there is nothing to fork.
+      ...(resumeSessionId === undefined || o.forkSession === undefined
+        ? {}
+        : { forkSession: optBool(o.forkSession, 'opts.forkSession') }),
+      ...(o.model === undefined ? {} : { model: optStr(o.model, 'opts.model') }),
+      ...(o.effort === undefined ? {} : { effort: optStr(o.effort, 'opts.effort') }),
+      ...(brand === undefined ? {} : { brand }),
+      ...(o.agentLabel === undefined ? {} : { agentLabel: optStr(o.agentLabel, 'opts.agentLabel') })
+    }
     return [
       {
-        conversationId: str(o.conversationId, 'opts.conversationId'),
-        cwd: streamCwd(ctx),
-        ...(resumeSessionId === undefined ? {} : { resumeSessionId }),
-        // Forking is a flag on a resume, so it rides on the same check: with no
-        // accepted `resumeSessionId` there is nothing to fork.
-        ...(resumeSessionId === undefined || o.forkSession === undefined
-          ? {}
-          : { forkSession: optBool(o.forkSession, 'opts.forkSession') }),
-        ...(o.model === undefined ? {} : { model: optStr(o.model, 'opts.model') }),
-        ...(o.effort === undefined ? {} : { effort: optStr(o.effort, 'opts.effort') }),
-        ...(brand === undefined ? {} : { brand }),
-        ...(o.agentLabel === undefined
-          ? {}
-          : { agentLabel: optStr(o.agentLabel, 'opts.agentLabel') })
+        ...rest,
+        cwd: streamCwd(ctx)
         // Dropped on purpose:
         // - toolGate / permissionHandler: AgentSessionService prefers the
         //   caller's gate over the squad's (:176-179), so accepting either

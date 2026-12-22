@@ -29,9 +29,12 @@ export const useCapabilitiesStore = defineStore('capabilities', () => {
   async function load(refresh: boolean): Promise<void> {
     isDetecting.value = true
     try {
-      _map.value = refresh
-        ? await window.api.capabilitiesRefresh()
-        : await window.api.capabilitiesDetect()
+      // `?? {}` for the same reason as the catch below: over the remote gateway
+      // a probe can answer null, and a null map throws in every `result()` read.
+      _map.value =
+        (refresh
+          ? await window.api.capabilitiesRefresh()
+          : await window.api.capabilitiesDetect()) ?? {}
     } catch {
       // Detection must never break startup — fail OPEN (empty map → all available).
       _map.value = {}

@@ -775,7 +775,7 @@ describe('worktree isolation', () => {
       expect({ cwd, status, error: body.error }).toEqual({
         cwd,
         status: 403,
-        error: expect.stringMatching(/no worktree yet/)
+        error: expect.stringMatching(/no worktree a device may run in/)
       })
     }
     expect(calls.invoke.filter((c) => c.channel === 'claudeStream:start')).toEqual([])
@@ -804,7 +804,7 @@ describe('worktree isolation', () => {
       { conversationId: 'c1', cwd: PROJECT }
     ])
     expect(status).toBe(403)
-    expect(body.error).toMatch(/no worktree yet/)
+    expect(body.error).toMatch(/no worktree a device may run in/)
     expect(calls.invoke.filter((c) => c.channel === 'claudeStream:start')).toEqual([])
   })
 })
@@ -1260,6 +1260,7 @@ describe('the space a request names (§3.8)', () => {
     const token = await pair('control')
     const created = `${PROJECT}/.claude/worktrees/wt-phone-1`
     ensureWorktree = vi.fn(async () => created)
+    invokeResult = (channel) => (channel === 'chat:getConversation' ? { id: 'c-new' } : null)
 
     const res = await fetch(url('/rpc'), {
       method: 'POST',
@@ -1277,11 +1278,51 @@ describe('the space a request names (§3.8)', () => {
     expect((startCall?.args[0] as { cwd: string }).cwd).toBe(created)
   })
 
+  it('cuts no worktree for a start the guard is about to refuse', async () => {
+    // `git worktree add` writes to disk and to the worktree store. `model` is
+    // checked after `cwd` in the guard's own order, so without asking for the
+    // worktree last this start would leave one behind on its way to a 403.
+    const token = await pair('control')
+    ensureWorktree = vi.fn(async () => `${PROJECT}/.claude/worktrees/wt-never`)
+    invokeResult = (channel) => (channel === 'chat:getConversation' ? { id: 'c-new' } : null)
+
+    const res = await fetch(url('/rpc'), {
+      method: 'POST',
+      headers: { ...auth(token, SPACE), 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        kind: 'invoke',
+        channel: 'claudeStream:start',
+        args: [{ conversationId: 'c-new', cwd: '', brand: 'claude', model: 42 }]
+      })
+    })
+    expect(res.status).toBe(403)
+    expect(ensureWorktree).not.toHaveBeenCalled()
+  })
+
+  it('cuts no worktree for a conversation the space does not have', async () => {
+    const token = await pair('control')
+    ensureWorktree = vi.fn(async () => `${PROJECT}/.claude/worktrees/wt-never`)
+    invokeResult = () => null
+
+    const res = await fetch(url('/rpc'), {
+      method: 'POST',
+      headers: { ...auth(token, SPACE), 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        kind: 'invoke',
+        channel: 'claudeStream:start',
+        args: [{ conversationId: 'c-ghost', cwd: '', brand: 'claude' }]
+      })
+    })
+    expect(res.status).toBe(403)
+    expect(ensureWorktree).not.toHaveBeenCalled()
+  })
+
   it('reports a clean failure when worktree provisioning throws', async () => {
     const token = await pair('control')
     ensureWorktree = vi.fn(async () => {
       throw new Error('git repo has no commits')
     })
+    invokeResult = (channel) => (channel === 'chat:getConversation' ? { id: 'c-fail' } : null)
 
     const res = await fetch(url('/rpc'), {
       method: 'POST',
