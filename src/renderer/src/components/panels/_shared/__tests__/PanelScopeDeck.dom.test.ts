@@ -1,20 +1,24 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { defineComponent, h, reactive, type Component } from 'vue'
 import type { VueWrapper } from '@vue/test-utils'
 import PanelScopeDeck from '@renderer/components/panels/_shared/PanelScopeDeck.vue'
 import type { RecentEntry, RecentGroup } from '@renderer/composables/useRecentDiskFiles'
 import { requestScopeDeck } from '@renderer/composables/useScopeDeck'
-import { mountInApp, settle } from '@renderer/__tests__/mount'
+import { mountInApp, press, settle } from '@renderer/__tests__/mount'
 
-function row(key: string, label: string, detail?: string): RecentEntry<string> {
+function entryRow(key: string, label: string, detail?: string): RecentEntry<string> {
   return { key, icon: 'i-tabler-file', label, ...(detail ? { detail } : {}), value: key }
 }
 
 const RECENT: RecentGroup<string>[] = [
-  { label: 'Recently opened', entries: [row('/p/a.ts', 'a.ts', 'src'), row('/p/b.ts', 'b.ts')] },
-  { label: 'Recently modified', entries: [row('/p/c.ts', 'c.ts')] }
+  {
+    label: 'Recently opened',
+    entries: [entryRow('/p/a.ts', 'a.ts', 'src'), entryRow('/p/b.ts', 'b.ts')]
+  },
+  { label: 'Recently modified', entries: [entryRow('/p/c.ts', 'c.ts')] }
 ]
 
-const ALL = [...RECENT.flatMap((g) => g.entries), row('/p/lib/zebra.ts', 'zebra.ts', 'lib')]
+const ALL = [...RECENT.flatMap((g) => g.entries), entryRow('/p/lib/zebra.ts', 'zebra.ts', 'lib')]
 
 function input(): HTMLInputElement {
   const el = document.body.querySelector<HTMLInputElement>('input[placeholder="Search files…"]')
@@ -102,5 +106,46 @@ describe('PanelScopeDeck', () => {
     const options = optionTexts()
     expect(options).toHaveLength(1)
     expect(options[0]).toContain('zebra.ts')
+  })
+
+  it('holds its rows while recents change, and refreshes when items or loading do (WS69-4)', async () => {
+    const live = reactive({ recentGroups: RECENT, items: ALL, loading: true })
+    const Panel = defineComponent({
+      setup: () => () =>
+        h(PanelScopeDeck as Component, {
+          deckId: 'editor-2',
+          icon: 'i-tabler-compass',
+          placeholder: 'Search files…',
+          ...live
+        })
+    })
+    wrapper = mountInApp(Panel).wrapper
+    await settle()
+    requestScopeDeck('editor-2')
+    await settle(10)
+    input().focus()
+    press('ArrowDown', {}, input())
+    press('ArrowDown', {}, input())
+    await settle()
+    const highlighted = (): string | null | undefined =>
+      document.body.querySelector('[role="option"][data-highlighted]')?.textContent
+    const row = highlighted()
+    expect(row).toContain('c.ts')
+
+    // An agent's write re-lists the recents.
+    live.recentGroups = [{ label: 'Recently modified', entries: [entryRow('/p/new.ts', 'new.ts')] }]
+    await new Promise((r) => setTimeout(r, 40))
+    expect(highlighted()).toBe(row)
+    expect(optionTexts()).toHaveLength(3)
+
+    live.loading = false
+    await settle()
+    expect(optionTexts()).toHaveLength(1)
+    expect(optionTexts()[0]).toContain('new.ts')
+
+    live.recentGroups = RECENT
+    live.items = [...ALL]
+    await settle()
+    expect(optionTexts()).toHaveLength(3)
   })
 })

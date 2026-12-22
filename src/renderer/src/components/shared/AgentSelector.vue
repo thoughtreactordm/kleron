@@ -374,6 +374,7 @@ import type {
   ContextMenuItem,
   NavigationMenuItem
 } from '@nuxt/ui'
+import { useStableGroups } from '@renderer/composables/usePaletteGroups'
 import { useAgentConfig, ensureLazyCatalogsLoaded } from '@renderer/composables/useAgentConfig'
 import { openSettingsAt } from '@renderer/composables/openSettingsAt'
 import { useOrderedGroups } from '@renderer/composables/useOrderedGroups'
@@ -944,17 +945,7 @@ function buildGroups(): CommandPaletteGroup<AgentPaletteItem>[] {
   return [buildGroup(activeBrand.value)]
 }
 
-/**
- * Keeps the previous array when the rows are unchanged. UCommandPalette
- * re-highlights its first row (scrolling the list to the top) whenever `groups`
- * changes identity, and the inputs rebuild with fresh-but-equal values all the
- * time: every settings write broadcasts the whole snapshot back, and catalogs
- * and capabilities refresh on their own.
- */
-const groups = computed((previous?: CommandPaletteGroup<AgentPaletteItem>[]) => {
-  const next = buildGroups()
-  return previous && JSON.stringify(previous) === JSON.stringify(next) ? previous : next
-})
+const groups = useStableGroups<AgentPaletteItem>(buildGroups)
 
 const hiddenMatchesCount = computed(() => {
   if (!searching.value || showHiddenForSearch.value || hiddenBrandKeys.value.length === 0) {

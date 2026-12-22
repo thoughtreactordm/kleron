@@ -90,15 +90,7 @@
                   :groups="spacesPaletteGroups"
                   placeholder="Search spaces & actions…"
                   preserve-group-order
-                  :fuse="{
-                    fuseOptions: {
-                      ignoreLocation: true,
-                      threshold: 0.25,
-                      keys: ['label', 'description', 'suffix']
-                    },
-                    resultLimit: 80,
-                    matchAllWhenSearchEmpty: true
-                  }"
+                  :fuse="spacesFuse"
                   :ui="{
                     root: 'max-h-80',
                     input: '[&>input]:text-xs',
@@ -225,15 +217,7 @@
               :groups="presetPaletteGroups"
               placeholder="Search layout presets…"
               preserve-group-order
-              :fuse="{
-                fuseOptions: {
-                  ignoreLocation: true,
-                  threshold: 0.25,
-                  keys: ['label', 'description']
-                },
-                resultLimit: 50,
-                matchAllWhenSearchEmpty: true
-              }"
+              :fuse="presetFuse"
               :ui="{
                 root: 'max-h-72',
                 input: '[&>input]:text-xs',
@@ -496,6 +480,7 @@ import TabJoinSeam from './layout/TabJoinSeam.vue'
 import { TAB_JOIN_GAP, useTabJoin } from '@renderer/composables/useTabJoin'
 
 import type { CommandPaletteGroup, CommandPaletteItem, DropdownMenuItem } from '@nuxt/ui'
+import { paletteFuse, useStableGroups } from '@renderer/composables/usePaletteGroups'
 import { computed, markRaw, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { useIpcListener } from '@renderer/composables/useIpcListener'
 import { useAppStore } from '@renderer/stores/app'
@@ -1006,7 +991,9 @@ interface SpacesPaletteItem extends CommandPaletteItem {
   runAction: () => void
 }
 
-const spacesPaletteGroups = computed<CommandPaletteGroup[]>(() => {
+const spacesFuse = paletteFuse(['label', 'description', 'suffix'])
+
+const spacesPaletteGroups = useStableGroups<CommandPaletteItem>(() => {
   const { sections } = spacesStrip.menu.value
   return sections
     .filter((s) => s.items.length > 0)
@@ -1140,7 +1127,9 @@ function presetDescription(name: string, fallback: string): string {
   return layoutStore.keptPresets.includes(name) ? 'Opens as you left it' : fallback
 }
 
-const presetPaletteGroups = computed<CommandPaletteGroup[]>(() => {
+const presetFuse = paletteFuse(['label', 'description'], { resultLimit: 50 })
+
+const presetPaletteGroups = useStableGroups<CommandPaletteItem>(() => {
   const builtIn: PresetPaletteItem[] = presetsForMode(workspaceMode.value).map((name) => ({
     label: name,
     description: presetDescription(name, 'Built-in layout'),

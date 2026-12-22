@@ -166,6 +166,7 @@ import { computed, ref, watch, type ComponentPublicInstance } from 'vue'
 import type { CommandPaletteGroup, CommandPaletteItem } from '@nuxt/ui'
 import type { RecentEntry, RecentGroup } from '@renderer/composables/useRecentDiskFiles'
 import { onScopeDeckRequest, type ScopeDeckAction } from '@renderer/composables/useScopeDeck'
+import { useHeldGroups } from '@renderer/composables/usePaletteGroups'
 import { TAB_JOIN_GAP, useTabJoin } from '@renderer/composables/useTabJoin'
 import { fuzzyMatchTerms } from '@renderer/utils/fuzzyScore'
 import { timeAgo } from '@renderer/utils/timeAgo'
@@ -304,26 +305,6 @@ const recentSections = computed(() => {
   }))
 })
 
-const numberedItems = computed(() =>
-  recentSections.value.flatMap((s) => s.items).filter((i) => i.number !== undefined)
-)
-const hasNumbers = computed(() => numberedItems.value.length > 0)
-
-const rowAuxOpen = delegatedAuxOpen(
-  (el) => {
-    const id = el
-      .closest<HTMLElement>('[data-slot="item"]')
-      ?.querySelector<HTMLElement>('[data-deck-item-id]')?.dataset.deckItemId
-    if (!id) return null
-    for (const group of groups.value) {
-      const hit = (group.items as DeckItem[] | undefined)?.find((i) => i.id === id)
-      if (hit?.aux) return hit
-    }
-    return null
-  },
-  (item, intent) => item.aux?.(intent)
-)
-
 function searchItems(query: string): DeckItem[] {
   const pool = props.items ?? props.recentGroups.flatMap((g) => g.entries)
   const unique = [...new Map(pool.map((e) => [e.key, e])).values()]
@@ -342,7 +323,7 @@ function searchItems(query: string): DeckItem[] {
     .map((s) => toItem(s.entry, 'search'))
 }
 
-const groups = computed<CommandPaletteGroup[]>(() => {
+function buildGroups(): CommandPaletteGroup[] {
   const query = searchTerm.value.trim()
   const result: CommandPaletteGroup[] = []
   if (query) {
@@ -363,7 +344,37 @@ const groups = computed<CommandPaletteGroup[]>(() => {
     result.push({ id: 'actions', label: 'Actions', ignoreFilter: true, items: actionItems.value })
   }
   return result
+}
+
+// The panels re-list while agents write, so the open deck shows a snapshot.
+const { groups } = useHeldGroups({
+  open: () => open.value,
+  refreshOn: [searchTerm, () => props.loading, () => props.items ?? props.recentGroups],
+  build: buildGroups,
+  ignore: ['stamp']
 })
+
+const numberedItems = computed(() =>
+  groups.value
+    .flatMap((group) => (group.items ?? []).map(deckItem))
+    .filter((item) => item.number !== undefined)
+)
+const hasNumbers = computed(() => numberedItems.value.length > 0)
+
+const rowAuxOpen = delegatedAuxOpen(
+  (el) => {
+    const id = el
+      .closest<HTMLElement>('[data-slot="item"]')
+      ?.querySelector<HTMLElement>('[data-deck-item-id]')?.dataset.deckItemId
+    if (!id) return null
+    for (const group of groups.value) {
+      const hit = group.items?.map(deckItem).find((i) => i.id === id)
+      if (hit?.aux) return hit
+    }
+    return null
+  },
+  (item, intent) => item.aux?.(intent)
+)
 
 /** Bare 1–9 on an empty query picks that entry; the digit never reaches the input. */
 function onQuickPick(e: KeyboardEvent): void {

@@ -75,15 +75,7 @@
                   :groups="versionPaletteGroups"
                   placeholder="Search versions…"
                   preserve-group-order
-                  :fuse="{
-                    fuseOptions: {
-                      ignoreLocation: true,
-                      threshold: 0.25,
-                      keys: ['label', 'description']
-                    },
-                    resultLimit: 80,
-                    matchAllWhenSearchEmpty: true
-                  }"
+                  :fuse="versionFuse"
                   :ui="{
                     root: 'max-h-72',
                     input: '[&>input]:text-xs',
@@ -369,6 +361,7 @@ import type {
   CommandPaletteItem,
   DropdownMenuItem
 } from '@nuxt/ui'
+import { paletteFuse, useStableGroups } from '@renderer/composables/usePaletteGroups'
 import CommandPickerModal from '../shared/CommandPickerModal.vue'
 import DockviewProviders from './DockviewProviders.vue'
 import PanelEmpty from './_shared/PanelEmpty.vue'
@@ -540,7 +533,9 @@ interface ArtifactVersionItem extends CommandPaletteItem {
   active: boolean
 }
 
-const versionPaletteGroups = computed<CommandPaletteGroup[]>(() => [
+const versionFuse = paletteFuse(['label', 'description'])
+
+const versionPaletteGroups = useStableGroups<CommandPaletteItem>(() => [
   {
     id: 'versions',
     label: `Versions (${versions.value.length})`,

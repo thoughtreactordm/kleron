@@ -10,15 +10,7 @@
       :placeholder="prompt?.placeholder ?? placeholder"
       :loading="busy"
       preserve-group-order
-      :fuse="{
-        fuseOptions: {
-          ignoreLocation: true,
-          threshold: 0.2,
-          keys: ['label', 'suffix', 'keywords']
-        },
-        resultLimit: 50,
-        matchAllWhenSearchEmpty: true
-      }"
+      :fuse="fuse"
       :ui="{
         root: 'min-h-0',
         input: '[&>input]:text-sm',
@@ -112,6 +104,7 @@
 // RepoSwitcher — palette for switching folder, branch, worktree, and recent projects.
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { useIpcListener } from '@renderer/composables/useIpcListener'
+import { paletteFuse, useStableGroups } from '@renderer/composables/usePaletteGroups'
 import type { CommandPaletteGroup, CommandPaletteItem, DropdownMenuItem } from '@nuxt/ui'
 import { useAppStore } from '@renderer/stores/app'
 import { useGitStore } from '@renderer/stores/git'
@@ -162,6 +155,8 @@ interface SwitcherItem extends CommandPaletteItem {
 }
 
 const switcherItem = (item: CommandPaletteItem): SwitcherItem => item as SwitcherItem
+
+const fuse = paletteFuse(['label', 'suffix', 'keywords'], { threshold: 0.2, resultLimit: 50 })
 
 const BRANCH_LIMIT = 6
 const WORKTREE_LIMIT = 4
@@ -764,7 +759,7 @@ const hiddenCount = computed(() => {
   return hidden
 })
 
-const groups = computed<CommandPaletteGroup[]>(() => {
+const groups = useStableGroups(() => {
   if (promptGroup.value) return [promptGroup.value]
   return [
     { id: 'folders', label: 'Folders', items: folderItems.value },

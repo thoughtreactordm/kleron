@@ -72,15 +72,7 @@
                 :groups="historyGroups"
                 placeholder="Search subagent history…"
                 preserve-group-order
-                :fuse="{
-                  fuseOptions: {
-                    ignoreLocation: true,
-                    threshold: 0.25,
-                    keys: ['label', 'description']
-                  },
-                  resultLimit: 80,
-                  matchAllWhenSearchEmpty: true
-                }"
+                :fuse="historyFuse"
                 :ui="{
                   root: 'max-h-72',
                   input: '[&>input]:text-xs',
@@ -156,7 +148,8 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import type { CommandPaletteGroup, CommandPaletteItem } from '@nuxt/ui'
+import type { CommandPaletteItem } from '@nuxt/ui'
+import { paletteFuse, useStableGroups } from '@renderer/composables/usePaletteGroups'
 import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
 import { useChatStore } from '@renderer/stores/chat'
 import {
@@ -235,7 +228,9 @@ interface SubagentHistoryItem extends CommandPaletteItem {
   taskId: string
 }
 
-const historyGroups = computed<CommandPaletteGroup[]>(() => [
+const historyFuse = paletteFuse(['label', 'description'])
+
+const historyGroups = useStableGroups<CommandPaletteItem>(() => [
   {
     id: 'history',
     label: `Earlier runs (${tabSplit.value.history.length})`,

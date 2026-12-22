@@ -61,15 +61,7 @@
             :placeholder="searching || sources.length < 2 ? 'Search…' : `Search everything…`"
             preserve-group-order
             class="flex-1 min-w-0"
-            :fuse="{
-              fuseOptions: {
-                ignoreLocation: true,
-                threshold: 0.3,
-                keys: ['label', 'suffix']
-              },
-              resultLimit: 40,
-              matchAllWhenSearchEmpty: true
-            }"
+            :fuse="fuse"
             :ui="{
               root: 'min-h-0',
               input: '[&>input]:text-sm',
@@ -114,6 +106,7 @@
 import { computed, ref, shallowRef, watch } from 'vue'
 import { join as joinPath } from 'path-browserify'
 import type { CommandPaletteGroup, CommandPaletteItem, NavigationMenuItem } from '@nuxt/ui'
+import { paletteFuse, useStableGroups } from '@renderer/composables/usePaletteGroups'
 import type { ArtifactMeta } from '@shared/artifacts'
 import type { KanbanCard } from '@shared/kanban'
 import { errorMessage } from '@shared/errorStrategy'
@@ -381,7 +374,9 @@ const GROUP_BUILDERS: Record<Source, () => Group> = {
   kanban: kanbanGroup
 }
 
-const groups = computed<Group[]>(() =>
+const fuse = paletteFuse(['label', 'suffix'], { threshold: 0.3, resultLimit: 40 })
+
+const groups = useStableGroups(() =>
   searching.value
     ? sources.value.map((s) => GROUP_BUILDERS[s]())
     : [GROUP_BUILDERS[activeSource.value]()]

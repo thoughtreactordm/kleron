@@ -28,15 +28,7 @@
         :groups="groups"
         placeholder="Search workspace folders…"
         preserve-group-order
-        :fuse="{
-          fuseOptions: {
-            ignoreLocation: true,
-            threshold: 0.25,
-            keys: ['label', 'description', 'suffix']
-          },
-          resultLimit: 50,
-          matchAllWhenSearchEmpty: true
-        }"
+        :fuse="fuse"
         :ui="{
           root: 'max-h-72',
           input: '[&>input]:text-xs',
@@ -70,8 +62,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
-import type { CommandPaletteGroup, CommandPaletteItem } from '@nuxt/ui'
+import { ref, watch } from 'vue'
+import type { CommandPaletteItem } from '@nuxt/ui'
+import { paletteFuse, useStableGroups } from '@renderer/composables/usePaletteGroups'
 import type { WorkspaceFolder } from '@shared/workspace'
 import { useWorkspaceStore } from '../../stores/workspace'
 
@@ -110,6 +103,7 @@ const emit = defineEmits<{
 const workspaceStore = useWorkspaceStore()
 const open = ref(false)
 const searchTerm = ref('')
+const fuse = paletteFuse(['label', 'description', 'suffix'], { resultLimit: 50 })
 
 watch(open, (isOpen) => {
   if (!isOpen) searchTerm.value = ''
@@ -121,7 +115,7 @@ function shortenPath(p: string): string {
   return `…/${parts.slice(-3).join('/')}`
 }
 
-const groups = computed<CommandPaletteGroup[]>(() => {
+const groups = useStableGroups<CommandPaletteItem>(() => {
   const pmRootId = workspaceStore.pmRootId
   const items: RootItem[] = props.roots.map((r) => {
     const isWorktree = r.id.startsWith('worktree:')

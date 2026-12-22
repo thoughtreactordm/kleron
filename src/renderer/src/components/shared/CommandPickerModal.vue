@@ -8,19 +8,11 @@
     <template #content>
       <UCommandPalette
         v-model:search-term="searchTerm"
-        :groups="groups"
+        :groups="stableGroups"
         :placeholder="placeholder"
         :close="true"
         :preserve-group-order="preserveGroupOrder"
-        :fuse="{
-          fuseOptions: {
-            ignoreLocation: true,
-            threshold: 0.25,
-            keys: ['label', 'description', 'suffix']
-          },
-          resultLimit,
-          matchAllWhenSearchEmpty: true
-        }"
+        :fuse="fuse"
         :ui="{
           root: 'max-h-[min(28rem,75vh)]',
           input: '[&>input]:text-sm',
@@ -83,6 +75,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import type { CommandPaletteGroup, CommandPaletteItem } from '@nuxt/ui'
+import { paletteFuse, useStableGroups } from '@renderer/composables/usePaletteGroups'
 
 const props = withDefaults(
   defineProps<{
@@ -118,6 +111,10 @@ const openModel = computed({
 })
 
 const searchTerm = ref('')
+const stableGroups = useStableGroups(() => props.groups)
+const fuse = computed(() =>
+  paletteFuse(['label', 'description', 'suffix'], { resultLimit: props.resultLimit })
+)
 
 watch(
   () => props.open,

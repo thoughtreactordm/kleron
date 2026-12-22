@@ -232,6 +232,7 @@
 
 <script setup lang="ts">
 import { ref, shallowRef, computed, watch, watchEffect, nextTick, useTemplateRef } from 'vue'
+import { useStableGroups } from '@renderer/composables/usePaletteGroups'
 import { bindingToKbds, useShortcuts } from '../composables/useShortcuts'
 import type { ShortcutAction } from '@shared/shortcuts'
 import { useAppStore } from '../stores/app'
@@ -480,7 +481,12 @@ const emptyLabel = computed(() => {
 
 const paletteUi = { viewport: 'max-h-[min(400px,50vh)]', footer: 'px-1.5 py-1' }
 
-const groups = computed((): PaletteGroup[] => {
+// Files change only with the query, and there can be too many to compare.
+const groups = computed((): PaletteGroup[] =>
+  currentMode.value === 'file' ? files.groups(searchTerm.value) : modeGroups.value
+)
+
+const modeGroups = useStableGroups((): PaletteGroup[] => {
   const query = searchTerm.value
   switch (currentMode.value) {
     case 'wiki':
@@ -496,7 +502,7 @@ const groups = computed((): PaletteGroup[] => {
     case 'command':
       return commandMode.groups(query)
     default:
-      return files.groups(query)
+      return []
   }
 })
 

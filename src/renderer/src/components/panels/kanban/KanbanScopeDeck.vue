@@ -165,7 +165,9 @@ import type { CommandPaletteGroup, CommandPaletteItem } from '@nuxt/ui'
 import { DONE_STATUS, TRIAGE_STATUS, type KanbanScope, type Workstream } from '@shared/kanban'
 import { useKanbanStore } from '@renderer/stores/kanban'
 import { useSettingsStore } from '@renderer/stores/settings'
+import { useHeldGroups } from '@renderer/composables/usePaletteGroups'
 import { TAB_JOIN_GAP, useTabJoin } from '@renderer/composables/useTabJoin'
+import { notifyError } from '@renderer/utils/notifyError'
 import { workstreamDotStyle } from '@renderer/utils/workstreamColor'
 import { pluralizeTypeName } from '@renderer/utils/workstreamLabel'
 import { fuzzyMatchTerms } from '@renderer/utils/fuzzyScore'
@@ -273,6 +275,19 @@ function selectScope(scope: KanbanScope): void {
   kanban.setActiveScope(scope)
 }
 
+/** The snapshot can list a workstream deleted since; keep the deck open, minus its row. */
+function selectWorkstream(ws: Workstream): void {
+  if (kanban.workstreamByTag(ws.tag)) {
+    selectScope(ws.tag)
+    return
+  }
+  refresh()
+  notifyError({
+    title: `Couldn't open ${ws.tag} · ${ws.name}`,
+    description: `This ${singularLower.value} was deleted. Pick another from the list.`
+  })
+}
+
 function workstreamProgress(tag: string): { done: number; total: number } {
   const cards = kanban.cardsByWorkstream[tag] ?? []
   let done = 0
@@ -361,7 +376,7 @@ const activeWorkstreamSet = computed(() => new Set(kanban.activeWorkstreamTags))
 
 function buildWorkstreamItem(ws: Workstream, idPrefix: string, number?: number): ScopeDeckItem {
   const progress = workstreamProgress(ws.tag)
-  const run = (): void => selectScope(ws.tag)
+  const run = (): void => selectWorkstream(ws)
   return {
     id: `${idPrefix}:${ws.tag}`,
     kind: 'workstream',
@@ -495,7 +510,7 @@ function filterDeckItems(items: ScopeDeckItem[], query: string): ScopeDeckItem[]
     .map((entry) => entry.item)
 }
 
-const groups = computed<CommandPaletteGroup[]>(() => {
+function buildGroups(): CommandPaletteGroup[] {
   const query = searchTerm.value.trim()
   if (query) {
     const result: CommandPaletteGroup[] = []
@@ -552,20 +567,28 @@ const groups = computed<CommandPaletteGroup[]>(() => {
     result.push({ id: 'actions', label: 'Actions', ignoreFilter: true, items: actionItems.value })
   }
   return result
-})
+}
 
-const numberedItems = computed<ScopeDeckItem[]>(() => [
-  ...viewItems.value,
-  ...workstreamSections.value.recent,
-  ...workstreamSections.value.working,
-  ...workstreamSections.value.all
-])
+// Cards change constantly while agents work, and the rows carry counts, so the
+// open deck shows a snapshot. A board still loading fills in when it lands.
+const { groups, refresh } = useHeldGroups({
+  open: () => open.value,
+  refreshOn: [
+    searchTerm,
+    () => kanban.snapshot === null,
+    () => kanban.workstreamSnapshot === null,
+    () => props.workstreamsEnabled
+  ],
+  build: buildGroups
+})
 
 /** Bare 1–9 on an empty query picks that entry; the digit never reaches the input. */
 function onQuickPick(e: KeyboardEvent): void {
   if (searchTerm.value || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return
   if (!/^[1-9]$/.test(e.key)) return
-  const entry = numberedItems.value.find((candidate) => candidate.number === Number(e.key))
+  const entry = groups.value
+    .flatMap((group) => (group.items ?? []).map(deckItem))
+    .find((candidate) => candidate.number === Number(e.key))
   if (!entry) return
   e.preventDefault()
   e.stopPropagation()

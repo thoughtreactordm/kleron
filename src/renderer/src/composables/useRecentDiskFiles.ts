@@ -90,6 +90,8 @@ function pathKey(path: string): string {
  */
 export function useRecentDiskFiles(opts: RecentDiskFilesOptions): {
   groups: ComputedRef<RecentGroup<string>[]>
+  /** Listing because `active` turned on; background re-lists don't count. */
+  loading: Ref<boolean>
   drop: (path: string) => void
 } {
   const appStore = useAppStore()
@@ -143,10 +145,18 @@ export function useRecentDiskFiles(opts: RecentDiskFilesOptions): {
   let refreshTimer: ReturnType<typeof setTimeout> | null = null
 
   const active = opts.active ?? (() => true)
+  const loading = ref(false)
+
+  async function loadShown(): Promise<void> {
+    loading.value = true
+    await load()
+    loading.value = false
+  }
+
   watch(
     active,
     (on) => {
-      if (on) void load()
+      if (on) void loadShown()
     },
     { immediate: true }
   )
@@ -168,7 +178,7 @@ export function useRecentDiskFiles(opts: RecentDiskFilesOptions): {
     modifiedFiles.value = modifiedFiles.value.filter((f) => f.path !== path)
   }
 
-  return { groups, drop }
+  return { groups, loading, drop }
 }
 
 /**

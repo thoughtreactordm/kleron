@@ -38,15 +38,7 @@
               :groups="groups"
               placeholder="Search panels…"
               preserve-group-order
-              :fuse="{
-                fuseOptions: {
-                  ignoreLocation: true,
-                  threshold: 0.2,
-                  keys: ['label', 'suffix', 'keywords']
-                },
-                resultLimit: 40,
-                matchAllWhenSearchEmpty: true
-              }"
+              :fuse="fuse"
               :ui="{
                 root: 'min-h-0',
                 input: '[&>input]:text-sm',
@@ -141,6 +133,7 @@
 import IconButton from '@renderer/components/shared/IconButton.vue'
 import { computed, nextTick, ref, watch } from 'vue'
 import type { CommandPaletteGroup, CommandPaletteItem } from '@nuxt/ui'
+import { paletteFuse, useStableGroups } from '@renderer/composables/usePaletteGroups'
 import { useLayoutStore } from '@renderer/stores/layout'
 import {
   usePanelCatalog,
@@ -279,7 +272,9 @@ const moveHereGroup = computed<CommandPaletteGroup>(() => ({
   }))
 }))
 
-const groups = computed<CommandPaletteGroup[]>(() => {
+const fuse = paletteFuse(['label', 'suffix', 'keywords'], { threshold: 0.2, resultLimit: 40 })
+
+const groups = useStableGroups(() => {
   const catalog = GROUPS.map<CommandPaletteGroup>(({ kind, label }) => ({
     id: kind,
     label,
