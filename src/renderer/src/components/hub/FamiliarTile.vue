@@ -27,10 +27,10 @@
           :aria-label="label"
           color="neutral"
           variant="ghost"
-          class="fx-raised size-12 justify-center rounded-xl p-0 transition-[box-shadow,background-color,opacity]"
+          class="fx-raised size-12 justify-center rounded-xl p-0 transition-[box-shadow,background-color,opacity] hover:bg-default active:bg-default hover:ring hover:ring-default"
           :class="[
             tabClass,
-            asleep && !sheetOpen && 'opacity-50',
+            asleep && !sheetOpen && 'opacity-50 hover:opacity-100 focus-visible:opacity-100',
             over && 'bg-primary/10 ring-2 ring-primary/50'
           ]"
           @click="onClick"

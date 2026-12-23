@@ -432,7 +432,13 @@ html:not(.dark):is([data-fx-depth='on'], [data-fx-sheen='on'])
   --fx-edge: 0 0 transparent;
 }
 [data-fx-depth='on']
-  .fx-control.fx-raised:hover:not(:active, :disabled, [aria-disabled='true'], .fx-tab-trigger) {
+  .fx-control.fx-raised:hover:not(
+    :active,
+    :disabled,
+    [aria-disabled='true'],
+    .fx-tab-trigger,
+    .fx-peek-trigger
+  ) {
   --fx-drop:
     0 1px 2px oklch(from var(--fx-shade) l c h / calc(0.2 * var(--fx-sk))),
     0 3px 7px -2px oklch(from var(--fx-shade) l c h / calc(0.14 * var(--fx-sk)));
@@ -498,6 +504,11 @@ html:not(.dark):is([data-fx-depth='on'], [data-fx-sheen='on'])
   --fx-drop:
     0 2px 4px oklch(from var(--fx-shade) l c h / calc(0.14 * var(--fx-sk))),
     0 6px 14px -4px oklch(from var(--fx-shade) l c h / calc(0.18 * var(--fx-sk)));
+}
+/* Peek triggers flatten into a tab when their sheet opens, so hold hover
+   emphasis on the edge/ring rather than lifting a shadow that immediately drops. */
+[data-fx-depth='on'] button.fx-card.fx-peek-trigger:not(.fx-tab-trigger):hover {
+  --fx-drop: 0 0 transparent;
 }
 
 /* Recessed inputs, wells, and code blocks: gentle top-down interior shadow + crisp two-stop
@@ -1416,7 +1427,9 @@ html:not(.dark):not([data-fx-depth='on'])[data-fx-glass='on'][data-fx-glass-wind
    open tab-joined triggers (.fx-tab-trigger) keep their opaque ring to match TabJoinSeam. */
 html:not(.dark)[data-fx-glass='on'][data-fx-glass-window='on']
   :is(.bg-canvas, nav[aria-label='Spaces'])
-  :is(.ring-default, .hover\:ring-default:hover):not(.fx-tab-trigger) {
+  :is(.ring-default:not(.hover\:ring-accented:hover), .hover\:ring-default:hover):not(
+    .fx-tab-trigger
+  ) {
   --tw-ring-color: var(--fx-glass-divider);
 }
 

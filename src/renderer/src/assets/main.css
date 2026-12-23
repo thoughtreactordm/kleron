@@ -56,6 +56,50 @@
 }
 
 /*
+ * Peek sheets (PeekPopover) unfold out of their joined edge with a pure fade +
+ * 4px directional glide instead of Nuxt UI's scale-in, keeping the tab bridge
+ * and border hairlines pixel-aligned throughout the transition.
+ */
+.fx-peek-sheet[data-side='right'] {
+  --peek-dx: -4px;
+  --peek-dy: 0px;
+}
+.fx-peek-sheet[data-side='left'] {
+  --peek-dx: 4px;
+  --peek-dy: 0px;
+}
+.fx-peek-sheet[data-side='top'] {
+  --peek-dx: 0px;
+  --peek-dy: 4px;
+}
+.fx-peek-sheet[data-side='bottom'] {
+  --peek-dx: 0px;
+  --peek-dy: -4px;
+}
+
+@keyframes peek-in {
+  from {
+    opacity: 0;
+    transform: translate(var(--peek-dx, -4px), var(--peek-dy, 0px));
+  }
+  to {
+    opacity: 1;
+    transform: translate(0, 0);
+  }
+}
+
+@keyframes peek-out {
+  from {
+    opacity: 1;
+    transform: translate(0, 0);
+  }
+  to {
+    opacity: 0;
+    transform: translate(var(--peek-dx, -4px), var(--peek-dy, 0px));
+  }
+}
+
+/*
  * Logo attention (spec-hub, Navigation). One 8s cycle: in its first second
  * the mark nudges (the main beat, apex at 3% = 240ms); at the apex it glows
  * briefly and sends out faint hexagon bursts; a sheen sweeps across it; then
@@ -657,26 +701,23 @@ html:not(.dark) {
 }
 
 :is(
-    .focus-visible\:outline-3:focus-visible,
-    .has-focus-visible\:outline-3:has(:focus-visible),
-    .has-\[textarea\:focus-visible\]\:outline-3:has(textarea:focus-visible),
-    .has-\[\[contenteditable\]\:focus-visible\]\:outline-3:has([contenteditable]:focus-visible),
-    .has-\[\>a\:focus-visible\]\:outline-3:has(> a:focus-visible)
-  ) {
+  .focus-visible\:outline-3:focus-visible,
+  .has-focus-visible\:outline-3:has(:focus-visible),
+  .has-\[textarea\:focus-visible\]\:outline-3:has(textarea:focus-visible),
+  .has-\[\[contenteditable\]\:focus-visible\]\:outline-3:has([contenteditable]:focus-visible),
+  .has-\[\>a\:focus-visible\]\:outline-3:has(> a:focus-visible)
+) {
   outline-width: 1px;
   outline-color: var(--ui-primary);
   outline-offset: -1px;
 }
 
 :is(
-    .bg-primary,
-    .fx-solid,
-    .fx-switch-track[data-state='checked'],
-    .fx-check[data-state='checked']
-  ):is(
-    .focus-visible\:outline-3:focus-visible,
-    .has-focus-visible\:outline-3:has(:focus-visible)
-  ) {
+  .bg-primary,
+  .fx-solid,
+  .fx-switch-track[data-state='checked'],
+  .fx-check[data-state='checked']
+):is(.focus-visible\:outline-3:focus-visible, .has-focus-visible\:outline-3:has(:focus-visible)) {
   outline-color: var(--ui-text-inverted);
   outline-offset: -2px;
 }

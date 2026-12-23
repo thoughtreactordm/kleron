@@ -33,7 +33,7 @@
           :aria-current="current ? 'page' : undefined"
           color="neutral"
           variant="ghost"
-          class="size-11 justify-center rounded-lg p-0 text-sm"
+          class="size-11 justify-center rounded-lg p-0 text-sm transition-[color,background-color,box-shadow]"
           :class="[tileClass, tabClass]"
           @click="emit('select')"
         >
@@ -85,9 +85,18 @@ const ariaLabel = computed(
 // they read in light and dark modes alike. The current one carries the
 // primary colour; pinned-but-closed and suspended ones are just their dimmed letter.
 const tileClass = computed(() => {
-  if (props.current) return 'fx-raised bg-default ring ring-primary/50 text-primary'
-  if (props.space.live)
-    return 'fx-raised bg-default ring ring-default text-toned hover:text-highlighted'
-  return 'text-dimmed hover:bg-default hover:ring hover:ring-default hover:text-toned'
+  if (props.current) {
+    return [
+      'fx-raised bg-default hover:bg-default active:bg-default text-primary',
+      !open.value && 'ring ring-primary/50 hover:ring-primary/80'
+    ]
+  }
+  if (props.space.live) {
+    return [
+      'fx-raised bg-default hover:bg-default active:bg-default text-toned hover:text-highlighted',
+      !open.value && 'ring ring-default hover:ring-accented'
+    ]
+  }
+  return 'text-dimmed hover:bg-default active:bg-default hover:ring hover:ring-default hover:text-toned'
 })
 </script>

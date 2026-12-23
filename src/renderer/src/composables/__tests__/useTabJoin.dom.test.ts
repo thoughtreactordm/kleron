@@ -307,4 +307,52 @@ describe('useTabJoin & TabJoinSeam', () => {
 
     scope.stop()
   })
+
+  it('holds join during the close animation and clears it on content animationend', async () => {
+    const button = document.createElement('button')
+    button.setAttribute('aria-controls', 'closing-sheet')
+    const wrapper = document.createElement('div')
+    const content = document.createElement('div')
+    content.id = 'closing-sheet'
+    content.dataset.side = 'right'
+    const child = document.createElement('span')
+    content.appendChild(child)
+    wrapper.appendChild(content)
+    document.body.append(button, wrapper)
+
+    mockRect(button, { left: 12, top: 40, width: 44, height: 44 })
+    mockRect(wrapper, { left: 64, top: 40, width: 288, height: 180 })
+
+    const open = ref(false)
+    const scope = effectScope()
+    const state = scope.run(() =>
+      useTabJoin(
+        () => open.value,
+        () => button,
+        () => 'right'
+      )
+    )!
+
+    open.value = true
+    await nextTick()
+    await nextTick()
+    flushRaf(2)
+    expect(state.join.value).not.toBeNull()
+
+    open.value = false
+    await nextTick()
+    // Seam stays mounted during the sheet's close animation while trigger resets immediately.
+    expect(state.triggerClass.value).toBe('')
+    expect(state.join.value).not.toBeNull()
+
+    // Bubbled animationend from a child inside the sheet must not clear the seam early.
+    child.dispatchEvent(new Event('animationend', { bubbles: true }))
+    expect(state.join.value).not.toBeNull()
+
+    // Sheet's own animationend clears join cleanly.
+    content.dispatchEvent(new Event('animationend', { bubbles: true }))
+    expect(state.join.value).toBeNull()
+
+    scope.stop()
+  })
 })

@@ -226,16 +226,50 @@ export function useTabJoin(
         }
   }
 
+  // Hold `join` across the sheet's close animation so TabJoinSeam and the
+  // square joined corner fade out with the sheet rather than snapping off first.
+  let clearTimer: ReturnType<typeof setTimeout> | null = null
+  let closingContent: HTMLElement | null = null
+
+  function cancelClear(): void {
+    if (clearTimer !== null) {
+      clearTimeout(clearTimer)
+      clearTimer = null
+    }
+    if (closingContent) {
+      closingContent.removeEventListener('animationend', onCloseAnimationEnd)
+      closingContent = null
+    }
+  }
+
+  function onCloseAnimationEnd(e?: Event): void {
+    if (e && e.target !== closingContent) return
+    cancelClear()
+    if (!isOpen.value) join.value = null
+  }
+
   watch(active, async (value) => {
     cancelScheduled()
-    join.value = null
+    cancelClear()
+    const closing = observedContent
     observe(null, null, null)
-    if (!value) return
+    if (!value) {
+      if (join.value && closing?.isConnected) {
+        closingContent = closing
+        closing.addEventListener('animationend', onCloseAnimationEnd)
+        clearTimer = setTimeout(onCloseAnimationEnd, 200)
+      } else {
+        join.value = null
+      }
+      return
+    }
+    join.value = null
     await nextTick()
     afterPlacement()
   })
   onScopeDispose(() => {
     cancelScheduled()
+    cancelClear()
     observe(null, null, null)
   })
 

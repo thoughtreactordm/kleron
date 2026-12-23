@@ -71,9 +71,13 @@
                   :as="renamingId === row.entry.id ? 'div' : 'button'"
                   color="neutral"
                   variant="ghost"
-                  class="fx-card w-full flex-col items-stretch gap-1 rounded-xl ring bg-default px-3 py-2.5 pe-9 text-start transition-colors hover:bg-elevated/60"
+                  class="fx-card w-full flex-col items-stretch gap-1 rounded-xl ring bg-default px-3 py-2.5 pe-9 text-start transition-[color,background-color,box-shadow] hover:bg-default active:bg-default"
                   :class="[
-                    peeking ? '' : row.space.attention.length ? 'ring-warning/40' : 'ring-default',
+                    peeking
+                      ? ''
+                      : row.space.attention.length
+                        ? 'ring-warning/40 hover:ring-warning/70'
+                        : 'ring-default hover:ring-accented',
                     tabClass
                   ]"
                   :aria-current="row.entry.id === liveId ? 'true' : undefined"

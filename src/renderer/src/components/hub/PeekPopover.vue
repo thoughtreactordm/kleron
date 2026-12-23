@@ -28,7 +28,7 @@
   >
     <slot
       :trigger-ref="setTrigger"
-      :tab-class="tabClass"
+      :tab-class="triggerTabClass"
       :open="open || pinned"
     />
 
@@ -167,6 +167,12 @@ const {
   () => (pinned.value ? pinnedBody : sheetBody).value?.parentElement
 )
 
+const triggerTabClass = computed(() =>
+  tabClass.value
+    ? ['fx-peek-trigger', ...(Array.isArray(tabClass.value) ? tabClass.value : [tabClass.value])]
+    : 'fx-peek-trigger'
+)
+
 // The shadow falls away from the tab, on whichever side the sheet landed.
 // `fx-sheet-*` pairs with main.css (flat directional `--tw-shadow`) and
 // theme/polish.css (Depth directional `--fx-drop` / `--fx-float`) before
@@ -179,6 +185,6 @@ const SHEET_SHADOW = {
 } as const
 const sheetClass = computed(
   () =>
-    `relative overflow-visible ${SHEET_SHADOW[join.value?.side ?? props.side ?? 'right']} ${sheetCornerClass.value}`
+    `relative overflow-visible fx-peek-sheet data-[state=open]:animate-[peek-in_130ms_var(--ease-out)] data-[state=closed]:animate-[peek-out_100ms_var(--ease-out)] ${SHEET_SHADOW[join.value?.side ?? props.side ?? 'right']} ${sheetCornerClass.value}`
 )
 </script>
