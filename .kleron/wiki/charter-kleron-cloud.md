@@ -1,15 +1,15 @@
 ---
 title: Kleron Cloud — Local-first project coordination
 created: '2026-12-23T04:20:52.937Z'
-updated: '2026-12-23T04:39:14.662Z'
+updated: '2026-12-23T17:00:00.000Z'
 ---
 # Kleron Cloud — Local-first project coordination
 
-**Consolidated proposal · 22 December 2026 · Revised after cross-review**
+**Consolidated proposal · 22 December 2026 · Revised after cross-review & design interview (23 December 2026)**
 
 **Recommendation.** Make live project coordination part of Kleron Desktop. Offer Kleron Cloud as an optional service that extends the same workflows across devices, people and workers. Start by proving the value on one machine with two independent agents.
 
-The first experiment uses two worktrees on one desktop with sync disabled. Section 3 covers the boundaries between Cloud, Remote and Familiar Squads. Section 9 lists the decisions still open. This charter sets a direction. A storage migration, a hosted launch and any change to Golden Rule 3 each need a separate decision.
+The first experiment uses two worktrees on one desktop with sync disabled. Section 3 covers the boundaries between Cloud, Remote and Familiar Squads. Section 9 records the design decisions locked in the design interview and the empirical tests that remain before expanding. This charter sets a direction. A storage migration, a hosted launch and any change to Golden Rule 3 each need a separate decision.
 
 ## 1. The problem we want to solve
 
@@ -31,7 +31,7 @@ This should work with two local worktrees. Put one agent on a teammate’s deskt
 
 ## 2. What belongs on every desktop
 
-A person can manage a project offline, by hand, without an account, subscription or sync service. Agents retain the connectivity requirements of their chosen providers. Connecting a project extends the same board, wiki and review tools to more participants.
+A person can manage a project offline, by hand, without an account, subscription or sync service. Agents retain the connectivity requirements of their chosen providers. Connecting a project to Cloud uses User and Organization accounts (see §9) and extends the same board, wiki and review tools to more participants.
 
 | Capability | On one machine | When connected |
 | --- | --- | --- |
@@ -111,9 +111,9 @@ The coordinator confirms at most one authorized resolution per open question. A 
 
 ### Disconnecting, leaving and taking a copy
 
-A temporary disconnect keeps membership and pending work. Leaving a project ends participation. Before voluntary departure, show unsent changes, outstanding claims, retained data and available export options. Offer to transfer responsibilities. Warn before removing a last administrator.
+A temporary disconnect keeps membership and pending work. Leaving a project ends participation. Before voluntary departure, show unsent changes, outstanding claims, retained data and available export options. Offer to transfer responsibilities. Voluntary exit of the last Project Admin is blocked until another admin is promoted or the project is archived. If a sole admin vanishes permanently, remaining members fork their local copy into a new project ID with full history and fresh ownership.
 
-Define the project’s retention and export policy before inviting people. Explore an independent copy under a new project ID, with permitted history and attribution, fresh access controls and no inherited claims, device credentials or automation. On removal, stop delivering new project changes to the former member and renew access keys. Previously downloaded copies may remain readable offline. A returning device must reconcile permissions before uploading pending edits. Preserve rejected work locally for review under the applicable policy.
+Define the project’s retention and export policy before inviting people. Voluntary exit offers a clean export or fork under a new project ID, preserving attribution and dropping claims, keys and automation. Forced removal revokes sync and keys immediately and preserves the departing member’s existing local copy and unsent drafts. On removal, stop delivering new project changes to the former member and renew access keys. Previously downloaded copies may remain readable offline. A returning device must reconcile permissions before uploading pending edits. Preserve rejected work locally for review under the applicable policy.
 
 ## 5. What an agent actually receives
 
@@ -121,13 +121,13 @@ Define the project’s retention and export policy before inviting people. Explo
 
 Trial Yjs for collaborative text. Keep revision checks with or without it. Test an agent editing section four while a human revises section one, two edits to the same sentence and a newer decision that invalidates otherwise compatible text. Verify that an unrelated spelling correction does not halt work.
 
-**Delivery.** Show **Pending** until there is evidence of receipt. **Delivered** means the session received the update. **Acknowledged** means the agent or operator explicitly confirmed the revision. Only review and checks show whether the work reflects it.
+**Delivery.** Persist pending updates in `project.db` before any delivery attempt. Show **Pending** until there is evidence of receipt. Never mark an update **Acknowledged** without an explicit receipt or tool acknowledgement. **Delivered** means the session received the update. **Acknowledged** means the agent or operator explicitly confirmed the revision. Only review and checks show whether the work reflects it.
 
 | Situation | Delivery path |
 | --- | --- |
-| Active session with compatible Kleron MCP tools | Offer a compact notice with the next suitable tool result, preserving its response schema. Test existing acknowledgement paths before adding a tool. Never append prose to a JSON value. |
-| Session with verified native steering | Offer an update during the turn where supported. Avoid delivering the same notice through both paths. |
-| No MCP access, no further calls or no reliable receipt | Keep it visible in the UI. Offer it on the next supported turn or let the operator handle it. |
+| Tier 1: verified mid-turn steer (Codex App Server `turn/steer` with a `turnId` receipt; HTTP agentic `steer()`) | Deliver during the turn where supported. Avoid delivering the same notice through another path. |
+| Tier 2: MCP and in-process tools (`KleronMcpService` currently returns JSON-stringified text blocks) | Compact text notice on the next tool result. Preserve the response schema. Never append prose to a JSON value. Test existing acknowledgement paths before adding a tool. |
+| Tier 3: non-MCP providers (e.g., Muse), or no further calls or no reliable receipt | Next-turn system preamble plus a chat UI banner. Keep it visible until the operator or a supported turn handles it. |
 | Hidden chat, disconnected client or closed renderer | Distinguish a hidden chat that can still dispatch from a stopped renderer. Persist pending decisions independently. Never assume a fresh turn ran. |
 
 `kleron_ask_user` may hold a waiting call or outlive a detached one. Answer a live call once. If detached, preserve the answer for the next supported turn. `kleron_task_blocked` marks a card and returns. `kleron_squad_ask` hands a request to the owner while the job can continue. Record which case applies. None requires an automatic agent conversation.
@@ -190,7 +190,7 @@ Use reviewed implementations. Protocol selection, first-device trust, administra
 
 Keep search and indexing local. Batch edits, limit artifact retention and let authorized clients consolidate encrypted history into snapshots. Keep backups independent of sync. Measure monthly cost per active project under idle, typical and heavy use, including connections, requests, storage, transfer, backups and support. Track agent token costs separately.
 
-Compare a small custom server with existing frameworks under the same load, recovery and self-hosting requirements. Agree on a cost ceiling before committing to hosted pricing.
+Compare a small custom server with existing frameworks under the same load, recovery and self-hosting requirements. Agree on a cost ceiling before committing to hosted pricing. The self-hostable sync server ships first (Docker, Tailscale or VPS). Managed Cloud infrastructure sizing and pricing are deferred until real self-host telemetry is gathered.
 
 ## 8. Delivery and acceptance
 
@@ -206,23 +206,37 @@ For connected desktops, trial a target of 95% of small board changes visible to 
 
 ## 9. Governance and further exploration
 
-Golden Rule 3 remains in effect. Keep the experiment optional and isolated. Before moving local coordination into the core, review this proposed replacement alongside [[spec-kanban-v2]].
+Golden Rule 3 remains in effect. Keep the experiment optional and isolated. Before moving local coordination into the core, review this proposed replacement alongside [[spec-kanban-v2]]. Both the Golden Rule 3 replacement and permanent Experience Mode tiers are ratified alongside [[spec-kanban-v2]] only after Stage 1 passes.
 
 > Kleron works independently on one machine. People and agents coordinate through the same local project tools whether connected or offline. Network services are optional, isolated and replaceable. Losing a service leaves local work accessible and makes pending shared actions visible.
 
-**Experience modes.** Propose an off-by-default `sync.enabled` setting in Advanced for the pilot. Evaluate personal sync and basic collaboration in Lite, activity and coordination in Nimble, and automation and server administration in Advanced. Evaluate local features independently of sync. Permanent tiers remain open.
+**Experience modes.** `sync.enabled` starts off-by-default in **Advanced** for the Stage 1–2 pilot. Lite and Nimble are out of pilot scope. Tentative target tiers, to ratify after Stage 1: Lite (personal sync and basic sharing), Nimble (live activity and coordination), and Advanced (Familiar Squad runners, self-hosting and server administration). Local coordination is evaluated independently of sync.
 
-### Decisions to settle before expanding
+### Locked design decisions (23 December 2026)
 
-| Investigation | Question and evidence |
+| Area | Locked decision |
 | --- | --- |
-| Provider support | Which adapters preserve structured results, expose receipt or accept steering? Record behavior for active, hidden, detached and closed sessions, including a provider without MCP. |
-| Cloud and Remote | Should the phone ever join a shared project independently? Prototype a paired phone and a separate project device answering the same question. Test host sleep, stale prompts and revocation of each permission independently. |
-| Cloud and Squads | Who may nominate a runner, pause work or spend an allowance? Race two desktops with different routing settings. Test duplicate schedules, budget enforcement and takeover during an outage. |
-| Remote and Squads | Can one owner request appear in the Hub, on a phone and in a connector without repeated notifications or conflicting actions? Verify that dismissal, resolution and permission grant remain separate. |
-| Project ownership | Decide who may export, retain or fork shared history, who inherits an abandoned project and how attribution survives departure. Test voluntary exit and forced removal with unsent edits. |
-| Trust and recovery | Define what the service can observe and what clients can verify independently. Test first enrollment, a lost last device, conflicting histories and recovery without a hosted account. |
-| Storage and economics | Compare merge behavior, migration safety, UI latency, disk growth and cost at realistic project sizes. Identify what would rule out Yjs, a single project database or the preferred server design. |
+| Provider support | Persist pending decisions and updates in `project.db` first, so closed, detached and restarted sessions never lose them (closing the in-memory-only gap in `KleronMcpInteractionBroker`). Deliver in three tiers: (1) verified mid-turn steer where supported (Codex App Server `turn/steer` with a `turnId` receipt; HTTP agentic `steer()`), (2) compact text notice on the next tool result (MCP and in-process tools), and (3) next-turn system preamble plus a chat UI banner for non-MCP providers (e.g., Muse). Never mark `Acknowledged` without an explicit receipt or tool acknowledgement. |
+| Cloud and Remote | Keep Kleron Remote strictly paired to one live desktop first. Later, allow opt-in standalone phone Cloud enrollment scoped strictly to viewing and answering project questions while the host desktop sleeps. The phone gets zero desktop or tool control until the paired host wakes. Requests are deduplicated by canonical request ID. Cloud enrollment and host pairing revoke independently. |
+| Cloud and Squads | The machine owner alone controls runner opt-in, local routing, and allowance and spend. Teammates and project admins may request a pause, or unclaim and reclaim a card via the monotonic claim revision. They never enable someone else’s squad or raise spend. Recurring schedules stay local by default. Sharing a schedule names one designated runner. Offline windows queue or skip with a notice rather than silently failing over. |
+| Remote and Squads | One canonical request ID spans the Hub, the Remote phone and chat connectors (Discord, Telegram). Fan-out is tiered: the active surface receives the request first, and secondary surfaces alert only after a short unread or idle delay. All surfaces auto-clear on resolution. Dismissal (local hide), project resolution (attributed decision) and machine-local permission grants stay strictly separate. |
+| Accounts, roles & surfaces | Local Desktop needs no account. Cloud introduces **User and Organization accounts** from v1: per-user login plus per-device cryptographic keys, and an Org container for shared billing, member directory and seats. **Org Admin** (billing, seats, directory) is strictly separate from **Project Admin** (cryptographic membership authority inside an E2EE project). Org Admins cannot decrypt projects they are not members of, and cannot bypass signed membership logs. Per-project roles are **Admin / Member / Viewer**. Daily membership, roles, device pairing and sync controls live in **Kleron Desktop** (Space settings and Account settings). Managed Cloud adds a thin web portal for account, org, seats and billing only, with zero plaintext project content. |
+| Project ownership & exit | Members retain their synced local copy up to departure. Voluntary exit offers a guided export or fork under a new project ID, preserving attribution and dropping claims, keys and automation. Forced removal revokes sync and keys immediately, and unsent edits stay local drafts. Voluntary exit of the last Project Admin is blocked until another admin is promoted or the project is archived. If a sole admin vanishes, remaining members fork their local copy into a new project ID with fresh ownership. |
+| Trust, enrollment & recovery | Zero server key escrow. Solo recovery uses a printable or password-manager **Recovery Key** generated at setup, plus offline SQLite and Markdown backups that work without the service. Shared projects recover through re-invite by a teammate Project Admin. **Model B enrollment:** personal second devices pair by QR code or short code (or the Recovery Key). Teammates are invited by account or email and countersigned with one click by an online Project Admin’s desktop. That signature covers the membership log and wraps the project key, so a compromised server cannot inject a ghost member. Optional safety-code comparison is available. |
+| Storage & kill criteria | Stage 2 trials enforce explicit kill criteria. Rule out **Yjs** if state bloat exceeds about 2× plain text, merges corrupt Markdown structure, or offline conflict UX is worse than revision-checked 3-way merge. Rule out a **single `project.db`** if p95 interactive UI reads exceed about 10 ms at 1,000 docs or cards, crash or restore tests fail, or Markdown export loses git-clean fidelity. |
+| Server & economics | Ship the open, self-hostable sync server first (Docker, Tailscale or VPS) on the shared protocol. Defer managed Cloud infrastructure sizing and pricing until real self-host telemetry is gathered. |
+
+### Empirical verification gates before expanding
+
+| Area | Test and pass condition |
+| --- | --- |
+| Provider support | Record live behavior across active, hidden, detached, closed and restarted sessions for Codex App Server, HTTP loop, Claude CLI, ACP agents and Muse (non-MCP). Verify persisted pending-inbox delivery and honest receipt and acknowledgement states. |
+| Cloud and Remote | Prototype a paired phone and a standalone Cloud-enrolled phone viewing the same project question. Verify canonical-ID deduplication, host sleep, stale prompts, and independent revocation of pairing versus Cloud enrollment. |
+| Cloud and Squads | Race two desktops with different routing settings. Verify owner-only spend enforcement, teammate pause and unclaim via claim revision, designated-runner schedule queue or skip during sleep or outage, and no duplicate jobs. |
+| Remote and Squads | Verify tiered fan-out across the Hub, a Remote phone and a chat connector under one canonical request ID. Confirm auto-clear on resolution and strict separation of dismiss, resolution and permission grant. |
+| Project ownership | Test voluntary exit and fork (new project ID, preserved attribution, stripped claims, keys and automation), the last-admin exit block, and forced removal with unsent local edits. |
+| Trust and recovery | Independently review the protocol, Model B enrollment and signed membership history. Test QR or short-code pairing, lost last device recovery with the Recovery Key, teammate re-invite, conflicting histories, and offline recovery without the service. |
+| Storage and economics | Run Stage 2 benchmarks at realistic scale (1,000+ docs and cards) against the Yjs and `project.db` kill criteria. Collect self-host server telemetry (disk, operation rate, blob bandwidth, latency) before sizing managed Cloud. |
 
 **Source drafts** · [[charter-kleron-cloud-codex]] and [[charter-kleron-cloud-live-sync]]. This revision incorporates the eight points from Gemini’s review. The proposed mechanisms above remain subject to the stated tests.
 
