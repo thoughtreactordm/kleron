@@ -113,7 +113,11 @@
         class="chat-card-section"
       >
         <p class="text-xs italic text-muted">
-          Stopped waiting — Kleron is no longer tracking this task; it may still be running.
+          {{
+            props.task?.lostWhile
+              ? LOST_DELEGATE_TEXT[props.task.lostWhile]
+              : 'Stopped waiting — Kleron is no longer tracking this task; it may still be running.'
+          }}
         </p>
       </div>
       <div
@@ -139,7 +143,7 @@ import {
   createStepItemsBuilder,
   type StepRenderItem
 } from '@renderer/composables/subagentStepItems'
-import type { SubagentStatus } from '@renderer/composables/useSubagentStatus'
+import { LOST_DELEGATE_TEXT, type SubagentStatus } from '@renderer/composables/useSubagentStatus'
 import type { BackgroundTask, SubagentStep } from '@shared/streamEvents'
 
 /**

@@ -18,6 +18,7 @@ import type { ChatGroup, ConversationSummary } from '@shared/chatDb'
 import type { SpaceId } from '@shared/spaces'
 import type { AgentCommand, BackgroundTask, PermissionRequest } from '@shared/streamEvents'
 import { extractSkillSuggestions, type SkillSuggestion } from '../../utils/extractSkillSuggestions'
+import type { ChatPlacement } from '@shared/chatPlacement'
 import {
   DRAFT_KEY,
   isDraftKey,
@@ -220,6 +221,7 @@ export function createChatState() {
       effort: sticky.effort,
       agentReportedConfig: null,
       fafoMode: false,
+      placement: null,
       draft: '',
       promptHistory: [],
       promptHistoryIndex: -1,
@@ -587,6 +589,7 @@ export function createChatState() {
     const s = readState(convId)
     return s.activeTerminalId !== null || s.streamingTurnTerminalId !== null
   }
+  routing.setTurnCheck(isStreamingFor)
 
   // Diagnostics context for long-task reports: sampled only when a report is
   // flushed, never per render.
@@ -619,6 +622,10 @@ export function createChatState() {
 
   function getChatSessionFor(convId: string | null): ChatSession {
     return readState(convId).chatSession
+  }
+
+  function placementFor(convId: string | null): ChatPlacement | null {
+    return readState(convId).placement
   }
 
   function getPermissionsFor(convId: string | null): PermissionRequest[] {
@@ -853,6 +860,7 @@ export function createChatState() {
     isStreamingFor,
     isHydratingFor,
     getChatSessionFor,
+    placementFor,
     getPermissionsFor,
     getTasksFor,
     getWaitingTasksFor,

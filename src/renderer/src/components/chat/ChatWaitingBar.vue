@@ -51,6 +51,17 @@
         label="Stop"
         @click="emit('stop')"
       />
+      <!-- Delegates run in Kleron, not in the agent's session, so they can be
+           running with no turn for the composer's Stop to stop. -->
+      <UButton
+        v-if="conversationId && backgroundTasksStore.hasDelegates(conversationId)"
+        size="xs"
+        color="neutral"
+        variant="ghost"
+        icon="i-tabler-square"
+        label="Stop delegates"
+        @click="backgroundTasksStore.stopDelegates(conversationId)"
+      />
     </div>
     <ul
       v-show="!collapsed"
@@ -59,7 +70,7 @@
       <li
         v-for="task in tasks"
         :key="task.id"
-        class="flex items-center gap-2"
+        class="group flex items-center gap-2"
       >
         <!-- Subagent rows are clickable — they open the in-panel drawer below
              (prompt, role/model, live activity, result). Plain background tasks
@@ -117,7 +128,23 @@
           </span>
         </UButton>
         <div
-          v-else
+          v-if="isSubagentTask(task) && task.taskType === 'delegate' && conversationId"
+          class="shrink-0 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
+        >
+          <UTooltip text="Stop this delegate">
+            <UButton
+              size="xs"
+              square
+              variant="ghost"
+              color="error"
+              icon="i-tabler-square"
+              aria-label="Stop this delegate"
+              @click.stop="backgroundTasksStore.stopDelegate(conversationId, task.id)"
+            />
+          </UTooltip>
+        </div>
+        <div
+          v-else-if="!isSubagentTask(task)"
           class="flex min-w-0 flex-1 items-center gap-2 text-sm"
         >
           <UIcon

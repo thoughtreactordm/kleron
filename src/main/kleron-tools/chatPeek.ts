@@ -130,6 +130,8 @@ function summarizePartText(part: ChatMessagePart): string | null {
       return `[choice${part.selectedKey ? `: ${part.selectedKey}` : ''}]`
     case 'verify-stuck':
       return `[verify stuck]`
+    case 'cut-off':
+      return `[turn cut off: ${part.reason}]`
     case 'squad-job-line':
       return `[squad job: ${part.line.title}]`
     case 'squad-route':
@@ -307,7 +309,8 @@ function readTailMessages(
     const needed = tailCount - collected.length
     const page = getMessagesByConversation(dbKey, conversationId, {
       limit: needed + 6,
-      beforeSortOrder
+      beforeSortOrder,
+      unfinished: true
     })
     if (page.messages.length === 0) break
 

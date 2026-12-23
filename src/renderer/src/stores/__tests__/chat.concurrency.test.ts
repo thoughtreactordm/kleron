@@ -128,10 +128,11 @@ describe('per-conversation idle-timeout finalization', () => {
 
     h.emitStreamIdleEnd({ conversationId: 'conv-B', terminalId: b })
 
-    // The background turn is finalized and reported as timed-out.
+    // The background turn is finalized and reported as timed-out. Its empty bubble makes way for
+    // the marker that says why.
     chat.currentConversationId = 'conv-B'
-    const bMsg = chat.messages.find((m) => m.role === 'agent')!
-    expect(bMsg.streaming).toBe(false)
+    expect(chat.messages.filter((m) => m.role === 'agent')).toEqual([])
+    expect(chat.cutOffFor('conv-B')?.reason).toBe('idle')
     expect(chat.getSessionStatus('conv-B')).toBe('timed-out')
     expect(chat.hasPersistentStream('conv-B')).toBe(false)
   })

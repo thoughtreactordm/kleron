@@ -44,10 +44,9 @@ export async function distillChatToWiki(
       checkpointSummary = checkpoint.summary
     }
   }
-  const slice = distillSlice(all, upTo)
+  const slice = distillSlice(all, upTo, input.dividerId)
   if (!checkpointSummary && input.dividerMessageId) {
-    const divider = slice[slice.length - 1]
-    const part = divider?.parts.find((p) => p.type === 'compaction-divider')
+    const part = slice.at(-1)?.parts.at(-1)
     if (part?.type === 'compaction-divider') checkpointSummary = part.summary
   }
   const transcript = distillTranscript(slice)

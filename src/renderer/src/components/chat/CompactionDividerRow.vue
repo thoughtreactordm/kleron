@@ -2,7 +2,7 @@
   <!-- A context compaction (spec-chat-compaction CC3, §6.2): a hairline that
        says how much the context shrank; a summary, when there is one, folds
        out beneath it. Save to Wiki distills the chat up to here (CC8). -->
-  <div class="chat-msg-root px-4 py-2">
+  <div :class="inReply ? 'py-1' : 'chat-msg-root px-4 py-2'">
     <USeparator :ui="{ border: 'border-default', container: 'mx-2 gap-0.5' }">
       <UButton
         v-if="part.summary"
@@ -108,7 +108,12 @@ import { useChatConversation } from '@renderer/composables/useChatConversation'
 import { useChatDistill } from '@renderer/composables/useChatDistill'
 import { useChatStore } from '@renderer/stores/chat'
 
-const props = defineProps<{ part: CompactionDividerPart; messageId: string }>()
+const props = defineProps<{
+  part: CompactionDividerPart
+  messageId: string
+  /** Drawn inside the reply it interrupted rather than as a row of its own. */
+  inReply?: boolean
+}>()
 
 const open = ref(false)
 const label = computed(() => compactionLabel(props.part))
@@ -167,6 +172,7 @@ function saveToWiki(): void {
   distillToWiki({
     conversationId: id,
     dividerMessageId: props.messageId,
+    ...(props.part.id && { dividerId: props.part.id }),
     ...(props.part.checkpointId && { checkpointId: props.part.checkpointId })
   }).catch((err) => notifyError({ title: "Couldn't distill to Wiki", error: err }))
 }

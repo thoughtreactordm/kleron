@@ -5,6 +5,7 @@ import { join } from 'path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { STOP_MARKER_TOKEN } from '../../../shared/chatStopMarker'
+import untieSql from '../migrations/sql/030_message_order_ties.sql?raw'
 
 // A stop marker row is never counted in a conversation's messageCount, so
 // deleting one (Retry over a stopped reply) must not take a real message off.
@@ -68,7 +69,9 @@ import {
   createMessage,
   deleteMessage,
   getChatDatabase,
-  getMessagesByConversation
+  getMessagesByConversation,
+  savedDelegateInput,
+  saveUnfinishedMessage
 } from '../ChatDatabase'
 
 const PROJECT = 'C:/projects/delete-message'
@@ -78,9 +81,9 @@ function add(
   id: string,
   role: 'user' | 'agent' | 'system',
   content: string,
-  sortOrder: number
+  before?: string[]
 ): void {
-  createMessage(PROJECT, CONV, { id, role, content, timestamp: 't', sortOrder })
+  createMessage(PROJECT, CONV, { id, role, content, timestamp: 't', before })
 }
 
 function summary(): { messageCount: number; lastMessagePreview: string | null } {
@@ -98,14 +101,80 @@ describe('deleteMessage summary maintenance', () => {
          VALUES (?, 'chat', 1, 1, 0)`
       )
       .run(CONV)
-    add('u1', 'user', 'question', 0)
-    add('a1', 'agent', 'half an answ', 1)
-    add('m1', 'system', STOP_MARKER_TOKEN.stopped, 2)
+    add('u1', 'user', 'question')
+    add('a1', 'agent', 'half an answ')
+    add('m1', 'system', STOP_MARKER_TOKEN.stopped)
   })
 
   afterEach(() => {
     closeAllChatDatabases()
     rmSync(join(dir, 'chat'), { recursive: true, force: true })
+  })
+
+  describe('a reply saved while it runs', () => {
+    const part = (text: string): { type: 'text'; text: string } => ({ type: 'text', text })
+    const save = (from: number, ...texts: string[]): boolean =>
+      saveUnfinishedMessage(
+        PROJECT,
+        CONV,
+        { id: 'r1', role: 'agent', content: '', timestamp: 't', parts: texts.map(part) },
+        from
+      )
+    const rows = (): Array<{ id: string; unfinished?: true; parts: unknown[] }> =>
+      getMessagesByConversation(PROJECT, CONV, { unfinished: true }).messages
+    const partRows = (): number =>
+      (
+        getChatDatabase(PROJECT)
+          .prepare("SELECT COUNT(*) AS n FROM message_parts WHERE messageId = 'r1'")
+          .get() as { n: number }
+      ).n
+
+    it('rewrites only from the first changed part', () => {
+      expect(save(0, 'a', 'b')).toBe(true)
+      expect(save(1, 'b2', 'c')).toBe(true)
+      expect(rows().at(-1)).toMatchObject({
+        id: 'r1',
+        unfinished: true,
+        parts: [part('a'), part('b2'), part('c')]
+      })
+    })
+
+    it('stays out of the count, the preview and normal reads until it is finished', () => {
+      const before = summary()
+      save(0, 'a')
+      expect(summary()).toEqual(before)
+      const plain = getMessagesByConversation(PROJECT, CONV)
+      const page = getMessagesByConversation(PROJECT, CONV, {}).messages
+      expect(plain.map((m) => m.id)).toEqual(['u1', 'a1', 'm1'])
+      expect(page.map((m) => m.id)).toEqual(['u1', 'a1', 'm1'])
+      deleteMessage(PROJECT, 'r1')
+      expect(summary()).toEqual(before)
+    })
+
+    it('is replaced in its place by the finished reply, with no rows left over', () => {
+      save(0, 'a', 'b', 'c')
+      add('late', 'user', 'next')
+      createMessage(PROJECT, CONV, {
+        id: 'r1',
+        role: 'agent',
+        content: 'done',
+        timestamp: 't',
+        parts: [part('done')]
+      })
+      expect(rows().map((m) => m.id)).toEqual(['u1', 'a1', 'm1', 'r1', 'late'])
+      expect(rows()[3].unfinished).toBeUndefined()
+      expect(partRows()).toBe(1)
+      expect(summary()).toEqual({ messageCount: 4, lastMessagePreview: 'next' })
+    })
+
+    it('never reopens a finished reply or one whose start is gone', () => {
+      expect(save(2, 'c')).toBe(false)
+      expect(rows()).toHaveLength(3)
+      add('r1', 'agent', 'done')
+      expect(save(0, 'stale')).toBe(true)
+      expect(rows().at(-1)).toMatchObject({ id: 'r1', parts: [] })
+      expect(rows().at(-1)?.unfinished).toBeUndefined()
+    })
   })
 
   it('counts the two messages and not the marker', () => {
@@ -133,7 +202,147 @@ describe('deleteMessage summary maintenance', () => {
   })
 })
 
+describe('where a new message goes', () => {
+  beforeEach(() => {
+    vi.spyOn(console, 'log').mockImplementation(() => {})
+    getChatDatabase(PROJECT)
+      .prepare(
+        `INSERT INTO conversations (id, title, createdAt, updatedAt, messageCount)
+         VALUES (?, 'chat', 1, 1, 0)`
+      )
+      .run(CONV)
+  })
+
+  afterEach(() => {
+    closeAllChatDatabases()
+    rmSync(join(dir, 'chat'), { recursive: true, force: true })
+  })
+
+  const order = (): [string, number][] =>
+    getMessagesByConversation(PROJECT, CONV).map((m) => [m.id, m.sortOrder])
+
+  it('moves saved rows down for one that goes in front of them', () => {
+    add('u1', 'user', 'question')
+    add('c1', 'system', 'Context compacted')
+    add('a1', 'agent', 'answer', ['c1'])
+    add('m1', 'system', STOP_MARKER_TOKEN.stopped, ['c1'])
+
+    expect(order()).toEqual([
+      ['u1', 0],
+      ['a1', 1],
+      ['m1', 2],
+      ['c1', 3]
+    ])
+  })
+
+  it('goes at the end when the rows after it are not saved yet', () => {
+    add('u1', 'user', 'question')
+    add('l1', 'system', 'This chat moved', ['unsaved'])
+
+    expect(order()).toEqual([
+      ['u1', 0],
+      ['l1', 1]
+    ])
+  })
+
+  it('goes at the end after a deleted row left a gap', () => {
+    add('u1', 'user', 'question')
+    add('a1', 'agent', 'answer')
+    add('c1', 'system', 'Context compacted')
+    deleteMessage(PROJECT, 'a1')
+    add('u2', 'user', 'next')
+
+    expect(order().map(([id]) => id)).toEqual(['u1', 'c1', 'u2'])
+  })
+
+  it('the migration separates rows saved with one position and leaves other chats alone', () => {
+    const db = getChatDatabase(PROJECT)
+    db.prepare(
+      `INSERT INTO conversations (id, title, createdAt, updatedAt, messageCount)
+       VALUES ('conv-2', 'chat', 1, 1, 0)`
+    ).run()
+    const row = db.prepare(
+      `INSERT INTO messages (id, conversationId, role, content, timestamp, sortOrder)
+       VALUES (?, ?, 'user', 'text', 't', ?)`
+    )
+    row.run('a', CONV, 3)
+    row.run('b', CONV, 4)
+    row.run('c', CONV, 4)
+    row.run('d', CONV, 6)
+    row.run('e', 'conv-2', 5)
+    row.run('f', 'conv-2', 9)
+
+    db.exec(untieSql)
+
+    expect(order()).toEqual([
+      ['a', 0],
+      ['b', 1],
+      ['c', 2],
+      ['d', 3]
+    ])
+    expect(getMessagesByConversation(PROJECT, 'conv-2').map((m) => m.sortOrder)).toEqual([5, 9])
+  })
+
+  it('does not touch rows above the place it takes', () => {
+    for (const id of ['r0', 'r1', 'r2', 'r3']) add(id, 'user', id)
+    add('new', 'system', 'line', ['r3'])
+
+    const page = getMessagesByConversation(PROJECT, CONV, { limit: 2, beforeSortOrder: 2 })
+    expect(page.messages.map((m) => [m.id, m.sortOrder])).toEqual([
+      ['r0', 0],
+      ['r1', 1]
+    ])
+  })
+})
+
 // A Familiar's thread folds its older talk into a summary (spec-familiar-squad R25).
+describe('savedDelegateInput', () => {
+  beforeEach(() => {
+    getChatDatabase(PROJECT)
+      .prepare('INSERT INTO conversations (id, title, createdAt, updatedAt) VALUES (?, ?, 1, 1)')
+      .run(CONV, 'Test')
+  })
+  afterEach(() => {
+    closeAllChatDatabases()
+    rmSync(join(dir, 'chat'), { recursive: true, force: true })
+  })
+
+  it('finds what a job was asked by its id, also in a reply that never finished', () => {
+    const call = (
+      callId: string,
+      toolName: string,
+      toolInput: object,
+      content: string
+    ): object[] => [
+      { type: 'tool-use', callId, toolName, toolInput },
+      { type: 'tool-result', callId, content }
+    ]
+    const started = (jobId: string): string => JSON.stringify({ jobId, status: 'started' })
+    const input = {
+      id: 'reply',
+      role: 'agent',
+      content: '',
+      timestamp: 't',
+      parts: [
+        ...call('c1', 'mcp__kleron__kleron_delegate', { prompt: 'one' }, started('dlg-ab-1')),
+        ...call('c2', 'mcp__kleron__kleron_delegate', { prompt: 'two' }, started('dlg-ab-12')),
+        ...call(
+          'c3',
+          'mcp__kleron__kleron_delegate_await',
+          { jobId: 'dlg-ab-3' },
+          started('dlg-ab-3')
+        )
+      ]
+    } as Parameters<typeof saveUnfinishedMessage>[2]
+    saveUnfinishedMessage(PROJECT, CONV, input, 0)
+
+    expect(savedDelegateInput(PROJECT, CONV, 'dlg-ab-1')).toEqual({ prompt: 'one' })
+    expect(savedDelegateInput(PROJECT, CONV, 'dlg-ab-12')).toEqual({ prompt: 'two' })
+    expect(savedDelegateInput(PROJECT, CONV, 'dlg-ab-3')).toBeNull()
+    expect(savedDelegateInput(PROJECT, 'other', 'dlg-ab-1')).toBeNull()
+  })
+})
+
 describe('compactConversationMessages', () => {
   beforeEach(() => {
     getChatDatabase(PROJECT)
@@ -142,11 +351,11 @@ describe('compactConversationMessages', () => {
          VALUES (?, 'thread', 1, 1, 0)`
       )
       .run(CONV)
-    add('u1', 'user', 'first ask', 0)
-    add('a1', 'agent', 'first answer', 1)
-    add('j1', 'system', 'Pip started: X', 2)
-    add('u2', 'user', 'second ask', 3)
-    add('a2', 'agent', 'second answer', 4)
+    add('u1', 'user', 'first ask')
+    add('a1', 'agent', 'first answer')
+    add('j1', 'system', 'Pip started: X')
+    add('u2', 'user', 'second ask')
+    add('a2', 'agent', 'second answer')
   })
 
   afterEach(() => {
@@ -154,7 +363,7 @@ describe('compactConversationMessages', () => {
     rmSync(join(dir, 'chat'), { recursive: true, force: true })
   })
 
-  it('puts the summary where the folded talk began and renumbers the rest', () => {
+  it('puts the summary where the folded talk began', () => {
     compactConversationMessages(PROJECT, CONV, ['u1', 'a1'], {
       id: 's1',
       role: 'agent',
@@ -163,12 +372,7 @@ describe('compactConversationMessages', () => {
     })
 
     const rows = getMessagesByConversation(PROJECT, CONV)
-    expect(rows.map((m) => [m.id, m.sortOrder])).toEqual([
-      ['s1', 0],
-      ['j1', 1],
-      ['u2', 2],
-      ['a2', 3]
-    ])
+    expect(rows.map((m) => m.id)).toEqual(['s1', 'j1', 'u2', 'a2'])
     expect(summary()).toEqual({ messageCount: 4, lastMessagePreview: 'second answer' })
   })
 

@@ -42,7 +42,9 @@ vi.mock('../windowBroadcast', () => ({
   broadcast: () => {},
   queueBroadcast: () => {}
 }))
-vi.mock('../delegate', () => ({ delegateJobService: { cancelAll: vi.fn() } }))
+vi.mock('../delegate', () => ({
+  delegateJobService: { cancelAll: vi.fn(), sessionStarted: vi.fn() }
+}))
 vi.mock('../../diagnostics/mainDiagnostics', () => ({
   getDiagnosticsLog: () => ({ record: h.record })
 }))

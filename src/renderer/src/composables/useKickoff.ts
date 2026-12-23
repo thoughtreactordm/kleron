@@ -34,6 +34,7 @@ import {
   suggestCardBranchName
 } from '@shared/kanbanGit'
 import { hasNoCliTransport } from '@shared/adapters'
+import { IsolationFailedError, type ChatPlacement } from '@shared/chatPlacement'
 
 export type WikilinkResolver = (target: string) => string | null | Promise<string | null>
 
@@ -332,12 +333,11 @@ function buildCommandParts(
   return undefined
 }
 
-/**
- * Why a send stopped when isolation is required (FAFO disallowed) but no worktree could be made.
- * Never silently fall back to the project root.
- */
-function isolationFailedMessage(reason: string): string {
-  return `${reason}. This chat must run in an isolated worktree, so it wasn't sent. Fix the repository (it needs git), then retry.`
+function errorText(err: unknown): string {
+  if (err instanceof Error) return err.message
+  return typeof err === 'object' && err !== null && 'message' in err
+    ? String((err as { message: unknown }).message)
+    : String(err)
 }
 
 // eslint-disable-next-line @typescript-eslint/explicit-function-return-type
@@ -353,12 +353,31 @@ export function useKickoff() {
   const workspaceStore = useWorkspaceStore()
   const toast = useToast()
 
-  async function resolveStreamCwd(opts: {
+  /**
+   * A worktree could not be made. Never fall back to the user's checkout without them choosing it:
+   * throw, unless the folder isn't a git repository, where there is nothing to isolate.
+   */
+  function acceptNoWorktree(err: unknown): void {
+    const msg = errorText(err)
+    if (!chatStore.fafoAllowed || !/not a git repository/i.test(msg)) {
+      throw new IsolationFailedError(msg)
+    }
+    toast.add({
+      title: 'Worktree creation failed',
+      description: `${msg} — agent will run in project root.`,
+      color: 'warning',
+      icon: 'i-tabler-alert-triangle'
+    })
+  }
+
+  /** The folder a chat's next session runs in, and why. Makes its worktree when it needs one. */
+  async function resolvePlacement(opts: {
     agent: AgentConfig
     conversationId: string
     terminalId: string
     fafo: boolean
-  }): Promise<string> {
+  }): Promise<ChatPlacement> {
+    const at = Date.now()
     // The chat's own space's project: a hidden space's chat (a Hub dispatch, a queued send) isn't
     // the shown one's.
     const home = chatStore.spaceOfConversation(opts.conversationId)
@@ -367,26 +386,40 @@ export function useKickoff() {
     // Bug-diagnosis sessions already run inside their own isolated worktree or fork clone prepared
     // by DiagnosisWorkspaceService — never nest a second worktree.
     if (chatStore.summaryOf(opts.conversationId)?.origin?.kind === 'bug-diagnosis') {
-      return chatStore.cwdFor(opts.conversationId) ?? ''
+      return { cwd: chatStore.cwdFor(opts.conversationId) ?? '', reason: 'prepared', at }
     }
 
     if (!project || chatStore.inHub(opts.conversationId)) {
-      return chatStore.cwdFor(opts.conversationId) ?? ''
+      return { cwd: chatStore.cwdFor(opts.conversationId) ?? '', reason: 'no-project', at }
     }
 
     const cwd = chatStore.cwdFor(opts.conversationId) ?? project.path
 
-    if (opts.fafo && chatStore.fafoAllowed) return cwd
+    if (opts.fafo && chatStore.fafoAllowed) return { cwd, reason: 'fafo', at }
 
     const session = chatStore.getChatSessionFor(opts.conversationId)
-    if (session.worktreeId && session.worktreePath) return session.worktreePath
+    if (session.worktreeId && session.worktreePath) {
+      return {
+        cwd: session.worktreePath,
+        reason: 'worktree-bound',
+        worktreeId: session.worktreeId,
+        branch: worktreesStore.byId(session.worktreeId)?.branch,
+        at
+      }
+    }
 
     // The binding is in memory only, but the worktree record persists with its conversation. After a
     // restart, pick the kept worktree back up rather than cutting a second one beside it.
     const kept = worktreesStore.byConversationId(opts.conversationId)[0]
     if (kept) {
       chatStore.bindChatWorktree(kept.id, kept.path, opts.agent.id, opts.conversationId)
-      return kept.path
+      return {
+        cwd: kept.path,
+        reason: 'worktree-restored',
+        worktreeId: kept.id,
+        branch: kept.branch,
+        at
+      }
     }
 
     try {
@@ -406,22 +439,16 @@ export function useKickoff() {
         createdAt: wtInfo.createdAt
       })
       chatStore.bindChatWorktree(wtInfo.id, wtInfo.path, opts.agent.id, opts.conversationId)
-      return wtInfo.path
+      return {
+        cwd: wtInfo.path,
+        reason: 'worktree-created',
+        worktreeId: wtInfo.id,
+        branch: wtInfo.branch,
+        at
+      }
     } catch (err: unknown) {
-      const msg =
-        err instanceof Error
-          ? err.message
-          : typeof err === 'object' && err !== null && 'message' in err
-            ? String((err as { message: unknown }).message)
-            : String(err)
-      if (!chatStore.fafoAllowed) throw new Error(isolationFailedMessage(msg))
-      toast.add({
-        title: 'Worktree creation failed',
-        description: `${msg} — agent will run in project root.`,
-        color: 'warning',
-        icon: 'i-tabler-alert-triangle'
-      })
-      return cwd
+      acceptNoWorktree(err)
+      return { cwd, reason: 'no-git', at }
     }
   }
 
@@ -452,21 +479,20 @@ export function useKickoff() {
       const terminalId = `stream:${convId}`
 
       if (!isAlive) {
-        let streamCwd = cwd
-
-        if (!fafo) {
-          const sess = chatStore.chatSession
-          if (sess.worktreePath) {
-            streamCwd = sess.worktreePath
-          }
-        }
-
         const session = chatStore.chatSession
         const resumeSessionId = agent.supportsResume ? resumeSessionFor(session, agent) : undefined
+        const placement = await resolvePlacement({
+          agent,
+          conversationId: convId,
+          terminalId,
+          fafo
+        })
 
         await window.api.claudeStreamStart({
           conversationId: convId,
-          cwd: streamCwd,
+          cwd: placement.cwd,
+          fafo,
+          placement: placement.reason,
           model: agent.model,
           effort: effort ?? undefined,
           resumeSessionId,
@@ -474,6 +500,8 @@ export function useKickoff() {
           brand: agent.brand,
           agentLabel: agent.label
         })
+
+        chatStore.recordPlacement(convId, placement)
 
         // Capture the brand that started this stream, so its session id lands in the right `sessionIds`
         // slot even if the composer moves to another brand before the stream ends.
@@ -633,25 +661,12 @@ export function useKickoff() {
 
         chatStore.bindChatWorktree(wtInfo.id, wtInfo.path, agent.id)
       } catch (err: unknown) {
-        const msg =
-          err instanceof Error
-            ? err.message
-            : typeof err === 'object' && err !== null && 'message' in err
-              ? String((err as { message: unknown }).message)
-              : String(err)
-        if (!chatStore.fafoAllowed) {
-          notifyError({
-            title: 'Worktree creation failed',
-            description: isolationFailedMessage(msg)
-          })
+        try {
+          acceptNoWorktree(err)
+        } catch (refused) {
+          notifyError({ title: 'Worktree creation failed', error: refused })
           return null
         }
-        toast.add({
-          title: 'Worktree creation failed',
-          description: `${msg} — agent will run in project root.`,
-          color: 'warning',
-          icon: 'i-tabler-alert-triangle'
-        })
       }
     }
 
@@ -818,7 +833,15 @@ export function useKickoff() {
           conversationId,
           cwd: wt.path,
           model: agent.model,
-          effort: effort ?? undefined
+          effort: effort ?? undefined,
+          placement: 'worktree-created'
+        })
+        chatStore.recordPlacement(conversationId, {
+          cwd: wt.path,
+          reason: 'worktree-created',
+          worktreeId: wt.worktreeId,
+          branch: wt.branch,
+          at: Date.now()
         })
         chatStore.markPersistentStream(conversationId)
         chatStore.clearSessionEndState(conversationId)
@@ -1009,20 +1032,19 @@ export function useKickoff() {
     try {
       if (usesStreamSession(agent, settingsStore)) {
         const terminalId = `stream:${conversationId}`
-        const streamCwd = await resolveStreamCwd({
-          agent,
-          conversationId,
-          terminalId,
-          fafo: chatStore.fafoFor(conversationId)
-        })
+        const fafo = chatStore.fafoFor(conversationId)
+        const placement = await resolvePlacement({ agent, conversationId, terminalId, fafo })
         await window.api.claudeStreamStart({
           conversationId,
-          cwd: streamCwd,
+          cwd: placement.cwd,
           model: agent.model,
           effort: effort ?? undefined,
           brand: agent.brand,
-          agentLabel: agent.label
+          agentLabel: agent.label,
+          fafo,
+          placement: placement.reason
         })
+        chatStore.recordPlacement(conversationId, placement)
         const session = chatStore.getChatSessionFor(conversationId)
         session.agentId = agent.id
         session.brand = agent.brand
@@ -1058,5 +1080,5 @@ export function useKickoff() {
     }
   }
 
-  return { kickoff, kickoffCard, refineWorkstreamInChat, resolveStreamCwd }
+  return { kickoff, kickoffCard, refineWorkstreamInChat, resolvePlacement }
 }

@@ -392,7 +392,7 @@ describe('stdoutParser → chat ingestion (single foreground stream)', () => {
     // the live session-lifetime clock.
     h.emitParserEvent(streamEvent('agent:error', term, { message: 'network error' }))
 
-    expect(h.api.claudeStreamEnd).toHaveBeenCalledWith(convId)
+    expect(h.api.claudeStreamEnd).toHaveBeenCalledWith(convId, 'error-reap')
     // Timer stopped, but the final cost/token summary survives for review.
     expect(usage.get(term)?.sessionStartedAt).toBeUndefined()
     expect(usage.get(term)?.costUsd).toBe(0.05)

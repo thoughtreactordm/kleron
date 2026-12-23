@@ -894,7 +894,7 @@ describe('AgyAcpChat edit approvals', () => {
       GEMINI_API_KEY: undefined
     })
     expect(mode?.()).toBe('default')
-    h.chat.stop('c')
+    h.chat.stop('c', 'model-switch')
     await h.chat.whenIdle()
     await until(() => closed === 1)
     expect(h.of('agent:warning')).toEqual([])

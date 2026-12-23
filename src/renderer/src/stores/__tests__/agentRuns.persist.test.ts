@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { setupHarness, streamEvent, streamTerminal, type ApiMock } from './_harness'
+import { useChatStore } from '../chat'
 import { useAgentRunsStore } from '../agentRuns'
 import { useProjectLifecycle } from '../../composables/useProjectLifecycle'
 import type { Project } from '../../types'
@@ -76,6 +77,20 @@ describe('agentRuns store — persistence (C2)', () => {
     // No live session ⇒ derives to 'done', and lands in history.
     expect(run.status).toBe('done')
     expect(runs.historyGroups.map((g) => g.conversationId)).toContain('conv-hist')
+  })
+
+  it('flags a chat whose run was saved as running, unless its session is still there', async () => {
+    ;(mock.api.chatListAgentRuns as ReturnType<typeof vi.fn>).mockResolvedValue([
+      persistedRun({ conversationId: 'conv-lost', status: 'running' }),
+      persistedRun({ conversationId: 'conv-live', status: 'running' })
+    ])
+    mock.api.claudeStreamIsAlive = vi.fn(async (id: string) => id === 'conv-live')
+
+    const runs = useAgentRunsStore()
+    await runs.loadPersisted()
+
+    expect(useChatStore().getSessionStatus('conv-lost')).toBe('error')
+    expect(useChatStore().getSessionStatus('conv-live')).toBeNull()
   })
 
   it('restores persisted tokens, and null tokens (pre-migration rows) as undefined', async () => {

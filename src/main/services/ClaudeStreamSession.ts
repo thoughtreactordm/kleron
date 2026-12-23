@@ -13,6 +13,8 @@ import { resolveAgentCwd } from '../util/resolveCwd'
 import { broadcast, queueBroadcastText } from './windowBroadcast'
 import { kleronMcpService } from './KleronMcpService'
 import { bindCliSessionMcp, releaseSessionMcp, type CliSessionMcp } from './sessionMcp'
+import { recordSessionStop } from './sessionStop'
+import type { SessionStopReason } from '@shared/sessionStop'
 import { parseJsonLine } from '../util/ndjson'
 import {
   SessionRegistry,
@@ -206,7 +208,7 @@ export class ClaudeStreamSessionService {
     const existing = this.sessions.get(conversationId)
     if (existing) {
       existing.dead = true
-      this.stop(conversationId)
+      this.stop(conversationId, 'superseded')
     }
 
     const terminalId = makeTerminalId(conversationId)
@@ -844,11 +846,16 @@ export class ClaudeStreamSessionService {
     return entry.lastSendAt != null || streamParserService.hasOpenTurn(entry.terminalId)
   }
 
-  stop(conversationId: string): void {
+  stop(conversationId: string, reason: SessionStopReason): void {
     const entry = this.sessions.get(conversationId)
     if (!entry) return
 
-    slog('stop', conversationId, { lifetimeMs: Date.now() - entry.startedAt })
+    recordSessionStop({
+      conversationId,
+      reason,
+      lifetimeMs: Date.now() - entry.startedAt,
+      turnRunning: this.hasWorkInFlight(entry)
+    })
     entry.endRequested = true
     entry.idle.clear()
     this.clearInterruptFallback(entry)
@@ -890,7 +897,7 @@ export class ClaudeStreamSessionService {
   }
 
   stopAll(): void {
-    for (const conversationId of this.sessions.ids()) this.stop(conversationId)
+    for (const conversationId of this.sessions.ids()) this.stop(conversationId, 'app-quit')
   }
 
   // -------------------------------------------------------------------------
@@ -971,7 +978,7 @@ export class ClaudeStreamSessionService {
           lifetimeMs: Date.now() - startedAt
         })
         broadcast('stream:idle-end', { conversationId, terminalId })
-        this.stop(conversationId)
+        this.stop(conversationId, 'idle')
       }
     })
   }

@@ -11,9 +11,11 @@ import {
   discardWorktreeChanges,
   getWorktreeChanges,
   getWorktreeChurn,
+  getWorktreeDiff,
   initProjectRepo,
   isGitWorkTree,
   listWorktrees,
+  mergeWorktree,
   type WorktreeInfo
 } from '../WorktreeService'
 
@@ -203,7 +205,7 @@ describe('getWorktreeChanges', () => {
 
   it('is empty for an untouched worktree', async () => {
     const wt = await newWorktree()
-    expect(await getWorktreeChanges(wt.id, repo)).toEqual({ files: [] })
+    expect(await getWorktreeChanges(wt.id, repo)).toEqual({ files: [], branch: wt.branch })
   })
 
   it('reports missing instead of throwing when the worktree no longer exists', async () => {
@@ -266,6 +268,86 @@ describe('discardWorktreeChanges', () => {
     await expect(discardWorktreeChanges('wt-already-gone', { folderPath: repo })).resolves.toBe(
       undefined
     )
+  })
+})
+
+describe('a worktree whose branch was renamed or detached', () => {
+  it('is still found by its folder after a rename', async () => {
+    const wt = await newWorktree()
+    write(wt.path, 'a.txt', 'agent\n')
+    git(wt.path, 'branch', '-m', 'feat/renamed')
+    const changes = await getWorktreeChanges(wt.id, repo)
+    expect(changes.missing).toBeUndefined()
+    expect(changes.files.map((f) => f.path)).toEqual(['a.txt'])
+  })
+
+  it('is still found with a detached HEAD', async () => {
+    const wt = await newWorktree()
+    git(wt.path, 'checkout', '-q', '--detach')
+    write(wt.path, 'a.txt', 'agent\n')
+    const changes = await getWorktreeChanges(wt.id, repo)
+    expect(changes.missing).toBeUndefined()
+    expect(changes.files.map((f) => f.path)).toEqual(['a.txt'])
+  })
+
+  it('applies its changes and keeps the renamed branch', async () => {
+    const wt = await newWorktree()
+    write(wt.path, 'a.txt', 'agent\n')
+    git(wt.path, 'branch', '-m', 'feat/renamed')
+    const result = await applyWorktreeToIndex(wt.id, { folderPath: repo })
+    expect(result.ok).toBe(true)
+    expect(git(repo, 'diff', '--cached', '--name-only').trim()).toBe('a.txt')
+    expect(fs.existsSync(wt.path)).toBe(false)
+    expect(git(repo, 'branch', '--list', 'feat/renamed').trim()).toBe('feat/renamed')
+  })
+
+  it('discards the worktree and keeps the renamed branch', async () => {
+    const wt = await newWorktree()
+    git(wt.path, 'branch', '-m', 'feat/renamed')
+    await discardWorktreeChanges(wt.id, { folderPath: repo })
+    expect(fs.existsSync(wt.path)).toBe(false)
+    expect(git(repo, 'branch', '--list', 'feat/renamed').trim()).toBe('feat/renamed')
+  })
+
+  it('is listed only for a caller that names its path', async () => {
+    const wt = await newWorktree()
+    git(wt.path, 'branch', '-m', 'feat/renamed')
+    expect(await worktreeExists(wt.id)).toBe(false)
+    const kept = await listWorktrees(repo, [wt.path])
+    expect(kept.map((w) => [w.id, w.branch])).toEqual([[wt.id, 'feat/renamed']])
+  })
+
+  it('says which branch it is on now', async () => {
+    const wt = await newWorktree()
+    git(wt.path, 'branch', '-m', 'feat/renamed')
+    expect((await getWorktreeChanges(wt.id, repo)).branch).toBe('feat/renamed')
+  })
+
+  it('merges and reviews a renamed branch when the caller has the old name', async () => {
+    const wt = await newWorktree()
+    write(wt.path, 'a.txt', 'agent\n')
+    git(wt.path, 'commit', '-qam', 'work')
+    git(wt.path, 'branch', '-m', 'feat/renamed')
+    expect((await getWorktreeDiff(wt.branch, wt.path)).files).toEqual(['a.txt'])
+    expect(await mergeWorktree(wt.branch, wt.path)).toEqual({ success: true, merged: true })
+    expect(git(repo, 'show', 'HEAD:a.txt')).toBe('agent\n')
+  })
+
+  // "Nothing to merge" makes the caller delete the worktree, and these commits have no branch.
+  it('merges and reviews commits on a detached HEAD', async () => {
+    const wt = await newWorktree()
+    git(wt.path, 'checkout', '-q', '--detach')
+    write(wt.path, 'a.txt', 'agent\n')
+    git(wt.path, 'commit', '-qam', 'work')
+    expect((await getWorktreeDiff('', wt.path)).files).toEqual(['a.txt'])
+    expect(await mergeWorktree('', wt.path)).toEqual({ success: true, merged: true })
+    expect(git(repo, 'show', 'HEAD:a.txt')).toBe('agent\n')
+  })
+
+  it('is missing once its folder is deleted', async () => {
+    const wt = await newWorktree()
+    fs.rmSync(wt.path, { recursive: true, force: true })
+    expect(await getWorktreeChanges(wt.id, repo)).toEqual({ files: [], missing: true })
   })
 })
 

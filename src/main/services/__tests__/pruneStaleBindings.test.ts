@@ -36,7 +36,7 @@ vi.mock('../projectState', () => ({
 }))
 
 vi.mock('../../git/WorktreeService', () => ({
-  listWorktrees: async (folderPath: string) => {
+  listAllWorktrees: async (folderPath: string) => {
     state.listed.push(folderPath)
     if (state.listError) throw new Error(state.listError)
     return state.liveIds.map((id) => ({ id }))

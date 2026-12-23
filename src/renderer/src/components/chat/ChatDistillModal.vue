@@ -148,6 +148,7 @@ const props = defineProps<{
   conversationId: string
   checkpointId?: string
   dividerMessageId?: string
+  dividerId?: string
 }>()
 
 const emit = defineEmits<{
@@ -218,6 +219,7 @@ async function generate(): Promise<void> {
       conversationId: props.conversationId,
       ...(props.checkpointId && { checkpointId: props.checkpointId }),
       ...(props.dividerMessageId && { dividerMessageId: props.dividerMessageId }),
+      ...(props.dividerId && { dividerId: props.dividerId }),
       ...(target.value === 'append' && existingSlug.value && { docSlug: existingSlug.value }),
       ...(title.value.trim() && { title: title.value.trim() })
     })

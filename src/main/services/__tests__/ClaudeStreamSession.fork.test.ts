@@ -67,6 +67,7 @@ vi.mock('../KleronMcpService', () => ({
   kleronMcpService: { revoke: () => {}, revokeByConversation: () => {} }
 }))
 vi.mock('../projectState', () => ({ getWorkspaceSteer: () => null }))
+vi.mock('../sessionStop', () => ({ recordSessionStop: () => {} }))
 vi.mock('../../kleron-tools/modeSteer', () => ({ currentExperienceModeSteer: () => null }))
 vi.mock('../../preview/previewTarget', () => ({
   describePreviewTarget: () => '',

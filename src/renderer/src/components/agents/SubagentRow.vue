@@ -8,11 +8,11 @@
     @click.stop="emit('open')"
   >
     <span class="flex min-w-0 flex-1 items-center gap-1.5">
-      <UTooltip :text="SUBAGENT_STATUS_LABELS[task.status]">
+      <UTooltip :text="SUBAGENT_STATUS_LABELS[subagentStatus(task)]">
         <UIcon
-          :name="SUBAGENT_STATUS_ICONS[task.status]"
+          :name="SUBAGENT_STATUS_ICONS[subagentStatus(task)]"
           role="img"
-          :aria-label="`Status: ${SUBAGENT_STATUS_LABELS[task.status]}`"
+          :aria-label="`Status: ${SUBAGENT_STATUS_LABELS[subagentStatus(task)]}`"
           class="size-3.5 shrink-0"
           :class="task.status === 'running' ? 'animate-spin text-primary' : 'text-dimmed'"
         />
@@ -38,6 +38,7 @@
 <script setup lang="ts">
 import type { BackgroundTask } from '@shared/streamEvents'
 import {
+  subagentStatus,
   subagentTitle,
   SUBAGENT_STATUS_LABELS,
   SUBAGENT_STATUS_ICONS,

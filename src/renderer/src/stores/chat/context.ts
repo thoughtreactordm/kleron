@@ -1,7 +1,7 @@
 // The chat store's internal context: every module's API, merged by the facade (WS47-6).
 // Modules take it and never import each other, so stores/chat/* stays cycle-free.
 
-import type { ChatMessage } from '../../types'
+import type { ChatMessage, ChatMessagePart } from '../../types'
 import type { AgentBrand } from '@shared/adapters/types'
 import type { Conversation } from '@shared/chatDb'
 import type { ConversationState, SessionEndReason } from './types'
@@ -44,6 +44,13 @@ export interface LateBound {
   ): void
   persistMessage(conversationId: string, msg: ChatMessage): Promise<boolean>
   persistMessageUpdate(conversationId: string, msg: ChatMessage): Promise<boolean>
+  persistAfter(conversationId: string, msg: ChatMessage, afterId?: string): Promise<boolean>
+  persistUnfinished(
+    conversationId: string,
+    msg: ChatMessage,
+    parts: ChatMessagePart[],
+    fromPart: number
+  ): Promise<boolean>
   trackPersist<T>(id: string, p: Promise<T>): Promise<T>
   setClaudeSessionId(sessionId: string, terminalId?: string): void
   loadConversations(): Promise<void>

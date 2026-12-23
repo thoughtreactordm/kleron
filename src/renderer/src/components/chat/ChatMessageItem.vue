@@ -30,6 +30,14 @@
     :event="verifyStuckPart.event"
   />
 
+  <!-- A turn cut off by something other than Stop -->
+  <TurnCutOffRow
+    v-else-if="msg.role === 'system' && cutOffPart"
+    :data-message-id="msg.id"
+    :reason="cutOffPart.reason"
+    :message-id="msg.id"
+  />
+
   <!-- A context compaction (spec-chat-compaction CC3) -->
   <CompactionDividerRow
     v-else-if="msg.role === 'system' && compactionPart"
@@ -141,6 +149,7 @@ import SquadJobLine from './squad/SquadJobLine.vue'
 import SquadRouteCard from './squad/SquadRouteCard.vue'
 import SquadJobBrief from './squad/SquadJobBrief.vue'
 import VerifyStuckRow from './VerifyStuckRow.vue'
+import TurnCutOffRow from './TurnCutOffRow.vue'
 import CompactionDividerRow from './CompactionDividerRow.vue'
 import { useUsageStore } from '@renderer/stores/usage'
 import { isJobBrief, useSquadJobChat } from '@renderer/composables/useSquadJobChat'
@@ -173,6 +182,12 @@ const verifyStuckPart = computed(
   () =>
     props.msg.parts?.find(
       (p): p is Extract<ChatMessagePart, { type: 'verify-stuck' }> => p.type === 'verify-stuck'
+    ) ?? null
+)
+const cutOffPart = computed(
+  () =>
+    props.msg.parts?.find(
+      (p): p is Extract<ChatMessagePart, { type: 'cut-off' }> => p.type === 'cut-off'
     ) ?? null
 )
 const compactionPart = computed(

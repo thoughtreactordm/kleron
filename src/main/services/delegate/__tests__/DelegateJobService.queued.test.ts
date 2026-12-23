@@ -111,7 +111,7 @@ describe('DelegateJobService queued task events (WS21-20)', () => {
 
     const cancelled = eventsByJob[ids[4]] ?? []
     expect(cancelled.map((e) => e.type)).toEqual(['agent:task-started', 'agent:task-done'])
-    expect(cancelled[1].backgroundTask?.status).toBe('failed')
+    expect(cancelled[1].backgroundTask).toMatchObject({ status: 'failed', cancelled: 'queued' })
 
     for (const id of ids.slice(0, 4)) release(ids.indexOf(id))
     for (const id of ids.slice(0, 4)) await svc.await('c1', id)
@@ -150,5 +150,37 @@ describe('DelegateJobService queued task events (WS21-20)', () => {
 
     release(1)
     await svc.await('c1', b)
+  })
+
+  it('tells waiting jobs their new place when one starts or is cancelled', async () => {
+    const { runner, release } = deferredRunner()
+    const svc = new DelegateJobService(runner, undefined, () => 'ollama')
+    const places: Record<string, (number | undefined)[]> = {}
+    const start = (prompt: string): string =>
+      svc.start({
+        conversationId: 'c1',
+        model: 'ollama:m',
+        prompt,
+        emit: ({ backgroundTask: task }) => {
+          if (task?.status === 'queued') (places[prompt] ??= []).push(task.queuePosition)
+        }
+      })
+    const first = start('first')
+    start('second')
+    const third = start('third')
+    start('fourth')
+    expect(places).toEqual({ second: [1], third: [2], fourth: [3] })
+
+    release(0)
+    await svc.await('c1', first)
+    await Promise.resolve()
+    expect(places).toEqual({ second: [1], third: [2, 1], fourth: [3, 2] })
+
+    svc.cancel('c1', third)
+    expect(places).toEqual({ second: [1], third: [2, 1], fourth: [3, 2, 1] })
+
+    svc.cancelAll('c1')
+    release(1)
+    expect(places.fourth).toEqual([3, 2, 1])
   })
 })

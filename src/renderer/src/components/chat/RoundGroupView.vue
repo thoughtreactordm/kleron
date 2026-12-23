@@ -21,7 +21,8 @@
       :spec="card.spec"
       :task="card.task"
       :steps="card.steps"
-      :await-result="group.awaitResult"
+      :first-run="card.firstRun"
+      :await-result="card.firstRun ? undefined : group.awaitResult"
     />
   </template>
 
@@ -84,6 +85,8 @@ const { conversationId } = useChatConversation()
 interface SubagentCardData {
   spec: SubagentSpec
   task?: BackgroundTask
+  /** The job this call started, when `task` is a later run of it. */
+  firstRun?: BackgroundTask
   steps: SubagentStep[]
 }
 
@@ -107,11 +110,15 @@ const subagentCards = computed<SubagentCardData[]>(() => {
   // { jobId, model, status: 'started' } ack), never the tool-use input.
   if (isDelegateToolName(toolUse.toolName)) {
     const jobId = delegateJobIdFromToolResult(props.group.result?.content)
-    const task = jobId ? backgroundTasksStore.subagentTask(convId, jobId) : undefined
+    const task = jobId ? backgroundTasksStore.latestRun(convId, jobId) : undefined
     return [
       {
         spec: specs[0],
         task,
+        firstRun:
+          jobId && task?.id !== jobId
+            ? backgroundTasksStore.subagentTask(convId, jobId)
+            : undefined,
         steps: task ? backgroundTasksStore.subagentSteps(convId, task.id) : []
       }
     ]

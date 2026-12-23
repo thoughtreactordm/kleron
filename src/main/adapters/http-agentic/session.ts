@@ -18,6 +18,8 @@
 
 import { randomUUID } from 'node:crypto'
 import { settingsService } from '../../services/SettingsService'
+import { recordSessionStop } from '../../services/sessionStop'
+import type { SessionStopReason } from '@shared/sessionStop'
 import { secretsReady } from '../../services/secretsHost'
 import { resolveAgentCwd } from '../../util/resolveCwd'
 import { SessionRegistry, type IdleTimer, type SessionEntryBase } from '../sessionLifecycle'
@@ -221,7 +223,7 @@ export class HttpAgenticSession {
     const cwd = resolveAgentCwd(opts.cwd)
     const terminalId = makeTerminalId(conversationId)
 
-    if (this.sessions.has(conversationId)) this.stop(conversationId)
+    if (this.sessions.has(conversationId)) this.stop(conversationId, 'superseded')
 
     // Ollama has a settings default; remote HTTP brands require an explicit
     // model from the picker (their catalogs are large and key-gated).
@@ -1237,10 +1239,15 @@ export class HttpAgenticSession {
     return false
   }
 
-  stop(conversationId: string): void {
+  stop(conversationId: string, reason: SessionStopReason): void {
     const entry = this.sessions.get(conversationId)
     if (!entry) return
-    slog('stop', conversationId, { lifetimeMs: Date.now() - entry.startedAt })
+    recordSessionStop({
+      conversationId,
+      reason,
+      lifetimeMs: Date.now() - entry.startedAt,
+      turnRunning: !!entry.abort
+    })
     entry.dead = true
     entry.idle.clear()
     kleronMcpInteractionBroker.cancelByConversation(conversationId, 'Session ended')
@@ -1283,7 +1290,7 @@ export class HttpAgenticSession {
   }
 
   stopAll(): void {
-    for (const conversationId of this.sessions.ids()) this.stop(conversationId)
+    for (const conversationId of this.sessions.ids()) this.stop(conversationId, 'app-quit')
   }
 
   // ── Synthetic StreamEvent emission (mirrors KleronMcpService.emit) ──────────
@@ -1311,7 +1318,7 @@ export class HttpAgenticSession {
           timeoutMinutes: settingsService.get('chat.claudeSessionIdleTimeoutMinutes')
         })
         broadcast('stream:idle-end', { conversationId, terminalId })
-        this.stop(conversationId)
+        this.stop(conversationId, 'idle')
       }
     })
   }

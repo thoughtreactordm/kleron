@@ -8,6 +8,7 @@ export interface ChatDistillTarget {
   conversationId: string
   checkpointId?: string
   dividerMessageId?: string
+  dividerId?: string
 }
 
 /**

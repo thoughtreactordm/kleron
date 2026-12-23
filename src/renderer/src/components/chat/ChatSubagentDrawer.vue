@@ -156,7 +156,8 @@ import { useChatStore } from '@renderer/stores/chat'
 import {
   useSubagentStatus,
   subagentTitle,
-  SUBAGENT_STATUS_ICONS
+  SUBAGENT_STATUS_ICONS,
+  subagentStatus
 } from '@renderer/composables/useSubagentStatus'
 import { splitSubagentTabs, subagentTabDetail } from './subagentTabs'
 import SubagentDetail from './SubagentDetail.vue'
@@ -206,8 +207,8 @@ const tabItems = computed(() =>
     value: t.id,
     label: subagentTitle(t),
     detail: subagentTabDetail(t, chatStore.modelLabel),
-    icon: SUBAGENT_STATUS_ICONS[t.status],
-    status: t.status
+    icon: SUBAGENT_STATUS_ICONS[subagentStatus(t)],
+    status: subagentStatus(t)
   }))
 )
 const historyOpen = ref(false)
@@ -250,7 +251,7 @@ const {
         return {
           label: subagentTitle(t),
           description: parts.filter(Boolean).join(' · '),
-          icon: SUBAGENT_STATUS_ICONS[t.status],
+          icon: SUBAGENT_STATUS_ICONS[subagentStatus(t)],
           taskId: t.id
         }
       })

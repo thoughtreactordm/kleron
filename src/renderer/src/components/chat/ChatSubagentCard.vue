@@ -32,6 +32,18 @@
       </div>
 
       <div class="flex shrink-0 items-center gap-1.5">
+        <UTooltip
+          v-if="props.firstRun"
+          :text="firstRunText"
+        >
+          <UBadge
+            label="Rerun"
+            icon="i-tabler-refresh"
+            size="sm"
+            variant="subtle"
+            color="neutral"
+          />
+        </UTooltip>
         <DelegateRouteBadge
           v-if="props.task?.route"
           :route="props.task.route"
@@ -169,6 +181,40 @@
     </div>
 
     <div
+      v-if="lostText || offersRerun"
+      class="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-muted px-2.5 py-1.5"
+    >
+      <RunAgainConfirm
+        v-if="confirmingRerun"
+        :count="1"
+        :started="1"
+        label="Run again"
+        @cancel="cancelRerun"
+        @confirm="runAgain"
+      />
+      <template v-else>
+        <p
+          v-if="lostText"
+          class="min-w-0 text-xs text-muted"
+        >
+          {{ lostText }}
+        </p>
+        <UButton
+          v-if="offersRerun"
+          ref="rerunButton"
+          class="ms-auto"
+          label="Run again"
+          icon="i-tabler-refresh"
+          size="xs"
+          color="neutral"
+          variant="soft"
+          :loading="rerunning"
+          @click="onRunAgainClick"
+        />
+      </template>
+    </div>
+
+    <div
       v-if="isOpen"
       class="chat-card-body"
     >
@@ -183,15 +229,20 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
+import RunAgainConfirm from './RunAgainConfirm.vue'
 import SubagentDetail from './SubagentDetail.vue'
 import DelegateRouteBadge from './DelegateRouteBadge.vue'
 import { renderMarkdown } from '@renderer/utils/markdown'
 import { useChatConversation } from '@renderer/composables/useChatConversation'
 import { useChatStore } from '@renderer/stores/chat'
-import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
+import { canRunAgain, useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
 import { useSettingsStore } from '@renderer/stores/settings'
-import { cleanSubagentTitle, useSubagentStatus } from '@renderer/composables/useSubagentStatus'
+import {
+  LOST_DELEGATE_TEXT,
+  cleanSubagentTitle,
+  useSubagentStatus
+} from '@renderer/composables/useSubagentStatus'
 import type { DelegateAwaitResult } from '@renderer/composables/useMessageSegments'
 import { subagentProgress, type SubagentSpec } from '@renderer/composables/useSubagentSpecs'
 import type { BackgroundTask, SubagentStep } from '@shared/streamEvents'
@@ -208,6 +259,8 @@ import type { BackgroundTask, SubagentStep } from '@shared/streamEvents'
 const props = defineProps<{
   spec: SubagentSpec
   task?: BackgroundTask
+  /** The job the agent started, when `task` is a later run of it. */
+  firstRun?: BackgroundTask
   steps?: SubagentStep[]
   awaitResult?: DelegateAwaitResult
 }>()
@@ -298,6 +351,46 @@ const hasPreview = computed(
     status.value === 'failed' ||
     (status.value === 'untracked' && !!untrackedPreviewLine.value)
 )
+
+const lostText = computed(() => props.task?.lostWhile && LOST_DELEGATE_TEXT[props.task.lostWhile])
+const firstRunText = computed(() => {
+  const lost = props.firstRun?.lostWhile
+  return lost ? `First run: ${LOST_DELEGATE_TEXT[lost]}` : 'The first run failed.'
+})
+
+const offersRerun = computed(
+  () => canRunAgain(props.task) && !chatStore.isReadOnlyFor(conversationId.value)
+)
+const rerunning = ref(false)
+const confirmingRerun = ref(false)
+const rerunButton = useTemplateRef<{ $el: HTMLElement }>('rerunButton')
+watch([() => props.task?.id, offersRerun], () => {
+  confirmingRerun.value = false
+})
+function onRunAgainClick(): void {
+  const convId = conversationId.value
+  const taskId = props.task?.id
+  if (!convId || !taskId || rerunning.value) return
+  if (backgroundTasksStore.rerunPlan(convId, [taskId]).started > 0) {
+    confirmingRerun.value = true
+    return
+  }
+  void runAgain()
+}
+/** The button comes back when the question goes, so the keyboard focus returns to it. */
+function cancelRerun(): void {
+  confirmingRerun.value = false
+  void nextTick(() => rerunButton.value?.$el.focus())
+}
+async function runAgain(): Promise<void> {
+  const convId = conversationId.value
+  const taskId = props.task?.id
+  if (!convId || !taskId || rerunning.value) return
+  rerunning.value = true
+  confirmingRerun.value = false
+  await backgroundTasksStore.runAgain(convId, [taskId], { skipConfirm: true })
+  rerunning.value = false
+}
 
 function openInDrawer(): void {
   const convId = conversationId.value

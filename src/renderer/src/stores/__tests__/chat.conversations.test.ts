@@ -502,16 +502,16 @@ describe('chat store — session status & streaming ids', () => {
     chat.startAgentMessage(streamTerminal(convId), 'Claude')
     expect(chat.getSessionStatus(convId)).toBe('streaming')
 
-    chat.endSession(convId)
+    chat.endSession(convId, 'model-switch')
 
     // The CLI process is ended, the idle marker dropped, and the run finalizes.
-    expect(h.api.claudeStreamEnd).toHaveBeenCalledWith(convId)
+    expect(h.api.claudeStreamEnd).toHaveBeenCalledWith(convId, 'model-switch')
     expect(chat.hasPersistentStream(convId)).toBe(false)
     expect(chat.getSessionStatus(convId)).toBe('closed')
   })
 
   it('endSession is a no-op for a conversation with no live session', () => {
-    chat.endSession('conv-idle')
+    chat.endSession('conv-idle', 'model-switch')
     expect(h.api.claudeStreamEnd).not.toHaveBeenCalled()
   })
 
@@ -547,9 +547,16 @@ describe('chat store — session status & streaming ids', () => {
 
     chat.clearChat(convId)
 
-    expect(h.api.claudeStreamEnd).toHaveBeenCalledWith(convId)
+    expect(h.api.claudeStreamEnd).toHaveBeenCalledWith(convId, 'cleared')
     expect(chat.hasPersistentStream(convId)).toBe(false)
     expect(chat.getMessagesFor(convId)).toEqual([])
+  })
+
+  it('Clear and Delete reach main with no live session, since delegates can outlive one', async () => {
+    chat.clearChat('conv-idle-clear')
+    expect(h.api.claudeStreamEnd).toHaveBeenCalledWith('conv-idle-clear', 'cleared')
+    await chat.deleteConversation('conv-idle-delete')
+    expect(h.api.claudeStreamEnd).toHaveBeenCalledWith('conv-idle-delete', 'deleted')
   })
 
   it('clearChat() with no arg still resets the focused draft panel', () => {

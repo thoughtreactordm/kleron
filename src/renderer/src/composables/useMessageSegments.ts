@@ -29,6 +29,7 @@ export type PlanPart = Extract<ChatMessagePart, { type: 'plan' }>
 export type DiffPart = Extract<ChatMessagePart, { type: 'diff-card' }>
 export type ArtifactPart = Extract<ChatMessagePart, { type: 'artifact' }>
 export type ImagePart = Extract<ChatMessagePart, { type: 'image' }>
+export type CompactionPart = Extract<ChatMessagePart, { type: 'compaction-divider' }>
 export type RoundInnerPart = Extract<
   ChatMessagePart,
   { type: 'thinking' | 'tool-use' | 'tool-result' }
@@ -58,6 +59,7 @@ export type Segment =
   | { kind: 'diff'; part: DiffPart }
   | { kind: 'artifact'; part: ArtifactPart }
   | { kind: 'image'; part: ImagePart }
+  | { kind: 'compaction'; part: CompactionPart }
   | DiffSliceSegment
   | {
       kind: 'round'
@@ -683,9 +685,14 @@ export function buildSegments(
       out.push({ kind: 'image', part })
       continue
     }
+    if (part.type === 'compaction-divider') {
+      flushRound()
+      out.push({ kind: 'compaction', part })
+      continue
+    }
     // Pin previews are a user-only transcript part rendered by UserMessage.vue,
     // and squad rows (job lines, route cards), Verify's stuck row and the
-    // compaction/handoff system rows (spec-chat-compaction) by ChatMessageItem.vue.
+    // handoff system row (spec-chat-compaction) by ChatMessageItem.vue.
     if (
       part.type === 'kanban-card' ||
       part.type === 'context-card' ||
@@ -694,7 +701,7 @@ export function buildSegments(
       part.type === 'squad-reaction' ||
       part.type === 'squad-ask-answer' ||
       part.type === 'verify-stuck' ||
-      part.type === 'compaction-divider' ||
+      part.type === 'cut-off' ||
       part.type === 'handoff-link'
     ) {
       continue
@@ -705,10 +712,11 @@ export function buildSegments(
       const files = cachedSliceFiles(part)
       if (files) {
         flushRound()
+        const next = parts[parts[i + 1]?.type === 'compaction-divider' ? i + 2 : i + 1]
         const pairedResult = part.callId
           ? resultByCallId.get(part.callId)
-          : parts[i + 1]?.type === 'tool-result'
-            ? (parts[i + 1] as Extract<ChatMessagePart, { type: 'tool-result' }>)
+          : next?.type === 'tool-result'
+            ? next
             : undefined
         const rejected = isPermissionDenialResult(pairedResult)
         out.push({

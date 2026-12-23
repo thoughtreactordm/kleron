@@ -27,13 +27,14 @@ import {
   type PermissionDecision
 } from '../../../shared/permissions'
 import { gatedRunPromptNote } from '../toolGate'
+import type { SessionStopReason } from '../../../shared/sessionStop'
 
 /** Minimal session surface LocalAgentExecutor needs (AgentSessionService-compatible). */
 export interface LocalAgentSession {
   start(opts: AgentSessionStartOpts): Promise<string>
   sendUser(conversationId: string, text: string): boolean
   interrupt(conversationId: string): void
-  stop(conversationId: string): void
+  stop(conversationId: string, reason: SessionStopReason): void
   setPermissionMode?(conversationId: string, mode: ClaudePermissionMode): boolean
   respondToPermission?(conversationId: string, decision: PermissionDecision): boolean
   /** The session couldn't resume the one asked for and started empty (Cursor). */
@@ -531,7 +532,7 @@ class LocalRun {
     console.warn(
       `[LocalAgentExecutor] gate-breach ${JSON.stringify({ handleId: this.status.handleId, brand: this.agent.brand, callId: event.callId })}`
     )
-    this.sessions.stop(this.conversationId)
+    this.sessions.stop(this.conversationId, 'job-ended')
     this.finish('failed', breach)
     this.settle()
   }
@@ -643,7 +644,7 @@ export class LocalAgentExecutor implements Executor {
       execution.signal?.removeEventListener('abort', onExternalAbort)
       jobAbort.signal.removeEventListener('abort', onJobAbort)
       try {
-        this.sessions.stop(conversationId)
+        this.sessions.stop(conversationId, 'job-ended')
       } catch {
         // best-effort cleanup
       }
@@ -706,7 +707,7 @@ export class LocalAgentExecutor implements Executor {
 
     // The session didn't come back: a fresh one gets the context in its prompt.
     try {
-      this.sessions.stop(conversationId)
+      this.sessions.stop(conversationId, 'superseded')
     } catch {
       // already gone
     }

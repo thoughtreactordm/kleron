@@ -7,6 +7,7 @@ import {
   type ShortcutAction
 } from '@shared/shortcuts'
 import { useAppStore } from '@renderer/stores/app'
+import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
 import { useChatStore } from '@renderer/stores/chat'
 import { useTerminalStore } from '@renderer/stores/terminal'
 import { useLayoutStore, dockviewApi } from '@renderer/stores/layout'
@@ -32,6 +33,7 @@ import { useDialog } from './useDialog'
 import { useProjectPicker } from './useProjectPicker'
 import { useSpeech, speakableText } from './useSpeech'
 import { useSpeechToText } from './useSpeechToText'
+import { useChatSend } from './useChatSend'
 import { useChatSpinOff } from './useChatSpinOff'
 import { resolvedColorMode } from './useThemeSync'
 import { openSettingsAt } from './openSettingsAt'
@@ -110,6 +112,9 @@ export const DIRECT_GLOBAL_SHORTCUT_ACTIONS: ReadonlySet<ShortcutAction> = new S
   'chat.effort.decrease',
   'chat.fafo.toggle',
   'chat.queue.pushNext',
+  'chat.stopDelegates',
+  'chat.runDelegatesAgain',
+  'chat.continueTurn',
   'chat.speech.speakMessage',
   'chat.speech.stop',
   'chat.speech.dictate',
@@ -186,6 +191,8 @@ export interface AppShortcuts {
 export function useAppShortcuts(): AppShortcuts {
   const store = useAppStore()
   const chatStore = useChatStore()
+  const backgroundTasks = useBackgroundTasksStore()
+  const { continueTurn } = useChatSend()
   const terminalStore = useTerminalStore()
   const layoutStore = useLayoutStore()
   const previewSessionsStore = usePreviewSessionsStore()
@@ -383,6 +390,40 @@ export function useAppShortcuts(): AppShortcuts {
     ],
     // Push the next queued message past the running turn; free when nothing is queued.
     ['chat.queue.pushNext', () => chatStore.requestQueuePush()],
+    // Free when the chat has no delegates.
+    [
+      'chat.stopDelegates',
+      () => {
+        const convId = chatStore.currentConversationId
+        if (!convId || !backgroundTasks.hasDelegates(convId)) return false
+        void backgroundTasks.stopDelegates(convId)
+        return true
+      }
+    ],
+    // Free when no delegate of the chat was interrupted.
+    [
+      'chat.runDelegatesAgain',
+      () => {
+        const convId = chatStore.currentConversationId
+        const lost = backgroundTasks.lostDelegates(convId)
+        if (!convId || !lost.length) return false
+        void backgroundTasks.runAgain(convId, lost)
+        return true
+      }
+    ],
+    // Free when the last turn was not cut off.
+    [
+      'chat.continueTurn',
+      () => {
+        const convId = chatStore.currentConversationId
+        const cutOff = chatStore.cutOffFor(convId)
+        if (!convId || !cutOff) return false
+        continueTurn(convId, cutOff.reason).catch((error) =>
+          notifyError({ title: "Couldn't continue the turn", error })
+        )
+        return true
+      }
+    ],
 
     // Speech: each only swallows the key when it has something to do.
     [
