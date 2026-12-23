@@ -2,7 +2,11 @@
 
 import type { ChatMessage, ChatMessagePart, EffortLevel } from '../../types'
 import type { AgentImageBlock } from '@shared/agentImages'
-import { STREAM_TERMINAL_PREFIX } from '@shared/streamEvents'
+import {
+  STREAM_TERMINAL_PREFIX,
+  type ActiveTurnSnapshot,
+  type StreamEvent
+} from '@shared/streamEvents'
 import { AGENT_BRAND_LABELS } from '@shared/agentBrands'
 import type { PersistedChatMessage } from '@shared/chatDb'
 
@@ -121,6 +125,39 @@ export const EFFORT_LEVELS = new Set<EffortLevel>([
 export function parseEffort(raw: string | null | undefined): EffortLevel | null {
   if (!raw) return null
   return EFFORT_LEVELS.has(raw as EffortLevel) ? (raw as EffortLevel) : null
+}
+
+/** Whether a part is unchanged since it was saved. Nested values are replaced, never edited. */
+export function samePart(a: ChatMessagePart, b: ChatMessagePart): boolean {
+  const before = new Map(Object.entries(a))
+  const now = Object.entries(b)
+  return now.length === before.size && now.every(([key, value]) => before.get(key) === value)
+}
+
+const TOOL_CALLS: ReadonlySet<string> = new Set([
+  'agent:tool-use',
+  'agent:file-edit',
+  'agent:shell-cmd'
+])
+
+/**
+ * What to rebuild a running reply from after a reload. The journal has the whole turn, unless the
+ * turn outgrew it; then `head` holds the saved parts up to the first tool call that both have, and
+ * the journal goes on from there. With no such call the two may overlap, but nothing is lost.
+ */
+export function joinReplay(
+  saved: readonly ChatMessagePart[],
+  snapshot: Pick<ActiveTurnSnapshot, 'events' | 'truncated'>
+): { head: ChatMessagePart[]; events: StreamEvent[] } {
+  const { events, truncated } = snapshot
+  if (!truncated) return { head: [], events }
+  for (let i = 1; i < events.length; i++) {
+    const { type, callId } = events[i]
+    if (!callId || !TOOL_CALLS.has(type)) continue
+    const at = saved.findIndex((p) => p.type === 'tool-use' && p.callId === callId)
+    if (at !== -1) return { head: saved.slice(0, at), events: [events[0], ...events.slice(i)] }
+  }
+  return { head: [...saved], events }
 }
 
 /** A label that is only a brand's key or name ('claude', 'Codex'), not a model. */

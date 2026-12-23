@@ -26,7 +26,7 @@ import { clipToolResult, type StreamEvent } from '../../shared/streamEvents'
 import { widgetMcpAttribution, widgetMcpServerName } from '../../shared/widgets'
 import { broadcast } from './windowBroadcast'
 import { kleronMcpInteractionBroker } from './KleronMcpInteractionBroker'
-import { requestKleronDecision } from './requestKleronDecision'
+import { requestKleronDecision, SESSION_GONE_DECISION } from './requestKleronDecision'
 import { GATE_WIRE_HEADER } from './delegate/shellGate'
 import { getVisibleSpaceId, spaceIdForPmRoot } from './projectState'
 import { widgetBackendManager } from './widgets/WidgetBackendManager'
@@ -475,9 +475,17 @@ export class KleronMcpService {
     slog('session-revoked', { conversationId: binding.conversationId, requests })
   }
 
+  private hasSession(conversationId: string): boolean {
+    for (const b of this.bindings.values()) {
+      if (b.conversationId === conversationId && !b.widgetOnly) return true
+    }
+    return false
+  }
+
   revokeByConversation(conversationId: string): void {
     for (const [token, binding] of this.bindings) {
-      if (binding.conversationId === conversationId) this.revoke(token)
+      // A widget-only binding belongs to a delegate, which outlives the session and revokes its own.
+      if (binding.conversationId === conversationId && !binding.widgetOnly) this.revoke(token)
     }
     this.recentResults.delete(conversationId)
     clearKleronToolConversation(conversationId)
@@ -987,14 +995,16 @@ export class KleronMcpService {
       cwd: binding.cwd,
       emit: (partial) => this.emit(binding, partial),
 
-      requestDecision: (request) =>
-        requestKleronDecision({
-          conversationId: binding.conversationId,
-          sessionToken: binding.sessionToken,
-          emit: (partial) => this.emit(binding, partial),
-          request,
-          detachable: true
-        })
+      requestDecision: async (request) =>
+        this.hasSession(binding.conversationId)
+          ? requestKleronDecision({
+              conversationId: binding.conversationId,
+              sessionToken: binding.sessionToken,
+              emit: (partial) => this.emit(binding, partial),
+              request,
+              detachable: true
+            })
+          : SESSION_GONE_DECISION
     }
   }
 }

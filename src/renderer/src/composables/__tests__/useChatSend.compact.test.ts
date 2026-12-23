@@ -9,7 +9,10 @@ import type { AgentConfig, ChatMessage } from '@renderer/types'
 const notify = vi.hoisted(() => vi.fn())
 vi.mock('@renderer/utils/notifyError', () => ({ notifyError: notify }))
 vi.mock('@renderer/composables/useKickoff', () => ({
-  useKickoff: () => ({ kickoff: vi.fn(), resolveStreamCwd: vi.fn(async () => '/proj') })
+  useKickoff: () => ({
+    kickoff: vi.fn(),
+    resolvePlacement: vi.fn(async () => ({ cwd: '/proj', reason: 'fafo', at: 0 }))
+  })
 }))
 vi.mock('@renderer/composables/useAgentConfig', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@renderer/composables/useAgentConfig')>()),
@@ -54,6 +57,19 @@ describe('useChatSend: compactConversation', () => {
     expect(h.api.chatCompact).toHaveBeenCalledWith(CONV, 'the auth refactor')
     expect(h.api.claudeStreamSendUser).not.toHaveBeenCalled()
     expect(notify).not.toHaveBeenCalled()
+  })
+
+  it('Continue sends the reason to the agent and shows only "Continue"', async () => {
+    h.api.claudeStreamIsAlive = vi.fn(async () => true)
+    h.api.gitHeadSha = vi.fn(async () => 'abc123')
+    h.api.gitDiffNames = vi.fn(async () => [] as string[])
+    await useChatSend().continueTurn(CONV, 'worktree-lost')
+    const sent = (h.api.claudeStreamSendUser as ReturnType<typeof vi.fn>).mock.calls[0]
+    expect(sent[1]).toContain(
+      "Your last turn was cut off because the chat's worktree could not be found."
+    )
+    const shown = chat.getMessagesFor(CONV).filter((m) => m.role === 'user')
+    expect(shown.at(-1)?.displayContent).toBe('Continue')
   })
 
   it('reports a refusal with a Retry that compacts again', async () => {

@@ -83,6 +83,7 @@ export function createApiMock(): ApiMock {
     chatCreateConversation: vi.fn(async () => {}),
     chatUpdateConversation: vi.fn(async () => {}),
     chatAddMessage: vi.fn(async () => {}),
+    chatSaveUnfinished: vi.fn(async () => true),
     chatUpdateMessage: vi.fn(async () => true),
     // Overloaded like the real bridge (WS20-2/9): a paged call (options passed)
     // resolves to a { messages, hasMore, nextBeforeSortOrder } envelope; a bare
@@ -102,6 +103,8 @@ export function createApiMock(): ApiMock {
     chatDeleteAgentRun: vi.fn(async () => {}),
     chatUpsertSubagentRun: vi.fn(async () => {}),
     chatListSubagentRuns: vi.fn(async () => [] as unknown[]),
+    claudeStreamDelegateTasks: vi.fn(async () => [] as unknown[]),
+    claudeStreamRerunDelegates: vi.fn(async () => [] as unknown[]),
     chatCountSubagentRuns: vi.fn(async () => ({})),
     chatListGroups: vi.fn(async () => [] as unknown[]),
     chatCreateGroup: vi.fn(async (input: { name: string }) => ({

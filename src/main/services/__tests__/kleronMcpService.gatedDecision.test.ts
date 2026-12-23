@@ -58,4 +58,29 @@ describe('KleronMcpService — a Kleron tool asking for permission', (): void =>
     kleronMcpInteractionBroker.cancelByConversation('conv-chat', 'test over')
     await expect(pending).rejects.toThrow()
   })
+
+  it('refuses at once after the session ended, and asks again once a new one is live', async (): Promise<void> => {
+    const { ctx } = await contextFor('conv-chat')
+    svc.revokeByConversation('conv-chat')
+    await expect(ctx.requestDecision(REQUEST)).resolves.toMatchObject({
+      behavior: 'deny',
+      message: "The chat's session ended, so nobody could approve this."
+    })
+    expect(kleronMcpInteractionBroker.hasPendingFor('conv-chat')).toBe(false)
+
+    await contextFor('conv-chat')
+    const pending = ctx.requestDecision(REQUEST)
+    expect(kleronMcpInteractionBroker.hasPendingFor('conv-chat')).toBe(true)
+    kleronMcpInteractionBroker.cancelByConversation('conv-chat', 'test over')
+    await expect(pending).rejects.toThrow()
+  })
+
+  it("keeps a delegate's own widget binding when the chat's session ends", async (): Promise<void> => {
+    const { bindings } = svc as unknown as Internals
+    bindings.set('widget-token', { conversationId: 'conv-chat', widgetOnly: true })
+    await contextFor('conv-chat')
+    svc.revokeByConversation('conv-chat')
+    expect([...bindings.keys()]).toEqual(['widget-token'])
+    bindings.clear()
+  })
 })

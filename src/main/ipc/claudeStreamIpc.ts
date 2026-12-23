@@ -1,6 +1,9 @@
 import type { ClaudePermissionMode } from '../services/ClaudeStreamSession'
 import type { PermissionDecision } from '@shared/permissions'
 import type { AgentImageBlock } from '@shared/agentImages'
+import type { SessionStopReason } from '@shared/sessionStop'
+import { delegateJobService } from '../services/delegate'
+import { rerunDelegates } from '../kleron-tools/rerunDelegates'
 import { agentSessionService, type AgentSessionStartOpts } from '../services/AgentSessionService'
 import {
   KleronMcpInteractionBroker,
@@ -70,8 +73,30 @@ export function registerClaudeStreamHandlers(): void {
     }
   )
 
-  handleIpc('claudeStream:end', (_event, conversationId: string) => {
-    agentSessionService.stop(conversationId)
+  handleIpc('claudeStream:end', (_event, conversationId: string, reason: SessionStopReason) => {
+    agentSessionService.stop(conversationId, reason)
+  })
+
+  // The user asked for exactly this, so it ignores `agents.delegator.onStop`.
+  handleIpc('claudeStream:stopDelegates', (_event, conversationId: string) => {
+    const why = "Cancelled because you stopped this chat's delegates."
+    return delegateJobService.cancelAll(conversationId, 'all', why).cancelled.length
+  })
+
+  handleIpc('claudeStream:stopDelegate', (_event, conversationId: string, jobId: string) => {
+    return delegateJobService.cancel(
+      conversationId,
+      jobId,
+      'Cancelled because you stopped this delegate.'
+    )
+  })
+
+  handleIpc('claudeStream:delegateTasks', (_event, conversationId: string) => {
+    return delegateJobService.tasks(conversationId)
+  })
+
+  handleIpc('claudeStream:rerunDelegates', (_event, conversationId: string, jobIds: string[]) => {
+    return rerunDelegates(conversationId, jobIds)
   })
 
   handleIpc('claudeStream:isAlive', (_event, conversationId: string) => {

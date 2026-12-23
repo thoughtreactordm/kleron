@@ -50,7 +50,7 @@ export function useAgentCommands(): void {
   const { requestClearHistory } = useClearRunHistory()
   const toast = useToast()
   const spinOff = useChatSpinOff()
-  const { compactConversation } = useChatSend()
+  const { compactConversation, continueTurn } = useChatSend()
   const { distillToWiki } = useChatDistill()
 
   // Global chat shortcuts target the *visibly active* chat panel. When no chat
@@ -252,6 +252,40 @@ export function useAgentCommands(): void {
     // Same as the Stop button: restores the prompt and marks the turn.
     chatStore.stopCurrentTurn(undefined, { reason: 'user' })
     toast.add({ title: 'Turn stopped', icon: 'i-tabler-square' })
+  })
+
+  registerAction('chat:stop-delegates', () => {
+    if (!requireActiveChat()) return
+    const convId = chatStore.currentConversationId
+    if (!convId || !backgroundTasksStore.hasDelegates(convId)) {
+      toast.add({ title: 'No delegates running', icon: 'i-tabler-info-circle' })
+      return
+    }
+    void backgroundTasksStore.stopDelegates(convId)
+  })
+
+  registerAction('chat:run-delegates-again', () => {
+    if (!requireActiveChat()) return
+    const convId = chatStore.currentConversationId
+    const lost = backgroundTasksStore.lostDelegates(convId)
+    if (!convId || !lost.length) {
+      toast.add({ title: 'No interrupted delegates', icon: 'i-tabler-info-circle' })
+      return
+    }
+    void backgroundTasksStore.runAgain(convId, lost)
+  })
+
+  registerAction('chat:continue-turn', () => {
+    if (!requireActiveChat()) return
+    const convId = chatStore.currentConversationId
+    const cutOff = chatStore.cutOffFor(convId)
+    if (!convId || !cutOff) {
+      toast.add({ title: 'The last turn was not cut off', icon: 'i-tabler-info-circle' })
+      return
+    }
+    continueTurn(convId, cutOff.reason).catch((error) =>
+      notifyError({ title: "Couldn't continue the turn", error })
+    )
   })
 
   // ── Chat message queue ───────────────────────────────────────────────────

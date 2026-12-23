@@ -69,6 +69,13 @@ export async function gatedRunDecision(): Promise<PermissionDecision> {
   return { requestId: 'gated-run', behavior: 'allow' }
 }
 
+/** A delegate can outlive its chat's session. Nobody would see its card, so it is refused at once. */
+export const SESSION_GONE_DECISION: PermissionDecision = {
+  requestId: 'session-gone',
+  behavior: 'deny',
+  message: "The chat's session ended, so nobody could approve this."
+}
+
 /**
  * `detachable` is for callers behind an MCP client's timeout: after the ack window this throws
  * InteractionDetachedError but leaves the card up, and the answer is replayed as a user turn.

@@ -1,5 +1,7 @@
 // AcpChatSession: a chat over ACP, one agent process per Kleron conversation.
 import { recordDiagnostic } from '../../diagnostics/record'
+import { recordSessionStop } from '../../services/sessionStop'
+import type { SessionStopReason } from '../../../shared/sessionStop'
 import {
   client,
   PROTOCOL_VERSION,
@@ -236,7 +238,7 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
 
   async start(opts: AcpStartOpts): Promise<string> {
     const { conversationId, permissionHandler: handler, toolGate } = opts
-    if (this.sessions.has(conversationId)) this.stop(conversationId)
+    if (this.sessions.has(conversationId)) this.stop(conversationId, 'superseded')
     const cwd = this.deps.resolveCwd(opts.cwd)
     const { dialect } = this.profile
     const clientSide =
@@ -422,12 +424,17 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     return false
   }
 
-  stop(conversationId: string): void {
+  stop(conversationId: string, reason: SessionStopReason): void {
     const entry = this.sessions.get(conversationId)
     if (!entry) return
     this.sessions.delete(conversationId)
     this.flushStderrRepeats(entry)
-    this.log('stop', conversationId, { lifetimeMs: Date.now() - entry.startedAt })
+    recordSessionStop({
+      conversationId,
+      reason,
+      lifetimeMs: Date.now() - entry.startedAt,
+      turnRunning: !!entry.turn
+    })
     entry.dead = true
     entry.idle.clear()
     const turn = entry.turn
@@ -467,7 +474,7 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
   }
 
   stopAll(): void {
-    for (const conversationId of this.sessions.ids()) this.stop(conversationId)
+    for (const conversationId of this.sessions.ids()) this.stop(conversationId, 'app-quit')
   }
 
   async whenIdle(): Promise<void> {

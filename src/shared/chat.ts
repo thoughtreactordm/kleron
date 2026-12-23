@@ -4,6 +4,7 @@ import type { ContextCardType } from './contextCards'
 import type { SquadJobLine, SquadRouteOutcome } from './familiar/squadThread'
 import type { DiffCardFile, DiffOmitted } from './diffCard'
 import type { CompactionTrigger } from './streamEvents'
+import type { SessionStopReason } from './sessionStop'
 
 // Chat message shapes that cross the process boundary: the main process
 // persists and reads them (ChatDatabase, Hub tools), the renderer renders them.
@@ -147,6 +148,8 @@ export type ChatMessagePart =
    * the reply. `text` is the message, kept so a pick between two can send it.
    */
   | { type: 'squad-route'; text: string; outcome: SquadRouteOutcome }
+  /** On an `interrupted` stop marker: why the turn never finished. */
+  | { type: 'cut-off'; reason: SessionStopReason }
   /** A chat-run card stuck in Verify (WS43-9, K49): the digest and the three ways out. */
   | { type: 'verify-stuck'; event: VerifyChatEvent }
   /** Lightweight user reaction on a Familiar's message or job update (spec-familiar-conversational-feed CF7). */
@@ -162,11 +165,16 @@ export type ChatMessagePart =
   | HandoffLinkPart
 
 /**
- * A context compaction, stored on a `role: 'system'` row (spec-chat-compaction
- * CC2). The messages before it stay in the transcript: compaction never deletes.
+ * A context compaction (spec-chat-compaction CC2): inside the reply it interrupted,
+ * or on its own `role: 'system'` row when no reply had started. The messages before
+ * it stay in the transcript: compaction never deletes.
  */
 export interface CompactionDividerPart {
   type: 'compaction-divider'
+  /** Absent on rows saved before dividers could sit inside a reply. */
+  id?: string
+  /** When it happened, epoch ms. */
+  at?: number
   trigger: CompactionTrigger
   preTokens?: number
   postTokens?: number

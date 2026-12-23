@@ -250,7 +250,14 @@ import type {
   WhisperInstallProgress
 } from '../speech/types'
 import type { ChatDbDetail, StorageAction, StorageActionResult, StorageUsage } from '../storage'
-import type { ActiveTurnSnapshot, AgentCostData, HandoffData, StreamEvent } from '../streamEvents'
+import type {
+  ActiveTurnSnapshot,
+  AgentCostData,
+  BackgroundTask,
+  DelegateRerun,
+  HandoffData,
+  StreamEvent
+} from '../streamEvents'
 import type { TerminalShellInfo } from '../terminalShell'
 import type {
   KleronThemeFile,
@@ -286,6 +293,8 @@ import type {
   WidgetScaffoldResult
 } from '../widgetScaffold'
 import type { ModelChangedEvent } from '../projectModel'
+import type { ChatPlacementReason } from '../chatPlacement'
+import type { SessionStopReason } from '../sessionStop'
 import type {
   WikiBacklink,
   WikiDoc,
@@ -460,7 +469,10 @@ export interface IpcInvokeMap {
     terminalId: string
     createdAt: string
   }
-  'worktree:list': (folderPath?: string) => Array<{
+  'worktree:list': (
+    folderPath?: string,
+    keepPaths?: string[]
+  ) => Array<{
     id: string
     branch: string
     path: string
@@ -483,6 +495,8 @@ export interface IpcInvokeMap {
     files: WorktreeFileChange[]
     /** True when the worktree no longer exists in git so the renderer can prune it. */
     missing?: boolean
+    /** The branch the worktree is on now; empty when detached. */
+    branch?: string
   }
   'worktree:churn': (payload: {
     worktreeId: string
@@ -648,7 +662,7 @@ export interface IpcInvokeMap {
   'squad:compact-thread': (input: {
     conversationId: string
     foldIds: string[]
-    summary: Omit<CreateMessageInput, 'sortOrder'>
+    summary: Omit<CreateMessageInput, 'before'>
   }) => void
   'familiar:loginItem': () => FamiliarLoginItem
 
@@ -852,6 +866,11 @@ export interface IpcInvokeMap {
     conversationId: string
     input: CreateMessageInput
   }) => PersistedChatMessage | null
+  'chat:saveUnfinished': (payload: {
+    conversationId: string
+    input: CreateMessageInput
+    fromPart: number
+  }) => boolean | null
   'chat:updateMessage': (payload: {
     conversationId: string
     id: string
@@ -905,6 +924,10 @@ export interface IpcInvokeMap {
     agentLabel?: string
     /** Whether the session was started in FAFO mode (live branch, no worktree). */
     fafo?: boolean
+    /** Why it runs in `cwd`, for the session's log line. */
+    placement?: ChatPlacementReason
+    /** The folder the chat ran in before, when this start moves it. For the same line. */
+    movedFrom?: string
   }) => string
   'claudeStream:sendUser': (
     conversationId: string,
@@ -923,7 +946,11 @@ export interface IpcInvokeMap {
     delivered: boolean
     needsResume: boolean
   }
-  'claudeStream:end': (conversationId: string) => void
+  'claudeStream:end': (conversationId: string, reason: SessionStopReason) => void
+  'claudeStream:stopDelegates': (conversationId: string) => number
+  'claudeStream:stopDelegate': (conversationId: string, jobId: string) => boolean
+  'claudeStream:delegateTasks': (conversationId: string) => BackgroundTask[]
+  'claudeStream:rerunDelegates': (conversationId: string, jobIds: string[]) => DelegateRerun[]
   'claudeStream:isAlive': (conversationId: string) => boolean
   'claudeStream:getAgent': (conversationId: string) => {
     brand: AgentBrand

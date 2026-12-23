@@ -16,7 +16,9 @@ import type {
   UpsertAgentRunInput,
   UpsertSubagentRunInput
 } from '@shared/chatDb'
+import type { ChatPlacementReason } from '@shared/chatPlacement'
 import type { PermissionDecision } from '@shared/permissions'
+import type { SessionStopReason } from '@shared/sessionStop'
 import type {
   ActiveTurnSnapshot,
   AgentCostData,
@@ -56,6 +58,8 @@ export const chatApi = {
   chatDeleteConversation: (id: string) => invokeIpc('chat:deleteConversation', id),
   chatAddMessage: (conversationId: string, input: CreateMessageInput) =>
     invokeIpc('chat:addMessage', { conversationId, input }),
+  chatSaveUnfinished: (conversationId: string, input: CreateMessageInput, fromPart: number) =>
+    invokeIpc('chat:saveUnfinished', { conversationId, input, fromPart }),
   chatUpdateMessage: (
     conversationId: string,
     id: string,
@@ -113,6 +117,8 @@ export const chatApi = {
     brand?: AgentBrand
     agentLabel?: string
     fafo?: boolean
+    placement?: ChatPlacementReason
+    movedFrom?: string
   }) => invokeIpc('claudeStream:start', opts),
   claudeStreamSendUser: (conversationId: string, text: string, images?: AgentImageBlock[]) =>
     invokeIpc('claudeStream:sendUser', conversationId, text, images),
@@ -124,7 +130,16 @@ export const chatApi = {
   ) => invokeIpc('claudeStream:setPermissionMode', conversationId, mode),
   claudeStreamRespondToPermission: (conversationId: string, decision: PermissionDecision) =>
     invokeIpc('claudeStream:respondToPermission', conversationId, decision),
-  claudeStreamEnd: (conversationId: string) => invokeIpc('claudeStream:end', conversationId),
+  claudeStreamEnd: (conversationId: string, reason: SessionStopReason) =>
+    invokeIpc('claudeStream:end', conversationId, reason),
+  claudeStreamStopDelegates: (conversationId: string) =>
+    invokeIpc('claudeStream:stopDelegates', conversationId),
+  claudeStreamStopDelegate: (conversationId: string, jobId: string) =>
+    invokeIpc('claudeStream:stopDelegate', conversationId, jobId),
+  claudeStreamDelegateTasks: (conversationId: string) =>
+    invokeIpc('claudeStream:delegateTasks', conversationId),
+  claudeStreamRerunDelegates: (conversationId: string, jobIds: string[]) =>
+    invokeIpc('claudeStream:rerunDelegates', conversationId, jobIds),
   claudeStreamIsAlive: (conversationId: string) =>
     invokeIpc('claudeStream:isAlive', conversationId),
   claudeStreamGetAgent: (conversationId: string) =>

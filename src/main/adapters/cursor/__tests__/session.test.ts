@@ -284,7 +284,7 @@ describe('Kleron MCP outside the working tree (WS38-3)', () => {
     expect(existsSync(join(dir, '.cursor-plugin', 'plugin.json'))).toBe(true)
     // Nothing lands in the project, during the chat or after it.
     expect(existsSync(join(cwd, '.cursor'))).toBe(false)
-    session.stop('m')
+    session.stop('m', 'model-switch')
     expect(existsSync(join(cwd, '.cursor'))).toBe(false)
   })
 

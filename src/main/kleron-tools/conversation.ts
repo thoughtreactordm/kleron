@@ -4,6 +4,7 @@
 import { clearPreviewGrants, hasAnyPreviewGrant } from '../preview/previewGrants'
 import { broadcastPreviewControl } from '../preview/previewAgentControl'
 import { delegateJobService } from '../services/delegate'
+import { earlierJobsLine } from '../services/delegate/jobSummary'
 import { getBindingForConversation } from '../services/TaskWorktreeService'
 import type { KanbanCard } from '../../shared/kanban'
 import { boundRoot, kanbanFor, toolRoot, type KleronTool, type KleronToolContext } from './core'
@@ -27,7 +28,7 @@ const taskCounters = new Map<string, number>()
 export function clearKleronToolConversation(conversationId: string): void {
   boundTaskIdCache.delete(conversationId)
   taskCounters.delete(conversationId)
-  delegateJobService.clearConversation(conversationId)
+  delegateJobService.sessionEnded(conversationId)
   // Tell the renderer when this drops a live grant, or a cleared chat leaves
   // "An agent is controlling this preview" up (WS18-7 B9).
   const hadPreviewControl = hasAnyPreviewGrant(conversationId)
@@ -122,6 +123,11 @@ export async function nudgeBlocks(tool: KleronTool, ctx: CardCtx): Promise<strin
     // The preview belongs to the window's project, not a bound one.
     const p = boundRoot(ctx) ? null : previewNudge()
     if (p) blocks.push(`[Kleron preview] ${p}`)
+  }
+  // Delegate tools carry this line inside their JSON reply.
+  if (!tool.name.startsWith('kleron_delegate')) {
+    const line = earlierJobsLine(delegateJobService.takeEarlierJobs(ctx.conversationId))
+    if (line) blocks.push(`[Kleron delegates] ${line}`)
   }
   return blocks
 }

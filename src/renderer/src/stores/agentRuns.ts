@@ -798,6 +798,14 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
           branch: row.branch || undefined
         })
       }
+
+      // Saved as running, so Kleron closed in the middle of its turn. After a window reload the
+      // session is still there, and an unknown answer is no reason to call it an error.
+      const running = rows.filter((row) => row.status === 'running')
+      for (const convId of new Set(running.map((row) => row.conversationId))) {
+        const alive = await window.api.claudeStreamIsAlive(convId).catch(() => true)
+        if (!alive) chatStore.recordSessionEnd(convId, 'error')
+      }
     } catch (err) {
       console.error('[agentRuns] load failed:', err)
     } finally {

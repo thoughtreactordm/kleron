@@ -97,7 +97,7 @@ export const squadApi = {
   squadCompactThread: (input: {
     conversationId: string
     foldIds: string[]
-    summary: Omit<CreateMessageInput, 'sortOrder'>
+    summary: Omit<CreateMessageInput, 'before'>
   }) => invokeIpc('squad:compact-thread', input),
   onSquadThreadLine: (callback: (line: SquadJobLine) => void): (() => void) =>
     onIpc('squad:thread-line', callback),

@@ -1561,7 +1561,7 @@ function applyAgentSwitch(id: string): void {
   const currentId = composerAgent.value?.id ?? null
   const convId = effectiveConvId.value
   if (convId && id !== currentId) {
-    chatStore.endSession(convId)
+    chatStore.endSession(convId, 'model-switch')
   }
 
   const agent = agents.value.find((a) => a.id === id)
@@ -1799,7 +1799,7 @@ async function detachToFreshChat(): Promise<void> {
   // SQLite thread + session id are untouched, so it still --resumes from the
   // sidebar) and move THIS panel onto a brand-new conversation. This restores the
   // pre-binding behavior where Clear fell through to a fresh draft.
-  chatStore.endSession(oldId)
+  chatStore.endSession(oldId, 'cleared')
 
   // The welcome-screen chat is not a bound panel (no `conversationId` prop), so
   // there is nothing to swap: return to the blank draft like onNewChat does.

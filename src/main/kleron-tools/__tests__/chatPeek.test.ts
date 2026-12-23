@@ -232,15 +232,13 @@ describe('WS65-1: read-only kleron_chat_peek over related chats', () => {
       role: 'user',
       content: 'Expanded prompt with giant pinned context...',
       displayContent: 'Why did the SQLite migration fail?',
-      timestamp: '2026-12-18T10:00:00Z',
-      sortOrder: 0
+      timestamp: '2026-12-18T10:00:00Z'
     })
     createMessage(SPACE_A, 'chat-b', {
       id: 'm-2',
       role: 'agent',
       content: 'Because of a duplicate column name.',
-      timestamp: '2026-12-18T10:00:05Z',
-      sortOrder: 1
+      timestamp: '2026-12-18T10:00:05Z'
     })
     upsertAgentRun(SPACE_A, {
       conversationId: 'chat-b',
@@ -327,22 +325,19 @@ describe('WS65-1: read-only kleron_chat_peek over related chats', () => {
       id: 'm0',
       role: 'user',
       content: 'Old question 0',
-      timestamp: '2026-12-18T10:00:00Z',
-      sortOrder: 0
+      timestamp: '2026-12-18T10:00:00Z'
     })
     createMessage(SPACE_A, 'conv-sib', {
       id: 'm1',
       role: 'agent',
       content: 'Old answer 1',
-      timestamp: '2026-12-18T10:00:01Z',
-      sortOrder: 1
+      timestamp: '2026-12-18T10:00:01Z'
     })
     createMessage(SPACE_A, 'conv-sib', {
       id: 'm-stop',
       role: 'system',
       content: `${STOP_MARKER_PREFIX}user stopped`,
-      timestamp: '2026-12-18T10:00:02Z',
-      sortOrder: 2
+      timestamp: '2026-12-18T10:00:02Z'
     })
     const giantBase64 = 'A'.repeat(2000)
     createMessage(SPACE_A, 'conv-sib', {
@@ -351,7 +346,6 @@ describe('WS65-1: read-only kleron_chat_peek over related chats', () => {
       content: `Full expanded prompt with data:image/png;base64,${giantBase64}`,
       displayContent: 'Check this screenshot and pinned file',
       timestamp: '2026-12-18T10:01:00Z',
-      sortOrder: 3,
       parts: [
         {
           type: 'image',
@@ -373,7 +367,6 @@ describe('WS65-1: read-only kleron_chat_peek over related chats', () => {
       role: 'agent',
       content: 'Found the bug in server.ts.',
       timestamp: '2026-12-18T10:01:10Z',
-      sortOrder: 4,
       parts: [
         { type: 'thinking', text: 'SUPER SECRET LONG INTERNAL REASONING '.repeat(100) },
         {
@@ -482,8 +475,7 @@ describe('WS65-1: read-only kleron_chat_peek over related chats', () => {
       id: 'sb-m1',
       role: 'user',
       content: 'CONFIDENTIAL SPACE B PAYLOAD',
-      timestamp: '2026-12-18T10:00:00Z',
-      sortOrder: 0
+      timestamp: '2026-12-18T10:00:00Z'
     })
 
     // Seed a Hub Chat Group as well.
@@ -502,8 +494,7 @@ describe('WS65-1: read-only kleron_chat_peek over related chats', () => {
       id: 'hub-m1',
       role: 'user',
       content: 'Hub sibling message',
-      timestamp: '2026-12-18T10:00:00Z',
-      sortOrder: 0
+      timestamp: '2026-12-18T10:00:00Z'
     })
 
     const { ctx: ctxA } = makeCtx({ conversationId: 'caller-a', spaceRoot: SPACE_A, hub: false })
@@ -606,8 +597,7 @@ describe('WS65-1: read-only kleron_chat_peek over related chats', () => {
       id: 'sp-m1',
       role: 'user',
       content: 'Parent message',
-      timestamp: '2026-12-18T10:00:00Z',
-      sortOrder: 0
+      timestamp: '2026-12-18T10:00:00Z'
     })
     createConversation(SPACE_A, {
       id: 'solo-child',
@@ -623,8 +613,7 @@ describe('WS65-1: read-only kleron_chat_peek over related chats', () => {
       id: 'sc-m1',
       role: 'user',
       content: 'Child message',
-      timestamp: '2026-12-18T10:01:00Z',
-      sortOrder: 0
+      timestamp: '2026-12-18T10:01:00Z'
     })
 
     const { ctx: ctxChild } = makeCtx({ conversationId: 'solo-child' })

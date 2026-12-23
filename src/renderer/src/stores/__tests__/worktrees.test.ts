@@ -3,6 +3,7 @@ import { setupHarness, type ApiMock } from './_harness'
 import { useWorktreesStore, worktreeStoreKey } from '../worktrees'
 import { useAppStore } from '../app'
 import { useChatStore } from '../chat'
+import { useChatRoutingStore } from '../chat/routing'
 import { useTaskBindingsStore } from '../taskBindings'
 import type { WorktreeInfo } from '../../types/worktree'
 import type { Project } from '../../types'
@@ -136,6 +137,23 @@ describe('worktrees store — hydrate on project open', () => {
     expect(store.worktrees[0].conversationId).toBeUndefined()
   })
 
+  it('keeps a chat’s worktree after its branch was renamed, whichever slashes git prints', async () => {
+    const saved = 'C:\\proj\\.claude\\worktrees\\wt-a'
+    ;(chat.api.storeGet as ReturnType<typeof vi.fn>).mockImplementation(async (key: string) =>
+      key === 'worktrees.records'
+        ? {}
+        : [{ path: saved, status: 'running', agentLabel: 'Claude', conversationId: 'conv-1' }]
+    )
+    ;(chat.api.worktreeList as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { id: 'wt-a', branch: 'feat/renamed', path: 'C:/proj/.claude/worktrees/wt-a' }
+    ])
+
+    await store.hydrate()
+
+    expect(chat.api.worktreeList).toHaveBeenCalledWith('/proj', [saved])
+    expect(store.byConversationId('conv-1').map((w) => w.id)).toEqual(['wt-a'])
+  })
+
   it('is a no-op when no project is open', async () => {
     useAppStore().currentProject = null
     await store.hydrate()
@@ -223,6 +241,27 @@ describe('worktrees store — chat changes', () => {
     expect(await store.refreshConversationChanges('conv-1')).toEqual([])
     expect(store.byId('wt-a')).toBeUndefined()
     expect(store.changesForConversation('conv-1')).toEqual([])
+    expect(chatStore.getChatSessionFor('conv-1').worktreeId).toBeUndefined()
+  })
+
+  it('learns a renamed branch on the next refresh', async () => {
+    chat.api.worktreeChanges = vi.fn(async () => ({ files: [change], branch: 'feat/renamed' }))
+    await store.refreshConversationChanges('conv-1')
+    expect(store.forConversation('conv-1')?.branch).toBe('feat/renamed')
+  })
+
+  it('keeps a missing worktree while a turn runs, and prunes it on the refresh after', async () => {
+    const chatStore = useChatStore()
+    chatStore.bindChatWorktree('wt-a', '/proj/.claude/worktrees/wt-a', 'claude', 'conv-1')
+    expect(await store.refreshConversationChanges('conv-1')).toEqual([change])
+    chat.api.worktreeChanges = vi.fn(async () => ({ files: [], missing: true }))
+
+    useChatRoutingStore().setTurnCheck((convId) => convId === 'conv-1')
+    expect(await store.refreshConversationChanges('conv-1')).toEqual([change])
+    expect(chatStore.getChatSessionFor('conv-1').worktreeId).toBe('wt-a')
+
+    useChatRoutingStore().setTurnCheck(() => false)
+    expect(await store.refreshConversationChanges('conv-1')).toEqual([])
     expect(chatStore.getChatSessionFor('conv-1').worktreeId).toBeUndefined()
   })
 

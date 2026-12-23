@@ -46,6 +46,34 @@ beforeEach(() => {
   setActivePinia(createPinia())
 })
 
+describe('useMessageSegments — a compaction inside a reply', () => {
+  const bash = (callId?: string): ChatMessagePart => ({
+    type: 'tool-use',
+    toolName: 'Bash',
+    summary: 'Bash: ls',
+    ...(callId && { callId })
+  })
+  const divider: ChatMessagePart = { type: 'compaction-divider', id: 'c1', trigger: 'auto' }
+
+  it('splits the tools around it into two rounds', () => {
+    const { segments } = useMessageSegments(
+      ref(message([bash('a'), result('a'), divider, bash('b'), result('b')]))
+    )
+    expect(segments.value.map((s) => s.kind)).toEqual(['round', 'compaction', 'round'])
+  })
+
+  it('still pairs an edit with a result on its far side', () => {
+    const edit = { ...write('w1', 'a.ts'), callId: undefined } as ChatMessagePart
+    const denied: ChatMessagePart = {
+      type: 'tool-result',
+      isError: true,
+      content: "The user doesn't want to proceed with this tool use."
+    }
+    const { segments } = useMessageSegments(ref(message([edit, divider, denied])))
+    expect(segments.value[0]).toMatchObject({ kind: 'diff-slice', rejected: true })
+  })
+})
+
 describe('useMessageSegments — results of promoted edit slices', () => {
   it('drops the success result of a Write promoted to a diff slice', () => {
     const { segments } = useMessageSegments(

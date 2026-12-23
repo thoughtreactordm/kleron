@@ -247,6 +247,45 @@ describe('DelegateJobService', () => {
     expect(svc.status('c1')).toEqual([])
   })
 
+  it('fails a queued job whose folder is gone instead of running it elsewhere', async () => {
+    const { runner, settle, calls } = deferredRunner()
+    const svc = new DelegateJobService(runner)
+    for (let i = 0; i < 4; i++) svc.start(params('c1', `job-${i}`))
+    const jobId = svc.start({ ...params('c1', 'x'), cwd: '/no/such/folder/for-delegates' })
+    expect(svc.status('c1', jobId)).toMatchObject({ status: 'queued' })
+    settle(0, ok('x'))
+    const result = await svc.await('c1', jobId)
+    expect(result?.error).toMatch(/no longer exists: \/no\/such\/folder/)
+    expect(calls()).toBe(4)
+  })
+
+  it('a cancelled job says why: queued, running, and in a wait that was open', async () => {
+    const results: Array<string | undefined> = []
+    const emit: DelegateEmit = (e) => {
+      if (e.type === 'agent:task-done') results.push(e.backgroundTask?.subagent?.result)
+    }
+    const svc = new DelegateJobService(
+      ({ signal }) =>
+        new Promise((_, reject) => {
+          signal?.addEventListener('abort', () => reject(new Error('aborted')))
+        })
+    )
+    const ids = Array.from({ length: 5 }, (_, i) => svc.start(params('c1', `job-${i}`, emit)))
+    const waits = ids.map((id) => svc.await('c1', id))
+
+    svc.cancelAll('c1', 'all', 'Cancelled because its chat was deleted.')
+    svc.clearConversation('c1')
+
+    for (const wait of await Promise.all(waits)) {
+      expect(wait).toMatchObject({
+        success: false,
+        error: 'Cancelled because its chat was deleted.'
+      })
+    }
+    expect(results).toEqual(Array(5).fill('Cancelled because its chat was deleted.'))
+    expect(svc.status('c1')).toEqual([])
+  })
+
   it('cancel settles a queued job immediately and aborts a running one', async () => {
     const { runner, settle, calls } = deferredRunner()
     const svc = new DelegateJobService(runner)

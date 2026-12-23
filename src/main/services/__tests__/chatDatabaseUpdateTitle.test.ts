@@ -76,6 +76,16 @@ describe('ChatDatabase.updateConversation onlyIfNotManual guard', () => {
     rmSync(dir, { recursive: true, force: true })
   })
 
+  it('keeps where the chat last ran, and has none until a session starts', () => {
+    createConversation(PROJECT, { id: 'c-place', title: 'New Chat' })
+    expect(getConversation(PROJECT, 'c-place')?.placement).toBeNull()
+
+    const placement = { cwd: '/proj', reason: 'fafo' as const, at: 5 }
+    updateConversation(PROJECT, 'c-place', { placement })
+    updateConversation(PROJECT, 'c-place', { title: 'Renamed' })
+    expect(getConversation(PROJECT, 'c-place')?.placement).toEqual(placement)
+  })
+
   it('allows auto-title when titleManuallySet is false, blocks it after manual rename', () => {
     createConversation(PROJECT, { id: 'c-1', title: 'New Chat', agentIcon: 'claude' })
 

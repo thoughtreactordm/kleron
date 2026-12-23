@@ -131,7 +131,7 @@ it('runs Default-mode turns sandboxed even with the sandbox setting off', async 
     approvalPolicy: 'on-request',
     sandboxPolicy: { type: 'workspaceWrite', networkAccess: false }
   })
-  session.stop('s')
+  session.stop('s', 'model-switch')
 })
 
 it('lets a sandboxed chat write to, and ask about, the workspace siblings only', async () => {
@@ -170,7 +170,7 @@ it('lets a sandboxed chat write to, and ask about, the workspace siblings only',
   )
   ask(9, app)
   await vi.waitFor(() => expect(session.pendingPermission('m')?.permission).toBeDefined())
-  session.stop('m')
+  session.stop('m', 'model-switch')
   closeAllSpaces()
 })
 
@@ -192,7 +192,7 @@ it('runs Auto turns with full access when the sandbox setting is off', async () 
     approvalPolicy: 'never',
     sandboxPolicy: { type: 'dangerFullAccess' }
   })
-  session.stop('a')
+  session.stop('a', 'model-switch')
 })
 
 it('trusts only the vetted gate hook, without the exec bypass flag, before any thread starts', async () => {
@@ -228,7 +228,7 @@ it('trusts only the vetted gate hook, without the exec bypass flag, before any t
   reply(server, 3, { thread: { id: 't' } })
   await started
   expect(session.getSessionId('c')).toBe('t')
-  session.stop('c')
+  session.stop('c', 'model-switch')
   await vi.waitFor(() => expect(h.close).toHaveBeenCalled())
 })
 

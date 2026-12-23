@@ -378,7 +378,7 @@ function startSquad(): Running {
     attention: liveAttention,
     readChat: readJobChat,
     stopChat: (chatId) => agentSessionService.interrupt(chatId),
-    endChat: (chatId) => agentSessionService.stop(chatId),
+    endChat: (chatId) => agentSessionService.stop(chatId, 'job-ended'),
     releaseWorktree: releaseSquadHooks,
     usage: getProviderUsageService(),
     act: askActions,

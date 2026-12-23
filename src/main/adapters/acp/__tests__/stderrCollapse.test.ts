@@ -216,7 +216,7 @@ describe('ACP stderr repeat collapse (WS31-2)', () => {
 
     h.emitStderr(FLOOD, 'c1')
     h.emitStderr(FLOOD, 'c1')
-    h.session.stop('c1')
+    h.session.stop('c1', 'model-switch')
     await h.session.whenIdle()
 
     await h.session.start({ conversationId: 'c1', cwd: '/tmp/ws31-acp-probe' })
@@ -237,7 +237,7 @@ describe('ACP stderr repeat collapse (WS31-2)', () => {
     await h.session.start({ conversationId: 'c2', cwd: '/tmp/ws31-acp-probe' })
 
     for (let i = 0; i < 5; i++) h.emitStderr(FLOOD, 'c1')
-    h.session.stop('c1')
+    h.session.stop('c1', 'model-switch')
     expect(h.stderrLines('c1')).toEqual([
       { line: FLOOD },
       { line: FLOOD, repeats: 4, flushed: true }
@@ -267,7 +267,7 @@ describe('ACP stderr repeat collapse (WS31-2)', () => {
       { line: '[2026-12-16T13:00:01.100Z] host notification unsupported' }
     ])
 
-    h.session.stop('c1')
+    h.session.stop('c1', 'model-switch')
     expect(h.stderrLines('c1')).toEqual([
       { line: '[2026-12-16T13:00:01.100Z] host notification unsupported' },
       { line: 'host notification unsupported', repeats: 2, flushed: true }

@@ -11,6 +11,7 @@ import {
   CHAT_MESSAGES_PAGE_SIZE,
   CHAT_SPIN_OFF_ELEMENT_KINDS
 } from '../../shared/chatDb'
+import { parsePlacement } from '../../shared/chatPlacement'
 import { STOP_MARKER_LIKE, STOP_MARKER_PREFIX } from '../../shared/chatStopMarker'
 import { remapLegacyLucideIcon } from '../../shared/legacyLucideIcons'
 import type {
@@ -266,6 +267,8 @@ interface ConversationRow {
   spin_off_source: string | null
   // Compactions recorded (027, WS62).
   compaction_count?: number
+  // Where the agent last ran (029).
+  placement?: string | null
 }
 
 const VALID_SPIN_OFF_ELEMENT_KINDS = new Set<string>(CHAT_SPIN_OFF_ELEMENT_KINDS)
@@ -399,7 +402,8 @@ function rowToConversation(row: ConversationRow): Conversation {
     groupId: row.group_id ?? null,
     handoffFromId: row.handoff_from_id ?? null,
     spinOffSource: parseSpinOffSource(row.spin_off_source),
-    compactionCount: row.compaction_count ?? 0
+    compactionCount: row.compaction_count ?? 0,
+    placement: parsePlacement(row.placement)
   }
 }
 
@@ -561,6 +565,10 @@ export function updateConversation(
     const validated = validateSpinOffSource(input.spinOffSource)
     sets.push('spin_off_source = @spinOffSource')
     params.spinOffSource = validated ? JSON.stringify(validated) : null
+  }
+  if (input.placement !== undefined) {
+    sets.push('placement = @placement')
+    params.placement = JSON.stringify(input.placement)
   }
 
   if (sets.length === 0) return
@@ -948,6 +956,7 @@ interface MessageRow {
   agentLabel: string | null
   agentIcon: string | null
   sortOrder: number
+  unfinished: number
 }
 
 interface MessagePartRow {
@@ -974,8 +983,87 @@ function rowToMessage(row: MessageRow, partRows: MessagePartRow[]): PersistedCha
     agentLabel: row.agentLabel,
     agentIcon: row.agentIcon,
     sortOrder: row.sortOrder,
+    ...(row.unfinished ? { unfinished: true } : {}),
     parts: partRows.map(partRowToPart)
   }
+}
+
+/** A chat's preview: its newest finished message. A stop marker is bookkeeping, not a message. */
+const PREVIEW_SQL = `(
+  SELECT content FROM messages WHERE conversationId = @id
+    AND content NOT LIKE @marker AND unfinished = 0
+  ORDER BY sortOrder DESC LIMIT 1
+)`
+
+function insertMessageRow(
+  db: Database.Database,
+  conversationId: string,
+  input: CreateMessageInput,
+  sortOrder: number,
+  unfinished: 0 | 1
+): void {
+  stmt(
+    db,
+    `INSERT INTO messages (id, conversationId, role, content, displayContent, timestamp, terminalId, agentLabel, agentIcon, sortOrder, unfinished)
+     VALUES (@id, @conversationId, @role, @content, @displayContent, @timestamp, @terminalId, @agentLabel, @agentIcon, @sortOrder, @unfinished)`
+  ).run({
+    id: input.id,
+    conversationId,
+    role: input.role,
+    content: input.content,
+    displayContent: input.displayContent ?? null,
+    timestamp: input.timestamp,
+    terminalId: input.terminalId ?? null,
+    agentLabel: input.agentLabel ?? null,
+    agentIcon: input.agentIcon ?? null,
+    sortOrder,
+    unfinished
+  })
+}
+
+/** Add `parts` to a message, numbered from `from`. */
+function insertParts(
+  db: Database.Database,
+  messageId: string,
+  parts: readonly ChatMessagePart[],
+  from = 0
+): void {
+  const insert = stmt(
+    db,
+    `INSERT INTO message_parts (messageId, partIndex, type, data)
+     VALUES (@messageId, @partIndex, @type, @data)`
+  )
+  parts.forEach(({ type, ...data }, i) =>
+    insert.run({ messageId, partIndex: from + i, type, data: JSON.stringify(data) })
+  )
+}
+
+/**
+ * The place of a new message: in front of the first of `before` that is saved, moving that row and
+ * the ones after it down by one, or else at the end. Rows are numbered here because the renderer
+ * also holds messages that are not saved yet, so its positions do not match these.
+ */
+function claimSortOrder(
+  db: Database.Database,
+  conversationId: string,
+  before: readonly string[] = []
+): number {
+  const { slot, last } = stmt(
+    db,
+    `SELECT
+       (SELECT MIN(sortOrder) FROM messages
+         WHERE conversationId = @id AND id IN (SELECT value FROM json_each(@before))) AS slot,
+       (SELECT MAX(sortOrder) FROM messages WHERE conversationId = @id) AS last`
+  ).get({ id: conversationId, before: JSON.stringify(before) }) as {
+    slot: number | null
+    last: number | null
+  }
+  if (slot === null) return last === null ? 0 : last + 1
+  stmt(
+    db,
+    'UPDATE messages SET sortOrder = sortOrder + 1 WHERE conversationId = ? AND sortOrder >= ?'
+  ).run(conversationId, slot)
+  return slot
 }
 
 export function createMessage(
@@ -985,44 +1073,16 @@ export function createMessage(
 ): PersistedChatMessage {
   const db = getChatDatabase(projectPath)
 
-  const insertMsg = stmt(
-    db,
-    `INSERT INTO messages (id, conversationId, role, content, displayContent, timestamp, terminalId, agentLabel, agentIcon, sortOrder)
-     VALUES (@id, @conversationId, @role, @content, @displayContent, @timestamp, @terminalId, @agentLabel, @agentIcon, @sortOrder)`
-  )
-
-  const insertPart = stmt(
-    db,
-    `INSERT INTO message_parts (messageId, partIndex, type, data)
-     VALUES (@messageId, @partIndex, @type, @data)`
-  )
-
+  let sortOrder = 0
   const run = db.transaction(() => {
-    insertMsg.run({
-      id: input.id,
-      conversationId,
-      role: input.role,
-      content: input.content,
-      displayContent: input.displayContent ?? null,
-      timestamp: input.timestamp,
-      terminalId: input.terminalId ?? null,
-      agentLabel: input.agentLabel ?? null,
-      agentIcon: input.agentIcon ?? null,
-      sortOrder: input.sortOrder
-    })
-
-    if (input.parts) {
-      for (let i = 0; i < input.parts.length; i++) {
-        const part = input.parts[i]
-        const { type, ...data } = part
-        insertPart.run({
-          messageId: input.id,
-          partIndex: i,
-          type,
-          data: JSON.stringify(data)
-        })
-      }
-    }
+    // A finished reply takes the place of the rows saved while it was being written.
+    const unfinished = stmt(
+      db,
+      'DELETE FROM messages WHERE id = ? AND unfinished = 1 RETURNING sortOrder'
+    ).get(input.id) as { sortOrder: number } | undefined
+    sortOrder = unfinished?.sortOrder ?? claimSortOrder(db, conversationId, input.before)
+    insertMessageRow(db, conversationId, input, sortOrder, 0)
+    insertParts(db, input.id, input.parts ?? [])
 
     // Maintain the denormalized summary columns (012) in the same transaction.
     // The preview re-derives from the highest-sortOrder message (an O(1) seek on
@@ -1030,18 +1090,15 @@ export function createMessage(
     stmt(
       db,
       `UPDATE conversations SET
-         updatedAt = @now,
+         updatedAt = CASE WHEN @counted THEN @now ELSE updatedAt END,
          messageCount = messageCount + @counted,
-         lastMessagePreview = (
-           SELECT content FROM messages WHERE conversationId = @id
-             AND content NOT LIKE @marker
-           ORDER BY sortOrder DESC LIMIT 1
-         )
+         lastMessagePreview = ${PREVIEW_SQL}
        WHERE id = @id`
     ).run({
       now: Date.now(),
       id: conversationId,
-      // A stop marker is bookkeeping, not a message: it neither counts nor previews.
+      // A stop marker is bookkeeping, not a message: it neither counts nor previews, and one added
+      // when an old chat is opened does not move the chat up the list.
       counted: input.content.startsWith(STOP_MARKER_PREFIX) ? 0 : 1,
       marker: STOP_MARKER_LIKE
     })
@@ -1068,7 +1125,7 @@ export function createMessage(
         terminalId: input.terminalId ?? null,
         agentLabel: input.agentLabel ?? null,
         agentIcon: input.agentIcon ?? null,
-        sortOrder: input.sortOrder,
+        sortOrder,
         parts: input.parts ?? []
       }
     }
@@ -1085,9 +1142,48 @@ export function createMessage(
     terminalId: input.terminalId ?? null,
     agentLabel: input.agentLabel ?? null,
     agentIcon: input.agentIcon ?? null,
-    sortOrder: input.sortOrder,
+    sortOrder,
     parts: input.parts ?? []
   }
+}
+
+/**
+ * Save a reply that is still being written: its row, marked unfinished, and `input.parts` from
+ * index `fromPart` on. `createMessage` replaces it with the finished reply. False when the parts
+ * before `fromPart` are not there, so the caller has to save the whole reply again.
+ */
+export function saveUnfinishedMessage(
+  projectPath: string,
+  conversationId: string,
+  input: CreateMessageInput,
+  fromPart: number
+): boolean {
+  const db = getChatDatabase(projectPath)
+  let saved = true
+  db.transaction(() => {
+    const row = stmt(db, 'SELECT unfinished FROM messages WHERE id = ?').get(input.id) as
+      { unfinished: number } | undefined
+    if (row && !row.unfinished) return
+    if (!row) {
+      if (fromPart > 0) {
+        saved = false
+        return
+      }
+      insertMessageRow(
+        db,
+        conversationId,
+        input,
+        claimSortOrder(db, conversationId, input.before),
+        1
+      )
+    }
+    stmt(db, 'DELETE FROM message_parts WHERE messageId = ? AND partIndex >= ?').run(
+      input.id,
+      fromPart
+    )
+    insertParts(db, input.id, input.parts ?? [], fromPart)
+  })()
+  return saved
 }
 
 /**
@@ -1106,12 +1202,6 @@ export function updateMessage(
     `UPDATE messages SET content = @content WHERE id = @id AND conversationId = @conversationId`
   )
   const deleteParts = stmt(db, 'DELETE FROM message_parts WHERE messageId = ?')
-  const insertPart = stmt(
-    db,
-    `INSERT INTO message_parts (messageId, partIndex, type, data)
-     VALUES (@messageId, @partIndex, @type, @data)`
-  )
-
   const run = db.transaction(() => {
     const info = updateMsg.run({
       id: input.id,
@@ -1121,26 +1211,13 @@ export function updateMessage(
     if (info.changes === 0) return false
     if (input.parts) {
       deleteParts.run(input.id)
-      for (let i = 0; i < input.parts.length; i++) {
-        const part = input.parts[i]
-        const { type, ...data } = part
-        insertPart.run({
-          messageId: input.id,
-          partIndex: i,
-          type,
-          data: JSON.stringify(data)
-        })
-      }
+      insertParts(db, input.id, input.parts)
     }
     stmt(
       db,
       `UPDATE conversations SET
          updatedAt = @now,
-         lastMessagePreview = (
-           SELECT content FROM messages WHERE conversationId = @id
-             AND content NOT LIKE @marker
-           ORDER BY sortOrder DESC LIMIT 1
-         )
+         lastMessagePreview = ${PREVIEW_SQL}
        WHERE id = @id`
     ).run({
       now: Date.now(),
@@ -1157,7 +1234,7 @@ export function countConversationMessages(projectPath: string, conversationId: s
   const db = getChatDatabase(projectPath)
   const row = stmt(
     db,
-    'SELECT COUNT(*) AS count FROM messages WHERE conversationId = ? AND content NOT LIKE ?'
+    'SELECT COUNT(*) AS count FROM messages WHERE conversationId = ? AND content NOT LIKE ? AND unfinished = 0'
   ).get(conversationId, STOP_MARKER_LIKE) as { count: number }
   return row.count
 }
@@ -1184,7 +1261,7 @@ export function getMessagesByConversation(
 
   const messageRows = stmt(
     db,
-    'SELECT * FROM messages WHERE conversationId = ? ORDER BY sortOrder ASC'
+    'SELECT * FROM messages WHERE conversationId = ? AND unfinished = 0 ORDER BY sortOrder ASC'
   ).all(conversationId) as MessageRow[]
 
   if (messageRows.length === 0) return []
@@ -1221,17 +1298,18 @@ function getMessagesPage(
 ): ChatMessagesPage {
   const limit = Math.max(1, Math.floor(options.limit ?? CHAT_MESSAGES_PAGE_SIZE))
   const beforeSortOrder = options.beforeSortOrder
+  const unfinished = options.unfinished ? 1 : 0
 
   const probeRows = (
     beforeSortOrder !== undefined
       ? stmt(
           db,
-          'SELECT * FROM messages WHERE conversationId = ? AND sortOrder < ? ORDER BY sortOrder DESC LIMIT ?'
-        ).all(conversationId, beforeSortOrder, limit + 1)
+          'SELECT * FROM messages WHERE conversationId = ? AND unfinished <= ? AND sortOrder < ? ORDER BY sortOrder DESC LIMIT ?'
+        ).all(conversationId, unfinished, beforeSortOrder, limit + 1)
       : stmt(
           db,
-          'SELECT * FROM messages WHERE conversationId = ? ORDER BY sortOrder DESC LIMIT ?'
-        ).all(conversationId, limit + 1)
+          'SELECT * FROM messages WHERE conversationId = ? AND unfinished <= ? ORDER BY sortOrder DESC LIMIT ?'
+        ).all(conversationId, unfinished, limit + 1)
   ) as MessageRow[]
 
   const hasMore = probeRows.length > limit
@@ -1266,9 +1344,10 @@ function getMessagesPage(
 
 export function deleteMessage(projectPath: string, messageId: string): void {
   const db = getChatDatabase(projectPath)
-  const owner = stmt(db, 'SELECT conversationId, content FROM messages WHERE id = ?').get(
-    messageId
-  ) as { conversationId: string; content: string } | undefined
+  const owner = stmt(
+    db,
+    'SELECT conversationId, content, unfinished FROM messages WHERE id = ?'
+  ).get(messageId) as { conversationId: string; content: string; unfinished: number } | undefined
   if (!owner) return
 
   // Delete + summary-column maintenance (012) in one transaction. The preview
@@ -1280,16 +1359,12 @@ export function deleteMessage(projectPath: string, messageId: string): void {
       db,
       `UPDATE conversations SET
          messageCount = MAX(messageCount - @counted, 0),
-         lastMessagePreview = (
-           SELECT content FROM messages WHERE conversationId = @id
-             AND content NOT LIKE @marker
-           ORDER BY sortOrder DESC LIMIT 1
-         )
+         lastMessagePreview = ${PREVIEW_SQL}
        WHERE id = @id`
     ).run({
       id: owner.conversationId,
-      // A stop marker was never counted (createMessage), so it takes nothing off.
-      counted: owner.content.startsWith(STOP_MARKER_PREFIX) ? 0 : 1,
+      // A stop marker or an unfinished reply was never counted, so it takes nothing off.
+      counted: owner.unfinished || owner.content.startsWith(STOP_MARKER_PREFIX) ? 0 : 1,
       marker: STOP_MARKER_LIKE
     })
   })()
@@ -1297,9 +1372,8 @@ export function deleteMessage(projectPath: string, messageId: string): void {
 
 /**
  * Fold a conversation's older messages into one summary (a Familiar's thread,
- * spec-familiar-squad R25): the folded messages go, the summary takes the
- * first one's place, and the rest are renumbered 0…n-1, so the renderer's
- * windowed index math (WS20-9) holds on the next load. One transaction
+ * spec-familiar-squad R25): the folded messages go, and the summary takes the
+ * first one's place. One transaction
  * (WS48-5): a crash part-way leaves the thread as it was, never with messages
  * folded and no summary, and the writes commit once instead of per message.
  */
@@ -1307,27 +1381,15 @@ export function compactConversationMessages(
   projectPath: string,
   conversationId: string,
   foldIds: readonly string[],
-  summary: Omit<CreateMessageInput, 'sortOrder'>
+  summary: Omit<CreateMessageInput, 'before'>
 ): void {
   const db = getChatDatabase(projectPath)
-  const orderOf = stmt(db, 'SELECT sortOrder FROM messages WHERE id = ? AND conversationId = ?')
-  const listIds = stmt(
-    db,
-    'SELECT id FROM messages WHERE conversationId = ? ORDER BY sortOrder, rowid'
-  )
-  const renumber = stmt(db, 'UPDATE messages SET sortOrder = ? WHERE id = ?')
+  const has = stmt(db, 'SELECT 1 FROM messages WHERE id = ? AND conversationId = ?')
   db.transaction(() => {
-    const orders = foldIds
-      .map(
-        (id) => (orderOf.get(id, conversationId) as { sortOrder: number } | undefined)?.sortOrder
-      )
-      .filter((o): o is number => o !== undefined)
-    if (!orders.length) return
-    // deleteMessage / createMessage nest their own transactions as savepoints.
+    if (!foldIds.some((id) => has.get(id, conversationId))) return
+    // createMessage / deleteMessage nest their own transactions as savepoints.
+    createMessage(projectPath, conversationId, { ...summary, before: foldIds })
     for (const id of foldIds) deleteMessage(projectPath, id)
-    createMessage(projectPath, conversationId, { ...summary, sortOrder: Math.min(...orders) })
-    const rows = listIds.all(conversationId) as { id: string }[]
-    rows.forEach((row, i) => renumber.run(i, row.id))
   })()
 }
 
@@ -1774,7 +1836,7 @@ export function countSubagentRuns(projectPath: string): Record<string, SubagentR
     `SELECT conversationId,
               COUNT(*) AS total,
               SUM(status = 'failed') AS failed,
-              SUM(status IN ('running', 'abandoned')) AS interrupted
+              SUM(status IN ('queued', 'running', 'abandoned')) AS interrupted
        FROM subagent_runs
        WHERE status IS NOT NULL
        GROUP BY conversationId`
@@ -1785,6 +1847,27 @@ export function countSubagentRuns(projectPath: string): Record<string, SubagentR
       { total, failed, interrupted }
     ])
   )
+}
+
+/** What the chat's saved `kleron_delegate` call asked for, found by the job id in its result. */
+export function savedDelegateInput(
+  projectPath: string,
+  conversationId: string,
+  jobId: string
+): unknown {
+  const row = stmt(
+    getChatDatabase(projectPath),
+    `SELECT json_extract(ask.data, '$.toolInput') AS input
+       FROM messages m
+       JOIN message_parts reply ON reply.messageId = m.id AND reply.type = 'tool-result'
+       JOIN message_parts ask ON ask.messageId = m.id AND ask.type = 'tool-use'
+        AND json_extract(ask.data, '$.callId') = json_extract(reply.data, '$.callId')
+      WHERE m.conversationId = @conversationId
+        AND instr(reply.data, @jobId) > 0
+        AND json_extract(ask.data, '$.toolName') LIKE '%kleron_delegate'
+      LIMIT 1`
+  ).get({ conversationId, jobId: `\\"${jobId}\\"` }) as { input: string | null } | undefined
+  return row?.input ? JSON.parse(row.input) : null
 }
 
 /** All persisted subagent runs for one conversation. Corrupt rows are dropped. */

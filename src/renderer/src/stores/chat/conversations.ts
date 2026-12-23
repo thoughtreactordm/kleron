@@ -343,17 +343,13 @@ export function createConversations(c: ConversationsContext) {
     // Tear down any live stream/terminal session for this conversation.
     const state = convStates.get(conversationId)
     if (state) {
-      if (state.streamingTurnTerminalId) {
-        window.api.claudeStreamEnd(conversationId)
-      }
       if (state.activeTerminalId) {
         window.api.terminalKill({ id: state.activeTerminalId })
       }
     }
-    if (persistentStreamConvIds.has(conversationId)) {
-      window.api.claudeStreamEnd(conversationId)
-      persistentStreamConvIds.delete(conversationId)
-    }
+    // Even with no live session: its delegates can outlive one.
+    window.api.claudeStreamEnd(conversationId, 'deleted')
+    persistentStreamConvIds.delete(conversationId)
     for (const [term, key] of terminalOwner) {
       if (key === conversationId) terminalOwner.delete(term)
     }
