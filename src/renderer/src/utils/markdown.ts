@@ -127,9 +127,9 @@ const CODE_COPY_BTN =
   `</button>`
 
 /**
- * Spin off a side chat from this code block (WS65-3). Hidden unless the
- * markdown container opts in with `chat-markdown--spin-off`, so it only shows
- * where a handler exists (an assistant reply in a space chat).
+ * Spins off a side chat from this code block. Hidden unless the markdown container opts in with
+ * `chat-markdown--spin-off`, so it only shows where a handler exists, such as an assistant reply
+ * in a space chat.
  */
 const CODE_SPIN_OFF_BTN =
   `<button class="code-spin-off-btn" aria-label="Spin off side chat" title="Spin off side chat">` +

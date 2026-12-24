@@ -1,8 +1,6 @@
 /**
- * Serializable menu schema shared between the main process (macOS native menu)
- * and the renderer (in-app UDropdownMenu on Windows/Linux).
- *
- * No Vue, no Electron, no Node APIs — pure data.
+ * Pure data with no Vue, Electron or Node APIs: the main process builds the macOS native menu from
+ * it, and the renderer builds the in-app menu on Windows and Linux.
  */
 
 import type { EditCommand } from './contextMenu'

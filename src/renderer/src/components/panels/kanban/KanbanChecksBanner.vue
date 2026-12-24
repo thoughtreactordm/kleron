@@ -43,10 +43,9 @@
 
 <script setup lang="ts">
 /**
- * The board's one-time "Set up checks" offer (WS43-3, spec-spec-to-ship K24).
- * Main decides whether there is anything to offer (no checks.json, typecheck,
- * lint or test tooling in the project root, `kanban.suggestChecks` on, not
- * dismissed for this project); accepting writes the previewed file and the Verify column appears.
+ * One-time offer to set up checks. Main decides whether to offer one (no checks.json, typecheck,
+ * lint or test tooling in the project root, `kanban.suggestChecks` on, not dismissed for this
+ * project); accepting writes the previewed file and the Verify column appears.
  */
 import { ref, watch } from 'vue'
 import type { ChecksSuggestion } from '@shared/checks'

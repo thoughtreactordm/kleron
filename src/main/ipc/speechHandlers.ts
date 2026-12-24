@@ -41,7 +41,6 @@ export function registerSpeechHandlers(): void {
     }
   })
 
-  // ── STT (SPEECH-P2) ────────────────────────────────────────────────────────
   handleIpc(
     'speech:transcribe',
     async (

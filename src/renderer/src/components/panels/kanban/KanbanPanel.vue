@@ -8,7 +8,6 @@
       @keydown="onPanelKeydown"
     >
       <template v-if="hasBeenShown">
-        <!-- No project open -->
         <div
           v-if="!appStore.currentProject"
           class="flex-1 flex flex-col items-center justify-center p-8 text-muted"
@@ -33,7 +32,6 @@
           />
         </div>
 
-        <!-- Error -->
         <div
           v-else-if="error"
           class="flex-1 flex flex-col items-center justify-center p-8 text-muted"
@@ -52,7 +50,6 @@
           />
         </div>
 
-        <!-- Board not initialized -->
         <div
           v-else-if="!snapshot"
           class="flex-1 flex flex-col items-center justify-center p-8 text-muted"
@@ -84,7 +81,6 @@
           <p class="type-micro text-muted mt-2">{{ initStorageCaption }}</p>
         </div>
 
-        <!-- Board loaded -->
         <template v-else>
           <DefineBoardCanvas>
             <div class="flex flex-col flex-1 min-w-0 min-h-0 overflow-hidden">
@@ -154,7 +150,6 @@
             @edit-workstream="onPeekEditWorkstream"
           />
 
-          <!-- Board / List (with optional Bottom Split USplitter inspector) -->
           <template v-else>
             <KanbanToolbar
               ref="toolbarRef"
@@ -242,7 +237,6 @@
           @close="kanban.closeDriftModal()"
         />
 
-        <!-- Discard unsaved changes confirm -->
         <UModal
           :open="sidePanel.confirmDiscardOpen.value"
           title="Discard changes?"
@@ -271,7 +265,6 @@
           </template>
         </UModal>
 
-        <!-- Bulk delete confirm -->
         <UModal
           :open="bulkDeleteOpen"
           title="Delete selected cards?"
@@ -567,7 +560,7 @@ function onPeekEditWorkstream(): void {
 }
 
 const { pinToChat, requestDelete } = useKanbanCardActions()
-// One card-menu instance for every card and List row on this board (WS30-3).
+// One card-menu instance for every card and List row on this board.
 const cardMenu = useKanbanCardMenu({
   onEdit: (card) => openCardEditor(card.taskId),
   onPinToChat: pinToChat,
@@ -577,10 +570,9 @@ const cardMenu = useKanbanCardMenu({
 provide(KANBAN_CARD_MENU, cardMenu)
 const toast = useToast()
 
-// The board snapshot, columns, and card groupings all live in the kanban store
-// (C3) — the single source of truth shared with the card popovers and worktree
-// badges. The panel keeps only view-local state: search, density, hidden
-// columns, and the edit/delete modals.
+// The board snapshot, columns and card groupings live in the kanban store, the single source of
+// truth shared with the card popovers and worktree badges. The panel keeps only view-local state:
+// search, density, hidden columns, and the edit/delete modals.
 const { snapshot, loading, hasLoaded, refreshing, error, triageCards } = storeToRefs(kanban)
 
 // Delay the loading spinner so fast local disk reads (~5-15ms) never flash.
@@ -684,8 +676,8 @@ const listGroupBy = computed<KanbanListGroupBy>({
 const boardRef = ref<InstanceType<typeof KanbanBoard> | null>(null)
 const bulkDeleteOpen = ref(false)
 
-// Board ⇄ List layout. The chosen mode persists in settings so the palette
-// toggle and the toolbar tabs share one source.
+// The chosen mode persists in settings so the palette toggle and the toolbar tabs share one
+// source.
 const workstreamsEnabled = computed(() => settingsStore.get('workstreams.enabled'))
 const viewMode = computed<KanbanViewMode>({
   get: () => settingsStore.get('kanban.viewMode') as KanbanViewMode,
@@ -693,7 +685,7 @@ const viewMode = computed<KanbanViewMode>({
 })
 const effectiveView = computed<KanbanViewMode>(() => viewMode.value)
 
-// Agent To Do appears only when Familiar Squad is enabled or cards already live in it (V3).
+// Agent To Do appears only when Familiar Squad is enabled or cards already live in it.
 const showAgentTodo = computed(
   () =>
     Boolean(settingsStore.get('familiar.enabled')) ||
@@ -713,11 +705,9 @@ watch(
   }
 )
 
-// Panel-scoped keyboard handling:
-// - Ctrl/Cmd+F jumps to board filter (when not in CodeMirror or Canvas Push)
-// - G opens Scope Deck (when not typing or in Canvas Push)
-// - [ / ] step through visible cards in the inspector / board selection
-// - Escape closes the card inspector (running dirty-edit guard first)
+// Ctrl/Cmd+F focuses the board filter (not in CodeMirror or Canvas Push); G opens the Scope Deck
+// (not while typing or in Canvas Push); [ and ] step through visible cards; Escape closes the
+// inspector after the dirty-edit guard.
 const { resolve: resolveShortcut } = useShortcuts()
 
 function isTextEntry(el: EventTarget | null): boolean {
@@ -828,10 +818,9 @@ function onPanelKeydown(e: KeyboardEvent): void {
   sidePanel.close()
 }
 
-// Hidden columns persist in settings as a local view preference (like density) —
-// driven by the toolbar's Columns menu and each column's hide button, not the
-// settings tab. The board renders only visible columns; the toolbar, edit modal,
-// and triage section still see every column so cards can move anywhere.
+// Hidden columns persist as a local view preference (like density), set from the toolbar's Columns
+// menu and each column's hide button, not the settings tab. The board renders only visible
+// columns; the toolbar, edit modal and triage see every column so cards can move anywhere.
 const hiddenColumnIds = computed<string[]>({
   get: () => settingsStore.get('kanban.hiddenColumns') as string[],
   set: (v: string[]) => settingsStore.set('kanban.hiddenColumns', v)

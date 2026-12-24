@@ -24,7 +24,6 @@ const root = mkdtempSync(join(tmpdir(), 'kleron-checks-'))
 afterAll(() => rmSync(root, { recursive: true, force: true }))
 
 const NODE = JSON.stringify(process.execPath)
-/** A shell command running a node one-liner. */
 const node = (code: string): string => `${NODE} -e ${JSON.stringify(code)}`
 const fixture = (name: string): string => join(__dirname, 'fixtures', name).replace(/'/g, "'\\''")
 
@@ -263,7 +262,7 @@ describePosix('CheckRunner', () => {
     await expect(missing.run({ dir, pmRoot: dir })).rejects.toThrow('no .kleron/checks.json')
   })
 
-  // WS43-11: the log tab, kleron_run_checks' wait and the chips' start state.
+  // Covers the log tab, the `kleron_run_checks` wait and the chips' start state.
   it('streams a log that only grows, through a slow failure summary', async () => {
     const dir = workdir()
     const slow = node(

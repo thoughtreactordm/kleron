@@ -3,9 +3,9 @@ import { DelegateJobService } from '../DelegateJobService'
 import type { DelegateRunResult } from '../runners'
 import type { DelegateRunner } from '../DelegateJobService'
 
-// WS21-20: queued delegate jobs emit their task lifecycle events immediately
-// (`agent:task-started` with `status: 'queued'`, queue position, running
-// siblings) and transition via `agent:task-updated` when a slot frees.
+// Queued delegate jobs emit their task lifecycle events immediately (`agent:task-started` with
+// `status: 'queued'`, queue position, running siblings) and transition via `agent:task-updated`
+// when a slot frees.
 
 type EmittedEvent = Parameters<Parameters<DelegateJobService['start']>[0]['emit']>[0]
 

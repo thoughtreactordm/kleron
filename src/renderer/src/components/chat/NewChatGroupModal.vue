@@ -10,7 +10,6 @@
         class="space-y-4"
         @submit.prevent="submit"
       >
-        <!-- Name input + live group badge preview -->
         <div class="space-y-2">
           <UInput
             v-model="name"
@@ -51,7 +50,6 @@
           </div>
         </div>
 
-        <!-- Shared icon, emoji, and accent color picker surface -->
         <ChatGroupIconPicker
           inline
           :icon-kind="iconKind"
@@ -94,9 +92,6 @@ export interface NewChatGroupResult {
   color: ChatGroupColor | null
 }
 
-/**
- * Prompt for a new chat group's name, icon/emoji, and accent color.
- */
 const emit = defineEmits<{
   close: [result: NewChatGroupResult | null]
 }>()

@@ -1,17 +1,6 @@
-// =============================================================================
-// DiagnosisWorkspaceService — explicit opt-in Fork & Draft PR helper (WS56-10)
-// =============================================================================
-// Manages Stage 2 of Agent Diagnosis (`spec-0-29-0-qol-and-fixes` §6.2 / Q5):
-// - Checks `gh auth status` with actionable error messaging.
-// - Detects a usable local Kleron repo (`bugReport.localRepoPath` or current
-//   space) vs. an explicit fork-clone into `<userData>/diagnosis-workspaces/issue-<N>`.
-// - Creates an isolated `fix/issue-<N>` worktree or fork clone ONLY when called
-//   with `confirmed: true`.
-// - Summarizes the workspace diff for user review before any push/PR.
-// - Pushes to the user's fork and opens a Draft PR (`gh pr create --draft`)
-//   referencing `Fixes #<N>` with the Kleron disclosure footer ONLY when called
-//   with `approved: true`.
-// =============================================================================
+// Stage 2 of Agent Diagnosis: the opt-in Fork & Draft PR helper. It creates a fix/issue-N worktree
+// or fork clone only when called with confirmed: true, and pushes and opens a Draft PR only with
+// approved: true.
 
 import fs from 'fs'
 import path from 'path'

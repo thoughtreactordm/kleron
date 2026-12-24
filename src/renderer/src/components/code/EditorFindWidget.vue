@@ -22,7 +22,6 @@
       </UTooltip>
 
       <div class="flex flex-col gap-1">
-        <!-- Find -->
         <div class="flex items-center gap-2">
           <UFieldGroup size="xs">
             <UInput
@@ -102,7 +101,6 @@
           </UTooltip>
         </div>
 
-        <!-- Replace -->
         <div
           v-if="showReplace"
           class="flex items-center gap-2"
@@ -149,18 +147,9 @@
 
 <script setup lang="ts">
 /**
- * Find & replace chrome for a CodeMirror view.
- *
- * The query model stays CodeMirror's — this component never searches anything
- * itself, it pushes a `SearchQuery` down through `applySearchQuery` and calls
- * the stock `findNext` / `replaceAll` commands. What it replaces is the panel
- * DOM: `headlessSearch` keeps the search state field alive (which is what match
- * highlighting is gated on) while rendering nothing, so this floats over the
- * editor instead of a bar that reflows the document.
- *
- * The parent owns the view and drives `open` / `close` / `refresh` through the
- * `editorOverlay` facet — nothing here holds a reactive reference to the view,
- * for the same reason `CodeTab` keeps its handle in a plain `let`.
+ * Find and replace chrome for a CodeMirror view. The query model stays CodeMirror's: this pushes a
+ * SearchQuery through applySearchQuery and calls the stock findNext and replaceAll commands.
+ * headlessSearch keeps the search state alive while rendering nothing.
  */
 
 import { computed, nextTick, reactive, ref, watch } from 'vue'
@@ -212,8 +201,6 @@ const matchLabel = computed(() => {
   return matches.value.current > 0 ? `${matches.value.current} of ${total}` : `${total} results`
 })
 
-// ── Query plumbing ──────────────────────────────────────────────────────────
-
 function push(): void {
   const view = props.getView()
   if (!view) return
@@ -227,9 +214,9 @@ function push(): void {
 }
 
 /**
- * Recount against the live document. Called on every query edit and, from the
- * parent's update listener, on every document or selection change — the count
- * and the "N of M" index both move when the user types in the file.
+ * Recounts matches against the live document. Runs on every query edit and, via the parent's
+ * update listener, on every document or selection change, since the N of M index moves as the user
+ * types.
  */
 function refresh(): void {
   const view = props.getView()
@@ -243,8 +230,6 @@ watch([searchText, replaceText, () => ({ ...toggles })], () => {
   // yank the viewport away from the match the user is looking at.
   if (matches.value.total > 0 && matches.value.current === 0) findRelative(1)
 })
-
-// ── Actions ─────────────────────────────────────────────────────────────────
 
 /**
  * `findNext`/`findPrevious` move the selection and scroll it into view but
@@ -298,8 +283,6 @@ function focusFind(): void {
     })
   })
 }
-
-// ── Parent-facing API ───────────────────────────────────────────────────────
 
 function open(options: { replace: boolean }): void {
   const view = props.getView()

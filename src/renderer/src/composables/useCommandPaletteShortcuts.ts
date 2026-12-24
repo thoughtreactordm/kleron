@@ -4,18 +4,9 @@ import { matchesNuxtShortcut } from '@renderer/utils/shortcutMatch'
 import type { ShortcutAction } from '@shared/shortcuts'
 
 /**
- * Command-palette open shortcuts, in one place so the main window and every
- * pop-out register the exact same bindings (a second copy would drift).
- *
- * These are the only genuinely-global shortcuts in `App.vue` — a palette is
- * meaningful in any window. The rest of `App.vue`'s capture-phase shortcuts are
- * layout- or main-session-specific (panel toggles, presets, chat/editor)
- * and stay there.
- *
- * Returns a `handleKeydown(e)` that opens the palette in the matching mode and
- * returns whether it consumed the event. The main window calls it inline at the
- * top of its own capture-phase handler (preserving ordering against the rest of
- * its shortcuts); `PopoutShell` registers it as a standalone capture listener.
+ * Command-palette open shortcuts, shared so the main window and every pop-out bind the same keys.
+ * Returns `handleKeydown(e)`, which opens the palette in the matching mode and reports whether it
+ * consumed the event. Other shortcuts stay in App.vue.
  */
 export const COMMAND_PALETTE_MODES: ReadonlyArray<readonly [ShortcutAction, CommandPaletteMode]> = [
   ['commandPalette.toggle', 'command'],

@@ -1,10 +1,5 @@
-// =============================================================================
-// Browser Micro-Recording IPC Handlers (WS66-5, BR8)
-// =============================================================================
-// Envelope-based IPC handlers matching `previewInspectorIpc.ts` for viewport
-// and marquee-region micro-recordings, scrubber frame access, commit, discard,
-// cleanup, and committed frame reads.
-// =============================================================================
+// Envelope-based IPC handlers, matching `previewInspectorIpc.ts`, for viewport and marquee-region
+// micro-recordings: scrubber frame access, commit, discard, cleanup, and committed frame reads.
 
 import { BrowserWindow, ipcMain } from 'electron'
 import type { PreviewIpcEnvelope, PreviewIpcResult } from '@shared/preview/types'

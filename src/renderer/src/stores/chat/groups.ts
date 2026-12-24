@@ -1,5 +1,5 @@
-// Per-project chat groups slice inside useChatStore (WS57-1, spec-agents-panel-3 §3).
-// Shared by AgentsPanel and ChatSidebar with zero duplicated state.
+// Per-project chat groups slice inside useChatStore, shared by AgentsPanel and ChatSidebar with
+// zero duplicated state.
 
 import { ref } from 'vue'
 import { useAppStore } from '@renderer/stores/app'
@@ -47,7 +47,6 @@ export function createChatGroups(c: ChatGroupsContext) {
     return scope === 'hub' ? hubConversations.value : conversations.value
   }
 
-  /** Resolve the ChatGroup a conversation belongs to (space or Hub), or null when ungrouped. */
   function groupForConversation(conversationId: string | null): ChatGroup | null {
     const groupId = summaryOf(conversationId)?.groupId
     if (!groupId) return null

@@ -1,13 +1,6 @@
-// =============================================================================
-// WorkstreamWatcher — watches `.kleron/workstreams.json` → `workstreams:changed`.
-// =============================================================================
-// A clone of KanbanWatcher scoped to the workstream registry. Kept separate from
-// WorkstreamService so the service stays Electron-free and unit-testable.
-// One instance per watched PM root (pmWatchers.ts, WS35-10); each event is
-// tagged with the spaces whose PM root it is. Fires on external edits
-// too (a teammate's `git pull`), which is the whole point of the git-tracked
-// store — the renderer re-reads on the event.
-// =============================================================================
+// Watches `.kleron/` for `workstreams.json` changes. Kept apart from WorkstreamService so that
+// stays Electron-free. One instance per watched PM root (pmWatchers.ts); events are tagged with
+// the spaces that root belongs to. Fires on external edits too, such as a git pull.
 
 import path from 'path'
 import { foldPathCase } from '@shared/platform'

@@ -1,15 +1,7 @@
 /**
- * CodeMirror language registry — extension → language id → lazily-loaded
- * `LanguageSupport`.
- *
- * The previous engine shipped every language it knew about in one bundle. CodeMirror's
- * grammars are separate packages, so the registry here only maps a language
- * *id* eagerly; the parser itself is pulled in by dynamic `import()` the first
- * time a file of that type is opened. Loaders are memoised, so a second file of
- * the same language reuses the resolved extension.
- *
- * Coverage mirrors the alias table in `@renderer/utils/shiki.ts` (which drives
- * inline previews in chat/explorer) so the two engines agree on what a file is.
+ * Maps a file to a language id eagerly; each grammar is a separate package loaded by dynamic
+ * `import()` on first use and memoised. Coverage mirrors the alias table in
+ * `@renderer/utils/shiki.ts` so both engines agree on what a file is.
  */
 
 import { StreamLanguage, type LanguageSupport } from '@codemirror/language'
@@ -182,14 +174,9 @@ export function languageIdFromPath(filepath: string): LanguageId {
   return EXTENSION_LANGUAGES[name.slice(dot + 1)] ?? 'plaintext'
 }
 
-/** True when `id` is a language this registry can load. */
 export function isLanguageId(id: string): id is LanguageId {
   return (LANGUAGE_IDS as readonly string[]).includes(id)
 }
-
-// ---------------------------------------------------------------------------
-// LSP language id — decoupled from the highlighting registry
-// ---------------------------------------------------------------------------
 
 /**
  * Filenames whose LSP language id differs from the highlighting id (or has
@@ -202,13 +189,9 @@ const LSP_FILENAME_OVERRIDES: Record<string, string> = {
 }
 
 /**
- * Resolve the *LSP* language id for a file path.
- *
- * Unlike `languageIdFromPath` (which returns a closed `LanguageId` for
- * highlighting and falls back to `'plaintext'`), this returns any string
- * the LSP spec might use. For known languages the two agree; for unknown
- * extensions this returns the extension itself, so a user server declaring
- * `languageIds: ['nim']` matches a `.nim` file even without a grammar.
+ * Returns any string the LSP spec might use, not the closed `LanguageId` set. Unknown extensions
+ * return the extension itself, so a user server declaring `languageIds: ['nim']` matches a `.nim`
+ * file even without a grammar.
  */
 export function lspLanguageIdFromPath(filepath: string): string {
   const name = basename(filepath).toLowerCase()
@@ -314,7 +297,6 @@ export function loadLanguage(id: LanguageId): Promise<Extension> {
   return pending
 }
 
-/** Convenience: detect from a path and load in one step. */
 export function loadLanguageForPath(filepath: string): Promise<Extension> {
   return loadLanguage(languageIdFromPath(filepath))
 }

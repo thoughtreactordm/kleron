@@ -1,6 +1,5 @@
-// checkpointStore.ts — where HTTP/Ollama compaction meets the chat database,
-// the summarizer and diagnostics (spec-chat-compaction CC6, CC10). Kept apart
-// from compaction.ts so that stays pure, and mocked in the session's tests.
+// Where HTTP/Ollama compaction meets the chat database, the summarizer and diagnostics. Kept apart
+// from compaction.ts so that file stays pure, and mocked in the session's tests.
 
 import type { CompactionTrigger } from '../../../shared/streamEvents'
 import type { CompactionCheckpoint } from '../../../shared/chatDb'
@@ -113,7 +112,7 @@ export function summarizeCheckpoint(
   return summarizeChat({ job: 'chat-compaction', prompt, ...(localModel && { localModel }) })
 }
 
-/** One `compaction` diagnostics record per checkpoint phase (CC10). */
+/** One `compaction` diagnostics record per checkpoint phase. */
 export function recordCheckpoint(
   level: 'info' | 'warn',
   msg: string,

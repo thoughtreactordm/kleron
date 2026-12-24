@@ -1,6 +1,5 @@
 <template>
   <div>
-    <!-- Prompt -->
     <div class="chat-card-section">
       <div class="chat-card-section-label">
         <span
@@ -82,7 +81,6 @@
       />
     </div>
 
-    <!-- Result -->
     <template v-if="!props.hideResult">
       <div
         v-if="result"
@@ -175,7 +173,6 @@ function htmlFor(step: SubagentStep): string {
   return html
 }
 
-// ── Copy prompt ──────────────────────────────────────────────────────────────
 const isCopied = ref(false)
 let copyTimeout: ReturnType<typeof setTimeout> | null = null
 async function copyPrompt(): Promise<void> {
@@ -193,8 +190,8 @@ const PROMPT_LINE_THRESHOLD = 8
 const promptExpanded = ref(false)
 const promptIsLong = computed(() => (prompt.value?.split('\n').length ?? 0) > PROMPT_LINE_THRESHOLD)
 
-// ── Steps → the same round-part shapes RoundGroupView already renders ────────
-// Built incrementally: each appended step costs the same however long the list is.
+// Steps use the same round-part shapes RoundGroupView renders. They are built incrementally, so
+// each appended step costs the same however long the list is.
 const NO_STEPS: SubagentStep[] = []
 const buildStepItems = createStepItemsBuilder(htmlFor)
 const stepItems = computed<StepRenderItem[]>(() => buildStepItems(props.steps ?? NO_STEPS))

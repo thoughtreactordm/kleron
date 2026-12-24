@@ -1,6 +1,3 @@
-// preview.ts — kleron_preview_* tools: session lifecycle, navigation, readback
-// (screenshot / snapshot / console / network) and the gated evaluate/input tiers.
-
 import { z } from 'zod'
 import { broadcast } from '../services/windowBroadcast'
 import { previewConfigService } from '../services/PreviewConfigService'
@@ -42,10 +39,9 @@ import {
 import { gatePreviewPanel, gatePreviewControl, gatePreviewEvaluate, gatePreviewInput } from './gate'
 
 /**
- * Session-scoped approval for preview control (WS18-2). The first action of a
- * tier prompts via gateOr; once granted, subsequent actions of that tier reuse
- * the grant silently within its sliding idle window (see preview/previewGrants). Tiers
- * are not hierarchical — an observe grant never authorizes input or evaluate.
+ * Session-scoped preview approval. The first action of a tier prompts via gateOr; later actions of
+ * that tier reuse the grant silently within its sliding idle window. Tiers are not hierarchical:
+ * an observe grant never authorizes input or evaluate.
  */
 export async function gatePreview(
   ctx: KleronToolContext,
@@ -74,7 +70,7 @@ export function previewSessionsForProject(): PreviewSession[] {
   return projectRoot ? sessions.filter((s) => s.projectRoot === projectRoot) : sessions
 }
 
-/** Broadcast that asks the renderer to show the Preview panel (WS18-7). */
+/** Broadcast channel that asks the renderer to show the Preview panel. */
 const KLERON_OPEN_PREVIEW_CHANNEL = 'kleron:open-preview'
 
 /** The target session when it is ready, else null. */
@@ -83,7 +79,7 @@ export function readyPreviewSession(): PreviewSession | null {
   return session?.status === 'ready' ? session : null
 }
 
-/** Why the target session can't be used right now, or null when it is ready (D7). */
+/** Why the target session can't be used right now, or null when it is ready. */
 function unavailableReason(session: PreviewSession | null): string | null {
   const failure = session ? getPreviewSessionManager().getLastFailure(session.id) : null
   return previewUnavailableError(session, failure?.message)
@@ -108,9 +104,9 @@ const SURFACE_WAIT_MS = 8_000
 const REVEAL_PAINT_MS = 200
 
 /**
- * Paint-dependent tools (screenshot, click, type) need a visible, non-zero
- * view (D6): a hidden or never-laid-out view paints nothing. Reveal the panel
- * and wait for the renderer to report one. Null when the view can paint.
+ * Paint-dependent tools (screenshot, click, type) need a visible, non-zero view: a hidden or
+ * never-laid-out view paints nothing. Reveal the panel and wait for the renderer to report one.
+ * Null when the view can paint.
  */
 async function ensurePaintable(sessionId: string): Promise<ToolResult | null> {
   const manager = getPreviewSessionManager()
@@ -123,22 +119,17 @@ async function ensurePaintable(sessionId: string): Promise<ToolResult | null> {
   return null
 }
 
-// ── Preview tools ──────────────────────────────────────────────────────────
-
 /**
- * Short settle before an agent screenshot (WS18-5 / spec §3.4): give an
- * in-flight load or a just-applied HMR patch a beat to paint so the capture is
- * the current frame, not the pre-edit one. `settle` resolves once the DOM has
- * been quiet for SCREENSHOT_QUIET_MS and a frame painted (WS18-13), capped here.
- * The quiet window is longer than an input settle's because an HMR patch can
- * land a beat after the agent's edit.
+ * Settle before an agent screenshot, so an in-flight load or HMR patch is painted and the capture
+ * is the current frame. The quiet window is longer than an input settle's because an HMR patch can
+ * land a beat after the edit.
  */
 const SCREENSHOT_SETTLE_MS = 600
 const SCREENSHOT_QUIET_MS = 250
 
 /**
- * Cap on kleron_preview_start's wait for ready (D5). The agent CLIs abandon a
- * tool call at 60 s, and the approval prompt counts against that too.
+ * Cap on kleron_preview_start's wait for ready. The agent CLIs abandon a tool call at 60 s, and
+ * the approval prompt counts against that too.
  */
 const START_WAIT_MS = 40_000
 
@@ -173,7 +164,7 @@ export const previewStatus = defineTool({
   }
 })
 
-/** The refusal an agent gets for a folder it may not start a preview in (D2). */
+/** The refusal an agent gets for a folder it may not start a preview in. */
 function notPreviewableResult(support: { previewable: string; reason: string }): ToolResult {
   return textResult(
     `This folder is not a previewable web app (previewable: ${support.previewable}). ${support.reason} ` +
@@ -201,9 +192,9 @@ export const previewStart = defineTool({
     const target = describePreviewTarget(projectRoot)
     let session = targetPreviewSession()
 
-    // Reusing a ready, starting or sleeping session spawns nothing, so it needs
-    // no prompt. A fresh session must pass the previewability gate (D2); an
-    // existing one was started by the user or by an earlier gated start.
+    // Reusing a ready, starting or sleeping session spawns nothing, so it needs no prompt. A fresh
+    // session must pass the previewability gate; an existing one was started by the user or by an
+    // earlier gated start.
     const spawns = !session || !['ready', 'starting', 'sleeping'].includes(session.status)
     if (spawns) {
       if (!session && !target.trusted) return notPreviewableResult(target.support)
@@ -301,8 +292,6 @@ export const previewStop = defineTool({
     return textResult(JSON.stringify({ stopped }))
   }
 })
-
-// ── Preview navigation (WS18-2, observe tier) ────────────────────────────────
 
 const PREVIEW_CONTROL_PROMPT =
   'Agent wants to control the live preview — navigate it (within your dev-server origin), reload it, and read what it renders'
@@ -403,9 +392,6 @@ export const previewReload = defineTool({
   }
 })
 
-// ── Preview readback (WS18-3) ────────────────────────────────────────────────
-
-/** Build a CdpSession the typed cdp-wrappers accept from a live PreviewSession. */
 function toCdpSession(session: PreviewSession): CdpSession {
   const manager = getPreviewSessionManager()
   return {
@@ -451,17 +437,16 @@ export const previewScreenshot = defineTool({
     if (hidden) return hidden
 
     try {
-      // Fold the shared wait-for-ready into the shot so an edit → screenshot
-      // sequence can't verify a stale frame (WS18-5 / spec §3.4). Best-effort:
-      // settle throws only if the live view vanished, which capture handles.
+      // Fold the shared wait-for-ready into the shot so an edit then screenshot sequence can't
+      // verify a stale frame. Best-effort: settle throws only if the live view vanished, which
+      // capture handles.
       await settlePreview(session.id, SCREENSHOT_SETTLE_MS, SCREENSHOT_QUIET_MS).catch(
         () => undefined
       )
       const shot = await capturePreviewScreenshot(session.id, { selector, fullPage })
 
-      // Land the shot inline in the transcript as visible proof the agent
-      // actually captured the running app — independent of whether the brand's
-      // model can consume the image block below (WS18-3).
+      // Land the shot inline in the transcript as visible proof the agent actually captured the
+      // running app, independent of whether the brand's model can consume the image block below.
       const caption = [
         session.url,
         shot.scope === 'selector' ? `selector ${shot.selector}` : shot.scope,
@@ -671,8 +656,6 @@ export const previewEvaluate = defineTool({
   }
 })
 
-// ── Waiting and viewport (WS18-13, observe tier) ─────────────────────────────
-
 /** Default and cap for wait_for: the agent CLIs abandon a tool call at 60 s. */
 const WAIT_FOR_DEFAULT_MS = 10_000
 const WAIT_FOR_MAX_MS = 30_000
@@ -827,14 +810,11 @@ export const previewViewport = defineTool({
   }
 })
 
-// ── Input tier (WS18-4, WS18-13) ─────────────────────────────────────────────
-
 const PREVIEW_INPUT_PROMPT =
   'Agent wants to click, type, press keys, hover and scroll in the live preview — this drives your ' +
   'running app (same origin only) and can hit real APIs and change real data, just as a user ' +
   'interacting with it would'
 
-/** The grant/paint preamble every input tool shares. */
 function inputToolOpts(
   toolName: string,
   toolInput: Record<string, unknown>

@@ -1,10 +1,6 @@
-// =============================================================================
-// Browser Review Tray — Pure Formatting & Overlay Pin Helpers (WS66-4)
-// =============================================================================
-// Node-testable pure helpers for rendering BrowserAnnotationItems to structured
-// Markdown (Chat composer & Kanban card body), deriving Kanban titles and
-// priority, and projecting tray items into on-page overlay pins.
-// =============================================================================
+// Pure helpers, testable in Node, that render annotation items to Markdown for the chat composer
+// and Kanban card body, derive Kanban titles and priority, and project tray items into on-page
+// overlay pins.
 
 import type { KanbanPriority } from '../kanban'
 import type {
@@ -127,7 +123,6 @@ export function formatReviewItemMarkdown(
     return lines.join('\n')
   }
 
-  // Micro-recording format (WS66-5).
   const durationSec = (item.durationMs / 1000).toFixed(1)
   lines.push(
     `### ${item.index}. Micro-Recording (${durationSec}s @ ${item.fps} fps, ${item.scope})`

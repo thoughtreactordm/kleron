@@ -33,9 +33,8 @@
         class="flex flex-col h-[min(25rem,var(--reka-popover-content-available-height,25rem))] overflow-hidden rounded-[inherit]"
       >
         <div class="flex items-stretch flex-1 min-h-0">
-          <!-- Source rail. Hidden while searching so a query spans every source.
-               mousedown is suppressed so a rail click keeps focus in the search
-               input and arrow-key navigation survives it. -->
+          <!-- Hidden while searching so a query spans every source. mousedown is suppressed so a
+               rail click keeps focus in the search input and arrow-key navigation survives it. -->
           <div
             v-if="!searching"
             class="w-[5.5rem] shrink-0 border-e border-default bg-(--kleron-tab-surface) p-1 overflow-y-auto"
@@ -162,10 +161,10 @@ const activeSource = ref<Source>('files')
 const searching = computed(() => searchTerm.value.trim().length > 0)
 
 /**
- * The trigger joins the sheet over the source rail, so the tab takes the
- * rail's tint (useTabJoin's `--kleron-tab-surface`). Mixed opaque, as the model
- * picker's `bg-elevated/40` would composite differently on the trigger than
- * on the sheet. While searching the rail is hidden and the tab joins the list.
+ * The trigger joins the sheet over the source rail, so the tab takes the rail's tint (useTabJoin's
+ * `--kleron-tab-surface`). Mixed opaque: the model picker's `bg-elevated/40` would composite
+ * differently on the trigger than on the sheet. While searching the rail is hidden and the tab
+ * joins the list.
  */
 const railSurface = computed(() =>
   searching.value
@@ -199,7 +198,6 @@ const sources = computed<Source[]>(() =>
   )
 )
 
-// ── Data ─────────────────────────────────────────────────────────────────
 // Lists load on each open, so a file, artifact or card made since shows up.
 
 const projectPath = computed(() => appStore.currentProject?.path ?? '')
@@ -240,8 +238,6 @@ watch(open, (isOpen) => {
   // load() settles every source and reports none; nothing to catch.
   void load()
 })
-
-// ── Picks ────────────────────────────────────────────────────────────────
 
 function pin(card: Parameters<typeof contextCards.add>[0]): void {
   contextCards.add(card, props.conversationId)
@@ -284,8 +280,6 @@ function pickCard(card: KanbanCard): void {
   const column = kanbanStore.columns.find((c) => c.id === card.status)
   pin(buildKanbanContextCard(card, column?.title))
 }
-
-// ── Groups ───────────────────────────────────────────────────────────────
 
 type Group = CommandPaletteGroup<CommandPaletteItem>
 
@@ -384,8 +378,6 @@ const { groups, refreshing, listClass } = usePaletteGroups({
       ? sources.value.map((s) => GROUP_BUILDERS[s]())
       : [GROUP_BUILDERS[activeSource.value]()]
 })
-
-// ── Rail and chrome ──────────────────────────────────────────────────────
 
 const railItems = computed<NavigationMenuItem[][]>(() => [
   sources.value.map((source) => ({

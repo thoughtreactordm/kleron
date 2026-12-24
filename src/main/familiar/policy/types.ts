@@ -1,6 +1,5 @@
-// familiar/policy/types.ts — what the git and connector tables classify a
-// call as. The squad's hard lines and hand-backs read these. Electron-free,
-// like the rest of this module.
+// What the git and connector tables classify a call as. Electron-free, like the rest of this
+// module.
 
 /**
  * The classes `git.ts` and `connectors.ts` name, plus `unknown` for a

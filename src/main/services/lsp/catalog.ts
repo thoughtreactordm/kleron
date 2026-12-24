@@ -1,27 +1,7 @@
-// =============================================================================
-// Known-server catalog — detect-only, bundle nothing
-// =============================================================================
-// Servers people actually run, found on PATH with sane defaults. A Go, Python
-// or PHP developer opens their project and gets IntelliSense with zero config
-// and zero download — the same detect-only line Helix and Zed land on.
-//
-// Every entry here is a `LanguageServerConfig` with `source: 'catalog'`. The
-// composed registry is `builtins ++ catalog ++ user`, so a user's `lsp.json`
-// can override any of these by id.
-//
-// PATH reality: a GUI app launched from a desktop entry does not inherit a
-// login shell's PATH, so per-entry `searchDirs` are load-bearing — a gopls
-// installed in `~/go/bin` must be found even when that directory is not on the
-// GUI session's PATH.
-//
-// For languages where two servers complement each other (basedpyright + ruff),
-// both are registered — declaration order is preference order for hover. For
-// alternatives that overlap completely (basedpyright vs pyright-langserver,
-// intelephense vs phpactor), only the preferred one found on disk is registered
-// and the other is skipped entirely.
-//
-// Node only — no `electron` import — so it stays unit-testable.
-// =============================================================================
+// Detect-only catalog: nothing is bundled. Per-entry `searchDirs` are load-bearing because a GUI
+// app launched from a desktop entry does not inherit a login shell's PATH. Overlapping
+// alternatives register only the preferred server found on disk; complementary servers are all
+// registered, in preference order.
 
 import fs from 'fs'
 import os from 'os'
@@ -29,11 +9,8 @@ import path from 'path'
 import type { LanguageServerConfig, RegistryOptions } from './serverRegistry'
 import { findExecutable, findTypescriptLib } from './serverPaths'
 
-// ---------------------------------------------------------------------------
-// Ecosystem search directories
-// ---------------------------------------------------------------------------
-// Where tools end up that a login shell's PATH would find but a GUI session
-// launched from a .desktop entry would not.
+// Where ecosystem tools end up that a login shell's PATH would find but a GUI session launched
+// from a desktop entry would not.
 
 function goSearchDirs(home: string = os.homedir(), env: NodeJS.ProcessEnv = process.env): string[] {
   const dirs: string[] = []
@@ -80,17 +57,12 @@ export function hasTailwindInRoot(root: string): boolean {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Catalog builder
-// ---------------------------------------------------------------------------
-
 export function catalogLanguageServers(options: RegistryOptions): LanguageServerConfig[] {
   const { appDir, home = os.homedir(), env = process.env, platform = process.platform } = options
   const servers: LanguageServerConfig[] = []
   const common = commonSearchDirs(home)
   const bundledTsLib = findTypescriptLib(appDir)
 
-  // ── gopls ────────────────────────────────────────────────────────────────
   {
     const searchDirs = goSearchDirs(home, env)
     const found = findExecutable('gopls', searchDirs, env, platform)
@@ -106,8 +78,8 @@ export function catalogLanguageServers(options: RegistryOptions): LanguageServer
     })
   }
 
-  // ── Python type checking: basedpyright → pyright-langserver ─────────────
-  // Alternatives — register whichever is found, preferring basedpyright.
+  // Alternatives: register whichever of basedpyright or pyright-langserver is found, preferring
+  // basedpyright.
   {
     const basedpyright = findExecutable('basedpyright-langserver', common, env, platform)
     const pyright = basedpyright
@@ -130,7 +102,6 @@ export function catalogLanguageServers(options: RegistryOptions): LanguageServer
     })
   }
 
-  // ── ruff — lint/format companion to pyright ──────────────────────────────
   {
     const found = findExecutable('ruff', common, env, platform)
     servers.push({
@@ -145,8 +116,8 @@ export function catalogLanguageServers(options: RegistryOptions): LanguageServer
     })
   }
 
-  // ── PHP: intelephense → phpactor ─────────────────────────────────────────
-  // Alternatives — register whichever is found, preferring intelephense.
+  // Alternatives: register whichever of intelephense or phpactor is found, preferring
+  // intelephense.
   {
     const intelephense = findExecutable('intelephense', common, env, platform)
     const phpactor = intelephense ? null : findExecutable('phpactor', common, env, platform)
@@ -177,7 +148,6 @@ export function catalogLanguageServers(options: RegistryOptions): LanguageServer
     }
   }
 
-  // ── clangd ───────────────────────────────────────────────────────────────
   {
     const found = findExecutable('clangd', common, env, platform)
     servers.push({
@@ -192,7 +162,6 @@ export function catalogLanguageServers(options: RegistryOptions): LanguageServer
     })
   }
 
-  // ── lua-language-server ──────────────────────────────────────────────────
   {
     const found = findExecutable('lua-language-server', common, env, platform)
     servers.push({
@@ -209,7 +178,6 @@ export function catalogLanguageServers(options: RegistryOptions): LanguageServer
     })
   }
 
-  // ── zls ──────────────────────────────────────────────────────────────────
   {
     const found = findExecutable('zls', common, env, platform)
     servers.push({
@@ -224,7 +192,6 @@ export function catalogLanguageServers(options: RegistryOptions): LanguageServer
     })
   }
 
-  // ── ruby-lsp ─────────────────────────────────────────────────────────────
   {
     const found = findExecutable('ruby-lsp', common, env, platform)
     servers.push({
@@ -239,7 +206,6 @@ export function catalogLanguageServers(options: RegistryOptions): LanguageServer
     })
   }
 
-  // ── bash-language-server ─────────────────────────────────────────────────
   {
     const found = findExecutable('bash-language-server', common, env, platform)
     servers.push({
@@ -257,7 +223,6 @@ export function catalogLanguageServers(options: RegistryOptions): LanguageServer
     })
   }
 
-  // ── taplo ────────────────────────────────────────────────────────────────
   {
     const found = findExecutable('taplo', common, env, platform)
     servers.push({
@@ -272,7 +237,6 @@ export function catalogLanguageServers(options: RegistryOptions): LanguageServer
     })
   }
 
-  // ── yaml-language-server ─────────────────────────────────────────────────
   {
     const found = findExecutable('yaml-language-server', common, env, platform)
     servers.push({
@@ -289,7 +253,6 @@ export function catalogLanguageServers(options: RegistryOptions): LanguageServer
     })
   }
 
-  // ── Svelte (svelte-language-server) ──────────────────────────────────────
   {
     const found = findExecutable('svelteserver', common, env, platform)
     servers.push({
@@ -314,10 +277,8 @@ export function catalogLanguageServers(options: RegistryOptions): LanguageServer
     })
   }
 
-  // ── Astro (@astrojs/language-server) ─────────────────────────────────────
-  // Built on Volar: requires `initializationOptions.typescript.tsdk` to point
-  // at a TypeScript lib directory (workspace first, Kleron's bundled copy as
-  // fallback).
+  // Built on Volar: requires `initializationOptions.typescript.tsdk` to point at a TypeScript lib
+  // directory (workspace first, Kleron's bundled copy as fallback).
   {
     const found = findExecutable('astro-ls', common, env, platform)
     servers.push({
@@ -345,10 +306,8 @@ export function catalogLanguageServers(options: RegistryOptions): LanguageServer
     })
   }
 
-  // ── Tailwind CSS (@tailwindcss/language-server) ──────────────────────────
-  // Companion server: only activates in workspaces with a Tailwind config or
-  // dependency, and stays quiet when not installed so it never masks a healthy
-  // primary server.
+  // Companion server: only activates in workspaces with a Tailwind config or dependency, and stays
+  // quiet when not installed so it never masks a healthy primary server.
   {
     const found = findExecutable('tailwindcss-language-server', common, env, platform)
     servers.push({
@@ -389,9 +348,8 @@ export function catalogLanguageServers(options: RegistryOptions): LanguageServer
     })
   }
 
-  // ── Angular (@angular/language-server) ───────────────────────────────────
-  // Shares `typescript` and `html` with non-Angular projects, so gated on an
-  // `angular.json` workspace root.
+  // Shares `typescript` and `html` with non-Angular projects, so it is gated on an `angular.json`
+  // workspace root.
   {
     const found = findExecutable('ngserver', common, env, platform)
     servers.push({
@@ -411,23 +369,10 @@ export function catalogLanguageServers(options: RegistryOptions): LanguageServer
     })
   }
 
-  // ── Godot ────────────────────────────────────────────────────────────────
-  // The one entry here with nothing to detect. Godot ships no separate server
-  // binary: the *editor* hosts one and you connect to it, so there is no PATH
-  // lookup to do and never an `unavailableReason` — "Godot is not running" is
-  // the `waiting` state, not a broken install.
-  //
-  // Port 6005 is Godot's own default (Editor Settings → Network → Language
-  // Server). Changing it there means overriding this entry from `lsp.json`,
-  // which is why there is no settings key for it — the override path already
-  // exists and covers every field, not just the port.
-  //
-  // Verified against Godot 4.7: plain TCP with standard `Content-Length`
-  // framing, no WebSocket handshake (that was Godot 3.x). `.gdshader` is
-  // deliberately absent — the server is the *GDScript* language server and
-  // returns nothing at all for shader files (no diagnostics, no symbols, no
-  // completions), so claiming it here would promise intelligence that never
-  // arrives. Shaders still get highlighting from the `gdshader` grammar.
+  // Godot hosts its own server in the running editor: nothing is looked up on PATH and there is no
+  // `unavailableReason`; "Godot is not running" is the `waiting` state. Default port 6005,
+  // overridable in lsp.json. `.gdshader` is left out: the GDScript server returns nothing for
+  // shader files.
   servers.push({
     id: 'godot',
     source: 'catalog',

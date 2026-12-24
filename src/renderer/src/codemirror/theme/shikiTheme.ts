@@ -1,16 +1,7 @@
 /**
- * The same palettes, projected into a TextMate theme for Shiki.
- *
- * Shiki still renders every inline preview outside the editor — chat code
- * blocks, file references, the explorer preview. Previously those mapped the
- * editor's theme id onto the *nearest* bundled Shiki theme, which is a lossy
- * match — which is why a snippet in chat never quite matched the same file open in a
- * tab. Generating the theme from `roles.ts` instead makes them the same colours
- * by construction — one design system, two renderers.
- *
- * The mapping below is the TextMate-scope counterpart of `highlight.ts`'s Lezer
- * tag mapping. The two files are the only places that know about their
- * respective vocabularies; roles are the shared language.
+ * Projects the editor palettes into a TextMate theme for Shiki, so chat code blocks, file
+ * references and the explorer preview match the editor by construction. `roles.ts` is the shared
+ * language; `highlight.ts` maps it onto Lezer tags and this file onto TextMate scopes.
  */
 
 import { resolveRoleColors, type SyntaxRole, type ThemeVariant } from './roles'
@@ -27,7 +18,6 @@ export interface TextMateTheme {
   }[]
 }
 
-/** TextMate scopes per role. */
 const ROLE_SCOPES: Record<SyntaxRole, string[]> = {
   comment: ['comment', 'punctuation.definition.comment', 'string.comment'],
   punctuation: [
@@ -125,11 +115,9 @@ export function shikiThemeName(paletteId: string, variant: ThemeVariant): string
 }
 
 /**
- * Build the TextMate theme for a palette + variant.
- *
- * `tokens` drives the preview background and default text so code blocks sit
- * on the same surface as the editor; it defaults to the default theme for
- * callers that do not have the resolved theme to hand.
+ * `tokens` drives the preview background and default text so code blocks sit on the same surface
+ * as the editor; it defaults to the default theme for callers that do not have the resolved theme
+ * to hand.
  */
 export function buildShikiTheme(
   paletteId: string,

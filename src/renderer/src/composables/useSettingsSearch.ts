@@ -58,7 +58,7 @@ const EXTRA_ENTRIES: SearchableEntry[] = [
     description:
       'Named dev-server commands for each project folder, and which one the Preview panel runs'
   },
-  // The Discord page's controls that aren't settings keys (spec-settings-squad SQ6, SQ9).
+  // The Discord page's controls that aren't settings keys.
   {
     id: 'squad.discord.connection',
     section: 'squad',
@@ -75,7 +75,7 @@ const EXTRA_ENTRIES: SearchableEntry[] = [
     description:
       'Press Pair, then run the command it shows in the channel the squad should use. Once paired, only you, in that channel, can answer: everyone and everywhere else is ignored.'
   },
-  // A Familiar's page (spec-settings-squad SQ4, SQ9): a match lists every Familiar.
+  // A Familiar's page: a match lists every Familiar.
   {
     id: 'squad.familiar.look',
     section: 'squad',
@@ -103,7 +103,7 @@ const EXTRA_ENTRIES: SearchableEntry[] = [
     description:
       "Shared preferences every Familiar reads (you.md). Individual rules live in each Familiar's playbook; living docs live in its Library."
   },
-  // Routing profile fields (RS14): a match lists every profile with its value.
+  // Routing profile fields: a match lists every profile with its value.
   ...PROFILE_FIELDS.map((f) => ({
     id: profileFieldKey(f.field),
     section: 'routing' as const,
@@ -112,7 +112,6 @@ const EXTRA_ENTRIES: SearchableEntry[] = [
   }))
 ]
 
-/** Every searchable setting: all visible metadata entries plus the extras above. */
 export const SEARCH_REGISTRY: readonly SearchableEntry[] = [
   ...SETTINGS_METADATA.filter((m) => !m.hidden).map((m) => ({
     id: m.key as string,
@@ -125,8 +124,8 @@ export const SEARCH_REGISTRY: readonly SearchableEntry[] = [
 ]
 
 /**
- * Search token listing the settings that diverge from the active experience
- * mode (WS24-6), like VS Code's `@modified`.
+ * Search token listing the settings that diverge from the active experience mode, like VS Code's
+ * `@modified`.
  */
 export const CUSTOMIZED_QUERY = '@customized'
 

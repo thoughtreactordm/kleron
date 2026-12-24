@@ -16,10 +16,9 @@ import { useKanbanStore } from '@renderer/stores/kanban'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { mountInApp, press, settle, stubWindowApi } from '@renderer/__tests__/mount'
 
-// The keyboard-operable board (WS49-4) + WS51-2 board overhaul tests:
-// slim collapsed rails (persisted + drop-target), top quick-add, hover-reveal
-// draggable in-column Workstream groups, configurable cards (priority without
-// labels), and floating multi-select Bulk Bar.
+// Keyboard-operable board tests: slim collapsed rails (persisted and drop targets), top quick-add,
+// hover-reveal draggable in-column workstream groups, configurable cards (priority without
+// labels), and the floating multi-select Bulk Bar.
 
 const COLUMNS: KanbanColumn[] = [
   { id: 'todo', title: 'To Do', order: 0 },

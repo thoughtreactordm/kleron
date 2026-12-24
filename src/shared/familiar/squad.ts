@@ -1,13 +1,12 @@
-// shared/familiar/squad.ts — the Familiar squad's data shapes (spec-familiar-squad
-// §10): a Familiar is one domain, loaded from `~/.kleron/familiars/<id>.md` (§2,
-// R21); jobs are the work it picks up; asks are what it needs from you.
+// The Familiar squad's data shapes. A Familiar is one domain, loaded from
+// `~/.kleron/familiars/<id>.md`; jobs are the work it picks up; asks are what it needs from you.
 
 import type { AgentBrand } from '../adapters/types'
 import type { ReasoningEffort } from '../modelCapabilities'
 import type { FamiliarEyeColor, FamiliarFurColor, FamiliarSpeciesId, FamiliarTone } from './avatar'
 import { describeCadence, type Weekday } from './wallClock'
 
-/** Effort levels accepted on a Familiar's frontmatter or Squad settings (SH7). */
+/** Effort levels accepted on a Familiar's frontmatter or Squad settings. */
 export const FAMILIAR_EFFORTS = [
   'low',
   'medium',
@@ -38,12 +37,9 @@ const COLON_CATALOG_BRANDS = new Set([
 ])
 
 /**
- * Parse a Familiar or Squad agent string into `{ agentId?, brand?, model? }` (SH6).
- *
- * Accepts:
- * - Catalog `AgentConfig.id` (`claude-sonnet`, `codex-gpt-5.4`, `cursor-composer-2.5`, `openrouter:anthropic/claude-sonnet-5.5`, `ollama:gemma4:latest`)
- * - Legacy `brand:model` (`claude:sonnet`, `openai:gpt-5.4`, `codex:gpt-5.4`)
- * - Legacy bare `brand` (`claude`, `openai`, `cursor`, `codex`)
+ * Parse a Familiar or Squad agent string into `{ agentId?, brand?, model? }`. Accepts a catalog
+ * `AgentConfig.id` (`claude-sonnet`, `openrouter:anthropic/claude-sonnet-5.5`), legacy
+ * `brand:model` (`claude:sonnet`), or a bare legacy `brand` (`claude`).
  */
 export function parseFamiliarAgent(agent: string | null | undefined): ParsedFamiliarAgent {
   const text = agent?.trim()
@@ -71,10 +67,9 @@ export function parseFamiliarAgent(agent: string | null | undefined): ParsedFami
 /** A Familiar's id: its file stem, e.g. `pip`. */
 export type FamiliarId = string
 
-/** Lowercase letters, digits and dashes, starting with a letter or digit. */
 export const FAMILIAR_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/
 
-/** How a Familiar looks. The tone is soft (R29) unless its file names another (U20). */
+/** How a Familiar looks. The tone is soft unless its file names another. */
 export interface SquadAvatar {
   species: FamiliarSpeciesId
   color: FamiliarFurColor
@@ -82,10 +77,7 @@ export interface SquadAvatar {
   tone?: FamiliarTone
 }
 
-/**
- * The event triggers (§2). Only `agent-todo` and `schedule` run; the rest wait
- * for P3.
- */
+/** The event triggers. Only `agent-todo` and `schedule` run; the rest wait for a later phase. */
 export const SQUAD_EVENT_TRIGGERS = [
   'agent-todo',
   'ci-failed',
@@ -103,19 +95,17 @@ export type SquadEventTrigger = (typeof SQUAD_EVENT_TRIGGERS)[number]
 export const SQUAD_COLUMN_TRIGGERS = ['agent-todo'] as const satisfies readonly SquadEventTrigger[]
 export type SquadColumnTrigger = (typeof SQUAD_COLUMN_TRIGGERS)[number]
 
-/** Whether a card in column `status` is routed to the squad. */
 export function isSquadColumn(status: unknown): status is SquadColumnTrigger {
   return typeof status === 'string' && (SQUAD_COLUMN_TRIGGERS as readonly string[]).includes(status)
 }
 
 /**
- * What the squad tells you about off-desk (spec-familiar-squad §8, §10.1): one
- * set drives ntfy and the chat app. Each is its own `familiar.notify.*` switch.
+ * What the squad tells you about off-desk: one set drives ntfy and the chat app. Each is its own
+ * `familiar.notify.*` switch.
  */
 export const SQUAD_EVENTS = ['needs-you', 'brief', 'done', 'stuck'] as const
 export type SquadEvent = (typeof SQUAD_EVENTS)[number]
 
-/** Which squad events are switched on. */
 export type SquadEventSwitches = Readonly<Record<SquadEvent, boolean>>
 
 /**
@@ -127,19 +117,17 @@ export function askEventOn(kind: string, on: SquadEventSwitches): boolean {
 }
 
 /**
- * A schedule trigger: `'<days> <HH:MM>'` (`'mon 09:00'`, `'mon-fri 08:00'`), on
- * this machine's clock. `section` names the playbook's `##` section the slot's
- * job works (WS37-18); without one, the job is told to do its scheduled work.
+ * A schedule trigger: `'<days> <HH:MM>'` (`'mon 09:00'`, `'mon-fri 08:00'`), on this machine's
+ * clock. `section` names the playbook's `##` section the slot's job works; without one, the job is
+ * told to do its scheduled work.
  */
 export interface SquadScheduleTrigger {
   schedule: string
   section?: string
 }
 
-/** What wakes a Familiar. */
 export type SquadTrigger = SquadEventTrigger | SquadScheduleTrigger
 
-/** One domain: a Familiar and its playbook. */
 export interface Familiar {
   id: FamiliarId
   name: string
@@ -150,68 +138,64 @@ export interface Familiar {
   triggers: SquadTrigger[]
   /** Agent/model id (`claude-sonnet`, `codex-gpt-5.4`, `openrouter:...`, or legacy `brand:model`). Null uses Squad default. */
   agent: string | null
-  /** Reasoning effort override for this Familiar, or null/undefined to inherit Squad default (SH7). */
+  /** Reasoning effort override for this Familiar, or null/undefined to inherit Squad default. */
   effort?: ReasoningEffort | null
-  /** The markdown body below the frontmatter. */
   playbook: string
   /**
-   * `false`: its jobs only read, and write to the wiki and the board (R35's
-   * Professor). Absent means it may change code.
+   * `false`: its jobs only read, and write to the wiki and the board (the Professor). Absent means
+   * it may change code.
    */
   code?: false
 }
 
-/** A new Familiar's drafted or edited file, checked (R11): what it makes, or why it won't load. */
+/** A new Familiar's drafted or edited file, checked: what it makes, or why it won't load. */
 export type FamiliarDraftCheck =
   { ok: true; file: string; familiar: Familiar } | { ok: false; file: string; error: string }
 
 /** A file in the familiars folder that didn't load. It shows as broken in the squad list. */
 export interface BrokenFamiliar {
-  /** The file stem. */
   id: string
   file: string
   error: string
 }
 
-/** The loaded squad. */
 export interface SquadSnapshot {
   familiars: Familiar[]
   broken: BrokenFamiliar[]
-  /** Built-ins that were seeded once and whose file is gone: the squad list offers to restore them (U9). */
+  /** Built-ins that were seeded once and whose file is gone: the squad list offers to restore them. */
   removedBuiltIns: FamiliarId[]
 }
 
-/** A Familiar in the squad list (U7): its file as loaded, and whether Kleron ships it (U9). */
+/** A Familiar in the squad list: its file as loaded, and whether Kleron ships it. */
 export interface SquadListEntry extends Familiar {
   builtIn: boolean
 }
 
-/** The squad list and the first-run card (U7, U10), read from main whether or not the squad is on. */
+/** The squad list and the first-run card, read from main whether or not the squad is on. */
 export interface SquadList {
   familiars: SquadListEntry[]
   /** Files that didn't load; a built-in's can be reset to the shipped file. */
   broken: (BrokenFamiliar & { builtIn: boolean })[]
-  /** Removed built-ins the list can restore (U9), with their shipped names. */
+  /** Removed built-ins the list can restore, with their shipped names. */
   removedBuiltIns: { id: FamiliarId; name: string }[]
 }
 
-/** Why a switch-on is refused at the domain cap (R7). The squad list shows it on the disabled switch. */
+/** Why a switch-on is refused at the domain cap. The squad list shows it on the disabled switch. */
 export const DOMAIN_CAP_HINT = 'Switch one off first, or raise the cap in Settings'
 
 /**
- * `taken-over`: you took the job over (U14). It ended there, and its chat,
- * worktree and branch are yours: the squad never touches them again.
- * `cancelled`: you cleared a started parked job (SH4).
+ * `taken-over`: you took the job over. It ended there, and its chat, worktree and branch are
+ * yours: the squad never touches them again. `cancelled`: you cleared a started parked job.
  */
 export type JobState =
   'queued' | 'running' | 'in-review' | 'stuck' | 'done' | 'parked' | 'taken-over' | 'cancelled'
 
 export type JobPrState = 'open' | 'merged' | 'closed'
 
-/** Where a check failure came from: local `.kleron/checks.json` or GitHub Actions CI (SH10, SH11). */
+/** Where a check failure came from: local `.kleron/checks.json` or GitHub Actions CI. */
 export type JobVerifySource = 'local' | 'github-ci'
 
-/** Last check failure digest stored on a job for dedicated retry prompting (SH10, SH11). */
+/** Last check failure digest stored on a job for dedicated retry prompting. */
 export interface JobVerifyFailure {
   digest: string
   source: JobVerifySource
@@ -223,7 +207,7 @@ export interface JobVerifyFailure {
 export type JobParkedBy =
   /** Kleron quit mid-job: it resumes on the next launch. */
   | 'quit'
-  /** The squad or its Familiar was paused: it resumes on unpause (U18). */
+  /** The squad or its Familiar was paused: it resumes on unpause. */
   | 'pause'
   /** Its chat went away (the space closed): it waits for you. */
   | 'lost'
@@ -238,9 +222,9 @@ export interface Job {
   trigger: SquadTrigger | 'message'
   /** Short, for the chat title and the tile: the card's title or the message's first line. */
   title: string
-  /** The prompt the job was given (U16): the playbook, then the card or message. */
+  /** The prompt the job was given: the playbook, then the card or message. */
   brief: string
-  /** The branch it works on (R17). Until it starts, the name it will ask for. */
+  /** The branch it works on. Until it starts, the name it will ask for. */
   branch: string
   /**
    * The local branch it is cut from and lands on: its card's workstream
@@ -254,20 +238,20 @@ export interface Job {
   state: JobState
   waitReason?: string
   parkedBy?: JobParkedBy
-  /** Portable for hand-off (R15). */
+  /** Portable for hand-off. */
   checkpoint?: { summary: string; at: number }
-  /** Your hint from Give a hint and retry (U17): every later attempt is told it. */
+  /** Your hint from Give a hint and retry: every later attempt is told it. */
   hint?: string
   prUrl?: string
-  /** Where the PR stands, from the GitHub poll: its merge ends the job and moves the card to Done (R27). */
+  /** Where the PR stands, from the GitHub poll: its merge ends the job and moves the card to Done. */
   prState?: JobPrState
   /** The brand it ran on, once known. */
   brand?: string
-  /** Card/explicit agent override carried onto the job (SH5, SH6). */
+  /** Card/explicit agent override carried onto the job. */
   agent?: string
-  /** Resolved runnable `AgentConfig.id` the job launched with (WS52-4, SH5). */
+  /** Resolved runnable `AgentConfig.id` the job launched with. */
   agentId?: string
-  /** Card/explicit or resolved reasoning effort carried onto the job (SH5, SH7). */
+  /** Card/explicit or resolved reasoning effort carried onto the job. */
   effort?: ReasoningEffort | null
   /** Why that model was chosen (e.g. `Smart Routing (cheap)`, `Card`, `Squad default`). */
   routeReason?: string
@@ -276,15 +260,15 @@ export interface Job {
   costBaseUsd: number
   /** Billed per use (counts against the allowance), not against a subscription. */
   paid: boolean
-  /** You clicked Allow once on its spend ask: it may spend past the allowance until it ends (U18). */
+  /** You clicked Allow once on its spend ask: it may spend past the allowance until it ends. */
   spendAllowed?: boolean
   /** Attempts whose turn failed. Past `familiar.squad.maxTries` the job is stuck. */
   tries: number
-  /** Consecutive check/CI failures (reset to 0 when checks pass, kept separate from turn crashes; SH10). */
+  /** Consecutive check/CI failures (reset to 0 when checks pass, kept separate from turn crashes). */
   verifyTries: number
-  /** Most recent local check or GitHub Actions CI failure digest for the next retry prompt (SH10, SH11). */
+  /** Most recent local check or GitHub Actions CI failure digest for the next retry prompt. */
   verifyFailure?: JobVerifyFailure
-  /** Last PR head commit SHA bounced for a GitHub Actions CI failure, for SHA deduplication (SH11). */
+  /** Last PR head commit SHA bounced for a GitHub Actions CI failure, for SHA deduplication. */
   lastCiFailedSha?: string
   createdAt: number
   startedAt?: number
@@ -292,16 +276,14 @@ export interface Job {
 }
 
 /**
- * A Hub job's `spaceId` (WS37-26, the first space-less job): it runs in a Hub
- * chat, tied to no space and with no worktree, and reads every space through
- * the Hub tools. Falsy, so a job line shows no space chip for it.
+ * A Hub job's `spaceId`: it runs in a Hub chat, tied to no space and with no worktree, and reads
+ * every space through the Hub tools. Falsy, so a job line shows no space chip.
  */
 export const HUB_JOB_SPACE = ''
 
-/** Whether a job runs in the Hub rather than in a space. */
 export const isHubJob = (job: Pick<Job, 'spaceId'>): boolean => job.spaceId === HUB_JOB_SPACE
 
-/** Format a job's resolved model, effort, and routing reason for headers and briefs (WS52-4). */
+/** Format a job's resolved model, effort, and routing reason for headers and briefs. */
 export function formatJobModelLine(
   job: Pick<Job, 'agentId' | 'effort' | 'routeReason'> | null | undefined
 ): string | null {
@@ -310,7 +292,7 @@ export function formatJobModelLine(
   return job.routeReason ? `${model} · ${job.routeReason}` : model
 }
 
-/** The morning brief (R22, U34–U36): a brief job's last reply, kept whole. */
+/** The morning brief: a brief job's last reply, kept whole. */
 export interface SquadBrief {
   jobId: string
   familiar: FamiliarId
@@ -322,8 +304,8 @@ export interface SquadBrief {
 }
 
 /**
- * Brands billed per call: their spend draws on the shared allowance (R26), not a subscription window.
- * Antigravity runs a Familiar only on a Gemini API key or Vertex, never on the subscription (WS40-10).
+ * Brands billed per call: their spend draws on the shared allowance, not a subscription window.
+ * Antigravity runs a Familiar only on a Gemini API key or Vertex, never on the subscription.
  */
 export const API_BILLED_BRANDS: ReadonlySet<AgentBrand> = new Set<AgentBrand>([
   'antigravity',
@@ -335,10 +317,8 @@ export const API_BILLED_BRANDS: ReadonlySet<AgentBrand> = new Set<AgentBrand>([
 /** States a job can still move out of on its own. */
 export const OPEN_JOB_STATES: readonly JobState[] = ['queued', 'running', 'parked']
 
-/** States you can take a job over from (U14): it hasn't ended, or it is stuck waiting on you. */
+/** States you can take a job over from: it hasn't ended, or it is stuck waiting on you. */
 export const TAKE_OVER_STATES: readonly JobState[] = [...OPEN_JOB_STATES, 'stuck']
-
-// ── Names (R17) ──────────────────────────────────────────────────────────────
 
 /** Lowercase words joined by dashes, at most `max` characters, cut at a word. */
 export function squadSlug(text: string, max = 40): string {
@@ -365,18 +345,17 @@ export function jobBranch(familiar: FamiliarId, title: string, workstreamId?: st
 }
 
 /**
- * First-run copy (WS37-14) next to the hard lines (§6.1). The squad's pre-push
- * hook guards main on this machine, but an agent can skip a local hook, and
- * branch protection is what the remote enforces.
+ * First-run copy next to the hard lines. The squad's pre-push hook guards main on this machine,
+ * but an agent can skip a local hook, and branch protection is what the remote enforces.
  */
 export const BRANCH_PROTECTION_NOTE =
   "Familiars can't push to main: a git hook in each of their worktrees refuses it. " +
   'For a second lock, turn on branch protection for main on GitHub (Settings → Branches).'
 
-/** First-run copy (U10): the two hard lines (§6.1)… */
+/** First-run copy: the two hard lines. */
 export const SQUAD_NEVERS = ['Push to main', 'Change their own rules or Kleron’s settings'] as const
 
-/** …and the four hand-backs (§6.2, R14). */
+/** The four hand-backs, after the two hard lines. */
 export const SQUAD_WAITS_FOR_YOU = [
   'Merge any PR',
   'Post as you (comments, issues, messages)',
@@ -389,15 +368,13 @@ export function worktreeDirFor(branch: string): string {
   return branch.replace(/\//g, '-')
 }
 
-// ── Playbook & you.md edit proposals (spec-familiar-polish-2 §7, FP5) ───────
-
 export const SQUAD_DOC_EDIT_TARGETS = ['playbook', 'you'] as const
 export type SquadDocEditTarget = (typeof SQUAD_DOC_EDIT_TARGETS)[number]
 
 export const SQUAD_DOC_EDIT_OPS = ['append', 'replace'] as const
 export type SquadDocEditOp = (typeof SQUAD_DOC_EDIT_OPS)[number]
 
-// ── Legacy Memory types (read-only fallback for closed `kind: 'memory'` rows in squad.db) ──
+// Legacy memory types: read-only fallback for closed `kind: 'memory'` rows in squad.db.
 
 /** @deprecated Retired by FP5; kept only for reading legacy `kind: 'memory'` ask rows. */
 export const SQUAD_MEMORY_TYPES = ['preference', 'convention', 'fact', 'lesson'] as const
@@ -430,7 +407,7 @@ export type SquadMemoryOp = (typeof SQUAD_MEMORY_OPS)[number]
  * {@link SQUAD_POST_TARGETS} and {@link SQUAD_DELETE_TARGETS} describe.
  */
 export type SquadAsk =
-  /** Who takes an Agent To Do card, when Jev isn't sure (R10). `title` is the card's, for the row. */
+  /** Who takes an Agent To Do card, when Jev isn't sure. `title` is the card's, for the row. */
   | {
       kind: 'route'
       spaceId: string
@@ -443,8 +420,8 @@ export type SquadAsk =
   | { kind: 'spend'; jobId: string; why: string; usd?: number }
   | { kind: 'stuck'; jobId: string; note: string }
   /**
-   * A card a job tried to file past the hand-off depth (R33): it files into
-   * Agent To Do on your OK. `from` is what the job came from, for the row.
+   * A card a job tried to file past the hand-off depth: it files into Agent To Do on your OK.
+   * `from` is what the job came from, for the row.
    */
   | {
       kind: 'handoff'
@@ -454,12 +431,9 @@ export type SquadAsk =
       workstream?: string
       from: string
     }
-  /** A new domain to accept (R11). */
+  /** A new domain to accept. */
   | { kind: 'domain'; draft: Familiar }
-  /**
-   * A proposed edit to a Familiar's playbook body or shared `you.md`
-   * (spec-familiar-polish-2 §7.2, FP5). Always approval-gated.
-   */
+  /** A proposed edit to a Familiar's playbook body or shared `you.md`. Always approval-gated. */
   | {
       kind: 'doc-edit'
       target: SquadDocEditTarget
@@ -479,7 +453,7 @@ export type SquadAsk =
    */
   | { kind: 'memory'; op: SquadMemoryOp; entry: SquadMemoryEntry }
 
-/** The asks a job hands back with `kleron_squad_ask` (§6.2, R14). */
+/** The asks a job hands back with `kleron_squad_ask`. */
 export const SQUAD_JOB_ASK_KINDS = ['post', 'delete', 'spend', 'stuck'] as const
 export type SquadJobAskKind = (typeof SQUAD_JOB_ASK_KINDS)[number]
 
@@ -495,17 +469,17 @@ export const SQUAD_DELETE_TARGETS =
 
 export type SquadAskState = 'open' | 'done' | 'dismissed'
 
-/** Outcome of acting on multiple asks sequentially (`squad:act-asks`, SH8). */
+/** Outcome of acting on multiple asks sequentially (`squad:act-asks`). */
 export interface SquadAskBulkResult {
   succeeded: string[]
   failed: { id: string; error: string }[]
 }
 
-/** An ask as stored: Needs you lists the open ones (R23, WS37-11). */
+/** An ask as stored: Needs you lists the open ones. */
 export interface SquadAskRecord {
   id: string
   ask: SquadAsk
-  /** The Familiar it is grouped under (U2), or null for the app's own routing asks. */
+  /** The Familiar it is grouped under, or null for the app's own routing asks. */
   familiar: FamiliarId | null
   /** `job` when the agent handed it back; `host` when the squad raised it (a spent allowance). */
   raisedBy: 'job' | 'host'
@@ -516,16 +490,10 @@ export interface SquadAskRecord {
   resolvedAt?: number
 }
 
-// ── Routing (§3, R9, R10) ────────────────────────────────────────────────────
-
 /**
- * Where an Agent To Do card is in routing. `waiting`: a card it depends on
- * isn't Done yet, or its dependencies form a cycle; it routes once they're
- * Done. `routing`: Jev is deciding.
- * `asked`: a route ask waits for you. `unrouted`: nobody can take it yet, or
- * you dismissed the ask. `claimed`: a Familiar has it queued. `picked`: its job
- * started and the card moved on. `stuck`: its job ran out of tries and the card
- * came back, waiting on you (U17). `cancelled`: it left the column first.
+ * Where an Agent To Do card is in routing. `waiting`: a card it depends on isn't Done yet, or its
+ * dependencies form a cycle. `unrouted`: nobody can take it yet, or you dismissed the ask.
+ * `stuck`: its job ran out of tries and the card is waiting on you.
  */
 export type CardRouteState =
   'waiting' | 'routing' | 'asked' | 'unrouted' | 'claimed' | 'picked' | 'stuck' | 'cancelled'
@@ -544,8 +512,8 @@ export const OPEN_ROUTE_STATES: readonly CardRouteState[] = [
 export type CardRouteBy = 'jev' | 'you' | 'sole'
 
 /**
- * One routing of a card. Kept after it closes: your answers (`by: 'you'`) are
- * what routing memory learns from once P2 lands (R10).
+ * One routing of a card. Kept after it closes: your answers (`by: 'you'`) are what routing memory
+ * learns from once P2 lands.
  */
 export interface CardRoute {
   id: string
@@ -553,18 +521,18 @@ export interface CardRoute {
   cardId: string
   /** The card's title when it was routed. */
   title: string
-  /** The card's labels when it was routed (routing memory, U29). */
+  /** The card's labels when it was routed (routing memory). */
   labels?: string[]
-  /** The card's workstream id or tag when it was routed (routing memory, U29). */
+  /** The card's workstream id or tag when it was routed (routing memory). */
   workstream?: string
-  /** The column it was routed from (K18). Absent means Agent To Do. */
+  /** The column it was routed from. Absent means Agent To Do. */
   column?: SquadColumnTrigger
   state: CardRouteState
   familiar?: FamiliarId
   by?: CardRouteBy
   /** Jev's confidence in its top pick, 0–1. */
   confidence?: number
-  /** Why it went where it did, or why it is waiting: the chip's tooltip (U4). */
+  /** Why it went where it did, or why it is waiting: the chip's tooltip. */
   reason?: string
   /** The two a route ask offered. */
   options?: [FamiliarId, FamiliarId]
@@ -574,19 +542,16 @@ export interface CardRoute {
   updatedAt: number
 }
 
-// ── Hand-offs (R32–R34) ──────────────────────────────────────────────────────
-
 /**
- * How deep hand-offs go on their own (R33). A card filed from a job that came
- * from a hand-off waits for your OK instead.
+ * How deep hand-offs go on their own. A card filed from a job that came from a hand-off waits for
+ * your OK instead.
  */
 export const HANDOFF_MAX_DEPTH = 1
 
-/** A card one Familiar's job filed into Agent To Do for another domain (R32). */
+/** A card one Familiar's job filed into Agent To Do for another domain. */
 export interface CardHandoff {
   id: string
   spaceId: string
-  /** The filed card. */
   cardId: string
   /** The Familiar whose job filed it. */
   familiar: FamiliarId
@@ -597,21 +562,20 @@ export interface CardHandoff {
   from: string
   /** The filing job's chat, which the line links to. */
   chatId?: string
-  /** The filing job's checkpoint summary when it filed (R34). */
+  /** The filing job's checkpoint summary when it filed. */
   summary?: string
   /** 1 for a hand-off from a job that came from none; more only when you OK'd one past the depth. */
   depth: number
   createdAt: number
 }
 
-/** A Familiar as a card chip shows it. */
 export interface SquadFamiliarRef {
   id: FamiliarId
   name: string
   avatar: SquadAvatar
 }
 
-/** What a board card shows for the squad (U4): its route, its job, or both. */
+/** What a board card shows for the squad: its route, its job, or both. */
 export interface SquadCardView {
   cardId: string
   route?: Pick<CardRoute, 'state' | 'by' | 'reason' | 'askId'>
@@ -620,14 +584,12 @@ export interface SquadCardView {
   /** The two a route ask offers. */
   options?: [SquadFamiliarRef, SquadFamiliarRef]
   job?: Pick<Job, 'id' | 'state' | 'waitReason' | 'prUrl' | 'startedAt' | 'branch'>
-  /** A hand-off's provenance (R32): "Filed by Pip · from WS9-4", linking the job chat. */
+  /** A hand-off's provenance: "Filed by Pip · from WS9-4", linking the job chat. */
   filedBy?: { familiar: SquadFamiliarRef; from: string; chatId?: string }
 }
 
 /** The main → renderer push when routes or jobs change. Carries no payload: refetch. */
 export const SQUAD_CHANGED_CHANNEL = 'squad:changed'
-
-// ── Schedules ────────────────────────────────────────────────────────────────
 
 const DAY_NAMES = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as const
 const ALL_DAYS: Weekday[] = [0, 1, 2, 3, 4, 5, 6]
@@ -687,15 +649,11 @@ export function parseSquadSchedule(text: string): { weekdays: Weekday[]; time: s
   return { weekdays: [...days].sort((x, y) => x - y), time }
 }
 
-// ── Schedules, the login item and IPC (spec-familiar-p3 §4.3, D10) ───────────
-
-/** A schedule source's next slot. */
 export interface FamiliarNextRun {
   at: number
   label: string
 }
 
-/** What a schedule source is (spec-familiar-p3 §4.3). */
 export type FamiliarScheduleKind = 'brief' | 'catalog' | 'upkeep' | 'request' | 'deferred'
 
 /** Who a source belongs to: the host's own (brief, catalog), or a directive's. */
@@ -711,7 +669,7 @@ export type FamiliarScheduleOwner =
       requestId?: string
     }
 
-/** One row of the Schedules list (`familiar:schedules`, P5, §4.3). */
+/** One row of the Schedules list (`familiar:schedules`). */
 export interface FamiliarSchedule {
   sourceId: string
   label: string
@@ -728,7 +686,7 @@ export interface FamiliarSchedule {
   active: boolean
 }
 
-/** Whether Kleron starts at login, as the OS has it (D10). */
+/** Whether Kleron starts at login, as the OS has it. */
 export interface FamiliarLoginItem {
   enabled: boolean
   /** Linux: the compositor line for sessions that ignore XDG autostart. */
@@ -747,7 +705,7 @@ export type FamiliarTopic =
   | 'chains'
   | 'cards'
   | 'schedules'
-  /** The chat app's pairing (spec-familiar-connectors §3.5). */
+  /** The chat app's pairing. */
   | 'connector'
 
 /** A stale read: the renderer reads that topic again. */

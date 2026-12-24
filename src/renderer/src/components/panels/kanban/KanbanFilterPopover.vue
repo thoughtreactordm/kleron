@@ -33,7 +33,6 @@
           </p>
 
           <template v-else>
-            <!-- Work state -->
             <div class="space-y-1.5">
               <span class="type-section-label text-muted">Work state</span>
               <div class="flex flex-wrap gap-1">
@@ -51,7 +50,6 @@
               </div>
             </div>
 
-            <!-- Readiness -->
             <div class="space-y-1.5">
               <span class="type-section-label text-muted">Readiness</span>
               <div class="flex flex-wrap gap-1">
@@ -69,7 +67,6 @@
               </div>
             </div>
 
-            <!-- Updated -->
             <div class="space-y-1.5">
               <span class="type-section-label text-muted">Updated</span>
               <div class="flex flex-wrap gap-1">
@@ -87,7 +84,6 @@
               </div>
             </div>
 
-            <!-- Priority -->
             <div
               v-if="priorityOptions.length"
               class="space-y-1.5"
@@ -108,7 +104,6 @@
               </div>
             </div>
 
-            <!-- Effort -->
             <div
               v-if="effortOptions.length"
               class="space-y-1.5"
@@ -167,7 +162,6 @@
               </USelectMenu>
             </div>
 
-            <!-- Agent -->
             <div
               v-if="agentFilterOptions.length"
               class="space-y-1.5"
@@ -190,7 +184,6 @@
               />
             </div>
 
-            <!-- Labels -->
             <div
               v-if="labelOptions.length"
               class="space-y-1.5"
@@ -215,7 +208,6 @@
           </template>
         </div>
 
-        <!-- Footer -->
         <div class="flex items-center justify-between gap-2 border-t border-default px-3 py-2">
           <span class="type-micro text-muted tabular-nums">
             {{

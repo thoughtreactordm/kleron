@@ -1,8 +1,6 @@
-// stores/checks.ts — check runs for the run chips and the log tab (WS43-11,
-// spec-spec-to-ship K27). Main pushes every run change; the visible space's
-// newest run per card and in its active repo are read once on a switch.
-// "Run checks" from the palette and opening a run's read-only log tab go
-// through here too, so the chips and the command share them.
+// Main pushes every check-run change; the visible space's newest run per card and per active repo
+// is read once on a switch. The palette's Run checks and the read-only log tab also go through
+// here, so the chips and the command share state.
 
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
@@ -23,7 +21,6 @@ const REHYDRATE_DEBOUNCE_MS = 500
 
 const cardKey = (pmRoot: string, cardId: string): string => `${pmRoot}\n${cardId}`
 
-/** The folder's last path segment, for a tab title. */
 function folderName(dir: string): string {
   return (
     dir
@@ -61,7 +58,6 @@ export const useChecksStore = defineStore('checks', () => {
 
   useIpcListener(window.api.onCheckRunChanged, take)
 
-  /** Read the visible space's newest runs and whether it has checks. */
   async function hydrate(): Promise<void> {
     const root = pmRoot.value
     if (!root) return
@@ -129,7 +125,7 @@ export const useChecksStore = defineStore('checks', () => {
     })
   }
 
-  /** Open a run's log in a read-only Terminal tab (K27). */
+  /** Open a run's log in a read-only Terminal tab. */
   function openLog(run: CheckRunSummary): void {
     const terminalStore = useTerminalStore()
     terminalStore.openLogTab({
@@ -142,9 +138,9 @@ export const useChecksStore = defineStore('checks', () => {
   }
 
   /**
-   * Feed a log tab: the log so far, then what it gains while the run goes.
-   * The log only grows (`composeRunLog`), so new text is appended; a shorter
-   * read (an output tail that rolled over) redraws it. Returns the stop.
+   * Feeds a log tab with the log so far, then what it gains while the run goes. The log only grows
+   * (`composeRunLog`), so new text is appended; a shorter read, from an output tail that rolled
+   * over, redraws it. Returns the stop function.
    */
   function followLog(
     pmRoot: string,

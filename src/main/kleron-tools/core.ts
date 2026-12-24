@@ -1,20 +1,6 @@
-// core.ts — the Kleron tool contract: the per-consumer context, the tool shape,
-// `defineTool`, and the result/decision helpers every domain file shares.
-//
-// The registry (./index) is the single source of truth for the Kleron MCP tool
-// family. Consumed by BOTH:
-//   • KleronMcpService.buildServerFor — registers each gated tool on the MCP
-//     server CLI brands (Claude/Codex/Cursor/Antigravity) attach to per spawn; and
-//   • the in-process http-agentic dispatcher/catalog — exposes the same tools to
-//     the Ollama/OpenRouter/Kimi tool loop, with no CLI in the path.
-//
-// Each tool's handler is brand-agnostic: it touches only the services
-// (kanban/wiki/workstream/preview) plus a small `KleronToolContext` the consumer
-// supplies (emit a StreamEvent, request a blocking decision via the interaction
-// broker, identify the conversation). Tool invocations therefore emit the EXACT
-// same StreamEvent shapes regardless of consumer, so every rich-UI card (plan /
-// question / task / diff / permission) lights up unchanged. See
-// [[kra-runtime-design]] Q5/Q6.
+// Kleron tool contract: the per-consumer context, the tool shape, `defineTool`, and the result and
+// decision helpers. Handlers are brand-agnostic and emit the same StreamEvent shapes for both
+// consumers: the MCP server (`KleronMcpService.buildServerFor`) and the http-agentic dispatcher.
 
 import { z } from 'zod'
 import { INTERACTION_DETACHED_MESSAGE, type StreamEvent } from '../../shared/streamEvents'
@@ -37,8 +23,6 @@ export function slog(event: string, meta?: Record<string, unknown>): void {
   console.log(`[KleronTools] ${JSON.stringify({ event, ts: Date.now(), ...meta })}`)
 }
 
-// ── Per-consumer context ───────────────────────────────────────────────────
-
 /**
  * Everything a tool handler needs that differs between the MCP server (CLI
  * brands) and the in-process http loop. The services themselves are imported
@@ -55,17 +39,15 @@ export interface KleronToolContext {
    */
   projectRoot?: string
   /**
-   * A chat's own space's PM root, pinned when its session started (WS35-9).
-   * Its tools act on it only while it isn't the visible space; on screen, the
-   * chat is unbound like before. Unset for a Hub chat. Read it through
-   * `boundRoot` and `toolRoot`, never directly.
+   * A chat's own space's PM root, pinned when its session started. Its tools act on it only while
+   * it isn't the visible space; on screen, the chat is unbound like before. Unset for a Hub chat.
+   * Read it through `boundRoot` and `toolRoot`, never directly.
    */
   spaceRoot?: string
   /**
-   * A Hub-scope chat (spec-hub H30), which has no space of its own. Its
-   * space-scoped tools take a `space` argument, resolved into `spaceRoot` for
-   * the call, and nothing falls back to the visible space. Never set for a
-   * bound run. Set it with `chatToolScope`.
+   * A Hub-scope chat, which has no space of its own. Its space-scoped tools take a `space`
+   * argument, resolved into `spaceRoot` for the call, and nothing falls back to the visible space.
+   * Never set for a bound run. Set it with `chatToolScope`.
    */
   hub?: boolean
   /** The session's working directory (its worktree when bound). */
@@ -73,12 +55,10 @@ export interface KleronToolContext {
   /** Emit a synthetic StreamEvent (buffered for one-shot MCP, broadcast for http). */
   emit(partial: Omit<StreamEvent, 'agentId' | 'timestamp'>): void
   /**
-   * Surface a blocking permission/interaction card and resolve to the user's
-   * decision. Throws InteractionBusyError when another interaction is already
-   * pending (no card is shown). Throws on timeout/cancellation after
-   * broadcasting the cancel so the renderer drops the now-dead card. Both
-   * consumers wire this to `kleronMcpInteractionBroker`; they differ only in
-   * how the card is emitted and which sessionToken scopes cancellation.
+   * Surfaces a blocking permission or interaction card and resolves to the user's decision. Throws
+   * InteractionBusyError when another interaction is pending (no card shown), and on timeout or
+   * cancel after broadcasting the cancel so the renderer drops the dead card. Both consumers wire
+   * it to `kleronMcpInteractionBroker`.
    */
   requestDecision(req: {
     toolName: string
@@ -87,14 +67,11 @@ export interface KleronToolContext {
   }): Promise<PermissionDecision>
 }
 
-// ── Project binding (WS31-5) ─────────────────────────────────────────────────
-
 type BindingCtx = Pick<KleronToolContext, 'projectRoot' | 'spaceRoot' | 'hub'>
 
 /**
- * How a chat session's tools are scoped, decided when it starts: a run's
- * `projectRoot` binds it outright; otherwise a space chat pins its own space
- * (WS35-9) and a Hub chat gets `hub` (H30).
+ * Decided when the session starts: a run's `projectRoot` binds it outright; otherwise a space chat
+ * pins its own space and a Hub chat gets `hub`.
  */
 export function chatToolScope(opts: { conversationId: string; projectRoot?: string }): {
   spaceRoot?: string
@@ -106,12 +83,9 @@ export function chatToolScope(opts: { conversationId: string; projectRoot?: stri
 }
 
 /**
- * The root a call is bound to away from the visible space, or undefined when it
- * acts on the visible space with its window-side effects (broadcasts, opening
- * an artifact, the preview nudge). A run's `projectRoot` always binds. A chat's
- * `spaceRoot` binds only while its space is hidden (WS35-9), so a chat on
- * screen behaves exactly as an unbound one. A Hub chat's named space always
- * binds: the Hub has no window-side effects to keep.
+ * Undefined when a call acts on the visible space with its window-side effects (broadcasts,
+ * opening an artifact, the preview nudge). A run's `projectRoot` always binds; a chat's
+ * `spaceRoot` binds only while its space is hidden. A Hub chat's named space always binds.
  */
 export function boundRoot(ctx: BindingCtx): string | undefined {
   if (ctx.projectRoot) return ctx.projectRoot
@@ -121,16 +95,14 @@ export function boundRoot(ctx: BindingCtx): string | undefined {
 }
 
 /**
- * The PM root a tool call resolves against: the bound root, else the visible
- * space's. A Hub chat that hasn't named a space gets null, never the visible
- * space's (H30).
+ * The PM root a tool call resolves against: the bound root, else the visible space's. A Hub chat
+ * that hasn't named a space gets null, never the visible space's.
  */
 export function toolRoot(ctx: BindingCtx): string | null {
   if (ctx.hub) return ctx.spaceRoot ?? null
   return boundRoot(ctx) ?? getPmRoot()
 }
 
-/** The refusal for a Hub chat reaching a project service without naming a space. */
 export const HUB_NEEDS_SPACE =
   "This is a Hub chat, so it has no space of its own and this tool can't act here. " +
   'Use a board or wiki tool with "space", or open the space and ask there.'
@@ -141,10 +113,9 @@ function serviceRoot(ctx: BindingCtx): string | undefined {
   return boundRoot(ctx)
 }
 
-// Bound sessions get a fresh instance per call, never a re-pointed singleton.
-// A fresh WikiService on a live space's PM root still reads that root's shared
-// link cache, which the space's own watcher keeps fresh (WS35-10); any other
-// root, an inactive space's included (H33), builds its index per instance.
+// Bound sessions get a fresh instance per call, never a re-pointed singleton. A fresh WikiService
+// on a live space's PM root still reads that root's shared link cache, which the space's watcher
+// keeps fresh; any other root, an inactive space's included, builds its index per instance.
 
 export function workstreamsFor(ctx: BindingCtx): WorkstreamService {
   const root = serviceRoot(ctx)
@@ -165,8 +136,6 @@ export function artifactsFor(ctx: BindingCtx): ArtifactStoreService {
   return root ? new ArtifactStoreService(() => root) : artifactStoreService
 }
 
-// ── Result + error helpers (mirror the former module helpers) ────────────────
-
 export function textResult(text: string, isError = false): ToolResult {
   return { content: text, isError }
 }
@@ -175,7 +144,6 @@ export function errMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err)
 }
 
-/** Standard "user declined a gated tool" result, optionally carrying feedback. */
 export function declined(action: string, message?: string): ToolResult {
   return textResult(
     `The user declined to ${action}.${message ? ` Feedback: ${message}` : ''}`,
@@ -210,8 +178,6 @@ export function isDetached(err: unknown): boolean {
   return (err as { code?: string } | null)?.code === 'INTERACTION_DETACHED'
 }
 
-// ── Tool definition ──────────────────────────────────────────────────────────
-
 export interface KleronTool {
   name: string
   description: string
@@ -224,20 +190,17 @@ export interface KleronTool {
   describe?(): string
   /** zod raw shape — the MCP `inputSchema` AND the source the catalog renders to JSON Schema. */
   inputSchema: z.ZodRawShape
-  /** Append the bound-card lifecycle nudge to a successful result (reads/progress). */
   appendNudge?: boolean
-  /** How the tool behaves in a Hub chat (spec-hub H30–H32); unset leaves it unchanged. */
+  /** How the tool behaves in a Hub chat; unset leaves it unchanged. */
   hubScope?: HubScope
-  /** Whether to expose this tool given the effective capabilities + settings. */
   gate(g: KleronToolGateInput): boolean
   handler(args: Record<string, unknown>, ctx: KleronToolContext): Promise<ToolResult>
 }
 
 /**
- * A space-scoped tool in a Hub chat. `read` and `write` add the `space`
- * argument a Hub chat must pass (H30); `write` also needs the space live
- * (H33). `refuse` keeps the tool to space chats: deletes (H32), and tools that
- * reveal something in a space's window or work the chat's own card.
+ * A space-scoped tool in a Hub chat. `read` and `write` add the `space` argument a Hub chat must
+ * pass; `write` also needs the space live. `refuse` keeps the tool to space chats: deletes, and
+ * tools that reveal something in a space's window or work the chat's own card.
  */
 export type HubScope = 'read' | 'write' | 'refuse'
 

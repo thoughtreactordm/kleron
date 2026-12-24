@@ -1,6 +1,4 @@
-// ---------------------------------------------------------------------------
-// Shared Settings Types — TypeScript shapes for main, preload, renderer
-// ---------------------------------------------------------------------------
+// TypeScript shapes for the settings shared by the main, preload and renderer processes.
 
 import type { DynamicTimerConfig } from '../wellbeing'
 import type { TerminalShellId } from '../terminalShell'
@@ -24,8 +22,6 @@ import type { SettingTier, StoredExperienceMode } from './modes'
 import type { OllamaModelProfiles } from '../ollamaRuntime'
 import type { AgentMemoryLimit } from '../agentMemory'
 import type { WidgetDelegateMaxTier } from '../widgets'
-
-// ── Tailwind palette unions ────────────────────────────────────────────────
 
 /** Tailwind 4.2 color names available for the primary/secondary accent. */
 export type TailwindColor =
@@ -67,47 +63,40 @@ export const HUB_BACKDROP_STYLES = ['halftone', 'static', 'off'] as const
 export type HubBackdropStyle = (typeof HUB_BACKDROP_STYLES)[number]
 
 /**
- * How hard the Delegator steers a Claude orchestrator toward the delegate tools.
- * `suggest` exposes the tools but injects no system prompt (description-only);
- * `encourage`/`insist` inject soft vs. imperative `--append-system-prompt`
- * guidance; `force` adds the imperative steer AND disables Claude's native
- * subagent (`Task`) tool so delegation is the only offload path.
+ * `suggest` exposes the tools with no system prompt; `encourage` and `insist` inject soft or
+ * imperative `--append-system-prompt` guidance; `force` adds the imperative steer and disables
+ * Claude's native subagent (`Task`) tool, so delegation is the only offload path.
  */
 export type DelegatorAssertiveness = 'suggest' | 'encourage' | 'insist' | 'force'
 
 /**
- * What the user's Stop does to the `kleron_delegate` jobs the conversation started.
- * - `cancel-all` — abort running jobs and drop queued ones
- * - `cancel-queued` — let running jobs finish, drop queued ones so none starts
- * - `keep` — leave every job alone
+ * What the user's Stop does to the `kleron_delegate` jobs the conversation started: `cancel-all`
+ * aborts running jobs and drops queued ones; `cancel-queued` lets running jobs finish and drops
+ * queued ones so none starts; `keep` leaves every job alone.
  */
 export const DELEGATE_STOP_POLICIES = ['cancel-all', 'cancel-queued', 'keep'] as const
 export type DelegateStopPolicy = (typeof DELEGATE_STOP_POLICIES)[number]
 
 /**
- * Global chat transcript verbosity — how much agent activity is shown.
- * - `quiet` — messages and rich UI only (hides tool rounds and thinking)
- * - `compact` — compact tool chips; finished rounds auto-collapse into a summary chip
- * - `default` — tool-call cards (follows `chat.tools.autoExpandMode`), hides thinking
- * - `verbose` — full tool-call cards plus the agent's thinking as it arrives
+ * Transcript verbosity: `quiet` shows messages and rich UI only, without tool rounds or thinking;
+ * `compact` shows tool chips and folds finished rounds into a summary chip; `default` shows
+ * tool-call cards (per `chat.tools.autoExpandMode`) and hides thinking; `verbose` also shows
+ * thinking as it arrives.
  */
 export const CHAT_VERBOSITY_MODES = ['quiet', 'compact', 'default', 'verbose'] as const
 export type ChatVerbosityMode = (typeof CHAT_VERBOSITY_MODES)[number]
 
 /**
- * Global chat transcript spacing density.
- * - `tight` — 1x baseline spacing
- * - `cozy` — 1.5x vertical spacing (default)
- * - `spacious` — 2x vertical spacing
+ * Global chat transcript spacing: `tight` is 1x baseline spacing, `cozy` is 1.5x vertical spacing
+ * (default), and `spacious` is 2x vertical spacing.
  */
 export const CHAT_DENSITIES = ['tight', 'cozy', 'spacious'] as const
 export type ChatDensity = (typeof CHAT_DENSITIES)[number]
 
 /**
- * Auto-expansion mode for individual tool call cards in the chat transcript.
- * - `active-only` — auto-expand while the tool call is running; auto-collapse when result arrives
- * - `never` — cards stay collapsed by default even while running
- * - `always` — cards stay expanded both while running and after completion
+ * Tool-call card auto-expansion: `active-only` expands while the call runs and collapses when the
+ * result arrives; `never` keeps cards collapsed by default, even while running; `always` keeps
+ * them expanded while running and after completion.
  */
 export type ChatToolAutoExpandMode = 'active-only' | 'always' | 'never'
 
@@ -136,47 +125,38 @@ export const CHAT_ROLODEX_SIZES = ['off', 'small', 'medium', 'large'] as const
 export type ChatRolodexSize = (typeof CHAT_ROLODEX_SIZES)[number]
 
 /**
- * Default working directory a new chat conversation or terminal pins to.
- * - `activeRepo` — the repo the Picker currently points at (a folder or worktree)
- * - `pmRoot` — the project-management root (the opened project folder)
- * Chat pins its choice at conversation creation; a later Picker switch never
- * redirects it. Terminals pin at spawn.
+ * Default working directory for a new chat or terminal: `activeRepo` is the repo (folder or
+ * worktree) the Picker points at, and `pmRoot` is the project-management root. Chat pins its
+ * choice at creation, so a later Picker switch never redirects it; terminals pin at spawn.
  */
 export type WorkingDirScope = 'activeRepo' | 'pmRoot'
 
-/** Highest reasoning effort a chat may send (WS24-9). `unlimited` = no clamp. */
+/** Highest reasoning effort a chat may send. `unlimited` means no clamp. */
 export type ChatEffortCeiling = Exclude<ReasoningEffort, 'none'> | 'unlimited'
 
 /**
- * Sticky last-used composer agent + effort. One settings key (not three)
- * so new chats inherit the pair together. Empty `agentId` means "fall back
- * to `chat.defaultModel`"; empty `effort` means the agent's default.
- * FAFO is not stored here — it never survives a reload.
+ * Last-used composer agent and effort, kept as one key so new chats inherit the pair together.
+ * Empty `agentId` falls back to `chat.defaultModel`; empty `effort` means the agent's default.
+ * FAFO is never stored and does not survive a reload.
  */
 export interface LastComposerSelection {
   agentId: string
   effort: string
 }
 
-// ── Settings schema interface (flat dot-notation keys) ─────────────────────
-
 /** Every user-configurable setting, keyed by flat dot-notation path. */
 export interface SettingsSchema {
-  // Startup
   /** Reopen the last active project (and its workspace folders) on app launch */
   'startup.reopenLastProject': boolean
 
-  // Onboarding
   /** Whether the first-run onboarding wizard has been completed (suppresses auto-open) */
   'onboarding.completed': boolean
   /** Whether the feature tour has run (fires once on first project open; suppresses re-fire) */
   'onboarding.tourShown': boolean
 
-  // Experience mode (WS24)
   /** Lite / Nimble / Advanced default layer; `unset` until the onboarding gate picks one */
   'experience.mode': StoredExperienceMode
 
-  // General
   /** Delete files immediately without confirmation dialog */
   'general.skipDeleteConfirm': boolean
   /** Warn before checkout when working directory is dirty */
@@ -184,24 +164,20 @@ export interface SettingsSchema {
   /** Always collapse the top menu bar into a hamburger dropdown, regardless of window width */
   'general.minimalTopMenu': boolean
 
-  // Diagnostics
   /**
-   * Enable the diagnostics log (crash capture, console mirroring, renderer
-   * health probes). `auto` enables it unless the build is packaged — on by
-   * default in dev, off by default in production. `on`/`off` override that
-   * for either build type. Takes effect the next time Kleron starts.
+   * Enables the diagnostics log (crash capture, console mirroring, renderer health probes). `auto`
+   * enables it unless the build is packaged; `on` or `off` overrides that for either build type.
+   * Takes effect at the next start.
    */
   'diagnostics.mode': 'auto' | 'on' | 'off'
   /**
-   * Mirror every main-process console.log/info/warn/error line, and the
-   * renderer's forwarded console output, into the diagnostics log file. Off
-   * keeps crash capture and other diagnostic records working, just without
-   * the high-volume console mirroring. Only applies while diagnostics is
-   * enabled; takes effect the next time Kleron starts.
+   * Mirrors every main-process console.log/info/warn/error line, plus the renderer's forwarded
+   * console output, into the diagnostics log file. Off keeps crash capture and other diagnostic
+   * records without the high-volume mirroring. Only applies while diagnostics is enabled; takes
+   * effect at the next start.
    */
   'diagnostics.consoleTee': boolean
 
-  // Bug reporting
   /** GitHub repository (`owner/repo`) where bug reports are filed */
   'bugReport.repo': string
   /** Optional local Kleron git checkout path for read-only diagnosis and isolated fix worktrees */
@@ -209,8 +185,6 @@ export interface SettingsSchema {
   /** Attach a compact Report action to unexpected error toasts */
   'bugReport.showToastAction': boolean
 
-  // Editor
-  /** Font stack for the code editor */
   'editor.fontFamily': string
   /** Editor font size in pixels */
   'editor.fontSize': number
@@ -220,33 +194,20 @@ export interface SettingsSchema {
   'editor.diffLayout': 'inline' | 'sideBySide'
   /** Open a reviewable diff when something outside the editor rewrites an open file */
   'editor.reviewExternalChanges': boolean
-  /** How lines wrap in the editor */
   'editor.wordWrap': 'off' | 'on'
-  /** Line number display mode */
   'editor.lineNumbers': 'on' | 'off' | 'relative'
-  /** Number of spaces per tab stop */
   'editor.tabSize': number
-  /** Insert spaces when pressing Tab */
   'editor.insertSpaces': boolean
-  /** Enable font ligatures in the code editor */
   'editor.fontLigatures': boolean
-  /** When to render whitespace characters */
   'editor.renderWhitespace': 'none' | 'trailing' | 'all'
-  /** Editor cursor animation style */
   'editor.cursorBlinking': 'blink' | 'solid'
-  /** Show indentation guides */
   'editor.guides.indentation': boolean
-  /** Colour indentation guides by nesting level */
   'editor.guides.indentationColors': boolean
-  /** Enable code folding */
   'editor.folding': boolean
   /** Auto-format files on save (requires language formatter) */
   'editor.formatOnSave': boolean
-  /** Auto-format content when pasting into the editor */
   'editor.formatOnPaste': boolean
-  /** Code formatter engine used by the editor */
   'editor.formatter': 'prettier' | 'biome'
-  /** When to auto-save dirty files */
   'editor.autoSave': 'off' | 'afterDelay' | 'onFocusChange'
   /** Delay in ms before auto-save triggers (when afterDelay) */
   'editor.autoSaveDelay': number
@@ -254,43 +215,30 @@ export interface SettingsSchema {
   'editor.externalCommand': string
   /** Argument template for opening files at a specific line. Use {file} and {line} as placeholders */
   'editor.externalArgs': string
-  /** How the line with the cursor is highlighted */
   'editor.renderLineHighlight': 'none' | 'gutter' | 'line' | 'all'
   /** Line height in pixels (0 = derive from font size) */
   'editor.lineHeight': number
-  /** Reserve scroll space past the last line */
   'editor.scrollBeyondLastLine': boolean
-  /** Auto-close brackets and quotes as you type */
   'editor.autoClosingPairs': boolean
-  /** Highlight the bracket matching the one at the cursor */
   'editor.matchBrackets': boolean
   /** Padding above the first line, in pixels */
   'editor.padding.top': number
   /** Padding below the last line, in pixels */
   'editor.padding.bottom': number
-  /** Show autocomplete suggestions automatically while typing */
   'editor.quickSuggestions': boolean
-  /** Show suggestions when typing trigger characters (e.g. ".") */
   'editor.suggestOnTriggerCharacters': boolean
-  /** Whether pressing Enter accepts the selected suggestion */
   'editor.acceptSuggestionOnEnter': boolean
   /** Whether Tab accepts the selected suggestion (otherwise Tab indents) */
   'editor.tabCompletion': boolean
   /** Offer word-based (non-semantic) completions from the current document */
   'editor.wordBasedSuggestions': boolean
-  /** Show hover tooltips (types, docs) */
   'editor.hover.enabled': boolean
   /** Delay in ms before the hover tooltip appears */
   'editor.hover.delay': number
 
-  // Language servers (LSP)
-  /** Master switch for language-server features */
   'editor.lsp.enabled': boolean
-  /** Underline problems the language server reports */
   'editor.lsp.diagnostics': boolean
-  /** Include language-server results in the completion popup */
   'editor.lsp.completions': boolean
-  /** Ask the language server for hover documentation */
   'editor.lsp.hover': boolean
   /** Ctrl-click (Cmd-click on macOS) a symbol to jump to its definition */
   'editor.lsp.clickToDefinition': boolean
@@ -299,22 +247,17 @@ export interface SettingsSchema {
   /** Server ids switched off (e.g. 'typescript', 'vue', 'rust-analyzer') */
   'editor.lsp.disabled': string[]
 
-  // Terminal
   /** Font stack for the terminal (separate from editor) */
   'terminal.fontFamily': string
   /** Terminal font size in pixels */
   'terminal.fontSize': number
   /** Shell to use for new terminals (auto detects platform default) */
   'terminal.defaultShell': TerminalShellId
-  /** Blink the terminal cursor */
   'terminal.cursorBlink': boolean
-  /** Terminal cursor shape */
   'terminal.cursorStyle': 'block' | 'underline' | 'bar'
   /** Maximum number of lines in the terminal scrollback buffer */
   'terminal.scrollback': number
-  /** Automatically copy selected text to clipboard */
   'terminal.copyOnSelect': boolean
-  /** Paste from clipboard on right-click */
   'terminal.rightClickPaste': boolean
   /** Send shift+enter as an escape sequence instead of plain enter */
   'terminal.shiftEnterNewline': boolean
@@ -325,8 +268,6 @@ export interface SettingsSchema {
   /** Working directory a new terminal opens in (the active repo, or the PM root) */
   'terminal.defaultCwd': WorkingDirScope
 
-  // Appearance
-  /** Light, dark, or follow the operating system */
   'appearance.colorMode': ColorModePreference
   /** Built-in theme id (see `BUILT_IN_THEMES`). An unknown id shows the default and is kept. */
   'theme.name': string
@@ -334,19 +275,16 @@ export interface SettingsSchema {
   'theme.activeCustomId': string | null
   /** Optional Linux desktop palette; saved Kleron colors remain untouched. */
   'theme.colorSource': ThemeColorSource
-  /** Seed the primary color from the operating system's accent color. */
   'theme.systemAccent': boolean
   /** How deep dark surfaces sit — default, dim (one step deeper) or OLED true black. Dark only. */
   'theme.darkSurface': DarkSurface
   /** User token overrides over the selected theme, keyed by token id (see `PUBLIC_TOKENS`). */
   'theme.overrides': ThemeOverrides
-  /** Master kill-switch for the managed custom CSS override layer (spec-themes-2 TH4). */
+  /** Master kill-switch for the managed custom CSS override layer. */
   'theme.customCssEnabled': boolean
   /** Custom CSS override stylesheet injected after base tokens and Polish when enabled. */
   'theme.customCss': string
-  /** Curated ANSI color palette for the terminal */
   'appearance.terminalAnsiPalette': string
-  /** UI zoom level */
   'appearance.uiScale': number
   /** Polish: soft surface shadows, grounded press settle, and recessed fields */
   'appearance.polish.depth': boolean
@@ -360,7 +298,6 @@ export interface SettingsSchema {
   'appearance.polish.glassCanvasOpacity': number
   /** Background branding treatment behind the Hub: shimmering hex halftone, static logos, or off */
   'appearance.hubBackdrop': HubBackdropStyle
-  // Explorer
   /** Hide git-ignored files and folders from the File Explorer tree outright, rather than dimming them */
   'explorer.hideIgnoredFiles': boolean
   /** Most matches a workspace search returns before it stops */
@@ -371,7 +308,6 @@ export interface SettingsSchema {
   /** User shortcut overrides keyed by ShortcutAction ID (see src/shared/shortcuts.ts) */
   shortcuts: Record<string, string>
 
-  // Preview / Browser
   /** Capture element screenshots during picker inspections */
   'preview.captureScreenshots': boolean
   /** Automatically start the Browser dev server when a project is opened */
@@ -389,35 +325,28 @@ export interface SettingsSchema {
   /** Maximum capture length (seconds) for Browser micro-recordings (3–15) */
   'browser.microRecordingMaxSeconds': number
 
-  // Context Cards
-  /** Maximum number of pinned context cards */
   'contextCards.maxPinned': number
-  /** Automatically dismiss context cards after sending a message */
   'contextCards.autoDismissOnSend': boolean
 
-  // Media Panel (rich controls — WS9-8)
   /** Number of bars drawn in the audio waveform visualization */
   'media.waveformResolution': number
   /** Default playback speed multiplier applied to audio/video (0.5–2.0) */
   'media.defaultPlaybackSpeed': number
 
-  // History Panel (commit graph — WS19-17)
   /** Which refs the commit graph walks: every ref, local branches + tags, or HEAD only */
   'git.history.scope': 'all' | 'local' | 'current'
   /** Most commits the graph loads (newest first) */
   'git.history.maxCommits': number
 
-  // Hub (spec-hub H6, H15)
   /** The Hub's Spaces column is full width (off → folded to the strip; managed from the logo, not edited here) */
   'hub.columnExpanded': boolean
   /** The Hub's right column (Needs you, Familiar) is open (off → Familiar's glyph; managed from the column, not edited here) */
   'hub.rightColumnExpanded': boolean
   /** The Spaces strip is open in a space, across switches and restarts (managed from the logo, not edited here) */
   'hub.stripOpen': boolean
-  /** Spaces whose panel grid stays mounted: the shown one and the most recently shown (spec-hub H21) */
+  /** Spaces whose panel grid stays mounted: the shown one and the most recently shown. */
   'hub.warmSpaces': number
 
-  // Layout
   /** Active layout preset name (Chat Mode seed / Chat Mode active preset) */
   'layout.activePreset': string
   /**
@@ -431,16 +360,16 @@ export interface SettingsSchema {
   'layout.editorCustomLayouts': Record<string, object>
   /** Saved popout window bounds keyed by panel ID */
   'layout.popoutBounds': Record<string, { x: number; y: number; width: number; height: number }>
-  /** Offer Editor Mode (toggle, command, shortcut). Off pins the workspace to Chat Mode (WS24-3) */
+  /** Offer Editor Mode (toggle, command, shortcut). Off pins the workspace to Chat Mode. */
   'layout.allowEditorMode': boolean
-  /** Chat → Editor Mode: keep the active chat open as a panel beside the editor (Q7) */
+  /** Chat to Editor Mode: keep the active chat open as a panel beside the editor. */
   'workspace.chatToEditKeepChat': boolean
-  /** Editor → Chat Mode: put the live or most recent chat into the chat zone (Q7) */
+  /** Editor to Chat Mode: put the live or most recent chat into the chat zone. */
   'workspace.editToChatFocusLatest': boolean
   /** Whether a panel newly pinned to an edge group starts in auto-hide (hover to reveal) */
   'layout.edgeAutoHide': boolean
 
-  // Panels — availability (WS24-2). Off removes the panel everywhere it can be opened.
+  // Panel availability. Off removes the panel everywhere it can be opened.
   'panels.enabled.editor': boolean
   'panels.enabled.terminal': boolean
   'panels.enabled.git': boolean
@@ -451,11 +380,9 @@ export interface SettingsSchema {
   'panels.enabled.wellbeing': boolean
   'panels.enabled.widget': boolean
 
-  // Workspaces
-  /** Allow multi-folder workspaces (add/remove folders, switch active repo, workspace files) (WS24-10) */
+  /** Allow multi-folder workspaces (add/remove folders, switch active repo, workspace files). */
   'workspaces.enabled': boolean
 
-  // Chat
   /** Default agent ID used when opening a new chat session */
   'chat.defaultModel': string
   /** Working directory a new conversation pins at creation (the active repo, or the PM root) */
@@ -465,9 +392,12 @@ export interface SettingsSchema {
   'chat.hud.providerUsage': boolean
   /** Show plan usage (windows or credit balance) per signed-in provider on the bottom bar, polled in the background */
   'chat.hud.bottomBarUsage': boolean
-  /** Compactions in one chat before the HUD nudges toward a fresh chat (spec-chat-compaction CC3) */
+  /** Compactions in one chat before the HUD nudges toward a fresh chat. */
   'chat.compaction.driftWarningCount': number
-  /** Prune old tool output and fold old turns into a checkpoint summary on HTTP and local Ollama chats (spec-chat-compaction CC5) */
+  /**
+   * Prune old tool output and fold old turns into a checkpoint summary on HTTP and local Ollama
+   * chats.
+   */
   'chat.compaction.httpEnabled': boolean
   /** Share of the context window at which an HTTP/Ollama chat folds old turns into a checkpoint (0.5–0.95) */
   'chat.compaction.httpTriggerRatio': number
@@ -491,9 +421,9 @@ export interface SettingsSchema {
   /** Maximum number of conversations to retain in the sidebar (oldest pruned first) */
   'chat.maxConversations': number
   /**
-   * How many recent messages to hydrate and render per conversation (WS20-9).
-   * Only this many mount on open; a "Show earlier messages" affordance fetches
-   * older pages of the same size on demand. Also the DB read page size.
+   * How many recent messages to hydrate and render per conversation. Only this many mount on open;
+   * a "Show earlier messages" affordance fetches older pages of the same size on demand. Also the
+   * DB read page size.
    */
   'chat.messageWindowSize': number
   /** Warn before switching agents in a conversation with an active resume session */
@@ -507,13 +437,11 @@ export interface SettingsSchema {
   /** Sticky default permission mode for Claude stream chats (composer Default/Auto/Plan toggle) */
   'chat.permissionMode': 'default' | 'auto' | 'plan'
   /**
-   * Last composer agent + effort. New chats inherit this instead of resetting
-   * to `chat.defaultModel`. Empty `agentId` falls back to `chat.defaultModel`;
-   * empty `effort` means the agent's default. FAFO is intentionally omitted —
-   * it never survives a reload.
+   * Last composer agent and effort, inherited by new chats instead of resetting to
+   * `chat.defaultModel`. Empty `agentId` falls back to `chat.defaultModel`; empty `effort` means
+   * the agent's default. FAFO is never stored and does not survive a reload.
    */
   'chat.lastComposerSelection': LastComposerSelection
-  /** Global chat transcript verbosity (tool/thinking visibility) */
   'chat.verbosityMode': ChatVerbosityMode
   /** Global chat transcript spacing density (tight = 1x, cozy = 1.5x, spacious = 2x) */
   'chat.density': ChatDensity
@@ -537,22 +465,22 @@ export interface SettingsSchema {
   'chat.rolodex.marks.diff': ChatRolodexSize
   'chat.rolodex.marks.artifact': ChatRolodexSize
   'chat.rolodex.marks.image': ChatRolodexSize
-  /** Allow more than one open chat; off swaps the chat zone's conversation instead (WS24-3) */
+  /** Allow more than one open chat; off swaps the chat zone's conversation instead. */
   'chat.allowMultipleChats': boolean
   /** Display a chat group's icon and subtle color tint on open chat tabs from that group */
   'chat.showGroupIconOnTabs': boolean
-  /** Offer "Spin off side chat" on replies, tool results, errors and code blocks (WS65-3) */
+  /** Offer "Spin off side chat" on replies, tool results, errors and code blocks. */
   'chat.showSpinOffActions': boolean
-  /** Offer FAFO (run in the checkout). Off forces every chat into a worktree (WS24-9) */
+  /** Offer FAFO (run in the checkout). Off forces every chat into a worktree. */
   'chat.allowFafo': boolean
-  /** Show the composer effort picker. Hidden → chats send `chat.effortCeiling` (WS24-9) */
+  /** Show the composer effort picker. Hidden means chats send `chat.effortCeiling`. */
   'chat.showEffortPicker': boolean
-  /** Highest effort any send path may use, clamped per brand (WS24-9) */
+  /** Highest effort any send path may use, clamped per brand. */
   'chat.effortCeiling': ChatEffortCeiling
-  /** Offer the Auto permission mode. Off → a stored `auto` resolves to `default` (WS24-9) */
+  /** Offer the Auto permission mode. Off means a stored `auto` resolves to `default`. */
   'chat.allowAutoPermission': boolean
 
-  // Chat — Artifacts (.kleron/artifacts/ agent-authored documents)
+  // Artifacts: agent-authored documents kept in `.kleron/artifacts/`.
   /** Expose the `kleron_create_artifact` tool / `create_artifact` marker verb and the Artifact panel */
   'artifacts.enabled': boolean
   /**
@@ -570,7 +498,6 @@ export interface SettingsSchema {
    */
   'artifacts.codexCloudEnvId': string
 
-  // Chat — Speech (TTS/STT)
   /** Master toggle — all chat speech features are disabled when false */
   'chat.speech.enabled': boolean
   /** Enable reading assistant messages aloud */
@@ -594,7 +521,6 @@ export interface SettingsSchema {
   /** Escape hatch: path to a user-provided GGML model file (empty = managed download) */
   'chat.speech.stt.modelPath': string
 
-  // Agents — Kleron MCP bridge (runtime adapter)
   /** Attach Kleron's internal MCP server to agent CLI sessions (parity + app tools) */
   'agents.mcp.enabled': boolean
   /** Minutes a blocking agent question (kleron_ask_user etc.) waits for a user response */
@@ -639,7 +565,7 @@ export interface SettingsSchema {
   'agents.delegator.idleTimeoutSeconds': number
   /** Tool rounds an Ollama, OpenRouter or Vercel Gateway delegate may take before it must answer from what it has */
   'agents.delegator.maxIterations': number
-  /** Auto-route `kleron_delegate` calls that omit `model` through the tier ladder (WS23-8) */
+  /** Auto-route `kleron_delegate` calls that omit `model` through the tier ladder. */
   'agents.delegator.router.enabled': boolean
   /** Routing profiles keyed by id: each a tier ladder plus its tuning knobs */
   'agents.delegator.router.profiles': RoutingProfiles
@@ -649,40 +575,50 @@ export interface SettingsSchema {
   'agents.delegator.router.sessionBudgetUsd': number
   /** Delegate spend (USD) across projects since local midnight after which auto-routing clamps to ≤ cheap; 0 = off */
   'agents.delegator.router.dailyBudgetUsd': number
-  /** Expose the diagnostic kleron_delegate_route MCP tool (what the router would pick, without running). Default off (WS23-12) */
+  /**
+   * Expose the diagnostic kleron_delegate_route MCP tool (what the router would pick, without
+   * running). Default off.
+   */
   'agents.delegator.router.exposePreviewTool': boolean
-  /** Let agents observe/drive the live preview — navigate it within the dev-server origin, screenshot it, read its console/network (WS18) */
+  /**
+   * Let agents observe and drive the live preview: navigate it within the dev-server origin,
+   * screenshot it, and read its console and network.
+   */
   'agents.preview.control': boolean
-  /** Let agents run arbitrary JS in the preview page (kleron_preview_evaluate). Triple-gated: needs preview.control on, this on, and a per-session grant. Default off (WS18-3) */
+  /**
+   * Let agents run arbitrary JS in the preview page (kleron_preview_evaluate). Triple-gated: needs
+   * preview.control on, this on, and a per-session grant. Default off.
+   */
   'agents.preview.allowEvaluate': boolean
-  /** Let agents click/type/press/hover/scroll in the preview (kleron_preview_click/type/press/hover/scroll). Triple-gated: needs preview.control on, this on, and its own per-session input grant. Default off (WS18-4) */
+  /**
+   * Let agents click, type, press, hover and scroll in the preview
+   * (kleron_preview_click/type/press/hover/scroll). Triple-gated: needs preview.control on, this
+   * on, and its own per-session input grant. Default off.
+   */
   'agents.preview.allowInput': boolean
 
-  // Agents — Codex
   /** Multi-turn Codex chat via `codex exec resume` (off → one-shot per message) */
   'chat.codexMultiTurn': boolean
   /**
    * Run Codex chat turns in Codex's workspace-write sandbox instead of
-   * `--dangerously-bypass-approvals-and-sandbox` (provider terms audit §7 item 8).
+   * `--dangerously-bypass-approvals-and-sandbox`.
    */
   'chat.codexSandbox': boolean
   /** Add `--sandbox enabled` to Cursor chat turns, which run with `--force`. */
   'chat.cursorSandbox': boolean
 
-  // Project Management — Kanban (.kleron/ store)
+  // Kanban project management, backed by the `.kleron/` store.
   /** Expose the git-tracked kanban store and its `kleron_kanban_*` agent tools */
   'kanban.enabled': boolean
   /** Create `.kleron/board.json` automatically when a project without one is opened */
   'kanban.autoInitBoard': boolean
   /** Show the triage section in the Kanban panel (cards with status=triage) */
   'kanban.showTriageSection': boolean
-  /** Confirm before deleting a kanban card */
   'kanban.confirmCardDelete': boolean
   /** Move a card's bound worktree merge → its card to `done` automatically */
   'kanban.autoDoneOnMerge': boolean
   /** Move a card to `in-progress` automatically when it is kicked off */
   'kanban.moveToInProgressOnKickoff': boolean
-  /** Which metadata properties each kanban card surfaces on the board */
   'kanban.cardProperties': KanbanCardProperties
   /** Column IDs hidden from the board view (toggled from the toolbar's Columns menu) */
   'kanban.hiddenColumns': string[]
@@ -702,12 +638,11 @@ export interface SettingsSchema {
   'kanban.inspectorBodySplitSize': number
   'kanban.suggestChecks': boolean
   'kanban.checksSuggestionDismissed': string[]
-  /** Default git storage mode for newly initialized boards (spec-kanban-v2 V6) */
+  /** Default git storage mode for newly initialized boards. */
   'kanban.defaultBoardStorage': KanbanBoardStorage
   /** Projects whose "Keep this board local?" migration banner was dismissed */
   'kanban.localBoardBannerDismissed': string[]
 
-  // Prose panel (WS27)
   /** Show the Prose navigator rail (left column) */
   'prose.rails.navigator': boolean
   /** Show the Prose table-of-contents rail (right column) */
@@ -723,7 +658,6 @@ export interface SettingsSchema {
   /** Offer inline AI actions (rewrite, expand, summarize, continue) in Prose docs */
   'prose.ai.enabled': boolean
 
-  // Project Management — Wiki (.kleron/wiki/ vault)
   /** Enable the wiki vault and its `kleron_wiki_*` agent tools */
   'wiki.enabled': boolean
   /** Lazy-create `.kleron/wiki/` on first write (never on read) */
@@ -739,7 +673,6 @@ export interface SettingsSchema {
   /** Show the backlinks footer in the wiki read view */
   'wiki.showBacklinks': boolean
 
-  // Project Management — Workstreams (.kleron/workstreams.json registry)
   /** Enable workstreams — higher-order grouping buckets that give cards a stable tag (e.g. WA-12) */
   'workstreams.enabled': boolean
   /** Display noun for a workstream (e.g. Workstream, Phase, Epic) */
@@ -755,7 +688,6 @@ export interface SettingsSchema {
   /** Collapsed group keys in the List view (header/toolbar-managed, not edited here) */
   'workstreams.streamsCollapsed': string[]
 
-  // Project Management — External Trackers (spec-kanban-v2 §5, §9)
   /** Enable pull-only external tracker intake (Jira, GitHub Issues, Linear, Link-only) */
   'trackers.enabled': boolean
   /** Jira site base URL (e.g. https://company.atlassian.net or a Server/DC host) */
@@ -771,13 +703,11 @@ export interface SettingsSchema {
   /** Personal Linear API key for read-only GraphQL queries (encrypted at rest) */
   'trackers.linear.apiKey': string
 
-  // Project Management — Archive (.arch/ soft-delete)
   /** Soft-delete wiki docs into `.kleron/wiki/.arch/` instead of unlinking */
   'archive.wiki': boolean
   /** Soft-delete kanban cards into `.kleron/board/.arch/` instead of unlinking */
   'archive.kanban': boolean
 
-  // Dependencies / feature gating
   /**
    * When true (default), agent brands and speech engines whose CLI/binary is
    * not detected on this machine are shown disabled with an install hint. When
@@ -785,7 +715,6 @@ export interface SettingsSchema {
    */
   'dependencies.gatingEnabled': boolean
 
-  // Model picker preferences (WS58)
   /** Ordered list of composite agent/model IDs starred in the model picker */
   'models.favorites': string[]
   /** MRU list of recently selected agent/model IDs (max 5 persisted) */
@@ -795,8 +724,6 @@ export interface SettingsSchema {
   /** Brand keys hidden from the model picker rail and default search */
   'models.hiddenBrands': string[]
 
-  // AI / Local Models
-  /** Base URL for the Ollama API */
   'ollama.baseUrl': string
   /** Default Ollama model for all features */
   'ollama.model': string
@@ -809,13 +736,12 @@ export interface SettingsSchema {
   /** Per-model runtime profiles (context, GPU layers, reasoning, sampling), keyed by model name */
   'ollama.modelProfiles': OllamaModelProfiles
 
-  // Remote HTTP-agentic providers (WS2-8). apiKey values are encrypted at rest
-  // via SecretsService — the renderer only ever sees a redacted empty string.
+  // apiKey values are encrypted at rest via SecretsService; the renderer only ever sees a redacted
+  // empty string.
   /** OpenRouter API key (encrypted at rest) */
   'openrouter.apiKey': string
   /** Anthropic API key Familiar runs bill Claude to, never chats (encrypted at rest) */
   'anthropic.apiKey': string
-  /** OpenRouter API base URL */
   'openrouter.baseUrl': string
   /** Optional HTTP-Referer for OpenRouter app attribution */
   'openrouter.referer': string
@@ -823,14 +749,10 @@ export interface SettingsSchema {
   'openrouter.title': string
   /** Vercel AI Gateway API key (encrypted at rest) */
   'vercelGateway.apiKey': string
-  /** Vercel AI Gateway base URL */
   'vercelGateway.baseUrl': string
   /** TypeSafe API key for the Jev decision model (encrypted at rest) */
   'typesafe.apiKey': string
-  /**
-   * Informed opt-in for Antigravity (WS40-2, WS40-5). Off hides the brand and
-   * never spawns `agy`.
-   */
+  /** Informed opt-in for Antigravity. Off hides the brand and never spawns `agy`. */
   'antigravity.enabled': boolean
   /** How long (ms) an `agy acp` turn may go without progress before it is cancelled. */
   'antigravity.turnTimeoutMs': number
@@ -847,9 +769,9 @@ export interface SettingsSchema {
    */
   'antigravity.taskLogMaxMb': number
   /**
-   * How Kleron signs `agy acp` in (WS40-3, WS40-5): the Google sign-in `agy`
-   * already has (a subscription: chat only), a Gemini API key, or Vertex
-   * (Application Default Credentials). Only the last two run delegates.
+   * How Kleron signs `agy acp` in: the Google sign-in `agy` already has (a subscription: chat
+   * only), a Gemini API key, or Vertex (Application Default Credentials). Only the last two run
+   * delegates.
    */
   'antigravity.apiAuth': 'google' | 'api-key' | 'vertex'
   /** Gemini API key for `agy acp` (encrypted at rest). */
@@ -880,7 +802,7 @@ export interface SettingsSchema {
    */
   'secrets.allowPlaintextFallback': boolean
 
-  // Decision service (WS23-2) — Jev typed decisions via TypeSafe / Vercel / OpenRouter
+  // Decision service — Jev typed decisions via TypeSafe / Vercel / OpenRouter
   /** Transport order; only transports with a key are tried */
   'decision.transports': DecisionTransportId[]
   /** Logical decision model id, mapped per transport */
@@ -888,37 +810,27 @@ export interface SettingsSchema {
   /** Per-transport-attempt timeout (ms) */
   'decision.timeoutMs': number
 
-  // Wellbeing
   /** Master toggle — all wellbeing features are disabled when false */
   'wellbeing.enabled': boolean
-  /** Enable hydration reminder */
   'wellbeing.hydration.enabled': boolean
   /** Hydration reminder interval in minutes (10–90) */
   'wellbeing.hydration.intervalMinutes': number
-  /** Enable brutal mode for hydration reminder */
   'wellbeing.hydration.brutalMode': boolean
-  /** Enable posture check reminder */
   'wellbeing.posture.enabled': boolean
   /** Posture check interval in minutes (5–120) */
   'wellbeing.posture.intervalMinutes': number
-  /** Enable brutal mode for posture check */
   'wellbeing.posture.brutalMode': boolean
-  /** Enable get-up reminder */
   'wellbeing.getUp.enabled': boolean
   /** Get-up reminder interval in minutes (15–240) */
   'wellbeing.getUp.intervalMinutes': number
-  /** Enable brutal mode for get-up reminder */
   'wellbeing.getUp.brutalMode': boolean
-  /** Enable extreme usage alert */
   'wellbeing.extremeUsage.enabled': boolean
   /** Cumulative hours threshold before extreme usage alert fires (2–16) */
   'wellbeing.extremeUsage.maxHours': number
-  /** Enable brutal mode for extreme usage alert */
   'wellbeing.extremeUsage.brutalMode': boolean
   /** User-defined dynamic timers (max 5) */
   'wellbeing.dynamicTimers': Record<string, DynamicTimerConfig>
 
-  // Notifications (WS34) — toast placement and the app-wide OS channel
   /** Screen position for every in-app toast */
   'notifications.toastPosition':
     'top-left' | 'top-center' | 'top-right' | 'bottom-left' | 'bottom-center' | 'bottom-right'
@@ -952,34 +864,31 @@ export interface SettingsSchema {
   /** Optional access token for the relay (secret) */
   'notifications.ntfy.token': string
 
-  // Insights
   /** Which tab opens by default in the Insights panel */
   'insights.defaultTab': 'console' | 'network' | 'storage' | 'a11y'
 
-  // Widgets
   /** Per-widget enabled state. Widgets default to enabled unless explicitly set to false. */
   'widgets.enabled': Record<string, boolean>
   /**
-   * Widget dev mode (WS3-21): record each custom widget's console, errors and
-   * unhandled rejections, turn on `kleron.log`, and give agents the
-   * `kleron_widget_reload` and `kleron_widget_logs` tools.
+   * Widget dev mode: record each custom widget's console, errors and unhandled rejections, turn on
+   * `kleron.log`, and give agents the `kleron_widget_reload` and `kleron_widget_logs` tools.
    */
   'widgets.devMode': boolean
   /**
-   * Global kill switch for widget companion backends (WS55). Per-widget consent
-   * is still required; turning this off stops and blocks all companion backends.
+   * Global kill switch for widget companion backends. Per-widget consent is still required;
+   * turning this off stops and blocks all companion backends.
    */
   'widgets.allowBackends': boolean
   /**
-   * Global ceiling on model tier for read-only widget delegate runs (WS55).
-   * Clamps any higher `maxTier` requested by a widget manifest.
+   * Global ceiling on model tier for read-only widget delegate runs. Clamps any higher `maxTier`
+   * requested by a widget manifest.
    */
   'widgets.delegateMaxTier': WidgetDelegateMaxTier
 
-  // Familiar (WS37) — the squad: each Familiar owns a domain
-  /** Run the Familiar squad (WS37): its roster, jobs and schedules */
+  // Familiar — the squad: each Familiar owns a domain
+  /** Run the Familiar squad: its roster, jobs and schedules */
   'familiar.enabled': boolean
-  // Familiar squad (WS37, spec-familiar-squad §5): defaults with no ceilings (R7)
+  // Familiar squad defaults, with no ceilings
   /** Most domains switched on at once */
   'familiar.squad.maxDomains': number
   /** Most jobs running at once across the squad */
@@ -992,19 +901,19 @@ export interface SettingsSchema {
   'familiar.squad.maxTries': number
   /** Jev routes a card on its own above this confidence (0–1); below it, it asks */
   'familiar.squad.routingConfidence': number
-  /** A Familiar's Hub thread is compacted past this many tokens (R25) */
+  /** A Familiar's Hub thread is compacted past this many tokens. */
   'familiar.squad.threadTokenBudget': number
-  /** Queue scheduled triggers and Agent To Do cards while paused (SH3) */
+  /** Queue scheduled triggers and Agent To Do cards while paused */
   'familiar.squad.queueWhilePaused': boolean
   /** Let Familiar avatars subtly tilt and look toward your cursor when nearby */
   'familiar.avatarGaze': boolean
-  /** Default agent/model id for Familiar Squad jobs & threads (SH5, SH6) */
+  /** Default agent/model id for Familiar Squad jobs and threads */
   'familiar.squad.defaultAgent': string
-  /** Default reasoning effort for Familiar Squad jobs & threads, or null for provider default (SH5, SH7) */
+  /** Default reasoning effort for Familiar Squad jobs and threads, or null for provider default */
   'familiar.squad.defaultEffort': ReasoningEffort | null
-  /** Route Familiar Squad jobs through Smart Routing between Card and Familiar Default (SH5) */
+  /** Route Familiar Squad jobs through Smart Routing between Card and Familiar Default */
   'familiar.squad.smartRouting': boolean
-  // Squad events off-desk (WS37-25, spec-familiar-squad §8, U32): one set for ntfy and the chat app
+  // Squad events off-desk: one set for ntfy and the chat app
   /** A Familiar asks you something */
   'familiar.notify.needsYou': boolean
   /** Orin's morning pass is ready */
@@ -1031,12 +940,8 @@ export interface SettingsSchema {
   'storage.historyRetentionDays': number
 }
 
-// ── Setting groups ─────────────────────────────────────────────────────────
-
 /** The Settings tab a setting renders on (see SETTINGS_SECTIONS). */
 export type SettingsGroup = SettingsSectionId
-
-// ── Per-key metadata (drives validation + UI generation) ───────────────────
 
 export type SettingValueType = 'boolean' | 'string' | 'number' | 'string[]' | 'record'
 
@@ -1048,16 +953,10 @@ export type SettingValueType = 'boolean' | 'string' | 'number' | 'string[]' | 'r
 export type SettingUiControl = 'slider' | 'segmented' | 'select' | 'input'
 
 /**
- * How an AI agent may interact with this setting via `kleron_get_settings` and
- * `kleron_change_settings` (WS64-4 / Q8–Q9):
- * - `'hidden'` — API keys, provider tokens, credentials, and secret endpoints;
- *   never returned by `kleron_get_settings` and never writable.
- * - `'read'` — security, permission-relaxing, external-endpoint, process-spawning,
- *   destructive, or internal-state settings; readable (with `writableByAgent: false`
- *   and a Settings tab breadcrumb) so the agent can guide the user, but rejected on write.
- * - `'write-gated'` — safe UX, theme, editor, layout, model-preference, and
- *   experience-mode keys; writable via `kleron_change_settings`, always routed
- *   through the user approval card (`gateOr`).
+ * 'hidden': API keys and secret endpoints, never returned or writable. 'read': security,
+ * permission-relaxing, external-endpoint, process-spawning or destructive settings; readable,
+ * write-rejected. 'write-gated': UX, theme, layout and model keys, always through the approval
+ * card.
  */
 export type SettingAgentAccess = 'hidden' | 'read' | 'write-gated'
 

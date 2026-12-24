@@ -1,5 +1,4 @@
-// Post-processing of completed agent messages: MCQ, plan, diff and binary-choice parts (WS47-6).
-// Extracted from stores/chat.ts.
+// Post-processing of completed agent messages: MCQ, plan, diff and binary-choice parts.
 
 import type { ChatMessagePart } from '../types'
 import { useTerminalStore } from '@renderer/stores/terminal'
@@ -60,13 +59,9 @@ export async function injectDiffCard(
   const terminalStore = useTerminalStore()
   const tab = terminalStore.allTabs.find((t) => t.id === terminalId)
 
-  // Resolve the baseline + cwd from two possible sources:
-  //  - One-shot (PTY) sessions carry both on the TerminalTab.
-  //  - Stream sessions (persistent Claude + every HTTP-agentic brand) have no
-  //    tab, so recover the cwd from the caller and the baseline from the user
-  //    message that triggered this turn (captured at submit time in onSubmit).
-  // Without this fallback the diff card was silently dead for every stream
-  // session, because `allTabs.find(stream:<convId>)` never matched a tab.
+  // Stream sessions have no terminal tab, so the cwd comes from the caller and the baseline from
+  // the user message that triggered this turn. Without this fallback the diff card was silently
+  // dead for every stream session, since the lookup by stream id never matched.
   let baselineSha: string | undefined
   let untrackedBaseline: string[] | undefined
   let cwd: string | undefined
@@ -92,10 +87,9 @@ export async function injectDiffCard(
   if (!baselineSha || !cwd) return
 
   try {
-    // Files already dirty before the agent ran are excluded in main, before the
-    // card's size caps apply, so only changes the agent made are shown.
-    // `untrackedBaseline` comes off a reactive message, and IPC's structured
-    // clone rejects Proxies ("An object could not be cloned"): send a plain copy.
+    // Files dirty before the agent ran are excluded in main, before size caps apply.
+    // `untrackedBaseline` is a reactive proxy and IPC's structured clone rejects Proxies, so send
+    // a plain copy.
     const result = await window.api.gitDiffPatch(
       baselineSha,
       cwd,
@@ -128,22 +122,9 @@ export async function injectDiffCard(
 }
 
 /**
- * If a completed message contains an `ExitPlanMode` tool-use part, collapses it
- * into a single `plan` card.
- *
- * Claude Code plan mode is the source of truth here: when the agent finishes
- * planning it calls `ExitPlanMode`, whose `plan` argument is the full planning
- * markdown and whose `planFilePath` argument points at the plan file the agent
- * wrote under `~/.claude/plans/`. We read the plan from `toolInput.plan` and
- * keep `planFilePath` so "Open in Markdown" / `enhancePlanContent` can load the
- * on-disk document.
- *
- * Crucially this keys on `ExitPlanMode` ALONE — it does NOT require a matching
- * `EnterPlanMode`. Plan mode spans multiple turns (enter + research in one turn,
- * `ExitPlanMode` in a later turn), and each turn is a separate message, so the
- * boundaries never co-occur in one message. The old Enter→Exit pairing could
- * therefore never match, which is why the card fell back to stitching the
- * agent's reasoning text — the "thought spam" that wasn't a real plan.
+ * Collapses an `ExitPlanMode` tool-use part into one `plan` card. Keys on ExitPlanMode alone: plan
+ * mode spans turns, so an EnterPlanMode pairing never shares a message. The plan text is
+ * `toolInput.plan`; `planFilePath` keeps the file.
  */
 export function injectPlanPart(
   msg: import('../types').ChatMessage,
@@ -172,9 +153,6 @@ export function injectPlanPart(
   const planFilePath =
     typeof toolInput?.planFilePath === 'string' ? (toolInput.planFilePath as string) : undefined
 
-  // The ExitPlanMode tool part (plus an EnterPlanMode part if one happens to share
-  // this message, and the Write that produced the plan file) collapse together —
-  // collect their indices for removal.
   const removed = new Set<number>([exitIdx])
   msg.parts.forEach((p, i) => {
     if (p.type !== 'tool-use') return
@@ -182,14 +160,9 @@ export function injectPlanPart(
     if (planFilePath && p.toolName === 'Write' && p.filePath === planFilePath) removed.add(i)
   })
 
-  // When plan mode is engaged, ExitPlanMode arrives as a `can_use_tool` request and
-  // the live permission card above the composer is the approval surface. Once the
-  // user decides, collapse the raw plan tool parts into a single LOCKED plan card
-  // recording that decision: it stays visible as a transcript record but is
-  // non-interactive (status != 'pending' hides the Approve/Reject buttons), so it
-  // can never be re-approved when this bubble is frozen mid-turn. Without a
-  // decision (pending live card still owns approval) append no card and just strip
-  // the raw parts. (Preamble/other text in the message is preserved either way.)
+  // Plan mode routes ExitPlanMode through the live can_use_tool card. Once decided, collapse the
+  // raw plan parts into one locked plan card (status != 'pending' hides its buttons) so a frozen
+  // bubble cannot re-approve. Without a decision, strip the raw parts and add no card.
   if (handledLive) {
     const kept = msg.parts.filter((_, i) => !removed.has(i))
     if (decision && (planFromTool || planFilePath)) {
@@ -205,9 +178,9 @@ export function injectPlanPart(
     return
   }
 
-  // Legacy fallback (plan mode never engaged, so no can_use_tool fired): there is
-  // no live card, so render an approvable plan card inline. Without an authoritative
-  // plan (tool input) or a file to read it from there is nothing real to show.
+  // Legacy fallback for when plan mode never engaged (no can_use_tool fired), so no live card
+  // exists. Render an approvable plan card inline only if there is a real plan (tool input) or a
+  // file to read it from.
   if (!planFromTool && !planFilePath) return
 
   const planPart: ChatMessagePart = {
@@ -246,11 +219,8 @@ export async function enhancePlanContent(msg: import('../types').ChatMessage): P
 }
 
 /**
- * Returns true if the preamble looks like an agent prompting for a choice —
- * i.e. its last non-blank line ends with `?` or `:`. An empty preamble fails.
- *
- * This is the primary signal that distinguishes a real MCQ from an ordinary
- * lettered/numbered list (status updates, plans, summaries, step lists).
+ * Returns true when the last non-blank line ends with `?` or `:`; an empty preamble fails. This is
+ * the primary signal separating a real MCQ from an ordinary lettered or numbered list.
  */
 export function preambleLooksLikePrompt(preamble: string): boolean {
   const trimmed = preamble.trim()
@@ -265,17 +235,9 @@ export function preambleLooksLikePrompt(preamble: string): boolean {
 }
 
 /**
- * Detects a multiple-choice list at the *end* of the text.
- *
- * Strategy: find every line that starts with an MCQ prefix (A) / A. / 1) / 1.)
- * and check whether they form a sequential key series (A→B→C or 1→2→3).
- * Each item's text runs from its prefix to the line before the next item (or end).
- *
- * Guardrails to avoid matching ordinary lists:
- *  - The preamble must end with `?` or `:` (`preambleLooksLikePrompt`).
- *  - There must be no significant content after the last item.
- *  - Numeric lists (1./2./3.) are held to a stricter bar (≤4 short, single-line
- *    items) since they're far more often used as ordinary ordered lists.
+ * Detects an MCQ list at the end of the text, where prefix lines form a sequential key run (A/B/C
+ * or 1/2/3). Guardrails: the preamble must look like a prompt, little may follow the last item,
+ * and numeric lists may have at most 4 short items.
  */
 export type MCQResult = {
   preamble: string
@@ -286,7 +248,6 @@ export type MCQResult = {
 export function extractMCQ(text: string): MCQResult | null {
   const lines = text.trimEnd().split('\n')
 
-  // Find all line indices that start an MCQ item
   const ITEM_START = /^([A-Z]|\d+)[.)]\s+\S/
   const itemLineIndices: number[] = []
   for (let i = 0; i < lines.length; i++) {
@@ -302,14 +263,12 @@ export function extractMCQ(text: string): MCQResult | null {
 
   if (itemLineIndices.length > 6) return null
 
-  // Extract the key from each item's first line
   const keyRe = /^([A-Z]|\d+)[.)]\s+/
   const keys = itemLineIndices.map((li) => {
     const m = lines[li].trimStart().match(keyRe)
     return m ? m[1] : ''
   })
 
-  // Verify keys form a sequential series
   const allLetters = keys.every((k) => /^[A-Z]$/.test(k))
   const allNumbers = keys.every((k) => /^\d+$/.test(k))
   if (!allLetters && !allNumbers) return null
@@ -322,11 +281,9 @@ export function extractMCQ(text: string): MCQResult | null {
     if (!keys.every((k, i) => parseInt(k) === base + i)) return null
   }
 
-  // After the last item there may be a short instruction line ("Reply with the
-  // letter…"). We allow a small trailing block and preserve it as a separate
-  // text part, but reject anything substantial — that's a strong signal this
-  // is a regular list, not a prompt. The previous data-loss bug (silently
-  // dropping trailing content) is also fixed by surfacing it via `trailing`.
+  // After the last item a short instruction line is kept as a separate text part; anything
+  // substantial rejects the match, as it signals a regular list. Surfacing it via `trailing` also
+  // fixes a past silent-drop data loss bug.
   const lastItemStart = itemLineIndices[itemLineIndices.length - 1]
   let trailingStart = -1
   for (let i = lastItemStart + 1; i < lines.length; i++) {
@@ -354,7 +311,6 @@ export function extractMCQ(text: string): MCQResult | null {
     trailing = trailingText
   }
 
-  // Extract each item's full text (first line prefix stripped + any continuation lines)
   const choices = itemLineIndices.map((startLine, i) => {
     const endLine = i < itemLineIndices.length - 1 ? itemLineIndices[i + 1] : lines.length
     const firstLine = lines[startLine].trimStart().replace(keyRe, '').trim()
@@ -385,7 +341,6 @@ export function extractMCQ(text: string): MCQResult | null {
  * The choices may appear on the last line; any preceding lines are preamble.
  */
 export function extractInlineMCQ(lines: string[]): MCQResult | null {
-  // Walk lines bottom-up to find the first non-empty line — that's the candidate
   let candidateIdx = -1
   for (let i = lines.length - 1; i >= 0; i--) {
     if (lines[i].trim()) {
@@ -409,7 +364,6 @@ export function extractInlineMCQ(lines: string[]): MCQResult | null {
 
   if (matches.length < 2 || matches.length > 6) return null
 
-  // Verify keys form a sequential series
   const keys = matches.map((x) => x.key)
   const allLetters = keys.every((k) => /^[A-Z]$/.test(k))
   const allNumbers = keys.every((k) => /^\d+$/.test(k))
@@ -425,11 +379,9 @@ export function extractInlineMCQ(lines: string[]): MCQResult | null {
   const choices = matches.map((match, i) => {
     const end = i < matches.length - 1 ? matches[i + 1].start : candidate.length
     const raw = candidate.slice(match.textStart, end)
-    // Strip a trailing " / " separator from the previous match's segment
     return { key: match.key, text: raw.replace(/\s*\/\s*$/, '').trim() }
   })
 
-  // Stricter rules for numeric inline lists — see extractMCQ.
   if (allNumbers) {
     if (choices.length > 4) return null
     if (choices.some((c) => c.text.length > 120)) return null
@@ -442,13 +394,9 @@ export function extractInlineMCQ(lines: string[]): MCQResult | null {
 }
 
 /**
- * If a completed message ends with an MCQ, splits the message's text content
- * into preamble + multiple-choice (+ optional trailing instructions).
- *
- * Joins the text from ALL text parts (in order) before extracting, so an MCQ
- * whose items got split across multiple parts by interleaved thinking/tool
- * events is still detected. Non-text parts (thinking, tool-use, tool-result)
- * are preserved at the front of the new parts list.
+ * Splits a completed message ending in an MCQ into preamble, multiple-choice and optional trailing
+ * parts. Text is joined across all text parts first, so items split by interleaved thinking or
+ * tool events still match.
  */
 export function injectMCQPart(msg: import('../types').ChatMessage): void {
   if (!msg.parts) return
@@ -473,8 +421,6 @@ export function injectMCQPart(msg: import('../types').ChatMessage): void {
 
   if (!mcq) return
 
-  // Preserve all non-text parts in their original order, then append the
-  // structured MCQ at the end.
   const nonTextParts = msg.parts.filter((p) => p.type !== 'text')
   const newParts: ChatMessagePart[] = [...nonTextParts]
   if (mcq.preamble) newParts.push({ type: 'text', text: mcq.preamble })
@@ -485,11 +431,8 @@ export function injectMCQPart(msg: import('../types').ChatMessage): void {
 }
 
 /**
- * If a completed message ends with a binary yes/no question, appends a
- * binary-choice part. Does NOT replace any existing text — the question
- * stays visible, buttons appear below it.
- *
- * Runs independently of injectMCQPart — no cross-contamination.
+ * Appends a binary-choice part when a completed message ends with a yes/no question. Existing text
+ * is kept and the buttons render below it; this runs independently of injectMCQPart.
  */
 export function injectBinaryChoicePart(msg: import('../types').ChatMessage): void {
   if (!msg.parts) return

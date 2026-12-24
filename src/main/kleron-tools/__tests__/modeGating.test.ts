@@ -17,11 +17,8 @@ import {
 } from '../gate'
 import { experienceModeSteer, worktreeIsolationSteer } from '../modeSteer'
 
-// ---------------------------------------------------------------------------
-// WS24-4: before a mode is picked agents only see the pre-mode whitelist; after
-// it, the preview tools follow their panel flag, and the steer names the
-// mode and what it switched off.
-// ---------------------------------------------------------------------------
+// Before a mode is picked, agents only see the pre-mode whitelist; after it, the preview tools
+// follow their panel flag, and the steer names the mode and what it switched off.
 
 function gateInput(overrides: Partial<KleronToolGateInput> = {}): KleronToolGateInput {
   return {

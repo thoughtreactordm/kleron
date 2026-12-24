@@ -283,10 +283,9 @@ export class SettingsService extends EventEmitter {
   }
 
   /**
-   * The editor saw secrets blanked, so a blank secret keeps the stored value, and an edit that
-   * changes one is refused.
-   * Content that doesn't parse is refused too: it would read back as `{}`, and the next save would
-   * wipe every setting and key.
+   * The editor saw secrets blanked, so a blank secret keeps the stored value and an edit that
+   * changes one is refused. Content that doesn't parse is refused too: it would read back as `{}`,
+   * and the next save would wipe every setting and key.
    */
   writeFileContent(content: string): void {
     let incoming: Record<string, unknown>

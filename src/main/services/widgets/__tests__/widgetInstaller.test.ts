@@ -37,24 +37,24 @@ function buildZip(entries: ZipEntrySpec[]): Buffer {
 
     const local = Buffer.alloc(30)
     local.writeUInt32LE(0x04034b50, 0)
-    local.writeUInt16LE(20, 4) // version needed
-    local.writeUInt16LE(0, 6) // flags
+    local.writeUInt16LE(20, 4)
+    local.writeUInt16LE(0, 6)
     local.writeUInt16LE(method, 8)
-    local.writeUInt16LE(0, 10) // mod time
-    local.writeUInt16LE(0, 12) // mod date
+    local.writeUInt16LE(0, 10)
+    local.writeUInt16LE(0, 12)
     local.writeUInt32LE(crc, 14)
     local.writeUInt32LE(data.length, 18)
     local.writeUInt32LE(raw.length, 22)
     local.writeUInt16LE(nameBuf.length, 26)
-    local.writeUInt16LE(0, 28) // extra len
+    local.writeUInt16LE(0, 28)
 
     localParts.push(local, nameBuf, data)
 
     const cd = Buffer.alloc(46)
     cd.writeUInt32LE(0x02014b50, 0)
     cd.writeUInt16LE((3 << 8) | 20, 4) // version made by: Unix
-    cd.writeUInt16LE(20, 6) // version needed
-    cd.writeUInt16LE(0, 8) // flags
+    cd.writeUInt16LE(20, 6)
+    cd.writeUInt16LE(0, 8)
     cd.writeUInt16LE(method, 10)
     cd.writeUInt16LE(0, 12)
     cd.writeUInt16LE(0, 14)
@@ -159,7 +159,6 @@ describe('widgetInstaller (WS55-5)', () => {
     expect(fs.existsSync(path.join(installedDir, 'index.html'))).toBe(true)
     expect(fs.existsSync(path.join(installedDir, '.git'))).toBe(false)
     expect(fs.existsSync(path.join(installedDir, 'node_modules'))).toBe(false)
-    // No leftover hidden staging dirs in targetRoot.
     expect(fs.readdirSync(targetRoot)).toEqual(['hello-widget'])
   })
 
@@ -325,7 +324,6 @@ describe('widgetInstaller (WS55-5)', () => {
     writeWidgetSourceDir(v2, 'notes-widget', { name: 'Notes v2' })
     fs.writeFileSync(path.join(v2, 'index.html'), '<h1>v2</h1>')
 
-    // Without overwrite: returns conflict and leaves v1 untouched.
     const conflict = await installWidget({ source: 'folder', pathOrUrl: v2 }, { targetRoot })
     expect(conflict.ok).toBe(false)
     if (!conflict.ok) {
@@ -340,7 +338,6 @@ describe('widgetInstaller (WS55-5)', () => {
       '<h1>v1</h1>'
     )
 
-    // With overwrite: updates files and preserves data/user.json.
     const updated = await installWidget(
       { source: 'folder', pathOrUrl: v2, overwrite: true },
       { targetRoot }
@@ -382,7 +379,6 @@ describe('widgetInstaller (WS55-5)', () => {
     expect(bad.ok).toBe(false)
     expect(cloneCalled).toBe(false)
 
-    // Valid git URL clones into staging, strips .git, and installs cleanly.
     const ok = await installWidget(
       { source: 'git', pathOrUrl: 'https://github.com/acme/git-widget.git' },
       {

@@ -1,6 +1,5 @@
 <template>
   <!-- Quiet density: suppress thinking + tool results (messages & rich UI only). -->
-  <!-- Reasoning / thinking -->
   <UChatReasoning
     v-if="part.type === 'thinking' && !quiet"
     class="chat-entrance"
@@ -15,7 +14,6 @@
     }"
   />
 
-  <!-- Tool invocation (non-collapsible single-line row) — compact density -->
   <div
     v-else-if="part.type === 'tool-use' && !quiet"
     class="chat-entrance chat-density-tool flex items-center gap-2 text-sm text-muted"
@@ -69,7 +67,6 @@
     />
   </div>
 
-  <!-- Tool result (collapsible, using Nuxt UI ChatTool) -->
   <UChatTool
     v-else-if="part.type === 'tool-result' && part.content && !quiet"
     class="chat-entrance"

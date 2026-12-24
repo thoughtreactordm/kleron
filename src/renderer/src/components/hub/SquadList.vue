@@ -1,8 +1,7 @@
 <template>
-  <!-- The squad roster (spec-settings-squad SQ3, spec-familiar-squad U7, U9, R11): every
-       domain file as a drill row, Built in then Yours, with what each is doing and its
-       on/off switch. A row opens the Familiar's page (or a broken file's). It reads the
-       familiars folder even while the squad is off, so you can pick who starts. -->
+  <!-- Every domain file as a drill row, Built in then Yours, with what each is doing and its on/off
+       switch. A row opens the Familiar's page, or a broken file's. It reads the familiars folder
+       even while the squad is off, so you can pick who starts. -->
   <div v-if="!filter || rows.length">
     <InventoryList
       title="Squad"
@@ -145,7 +144,7 @@ import SquadNewFamiliarModal from './SquadNewFamiliarModal.vue'
 
 const props = withDefaults(
   defineProps<{
-    /** The Settings search filter (RS14): a match on a page's field notes every row. */
+    /** The Settings search filter: a match on a page's field notes every row. */
     filter?: Set<string> | null
     /** The row a Familiar's page just came back to (SettingsDrill). */
     glow?: string | null

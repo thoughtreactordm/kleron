@@ -1,10 +1,6 @@
-// =============================================================================
-// LocalAgentExecutor — run a one-shot turn on a local CLI / in-process brand (LM-07).
-// =============================================================================
-// Wraps AgentSessionService (claude / openai→codex / cursor / http-agentic).
-// Dispatch awaits the turn (sync from the caller's POV), aggregates StreamEvents
-// into ExecStatus, and cancel → interrupt the live session.
-// =============================================================================
+// Wraps AgentSessionService to run a one-shot turn on the claude, openai (codex), cursor and
+// http-agentic brands. Dispatch awaits the turn, aggregates StreamEvents into ExecStatus, and
+// cancel interrupts the live session.
 
 import { ulid } from 'ulid'
 import type {
@@ -117,12 +113,10 @@ export interface FallbackBrandInput {
 }
 
 /**
- * Pick a fallback brand when an agent id is omitted or unrecognized:
- * 1. The configured `chat.defaultModel`'s brand, unless detection proved it unavailable.
- * 2. The first CLI brand detected as available on this machine.
- * 3. `'ollama'` when cached local models exist.
- * 4. `null` when detection ran and found no available provider (callers surface a clear error).
- * 5. `'claude'` only when detection has not run yet and no default model was configured.
+ * Fallback brand for an omitted or unknown id: the default model's brand unless proven
+ * unavailable; else the first available CLI brand; else `ollama` if local models are cached; else
+ * `null` when detection found none; else `claude` only if detection has not run and no default
+ * model is set.
  */
 export function pickFallbackBrand(input: FallbackBrandInput): AgentBrand | null {
   const configuredBrand = input.defaultModel?.trim()
@@ -196,10 +190,9 @@ function defaultFallbackBrand(): AgentBrand | null {
 }
 
 /**
- * Resolve an agent id (+ optional context overrides) into a brand/model.
- * Accepts bare brands, `<brand>:<model>`, or catalog-style ids (`claude-opus-4.8`).
- * When `agentId` is omitted or unrecognized, falls back to the configured/available
- * brand rather than blindly assuming `'claude'`, and throws if no provider is available.
+ * Resolves an agent id and optional context overrides into a brand and model. Accepts bare brands,
+ * `<brand>:<model>` and catalog ids; an omitted or unknown id falls back to the configured or
+ * available brand and throws when no provider is available.
  */
 export function resolveLocalAgent(
   agentId: string | undefined,
@@ -372,11 +365,10 @@ class LocalRun {
   private summary: string | undefined
   private turnError: string | undefined
   private terminalKind: ExecStatusKind | null = null
-  // Owner instructions for the next turn. They go in when a turn ends, never
-  // into a turn in flight (as chat's queue), so one turn:end is one turn. A
-  // brand whose loop takes one between tool calls (HTTP) gets it in the turn
-  // itself, and the turn runs on with it. Before the prompt is sent there is
-  // no turn to interrupt: they go with it.
+  // Owner instructions for the next turn, sent when a turn ends and never into one in flight, so
+  // one turn:end is one turn. A brand whose loop takes one between tool calls (HTTP) gets it in
+  // the turn itself. Before the prompt goes out there is no turn to interrupt, so steers go with
+  // it.
   private readonly steers: string[] = []
   private prompted = false
   private resolveTurn!: () => void
@@ -416,12 +408,10 @@ class LocalRun {
     if (error || this.turnError) status.error = error || this.turnError
   }
 
-  /** Let `dispatch` stop waiting on the turn. */
   settle(): void {
     this.resolveTurn()
   }
 
-  /** {@link LocalAgentExecutor.steer} for this run. */
   steer(text: string, interrupt: boolean): boolean {
     if (this.terminalKind) return false
     const position = this.steers.length
@@ -449,7 +439,7 @@ class LocalRun {
   }
 
   private onEvent(event: StreamEvent): void {
-    // The CLI's own id, so a later chat can fork this session (spec-familiar Q6).
+    // The CLI's own id, so a later chat can fork this session.
     if ((event.type === 'agent:started' || event.type === 'turn:start') && event.sessionId) {
       this.status.sessionId = event.sessionId
     }
@@ -517,10 +507,9 @@ class LocalRun {
   }
 
   /**
-   * A gated run's tool that the gate never decided means its pre-tool hook
-   * isn't firing (fail-open): kill the run, don't continue. A failed call may
-   * never have reached the hook (bad input is refused before it); a tool that
-   * ran ungated and succeeded always shows up here.
+   * A gated run's tool the gate never decided means its pre-tool hook isn't firing (fail-open), so
+   * the run is killed. A failed call may never reach the hook (bad input is refused first), so
+   * only successful calls count; an ungated success always shows here.
    */
   private checkGateCovered(event: StreamEvent): void {
     const { toolGate } = this.policy
@@ -577,12 +566,12 @@ export class LocalAgentExecutor implements Executor {
     const { permissionHandler, toolGate } = execution
     const gated = !!permissionHandler || !!toolGate
     const permissionMode = execution.permissionMode ?? (gated ? 'default' : this.permissionMode)
-    // Never raise a gated run's mode silently (spec-familiar D18).
+    // Never raise a gated run's mode silently.
     if (gated && modeSkipsHost(permissionMode)) {
       throw new Error(`A gated run can't use ${permissionMode} mode`)
     }
     const agent = resolveLocalAgent(execution.agentId, execution.context)
-    // A brand whose tool calls no gate can hold (D22). Antigravity is in on agy acp (WS40-10).
+    // Brands whose tool calls no gate can hold are refused. Antigravity is in on agy acp.
     if (toolGate && !TOOL_GATE_BRANDS.has(agent.brand)) {
       throw new Error(`${agent.label} can't run a gated run: no gate can hold its tool calls`)
     }
@@ -654,10 +643,9 @@ export class LocalAgentExecutor implements Executor {
   }
 
   /**
-   * Start the run's session (resuming the one asked for, if any) and send the
-   * first prompt. A resume the session couldn't honour gets the fallback
-   * prompt with the whole context, in a fresh session if need be. False when
-   * no session took the prompt.
+   * Starts the run's session, resuming the one asked for, and sends the first prompt. A resume the
+   * session couldn't honour gets the fallback prompt with the whole context, in a fresh session if
+   * need be. Returns false when no session took the prompt.
    */
   private async startAndPrompt(
     run: LocalRun,

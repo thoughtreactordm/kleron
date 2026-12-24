@@ -2,19 +2,13 @@ import { ref, type Ref } from 'vue'
 import { useAppStore } from '@renderer/stores/app'
 
 /**
- * A per-project, localStorage-backed "recently opened" ring — newest first,
- * capped at `max`. Drives the panel empty states (artifacts WS14-10, media
- * WS9-14). Each call creates one module-level list; the owning module keeps
- * the handle so opener and empty state share it.
- *
- * There is no project-open hook to hang loading off, so every read and write
- * re-checks the current project first; a switch reloads the list, and re-reading
- * localStorage is cheap.
+ * A per-project, localStorage-backed recently-opened list, newest first, capped at `max`. There is
+ * no project-open hook, so every read and write re-checks the current project and a switch reloads
+ * the list.
  */
 export interface ProjectRecents {
   /** The current project's list, loaded if needed. */
   use: () => Ref<string[]>
-  /** Push `item` to the front of the list and persist it. */
   record: (item: string) => void
   /** Drop `item` — used when opening it turns out to fail. */
   forget: (item: string) => void

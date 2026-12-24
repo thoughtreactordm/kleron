@@ -1,9 +1,5 @@
-// ---------------------------------------------------------------------------
-// Declarative Settings control resolution (WS64-3 / Q6)
-// ---------------------------------------------------------------------------
-// Maps SettingMetadata (+ optional rendered option items) to the Nuxt UI
-// control kind and formats numeric slider readouts consistently.
-// ---------------------------------------------------------------------------
+// Maps SettingMetadata (plus optional rendered option items) to the Nuxt UI control kind and
+// formats numeric slider readouts consistently.
 
 import type { SettingMetadata, SettingUiControl } from './types'
 
@@ -16,29 +12,21 @@ export interface SettingControlOption<T extends string | number = string | numbe
   disabled?: boolean
 }
 
-/** Minimum enum/option count for auto-selecting a segmented toggle group. */
 export const SEGMENTED_MIN_OPTIONS = 2
 
-/** Maximum enum/option count for auto-selecting a segmented toggle group. */
 export const SEGMENTED_MAX_OPTIONS = 4
 
 /** Maximum single-option label length (chars) for auto-selecting a segmented toggle group. */
 export const SEGMENTED_MAX_LABEL_LENGTH = 16
 
-/** Maximum combined label length across all options for auto-selecting a segmented toggle group. */
 export const SEGMENTED_MAX_TOTAL_LABEL_LENGTH = 44
 
 const COMPACT_UNITS = new Set(['px', 'ms', 's', 'h', '%', '×', 'x'])
 
 /**
- * Resolve which UI control renders a setting:
- * 1. Explicit `meta.uiControl` override always wins.
- * 2. Numeric settings with both `min` and `max` auto-select `'slider'`.
- *    Numeric settings with an `enum` (no bounds) auto-select `'select'`.
- *    Other numeric settings fall back to `'input'`.
- * 3. Non-boolean option settings with 2–4 concise labels (and no per-option descriptions)
- *    auto-select `'segmented'`; larger or verbose option sets select `'select'`.
- * 4. Everything else defaults to `'input'`.
+ * `meta.uiControl` wins. Numbers with `min` and `max` get `'slider'`, numbers with `enum` and no
+ * bounds `'select'`, other numbers `'input'`. Non-boolean options with 2–4 concise labels and no
+ * descriptions get `'segmented'`, larger or verbose sets `'select'`. Everything else is `'input'`.
  */
 export function resolveSettingControl(
   meta: Pick<SettingMetadata, 'valueType' | 'uiControl' | 'min' | 'max' | 'enum'> | undefined,
@@ -72,14 +60,12 @@ export function resolveSettingControl(
   return 'input'
 }
 
-/** Whether rendered option items fit cleanly in a horizontal segmented toggle group. */
 export function isConciseSegmentedOptions(items: readonly SettingControlOption[]): boolean {
   if (items.length < SEGMENTED_MIN_OPTIONS || items.length > SEGMENTED_MAX_OPTIONS) return false
   if (items.some((item) => Boolean(item.description))) return false
   return isConciseSegmentedLabels(items.map((item) => item.label))
 }
 
-/** Whether raw label strings are short enough for a horizontal segmented toggle group. */
 export function isConciseSegmentedLabels(labels: readonly string[]): boolean {
   if (labels.length < SEGMENTED_MIN_OPTIONS || labels.length > SEGMENTED_MAX_OPTIONS) return false
   let total = 0

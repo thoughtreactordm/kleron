@@ -5,19 +5,18 @@
     :data-terminal-tab="tabId"
     :style="{ padding: termPadding + 'px' }"
   >
-    <!-- Single wrapper = the ContextMenuTrigger as-child target. Reka clones this
-         vnode and injects its OWN ref onto it; a template ref placed directly here
-         gets merged into that clone and fails to re-resolve on incremental (added-
-         tab) mount, which left every terminal after the first with a null container.
-         Keep containerRef on a plain nested div Vue renders normally. -->
+    <!-- Single wrapper for the ContextMenuTrigger as-child target. Reka clones this vnode and
+         injects its own ref, so a template ref placed here fails to re-resolve on added-tab mounts
+         and left every terminal after the first with a null container. Keep containerRef on a plain
+         nested div. -->
     <div class="relative h-full w-full min-h-0">
       <div
         ref="containerRef"
         class="h-full w-full min-h-0"
         @contextmenu="onTerminalContextMenu"
       />
-      <!-- Pending overlay (WS19-14): the PTY hasn't spawned, so the cwd is still
-           retargetable. Clicking anywhere here starts the shell, pinning it. -->
+      <!-- Pending overlay: the PTY hasn't spawned, so the cwd is still retargetable. Clicking
+           anywhere here starts the shell, pinning it. -->
       <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events, kleron-a11y/no-static-element-interactions -- mouse shortcut; the Start terminal button is the keyboard control -->
       <div
         v-if="isPending"
@@ -114,7 +113,7 @@ const contextCardsStore = useContextCardsStore()
 const containerRef = ref<HTMLElement | null>(null)
 const hasSelection = ref(false)
 
-// ── Pending state (WS19-14): a not-yet-spawned terminal, cwd still retargetable
+// Pending state: a not-yet-spawned terminal, cwd still retargetable.
 const currentTab = computed(() => terminalStore.allTabs.find((t) => t.id === props.tabId) ?? null)
 const isPending = computed(() => currentTab.value?.status === 'pending')
 const pendingCwd = computed(() => currentTab.value?.cwd ?? '')
@@ -135,7 +134,7 @@ function startTerminal(): void {
 // Reactive padding for the CSS wrapper (triggers fit via ResizeObserver when it changes)
 const termPadding = computed(() => settingsStore.get('terminal.padding') as number)
 
-/** The grid's veil (spec-hub H21); outside a grid (a popout) nothing veils it. */
+/** The grid's veil; outside a grid (a popout) nothing veils it. */
 const gridVeiled = useSpaceGrid()?.veiled ?? ref(false)
 
 /** The tab v-show actually paints: the active tab of its pane. Hidden tabs stay mounted. */
@@ -148,11 +147,9 @@ const shownInPane = computed(() => {
   return false
 })
 
-// Sanity-check bounds for FitAddon output. xterm + FitAddon will happily
-// compute pathologically small dimensions when the container is mid-transition
-// (zero/partial size), and the resulting (cols≈9, rows≈2) gets pushed to the
-// PTY, which then wraps every line to ~9 chars until the next real resize.
-// Reject anything below these bounds and wait for the next fit cycle.
+// Sanity-check bounds for FitAddon output. Mid-transition sizes can produce tiny dimensions
+// (cols≈9, rows≈2) that get pushed to the PTY and wrap every line to ~9 chars until the next real
+// resize, so reject anything below these bounds.
 const MIN_FIT_COLS = 20
 const MIN_FIT_ROWS = 5
 
@@ -215,10 +212,9 @@ function notifyGpuFailure(kind: 'start' | 'lost', error?: unknown): void {
 }
 
 /**
- * Attach the WebGL renderer only while this tab is visible and the setting is on.
- * Each attachment holds a WebGL2 context, and Chromium drops the oldest once it
- * has too many — hidden tabs (display:none, still mounted) must not keep one.
- * Disposing the addon hands drawing back to xterm's DOM renderer.
+ * Attach the WebGL renderer only while this tab is visible and the setting is on. Each attachment
+ * holds a WebGL2 context and Chromium drops the oldest once there are too many, so hidden tabs
+ * must not keep one. Disposing the addon returns drawing to xterm's DOM renderer.
  */
 function syncWebgl(): void {
   const enabled = settingsStore.get('terminal.gpuAcceleration')
@@ -262,10 +258,9 @@ function syncWebgl(): void {
 
 function fit(): void {
   if (!fitAddon || !term || !containerRef.value) return
-  // Bail if the container hasn't laid out yet — fit() against a zero-size
-  // element produces garbage dimensions that get committed to the PTY.
-  // A hidden tab also reports 0×0; drop its WebGL context so it is not one of
-  // the page's limited contexts.
+  // Bail if the container hasn't laid out: fit() on a zero-size element produces garbage
+  // dimensions committed to the PTY. A hidden tab also reports 0×0, so drop its WebGL context to
+  // stay within the page's limited contexts.
   const rect = containerRef.value.getBoundingClientRect()
   if (rect.width <= 0 || rect.height <= 0) {
     detachWebgl()
@@ -283,7 +278,7 @@ function fit(): void {
   if (cols === lastSentCols && rows === lastSentRows) return
   lastSentCols = cols
   lastSentRows = rows
-  // A log tab has no PTY to tell (K27).
+  // A log tab has no PTY to tell.
   if (!currentTab.value?.log) window.api.terminalResize({ id: props.tabId, cols, rows })
 }
 
@@ -295,10 +290,9 @@ function throttledFit(): void {
   }, 100)
 }
 
-// Retry fit until the container has a real size. New tabs and panel-open
-// transitions can mount the component before flexbox has assigned dimensions;
-// a single rAF isn't always enough. Caps at ~30 frames (~500ms) to avoid
-// unbounded retries on permanently-hidden tabs.
+// New tabs and panel-open transitions can mount before flexbox assigns dimensions, and a single
+// rAF isn't always enough. Retries cap at ~30 frames (~500ms) so permanently hidden tabs don't
+// retry unbounded.
 function fitWhenReady(attempts = 0): void {
   if (!term || !containerRef.value) return
   const rect = containerRef.value.getBoundingClientRect()
@@ -310,18 +304,16 @@ function fitWhenReady(attempts = 0): void {
   requestAnimationFrame(() => fitWhenReady(attempts + 1))
 }
 
-// Build and attach the xterm instance + all its listeners. Deferred for a
-// pending tab (WS19-14) until its shell starts, so a not-yet-spawned terminal
-// shows the retarget placeholder instead of a live prompt.
+// Build and attach the xterm instance and its listeners. Deferred for a pending tab until its
+// shell starts, so a not-yet-spawned terminal shows the retarget placeholder instead of a live
+// prompt.
 function initXterm(): void {
   const tab = terminalStore.allTabs.find((t) => t.id === props.tabId)
   if (!tab || !containerRef.value || term) return
 
-  // windowsPty enables xterm's ConPTY-aware reflow heuristics. Without it,
-  // ConPTY's CUP-based redraws are misinterpreted as raw cursor moves, which
-  // produces the "input shifted left / overlapping prompt prefix" class of
-  // bug under PowerShell + PSReadLine. Build number is sourced from the
-  // preload at module init.
+  // windowsPty turns on xterm's ConPTY-aware reflow. Without it, ConPTY's CUP-based redraws read
+  // as raw cursor moves, causing 'input shifted left / overlapping prompt prefix' under PowerShell
+  // + PSReadLine. The build number comes from the preload at module init.
   term = new Terminal({
     cursorBlink: settingsStore.get('terminal.cursorBlink'),
     cursorStyle: settingsStore.get('terminal.cursorStyle'),
@@ -329,7 +321,8 @@ function initXterm(): void {
     fontFamily: settingsStore.get('terminal.fontFamily'),
     scrollback: settingsStore.get('terminal.scrollback'),
     allowProposedApi: true,
-    // A check run's log (K27): read-only, and its text has bare \n line ends.
+    // A check run's log: read-only, and its text has bare
+    // line ends.
     ...(tab.log && { disableStdin: true, convertEol: true, cursorInactiveStyle: 'none' as const }),
     ...(isWindows() && {
       windowsPty: {
@@ -383,11 +376,9 @@ function initXterm(): void {
     }
   })
 
-  // Focus when pendingFocusTabId matches this tab. immediate: true handles new
-  // tabs spawned via keyboard shortcut (App.vue calls openTab directly, bypassing
-  // TerminalPanel's setTimeout path). The watcher also covers panel re-open with
-  // existing tabs. For button-spawned tabs, TerminalPanel's setTimeout(0) fires
-  // later and wins over the nextTick here, defeating Reka's ARIA focus steal.
+  // Focus when pendingFocusTabId matches this tab. immediate: true covers tabs spawned by keyboard
+  // shortcut, bypassing TerminalPanel's setTimeout path. For button-spawned tabs that
+  // setTimeout(0) fires later and wins over the nextTick here, defeating Reka's ARIA focus steal.
   focusWatcherStop = watch(
     () => terminalStore.pendingFocusTabId,
     (id) => {
@@ -401,7 +392,7 @@ function initXterm(): void {
     { immediate: true }
   )
 
-  // Fit-on-show: re-fit when this tab becomes active (activeTabId is the compat getter after pane refactor)
+  // Fit-on-show: re-fit when this tab becomes active (activeTabId is the compat getter).
   activeTabWatcherStop = watch(
     () => terminalStore.activeTabId,
     (newId) => {
@@ -411,7 +402,6 @@ function initXterm(): void {
     }
   )
 
-  // Fit-on-show: re-fit when the terminal panel is opened
   panelOpenWatcherStop = watch(
     () => appStore.isTerminalPanelOpen,
     (isOpen) => {
@@ -481,8 +471,8 @@ const stopVeilWatch = watch(
 )
 
 onMounted(() => {
-  // A pending tab has no PTY yet — hold xterm init until its shell starts, then
-  // build it and tear down the watcher (WS19-14).
+  // A pending tab has no PTY yet, so hold xterm init until its shell starts, then build it and
+  // tear down the watcher.
   if (isPending.value) {
     startWatcherStop = watch(isPending, (pending) => {
       if (!pending) {
@@ -582,7 +572,7 @@ const terminalContextItems = computed<ContextMenuItem[][]>(() => {
       }
     ])
   }
-  // A log tab is read-only (K27): nothing to paste into.
+  // A log tab is read-only: nothing to paste into.
   if (currentTab.value?.log) return items
   items.push([
     {

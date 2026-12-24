@@ -17,11 +17,11 @@ export interface SettingsItemTarget {
 
 export const useSettingsNavigationStore = defineStore('settingsNavigation', () => {
   const requestedSection = ref<SettingsSectionId | null>(null)
-  /** A search query for the settings view to apply, e.g. `@customized` (WS24-6). */
+  /** A search query for the settings view to apply, e.g. `@customized`. */
   const requestedQuery = ref<string | null>(null)
   /** An element id in the section to scroll to, e.g. `familiar-avatar`. */
   const requestedAnchor = ref<string | null>(null)
-  /** A collection row to open in its section (WS45-3). */
+  /** A collection row to open in its section. */
   const requestedItem = ref<SettingsItemTarget | null>(null)
   /** Whether the settings slideover is open. Works in any app state (incl. welcome). */
   const isOpen = ref(false)
@@ -71,8 +71,8 @@ export const useSettingsNavigationStore = defineStore('settingsNavigation', () =
   }
 
   /**
-   * Open the settings slideover, optionally jumping to a section. Until an
-   * experience mode is picked (WS24-5) this opens the onboarding wizard instead.
+   * Open the settings slideover, optionally jumping to a section. Until an experience mode is
+   * picked, this opens the onboarding wizard instead.
    */
   function open(section?: SettingsSectionId): void {
     if (!useOnboardingStore().requireMode()) return

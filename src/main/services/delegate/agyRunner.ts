@@ -1,6 +1,5 @@
-// agyRunner.ts — the Antigravity delegate (WS40-3): one `agy acp` session on
-// the configured sign-in (Google subscription, Gemini API key, or Vertex).
-// Electron-free.
+// The Antigravity delegate: one `agy acp` session on the configured sign-in (Google subscription,
+// Gemini API key, or Vertex). Electron-free.
 import { promises as fs } from 'fs'
 import { resolve } from 'path'
 import type {
@@ -55,7 +54,7 @@ import type { OneShotDelegateParams } from './cliRunner'
 export interface AgyDelegateParams extends Omit<OneShotDelegateParams, 'shellHook'> {
   /** The configured agy sign-in (Google subscription, Gemini API key, or Vertex). */
   signIn: AgySignIn
-  /** Ephemeral Kleron-managed widget MCP servers attached to this delegate (WS55-7). */
+  /** Ephemeral Kleron-managed widget MCP servers attached to this delegate. */
   mcpServers?: McpServer[]
   /** Tests inject a fake agent. */
   spawn?: AgySessionOptions['spawn']
@@ -99,10 +98,9 @@ function sameFileState(a: AgyFileState, b: AgyFileState): boolean {
 }
 
 /**
- * Undo a write the delegate wasn't allowed to make. The file goes back to how
- * it was when the write was announced; if that read came too late (the write
- * had already landed), the write's diff says what was there before, and it is
- * applied only while the file still holds exactly what the delegate wrote.
+ * Undoes a write the delegate may not make. The file goes back to its state when the write was
+ * announced; if that read came too late, the write's diff gives the earlier text, applied only
+ * while the file still holds exactly what the delegate wrote.
  */
 async function revertAgyWrite(escape: AgyEscape): Promise<string> {
   try {
@@ -127,12 +125,9 @@ async function revertAgyWrite(escape: AgyEscape): Promise<string> {
 }
 
 /**
- * Kleron's answer to one `session/request_permission`. Shell commands go
- * through the shared gate (`gateShellCommand`, agy's `in-process` gate, the
- * same decision `makeRunTool` and the CLI hooks reach). Writes need
- * `writable` and a path inside the project; reads and searches need a path
- * inside it. Anything else (MCP tools, web fetches) is refused: Kleron
- * attaches no MCP server to a delegate, as with the other CLI runners.
+ * Kleron's answer to one session/request_permission. Shell commands go through the shared gate
+ * (gateShellCommand). Writes need writable and a path inside the project; reads and searches need
+ * a path inside it. Anything else, such as MCP tools or web fetches, is refused.
  */
 export function agyPermissionVerdict(
   req: RequestPermissionRequest,
@@ -208,23 +203,9 @@ function agyUsage(response: PromptResponse | undefined): Partial<DelegateRunResu
 }
 
 /**
- * Run one bounded delegate turn on Google's `agy acp` and return its result.
- * Never throws.
- *
- * - On an explicit Gemini API key or Vertex sign-in, `openAgyApiSession` still
- *   refuses a session that silently fell back to a subscription. On the Google
- *   sign-in, `openAgySession` runs on the user's subscription (permitted under
- *   Antigravity Section 6's subagent carve-out for the unmodified harness).
- * - The model is strict: an id the sign-in's catalog doesn't list fails the
- *   start, naming what it does list, instead of running on agy's default.
- * - Mode `plan` when read-only, `accept-edits` when writable. Every
- *   permission request is answered by `agyPermissionVerdict`. agy writes files
- *   itself and a new file in the workspace doesn't ask, so a write the job may
- *   not make (read-only, or outside the project) cancels the turn and is
- *   reverted.
- * - agy's in-band `⚠ agent executor error:` reply fails the job with the
- *   provider error and a remedy instead of passing as the answer.
- * - agy reports tokens but no USD figure, so the result is `costUnknown`.
+ * Never throws. An explicit Gemini API key or Vertex sign-in refuses a session that fell back to a
+ * subscription. An unlisted model fails the start. A write the job may not make cancels the turn
+ * and is reverted. agy gives tokens but no USD, so the cost is unknown.
  */
 export async function runAgyDelegate(params: AgyDelegateParams): Promise<DelegateRunResult> {
   const startedAt = Date.now()
@@ -403,8 +384,8 @@ export async function runAgyDelegate(params: AgyDelegateParams): Promise<Delegat
     let mode = 'default'
     try {
       await setOption('model', split.model)
-      // A run must never report a model it didn't use (WS26-8): if agy kept
-      // another model, fail rather than run on it under the requested name.
+      // A run must never report a model it didn't use: if agy kept another model, fail rather than
+      // run on it under the requested name.
       const modelNow = agyCurrentOption(options, 'model')
       if (modelNow !== undefined && modelNow !== split.model) {
         throw new Error(`agy kept "${modelNow}" instead of switching to "${split.model}"`)

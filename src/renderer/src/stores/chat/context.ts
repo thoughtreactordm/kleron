@@ -1,5 +1,5 @@
-// The chat store's internal context: every module's API, merged by the facade (WS47-6).
-// Modules take it and never import each other, so stores/chat/* stays cycle-free.
+// The chat store's internal context: every module's API, merged by the facade. Modules take it
+// instead of importing each other, which keeps stores/chat/* cycle-free.
 
 import type { ChatMessage, ChatMessagePart } from '../../types'
 import type { AgentBrand } from '@shared/adapters/types'

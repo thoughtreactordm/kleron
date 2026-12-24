@@ -1,8 +1,6 @@
 /**
- * Shared Muse session-replay harness (WS31-18): the recorded-shape entry
- * builders and fake-agent session factory both `museWireFixture.test.ts`
- * and `museStaleModel.test.ts` were duplicating. Shapes stay pinned as
- * code (WS31-15 option B); this module is their one home.
+ * Shared Muse session-replay harness: the recorded-shape entry builders and the fake-agent session
+ * factory used by museWireFixture.test.ts and museStaleModel.test.ts.
  */
 import type { StreamEvent } from '../../../../shared/streamEvents'
 import { MuseAcpSession, type MuseSessionDeps } from '../museChat'
@@ -32,7 +30,7 @@ export const INITIALIZE_RESULT = {
   ]
 }
 
-/** Mode options verbatim from the recorded `session/new` result (WS31-4 evidence). */
+/** Mode options verbatim from the recorded session/new result. */
 export const RECORDED_MODE_OPTIONS = [
   {
     value: 'allowAll',
@@ -271,7 +269,6 @@ export function createMuseHarness(
   }
 }
 
-/** Resolve once `predicate` holds, polling the event loop. */
 export async function until(predicate: () => boolean, timeoutMs = 3000): Promise<void> {
   const deadline = Date.now() + timeoutMs
   while (!predicate()) {

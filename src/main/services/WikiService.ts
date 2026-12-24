@@ -1,34 +1,6 @@
-// =============================================================================
-// WikiService — the `.kleron/wiki/` knowledge vault (main process).
-// =============================================================================
-// Reads and writes a git-tracked, Obsidian-compatible wiki vault and maintains
-// a link index whose wikilinks resolve across BOTH wiki docs and kanban cards:
-//   <project>/.kleron/wiki/<slug>.md   one frontmatter-markdown doc each
-//   <project>/.kleron/board/<id>-<slug>.md  cards, linkable but owned by Kanban
-//
-// Design notes (mirrors KanbanService):
-//  - Paths resolve per call against a PM root via an injected resolver. The
-//    `wikiService` singleton resolves the visible space's (getPmRoot); anything
-//    bound to another space takes `new WikiService(() => root)`. Worktree
-//    agents never write the vault into their worktrees.
-//  - Writes are atomic (tmp in the same dir, then rename).
-//  - I/O is async (fs.promises). Writes queue per PM root (`serialByKey`), so
-//    two edits to one doc can't interleave and lose one; reads don't queue.
-//  - A wiki doc's filename (`name`) is its stable link identity and is NEVER
-//    renamed on a title edit — unlike a card, whose file is owned by Kanban.
-//  - Unknown frontmatter keys round-trip verbatim (`doc.extra`).
-//  - Every path is confined to the vault (path-traversal guard).
-//  - Electron-free so it is unit-testable in a node environment; the chokidar
-//    watcher + `wiki:changed` broadcast live in WikiWatcher.ts (Phase A2).
-//
-// Link index: an in-memory cache keyed by node id keeps a {node, body} entry per
-// wiki doc and board card. It is built lazily, mutated incrementally per file
-// (`indexFile`/`removeFile` — the watcher's hooks), and invalidated on local
-// mutations. Resolution and backlinks are derived from the cache on demand.
-// Caches are keyed by root (WS35-10). A root a WikiWatcher keeps fresh shares
-// one cache across every instance bound to it; any other root's cache lives on
-// the instance and is dropped when that instance resolves another root.
-// =============================================================================
+// Writes are atomic and queue per PM root, so two edits to one doc can't interleave. Every path is
+// confined to the vault. A wiki doc's filename is its link identity and is never renamed on a
+// title edit. Electron-free; the watcher lives in WikiWatcher.ts.
 
 import fs from 'fs/promises'
 import type { Dirent } from 'fs'
@@ -135,8 +107,6 @@ export class WikiService {
     return serialByRoot(this.root(), task)
   }
 
-  // ── Path helpers ───────────────────────────────────────────────────────────
-
   /** Absolute project root; throws if no project is open. */
   private root(): string {
     const root = this.resolveRoot()
@@ -172,8 +142,6 @@ export class WikiService {
     const rel = path.relative(this.vaultDir(), absPath)
     return rel.replace(/\.md$/i, '').split(path.sep).join('/')
   }
-
-  // ── Initialization ─────────────────────────────────────────────────────────
 
   /** True when the vault directory exists. */
   async isInitialized(): Promise<boolean> {
@@ -212,8 +180,6 @@ export class WikiService {
   async init(): Promise<void> {
     return this.ensureVault()
   }
-
-  // ── CRUD ───────────────────────────────────────────────────────────────────
 
   /** All wiki docs, sorted by title (case-insensitive). Empty before the vault exists. */
   async list(): Promise<WikiDoc[]> {
@@ -339,8 +305,6 @@ export class WikiService {
     })
   }
 
-  // ── Link index ───────────────────────────────────────────────────────────────
-
   /** Build (or return) the node/body cache spanning wiki docs + board cards. */
   private async ensureCache(): Promise<LinkCache> {
     const cached = this.cachedIndex()
@@ -458,8 +422,6 @@ export class WikiService {
     return { outlinks, backlinks, broken }
   }
 
-  // ── Search ───────────────────────────────────────────────────────────────────
-
   /** Scored title + content search over the vault (no external dependency). */
   async search(query: string): Promise<WikiSearchResult[]> {
     const terms = searchTerms(query)
@@ -472,8 +434,6 @@ export class WikiService {
     }
     return results.sort((a, b) => b.score - a.score || a.title.localeCompare(b.title))
   }
-
-  // ── Internals: nodes ─────────────────────────────────────────────────────────
 
   private async nodes(): Promise<WikiIndexNode[]> {
     return [...(await this.ensureCache()).values()].map((e) => e.node)
@@ -580,8 +540,6 @@ export class WikiService {
     return path.basename(absPath).split('-')[0]
   }
 
-  // ── Internals: resolution ────────────────────────────────────────────────────
-
   /**
    * Resolve a link target across the precedence tiers:
    *   wiki filename → card filename → card title → ULID-prefix → broken.
@@ -620,8 +578,6 @@ export class WikiService {
     return this.resolveTarget(target, nodes).target
   }
 
-  // ── Internals: parsing ───────────────────────────────────────────────────────
-
   private async parseDocFile(absPath: string): Promise<WikiDoc> {
     const raw = await fs.readFile(absPath, 'utf8')
     const { data, content } = parseFrontmatter(raw)
@@ -658,8 +614,6 @@ export class WikiService {
     return this.nameForPath(this.vaultPathFor(trimmed))
   }
 }
-
-// ── Module-level helpers ───────────────────────────────────────────────────────
 
 /**
  * Serialize a doc to frontmatter-markdown with a stable key order (clean git

@@ -5,18 +5,9 @@ import { atHub } from '@renderer/composables/hubState'
 import { shownSpaceId } from '@renderer/composables/spaceScope'
 import { useAppStore } from '@renderer/stores/app'
 
-// ---------------------------------------------------------------------------
-// Test harness for chat-store + stdoutParser characterization
-// ---------------------------------------------------------------------------
-//
-// The renderer is a plain Vue 3 SPA whose only runtime boundary is `window.api`
-// (the contextBridge IPC surface). These tests stub that boundary with vi.fn()s
-// and drive the *real* chat store and the *real* `stdoutParser` ingestion path,
-// so the suite locks observable behavior — not an approximation of it.
-//
-// Event-style IPC methods (`onParserEvent`, `onStreamIdleEnd`, …) capture their
-// callbacks; the returned `emit*` helpers invoke them, simulating main-process
-// stream events arriving in the renderer.
+// Test harness for chat-store and stdoutParser characterization. It stubs window.api, the only
+// runtime boundary, with vi.fn()s and drives the real chat store and parser. The emit helpers
+// invoke the captured event callbacks.
 
 type Handler<T> = (payload: T) => void
 
@@ -61,7 +52,6 @@ export function createApiMock(): ApiMock {
   const api = {
     platform: 'linux',
 
-    // ── event subscriptions (capture callbacks) ──
     onParserEvent: register(parser),
     onParserCost: register(cost),
     onParserHandoff: register(handoff),
@@ -73,21 +63,19 @@ export function createApiMock(): ApiMock {
     onSquadChanged: vi.fn(() => () => {}),
     onUsageUpdate: vi.fn(() => () => {}),
 
-    // ── squad (Needs you reads its asks beside the tiles' statuses) ──
     squadStatus: vi.fn(async () => [] as unknown[]),
     squadAsks: vi.fn(async () => [] as unknown[]),
     squadSummary: vi.fn(async () => null),
     squadList: vi.fn(async () => ({ familiars: [], broken: [], removedBuiltIns: [] })),
 
-    // ── chat DB ──
     chatCreateConversation: vi.fn(async () => {}),
     chatUpdateConversation: vi.fn(async () => {}),
     chatAddMessage: vi.fn(async () => {}),
     chatSaveUnfinished: vi.fn(async () => true),
     chatUpdateMessage: vi.fn(async () => true),
-    // Overloaded like the real bridge (WS20-2/9): a paged call (options passed)
-    // resolves to a { messages, hasMore, nextBeforeSortOrder } envelope; a bare
-    // call resolves to the legacy full-history array.
+    // Overloaded like the real bridge: a paged call (options passed) resolves to a { messages,
+    // hasMore, nextBeforeSortOrder } envelope, and a bare call resolves to the legacy full-history
+    // array.
     chatGetMessages: vi.fn(async (_id: string, options?: unknown) =>
       options
         ? ({ messages: [], hasMore: false, nextBeforeSortOrder: null } as unknown)
@@ -136,15 +124,13 @@ export function createApiMock(): ApiMock {
     chatRecordCompaction: vi.fn(async () => 1),
     chatUpdateCompactionCheckpoint: vi.fn(async () => ({ ok: true })),
 
-    // ── electron-store ──
     storeGet: vi.fn(async () => null as unknown),
     storeSet: vi.fn(async () => {}),
     storeSetSync: vi.fn(() => {}),
 
-    // ── provider usage (a finished turn pings the poller) ──
+    // A finished turn pings the provider usage poller.
     usageActivity: vi.fn(async () => {}),
 
-    // ── claude stream session ──
     claudeStreamIsAlive: vi.fn(async () => false),
     claudeStreamGetAgent: vi.fn(async () => null),
     claudeStreamLostResume: vi.fn(async () => false),
@@ -162,7 +148,6 @@ export function createApiMock(): ApiMock {
 
     fsExists: vi.fn(async () => ({ exists: true })),
 
-    // ── worktrees ──
     worktreeList: vi.fn(async () => [] as unknown[]),
     worktreeChanges: vi.fn(async () => ({ files: [] as unknown[] })),
     worktreeChurn: vi.fn(async () => ({ files: 0, additions: 0, deletions: 0 })),
@@ -176,7 +161,7 @@ export function createApiMock(): ApiMock {
       createdAt: '2026-06-01T00:00:00Z'
     })),
 
-    // ── spaces (WS35-11): every open succeeds, ids follow the path ──
+    // Every spaceOpen call succeeds, and space ids follow the path.
     projectClaimHolder: vi.fn(async () => null),
     spaceOpen: vi.fn(async (input: { path: string }) => ({
       ok: true,
@@ -189,24 +174,21 @@ export function createApiMock(): ApiMock {
     workspaceGet: vi.fn(async () => null as unknown),
     spacesUpsert: vi.fn(async () => {}),
 
-    // ── terminals ──
     terminalKill: vi.fn(),
     terminalSpawn: vi.fn(async () => {}),
     onTerminalExit: vi.fn(() => () => {}),
     terminalInterrupt: vi.fn(),
     terminalListShells: vi.fn(async () => [] as unknown[]),
 
-    // ── ollama ──
     ollamaListModels: vi.fn(async () => ({ ok: true, result: [] as unknown[] })),
     chatTitleFromModel: vi.fn(async () => null as string | null),
     ollamaChatStream: vi.fn(async () => ({ ok: true })),
     ollamaChatAbort: vi.fn(),
     ollamaGenerate: vi.fn(async () => ({ ok: false, error: { message: 'unavailable' } })),
 
-    // ── notifications (main applies the gate) ──
+    // The main process applies the notification gate.
     notify: vi.fn(),
 
-    // ── misc ──
     popoutList: vi.fn(async () => [] as string[]),
     popoutCloseAll: vi.fn(async () => {}),
     popoutCreate: vi.fn(async () => null),
@@ -238,7 +220,6 @@ export function createApiMock(): ApiMock {
   }
 }
 
-/** Install the mock as the global `window.api`. */
 export function installApi(mock: ApiMock): void {
   ;(globalThis as unknown as { window: { api: unknown } }).window.api = mock.api
 }
@@ -246,9 +227,8 @@ export function installApi(mock: ApiMock): void {
 let pinia: Pinia | null = null
 
 /**
- * Fresh pinia + installed api mock for each test. Returns the harness. The
- * last test's pinia is disposed, so its stores' space lifecycle callbacks go
- * with it.
+ * Gives each test a fresh pinia and api mock. The previous test's pinia is disposed, so its
+ * stores' space lifecycle callbacks go with it.
  */
 export function setupHarness(): ApiMock {
   if (pinia) disposePinia(pinia)
@@ -262,10 +242,8 @@ export function setupHarness(): ApiMock {
 }
 
 /**
- * Show a project's space (its stores' state only, no lifecycle) and leave the
- * Hub, as when a space's chat panel has focus. The Hub chat keeps its own
- * focus and list, so space-side tests need this. The space id follows the
- * path, as the `spaceOpen` mock's does.
+ * Shows a project's space state without lifecycle and leaves the Hub, as when a space's chat has
+ * focus. Space-side tests need this because the Hub chat keeps its own focus and list.
  */
 export function openSpace(path = '/projects/a'): void {
   shownSpaceId.value = `space:${path}`
@@ -296,10 +274,9 @@ export function streamTerminal(convId: string): string {
 }
 
 /**
- * Let one animation frame elapse so the chat store's batched streaming deltas
- * flush into reactive `parts` (WS20-5). `appendPart` now buffers per terminal
- * and applies once per rAF; the node test env stubs rAF as a 0ms macrotask
- * (see vitest.setup.ts), so awaiting a macrotask observes the flushed parts.
+ * Lets one frame's batched streaming deltas flush into reactive parts: appendPart buffers per
+ * terminal and applies once per rAF. The node test env stubs rAF as a 0ms macrotask
+ * (vitest.setup.ts), so awaiting one macrotask observes the flush.
  */
 export function flushFrame(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0))

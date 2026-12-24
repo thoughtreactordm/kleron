@@ -1,24 +1,7 @@
-// =============================================================================
-// Close guard (WS24-13) — lets the renderer ask about unapplied chat worktree
-// changes before the main window closes or the app quits.
-// =============================================================================
-// The guard runs on the window's `close` event (the X button, and on Linux and
-// Windows the path every quit takes) and on Kleron's own Quit entries (the macOS
-// app menu and the tray). It deliberately never cancels `before-quit`: other
-// `before-quit` listeners (PTYs, previews) run regardless of preventDefault, so a
-// quit cancelled there would still tear half the app down.
-//
-// Every quit Kleron starts passes the guard before `app.quit()`. A `before-quit`
-// the guard hasn't approved therefore came from outside: SIGTERM or SIGINT
-// (Electron turns both into a quit, before any Node signal handler runs), OS
-// logout, or the macOS dock. Those go through unasked; cancelling them would
-// leave a process only SIGKILL can stop.
-//
-// If the renderer never answers (crashed, hung, mid-reload, or a check that
-// stalls), the close goes ahead after a short timeout, so nothing in the
-// renderer can trap the window. The renderer stops that timeout (`close-ack`)
-// only once it shows a prompt that waits on the user.
-// =============================================================================
+// Lets the renderer confirm before the window closes or the app quits. Never cancels
+// `before-quit`: other listeners run regardless, so a cancelled quit would half-tear the app.
+// Signal and logout quits pass through. Without a renderer answer the close proceeds after a
+// timeout.
 
 import { app, type BrowserWindow } from 'electron'
 import { onIpcMessage } from '../ipc/typedIpc'
@@ -53,7 +36,7 @@ export function mayClose(win: BrowserWindow | null, viaQuit: boolean): boolean {
   if (viaQuit) quitting = true
   if (!pending) {
     pending = true
-    // A window hidden to the tray (Familiar, §5.9) can't show its prompt.
+    // A window hidden to the tray (Familiar) can't show its prompt.
     if (!win.isVisible()) win.show()
     win.webContents.send('app:request-close')
     ackTimer = setTimeout(() => {

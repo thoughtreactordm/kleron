@@ -1,23 +1,7 @@
-// =============================================================================
-// diagnostics/chatZoneTrace — who holds the Chat Mode chat-zone role, and why.
-// =============================================================================
-// The chat-zone role (history sidebar, hidden tab strip) is recomputed from
-// Dockview's internal group order: `chatZoneGroup` in stores/layout.ts walks
-// `api.panels`, which is `api.groups` flattened, and `api.groups` is the
-// component's group map in insertion (creation) order, not screen order. When
-// the role lands on the wrong panel, that order is the only state that explains
-// it, and nothing on screen shows it. Every entry here carries it: the groups
-// in Dockview's iteration order, each with its location, header visibility,
-// active panel and panel ids.
-//
-// Reports go through `window.__kleronDiag.report` (tag `chat-zone`, level
-// info) so they land in the diagnostics JSONL beside the dock health probes.
-// In packaged builds that sink is only on when `diagnostics.mode` is `on`.
-//
-// Imports nothing from stores or components: callers hand over the Dockview
-// api and the few store values that matter, so this stays out of the store
-// import graph (see install.ts's header for why that matters).
-// =============================================================================
+// Chat-zone role trace. The role is recomputed from Dockview's group order (`chatZoneGroup` walks
+// `api.panels`, which is the groups flattened, in creation order, not screen order), so each entry
+// snapshots the groups in that order. Imports no stores or components, to keep out of the store
+// import graph.
 
 import type { DockviewApi, DockviewGroupPanel } from 'dockview-core'
 import type { DiagReport } from '@shared/diagnostics'
@@ -103,10 +87,9 @@ export function describeOrder(dock: DockSnapshot | null): string {
 }
 
 /**
- * Pure builder, unit-tested; `traceChatZone` is the side-effecting wrapper.
- * The snapshot is spread into `data` rather than nested: main's `compactData`
- * stringifies anything three levels deep, and `groups[i].panels` (the full
- * panel ids) must survive as an array.
+ * Pure builder, unit-tested; `traceChatZone` is the side-effecting wrapper. The snapshot is spread
+ * into `data`, not nested: main's `compactData` stringifies anything three levels deep, and
+ * `groups[i].panels` (full panel ids) must stay an array.
  */
 export function chatZoneReport(input: ChatZoneTraceInput): DiagReport {
   const dock = snapshotDock(input.api)

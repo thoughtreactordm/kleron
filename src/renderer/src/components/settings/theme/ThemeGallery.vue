@@ -97,7 +97,6 @@
           :data-theme-card="theme.key"
           @click="theme.select()"
         >
-          <!-- Mini 2-pane window preview -->
           <div
             class="flex h-16 flex-col overflow-hidden border-b p-1.5"
             :style="{
@@ -106,7 +105,6 @@
             }"
             aria-hidden="true"
           >
-            <!-- Titlebar -->
             <div class="mb-1 flex items-center justify-between gap-1 px-0.5">
               <div class="flex items-center gap-1">
                 <span
@@ -128,9 +126,7 @@
               />
             </div>
 
-            <!-- 2-pane body -->
             <div class="flex min-h-0 flex-1 gap-1">
-              <!-- Sidebar -->
               <div
                 class="flex w-1/4 flex-col gap-1 rounded-sm p-1"
                 :style="{ backgroundColor: theme.preview.muted }"
@@ -149,7 +145,6 @@
                 />
               </div>
 
-              <!-- Main panel -->
               <div
                 class="flex flex-1 flex-col justify-between rounded-sm border p-1.5"
                 :style="{
@@ -187,7 +182,6 @@
             </div>
           </div>
 
-          <!-- Card footer -->
           <div class="flex items-center justify-between gap-1.5 px-2.5 py-1.5">
             <span class="truncate text-xs font-medium text-highlighted">{{ theme.label }}</span>
             <UIcon

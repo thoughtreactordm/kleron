@@ -9,25 +9,10 @@ import {
 } from '../../shared/adapters/markerGrammar'
 
 /**
- * Streaming scanner for the Kleron marker-fallback grammar.
- *
- * Contract (see `src/shared/adapters/markerGrammar.ts`):
- * - Feed chunks as they stream; `state` carries fence/partial-marker state
- *   across calls, so a directive (or fence) split across chunks parses once.
- * - Returns parsed directives plus the chunk text with directives stripped
- *   (`cleanedText`) — what the chat should display.
- * - Directives inside fenced code blocks (``` ``` ```) are ignored, left as-is
- *   in the displayed text.
- * - Both the glyph form (`⟦KLERON:…⟧`) and the ASCII alias (`[[KLERON:…]]`) are
- *   accepted; a directive opened with one form must close with that form's
- *   closer.
- *
- * Robustness notes:
- * - The payload boundary is found by brace-matching the JSON object (string- and
- *   escape-aware), not by scanning for the closer — so a `]]` or `⟧` inside the
- *   JSON can't truncate an ASCII/glyph directive early.
- * - A malformed directive (no `{`, bad JSON, unknown verb, missing closer where
- *   one is required) is left verbatim in `cleanedText` so nothing is dropped.
+ * Streaming marker scanner. `state` carries fence and partial-marker state across chunks, so a
+ * split directive parses once. Directives inside code fences stay as displayed text. Malformed
+ * directives are kept verbatim; the payload ends by brace-matching, so a `]]` or `⟧` inside JSON
+ * can't cut it short.
  */
 
 const FENCE = '```'
@@ -68,10 +53,9 @@ function skipWs(s: string, from: number): number {
 }
 
 /**
- * Length of the trailing run of `buf` that is a non-empty proper prefix of a
- * sentinel we must not split (the fence, and — outside a fence — either opener).
- * That tail is carried to the next chunk rather than displayed, so a sentinel
- * straddling a chunk boundary still matches.
+ * Length of the trailing run of `buf` that is a proper prefix of a sentinel (the fence, plus
+ * either opener outside a fence). That tail is carried to the next chunk, so a sentinel straddling
+ * a chunk boundary still matches.
  */
 function tailCarryLen(buf: string, inFence: boolean): number {
   const sentinels = inFence ? [FENCE] : [FENCE, OPEN_GLYPH, OPEN_ASCII]
@@ -140,10 +124,8 @@ export function scanMarkers(chunk: string, state: MarkerScanState): MarkerScanRe
     const closes = afterJson !== -1 && buf.startsWith(closeTok, afterJson)
 
     if (!closes) {
-      // Not yet a complete directive. If the rest of `buf` could still be the
-      // head of one (no later opener/fence has appeared because this branch only
-      // runs when an opener is next), carry from the opener for the next chunk.
-      // Otherwise it is malformed — keep the opener verbatim and move past it.
+      // Not yet a complete directive: carry from the opener to the next chunk. Otherwise it is
+      // malformed, so keep the opener verbatim and move past it.
       const incomplete = braceAt === -1 || jsonEnd === -1 || afterJson >= n
       if (incomplete) {
         carry = buf.slice(openAt)
@@ -193,18 +175,10 @@ export function flushMarkerScan(state: MarkerScanState): string {
   return rest
 }
 
-// ---------------------------------------------------------------------------
-// Native JSON tool-call fallback
-// ---------------------------------------------------------------------------
-
 /**
- * Post-stream fallback: scan the full response text for JSON objects that match
- * native tool-call shapes (OpenAI-style function calls). Called only when the
- * streaming marker scanner found no `⟦KLERON:…⟧` directives — "meets small
- * models where they are" by recognizing the JSON format they're trained on.
- *
- * Handles both bare inline JSON and JSON inside fenced code blocks.
- * Not streaming-aware — operates on the complete response text.
+ * Post-stream fallback, run only when the streaming scanner found no `⟦KLERON:…⟧` directives.
+ * Scans the complete text for OpenAI-style JSON tool calls, bare or inside fences. Not
+ * streaming-aware.
  */
 export function scanNativeJsonToolCalls(text: string): {
   directives: MarkerDirective[]

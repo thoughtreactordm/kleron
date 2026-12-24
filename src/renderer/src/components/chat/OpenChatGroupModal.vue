@@ -58,9 +58,7 @@ export interface OpenChatGroupItem {
   count: number
 }
 
-/**
- * Group picker opened by the `Chat: Open Group…` command palette entry (WS57-2).
- */
+/** Group picker opened by the `Chat: Open Group…` command palette entry. */
 defineProps<{
   groups: OpenChatGroupItem[]
 }>()

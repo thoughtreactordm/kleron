@@ -67,14 +67,12 @@
     </button>
   </div>
 
-  <!-- Expanded borderless column -->
   <div
     v-else
     class="flex flex-col flex-1 min-w-66 max-h-full scroll-m-3"
     :data-column-id="column.id"
     data-column-collapsed="false"
   >
-    <!-- Borderless column header -->
     <div
       class="group flex items-center gap-1.5 px-1.5 py-1 mb-1 shrink-0 rounded-md transition-colors"
       :class="{ 'bg-primary/5': isColumnSelected }"
@@ -189,8 +187,8 @@
       </div>
     </div>
 
-    <!-- Top inline quick-add (triggered via header '+' or Enter on selected column).
-         Blur only closes when the input is empty so typed text is never lost unexpectedly. -->
+    <!-- Opened by the header '+' or Enter on the selected column. Blur closes it only when the input
+         is empty, so typed text is never lost. -->
     <div
       v-if="adding"
       class="px-1.5 pb-2 shrink-0"
@@ -240,7 +238,6 @@
       </div>
     </div>
 
-    <!-- Borderless drop zone -->
     <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events, kleron-a11y/no-static-element-interactions -- mouse shortcut for the header select button; drop zone otherwise -->
     <div
       class="fx-well flex flex-col min-h-0 flex-1 rounded-lg overflow-hidden transition-colors"
@@ -256,7 +253,6 @@
       @dragleave="onColumnDragLeave"
       @drop="onColumnDrop($event, column.id)"
     >
-      <!-- Grouped by workstream inside the column -->
       <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events, kleron-a11y/no-static-element-interactions -- mouse shortcut for the header select button -->
       <div
         v-if="showWorkstreamGroups"
@@ -287,7 +283,6 @@
         />
       </div>
 
-      <!-- Flat card list -->
       <TransitionGroup
         v-else
         ref="listRef"
@@ -397,7 +392,6 @@ const workstreamsEnabled = computed(() => settingsStore.get('workstreams.enabled
 const adding = computed(() => kanban.addingInColumnId === props.column.id)
 const newCardTitle = ref('')
 
-// Display list: the column's visible cards in its display sort.
 const columnCards = computed(() => kanban.sortColumnCards(props.column.id, props.cards))
 
 // In-column workstream grouping: auto-hidden when scoped to a single workstream.
@@ -463,7 +457,6 @@ const countLabel = computed(() =>
   filterActive.value ? `${columnCards.value.length}/${totalCount.value}` : String(totalCount.value)
 )
 
-// ── per-column sort ───────────────────────────────────────────────────────────
 const sort = computed(() => kanban.columnSortFor(props.column.id))
 const sortActive = computed(() => kanban.isColumnSorted(props.column.id))
 
@@ -570,9 +563,8 @@ function startAdd(): void {
 const BUILT_IN_SCOPES = new Set(['all', 'live', 'triage', 'workstreams'])
 
 /**
- * Workstream tag assigned by quick-add:
- * - When the Scope Deck is narrowed to a workstream, always assign to that stream.
- * - Otherwise, only auto-assign when `forceAssignment` is enabled (last-used, else first).
+ * Quick-add assigns a workstream tag: the scoped stream when the Scope Deck is narrowed to one,
+ * otherwise the last-used or first stream, and only when `forceAssignment` is enabled.
  */
 const quickAddTargetWorkstream = computed<{ tag: string; reason: 'scope' | 'forced' } | null>(
   () => {

@@ -135,8 +135,6 @@ describe('kiroPolicyDenial', () => {
   })
 })
 
-// ── KiroPermissions lifecycle ────────────────────────────────────────────────
-
 const SESSION = 'sess_test'
 
 function request(

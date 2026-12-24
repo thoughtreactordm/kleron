@@ -1,11 +1,6 @@
-// CodexExecSession — multi-turn Codex chat over `codex exec` / `codex exec
-// resume`. Turn 1 spawns `codex exec --json … -` and captures the thread id
-// from `thread.started`; later turns spawn `codex exec resume <threadId> …`.
-// The thread id is the resume anchor (Codex's `claudeSessionId` analogue).
-// Session lifecycle, MCP bridge, and idle expiry live in PerTurnCliSession.
-//
-// Plan flow is emulated (prompt discipline + kleron_propose_plan), not
-// CLI-enforced — the renderer prepends the plan prompt at send time.
+// Multi-turn Codex chat over `codex exec`: the thread id from `thread.started` is the resume
+// anchor for later turns. Plan mode is emulated (prompt discipline and kleron_propose_plan), not
+// CLI-enforced; the renderer prepends the plan prompt at send time.
 
 import path from 'path'
 import { squadWorktreeOf } from '../../familiar/squad/squadHooks'
@@ -21,10 +16,9 @@ import { NOTIFICATIONS_IPC, type NotificationToast } from '../../../shared/notif
 import { PerTurnCliSession, type PerTurnSessionEntry } from '../perTurnCliSession'
 
 /**
- * How a chat turn's Codex is sandboxed. Sandboxed, the `-c` config keys work
- * on `codex exec resume` too, which has no `--sandbox` flag (codex-cli 0.168:
- * both validate `sandbox_mode`). `siblings` are the workspace's other folders:
- * writable, but their `.git` stays read-only, so a turn can't commit there.
+ * Sandboxed, the `-c` keys work on `codex exec resume` too, which has no `--sandbox` flag
+ * (codex-cli 0.168: both validate `sandbox_mode`). `siblings` are writable, but their `.git` stays
+ * read-only, so a turn can't commit there.
  */
 export function codexChatSandboxArgs(
   sandboxed: boolean,
@@ -41,15 +35,9 @@ export function codexChatSandboxArgs(
 }
 
 /**
- * The git dirs a sandboxed Codex must write for `git add` / `git commit` to
- * work in `cwd`. Codex keeps `.git` read-only even inside a writable root, and
- * in a linked worktree it also keeps the worktree's own git dir read-only, so
- * a worktree needs both its git dir and the shared one (verified on codex-cli
- * 0.168, WS11-10). This also makes `.git/hooks` and `.git/config` writable.
- *
- * A squad worktree gets none: its git dir holds the Familiar's pre-push hook,
- * which a sandboxed run must not be able to rewrite. Its commits fail as
- * before. Outside a checkout there is nothing to add.
+ * Codex keeps `.git` read-only even in a writable root, and a linked worktree's own git dir too,
+ * so both are needed for `git add` and `git commit` (codex-cli 0.168). A squad worktree gets none:
+ * its git dir holds the Familiar's pre-push hook, which a sandboxed run must not rewrite.
  */
 export function codexGitWritableRoots(cwd: string | undefined): string[] {
   const dirs = codexWritableGitDirs(cwd)
@@ -67,8 +55,8 @@ export interface CodexSessionEntry extends PerTurnSessionEntry {
   /** Whether the turn in flight runs sandboxed: read once per turn, before its spawn. */
   sandboxed?: boolean
   /**
-   * The git command keys and hooks before a sandboxed turn that may write the
-   * repo's git dirs, put back after it (spec-agent-sandboxing S9).
+   * Snapshots the git command keys and hooks before a sandboxed turn that may write the repo's git
+   * dirs, and puts them back after it.
    */
   gitGuard?: { dirs: GitDirs; snapshot: GitConfigSnapshot }
 }
@@ -96,7 +84,7 @@ export class CodexExecSession extends PerTurnCliSession<CodexSessionEntry> {
     if (entry.effort) args.push('-c', `model_reasoning_effort="${entry.effort}"`)
     args.push(...entry.mcpArgs, ...entry.gateArgs)
     if (entry.resumeId) args.push(entry.resumeId)
-    args.push('-') // read the prompt from stdin
+    args.push('-')
     return args
   }
 

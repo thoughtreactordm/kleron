@@ -1,49 +1,7 @@
 /**
- * An ACP agent's `session/request_permission` → Kleron's permission card, for
- * every ACP chat (spec `kiro-cli-acp-integration`, "Permissions and security",
- * KIRO-5).
- *
- * Each request:
- *
- * 1. **Is correlated.** Its JSON-RPC id, ACP session id and `toolCallId` travel
- *    into the log, and the card carries the `toolCallId` as `toolUseId`. A
- *    request naming another session is refused.
- * 2. **Meets Kleron's policy first.** {@link acpPolicyDenial} runs the shared
- *    execution helper on the tool call's standard ACP `kind`, `locations` and
- *    `rawInput`, merged from the `tool_call` updates that preceded the request.
- *    A denial is answered with the agent's `reject_once` at once and shown as a
- *    `policyDenied` card that no UI path can turn into an allow.
- * 3. **Otherwise claims the conversation's one blocking-interaction slot** (the
- *    broker every blocking card shares, via `requestKleronDecision`) and shows
- *    the agent's options exactly as supplied. A second request while a card is
- *    live is refused with `reject_once`, never stacked.
- * 4. **Is answered with a once-option only.** Kleron never selects a `*_always`
- *    option, so it never writes persistent consent. A deny from either side
- *    stays a deny.
- *
- * Cancel, stop and crash answer every pending request `cancelled` and drop its
- * card. A decision that arrives after that is a logged no-op. Nothing waits
- * forever: the card times out on the shared interaction timeout.
- *
- * A Familiar run's tool gate (WS31-9) sees every request first, before
- * anything below: {@link acpGateCalls} maps it into the gate's calls, and a
- * refusal is the agent's `reject_once`. The reply carries no reason, so the
- * run prompt says what a rejection means (`gatedRunPromptNote`).
- *
- * ACP agents ask before MCP calls, Kleron's own included. A call to the Kleron
- * MCP server this process was given (WS28-8) is allowed once without a card,
- * like Cursor's `--approve-mcps`: those tools carry Kleron's own gates (mode,
- * preview grants, their own question and plan cards). The dialect decides what
- * counts as one ({@link AcpPermissionDialect.isOwnMcpCall}).
- *
- * What a request says beyond standard ACP (a vendor `_meta`, an agent's own
- * argument names) reaches this module only as {@link AcpPermissionMeta}, read
- * by the dialect. It is a display hint and never feeds the policy, except the
- * shell `command`, which can only narrow what runs: the card shows that exact
- * string.
- *
- * Electron-free (vitest has no electron stub); `AcpChatSession` owns one
- * instance per conversation and the app injects `requestKleronDecision`.
+ * Answers ACP `session/request_permission` for every ACP chat. Kleron's policy is checked before
+ * the user is asked: a denial is answered `reject_once` with no way to allow it. Only once-options
+ * are sent, so no persistent consent is written. A second live request is refused.
  */
 import type {
   JsonRpcId,
@@ -126,9 +84,9 @@ export type AcpDecide = (opts: {
 }) => Promise<PermissionDecision>
 
 /**
- * A main-side {@link PermissionHandler} as the decide step (WS31-8): no card,
- * no broker slot. A handler failure is a deny, so the agent gets `reject_once`
- * rather than a cancellation. `id` prefixes the request ids (`kiro-gate:1`).
+ * A main-side {@link PermissionHandler} as the decide step: no card, no broker slot. A handler
+ * failure is a deny, so the agent gets `reject_once` rather than a cancellation. `id` prefixes the
+ * request ids (`kiro-gate:1`).
  */
 export function acpHandlerDecide(handler: PermissionHandler, id: string): AcpDecide {
   let seq = 0
@@ -177,7 +135,7 @@ export interface AcpPermissionsOptions {
   kleronMcpServer?(): string | undefined
   /** All MCP server names attached to the live process (used for name parsing only). */
   mcpServers?(): readonly string[] | undefined
-  /** Decides every request before the Kleron MCP auto-allow, the policy and `decide` (WS31-9). */
+  /** Decides every request before the Kleron MCP auto-allow, the policy and `decide`. */
   toolGate?: ToolGate
   log(event: string, meta?: Record<string, unknown>): void
 }
@@ -245,10 +203,9 @@ function toolPaths(call: AcpToolCall, ctx: Ctx): Set<string> {
 }
 
 /**
- * A permission request as the tool gate's calls (spec-familiar §14.1): a shell
- * call by the exact command the agent will run, an MCP call by the agent's
- * resolved identity, a file tool one call per path it names, and a turn
- * review one write per file it keeps. Anything else goes by its ACP `kind`.
+ * A permission request as the tool gate's calls: a shell call by the exact command the agent will
+ * run, an MCP call by the agent's resolved identity, a file tool one call per path it names, and a
+ * turn review one write per file it keeps. Anything else goes by its ACP `kind`.
  */
 export function acpGateCalls(call: AcpToolCall, meta: Meta, cwd: string, ctx: Ctx): ToolGateCall[] {
   const input = acpToolInput(call, { cwd, ...ctx })
@@ -300,11 +257,9 @@ function gateAcpRequest(
 }
 
 /**
- * Kleron's verdict on a permission request, before anyone sees it: the
- * refusal reason, or null when the user may decide. Shell is checked for its
- * command and cwd; a file tool for every path it names, failing closed when
- * it names none. Other tools (MCP, search, Kiro's turn review) are the
- * user's call.
+ * Kleron's verdict on a permission request before anyone sees it: the refusal reason, or null when
+ * the user may decide. Shell is checked by command and cwd; a file tool by every path it names,
+ * failing closed when it names none. Other tools are the user's call.
  */
 export function acpPolicyDenial(
   call: AcpToolCall,

@@ -1,16 +1,7 @@
-// familiar/policy/shell.ts — split a shell command into the simple commands it
-// would run, so every one of them can be classified (spec-familiar §5.7: the
-// strictest segment wins). Kiro, for one, sends `cd <root> && git push …` as a
-// single command.
-//
-// This is a lexer, not a shell. It knows enough POSIX syntax to find every
-// command a string can start: chaining (`&&`, `||`, `;`, `|`, `&`, newlines),
-// subshells, `$(…)`, backticks and process substitution (their contents become
-// segments too), quoting, escapes, comments, redirections and heredoc bodies.
-// Anything it cannot read with confidence makes the whole parse `opaque`,
-// which the classifier treats as `shell-other`.
+// Splits a shell command into the simple commands it would run, so each can be classified (the
+// strictest wins). This is a lexer, not a shell: input it cannot read with confidence sets
+// `opaque`, which the classifier treats as `shell-other`.
 
-/** One simple command. */
 export interface ShellSegment {
   /** Words after quote removal. A substitution leaves the placeholder `$(…)`. */
   words: string[]
@@ -310,7 +301,6 @@ class Lexer {
   }
 }
 
-/** Split `command` into the simple commands it would run. */
 export function parseShell(command: string): ShellParse {
   const lexer = new Lexer(command, 0)
   lexer.run()

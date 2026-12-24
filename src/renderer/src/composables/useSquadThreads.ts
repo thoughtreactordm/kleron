@@ -1,20 +1,6 @@
-// Each Familiar's one ongoing Hub thread, on the window side (WS37-8,
-// spec-familiar-squad §7: R12, R23, R25, U15).
-//
-// A thread is a Hub chat with `origin: { kind: 'squad', familiar }`. Main gives
-// its turns the Familiar (steer, read-only gate, `kleron_squad_start_job`).
-// The window owns its messages, like every chat's, so the windowed sort order
-// holds:
-// - job lines from main land here as system rows;
-// - `!name …` in a Hub chat goes to that Familiar's thread, and the Hub chat
-//   keeps a route card that shows the reply (R12);
-// - an unaddressed message the Hub agent passes on (`kleron_squad_message`)
-//   is routed by Jev in main, then delivered the same way;
-// - a message for a Familiar with a running job steers that job: it goes to
-//   the job chat the way typing there would (U15);
-// - `@name …` from the chat app is delivered the same way, and the turn it
-//   starts posts its reply back there as the Familiar (U33);
-// - past its token budget, a thread folds its older talk into a summary (R25).
+// Each Familiar's one ongoing Hub thread: a Hub chat with origin { kind: 'squad', familiar }. Main
+// gives its turns the Familiar. The window owns its messages, so job lines land here as system
+// rows, and a message for a Familiar with a running job steers that job.
 import { computed, ref, watch, type ComputedRef, type Ref } from 'vue'
 import { brandEfforts, clampEffort } from '@shared/agents/chatBounds'
 import {
@@ -51,9 +37,9 @@ import { pickDispatchAgent } from './useHubDispatch'
 import { useSpacesStrip } from './useSpacesStrip'
 
 /**
- * Resolve a Familiar's Hub thread model & effort (SH5, SH6, SH7):
- * Familiar override → Squad default → `chat.defaultModel` (never `stickyComposerSelection`).
- * Parses both catalog `AgentConfig.id` and legacy `brand:model` / `brand` strings.
+ * Resolves a Familiar's Hub thread model and effort: Familiar override, then Squad default, then
+ * `chat.defaultModel` (never `stickyComposerSelection`). Parses both catalog `AgentConfig.id` and
+ * legacy `brand:model` / `brand` strings.
  */
 export function resolveFamiliarThreadModel(
   available: readonly AgentConfig[],
@@ -99,8 +85,8 @@ const creating = new Map<FamiliarId, Promise<string>>()
 const compacting = new Set<string>()
 const staleAfterCompaction = new Set<string>()
 /**
- * Messages from the chat app whose turn's reply goes back there (U33), by
- * message id. The origin is per turn: a later one sent from the Hub isn't here.
+ * Messages from the chat app whose turn's reply goes back there, by message id. The origin is per
+ * turn: a later one sent from the Hub isn't here.
  */
 const fromChatApp = new Map<string, { threadId: string; familiar: FamiliarId }>()
 let installed = false
@@ -163,7 +149,7 @@ export function useSquadThreads(): SquadThreadsApi {
   const settings = useSettingsStore()
   const layout = useLayoutStore()
   const strip = useSpacesStrip()
-  // Send into a chat the way its own composer would (U15: "the same as typing in the job chat").
+  // Send into a chat the way its own composer would, the same as typing in the job chat.
   const { sendOrQueue: sendAsTyped } = useChatSend()
   const { availableAgents, getAgentById, modelLabel } = useAgentConfig()
 
@@ -322,7 +308,7 @@ export function useSquadThreads(): SquadThreadsApi {
     return {}
   }
 
-  /** A message for the squad: to the Familiar named, else to whoever Jev routes it to (R12). */
+  /** A message for the squad: to the Familiar named, else to whoever Jev routes it to. */
   async function deliver(
     text: string,
     familiar?: FamiliarId,
@@ -354,10 +340,9 @@ export function useSquadThreads(): SquadThreadsApi {
   }
 
   /**
-   * The composer's hook, ahead of its own send. A message in a thread whose
-   * Familiar has a running job steers it; `!name …` in a Hub chat (another
-   * Familiar's thread included) goes to that Familiar, with a route card left
-   * where you typed it. True when it was handled.
+   * The composer's hook, ahead of its own send. True when handled. A message in a thread whose
+   * Familiar has a running job steers it; `!name …` in a Hub chat goes to that Familiar, leaving a
+   * route card where you typed it.
    */
   async function intercept(convKey: string | null, queued: QueuedChatMessage): Promise<boolean> {
     const inHubChat = convKey ? chat.inHub(convKey) : atHub.value
@@ -434,7 +419,7 @@ export function useSquadThreads(): SquadThreadsApi {
     }
   }
 
-  /** Fold the thread's older talk into a summary once it's past the budget (R25). */
+  /** Fold the thread's older talk into a summary once it's past the budget. */
   async function maybeCompact(threadId: string): Promise<void> {
     if (compacting.has(threadId) || chat.isStreamingFor(threadId)) return
     const familiar = familiarOfThread(threadId)
@@ -474,8 +459,8 @@ export function useSquadThreads(): SquadThreadsApi {
   }
 
   /**
-   * Post a finished turn's reply to the chat app when the message that started
-   * it came from there (U33). A turn that ended without words isn't mirrored.
+   * Post a finished turn's reply to the chat app when the message that started it came from there.
+   * A turn that ended without words isn't mirrored.
    */
   function mirrorReplies(threadId: string): void {
     const messages = chat.getMessagesFor(threadId)

@@ -1,26 +1,7 @@
-// =============================================================================
-// JSON-RPC over stdio — the base protocol framing
-// =============================================================================
-// Language servers speak JSON-RPC 2.0 framed the way LSP's base protocol
-// specifies: `Content-Length: <bytes>\r\n\r\n<body>`, back to back on one pipe.
-// Nothing about that is server-specific, so it lives here, on its own, with no
-// child process and no Electron in sight — which is also what makes it the one
-// part of the manager that unit-tests in a plain node environment
-// (see [[vitest-no-electron-stub]]).
-//
-// The awkward parts this module exists to absorb:
-//
-//   - **`Content-Length` counts bytes, not characters.** A body with a non-ASCII
-//     identifier in it is longer in bytes than in JS characters, so the stream
-//     is sliced as a `Buffer` and decoded only once a whole body has arrived.
-//     Decoding first and counting characters truncates mid-message.
-//   - **Chunks are not messages.** One `data` event can carry half a header,
-//     three whole messages, or a body split across four reads.
-//   - **A malformed message must not wedge the pipe.** A header without a
-//     length, or a body that is not JSON, is dropped and the stream resyncs at
-//     the next header instead of stalling forever waiting for bytes that will
-//     never make sense.
-// =============================================================================
+// JSON-RPC 2.0 framing for LSP's base protocol (`Content-Length: <bytes>` header, then the body).
+// `Content-Length` counts bytes, so a body is decoded only once complete; decoding first truncates
+// mid-message. A malformed frame is dropped and the stream resyncs at the next header instead of
+// stalling.
 
 export type JsonRpcId = number | string
 
@@ -38,7 +19,6 @@ export interface JsonRpcMessage {
 const HEADER_SEPARATOR = '\r\n\r\n'
 const CONTENT_LENGTH = /^Content-Length:[ \t]*(\d+)[ \t]*$/im
 
-/** Frame `message` for the wire: LSP base-protocol header plus a JSON body. */
 export function encodeMessage(message: JsonRpcMessage): Buffer {
   const body = Buffer.from(JSON.stringify(message), 'utf-8')
   const header = Buffer.from(`Content-Length: ${body.length}${HEADER_SEPARATOR}`, 'ascii')
@@ -61,11 +41,9 @@ export interface MessageStreamOptions {
 }
 
 /**
- * Incremental decoder: feed it raw stdout chunks, get back whole messages.
- *
- * Stateful and single-owner — one instance per child process, discarded with
- * it. `append` returns every message that completed in this chunk, in order,
- * and keeps whatever tail is left for the next one.
+ * Incremental decoder: feed it raw stdout chunks and get back whole messages. Stateful and
+ * single-owner: one instance per child process, discarded with it. `append` returns the messages
+ * completed in each chunk and keeps the tail.
  */
 export class MessageStream {
   private buffer: Buffer = Buffer.alloc(0)
@@ -143,14 +121,8 @@ export class MessageStream {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Message classification
-// ---------------------------------------------------------------------------
-//
-// JSON-RPC distinguishes its three message kinds by which fields are present,
-// not by a tag, and getting that wrong is how a server request ends up
-// resolving a client promise. Spelled out once here so the manager reads as
-// intent rather than field probing.
+// JSON-RPC tells its three message kinds apart by which fields are present, not by a tag. Getting
+// that wrong lets a server request resolve a client promise.
 
 /** A call *from* the server that expects a response (`id` and `method`). */
 export function isServerRequest(
@@ -171,21 +143,14 @@ export function isNotification(
   return typeof message.method === 'string' && (message.id === undefined || message.id === null)
 }
 
-// ---------------------------------------------------------------------------
-// Restart backoff
-// ---------------------------------------------------------------------------
-
 /** Ceiling on the restart delay, so a server that recovers is not punished. */
 const MAX_RESTART_DELAY_MS = 30_000
 const BASE_RESTART_DELAY_MS = 500
 
 /**
- * Delay before restart attempt `attempt` (1-based), doubling from 500ms and
- * capped at 30s.
- *
- * A server that dies on startup — a missing toolchain, an unparseable config —
- * will do it every time, and a fixed retry would respawn it in a tight loop for
- * as long as the file stays open.
+ * Delay before restart attempt `attempt` (1-based): doubles from 500ms, capped at 30s. A server
+ * that dies on startup, such as a missing toolchain or an unparseable config, would otherwise
+ * respawn in a tight loop for as long as the file stays open.
  */
 export function restartDelay(attempt: number): number {
   const exponent = Math.max(0, Math.floor(attempt) - 1)

@@ -1,5 +1,5 @@
-// WS35-10: every live space's PM root is watched, and its events are tagged
-// with that space, so a hidden space's board edit never reloads the visible one.
+// Every live space's PM root is watched, and its events are tagged with that space, so a hidden
+// space's board edit never reloads the visible one.
 import fs from 'fs'
 import os from 'os'
 import path from 'path'

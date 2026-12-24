@@ -1,18 +1,6 @@
-// =============================================================================
-// devServerRun — one dev-server spawn ("run") of a preview session (WS18-8, D8)
-// =============================================================================
-// Every start() of a session is a new run with its own id. A restart from
-// `crashed` used to share one `preview:<id>` registry key and one set of PTY
-// callbacks across runs, so the first run's exit could fail the second run,
-// delete its registry entry, and its URL detector could mount a second view.
-//
-// A run owns its PTY listeners, URL detector and detection watchdog. Its hooks
-// fire only while it is still the session's current run, and it removes its
-// registry entry only if the entry is still its own PTY.
-//
-// Electron-free (node-pty is only a type here) so the gating is unit-tested
-// with a fake PTY.
-// =============================================================================
+// One dev-server spawn (a run) of a preview session, with its own id. Hooks fire only while the
+// run is still the session's current one, and it drops its registry entry only if that entry is
+// its own PTY. Electron-free, so the gating is unit tested with a fake PTY.
 
 import { execFile } from '../platform/process'
 import { createPreviewUrlDetector, type PreviewUrlDetector } from './previewUrlDetector'
@@ -21,7 +9,6 @@ interface Disposable {
   dispose(): void
 }
 
-/** The slice of node-pty's IPty a run needs. */
 export interface RunPty {
   readonly pid: number
   onData(listener: (chunk: string) => void): Disposable
@@ -29,7 +16,6 @@ export interface RunPty {
   kill(signal?: string): void
 }
 
-/** The slice of the shared ptyRegistry a run touches. */
 export interface RunRegistry<T> {
   get(id: string): T | undefined
   set(id: string, term: T): unknown
@@ -41,7 +27,6 @@ export interface DevServerRunOptions<T extends RunPty> {
   ptyId: string
   term: T
   registry: RunRegistry<T>
-  /** True while this run is the session's current one (its id matches). */
   isCurrent: () => boolean
   urlTimeoutMs: number
   /** First localhost URL in the output. Current runs only. */
@@ -91,7 +76,6 @@ export class DevServerRun<T extends RunPty = RunPty> {
     }, opts.urlTimeoutMs)
   }
 
-  /** Still listening, and still the session's current run. */
   live(): boolean {
     return !this.released && this.opts.isCurrent()
   }
@@ -121,7 +105,6 @@ export class DevServerRun<T extends RunPty = RunPty> {
     }
   }
 
-  /** Release, then take the dev server and its children down. */
   kill(): void {
     this.release()
     killProcessTree(this.opts.term)
@@ -129,12 +112,9 @@ export class DevServerRun<T extends RunPty = RunPty> {
 }
 
 /**
- * Kill a PTY's whole process tree (C10). node-pty's kill() signals only the
- * shell: Linux usually takes the job down with the terminal, but nothing
- * guarantees a dev server's children follow on macOS. The shell runs the
- * command with `-c` (no job control), so the tree shares the shell's process
- * group, and the shell leads it (node-pty spawns it with setsid). On Windows,
- * taskkill /T walks the tree.
+ * node-pty's kill() signals only the shell, and nothing guarantees a dev server's children follow
+ * on macOS. The shell runs with `-c` (no job control), so the tree shares its process group, which
+ * the shell leads via setsid. On Windows, taskkill /T walks the tree.
  */
 export function killProcessTree(term: RunPty, platform: NodeJS.Platform = process.platform): void {
   if (platform === 'win32') {

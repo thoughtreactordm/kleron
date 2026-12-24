@@ -1,6 +1,6 @@
 <template>
-  <!-- A Familiar's page (spec-settings-squad SQ4): what it's doing, then its Look and its
-       Domain file. A file that won't load gets the error and an Open file action instead. -->
+  <!-- A Familiar's page: what it's doing, then its Look and its Domain file. A file that won't load
+       gets the error and an Open file action instead. -->
   <div
     v-if="familiar"
     class="space-y-10"
@@ -312,7 +312,7 @@ watch(
 )
 
 function saveLook(look: FamiliarLook): Promise<void> {
-  // The picker keeps the look's tone (R29, U20): the file keeps the animal, fur, accent and tone.
+  // The picker keeps the look's tone: the file keeps the animal, fur, accent and tone.
   return squad.setLook(props.id, {
     species: look.species,
     color: look.color,

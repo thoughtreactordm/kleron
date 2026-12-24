@@ -30,8 +30,8 @@ interface WikiWatcherDependencies {
 type RequiredDependencies = 'service' | 'subscribeKanbanChanged'
 
 /**
- * Keeps WikiService's in-memory index for one PM root synchronized with
- * external vault edits. One instance per watched root (pmWatchers.ts, WS35-10).
+ * Keeps WikiService's in-memory index for one PM root synchronized with external vault edits. One
+ * instance per watched root (pmWatchers.ts).
  */
 export class WikiWatcher {
   private readonly service: WikiIndexService
@@ -73,7 +73,6 @@ export class WikiWatcher {
     this.debounceMs = dependencies.debounceMs ?? 150
   }
 
-  /** Watch `projectPath`'s vault and replace any prior watch. */
   start(projectPath: string): void {
     this.stop()
     this.active = true

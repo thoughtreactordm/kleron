@@ -1,28 +1,6 @@
-// =============================================================================
-// ArtifactStoreService — the `.kleron/artifacts/` data layer (main process).
-// =============================================================================
-// On-disk, git-tracked, versioned artifact store:
-//   <project>/.kleron/artifacts/<ulid>-<slug>/meta.json
-//   <project>/.kleron/artifacts/<ulid>-<slug>/v1.html
-//   <project>/.kleron/artifacts/<ulid>-<slug>/v2.html
-//
-// Design notes:
-//  - Paths resolve per call against a PM root, never an agent cwd, so worktree
-//    agents don't scatter artifacts into their worktrees. The resolver is
-//    injected; the `artifactStoreService` singleton resolves the visible
-//    space's (getPmRoot), and bound work takes `new ArtifactStoreService(() => root)`.
-//  - Writes are atomic (tmp in the same dir, then rename) and
-//    content-signature idempotent — `.kleron` is git-tracked, so a re-ingest of
-//    unchanged bytes must not touch a single file. See [[kleron-pm-files-tracked]].
-//  - Ingest is copy-in-and-append: passing an existing `id` always produces a
-//    NEW version, never an overwrite. Versions are immutable once written.
-//  - Every id that reaches the filesystem goes through `artifactDir`, which
-//    rejects anything that escapes the artifacts root — the ids arrive from
-//    agent tool calls and `kleron-artifact://` URLs.
-//  - This module is intentionally free of Electron imports so it is unit-
-//    testable in a node environment. The privileged scheme lives in
-//    artifactProtocol.ts.
-// =============================================================================
+// Stored under `.kleron/artifacts/`. Paths resolve against the PM root, never an agent cwd. Writes
+// are atomic, and a re-ingest of unchanged bytes touches no file. Ingest always appends a version,
+// never overwrites. Every id goes through `artifactDir`, which rejects escapes.
 
 import fs from 'fs'
 import path from 'path'
@@ -54,8 +32,6 @@ export class ArtifactStoreService {
     }
   ) {}
 
-  // ── Path helpers ─────────────────────────────────────────────────────────
-
   /** Absolute project root; throws if no project is open. */
   private root(): string {
     const root = this.resolveRoot()
@@ -63,7 +39,6 @@ export class ArtifactStoreService {
     return root
   }
 
-  /** `<project>/.kleron/artifacts`, or the root directly when `options.directRoot` is set. */
   artifactsRoot(): string {
     return this.options?.directRoot
       ? this.root()
@@ -105,8 +80,6 @@ export class ArtifactStoreService {
   private metaPath(id: string): string {
     return path.join(this.artifactDir(id), ARTIFACT_META_FILE)
   }
-
-  // ── Reads ────────────────────────────────────────────────────────────────
 
   /** Every artifact in the open project, newest-updated first. */
   list(): ArtifactMeta[] {
@@ -182,8 +155,6 @@ export class ArtifactStoreService {
     }
   }
 
-  // ── Writes ───────────────────────────────────────────────────────────────
-
   /**
    * Ingest `input.path` — minting a new artifact, or appending a version to
    * `input.id` when one is supplied. This is the single entry point the
@@ -243,11 +214,9 @@ export class ArtifactStoreService {
   }
 
   /**
-   * Append a new version to an existing artifact from `input.path`.
-   *
-   * No-ops when the source matches the latest version byte-for-byte and no
-   * metadata changed: nothing is written and `updated` keeps its old value, so
-   * a re-run leaves `git status` clean.
+   * Appends a version from `input.path`. No-ops when the source matches the latest version
+   * byte-for-byte and no metadata changed: nothing is written and `updated` keeps its old value,
+   * so a re-run leaves `git status` clean.
    */
   addVersion(id: string, input: Omit<ArtifactIngestInput, 'id'>): ArtifactIngestResult {
     const existing = this.get(id)
@@ -340,12 +309,10 @@ export class ArtifactStoreService {
     return true
   }
 
-  // ── Internals ────────────────────────────────────────────────────────────
-
   /**
-   * Read a caller-supplied source file. Relative paths resolve against the
-   * project root; absolute paths are read as given (agents legitimately stage
-   * artifacts in a temp dir). Confinement is enforced on the destination side.
+   * Relative paths resolve against the project root; absolute paths are read as given, since
+   * agents legitimately stage artifacts in a temp dir. Confinement is enforced on the destination
+   * side.
    */
   private readSource(sourcePath: string): Buffer {
     if (typeof sourcePath !== 'string' || !sourcePath.trim()) {
@@ -370,8 +337,6 @@ export class ArtifactStoreService {
     }
   }
 }
-
-// ── Module helpers ─────────────────────────────────────────────────────────
 
 function assertType(type: ArtifactType): ArtifactType {
   if (!ARTIFACT_TYPES.includes(type)) {
@@ -413,10 +378,8 @@ function serializeMeta(meta: ArtifactMeta): string {
 }
 
 /**
- * Serialized form of an artifact record with the volatile `updated` timestamp
- * neutralized. Two records with the same signature persist to identical bytes
- * (modulo the timestamp), so an unchanged signature means a write would only
- * churn the timestamp — `addVersion` skips those.
+ * Serialized record with the volatile `updated` timestamp blanked. Records with equal signatures
+ * persist to identical bytes, so a write would only churn the timestamp; `addVersion` skips those.
  */
 function metaContentSignature(meta: ArtifactMeta): string {
   return serializeMeta({ ...meta, updated: '' })

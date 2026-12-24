@@ -1,17 +1,6 @@
-// =============================================================================
-// Phase X — Preview Mode — Preview sessions store (renderer side)
-// =============================================================================
-// Thin Pinia store mirroring PreviewSessionManager state into the renderer.
-// Tracks per-project ProjectSupport plus the list of live preview sessions
-// pushed from main via the `preview:event` channel. The store does
-// not own lifecycle decisions — it forwards them to the manager via IPC and
-// re-renders when the manager echoes back changed sessions.
-//
-// **Not** `usePreviewStore` (that's WS-C / SelectedElement). This store is
-// session bookkeeping only.
-//
-// Reference: WS-A — Preview Session Layer §Deliverables (previewSessions.ts).
-// =============================================================================
+// Renderer mirror of PreviewSessionManager: per-project ProjectSupport and the live sessions
+// pushed from main on `preview:event`. Session bookkeeping only, not selection (that is
+// usePreviewStore). Lifecycle decisions are forwarded to main rather than made here.
 
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
@@ -43,7 +32,7 @@ export const usePreviewSessionsStore = defineStore('previewSessions', () => {
   const eventsSubscribed = ref(false)
   /** Most-recent failure message, surfaced to the BUILD UI as a toast / banner. */
   const lastFailure = ref<string | null>(null)
-  /** Conversations currently holding a preview-control grant (WS18-2 indicator). */
+  /** Conversations currently holding a preview-control grant. */
   const agentControllingConversationIds = ref<Set<string>>(new Set())
   /** Per-session browser history availability driven by `session:navigated`. */
   const navStateBySessionId = ref<Record<string, { canGoBack: boolean; canGoForward: boolean }>>({})
@@ -204,11 +193,9 @@ export const usePreviewSessionsStore = defineStore('previewSessions', () => {
   }
 
   /**
-   * Bring up the preview for `opts.projectRoot`: reuse the root's live session
-   * when it runs the same command or manual URL (waking or restarting it as
-   * needed), else replace it with a new one (WS18-8 C7). The panel, palette and
-   * Kanban start all land here, so none of them can stack a second dev server
-   * on a root.
+   * Brings up the preview for `opts.projectRoot`: reuses the root's live session when it runs the
+   * same command or manual URL (waking or restarting it as needed), else replaces it. All starts
+   * (panel, palette, Kanban) land here, so no root gets a second dev server.
    */
   async function createAndStart(opts: CreatePreviewSessionOptions): Promise<PreviewSession> {
     lastFailure.value = null
@@ -266,9 +253,8 @@ export const usePreviewSessionsStore = defineStore('previewSessions', () => {
   }
 
   /**
-   * Attach the preview to a server that is already running at `url` (WS18-12
-   * G1): a manual-URL session that spawns nothing. `url` should already be
-   * normalized (normalizeManualPreviewUrl); main re-checks it.
+   * Attach the preview to a server already running at `url`: a manual-URL session that spawns
+   * nothing. `url` should already be normalized (normalizeManualPreviewUrl); main re-checks it.
    */
   async function attachToUrl(
     projectRoot: string,
@@ -287,8 +273,6 @@ export const usePreviewSessionsStore = defineStore('previewSessions', () => {
   async function stop(sessionId: string): Promise<void> {
     await window.api.previewStop(sessionId)
   }
-
-  // ── In-panel Browser tabs (WS66-2 / BR3) ──────────────────────────────────
 
   async function createTab(sessionId: string, opts?: CreateBrowserTabOptions): Promise<BrowserTab> {
     const plainOpts = opts
@@ -338,9 +322,8 @@ export const usePreviewSessionsStore = defineStore('previewSessions', () => {
     }
   }
 
-  // ── Zoom ──────────────────────────────────────────────────────────────────
-  // Main owns the factor and echoes it back via `session:changed`; the local
-  // upsert is only so the toolbar label doesn't wait a round-trip.
+  // Main owns the zoom factor and echoes it back via `session:changed`; the local upsert only
+  // keeps the toolbar label from waiting a round-trip.
 
   function setZoom(sessionId: string, factor: number): void {
     const next = clampPreviewZoom(factor)
@@ -354,8 +337,6 @@ export const usePreviewSessionsStore = defineStore('previewSessions', () => {
     if (!session) return
     setZoom(sessionId, stepPreviewZoom(session.zoomFactor, direction))
   }
-
-  // ── Responsive viewport & DPR (BR4) ───────────────────────────────────────
 
   function patchActiveTabViewport(sessionId: string, viewport: ViewportSpec | null): void {
     const idx = sessions.value.findIndex((s) => s.id === sessionId)
@@ -414,8 +395,8 @@ export const usePreviewSessionsStore = defineStore('previewSessions', () => {
   }
 
   /**
-   * Wake a `sleeping` session in place — same dev server, fresh view. Restart
-   * would spawn a new server for no reason (WS18-9 G3).
+   * Wake a `sleeping` session in place: same dev server, fresh view. Restart would spawn a new
+   * server for no reason.
    */
   async function wake(sessionId: string): Promise<void> {
     lastFailure.value = null
@@ -517,10 +498,9 @@ export const usePreviewSessionsStore = defineStore('previewSessions', () => {
   }
 })
 
-// `sessions` mirrors every session main runs, and a hidden space's preview
-// keeps running (H2), so a switch keeps them. Only the shown space's detection
-// result and failure are reset. Main stops a closed space's dev servers, and
-// their `stopped` events drop them here.
+// `sessions` mirrors every session main runs, and a hidden space's preview keeps running, so a
+// switch keeps them. Only the shown space's detection result and failure are reset. Main stops a
+// closed space's dev servers, and their `stopped` events drop them here.
 const lifecycle = useProjectLifecycle()
 lifecycle.onSpaceLeave(() => {
   const store = usePreviewSessionsStore()

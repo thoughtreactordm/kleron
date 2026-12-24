@@ -1,6 +1,5 @@
-// The Hub chat's empty state (WS35-26, spec-hub H37): a greeting tied to the
-// moment and starters that each lead into a Hub tool. The starters ask
-// questions; they never repeat the Spaces column or the inbox as navigation.
+// Empty state of the Hub chat: a greeting tied to the moment and starters that each lead into a
+// Hub tool. Starters ask questions and never repeat the Spaces column or inbox as navigation.
 // `buildHubWelcome` is pure so the copy can be tested; `useHubWelcome` feeds it.
 
 import { computed, type ComputedRef } from 'vue'
@@ -26,13 +25,13 @@ export interface HubWelcome {
 
 export interface HubWelcomeInput {
   now: Date
-  /** No experience mode yet (WS24-5): projects stay locked until one is picked. */
+  /** No experience mode yet: projects stay locked until one is picked. */
   modeUnset: boolean
   /** Every registered space, most recently opened first. */
   spaces: { id: string; name: string; live: boolean }[]
   /** The Needs-you feed across live spaces. */
   needsYou: { spaceId: string; createdAt: number }[]
-  /** The spaces a relaunch brought back (H26). */
+  /** The spaces a relaunch brought back. */
   restoredIds: string[]
 }
 

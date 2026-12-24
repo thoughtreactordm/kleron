@@ -1,10 +1,6 @@
-// ---------------------------------------------------------------------------
-// Executors — RemoteExecContract (LM-16 spike findings)
-// ---------------------------------------------------------------------------
-// Brand-specific async dispatch→poll→apply recipes that feed ClaudeCloudExecutor
-// (LM-17) and CodexCloudExecutor (LM-18). Do NOT cross-copy flags between brands.
-// Source of truth for the research: wiki `executors-remote-cli`.
-// ---------------------------------------------------------------------------
+// Brand-specific async dispatch, poll and apply recipes that feed ClaudeCloudExecutor and
+// CodexCloudExecutor. Do NOT cross-copy flags between brands. Research source: wiki
+// `executors-remote-cli`.
 
 import type { ExecStatusKind } from './executor'
 
@@ -19,16 +15,14 @@ export type RemoteExecKind =
 
 /** How Ouro should surface `awaiting-remote` while polling. */
 export type RemotePollStrategy =
-  /** Poll a JSON list endpoint until terminal state. */
   | 'list-json'
-  /** Poll a single-id status command. */
   | 'status-cmd'
   /** Interactive / TTY-only — not automatable without a PTY wrapper. */
   | 'tty-only'
 
 /**
- * Per-brand recipe describing how an async Executor maps onto real CLI verbs.
- * Implementations live in main; this type is the shared contract note from LM-16.
+ * Per-brand recipe describing how an async Executor maps onto real CLI verbs. Implementations live
+ * in main; this type is the shared contract.
  */
 export interface RemoteExecContract {
   brand: 'claude' | 'codex'
@@ -49,7 +43,6 @@ export interface RemoteExecContract {
     dispatch: string
     /** Poll status for a handle (or list filter). */
     poll: string
-    /** Cancel / stop when supported. */
     cancel?: string
     /**
      * Pull result into the local tree.

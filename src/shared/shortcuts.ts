@@ -1,6 +1,4 @@
-// ---------------------------------------------------------------------------
-// Shared Shortcut Registry — single source of truth for all action bindings
-// ---------------------------------------------------------------------------
+// Shared Shortcut Registry: single source of truth for all action bindings.
 
 import { currentPlatform } from './platform'
 
@@ -265,16 +263,9 @@ export function getShortcutScope(action: ShortcutAction): ShortcutScope {
 }
 
 /**
- * Default key bindings in underscore-separated grammar (`ctrl`, `raw_ctrl`,
- * `alt`, `shift`, plus a trailing key; space-separated for 2-key chords).
- *
- * `'ctrl'` is the platform's primary modifier (`Cmd` on macOS, `Ctrl` on
- * Windows/Linux). `'raw_ctrl'` explicitly targets physical `Control` on macOS
- * (and `Ctrl` elsewhere) for chords like `Control+\`` where `Cmd+\`` is
- * reserved by macOS.
- *
- * User overrides live in `settings.shortcuts` using the same format.
- * An empty string override means the shortcut is explicitly unbound.
+ * Underscore-separated bindings (`ctrl`, `raw_ctrl`, `alt`, `shift`, then the key; chords are
+ * space-separated). `ctrl` is Cmd on macOS and Ctrl elsewhere; `raw_ctrl` is physical Control on
+ * macOS. User overrides in `settings.shortcuts` use this format; an empty string unbinds.
  */
 export const SHORTCUT_DEFAULTS: Record<ShortcutAction, PlatformShortcutDefault> = {
   // On macOS, Cmd+` switches OS windows; match VS Code with physical Control+`.
@@ -283,17 +274,17 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, PlatformShortcutDefault> 
   'fileExplorer.toggle': { default: 'ctrl_b' },
   'fileExplorer.toggleAlt': { default: 'ctrl_shift_e' },
   'explorer.toggleIgnoredFiles': { default: 'ctrl_k ctrl_i' },
-  // Panel-scoped: only while focus is in the Explorer tree (WS29-7).
-  // macOS Magic Keyboard lacks dedicated F2 / forward-Delete without Fn.
+  // Panel-scoped: only while focus is in the Explorer tree. macOS Magic Keyboard lacks dedicated
+  // F2 / forward-Delete without Fn.
   'explorer.rename': { default: 'f2', mac: 'ctrl_shift_r' },
   'explorer.delete': { default: 'delete', mac: 'ctrl_backspace' },
-  // Root commands (WS29-6) — bindable, unbound by default.
+  // Root commands: bindable, unbound by default.
   'explorer.newFile': { default: '' },
   'explorer.newFolder': { default: '' },
   'explorer.collapseAll': { default: '' },
   'explorer.refresh': { default: '' },
-  // Find in Files (WS29-12). Shares Ctrl+Shift+F with prose.search: a Prose doc
-  // with focus keeps it for the navigator search, everywhere else opens this.
+  // Find in Files. Shares Ctrl+Shift+F with prose.search: a Prose doc with focus keeps it for the
+  // navigator search, everywhere else opens this.
   'explorer.findInFiles': { default: 'ctrl_shift_f' },
   'explorer.revealActive': { default: '' },
   'projectPicker.open': { default: 'ctrl_k ctrl_w' },
@@ -413,7 +404,7 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, PlatformShortcutDefault> 
   'chat.agent.select': { default: 'ctrl_alt_e' },
   // U for upload; Cmd+Opt+I would collide with Electron's devtools toggle.
   'chat.attach': { default: 'ctrl_alt_u' },
-  // Unbound by default: bind it in Settings → Keyboard Shortcuts (WS65-3).
+  // Unbound by default: bind it in Settings → Keyboard Shortcuts.
   'chat.spinOff': { default: '' },
   'chat.effort.increase': { default: 'ctrl_alt_arrowup' },
   'chat.effort.decrease': { default: 'ctrl_alt_arrowdown' },
@@ -457,41 +448,40 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, PlatformShortcutDefault> 
   'kanban.prevCard': { default: '[' },
   'kanban.nextCard': { default: ']' },
   'kanban.manageWorkstreams': { default: '' },
-  // Panel-scoped: only while a card on the board has focus (WS49-4). Alt+↑/↓
-  // reorder within the column, Alt+←/→ move across columns; the same keys are
-  // Prose block moves and Wiki back/forward, each scoped to its own panel.
+  // Panel-scoped: only while a card on the board has focus. Alt+↑/↓ reorder within the column,
+  // Alt+←/→ move across columns; the same keys are Prose block moves and Wiki back/forward, each
+  // scoped to its own panel.
   'kanban.moveCardUp': { default: 'alt_arrowup' },
   'kanban.moveCardDown': { default: 'alt_arrowdown' },
   'kanban.moveCardLeft': { default: 'alt_arrowleft' },
   'kanban.moveCardRight': { default: 'alt_arrowright' },
   'kanban.renameCard': { default: 'f2', mac: 'ctrl_shift_r' },
-  // Run checks (WS43-11): R for run, in the Ctrl+K chord family; nothing else binds it.
+  // Run checks: R for run, in the Ctrl+K chord family; nothing else binds it.
   'checks.run': { default: 'ctrl_k ctrl_r' },
   // Wiki — browser-style history, active only while the WikiPanel is focused
   'wiki.back': { default: 'alt_arrowleft' },
   'wiki.forward': { default: 'alt_arrowright' },
   'wiki.openScopeDeck': { default: '' },
-  // Artifacts (WS14-3) — bindable; unbound by default
+  // Artifacts — bindable; unbound by default
   'artifacts.openLatest': { default: '' },
   'artifacts.refine': { default: '' },
   // Panel-scoped, as on the Kanban: G opens the panel's Scope Deck. Neither
   // panel takes typing, and the handler stands down in any text field.
   'artifacts.openScopeDeck': { default: 'g' },
   'media.openScopeDeck': { default: 'g' },
-  // Spaces (WS35-8). Go to Hub returns to the space when pressed in the Hub. J
-  // for jump: Ctrl+Alt+H is out, since Cmd+Opt+H is macOS's Hide Others. B pairs
-  // the strip with Ctrl+B's sidebar. Neither is bound by the OS on any platform
-  // or by the CodeMirror and TipTap keymaps.
+  // Go to Hub returns to the space when pressed in the Hub. J for jump: Ctrl+Alt+H is out, since
+  // Cmd+Opt+H is macOS's Hide Others. B pairs the strip with Ctrl+B's sidebar. Neither is bound by
+  // the OS on any platform or by the CodeMirror and TipTap keymaps.
   'spaces.goToHub': { default: 'ctrl_alt_j' },
-  // WS35-17: K sits beside J. In a space it toggles between the two most
-  // recently shown spaces; from the Hub it returns to the space behind it.
+  // K sits beside J. In a space it toggles between the two most recently shown spaces; from the
+  // Hub it returns to the space behind it.
   'spaces.backToLast': { default: 'ctrl_alt_k' },
   'spaces.toggleStrip': { default: 'ctrl_alt_b' },
-  // WS35-15: bindable but unbound by default. Both end a space, so they get no
-  // key until the shortcut audit gives them one an accidental press can't hit.
+  // Bindable but unbound by default. Both end a space, so they get no key until the shortcut audit
+  // gives them one an accidental press can't hit.
   'spaces.suspendSpace': { default: '' },
   'spaces.closeSpace': { default: '' },
-  // Bug reporting (WS56-9) — bindable; unbound by default
+  // Bug reporting — bindable; unbound by default
   'bugReport.open': { default: '' }
 }
 
@@ -503,10 +493,6 @@ export function getDefaultShortcut(
   const entry = SHORTCUT_DEFAULTS[action]
   return platform === 'darwin' ? (entry.mac ?? entry.default) : entry.default
 }
-
-// ---------------------------------------------------------------------------
-// Grammar parsing, normalization, display keycaps, and Electron accelerators
-// ---------------------------------------------------------------------------
 
 export type ShortcutModifier = 'ctrl' | 'raw_ctrl' | 'alt' | 'shift'
 

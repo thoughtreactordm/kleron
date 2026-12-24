@@ -7,10 +7,9 @@
       to="body"
       :disabled="!isFullscreen"
     >
-      <!-- Explorer (or Git changes) file drags drop in here, filling the panel.
-           "Fullscreen" is a fixed overlay — the native Fullscreen API is a no-op
-           in this frameless window — on a black ground that keeps the transport
-           bar legible. -->
+      <!-- Explorer and Git changes file drags drop here. "Fullscreen" is a fixed overlay (the native
+           Fullscreen API is a no-op in this frameless window) on a black ground that keeps the
+           transport bar legible. -->
       <!-- raw-colour-ok: fullscreen video ground -->
       <div
         class="flex size-full flex-col overflow-hidden"
@@ -50,11 +49,10 @@
           />
         </div>
 
-        <!-- Loaded — render the appropriate element with rich controls -->
         <template v-else-if="entry?.url">
-          <!-- The file name is the Scope Deck trigger; images add the zoom
-               toolbar. PanelHeader has no background of its own, so it reads
-               as part of the tab above it. Hidden in fullscreen video. -->
+          <!-- The file name is the Scope Deck trigger; images add the zoom toolbar. PanelHeader has
+               no background of its own, so it reads as part of the tab above it. Hidden in
+               fullscreen video. -->
           <PanelHeader v-if="!isFullscreen">
             <PanelScopeDeck
               v-model:open="deckOpen"
@@ -107,7 +105,6 @@
             </div>
           </PanelHeader>
 
-          <!-- Stage -->
           <div
             class="flex min-h-0 flex-1 items-center justify-center overflow-hidden"
             :class="{ 'p-3': entry.kind !== 'image' }"
@@ -169,7 +166,6 @@
             </div>
           </div>
 
-          <!-- Transport (audio + video) -->
           <div
             v-if="entry.kind !== 'image'"
             class="flex items-center gap-2 border-t border-default bg-elevated px-2.5 py-1.5"
@@ -230,7 +226,6 @@
           </div>
         </template>
 
-        <!-- Reading bytes -->
         <div
           v-else-if="hydrating"
           class="flex min-h-0 flex-1 items-center justify-center overflow-hidden p-3"
@@ -320,7 +315,6 @@ const PLAYBACK_SPEED_ITEMS = [
   { label: '2x', value: 2 }
 ]
 
-// ── Image: zoom + pan ──────────────────────────────────────────────────────
 const ZOOM_STEP = 1.25
 const MIN_ZOOM = 0.2
 const MAX_ZOOM = 8
@@ -393,7 +387,6 @@ watch(imageZoom, (z) => {
   api.updateParameters({ ...live, imageZoom: z })
 })
 
-// ── Audio / video: transport ───────────────────────────────────────────────
 const mediaEl = ref<HTMLMediaElement | null>(null)
 const isPlaying = ref(false)
 const currentTime = ref(0)
@@ -463,11 +456,9 @@ function ratioFromPointer(el: HTMLElement, clientX: number): number {
   return rect.width > 0 ? (clientX - rect.left) / rect.width : 0
 }
 
-// Video fullscreen — the native HTML Fullscreen API is a no-op in this
-// frameless/hidden-titlebar Electron window (requestFullscreen() resolves
-// never, so the element never enters fullscreen). Use a CSS fixed-overlay
-// "maximize" that fills the renderer viewport instead — fully reliable and
-// keeps the transport controls in view.
+// Video fullscreen uses a CSS fixed overlay that fills the renderer viewport, because the native
+// HTML Fullscreen API is a no-op in this frameless window: requestFullscreen() resolves but the
+// element never enters fullscreen. The overlay keeps the transport controls in view.
 const isFullscreen = ref(false)
 function toggleFullscreen(): void {
   isFullscreen.value = !isFullscreen.value
@@ -479,7 +470,6 @@ function onFsKeydown(e: KeyboardEvent): void {
   }
 }
 
-// ── Audio waveform (Web Audio API) ──────────────────────────────────────────
 const ENVELOPE_SAMPLES = 4096
 const waveformCanvas = ref<HTMLCanvasElement | null>(null)
 const envelope = ref<Float32Array | null>(null)
@@ -572,7 +562,6 @@ function onWaveformPointer(e: PointerEvent): void {
   seekToRatio(ratioFromPointer(canvas, e.clientX))
 }
 
-// Redraw on progress + resolution changes.
 watch([progressRatio, waveformResolution], () => drawWaveform())
 
 // The canvas only exists once audio is bound — which, for a panel filled in
@@ -585,10 +574,9 @@ watch(waveformCanvas, (el) => {
   resizeObserver.observe(el)
 })
 
-// ── Drop a file in from the Explorer ─────────────────────────────────────────
-// Explorer rows (and Git changes) drag a file context card; its `filePath` is
-// what we open. Only the MIME type is readable until the drop lands, so a
-// non-media file is rejected on drop rather than while hovering.
+// Explorer rows (and Git changes) drag a file context card; its `filePath` is what we open. Only
+// the MIME type is readable until the drop lands, so a non-media file is rejected on drop rather
+// than while hovering.
 const toast = useToast()
 const dragDepth = ref(0)
 const isDragOver = ref(false)
@@ -648,9 +636,8 @@ function onDrop(e: DragEvent): void {
   void openMediaIn(instanceId.value, path)
 }
 
-// ── Lifecycle: react to the bound entry changing ────────────────────────────
-// `resetImageView` is false on the first bind so a zoom restored from persisted
-// params survives; a genuine path change (new file) resets the view.
+// `resetImageView` is false on the first bind so a zoom restored from persisted params survives; a
+// genuine path change (new file) resets the view.
 async function bindEntry(resetImageView = false): Promise<void> {
   failed.value = false
   if (resetImageView) resetView()

@@ -1,16 +1,7 @@
 /**
- * Human-facing display metadata for each {@link AgentBrand}.
- *
- * Single source of truth: several renderer surfaces build their own
- * brand-grouped agent picker (AgentSelector, the
- * Kanban card popover/editor, the global CommandPalette) and each used to
- * hand-roll its own partial `Record<string, string>` copy of these labels.
- * Those copies drifted — most were missing `openrouter`, `kimi`, and
- * `antigravity` entirely, so an agent from one of those brands rendered under
- * its raw brand key (`"antigravity"`) instead of a name a user would
- * recognize (`"Google"`), in whichever picker's map hadn't been updated.
- *
- * Import this instead of declaring a local `BRAND_LABELS`/`BRAND_ICONS` map.
+ * Display labels and icons for each AgentBrand, the single source of truth. Import these rather
+ * than declaring a local BRAND_LABELS or BRAND_ICONS map: local copies drifted and left
+ * openrouter, kimi and antigravity under raw keys.
  */
 
 import type { AgentBrand } from './adapters/types'

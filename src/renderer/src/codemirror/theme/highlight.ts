@@ -1,10 +1,7 @@
 /**
- * Syntax roles → Lezer highlight tags → `HighlightStyle`.
- *
- * This is the only place that knows how Lezer's tag vocabulary maps onto the
- * role families in `roles.ts`. Keeping the mapping here (rather than authoring
- * tag styles per palette) is what lets four palettes share one design system:
- * add a role, and every palette gets it.
+ * The only place that maps Lezer's tag vocabulary onto the role families in `roles.ts`. Keeping
+ * the mapping here, not per palette, lets all palettes share one design system: a new role reaches
+ * every palette.
  */
 
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'
@@ -36,9 +33,9 @@ const ROLE_TAGS: Record<SyntaxRole, readonly Tag[]> = {
   operator: [t.operator, t.compareOperator, t.logicOperator, t.arithmeticOperator],
 
   function: [t.function(t.variableName), t.function(t.propertyName)],
-  // `special(variableName)` is what every legacy stream mode emits as its CM5
-  // `variable-2` token — Ruby/Perl instance variables, Lua locals, GDScript's
-  // `$Node` paths. It was missing here, so those rendered as unstyled body text.
+  // `special(variableName)` is what legacy stream modes emit as their CM5 `variable-2` token, such
+  // as Ruby/Perl instance variables, Lua locals and GDScript `$Node` paths. Without it those
+  // rendered as unstyled body text.
   variable: [
     t.variableName,
     t.definition(t.variableName),
@@ -95,7 +92,6 @@ export function highlightStyleFor(paletteId: string, variant: ThemeVariant): Hig
   return style
 }
 
-/** The syntax-highlighting extension for a palette + variant. */
 export function buildHighlightExtension(paletteId: string, variant: ThemeVariant): Extension {
   return syntaxHighlighting(highlightStyleFor(paletteId, variant), { fallback: true })
 }

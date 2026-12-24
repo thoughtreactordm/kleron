@@ -5,7 +5,7 @@ import { join } from 'path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 
-// Migration 027 + checkpoint CRUD (WS62-1, spec-chat-compaction CC2/CC6).
+// Migration 027 and checkpoint CRUD.
 
 const dir = mkdtempSync(join(tmpdir(), 'kleron-chat-compaction-'))
 vi.mock('electron', () => ({ app: { getPath: () => dir } }))

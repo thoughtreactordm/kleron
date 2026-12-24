@@ -13,10 +13,8 @@ import {
   workspaceMode
 } from '../layout'
 
-// ---------------------------------------------------------------------------
-// WS24-2: a panel whose flag is off can't open, isn't seeded by a preset or a
-// restored snapshot, and closes when its flag flips off.
-// ---------------------------------------------------------------------------
+// A panel whose flag is off can't open, isn't seeded by a preset or a restored snapshot, and
+// closes when its flag flips off.
 
 const CHAT_SEED = 'currentConversation'
 const without =
@@ -65,8 +63,6 @@ describe('filterTopology', () => {
     expect(t.edges).toEqual([])
   })
 })
-
-// ── Live dock ──────────────────────────────────────────────────────────────
 
 interface FakePanel {
   id: string

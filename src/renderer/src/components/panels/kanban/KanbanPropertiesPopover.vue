@@ -24,7 +24,6 @@
     <template #content>
       <TabJoinSeam :join="join" />
       <div class="w-68 p-2.5 flex flex-col gap-2.5">
-        <!-- List view display / grouping -->
         <template v-if="viewMode === 'list'">
           <div class="flex flex-col gap-1.5">
             <span class="type-section-label text-muted">Group list by</span>
@@ -61,9 +60,7 @@
           </div>
         </template>
 
-        <!-- Board view grouping & card properties -->
         <template v-else>
-          <!-- Board layout / grouping -->
           <div
             v-if="workstreamsEnabled"
             class="flex items-center justify-between gap-2 pb-2 border-b border-default"
@@ -83,7 +80,6 @@
             />
           </div>
 
-          <!-- Presets -->
           <div class="flex flex-col gap-1.5">
             <span class="type-section-label text-muted">Presets</span>
             <UFieldGroup
@@ -103,7 +99,6 @@
             </UFieldGroup>
           </div>
 
-          <!-- Per-property switches -->
           <div class="flex flex-col gap-1 max-h-72 overflow-y-auto pr-0.5">
             <span class="type-section-label text-muted mb-0.5">Card properties</span>
             <div

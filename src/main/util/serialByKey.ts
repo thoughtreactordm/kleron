@@ -1,12 +1,6 @@
-// =============================================================================
-// serialByKey — run async tasks one at a time per key.
-// =============================================================================
-// The board and wiki services read a file, change it and write it back. With
-// sync fs that ran in one tick; with fs.promises two edits to the same root
-// could interleave and one would be lost. Each service queues its writes on its
-// PM root, so writes to one root land in call order and different roots don't
-// wait on each other.
-// =============================================================================
+// Runs async tasks one at a time per key. Each service queues its writes on its PM root, so writes
+// to one root land in call order (interleaved fs.promises edits can lose one) and different roots
+// don't wait on each other.
 
 /**
  * A queue keyed by string. `run(key, task)` starts `task` once every earlier

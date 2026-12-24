@@ -1,8 +1,7 @@
 /**
- * One ACP agent child process (`kiro-cli acp`, `agy acp`) and its NDJSON
- * stream: the generic plumbing every ACP client in Kleron shares. Brand
- * specifics (argv, sign-in, `_meta.*`) stay in each adapter. Electron-free so
- * the sessions and runners built on it stay reachable from vitest.
+ * Generic plumbing for one ACP agent child process and its NDJSON stream. Brand specifics (argv,
+ * sign-in, _meta.*) stay in each adapter. Electron-free so vitest can reach the sessions and
+ * runners built on it.
  */
 import { spawn } from '../../platform/process'
 import { Readable, Writable } from 'stream'
@@ -150,13 +149,10 @@ export function spawnAcpProcess(opts: AcpSpawnOptions): AcpProcess {
   const terminate = (): Promise<AcpExit> => {
     if (terminating) return terminating
     proc.stdin?.end()
-    // Give the agent a brief stdin-EOF grace window to flush session state and
-    // exit cleanly (critical on Windows where `killProcessGroup` runs
-    // `taskkill /T /F` immediately). If it does not exit on EOF within
-    // TERMINATE_GRACE_MS, escalate to `killProcessGroup` (walking the process
-    // tree on Windows or signalling the process group on POSIX so spawned
-    // shells do not outlive the root), then SIGKILL at 2× grace. Timers are
-    // unref'd so escalation can never keep the main process alive during quit.
+    // Stdin EOF gives the agent a grace window to flush and exit, since on Windows
+    // killProcessGroup runs taskkill /T /F at once. After TERMINATE_GRACE_MS it escalates to
+    // killProcessGroup, then SIGKILL at 2x grace. Unref'd timers keep escalation from holding the
+    // process open during quit.
     const term = setTimeout(() => killProcessGroup(proc, 'SIGTERM'), TERMINATE_GRACE_MS)
     term.unref?.()
     const kill = setTimeout(() => killProcessGroup(proc, 'SIGKILL'), TERMINATE_GRACE_MS * 2)

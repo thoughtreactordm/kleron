@@ -1,27 +1,16 @@
-// =============================================================================
-// archiveFile — soft-delete a file into an `.arch/` sibling folder.
-// =============================================================================
-// Shared by WikiService and KanbanService so deleting a wiki doc or kanban card
-// can preserve it for posterity instead of unlinking. Electron-free (pure fs)
-// so both services stay unit-testable in a node environment.
-//
-// The `.arch/` folder is dot-prefixed on purpose: the vault walker
-// (`walkMarkdown`) and the board/vault listers already skip dot entries, so an
-// archived file never re-appears in listings, search, or the link index.
-// =============================================================================
+// Soft-deletes files into an `.arch/` sibling folder, shared by WikiService and KanbanService;
+// pure fs, no Electron. Dot-prefixed on purpose: `walkMarkdown` and the board/vault listers skip
+// dot entries, so archived files stay out of listings, search and the link index.
 
 import fs from 'fs/promises'
 import path from 'path'
 import { statOrNull } from './fileOps'
 
-/** Name of the soft-delete folder created within an item's parent directory. */
 export const ARCHIVE_DIR = '.arch'
 
 /**
- * Move `absFile` into an `.arch/` subfolder of its parent directory, preserving
- * the original filename. On a name collision in `.arch/`, a filesystem-safe
- * timestamp suffix is appended so an earlier archived copy is never clobbered.
- * Returns the archived absolute path.
+ * On a name collision a filesystem-safe timestamp suffix is added, so an earlier archived copy is
+ * never clobbered. Returns the archived absolute path.
  */
 export async function archiveFile(absFile: string): Promise<string> {
   const archDir = path.join(path.dirname(absFile), ARCHIVE_DIR)

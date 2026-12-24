@@ -308,32 +308,6 @@
           size="sm"
           @click="toggleSettings()"
         />
-        <!-- <UButton
-          icon="i-tabler-git-branch"
-          :variant="isPanelOpen('git') ? 'soft' : 'ghost'"
-          size="sm"
-          title="Version Control"
-          @click="toggleDockviewPanel('git')"
-        />
-        <UButton
-          icon="i-tabler-terminal-2"
-          variant="ghost"
-          size="sm"
-          title="Toggle terminal (Ctrl+`)"
-          @click="toggleDockviewPanel('terminal')"
-        >
-          <template
-            v-if="terminalStore.runningAgentCount > 0"
-            #trailing
-          >
-            <UBadge
-              :label="String(terminalStore.runningAgentCount)"
-              color="primary"
-              variant="solid"
-              size="sm"
-            />
-          </template>
-        </UButton> -->
       </section>
     </template>
   </UHeader>
@@ -466,7 +440,6 @@
 </template>
 
 <script setup lang="ts">
-// TopMenu — the app menu bar: menus, shortcuts, and recent-item actions.
 import IconButton from '@renderer/components/shared/IconButton.vue'
 import CommandPickerModal from '@renderer/components/shared/CommandPickerModal.vue'
 import { timeAgo } from '@renderer/utils/timeAgo'

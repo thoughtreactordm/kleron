@@ -1,8 +1,7 @@
 <template>
-  <!-- Context menu wraps a real element outside the ellipsis popover. UContextMenu
-       renders a fragment and drops attrs when it sits between a popover and its
-       trigger. The root box is the single flex item in the column and the element
-       the column's exit transition animates (menu content and dialogs portal out). -->
+  <!-- UContextMenu renders a fragment and drops attrs between a popover and its trigger, so it wraps
+       this real element outside the ellipsis popover. This root is the column's single flex item and
+       the element its exit transition animates (menu content and dialogs portal out). -->
   <div class="shrink-0">
     <UContextMenu
       :items="contextOpen ? contextItems : []"
@@ -43,7 +42,7 @@
             />
           </div>
 
-          <!-- Line 1: Title (no eyebrow pushing it down, no hover checkbox shifting it). -->
+          <!-- Nothing above the title (no eyebrow, no hover checkbox) may push it down or shift it. -->
           <div class="flex items-start gap-1.5 pr-6">
             <UInput
               v-if="renaming"
@@ -65,7 +64,6 @@
             </span>
           </div>
 
-          <!-- Optional body excerpt (cardProperties.excerpt). -->
           <p
             v-if="cardProperties.excerpt && bodyExcerpt"
             class="type-supporting text-muted mt-1 leading-normal line-clamp-2"
@@ -73,8 +71,8 @@
             {{ bodyExcerpt }}
           </p>
 
-          <!-- High-signal attention pills (cardProperties.signals): only genuine attention
-               states (Blocked, Checks, Squad route-ask) earn soft borderless badges. -->
+          <!-- Only genuine attention states (Blocked, Checks, Squad route-ask) earn soft borderless
+               badges. -->
           <div
             v-if="hasSignalsRow"
             class="flex flex-wrap items-center gap-1 mt-1.5"
@@ -129,13 +127,12 @@
             </UDropdownMenu>
           </div>
 
-          <!-- Live execution & Familiar provenance (cardProperties.live). -->
           <div
             v-if="hasLiveRow"
             class="flex flex-wrap items-center gap-1.5 mt-1.5"
             data-card-live
           >
-            <!-- A hand-off's provenance (WS37-7, R32): opens the originating job chat. -->
+            <!-- A hand-off's provenance: opens the originating job chat. -->
             <UButton
               v-if="filedBy"
               :label="`Filed by ${filedBy.familiar.name} · from ${filedBy.from}`"
@@ -158,7 +155,7 @@
               </template>
             </UButton>
 
-            <!-- Squad chip (WS37-5, U4): a card dropped on a Familiar's chip goes to them (R9). -->
+            <!-- A card dropped on a Familiar's chip goes to them. -->
             <LazyTooltip
               v-if="squad && !squad.ask"
               :active="armed && !!squad.tooltip"
@@ -194,7 +191,6 @@
               </UBadge>
             </LazyTooltip>
 
-            <!-- Worktree running / merge-ready / bound indicator. -->
             <LazyTooltip
               v-if="worktreeBadge && !(squad && !squad.ask)"
               :active="armed"
@@ -239,7 +235,6 @@
               </span>
             </LazyTooltip>
 
-            <!-- Static workstream card ID (e.g. WS51-2). -->
             <span
               v-if="showCardId"
               class="font-mono text-dimmed tabular-nums"
@@ -266,7 +261,6 @@
               </span>
             </LazyTooltip>
 
-            <!-- Workstream dependencies. -->
             <template v-if="showWorkstreamMeta && workstreamDependsOn.length">
               <LazyTooltip
                 v-for="dep in workstreamDependsOn"
@@ -284,7 +278,6 @@
               </LazyTooltip>
             </template>
 
-            <!-- External ticket key. -->
             <LazyTooltip
               v-if="showTicket"
               :active="armed"
@@ -298,7 +291,6 @@
               </span>
             </LazyTooltip>
 
-            <!-- Wave / phase tag. -->
             <LazyTooltip
               v-if="showWave"
               :active="armed"
@@ -340,7 +332,6 @@
               </span>
             </template>
 
-            <!-- Linked Pull Request. -->
             <LazyTooltip
               v-if="showPr"
               :active="armed"
@@ -360,7 +351,6 @@
               />
             </LazyTooltip>
 
-            <!-- Multi-root workspace repo. -->
             <LazyTooltip
               v-if="repoLabel"
               :active="armed"
@@ -491,10 +481,9 @@ const actions =
     onDelete: (card) => emit('delete', card)
   })
 
-// Floating chrome (⋯ menu popover and tooltips) mounts lazily on first hover/focus.
-// Never flip `armed` while a pointer button is held: LazyTooltip swaps its slot
-// node on arm(), which tears down the target under the cursor between pointerdown
-// and pointerup/dragstart and aborts both click (selection) and drag.
+// Never flip `armed` while a pointer button is held: LazyTooltip swaps its slot node on arm(),
+// tearing down the target between pointerdown and pointerup/dragstart and aborting both click
+// (selection) and drag. Floating chrome mounts lazily on first hover or focus.
 const armed = ref(false)
 let pointerPressed = false
 function arm(): void {
@@ -569,7 +558,6 @@ const settingsStore = useSettingsStore()
 const workspace = useWorkspaceStore()
 const isSelected = computed(() => kanban.isCardSelected(props.card.taskId))
 
-// ── workstream surface ──────────────────────────────────────────────────────
 const workstreamsEnabled = computed(() => settingsStore.get('workstreams.enabled'))
 const workstream = computed(() => kanban.workstreamByTag(props.card.workstream))
 const showWorkstream = computed(() => workstreamsEnabled.value && !!props.card.workstream)
@@ -587,7 +575,7 @@ const workstreamDependsOn = computed(() => props.card.workstreamDependsOn ?? [])
 /** Short clickable PR pill label (`#412`, `!42`, hostname, or `PR`). */
 const prLabel = computed(() => (props.card.prUrl ? prPillLabel(props.card.prUrl) : ''))
 
-/** Multi-root repo badge (spec-kanban-v2 §9): hidden in single-folder workspaces. */
+/** Multi-root repo badge: hidden in single-folder workspaces. */
 const repoLabel = computed(() =>
   workspace.isMultiRoot ? resolveWorkspaceRepoLabel(props.card.repo, workspace.folders) : ''
 )
@@ -596,8 +584,8 @@ function openPr(): void {
   if (props.card.prUrl) void openExternal(props.card.prUrl)
 }
 
-// Middle-click (Q5) opens or focuses the card's own tab; a card has one tab,
-// so Shift+middle-click lands on the same one.
+// Middle-click opens or focuses the card's own tab; a card has one tab, so Shift+middle-click
+// lands on the same one.
 const cardAuxOpen = auxOpenListeners(() => {
   useLayoutStore().openKanbanCardPanel(props.card.taskId, props.card.title)
 })
@@ -608,7 +596,6 @@ function onCardClick(e: MouseEvent): void {
   arm()
 }
 
-// ── Inline rename (F2 or the context menu's Rename) ─────────────────────────
 const renaming = computed(() => !ownsActions && kanban.renamingCardId === props.card.taskId)
 const draftTitle = ref('')
 const cardRef = ref<ComponentPublicInstance | null>(null)
@@ -647,7 +634,6 @@ async function commitRename(refocus: boolean): Promise<void> {
   }
 }
 
-// ── Worktree, checks & squad ────────────────────────────────────────────────
 const cw = useCardWorktree(toRef(() => props.card.taskId))
 const worktreeBadge = computed(() => {
   const meta = cw.badge.value
@@ -694,7 +680,7 @@ async function pickRoute(askId: string, familiar: string, name: string): Promise
   }
 }
 
-// A card dragged onto a Familiar's chip is handed straight to that Familiar (R9).
+// A card dragged onto a Familiar's chip is handed straight to that Familiar.
 const avatarDropOver = ref(false)
 function onAvatarDragOver(e: DragEvent): void {
   const own = activeDrag.value
@@ -734,7 +720,6 @@ async function onAvatarDrop(e: DragEvent): Promise<void> {
   }
 }
 
-// ── Quiet UCard surface + exact Kleron selection visuals ────────────────────
 const cardClass = computed(() => [
   'group shrink-0 cursor-pointer select-none transition focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-primary',
   'hover:bg-elevated',
@@ -748,7 +733,6 @@ const cardUi = {
   footer: 'p-0!'
 }
 
-// ── Property-driven visibility ──────────────────────────────────────────────
 const priorityIcon = computed(() => kanbanPriorityIcon(props.card.priority))
 const priorityColor = computed(() => kanbanPriorityColor(props.card.priority))
 const priorityLabel = computed(

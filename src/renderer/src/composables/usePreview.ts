@@ -1,25 +1,6 @@
-// =============================================================================
-// Phase X — Preview Mode — WS-C — usePreview composable
-// =============================================================================
-// Wires `preview:session:*` and `preview:picker:*` push events from the
-// preload bridge (`window.kleron.preview`) into `usePreviewStore` actions,
-// and installs the `jumpToSource` handler that routes to the CODE view via
-// the existing `useFileOpen` helper.
-//
-// EPOCH CHECK: the renderer keeps a monotonic `sessionEpoch` per
-// (activeSessionId) to guard against stale push events landing after a
-// navigation/HMR/crash has moved the document on. Every incoming event is
-// checked against the store's current epoch BEFORE dispatching to an action,
-// so the store never has to reason about stale data.
-//
-// The composable owns the subscription lifecycle — it returns a disposer
-// (compatible with `onScopeDispose`) and wires unmount automatically when
-// called inside a component setup.
-//
-// References:
-//   - WS-C — CDP Bridge & Selection Store §usePreview composable
-//   - src/preload/preview.ts (PreviewApi, exposed at window.kleron.preview)
-// =============================================================================
+// Wires `preview:session:*` and `preview:picker:*` push events into `usePreviewStore`. Each event
+// is checked against the store's current session epoch first, so stale events from before a
+// navigation, HMR or crash are dropped.
 
 import {
   computed,
@@ -53,16 +34,9 @@ import type {
   SelectedElement
 } from '@shared/preview/types'
 
-// ---------------------------------------------------------------------------
-// Typed seam for window.kleron.preview
-// ---------------------------------------------------------------------------
-// The real preload surface is defined in `src/preload/preview.ts` and exposed
-// at `window.kleron.preview`. We re-declare the minimum shape we use here
-// so this module stays decoupled from the preload package and compiles even
-// if the preload types drift ahead of us.
-//
-// If the preload export is ever unregistered, `getPreviewBridge()` throws a
-// loud error instead of letting calls silently no-op.
+// Minimal typed shape of `window.kleron.preview`, re-declared so this module stays decoupled from
+// the preload package. `getPreviewBridge()` throws if the preload export is unregistered, rather
+// than letting calls silently no-op.
 interface PreviewBridgeRaw {
   enterPickerMode(sessionId: string): Promise<void>
   exitPickerMode(sessionId: string): Promise<void>
@@ -141,21 +115,13 @@ function buildStoreBridge(raw: PreviewBridgeRaw): PreviewStoreBridge {
     async resolveBySource(sessionId, source) {
       void sessionId
       void source
-      // TODO(phasex/wsc-cdp-wrappers): main-side `resolveBySource` lands with
-      // the CDP wrappers card. Until then we cannot re-resolve a selection
-      // across a lifecycle event (navigation / HMR) — the durable source key
-      // exists (editable.source.file:line:column) but no IPC surface carries
-      // it back to the DOM walker yet. Surface as `not_found` so the store
-      // clears the selection and sets `rebind_failed`, which is the correct
-      // user-visible behavior pre-wrapper.
+      // No main-side `resolveBySource` yet, so a selection cannot be re-resolved across navigation
+      // or HMR. Returning `not_found` clears it and sets `rebind_failed`, the correct user-visible
+      // behavior until the CDP wrappers card lands.
       return { ok: false, reason: 'not_found' }
     }
   }
 }
-
-// ---------------------------------------------------------------------------
-// Composable return shape
-// ---------------------------------------------------------------------------
 
 export interface UsePreviewReturn {
   selection: ComputedRef<PreviewSelection | null>
@@ -171,27 +137,22 @@ export interface UsePreviewReturn {
 }
 
 /**
- * Primary composable consumed by PickerHud / BUILD surfaces. Subscribes to
- * the preload lifecycle events on mount and tears them down on scope dispose.
- *
- * Epoch mismatches are dropped silently — that is the documented WS-C rule.
+ * Primary composable consumed by PickerHud / BUILD surfaces. Subscribes to the preload lifecycle
+ * events on mount and tears them down on scope dispose. Epoch mismatches are dropped silently.
  */
 /**
- * Options for `usePreview()`. The `activeSessionId` getter lets callers bind
- * the preview store's active session to whatever the BUILD view is currently
- * rendering (usually the current project's preview session). When the value
- * changes, the store re-binds via `setActiveSession` — clearing selection,
- * resetting epoch, exiting picker mode — per the WS-C lifecycle rules.
+ * `activeSessionId` binds the preview store's active session to what the BUILD view renders,
+ * usually the current project's preview session. A change re-binds via `setActiveSession`, which
+ * clears selection, resets the epoch and exits picker mode.
  */
 export interface UsePreviewOptions {
   activeSessionId?: MaybeRefOrGetter<string | null>
 }
 
 /**
- * Tracks which mounted `usePreview()` instance currently owns the shared
- * `usePreviewStore` bridge & jump handler. Two warm spaces can both mount a
- * `PreviewPanel` simultaneously; evicting a hidden space must not wipe out the
- * active space's bridge.
+ * Tracks which mounted `usePreview()` owns the shared store bridge and jump handler. Two warm
+ * spaces can mount a `PreviewPanel` at once, and evicting a hidden one must not wipe the active
+ * space's bridge.
  */
 let activeBridgeOwner: symbol | null = null
 
@@ -207,7 +168,6 @@ export function usePreview(options: UsePreviewOptions = {}): UsePreviewReturn {
   // mount — registration dedupes by reference inside the seam.
   initPreviewAdapters()
 
-  // Wire the store bridge from the real preload surface.
   const raw = getPreviewBridge()
   const storeBridge = buildStoreBridge(raw)
   const jumpHandler = (source: NonNullable<SelectedElement['source']>): void => {
@@ -219,18 +179,13 @@ export function usePreview(options: UsePreviewOptions = {}): UsePreviewReturn {
   function claimStoreOwnership(): void {
     activeBridgeOwner = owner
     store.setBridge(storeBridge)
-    // Source jump lands on the exact (line, column) from
-    // data-kleron-source. useFileOpen forces the CODE view open per the
-    // WS-C disclosure card acceptance; the code store stashes the reveal on
-    // the tab if the editor isn't mounted yet and applies it on mount.
+    // Source jump lands on the exact line and column from `data-kleron-source`. `useFileOpen`
+    // forces the CODE view open; the code store stashes the reveal on the tab if the editor isn't
+    // mounted yet and applies it on mount.
     setJumpToSourceHandler(jumpHandler)
   }
 
   if (isShownGrid()) claimStoreOwnership()
-
-  // -------------------------------------------------------------------------
-  // Push-event subscriptions (with epoch checks)
-  // -------------------------------------------------------------------------
 
   /**
    * Guard an incoming session-scoped event against the store's current
@@ -276,14 +231,9 @@ export function usePreview(options: UsePreviewOptions = {}): UsePreviewReturn {
     store.handleSessionSwap(event.toSessionId)
   })
 
-  // -------------------------------------------------------------------------
-  // Selection highlight — persistent CDP overlay on the selected element
-  // -------------------------------------------------------------------------
-  // Show a highlight on the editable element when a selection is active, and
-  // clear it when the selection clears. This gives the user a visual anchor
-  // for what the command strip is operating on. The highlight is cleared
-  // automatically by the picker (it replaces the overlay), so we only need
-  // to manage the post-pick persistent state here.
+  // Shows a CDP highlight on the editable element while a selection is active, giving the user an
+  // anchor for what the command strip operates on. The picker replaces the overlay itself, so only
+  // the post-pick state is managed here.
 
   const stopHighlightWatch = watch(
     () => store.selection,
@@ -350,7 +300,6 @@ export function usePreview(options: UsePreviewOptions = {}): UsePreviewReturn {
     }
   }
 
-  // Auto-dispose when the calling component's scope tears down.
   onScopeDispose(dispose)
 
   const { selection, pickerActive, lastPickerError } = storeToRefs(store)

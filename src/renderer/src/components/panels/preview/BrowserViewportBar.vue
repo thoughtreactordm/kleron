@@ -3,7 +3,6 @@
     class="shrink-0 flex flex-wrap items-center gap-1.5 px-2 py-1 border-b border-default bg-elevated dark:bg-neutral-950/40"
     data-testid="browser-viewport-bar"
   >
-    <!-- Breakpoint preset selector -->
     <USelect
       :model-value="selectedPresetId"
       :items="presetItems"
@@ -19,7 +18,6 @@
       @update:model-value="onPresetChange"
     />
 
-    <!-- Custom W × H inputs -->
     <div class="flex items-center gap-1 shrink-0">
       <UInput
         v-model="widthDraft"
@@ -57,7 +55,6 @@
       />
     </div>
 
-    <!-- Orientation rotate toggle -->
     <IconButton
       label="Rotate orientation"
       icon="i-tabler-rotate-clockwise"
@@ -70,7 +67,6 @@
       @click="onRotate"
     />
 
-    <!-- DPR selector (1x / 2x / 3x) -->
     <div
       class="flex items-center gap-0.5 border-l border-default pl-1.5"
       role="group"
@@ -91,7 +87,6 @@
       />
     </div>
 
-    <!-- Zoom-to-fit indicator -->
     <UTooltip
       v-if="showFitBadge"
       text="Zoomed to fit panel"
@@ -106,7 +101,6 @@
       />
     </UTooltip>
 
-    <!-- Reset to responsive -->
     <IconButton
       v-if="viewport !== null"
       label="Reset to Responsive"

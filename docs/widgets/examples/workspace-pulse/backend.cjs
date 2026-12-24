@@ -1,14 +1,7 @@
 'use strict'
-// =============================================================================
-// Workspace Pulse dual-channel companion backend (Widget SDK v3 example).
-// =============================================================================
-// Runs under Kleron's built-in Electron Node (`runtime: "node"`) with zero
-// external dependencies. Supports both channels declared in `manifest.json`:
-//   1. Default (KLERON_BACKEND_MODE=rpc): newline-delimited JSON-RPC 2.0 over
-//      stdin/stdout for `kleron.backend.call` + server-initiated `onEvent`.
-//   2. MCP (`--mcp` or KLERON_BACKEND_MODE=mcp): stdio MCP JSON-RPC 2.0 server
-//      exposing workspace pulse tools to Kleron agents and delegates.
-// =============================================================================
+// Runs under Kleron's built-in Electron Node (`runtime: "node"`) with no external dependencies.
+// The default channel is newline-delimited JSON-RPC 2.0 over stdin/stdout
+// (KLERON_BACKEND_MODE=rpc); `--mcp` or KLERON_BACKEND_MODE=mcp serves MCP instead.
 
 const fs = require('fs')
 const path = require('path')

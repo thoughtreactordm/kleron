@@ -6,18 +6,10 @@
       :text="lit ? 'Spaces · another space needs you' : 'Spaces'"
       :content="{ side: 'bottom' }"
     >
-      <!-- The logo is one colour at rest, on hover and on click. When another
-           space needs you and the strip is closed, every 8s:
-           - the mark nudges (the main beat); at its apex it glows briefly in its
-             own colour and sends out two faint hexagon bursts that grow to 1.8x
-             and fade;
-           - a sheen sweeps across it;
-           - then it rests, untouched (a cut-out core read as a broken logo).
-           The bursts are transient and pointer-events-none, so for under a
-           second they may cross the edge group below. Under prefers-reduced-
-           motion none of it runs; the inner hexagon takes the highest-contrast
-           text colour instead. The :key restarts the cycle when a new item
-           arrives. -->
+      <!-- When another space needs you and the strip is closed, the logo nudges every 8s with two
+           faint bursts and a sheen, then rests. The logo stays one colour at rest, on hover and on
+           click. Under prefers-reduced-motion none of it runs, and the inner hexagon takes the
+           highest-contrast text colour. -->
       <UButton
         color="neutral"
         variant="link"
@@ -78,9 +70,9 @@ import { useSpacesStrip } from '@renderer/composables/useSpacesStrip'
 const BURST_DELAYS = [0, 200]
 
 const strip = useSpacesStrip()
-// The Hub shows its own Needs you inbox, so the logo only calls from a space,
-// and only for another live space: the visible one's prompts are on screen.
-// A hidden space's pending chat prompts fill `attentionElsewhere` (P2-h).
+// The Hub shows its own Needs you inbox, so the logo calls only from a space, and only for another
+// live space, since the visible one's prompts are on screen. A hidden space's pending chat prompts
+// fill attentionElsewhere.
 const lit = computed(
   () => !strip.atHub.value && !strip.open.value && strip.attentionElsewhere.value
 )

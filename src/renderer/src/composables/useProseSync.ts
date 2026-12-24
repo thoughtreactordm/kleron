@@ -11,11 +11,10 @@ function parentOf(path: string): string {
 }
 
 /**
- * Autosave and live reload for the mounted Prose panel (WS27-11, spec D5/D15).
- * Edits save after an idle pause, on tab switch and when the panel closes;
- * outside writes to an open doc reload it, or raise a conflict when it has
- * unsaved edits. `preserveView` snapshots a tab's cursor and scroll before a
- * reload and returns the function that puts them back.
+ * Autosave and live reload for the Prose panel: edits save after an idle pause, on tab switch and
+ * on close; outside writes reload an open doc, or raise a conflict if it has unsaved edits.
+ * `preserveView` snapshots cursor and scroll before a reload and returns a function that restores
+ * them.
  */
 export function useProseSync(preserveView: (tabId: string) => () => void): {
   flush: () => Promise<void>

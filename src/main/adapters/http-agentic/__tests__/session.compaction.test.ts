@@ -5,9 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { StreamEvent } from '../../../../shared/streamEvents'
 import { buildChatBody, type ChatMessage } from '../request'
 
-// The session's side of spec-chat-compaction CC5/CC6: resume hydration from
-// the latest checkpoint, Stage 2 at the trigger ratio, manual /compact, and
-// checkpoint edits reaching the live history.
+// The session's side of chat compaction: resume hydration from the latest checkpoint, Stage 2 at
+// the trigger ratio, manual /compact, and checkpoint edits reaching the live history.
 
 const h = vi.hoisted(() => ({
   events: [] as StreamEvent[],

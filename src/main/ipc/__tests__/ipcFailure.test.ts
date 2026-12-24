@@ -1,4 +1,3 @@
-// ipcFailure tests — family-tag refusal records, folding, and payload passthrough.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const diag = vi.hoisted(() => ({

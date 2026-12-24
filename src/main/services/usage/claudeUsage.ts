@@ -1,39 +1,6 @@
-// claudeUsage.ts — Claude subscription windows from Claude Code's own `/usage`.
-//
-// Kleron asks the unmodified `claude` binary, which owns the login, instead of
-// reading its credentials and calling Anthropic itself (provider terms audit
-// §3.2 / §7 item 5). Two commands, neither of which reaches a model:
-//
-//   `claude auth status --json` → { loggedIn, subscriptionType, planTier, … }
-//   `claude -p /usage --output-format json --no-session-persistence --tools ""`
-//     → { local_command: "usage", num_turns: 0, total_cost_usd: 0, result: "…" }
-//
-// Checked live on Claude Code 2.1.330 (2026-11-27). `/usage` runs as a local
-// command: no turn, no tokens, no saved session with the flag. Its figures come
-// only as text:
-//
-//   Current session: 62% used · resets Nov 27, 7:50pm (America/New_York)
-//   Current week (all models): 19% used · resets Nov 30, 5am (America/New_York)
-//   Current week (Fable): 0% used · resets Nov 30, 5am (America/New_York)
-//
-// so the parser reads those lines and treats anything else as unrecognised
-// rather than inventing a 0%. A reply not marked `local_command: "usage"` that
-// ran a turn stops the fetcher for the session, so a future CLI that sent
-// `/usage` to the model would cost at most one turn.
-//
-// WS31-8: on Claude Code 2.1.348 the same invocation still answers
-// `local_command: "usage"` with `num_turns: 0`, but the result text is a
-// contributors report ("What's contributing to your usage?" …) with no
-// window lines at all. That reply shows as unavailable and the next poll asks
-// again. Claude Code 2.1.353 prints the windows with the time used in between:
-//
-//   Current session: 9% used · 37m of 5h · resets Dec 21, 7:50pm (America/New_York)
-//
-// `claude auth status` names the plan saved at sign-in, which outlives a plan
-// change. Claude Code also keeps an account profile in `.claude.json` that it
-// refreshes by itself, so a plan there that differs asks for a new sign-in.
-// Only the plan fields and organization id are used; the credentials file is
-// never opened.
+// Claude subscription windows from Claude Code's own `/usage`. Kleron never opens the credentials
+// file or calls Anthropic: the unmodified `claude` binary owns the login, and neither command
+// reaches a model. Unrecognised text is never read as a 0%.
 
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -143,10 +110,9 @@ function zonedTimeToUtc(
 }
 
 /**
- * `/usage`'s reset time (`Nov 27, 7:50pm`, `Nov 30, 5am`, `7:50pm`, `Dec 1`)
- * in its named zone, as unix ms. It carries no year: the next such moment from
- * `now` (a reset a few minutes past still counts as this year's). Null when the
- * text or the zone isn't understood.
+ * `/usage`'s reset time (`Nov 27, 7:50pm`, `Nov 30, 5am`, `7:50pm`, `Dec 1`) in its named zone, as
+ * unix ms. It has no year, so it takes the next such moment from `now`. Null when the text or zone
+ * isn't understood.
  */
 export function parseClaudeResetTime(text: string, timeZone: string, now: number): number | null {
   const match =
@@ -186,9 +152,8 @@ export function parseClaudeResetTime(text: string, timeZone: string, now: number
 }
 
 /**
- * True for the contributors report newer Claude Code versions print for
- * `/usage` (WS31-8, captured on 2.1.348): recognised, but with no plan
- * windows in it.
+ * True for the contributors report newer Claude Code versions print for `/usage` (captured on
+ * 2.1.348): recognised, but with no plan windows in it.
  */
 export function isClaudeContributorsText(text: string): boolean {
   return /what's contributing to your usage/i.test(text)

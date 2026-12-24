@@ -410,12 +410,9 @@ describe('editing the override map', () => {
 })
 
 /*
- * The acceptance test for the built-ins.
- *
- * T7 warns rather than blocks, which is the right call for an user's own
- * overrides — but a theme we ship failing its own contrast pairs would be a bug
- * we shipped, not a choice anyone made. If this fails, either a built-in's
- * mapping is wrong or the checker is, and both are worth stopping for.
+ * Warn rather than block, which is right for a user's own overrides. A built-in theme failing its
+ * own contrast pairs is a shipped bug, so if this fails, either a built-in's mapping or the
+ * checker is wrong.
  */
 describe('every built-in theme is legible', () => {
   for (const theme of BUILT_IN_THEMES) {

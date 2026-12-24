@@ -37,7 +37,6 @@
     </div>
 
     <div class="flex min-h-0 flex-1 gap-4 p-4">
-      <!-- The chat panel at the chosen width. -->
       <div class="flex min-w-0 flex-1 items-end justify-center rounded-lg bg-elevated/30 p-4">
         <div
           class="flex h-full max-h-[40rem] flex-col rounded-lg border border-default bg-default transition-[width]"
@@ -134,7 +133,6 @@
         </div>
       </div>
 
-      <!-- Notes for the selected flow. -->
       <UCard
         class="w-80 shrink-0 self-start"
         :ui="{ body: 'flex flex-col gap-3 text-sm' }"
@@ -208,7 +206,6 @@ watchEffect(() => {
   state.compact = width.value < 400
   state.streaming = run.value === 'running'
 })
-// Open each flow's picker when you switch to it.
 watch(flow, () => setTimeout(() => (pickerOpen.value = true), 50))
 onMounted(() => setTimeout(() => (pickerOpen.value = true), 300))
 

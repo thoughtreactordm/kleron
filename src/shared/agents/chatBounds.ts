@@ -1,6 +1,5 @@
-// Chat bounds (WS24-9): the effort ceiling and the Auto-permission bound every
-// send path resolves through, so Lite's limits hold regardless of which UI (or
-// stored selection) supplied the value.
+// Chat bounds: the effort ceiling and the Auto-permission bound every send path resolves through,
+// so Lite's limits hold whichever UI or stored selection supplied the value.
 
 import type { AgentBrand, PermissionMode } from '../adapters/types'
 import type { ReasoningEffort } from '../modelCapabilities'
@@ -38,10 +37,9 @@ export function brandEfforts(agent: EffortAgent | null | undefined): ReasoningEf
 }
 
 /**
- * Clamp `effort` to the supported `allowed` list. Returns `null` when `effort`
- * is unset or `allowed` is empty; keeps `effort` if supported; otherwise walks
- * down `EFFORT_ORDER` to the highest supported level below `effort` (falling
- * back to the lowest allowed level if `effort` is below all of them).
+ * Returns `null` when `effort` is unset or `allowed` is empty. Otherwise keeps `effort` if
+ * supported, else walks down `EFFORT_ORDER` to the highest allowed level below it, or the lowest
+ * allowed level if none is below it.
  */
 export function clampEffort(
   effort: ReasoningEffort | null | undefined,
@@ -73,7 +71,6 @@ export function clampEffortForBrand(
   return clampEffort(effort, allowed)
 }
 
-/** Whether `effort` sits at or below the ceiling. */
 export function withinCeiling(effort: ReasoningEffort, ceiling: ChatEffortCeiling): boolean {
   return ceiling === 'unlimited' || EFFORT_ORDER.indexOf(effort) <= EFFORT_ORDER.indexOf(ceiling)
 }
@@ -88,14 +85,9 @@ export interface EffortBounds {
 }
 
 /**
- * The effort a send path actually uses.
- *
- * - Agents without effort support pass `requested` through unchanged; so does
- *   an unlimited ceiling, unless the picker is hidden (then the agent default).
- * - A request within the ceiling is kept.
- * - Anything else (over the ceiling, the agent default, or a hidden picker)
- *   becomes the highest level the agent supports at or below the ceiling, so a
- *   bounded chat runs at a known level whatever the CLI's own default is.
+ * Agents without effort support pass `requested` through, as does an unlimited ceiling unless the
+ * picker is hidden. A request within the ceiling is kept; anything else becomes the highest level
+ * the agent supports at or below the ceiling.
  */
 export function resolveEffectiveEffort(
   agent: EffortAgent | null | undefined,
@@ -113,10 +105,8 @@ export function resolveEffectiveEffort(
 }
 
 /**
- * The permission mode a conversation actually runs in. With Auto disallowed, a
- * stored `auto` falls back to `default` for brands that have a Default
- * (ask-per-tool) mode. Codex and Cursor don't: their exec is inherently
- * autonomous (`auto`/`plan` only), so they keep their mode and the forced
+ * With Auto disallowed, a stored `auto` falls back to `default` for brands that have a Default
+ * mode. Codex and Cursor keep `auto`/`plan` because their exec is autonomous, and the forced
  * worktree bounds them instead.
  */
 export function resolvePermissionMode(

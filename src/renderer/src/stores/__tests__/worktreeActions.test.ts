@@ -8,12 +8,9 @@ import { useSettingsStore } from '../settings'
 import { useAppStore } from '../app'
 import type { WorktreeInfo } from '../../types/worktree'
 
-// ---------------------------------------------------------------------------
-// C4 regression guards: worktree ops on run cards operate on the CORRECT
-// worktree (Merge/Delete), Preview launches the right session, and the action
-// surface only exists for worktree-isolated runs (FAFO runs expose none — that
-// gating is the card's `byConversationId(convId)[0]` lookup).
-// ---------------------------------------------------------------------------
+// Worktree ops on run cards act on the correct worktree (Merge and Delete), Preview launches the
+// right session, and the action surface exists only for worktree-isolated runs: FAFO runs expose
+// none, gated by the card's `byConversationId(convId)[0]` lookup.
 
 function worktree(convId: string, overrides: Partial<WorktreeInfo> = {}): WorktreeInfo {
   return {
@@ -37,7 +34,7 @@ describe('useWorktreeActions — worktree ops for run cards (C4)', () => {
   beforeEach(() => {
     mock = setupHarness()
     vi.stubGlobal('useToast', () => ({ add: vi.fn() }))
-    // The harness window.api lacks worktree merge/discard/diff — add them.
+    // The harness window.api lacks worktree merge and discard, so they are added here.
     const api = mock.api as Record<string, unknown>
     api.worktreeMerge = vi.fn(async () => ({ success: true, merged: true }))
     api.worktreeDiscard = vi.fn(async () => {})
@@ -123,7 +120,6 @@ describe('useWorktreeActions — worktree ops for run cards (C4)', () => {
 
   it('FAFO run owns no worktree, so byConversationId yields none (card hides actions)', () => {
     const wts = useWorktreesStore()
-    // A worktree-isolated conv and a FAFO conv with no binding.
     wts.add(worktree('isolated'))
     expect(wts.byConversationId('isolated')).toHaveLength(1)
     expect(wts.byConversationId('fafo-conv')).toHaveLength(0)

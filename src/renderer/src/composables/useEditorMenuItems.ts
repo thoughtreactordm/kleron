@@ -5,7 +5,7 @@ import { PROSE_AI_ICONS, PROSE_AI_LABELS } from '@renderer/utils/proseAi'
 /** Handler kind for the AI slash items; the editor supplies it via `UEditor`'s `handlers`. */
 export const PROSE_AI_HANDLER = 'proseAi'
 
-/** Handler kind for the rich block slash items (WS27-17); see `ProsePanel`'s `handlers`. */
+/** Handler kind for the rich block slash items; see `ProsePanel`'s `handlers`. */
 export const PROSE_RICH_BLOCK_HANDLER = 'proseRichBlock'
 
 export type ProseRichBlock = 'table' | 'callout' | 'mathBlock' | 'mathInline' | 'mermaid'
@@ -123,7 +123,6 @@ export function useEditorMenuItems() {
   ]
 
   const emojiItems: EmojiItem[] = [
-    // Status / review
     {
       name: 'check mark',
       emoji: '✅',
@@ -167,7 +166,6 @@ export function useEditorMenuItems() {
       group: 'Status'
     },
 
-    // Progress
     {
       name: 'rocket',
       emoji: '🚀',
@@ -197,7 +195,6 @@ export function useEditorMenuItems() {
       group: 'Progress'
     },
 
-    // Ideas / notes
     {
       name: 'light bulb',
       emoji: '💡',
@@ -234,7 +231,6 @@ export function useEditorMenuItems() {
       group: 'Ideas'
     },
 
-    // Tech
     { name: 'bug', emoji: '🐛', shortcodes: ['bug'], tags: ['issue', 'fix'], group: 'Tech' },
     {
       name: 'wrench',
@@ -279,7 +275,6 @@ export function useEditorMenuItems() {
       group: 'Tech'
     },
 
-    // People / communication
     {
       name: 'person',
       emoji: '👤',
@@ -309,7 +304,6 @@ export function useEditorMenuItems() {
       group: 'People'
     },
 
-    // Time / priority
     {
       name: 'fire',
       emoji: '🔥',
@@ -340,7 +334,7 @@ export function useEditorMenuItems() {
     }
   ]
 
-  // Inline AI actions (WS27-14): only editors that pass a `proseAi` handler add these.
+  // Inline AI actions: only editors that pass a `proseAi` handler add these.
   const aiItems: EditorSuggestionMenuItem[] = [
     { type: 'label', label: 'AI' },
     ...PROSE_AI_ACTIONS.map((action) => ({

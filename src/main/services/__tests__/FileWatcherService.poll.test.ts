@@ -1,8 +1,8 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-// The backup git poll only ticks for the visible space's roots while a Kleron
-// window has focus, and catches up on what it skipped (WS48-5).
+// The backup git poll only ticks for the visible space's roots while a Kleron window has focus,
+// and catches up on what it skipped.
 
 const broadcast = vi.fn()
 vi.mock('../windowBroadcast', () => ({ broadcast: (...args: unknown[]) => broadcast(...args) }))

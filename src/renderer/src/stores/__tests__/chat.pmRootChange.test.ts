@@ -6,9 +6,9 @@ import { useWorkspaceStore } from '../workspace'
 import type { Workspace } from '@shared/workspace'
 import type { ConversationSummary } from '@shared/chatDb'
 
-// A PM-root change inside a workspace re-scopes chat.db in main. The chat list
-// follows it, but a thread open at that moment keeps its entry: it carries on
-// saving to its own root, and the tab title, header and rename read the list.
+// A PM-root change inside a workspace re-scopes chat.db in main. The chat list follows it, but an
+// open thread keeps its entry: it carries on saving to its own root, and the tab title, header and
+// rename read the list.
 
 const summary = (id: string): ConversationSummary =>
   ({ id, title: id, pinned: false, updatedAt: 1, messageCount: 0 }) as ConversationSummary

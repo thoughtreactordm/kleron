@@ -1,7 +1,6 @@
-// decision/validate.ts — pre-flight question guards and answer validation.
-// A bad question is a programming error (throws RangeError before any network
-// call). A bad answer is the model's/transport's fault → DecisionError
-// ('invalid-answer'); we never guess or repair beyond float-epsilon clamping.
+// A bad question is a programming error and throws RangeError before any network call. A bad
+// answer is the model's or transport's fault and throws DecisionError('invalid-answer'); never
+// guess or repair beyond float-epsilon clamping.
 
 import {
   DECISION_MAX_CHOICE_OPTIONS,

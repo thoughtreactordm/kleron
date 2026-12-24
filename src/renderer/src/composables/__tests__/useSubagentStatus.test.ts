@@ -6,11 +6,9 @@ import {
   subagentTitle
 } from '../useSubagentStatus'
 
-// A subagent badge showed `MODEL_PLACEHOLDER_M318` verbatim whenever the main
-// process had not resolved the server enum to a label — on a run persisted
-// before that resolution existed, or one spawned while the model catalog was
-// still loading. Antigravity's own `Model: "inherit"` sentinel had the same
-// problem: it is a directive, not a model name.
+// A subagent badge showed `MODEL_PLACEHOLDER_M318` verbatim when the main process had not resolved
+// the server enum to a label. Antigravity's `Model: "inherit"` sentinel had the same problem: it
+// is a directive, not a model name.
 describe('displayableModel', () => {
   it('rejects unresolved Antigravity server enums', () => {
     expect(displayableModel('MODEL_PLACEHOLDER_M318')).toBeUndefined()

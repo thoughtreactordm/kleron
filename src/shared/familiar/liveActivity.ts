@@ -1,9 +1,6 @@
-// shared/familiar/liveActivity.ts — deterministic first-person one-liner for a
-// Familiar's currently running job (spec-familiar-conversational-feed CF6).
-//
-// Thin wrapper over `shared/chat/liveActivity.ts` pinned to the `'familiar'`
-// voice so Familiar and Chat share one tool-activity engine with zero
-// duplication.
+// Thin wrapper over `shared/chat/liveActivity.ts` pinned to the `'familiar'` voice, so Familiar
+// and Chat share one tool-activity engine. Output is deterministic first-person text for a running
+// job.
 
 import {
   describeLiveToolActivity as describeSharedLiveToolActivity,

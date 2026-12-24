@@ -1,13 +1,7 @@
 /**
- * Hex out of the token layer, for the consumers that cannot read a custom
- * property.
- *
- * CodeMirror's `EditorView.theme`, xterm's `ITheme`, Shiki's TextMate theme,
- * the Electron titlebar overlay and the window's `backgroundColor` all take
- * literal colours. Before the token layer they each looked a Tailwind palette
- * name up by hand, which is why a theme could never reach the editor or the
- * terminal. Reading the *resolved* tokens instead means an override of
- * `surface.base` repaints the editor, the terminal and the window together.
+ * Hex out of the token layer, for consumers that cannot read a custom property: CodeMirror, xterm,
+ * Shiki, the titlebar overlay and the window's backgroundColor. Reading resolved tokens means an
+ * override of `surface.base` repaints the editor, terminal and window together.
  */
 
 import { parseColor, toHex } from './color'
@@ -34,7 +28,6 @@ export function cssToHex(value: string | undefined): string {
   return parsed ? toHex(parsed) : FALLBACK_HEX
 }
 
-/** Append an alpha byte to a `#rrggbb` → `#rrggbbaa`. */
 export function withAlpha(hex: string, alpha: number): string {
   return `${hex.slice(0, 7)}${alphaByte(alpha)}`
 }
@@ -54,7 +47,6 @@ export function paletteHex(name: string, step: RampStep | number): string {
   return cssToHex(palette?.[String(step) as RampStep])
 }
 
-/** Hex accessors over one resolved theme. */
 export interface ThemeHex {
   /** A single-colour token (`surface.base`, `accent.primary`, …). */
   token(id: string): string

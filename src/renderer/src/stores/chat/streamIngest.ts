@@ -1,4 +1,4 @@
-// Stream ingestion: agent events into per-conversation messages (WS47-6).
+// Stream ingestion: agent events into per-conversation messages.
 
 import { markRaw, reactive, toRaw } from 'vue'
 import type { AgentTask, ChatMessage, ChatMessagePart } from '../../types'
@@ -107,10 +107,9 @@ export function createStreamIngest(c: StreamIngestContext) {
   }
 
   function recordSessionEnd(convId: string, reason: SessionEndReason): void {
-    // Reaping the CLI process after an error (see completeAgentMessage) triggers
-    // a clean process exit → a follow-up 'completed' session-end. Don't let that
-    // downgrade the recorded 'error', or the failure is masked as a clean finish.
-    // A fresh turn clears this state (clearSessionEndState), so it never sticks.
+    // After an error, reaping the CLI (see completeAgentMessage) makes it exit cleanly, which
+    // sends a follow-up 'completed' session end. Don't let that downgrade the recorded 'error', or
+    // the failure is masked as a clean finish. A fresh turn clears this state.
     if (sessionEndStates.get(convId) === 'error' && reason !== 'error') return
     sessionEndStates.set(convId, reason)
   }
@@ -121,11 +120,9 @@ export function createStreamIngest(c: StreamIngestContext) {
   }
 
   /**
-   * End the live stream session for a conversation without deleting the
-   * conversation or its messages. Used when the user switches model mid-thread:
-   * the previous agent is terminated (its run finalizes to 'done') and the next
-   * turn with the new model starts a fresh session — a new run. No-op when the
-   * conversation has no live session.
+   * Ends the live stream session without deleting the conversation or its messages, used when the
+   * user switches model mid-thread: the old agent is terminated (its run finalizes to 'done') and
+   * the next turn starts a fresh session. No-op without a live session.
    */
   function endSession(convId: string, reason: SessionStopReason): void {
     const state = convStates.get(convId)
@@ -180,7 +177,6 @@ export function createStreamIngest(c: StreamIngestContext) {
     return terminalId.startsWith(STREAM_PREFIX)
   }
 
-  /** True if any conversation is actively streaming the given terminal. */
   function hasActiveTerminal(terminalId: string): boolean {
     for (const s of convStates.values()) {
       if (s.activeTerminalId === terminalId || s.streamingTurnTerminalId === terminalId) return true
@@ -307,10 +303,9 @@ export function createStreamIngest(c: StreamIngestContext) {
   }
 
   /**
-   * Replace the conversation checklist from a full-snapshot provider tool
-   * (`TodoWrite`, Antigravity `update_steps`, Codex `update_plan`), preserving
-   * existing task ids by normalized subject so incremental `kleron_task_update`
-   * / `TaskUpdate` calls keep targeting the same entries without duplicates.
+   * Replaces the checklist from a full-snapshot tool (`TodoWrite`, Antigravity `update_steps`,
+   * Codex `update_plan`). Existing task ids are kept by normalized subject, so incremental
+   * `kleron_task_update` / `TaskUpdate` calls still hit the same entries.
    */
   function ingestChecklistSnapshot(terminalId: string, items: NormalizedChecklistItem[]): void {
     const convKey = ownerKeyOf(terminalId)
@@ -349,7 +344,6 @@ export function createStreamIngest(c: StreamIngestContext) {
     conversationTasks.set(convKey, next)
   }
 
-  /** Locate the streaming agent message for a terminal across all conversations. */
   function findStreamingMessage(
     terminalId: string
   ): { state: ConversationState; msg: ChatMessage; convKey: string } | null {
@@ -379,12 +373,9 @@ export function createStreamIngest(c: StreamIngestContext) {
   }
 
   /**
-   * Create a new agent message linked to a terminal tab and mark it as streaming.
-   * The message is routed to the conversation that OWNS the terminal: stream
-   * terminals derive their owner from `stream:{convId}`; one-shot/ollama
-   * terminals are owned by the focused conversation at kickoff time (and the
-   * mapping is recorded so later events route correctly regardless of focus).
-   * Returns the message ID.
+   * Creates a streaming agent message for a terminal and returns its id. Stream terminals take
+   * their owner from `stream:{convId}`; one-shot and ollama terminals belong to the conversation
+   * focused at kickoff, recorded so later events route correctly.
    */
   function startAgentMessage(
     terminalId: string,
@@ -427,12 +418,10 @@ export function createStreamIngest(c: StreamIngestContext) {
     state.messages.push(message)
     if (streamTerminal) {
       state.streamingTurnTerminalId = terminalId
-      // A stream session reuses one terminal id across turns. Starting a new
-      // turn supersedes any soft stop on it: when the send lands while the
-      // interrupted turn is still unwinding, the session (Antigravity) queues
-      // the new turn behind it and suppresses the old turn:end — the only
-      // thing that would otherwise clear this flag — so the new turn's output
-      // would be discarded as the old turn's tail.
+      // A stream session reuses one terminal id, so a new turn clears any soft stop on it.
+      // Otherwise, Antigravity queues a send that lands mid-unwind and suppresses the old
+      // turn:end, the only event that clears the flag, so the new output would be dropped as the
+      // old tail.
       if (state.softStopTerminal === terminalId) state.softStopTerminal = null
     } else {
       state.activeTerminalId = terminalId
@@ -454,12 +443,9 @@ export function createStreamIngest(c: StreamIngestContext) {
   }
 
   /**
-   * Ensure a streaming agent bubble exists for a turn that began *without* a
-   * user send — i.e. the CLI auto-resumed the conversation after a background
-   * task completed. User-initiated turns already created their bubble via
-   * `startAgentMessage`, so this is a no-op for them. Without this, a resumed
-   * turn's assistant content would hit `appendPart` with no streaming message
-   * and be dropped ("agent responds once then goes silent").
+   * Opens a streaming bubble for a turn that began without a user send: an auto-resume after a
+   * background task, or a replay after a reload. Without it, the resumed content would hit
+   * appendPart with no streaming message and be dropped. No-op for user-initiated turns.
    */
   function ensureResumeMessage(
     terminalId: string,
@@ -478,11 +464,9 @@ export function createStreamIngest(c: StreamIngestContext) {
     // The event's own label counts only when it names more than a bare brand
     // (Claude's is the literal 'claude').
     const eventLabel = isBareBrandName(hint?.agentLabel) ? undefined : hint?.agentLabel
-    // The label names the model that replied. When one was reported but the
-    // catalogue does not know it, never inherit the conversation's last label (it
-    // names the previous turn's model): use the event's own label (a non-Claude
-    // session sends its agent's label), else the reported id. With no reported
-    // model (empty or a placeholder) that last label is the best name there is.
+    // If the reported model is unknown to the catalogue, don't reuse the last label: it names the
+    // previous turn's model. Use the event's label, else the reported id. With no reported model,
+    // the last label is the best name there is.
     const label = reported
       ? (modelLabel(reported, activity?.brand) ??
         eventLabel ??
@@ -493,9 +477,9 @@ export function createStreamIngest(c: StreamIngestContext) {
   }
 
   /**
-   * Append a standalone completed assistant bubble for an out-of-turn
-   * background completion (WS31-12). Does not open a streaming turn, does not
-   * emit `turn:end`, and skips post-turn heuristic injections (MCQ/plan/diff).
+   * Appends a standalone completed assistant bubble for an out-of-turn background completion. Does
+   * not open a streaming turn, does not emit `turn:end`, and skips post-turn heuristic injections
+   * (MCQ/plan/diff).
    */
   function appendBackgroundCompletion(terminalId: string, event: StreamEvent): void {
     if (!isStreamTerminal(terminalId)) return
@@ -530,10 +514,9 @@ export function createStreamIngest(c: StreamIngestContext) {
   }
 
   /**
-   * An `agent:compaction` event, native or inferred from a usage drop
-   * (spec-chat-compaction CC2, CC3, CC9). Every phase updates the
-   * conversation's live state in the usage store; `completed` also adds a
-   * `compaction-divider`: a part of the reply it interrupted, else a system row.
+   * Handles an `agent:compaction` event, native or inferred from a usage drop. Every phase updates
+   * the usage store's live state; `completed` also adds a `compaction-divider`, placed in the
+   * reply it interrupted, else as a system row.
    */
   function ingestCompaction(event: StreamEvent): void {
     const usage = useUsageStore()
@@ -569,7 +552,7 @@ export function createStreamIngest(c: StreamIngestContext) {
       ...(event.compactionPreTokens != null && { preTokens: event.compactionPreTokens }),
       ...(event.compactionPostTokens != null && { postTokens: event.compactionPostTokens }),
       ...(event.compactionSummary && { summary: event.compactionSummary }),
-      // Only Kleron's own compactor stores checkpoints, and their summaries are editable (CC6).
+      // Only Kleron's own compactor stores checkpoints, and their summaries are editable.
       ...(event.compactionCheckpointId && {
         checkpointId: event.compactionCheckpointId,
         editable: true
@@ -686,9 +669,9 @@ export function createStreamIngest(c: StreamIngestContext) {
   }
 
   /**
-   * A turn's own `turn:start` reports the model that actually replied. Relabel
-   * the open bubble only when that names a different model than the label shows
-   * (a fallback model), so a normal turn never flips.
+   * A turn's own `turn:start` reports the model that actually replied. Relabel the open bubble
+   * only when that names a different model than its label shows (a fallback model), so a normal
+   * turn never flips.
    */
   function relabelStreamingMessage(terminalId: string, model: string | undefined): void {
     const found = findStreamingMessage(terminalId)
@@ -697,7 +680,6 @@ export function createStreamIngest(c: StreamIngestContext) {
     if (label && label !== found.msg.agentLabel) found.msg.agentLabel = label
   }
 
-  /** Record an agent's advertised slash commands against its conversation. */
   function ingestAgentCommands(terminalId: string, commands: StreamEvent['commands']): void {
     const key = ownerKeyOf(terminalId)
     if (key) setAgentCommands(key, commands ?? [])
@@ -714,9 +696,9 @@ export function createStreamIngest(c: StreamIngestContext) {
       if (closedSpaceConvIds.has(convId)) return
     }
 
-    // During history replay (D2 retry), suppress content events so replayed
-    // turns don't appear in the chat UI. Lifecycle events still flow through
-    // for session-ID capture and turn-completion detection.
+    // During history replay, suppress content events so replayed turns don't appear in the chat
+    // UI. Lifecycle events still flow through for session-ID capture and turn-completion
+    // detection.
     if (isReplayTerminal(terminalId)) {
       if (event.type === 'agent:started' || event.type === 'turn:start') {
         if (event.sessionId) c.setClaudeSessionId(event.sessionId, terminalId)
@@ -728,11 +710,9 @@ export function createStreamIngest(c: StreamIngestContext) {
       case 'agent:started':
       case 'turn:start':
         if (event.sessionId) c.setClaudeSessionId(event.sessionId, terminalId)
-        // A turn that starts with no live streaming bubble is an unsolicited
-        // auto-resume (the CLI woke after a background task completed) or a
-        // replayed turn after a page reload. Recreate the bubble so the resumed
-        // content has somewhere to render; no-op for user-initiated turns that
-        // already opened one.
+        // A turn that starts with no live streaming bubble is an unsolicited auto-resume or a
+        // replayed turn after a reload. Recreate the bubble so the resumed content has somewhere
+        // to render; user-initiated turns already have one, so this is a no-op for them.
         if (event.type === 'turn:start') {
           ensureResumeMessage(terminalId, { agentLabel: event.agentLabel, model: event.model })
           relabelStreamingMessage(terminalId, event.model)
@@ -772,11 +752,9 @@ export function createStreamIngest(c: StreamIngestContext) {
       case 'agent:shell-cmd': {
         const input = event.toolInput as Record<string, unknown> | undefined
         const toolName = event.toolName ?? ''
-        // The task-tracking tools (TaskCreate / TaskUpdate, plus read-only Task*
-        // queries) drive the live checklist above the composer rather than inline
-        // chips. Ingest the state-changing ones and suppress every Task* chip.
-        // Bare `Task` is Claude's subagent tool (older CLIs name it that rather
-        // than `Agent`) — it keeps its chip so the subagent card has an anchor.
+        // Task tools (TaskCreate / TaskUpdate and read-only Task* queries) feed the live
+        // checklist, not inline chips. Ingest the state-changing ones and suppress the rest. Bare
+        // `Task` is Claude's subagent tool and keeps its chip as the subagent card's anchor.
         if (toolName.startsWith('Task') && toolName !== 'Task') {
           if (toolName === 'TaskCreate') {
             ingestTaskCreate(terminalId, {
@@ -940,14 +918,10 @@ export function createStreamIngest(c: StreamIngestContext) {
   }
 
   /**
-   * A renderer that reloaded mid-turn (Vite page reload) has no streaming
-   * bubble, so the transport gate drops every content event until turn:end,
-   * which then finds nothing to persist. Main journals the in-flight turn
-   * (TurnJournal); feed it through the same ingestion switch as the live stream.
-   * The first journaled event is always turn:start, which recreates the bubble
-   * and terminal ownership. `unfinished` are the replies the chat has rows for but
-   * never finished; the last is this turn's, and the bubble takes over its id and
-   * whatever the journal no longer has.
+   * Replays a journaled in-flight turn after a renderer reload, through the live ingestion switch.
+   * The first event, turn:start, recreates the bubble. `unfinished` lists unfinished reply ids;
+   * the last is this turn's, and the bubble takes over its id and whatever the journal no longer
+   * has.
    */
   async function replayActiveTurn(
     conversationId: string,
@@ -977,15 +951,9 @@ export function createStreamIngest(c: StreamIngestContext) {
     persistentStreamConvIds.add(conversationId)
   }
 
-  // ── Batched streaming ingestion (WS20-5) ─────────────────────────────────
-  //
-  // Streaming deltas arrive per token. Rather than mutate reactive state and
-  // rebuild `msg.content` on every delta (a full reactivity flush per token),
-  // buffer incoming parts per terminal and apply them to reactive state once
-  // per animation frame — one flush per frame instead of per token, with a
-  // single `notifyScroll`. `buildFlatContent` no longer runs per delta; it runs
-  // once at turn completion (it backs persistence + the no-parts fallback, not
-  // live rendering, which is driven off the reactive `msg.parts`).
+  // Streaming deltas are buffered per terminal and applied to reactive state once per animation
+  // frame, so each frame costs one flush and one `notifyScroll`. `buildFlatContent` runs once at
+  // turn completion, not per delta, since live rendering reads the reactive `parts`.
   const pendingParts = new Map<string, ChatMessagePart[]>()
   let flushRafId: number | null = null
 
@@ -993,7 +961,7 @@ export function createStreamIngest(c: StreamIngestContext) {
     if (flushRafId !== null) return
     flushRafId = requestAnimationFrame(() => {
       flushRafId = null
-      // WS20-1 perf harness: per-frame flush cost. Noop unless enabled in dev.
+      // Perf harness: per-frame flush cost. Noop unless enabled in dev.
       const endPerf = perfSpan('chat:flushStreaming')
       try {
         for (const terminalId of [...pendingParts.keys()]) applyBufferedParts(terminalId)
@@ -1003,7 +971,6 @@ export function createStreamIngest(c: StreamIngestContext) {
     })
   }
 
-  /** Cancel the pending flush frame once no terminal has buffered parts left. */
   function cancelIdleStreamingFlush(): void {
     if (pendingParts.size === 0 && flushRafId !== null) {
       if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(flushRafId)
@@ -1012,10 +979,9 @@ export function createStreamIngest(c: StreamIngestContext) {
   }
 
   /**
-   * Drain a terminal's buffered parts into its streaming message's reactive
-   * `parts`, coalescing consecutive text/thinking deltas, and nudge scroll once
-   * if the owning conversation is focused. Also called synchronously by
-   * `completeAgentMessage` so a turn never finalizes with parts still buffered.
+   * Drains a terminal's buffered parts into its streaming message's `parts`, coalescing text and
+   * thinking deltas, and nudges scroll once if the owner is focused. `completeAgentMessage` calls
+   * it synchronously so no turn finishes with parts buffered.
    */
   /**
    * Reconcile a late tool-result against candidate messages. Returns the kind
@@ -1100,12 +1066,9 @@ export function createStreamIngest(c: StreamIngestContext) {
   }
 
   /**
-   * Route a late tool result to the message holding its tool-use part
-   * (WS31-13): the streaming message when the call launched there, else the
-   * completed launching message — whose frozen entry is replaced whole
-   * (the freezeCompletedMessage precedent) with the result appended and
-   * flat content rebuilt, so the pairing composable squares the card.
-   * False when no message owns the call (caller falls back / drops).
+   * Routes a late tool result to the message holding its tool-use part. Prefers the streaming
+   * message, else a completed one, replaced whole (the freezeCompletedMessage precedent) with its
+   * flat content rebuilt so the card pairs. False when no message owns the call.
    */
   function appendLateToolResult(
     terminalId: string,
@@ -1123,7 +1086,6 @@ export function createStreamIngest(c: StreamIngestContext) {
       if (match) {
         let reconciledPart = part
         const targetMsg = found.msg
-        // Build reconciled part by merging attribution onto part.
         const finalCallId = match.originCallId ?? part.callId
         const finalTaskId: string | undefined =
           part.taskId ?? match.pendingTaskId ?? incomingTaskId ?? undefined
@@ -1161,7 +1123,6 @@ export function createStreamIngest(c: StreamIngestContext) {
       if (!match) continue
       const targetMsg = m
       let reconciledPart = part
-      // Build reconciled part by merging attribution onto part.
       const finalCallId = match.originCallId ?? part.callId
       const finalTaskId: string | undefined =
         part.taskId ?? match.pendingTaskId ?? incomingTaskId ?? undefined
@@ -1209,8 +1170,8 @@ export function createStreamIngest(c: StreamIngestContext) {
     const dropped: string[] = []
     let appendedToStreaming = false
     for (const part of buffered) {
-      // A late result for preserved background work (WS31-13) belongs to
-      // the message that launched the call, streaming or long completed.
+      // A late result for preserved background work belongs to the message that launched the call,
+      // streaming or long completed.
       if (part.type === 'tool-result' && appendLateToolResult(terminalId, found, part)) {
         appendedToStreaming = true
         continue
@@ -1226,7 +1187,6 @@ export function createStreamIngest(c: StreamIngestContext) {
         continue
       }
       if (!msg.parts) msg.parts = []
-      // Merge consecutive text or thinking blocks so streaming deltas coalesce.
       if (part.type === 'text' || part.type === 'thinking') {
         const last = msg.parts[msg.parts.length - 1]
         if (part.segmentId) {
@@ -1318,9 +1278,8 @@ export function createStreamIngest(c: StreamIngestContext) {
       .catch(reportPersistFailure('unfinished reply'))
   }
 
-  /** Append a part to the agent message linked to the given terminal. */
   function appendPart(terminalId: string, part: ChatMessagePart): void {
-    // WS20-1 perf harness: per-delta buffering cost. Noop unless enabled in dev.
+    // Perf harness: per-delta buffering cost. Noop unless enabled in dev.
     const endPerf = perfSpan('chat:appendPart')
     try {
       let buf = pendingParts.get(terminalId)
@@ -1337,13 +1296,9 @@ export function createStreamIngest(c: StreamIngestContext) {
   }
 
   /**
-   * WS20-10 — drop a completed message out of the reactive graph. A finished
-   * bubble never mutates in place again (all completion-time injections — plan
-   * card, diff card, MCQ/binary-choice — have already run, and later edits
-   * replace the whole array entry), so we swap its live reactive proxy for a
-   * `markRaw`ed raw copy. Vue then stops deep-tracking every part/field of every
-   * historical message, which is the bulk of the reactive graph. Matched by id
-   * because the caller holds the proxy while the array holds the same target.
+   * Swaps a completed message's reactive proxy for a markRaw copy, so Vue stops deep-tracking its
+   * parts. Finished bubbles never mutate in place: completion injections have run and later edits
+   * replace the whole entry. Matched by id, since callers hold the proxy.
    */
   function freezeCompletedMessage(state: ConversationState, msg: ChatMessage): void {
     const idx = state.messages.findIndex((m) => m.id === msg.id)
@@ -1352,12 +1307,9 @@ export function createStreamIngest(c: StreamIngestContext) {
   }
 
   /**
-   * Mark the streaming message for the given terminal as complete.
-   *
-   * @param sessionEnd — true when the entire stream session is over
-   *   (agent:complete / agent:error / process exit). false for turn:end
-   *   within a persistent stream-session, where the process stays alive.
-   *   Defaults to true for backwards-compat with one-shot terminals.
+   * Marks the streaming message for a terminal complete. `sessionEnd` is true when the whole
+   * stream session is over (agent:complete, agent:error, process exit), false for a turn:end where
+   * the process stays alive. Defaults to true for one-shot terminals.
    */
   function completeAgentMessage(
     terminalId: string,
@@ -1420,24 +1372,21 @@ export function createStreamIngest(c: StreamIngestContext) {
       // Persist only to a real conversation row — the draft has no SQLite id yet.
       const realConvId = convKey !== DRAFT_KEY ? convKey : null
       if (realConvId) {
-        // Stream-session agents (persistent Claude + every HTTP-agentic brand)
-        // have no TerminalTab to carry a cwd, so resolve it from the
-        // conversation's worktree, else its pinned cwd (WS19-14), else the open
-        // project root, for the diff card.
+        // Stream-session agents have no TerminalTab to carry a cwd, so the diff card resolves it
+        // from the conversation's worktree, else its pinned cwd, else the open project root.
         const streamCwd =
           state.chatSession.worktreePath ?? state.cwd ?? useAppStore().currentProject?.path
         const persistChain = enhancePlanContent(msg)
-          // A bubble that never streamed anything (a send that failed before
-          // the agent saw it) must not pick up a "Net changes" card for work
-          // the previous turn did — it read as a reply to a message that was
-          // actually lost (observed live 2026-09-22).
+          // A bubble that never streamed anything (a send that failed before the agent saw it)
+          // must not get a 'Net changes' card for the previous turn's work, since it reads as a
+          // reply to a lost message. Observed live 2026-09-22.
           .then(() =>
             msg.parts?.length
               ? injectDiffCard(terminalId, msg, state.messages, streamCwd)
               : undefined
           )
-          // Every completion-time injection has now run — freeze the bubble out
-          // of the reactive graph (WS20-10) before it persists and scrolls away.
+          // Every completion-time injection has now run, so freeze the bubble out of the reactive
+          // graph before it persists and scrolls away.
           .then(() => freezeCompletedMessage(state, msg))
           .then(() => c.persistMessage(realConvId, msg))
           .then((saved) => {
@@ -1461,10 +1410,9 @@ export function createStreamIngest(c: StreamIngestContext) {
         freezeCompletedMessage(state, msg)
       }
 
-      // The prompt was consumed by the turn that just finished, so retire it on
-      // the OWNING conversation — gating on focus left a background thread
-      // holding a stale prompt that a later Stop would restore into its
-      // composer. Only the scroll nudge is genuinely focus-scoped.
+      // The turn consumed its prompt, so retire it on the owning conversation, not the focused
+      // one: gating on focus left a background thread with a stale prompt that a later Stop would
+      // restore into its composer. Only the scroll nudge is focus-scoped.
       state.lastSubmittedPrompt = ''
       if (isForeground) notifyScroll()
       // The turn just spent plan quota: tell the usage poller, so the HUD picks
@@ -1495,7 +1443,6 @@ export function createStreamIngest(c: StreamIngestContext) {
         ownerState.streamingTurnTerminalId = null
       if (ownerState?.softStopTerminal === terminalId) ownerState.softStopTerminal = null
     } else {
-      // One-shot terminal completed OR stream session ended — full cleanup
       if (ownerState?.activeTerminalId === terminalId) ownerState.activeTerminalId = null
       if (ownerState?.streamingTurnTerminalId === terminalId)
         ownerState.streamingTurnTerminalId = null
@@ -1510,11 +1457,9 @@ export function createStreamIngest(c: StreamIngestContext) {
         if (!closedSpaceConvIds.has(convId)) {
           const failed = cutOff && !cutOffByUser(cutOff) && endReason !== 'idle-timeout'
           recordSessionEnd(convId, failed ? 'error' : (endReason ?? 'completed'))
-          // Reap the main-side CLI process. A network-outage error ends the turn
-          // (parser emits agent:error → session-end here) but leaves the `claude`
-          // process alive — it never exits, so main would otherwise keep the
-          // orphan (and its parser) until the idle timeout. claudeStreamEnd no-ops
-          // when the process already exited (agent:complete / idle paths).
+          // A network-outage error ends the turn but leaves the `claude` process alive, so main
+          // would keep the orphan and its parser until the idle timeout. Reap it here;
+          // claudeStreamEnd is a no-op when the process already exited.
           window.api.claudeStreamEnd(convId, 'error-reap')
         }
         // Freeze the session-lifetime timer: the session is over, so stop the

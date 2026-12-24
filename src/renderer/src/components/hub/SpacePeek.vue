@@ -1,6 +1,5 @@
 <template>
-  <!-- H7's peek: the strip's hover sheet and the Hub's right column. Each
-       caller sets its width. -->
+  <!-- The peek: the strip's hover sheet and the Hub's right column. Each caller sets its width. -->
   <div class="flex flex-col gap-3 p-3">
     <div class="flex items-start justify-between gap-2">
       <div class="min-w-0">
@@ -189,8 +188,8 @@ const emit = defineEmits<{ open: []; 'toggle-pin': []; suspend: []; close: [] }>
 
 const isHere = computed(() => props.here ?? props.current)
 
-// H7: Open, then Suspend and Close for a live space (H24). A suspended one can
-// only be closed, which drops its tile to the Hub's Inactive list.
+// Open, then Suspend and Close for a live space. A suspended one can only be closed, which drops
+// its tile to the Hub's Inactive list.
 const actions = computed(() => [
   ...(isHere.value
     ? []

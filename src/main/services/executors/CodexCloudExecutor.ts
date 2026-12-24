@@ -1,15 +1,6 @@
-// =============================================================================
-// CodexCloudExecutor — async Codex Cloud executor (LM-18 / WS13-16).
-// =============================================================================
-// Implements the shared Executor seam against the LM-16 `codex-cloud` contract
-// (`REMOTE_EXEC_CONTRACTS`):
-//   dispatch → `codex cloud exec --env <ENV_ID> "<prompt>"`  (prints task URL)
-//   poll     → `codex cloud list --json [--env]` / `codex cloud status <id>`
-//   apply    → `codex cloud apply <TASK_ID> [--attempt N]`
-//   cancel   → no vendor cancel verb — mark local handle cancelled only
-//
-// Codex flags only — do NOT copy Claude `--bg` / `agents` / `stop` verbs here.
-// =============================================================================
+// Async Codex Cloud executor. dispatch runs `codex cloud exec --env`, poll runs `codex cloud list
+// --json` or `codex cloud status`, apply runs `codex cloud apply`. Codex has no cancel verb, so
+// cancel only marks the local handle cancelled. Codex flags only.
 
 import type { ExecStatus, ExecStatusKind, ExecutionRequest } from '../../../shared/executors'
 import { EXECUTOR_IDS, remoteExecContract } from '../../../shared/executors'
@@ -60,7 +51,6 @@ export type CodexCloudApply = (opts: CodexCloudApplyOpts) => Promise<CodexCloudA
 
 export interface CodexCloudExecutorDeps extends Partial<CloudCliExecutorDeps> {
   apply?: CodexCloudApply
-  /** Default Codex Cloud environment id (`--env`). */
   resolveEnvId?: () => string | null
 }
 
@@ -117,7 +107,6 @@ export function parseCodexCloudTaskId(output: string): string | null {
   const trimmed = output.trim()
   if (!trimmed) return null
 
-  // Prefer JSON when present.
   try {
     const parsed = JSON.parse(trimmed) as { id?: unknown; task_id?: unknown; taskId?: unknown }
     for (const key of ['id', 'task_id', 'taskId'] as const) {
@@ -150,7 +139,6 @@ function stripTaskIdToken(raw: string): string {
   return id.replace(/[.,;:]+$/, '')
 }
 
-/** Map vendor task status onto ExecStatusKind via the LM-16 / CLI status map. */
 export function mapCodexCloudStatus(status: string | null | undefined): ExecStatusKind {
   if (!status) return 'pending'
   const key = status.trim().toLowerCase()
@@ -427,7 +415,7 @@ export class CodexCloudExecutor extends CloudCliExecutor<JobState> {
   }
 
   protected async stopRemote(job: JobState): Promise<void> {
-    // No Codex Cloud cancel verb in LM-16 — stop polling locally; leave remote task.
+    // No Codex Cloud cancel verb exists: stop polling locally and leave the remote task.
     this.finish(job, 'cancelled', 'Cancelled locally (Codex Cloud has no cancel verb)')
   }
 
@@ -450,7 +438,6 @@ export class CodexCloudExecutor extends CloudCliExecutor<JobState> {
       if (row) return row
     }
 
-    // Fallback: single-id status command.
     const status = await this.cli.run(['cloud', 'status', remoteId], {
       cwd: job.cwd,
       timeoutMs: 20_000

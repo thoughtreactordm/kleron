@@ -1,6 +1,6 @@
 <template>
-  <!-- A space's peek (spec-hub H7, H17): the strip's tiles and the Hub's live
-       cards. The default slot is the trigger, as PeekPopover's. -->
+  <!-- A space's peek: the strip's tiles and the Hub's live cards. The default slot is the trigger,
+       as PeekPopover's. -->
   <PeekPopover
     :disabled="disabled"
     @peek="onPeek"

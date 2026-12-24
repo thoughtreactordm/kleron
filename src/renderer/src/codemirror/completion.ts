@@ -1,15 +1,7 @@
 /**
- * Completion source composition.
- *
- * CodeMirror collects completion sources from `languageData`, which means the
- * grammar packages contribute their own (CSS properties, HTML tags, …) and the
- * app layers extra sources on top by adding another `languageData` provider —
- * rather than `override`, which would throw the language's own sources away.
- *
- * The word source is built in; the LSP source (WS15-6) arrives through
- * `extraSources`, which is also where wikilinks (WS15-7, reusing
- * `wikiCompletionMatching.ts` as-is) and snippets will slot in without
- * touching this module's shape.
+ * Completion source composition. Sources come from `languageData`, so grammar packages add their
+ * own and app sources layer on top; `override` would throw the language's sources away. The LSP
+ * source arrives through `extraSources`.
  */
 
 import { autocompletion, completeAnyWord, type CompletionSource } from '@codemirror/autocomplete'
@@ -21,14 +13,12 @@ export interface CompletionConfig {
   /** Open the popup while typing (`editor.quickSuggestions`). */
   activateOnTyping: boolean
   /**
-   * Whether a source's trigger characters (`.`, `<`, …) may open the popup on
-   * their own (`editor.suggestOnTriggerCharacters`). Core CodeMirror has no
-   * trigger-character concept — sources decide for themselves whether to return
-   * results at a given position — so this is not consumed here; the LSP source
-   * reads the setting itself, against the character list its server advertised.
+   * Lets a source's trigger characters open the popup (`editor.suggestOnTriggerCharacters`). Core
+   * CodeMirror has no such concept, so the LSP source reads the setting itself, against the
+   * characters its server advertised.
    */
   suggestOnTriggerCharacters?: boolean
-  /** Sources contributed by later cards (LSP, wiki, snippets). */
+  /** Sources contributed by the LSP, wiki and snippet features. */
   extraSources?: CompletionSource[]
 }
 
@@ -40,11 +30,9 @@ export function buildCompletionSources(config: CompletionConfig): CompletionSour
 }
 
 /**
- * Autocomplete extension for a config.
- *
- * `defaultKeymap` is off on purpose: `settingsExtensions.ts` builds the
- * completion keymap itself so `editor.acceptSuggestionOnEnter` and
- * `editor.tabCompletion` can add/remove individual bindings.
+ * `defaultKeymap` is off on purpose: `settingsExtensions.ts` builds the completion keymap, so
+ * `editor.acceptSuggestionOnEnter` and `editor.tabCompletion` can add or remove individual
+ * bindings.
  */
 export function completionExtensions(config: CompletionConfig): Extension {
   const sources = buildCompletionSources(config)
@@ -63,34 +51,11 @@ export function completionExtensions(config: CompletionConfig): Extension {
   ]
 }
 
-// ── Ghost-text provider contract (extension point — not implemented) ────────
-//
-// AI inline completion is deliberately *not* built on this branch (spec §2:
-// "extension point only"). What follows is the contract a future provider —
-// most likely an ollama delegate — must satisfy, so the implementing card can
-// drop in without renegotiating the shape.
-//
-// Lifecycle expected of the host extension that drives a provider:
-//
-//   1. **Debounce.** After a document or selection change, wait
-//      `debounceMs` (provider-supplied, default 300ms) of quiet before calling
-//      `provide`. Never fire on every keystroke.
-//   2. **Single flight + cancel.** At most one in-flight request per view. A
-//      new request aborts the previous one via its `AbortSignal`; providers
-//      must honour the signal and reject/resolve promptly rather than
-//      completing work whose result is already stale.
-//   3. **Staleness check.** Before rendering, compare `context.docVersion`
-//      against the view's current state; a suggestion computed against an older
-//      document is dropped, not patched.
-//   4. **Non-blocking.** `provide` is fully async and must never be awaited on
-//      the typing path. A provider that throws or times out is logged and
-//      ignored — ghost text is never allowed to break editing.
-//   5. **Explicit acceptance.** Suggestions render as a widget decoration only;
-//      they never enter the document until the user accepts (Tab by default,
-//      through the command registry in WS15-4), and any other keypress
-//      dismisses them.
+// Ghost-text contract, not implemented (an extension point only). Hosts debounce requests
+// (provider `debounceMs`, default 300ms), keep one in-flight request per view and abort the
+// previous one, drop suggestions whose docVersion is stale, and never await `provide` on the
+// typing path.
 
-/** Where the caret sits when a suggestion is requested. */
 export interface GhostTextContext {
   /** Full document text at request time. */
   text: string

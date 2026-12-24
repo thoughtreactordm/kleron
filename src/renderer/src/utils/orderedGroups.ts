@@ -32,7 +32,6 @@ export function moveInGroups<G extends string>(
   return next
 }
 
-/** Removes `id` from whichever group holds it. */
 export function removeFromGroups<G extends string>(
   groups: OrderedGroups<G>,
   id: string

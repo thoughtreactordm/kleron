@@ -213,13 +213,11 @@ describe('SettingsAppearance — gallery overview and drill-in Theme Studio', ()
     expect(themeBar.exists()).toBe(true)
     expect(themeBar.find('[data-theme-dirty]').text()).toContain('Modified')
 
-    // Save
     const saveBtn = themeBar.findAll('button').find((btn) => btn.text().trim() === 'Save')
     await saveBtn!.trigger('click')
     await settle()
     expect(api.themesSave).toHaveBeenCalledTimes(1)
 
-    // Dirty again and Revert
     await settings.set('theme.overrides', { 'shape.radius': '1rem' })
     await settle()
     const revertBtn = themeBar.findAll('button').find((btn) => btn.text().trim() === 'Revert')
@@ -227,7 +225,6 @@ describe('SettingsAppearance — gallery overview and drill-in Theme Studio', ()
     await settle()
     expect(settings.get('theme.overrides')).toEqual({ 'shape.radius': '0.75rem' })
 
-    // Import & Export
     await themeBar
       .findAll('button')
       .find((btn) => btn.text().trim() === 'Import…')!
@@ -240,7 +237,6 @@ describe('SettingsAppearance — gallery overview and drill-in Theme Studio', ()
     expect(api.themesImport).toHaveBeenCalledTimes(1)
     expect(api.themesExport).toHaveBeenCalledTimes(1)
 
-    // Save As modal
     await themeBar
       .findAll('button')
       .find((btn) => btn.text().trim() === 'Save As…')!
@@ -338,14 +334,12 @@ describe('SettingsAppearance — gallery overview and drill-in Theme Studio', ()
     const section = wrapper.find('[data-custom-css-section]')
     expect(section.exists()).toBe(true)
 
-    // Toggle Enable Custom CSS on.
     const toggle = section.find('button[role="switch"]')
     expect(settings.get('theme.customCssEnabled')).toBe(false)
     await toggle.trigger('click')
     await settle()
     expect(settings.get('theme.customCssEnabled')).toBe(true)
 
-    // Type CSS inline.
     const textarea = section.find<HTMLTextAreaElement>('textarea[aria-label="Custom CSS"]')
     await textarea.setValue(':root { --ui-radius: 0.75rem; }')
     await new Promise((r) => setTimeout(r, 350))

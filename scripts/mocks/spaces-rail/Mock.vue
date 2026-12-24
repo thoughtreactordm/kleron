@@ -1,6 +1,5 @@
 <template>
   <div class="flex min-h-screen flex-col gap-4 p-4">
-    <!-- Top control bar -->
     <header
       class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-default bg-default px-4 py-3"
     >
@@ -23,7 +22,6 @@
       </div>
 
       <div class="flex flex-wrap items-center gap-2">
-        <!-- Chip state preset (Option 3 inspection) -->
         <div class="flex items-center gap-1 rounded-lg border border-default bg-elevated/60 p-0.5">
           <UButton
             v-for="preset in CHIP_PRESETS"
@@ -36,7 +34,7 @@
           />
         </div>
 
-        <!-- Logo size comparison inside fixed 35.2px TopMenu height -->
+        <!-- Logo sizes compared inside the fixed 35.2px TopMenu height. -->
         <div class="flex items-center gap-1 rounded-lg border border-default bg-elevated/60 p-0.5">
           <span class="px-1.5 text-xs text-muted">Logo</span>
           <UButton
@@ -115,7 +113,6 @@
       </div>
     </header>
 
-    <!-- 4-way side-by-side comparison grid -->
     <main class="grid flex-1 grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
       <RailColumn
         v-for="variant in RAIL_VARIANTS"

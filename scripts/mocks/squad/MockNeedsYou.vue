@@ -1,7 +1,6 @@
 <template>
-  <!-- HubNeedsYou's frame. Squad asks are grouped under their Familiar; routing
-       asks (the app asking, not a Familiar) and your own chats' prompts keep
-       the flat rows they have today. -->
+  <!-- Squad asks group under their Familiar. Routing asks (the app asking, not a Familiar) and your
+       own chats' prompts stay as flat rows. -->
   <section
     class="flex shrink-0 flex-col overflow-hidden rounded-xl border border-warning/30 bg-default"
   >
@@ -14,7 +13,6 @@
       <span class="type-micro text-dimmed">4</span>
     </div>
     <div class="flex flex-col gap-1 px-1.5 pb-1.5">
-      <!-- One group per Familiar -->
       <UCollapsible
         v-for="group in groups"
         :key="group.familiar.id"
@@ -117,7 +115,6 @@
         </div>
       </div>
 
-      <!-- Your own chat's permission prompt, unchanged -->
       <div class="flex flex-col">
         <UButton
           color="neutral"

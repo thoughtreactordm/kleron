@@ -1,6 +1,5 @@
 /* eslint-disable @typescript-eslint/explicit-function-return-type -- plain JS script, no type annotations */
-// Local accessibility lint rules (WS49-6). Registered as the `kleron-a11y`
-// plugin in eslint.config.mjs, next to eslint-plugin-vuejs-accessibility.
+// Local accessibility rules, registered as the `kleron-a11y` plugin in eslint.config.mjs.
 import pluginVueA11y from 'eslint-plugin-vuejs-accessibility'
 
 /** `true` when the element carries `name` as a static or bound attribute. */
@@ -49,17 +48,9 @@ const upstreamStatic = pluginVueA11y.rules['no-static-element-interactions']
 const ACTIVATION_EVENTS = ['click', 'dblclick']
 
 /**
- * `vuejs-accessibility/no-static-element-interactions`, narrowed to what is an
- * actual defect here. Upstream counts every pointer/keyboard listener as
- * "interactive", so it flags drop zones (`@drop`), context-menu hosts
- * (`@contextmenu`, whose keyboard path is the Menu key), resize/drag starts
- * (`@mousedown`, `@dragstart`, which have their own keyboard handles) and
- * container `@keydown` delegation (which only ever sees keys bubbling from a
- * focusable child). None of those make an element a control. What does is a
- * click or double-click on a plain element with no role, so only those report.
- * It also reads a bound `:role` as a role: a conditional `:role="x ? 'button'
- * : undefined"` (paired with a matching `:tabindex`) is the house pattern for
- * rows that are only sometimes controls, and upstream can't evaluate it.
+ * Reports only click or dblclick on a plain element with no role; upstream also flags drop zones,
+ * context menus, drag starts and keydown delegation, which are not controls. Reads a bound `:role`
+ * as a role, since upstream cannot evaluate a conditional one.
  */
 const noStaticElementInteractions = {
   meta: { ...upstreamStatic.meta, docs: { description: upstreamStatic.meta.docs?.description } },

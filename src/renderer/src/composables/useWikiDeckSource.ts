@@ -11,7 +11,6 @@ import type { ScopeDeckAction } from './useScopeDeck'
 import { openWikiInNewPanel } from './useWikiPanel'
 import type { OpenIntent } from '@renderer/utils/auxOpen'
 
-/** How many recent entries to surface. */
 const MAX_SHOWN = 8
 
 function docEntry(doc: WikiDoc): RecentEntry<WikiDoc> {
@@ -77,10 +76,9 @@ export function useWikiDeckSource(
       : []
   )
 
-  // `wikiList` answers for the space main shows. Inside a warm grid, list only
-  // while that grid is the shown one: a hidden grid's IPC listener still fires
-  // (freezing pauses effects, not callbacks) and would otherwise fill this
-  // space's deck with the shown space's docs (Q1). Showing the grid reloads.
+  // `wikiList` answers for the space main shows, so inside a warm grid list only while that grid
+  // is shown. A hidden grid's IPC listener still fires (freezing pauses effects, not callbacks)
+  // and would fill this space's deck with the shown space's docs. Showing the grid reloads.
   const grid = useSpaceGrid()
   const gridShown = (): boolean => grid?.shown.value ?? true
   const live = (): boolean => active() && gridShown()
@@ -117,7 +115,7 @@ export function useWikiDeckSource(
     wikiStore.newDoc(instanceId())
   }
 
-  /** A pick (or middle-click) opens here; Shift+middle-click a new Wiki panel (Q5). */
+  /** A pick or middle-click opens here; Shift+middle-click opens a new Wiki panel. */
   function open(doc: WikiDoc, intent?: OpenIntent): void {
     const root = appStore.currentProject?.path ?? ''
     const path = `${root}/${WIKI_DIR}/${doc.name}.md`

@@ -17,7 +17,7 @@ function normalizeTaskText(text: string): string {
 }
 
 export const useTodoWidgetStore = defineStore('todoWidget', () => {
-  // Each live space keeps its own list (WS35-11); `tasks` is the shown space's.
+  // Each live space keeps its own list; `tasks` is the shown space's.
   const slots = spaceSlots(() => ({ tasks: [] as TodoTask[] }))
   const tasks = slots.field('tasks')
 

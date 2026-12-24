@@ -66,7 +66,6 @@ interface PickerState {
   lastHoverNodeId: number | null
   /** When true, picking stays active and re-arms Overlay.setInspectMode for multi-node sweeps. */
   multi: boolean
-  /** Optional theme RGB for multi-pick inspect highlight. */
   highlightRgb?: AnnotationRgb
 }
 
@@ -128,7 +127,6 @@ export class PickerController {
     }
   }
 
-  /** Update the themed inspect-overlay color on an actively multi-picking session. */
   async updateHighlightTheme(sessionId: string, highlightRgb?: AnnotationRgb): Promise<void> {
     const state = this.states.get(sessionId)
     if (!state || !state.multi || !highlightRgb) return
@@ -245,21 +243,14 @@ export class PickerController {
     return this.states.has(sessionId)
   }
 
-  /** True if the given session currently has multi-node Annotate picker active. */
   isMultiPicking(sessionId: string): boolean {
     return Boolean(this.states.get(sessionId)?.multi)
   }
 
-  // ---------------------------------------------------------------------------
-  // Private — CDP event handlers
-  // ---------------------------------------------------------------------------
-
   /**
-   * A click inside the inspect overlay fires `Overlay.inspectNodeRequested`
-   * with the backendNodeId of the clicked element. In single-pick mode we
-   * exit immediately (WS-C OQ#2). In multi-pick mode (WS66-4 / BR7), Chromium
-   * still disables inspect mode internally after firing the event, so we
-   * re-arm `Overlay.setInspectMode` to continue the review sweep.
+   * A click fires `Overlay.inspectNodeRequested`. Single-pick exits immediately. In multi-pick,
+   * Chromium still disables inspect mode after the event, so the picker re-arms
+   * `Overlay.setInspectMode` to continue the sweep.
    */
   private handleInspectNodeRequested(
     sessionId: string,

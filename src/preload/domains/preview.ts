@@ -8,9 +8,8 @@ import type {
 import type { PreviewBuildConfig, ProjectPreviewConfig } from '@shared/previewConfig'
 
 export const previewPanelApi = {
-  // Preview Mode (Phase X — WS-A) — preview session lifecycle.
-  // detectSupport, create/start/stop/sleep/wake/list, mount surface
-  // (setBounds/setVisible), and the raw CDP escape hatch are wired here.
+  // Preview session lifecycle: detectSupport, create/start/stop/sleep/wake/list, mount surface
+  // (setBounds/setVisible), and the raw CDP escape hatch.
   previewDetectSupport: (projectRoot: string) => invokeIpc('preview:detectSupport', projectRoot),
   previewCreate: (opts: CreatePreviewSessionOptions) => invokeIpc('preview:create', opts),
   previewStart: (sessionId: string) => invokeIpc('preview:start', sessionId),
@@ -68,7 +67,7 @@ export const previewPanelApi = {
    */
   onPreviewEvent: (callback: (event: { type: string; payload: unknown }) => void): (() => void) =>
     onIpc('preview:event', callback),
-  /** Subscribe to agent preview-control grant changes (WS18-2 "agent is driving" indicator). */
+  /** Subscribe to agent preview-control grant changes, for the "agent is driving" indicator. */
   onPreviewAgentControl: (
     callback: (payload: { conversationId: string; active: boolean; tiers: string[] }) => void
   ): (() => void) => onIpc('preview:agent-control', callback),

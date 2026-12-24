@@ -1,20 +1,10 @@
 // The SDK types are a global script (`kleron` on window), which can't be imported.
 // eslint-disable-next-line @typescript-eslint/triple-slash-reference
 /// <reference path="../kleron-widget.d.ts" />
-// =============================================================================
 // @kleron/widget-testing — a mock Kleron host for unit-testing widget logic.
-// =============================================================================
-// `createMockHost()` builds a `kleron` object with the SDK's members and the
-// host's rules (permission checks, error messages, the model's paging, v3
-// delegate tier clamping, companion backend RPC/events), backed by in-memory
-// records, files, settings, usage snapshots and stub handlers. Tests drive the
-// host side (refresh, commands, theme, space, params, model changes, backend
-// events/status) and inspect what the widget did (setData, context cards,
-// selections, chat drafts, delegate runs, backend calls, calls, logs).
-//
-// It mirrors kleron-widget.d.ts, which is the SDK's source of truth. Kleron's
-// own tests check that the mock and the real SDK have the same members.
-// =============================================================================
+// A mock Kleron host for unit-testing widget logic. `createMockHost()` builds a `kleron` object with
+// the SDK's members and the host's rules; tests drive the host side and inspect what the widget did.
+// It mirrors kleron-widget.d.ts, and Kleron's own tests check that the two have the same members.
 
 type Theme = KleronWidget.Theme
 type Space = KleronWidget.Space
@@ -148,7 +138,6 @@ export interface MockHost {
   /** Set `globalThis.kleron` (and `window.kleron` when there is a window). Returns an undo. */
   install(): () => void
 
-  // ── What the widget did ────────────────────────────────────────────────
   /** Everything merged by `setData`. */
   data: Record<string, unknown>
   contextCards: KleronWidget.ContextCardPayload[]
@@ -174,7 +163,6 @@ export interface MockHost {
   /** A type's records as they stand now. */
   records(typeId: string): Record<string, unknown>[]
 
-  // ── Driving the host side ──────────────────────────────────────────────
   refresh(): void
   /** Dispatch a command to `kleron.onCommand(command, cb)` listeners. */
   command(command: string): void
@@ -183,7 +171,6 @@ export interface MockHost {
   setTheme(theme: Theme): void
   setSpace(space: Space | null): void
   setParams(params: Record<string, unknown>, panelId?: string | null): void
-  /** Send model changes to the widget's subscribers. */
   emitModelChange(changes: ModelChange[]): void
   /** Change a record outside the widget (a file edit) and tell subscribers. */
   putRecord(typeId: string, record: Record<string, unknown>): void

@@ -80,9 +80,9 @@ export function registerWorktreeHandlers(): void {
     }
   )
 
-  // Chat worktrees (WS24-11): Apply stages the changes in the checkout without
-  // committing; Discard drops them. Previews stop only once the worktree is
-  // actually going away, so a refused Apply leaves a running preview alone.
+  // Apply stages the changes in the checkout without committing; Discard drops them. Previews stop
+  // only once the worktree is actually going away, so a refused Apply leaves a running preview
+  // alone.
   const stopPreview = async (wt: WorktreeService.WorktreeInfo): Promise<void> => {
     await getPreviewSessionManager().stopByProjectRoot(wt.path)
   }

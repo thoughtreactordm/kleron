@@ -1,26 +1,18 @@
 /**
- * A space's own app icon, for its Spaces strip tile (spec-hub, Navigation).
- *
- * Checks a fixed list of conventional locations inside the space's folder and
- * returns the first hit as a data URL. Only these names are ever read, so the
- * renderer can't use this to read arbitrary files. Svg wins over raster, app
- * icons over favicons, and .ico comes last because it's usually low-res.
- *
- * WS35 strip proof: keyed by folder path for now; the real one resolves the
- * folder from the space registry by id and caches the result.
+ * A space's app icon for its strip tile: the first hit in a fixed list of conventional locations,
+ * as a data URL, so only these names are ever read. Svg wins over raster, app icons over favicons,
+ * and .ico comes last as it's usually low-res.
  */
 import { promises as fs } from 'fs'
 import path from 'path'
 
 export const SPACE_ICON_CANDIDATES = [
-  // Electron (electron-vite, electron-builder) and Tauri app icons
   'resources/icon.svg',
   'resources/icon.png',
   'build/icon.svg',
   'build/icon.png',
   'src-tauri/icons/icon.png',
   'src-tauri/icons/128x128.png',
-  // Web app icons and favicons (Vite/Nuxt public, SvelteKit static, Next app)
   'public/icon.svg',
   'public/logo.svg',
   'public/favicon.svg',
@@ -32,7 +24,6 @@ export const SPACE_ICON_CANDIDATES = [
   'app/icon.png',
   'src/app/icon.svg',
   'src/app/icon.png',
-  // Repo-level logos
   'assets/icon.svg',
   'assets/icon.png',
   'assets/logo.svg',

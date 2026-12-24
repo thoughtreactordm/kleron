@@ -87,7 +87,6 @@ interface Harness {
   dispatchOk: boolean
   /** The space takes Agent To Do cards on its own (not switched off, has git). */
   takesCards: boolean
-  /** Queue cards while paused (SH3). */
   queueWhilePaused: boolean
   chats: Map<string, JobChatState>
   pr: JobPrState | null
@@ -248,7 +247,6 @@ describe('routing memory (U29)', () => {
     expect(state).toContain(
       '- Title: Bump electron | Workstream: WS9 | Labels: deps, build -> Pip\n- Title: Tidy the board -> Orin'
     )
-    // The card follows its examples.
     expect(state.indexOf('-> Orin')).toBeLessThan(state.indexOf('Title: Bump vite'))
     expect(routeState(card('c3'))).not.toContain('routed themselves')
   })

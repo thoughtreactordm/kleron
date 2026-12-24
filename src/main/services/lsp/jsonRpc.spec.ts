@@ -9,7 +9,6 @@ import {
   type JsonRpcMessage
 } from './jsonRpc'
 
-/** Feed a stream one chunk and return what completed. */
 function decode(stream: MessageStream, text: string | Buffer): JsonRpcMessage[] {
   return stream.append(typeof text === 'string' ? Buffer.from(text, 'utf-8') : text)
 }

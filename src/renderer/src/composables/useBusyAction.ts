@@ -1,6 +1,5 @@
-// composables/useBusyAction.ts — a row of buttons where one action runs at a
-// time: `busy` names the running one (for its spinner, and to disable the
-// rest), and a failure is reported with `title` (never silent).
+// A row of buttons where one action runs at a time: `busy` names the running one, for its spinner
+// and to disable the rest. A failure is reported with `title`, never silently.
 
 import { ref, type Ref } from 'vue'
 import { notifyError } from '@renderer/utils/notifyError'

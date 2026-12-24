@@ -47,8 +47,6 @@ export function toolFacts(
   }
 }
 
-// ─── Edits ───────────────────────────────────────────────────────────────────
-
 function editFacts(input: Record<string, unknown> | undefined): ToolFact[] {
   if (!input) return []
   let added = 0
@@ -78,7 +76,6 @@ function splitLines(text: string): string[] {
   return text.replace(/\n$/, '').split('\n')
 }
 
-/** Added/removed line counts after trimming the shared head and tail. */
 export function lineDelta(oldText: string, newText: string): { added: number; removed: number } {
   const a = splitLines(oldText)
   const b = splitLines(newText)
@@ -92,8 +89,6 @@ export function lineDelta(oldText: string, newText: string): { added: number; re
   }
   return { added: endB - start, removed: endA - start }
 }
-
-// ─── Shell ───────────────────────────────────────────────────────────────────
 
 function shellFacts(result: ToolResultPart): ToolFact[] {
   const parsedCode = EXIT_CODE_LINE.exec(result.content)?.[1]
@@ -126,8 +121,6 @@ function lastOutputLine(content: string): string | null {
     .filter((l) => l && !EXIT_CODE_LINE.test(l))
   return lines.at(-1) ?? null
 }
-
-// ─── MCP / JSON results ──────────────────────────────────────────────────────
 
 function delegateAwaitFacts(content: string, modelLabel?: ModelLabelFn): ToolFact[] | null {
   const value = parseJson(content)

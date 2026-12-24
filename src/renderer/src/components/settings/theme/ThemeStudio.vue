@@ -1,6 +1,5 @@
 <template>
   <div class="space-y-4">
-    <!-- Compact borderless Theme Action Bar -->
     <div
       class="flex flex-wrap items-center justify-between gap-2"
       data-theme-bar

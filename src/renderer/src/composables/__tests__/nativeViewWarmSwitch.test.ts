@@ -22,8 +22,8 @@ import { clearSpaceFade, SPACE_FADE_MS, spaceFading } from '../spaceVeil'
 import type { PreviewSession } from '@shared/preview/preview'
 import type { SpaceId } from '@shared/spaces'
 
-// Regression tests for WS53-3 (Bug 2: renderer warm-space switching guards for
-// PreviewPanel & ArtifactPanel native views).
+// Regression tests for warm-space switching guards for PreviewPanel and ArtifactPanel native
+// views.
 
 interface FakeNode {
   tag: string
@@ -230,7 +230,6 @@ describe('warm-space native view & preview/artifact switch guards (WS53-3)', () 
     renderFake(h(makeHost(gridB, 'sess-b', rootB)), containerB)
     await nextTick()
 
-    // Each warm panel is pinned to its own space's root.
     expect(rootA.value).toBe(A.path)
     expect(rootB.value).toBe(B.path)
 
@@ -262,7 +261,6 @@ describe('warm-space native view & preview/artifact switch guards (WS53-3)', () 
       [...calls].reverse().find(([sid]) => sid === id)?.[1]
     expect(callsDuringFade.some(([sid, vis]) => sid === 'sess-b' && vis)).toBe(false)
 
-    // Once the fade finishes, A stays hidden and B reveals cleanly.
     await new Promise((resolve) => setTimeout(resolve, SPACE_FADE_MS + 25))
     await nextTick()
     expect(spaceFading.value).toBe(false)

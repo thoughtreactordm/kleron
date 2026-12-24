@@ -135,7 +135,6 @@ describe('FamiliarLibraryService & migration 017', () => {
     expect(fs.existsSync(path.join(artDir, 'meta.json'))).toBe(true)
     expect(fs.existsSync(path.join(artDir, 'v1.html'))).toBe(true)
 
-    // Verify kleron-artifact:// resolves personal artifacts via extra stores provider.
     setExtraArtifactStoresProvider(() => service.personalArtifactStores())
     const emptyPrimary = new ArtifactStoreService(() => null)
     const res = serveArtifactRequest(
@@ -287,11 +286,9 @@ describe('FamiliarLibraryService & migration 017', () => {
       artifactType: 'html'
     })
 
-    // User edits the wiki title externally on disk.
     const spaceWiki = new WikiService(() => spaceADir)
     await spaceWiki.update('living-spec', { title: 'Renamed By User' })
 
-    // User deletes the artifact externally on disk.
     fs.rmSync(path.join(spaceADir, '.kleron', 'artifacts', savedArt.item.refKey), {
       recursive: true,
       force: true
@@ -309,7 +306,6 @@ describe('FamiliarLibraryService & migration 017', () => {
     expect(readMissing?.item.missing).toBe(true)
     expect(readMissing?.body).toBeNull()
 
-    // Deleting the space wiki flags it missing too.
     await spaceWiki.delete('living-spec')
     const readDeletedWiki = await service.read(savedWiki.item.id)
     expect(readDeletedWiki?.item.missing).toBe(true)
@@ -335,13 +331,11 @@ describe('FamiliarLibraryService & migration 017', () => {
       body: 'Newer note'
     })
 
-    // Pin the older item so it sorts first.
     service.pin(a.item.id, true)
     const ordered = await service.list({ familiarId: 'vivi' })
     expect(ordered.map((i) => i.id)).toEqual([a.item.id, b.item.id])
     expect(ordered[0].pinned).toBe(true)
 
-    // Promote personal wiki to space-a (and check collision disambiguation).
     const promoted1 = await service.promoteToSpace({ id: a.item.id, spaceId: 'space-a' })
     expect(promoted1.scope).toBe('space')
     expect(promoted1.spaceId).toBe('space-a')

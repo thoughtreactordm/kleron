@@ -275,21 +275,17 @@ describe('PreviewSessionManager multi-tab & hibernation (WS66-2 / BR3)', () => {
     expect(manager.get(session.id)?.tabs.map((t) => t.id)).toEqual([t1.id, t2.id, t3.id])
     expect(manager.get(session.id)?.activeTabId).toBe(t2.id)
 
-    // Reorder t3 to front
     const reordered = manager.reorderTab(session.id, t3.id, 0)
     expect(reordered.map((t) => t.id)).toEqual([t3.id, t1.id, t2.id])
 
-    // Close inactive t1
     await manager.closeTab(session.id, t1.id)
     expect(manager.get(session.id)?.tabs.map((t) => t.id)).toEqual([t3.id, t2.id])
     expect(v1.webContents.isDestroyed()).toBe(true)
 
-    // Close active t2 -> switches to t3
     await manager.closeTab(session.id, t2.id)
     expect(manager.get(session.id)?.tabs.map((t) => t.id)).toEqual([t3.id])
     expect(manager.get(session.id)?.activeTabId).toBe(t3.id)
 
-    // Closing last tab stops session
     await manager.closeTab(session.id, t3.id)
     expect(manager.get(session.id)?.status).toBe('stopped')
     expect(manager.get(session.id)?.tabs).toEqual([])
@@ -300,7 +296,6 @@ describe('PreviewSessionManager multi-tab & hibernation (WS66-2 / BR3)', () => {
     const session = await startManualSession(manager, 'http://localhost:5173/')
     const view1 = createdViews[0]
 
-    // Background-tab disposition stays inactive
     expect(
       view1.webContents.invokeWindowOpen('http://localhost:5173/bg', 'background-tab')
     ).toEqual({
@@ -325,7 +320,6 @@ describe('PreviewSessionManager multi-tab & hibernation (WS66-2 / BR3)', () => {
     expect(afterBg.activeTabId).toBe(session.tabs[0].id)
     expect(afterBg.tabs[1].url).toBe('http://localhost:5173/bg')
 
-    // Foreground disposition activates new tab
     expect(
       view1.webContents.invokeWindowOpen('http://localhost:5173/fg', 'foreground-tab')
     ).toEqual({
@@ -376,7 +370,6 @@ describe('PreviewSessionManager multi-tab & hibernation (WS66-2 / BR3)', () => {
     expect(afterC.tabs.find((t) => t.id === tabB.id)?.state).toBe('warm')
     expect(disposedEvents).toEqual([])
 
-    // Focus hibernated Tab A -> recreates view, restores scrollY and viewportOverride
     const viewCountBeforeRestore = createdViews.length
     await manager.switchTab(session.id, tabA.id)
     expect(createdViews.length).toBe(viewCountBeforeRestore + 1)
@@ -450,19 +443,16 @@ describe('PreviewSessionManager multi-tab & hibernation (WS66-2 / BR3)', () => {
     })
     const viewB = createdViews[1]
 
-    // Tab A debugger detached and zero leaked listeners
     expect(viewA.webContents.debugger.isAttached()).toBe(false)
     expect(viewA.webContents.debugger.listenerCount('message')).toBe(0)
     expect(viewA.webContents.debugger.listenerCount('detach')).toBe(0)
 
-    // Readback buffer reset cleanly on tab switch
     expect(readback.readConsole(session.id).entries).toEqual([])
 
     // Unflushed event from Tab A must have been dropped by rebindTab
     vi.advanceTimersByTime(100)
     expect(sent).toEqual([])
 
-    // Events on Tab B carry Tab B's tabId and land in readback
     viewB.webContents.debugger.emit('message', {}, 'Runtime.consoleAPICalled', {
       type: 'log',
       args: [{ type: 'string', value: 'hello from B' }],
@@ -478,7 +468,6 @@ describe('PreviewSessionManager multi-tab & hibernation (WS66-2 / BR3)', () => {
     expect(batch[0].event?.tabId).toBe(tabB.id)
     expect(batch[0].event?.summary).toBe('hello from B')
 
-    // Switch back to Tab A: Tab B detached cleanly, Tab A re-attached with exactly 1 message listener
     await singleton.switchTab(session.id, tabA.id)
     expect(viewB.webContents.debugger.listenerCount('message')).toBe(0)
     expect(viewA.webContents.debugger.listenerCount('message')).toBe(1)

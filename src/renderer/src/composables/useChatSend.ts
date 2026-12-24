@@ -96,8 +96,8 @@ const owedHistory = new Set<string>()
 const owedMoveNote = new Map<string, string>()
 
 /**
- * Why a chat on this agent can't compact its context on request, or null when
- * it can (spec-chat-compaction CC4). The text is a disabled control's tooltip.
+ * Why a chat on this agent can't compact its context on request, or null when it can. The text is
+ * a disabled control's tooltip.
  */
 export function compactUnsupportedReason(agent: AgentConfig | null): string | null {
   if (!agent) return 'Pick an agent for this chat first.'
@@ -117,10 +117,9 @@ export interface SendMessageOptions {
 }
 
 /**
- * Send a message into a conversation by id. Nothing here reads the mounted
- * Chat panel, so a queued message can be sent for a chat that isn't on screen
- * (see `useQueueDrain`). The panel's own composer concerns stay in Chat.vue
- * and arrive here as a resolved target.
+ * Send a message into a conversation by id. Nothing here reads the mounted Chat panel, so a queued
+ * message can be sent for a chat that isn't on screen (see `useQueueDrain`). Composer concerns
+ * stay in Chat.vue and arrive as a resolved target.
  */
 // eslint-disable-next-line @typescript-eslint/explicit-function-return-type
 export function useChatSend() {
@@ -185,9 +184,9 @@ export function useChatSend() {
       return false
     })
     if (persisted === false) return
-    // Name the chat from this message now, not after the first reply.
-    // It reports nothing on failure, so the send never waits on it.
-    // A config without a brand is a Claude agent, as everywhere else in the send path.
+    // Name the chat from this message now, not after the first reply. Failures report nothing, so
+    // the send never waits on it. A config without a brand is a Claude agent, as everywhere else
+    // in the send path.
     const titleAgent = chatStore.agentConfigFor(convId)
     void chatStore.maybeAutoTitle(
       convId,
@@ -221,13 +220,9 @@ export function useChatSend() {
   }
 
   /**
-   * Start or continue a persistent stream-session for an agent.
-   * First turn spawns the process; subsequent turns write NDJSON to stdin.
-   *
-   * When reattaching to a dead session (SIGINT, app restart, idle timeout),
-   * attempts --resume first. If resume fails, injects the full conversation
-   * history (both user and agent turns) as context in the first prompt so the
-   * fresh CLI has complete awareness of the prior thread.
+   * First turn spawns the process; later turns write NDJSON to stdin. Reattaching to a dead
+   * session (SIGINT, restart, idle timeout) tries --resume first. If that fails, the full user and
+   * agent history is injected into the first prompt.
    */
   async function streamSessionKickoff(
     agent: AgentConfig,
@@ -240,13 +235,9 @@ export function useChatSend() {
     const terminalId = `stream:${convId}`
     let effectivePrompt = prompt
 
-    // A live session keeps answering on the brand, model and isolation mode
-    // (worktree vs FAFO live branch) it was started with, whatever the composer
-    // says now. Main knows what it runs (the store's own record of a live
-    // session can be missing after a reload), so ask it and end a session on
-    // another agent or FAFO mode: the start below then runs the new one.
-    // Before the placeholder, so the old session's closing event has no bubble
-    // to close.
+    // A live session keeps the brand, model and isolation mode it started with. Main knows what it
+    // runs, so ask it; a session on another agent or FAFO mode is ended, and the start below runs
+    // the new one. Runs before the placeholder, so the old closing event has no bubble to close.
     const fafo = chatStore.fafoFor(convId)
     const live = await window.api.claudeStreamGetAgent(convId).catch(() => null)
     const fafoChanged = live?.fafo !== undefined && live.fafo !== fafo
@@ -259,10 +250,9 @@ export function useChatSend() {
       chatStore.clearPersistentStream(convId)
     }
 
-    // Show the agent's generating placeholder up front so the UI reflects activity
-    // during the (potentially slow) worktree-create + process-spawn below, rather
-    // than only once the session is live. Empty-content placeholders are excluded
-    // by hasHistory / buildContextEnrichedPrompt, so this never affects the turn.
+    // Show the generating placeholder up front, so the UI reflects activity during the slow
+    // worktree-create and spawn below. Empty-content placeholders are excluded by hasHistory and
+    // buildContextEnrichedPrompt, so they never affect the turn.
     const bubbleId = chatStore.startAgentMessage(
       terminalId,
       agent.label,
@@ -291,8 +281,8 @@ export function useChatSend() {
         // decision below.
         const sessionBefore = { ...session }
 
-        // Restore worktree-create + FAFO on the stream path (B3): FAFO off →
-        // create-or-reuse an isolated worktree; FAFO on → run on the live branch.
+        // Worktree-create and FAFO on the stream path: FAFO off creates or reuses an isolated
+        // worktree; FAFO on runs on the live branch.
         const placement = await resolvePlacement({
           agent,
           conversationId: convId,
@@ -314,27 +304,20 @@ export function useChatSend() {
           canResume && agent.supportsResume ? resumeSessionFor(sessionBefore, agent) : undefined
         const forkSession = !!resumeSessionId && forkSessionFor(sessionBefore, agent)
 
-        // Genuine PRIOR history only — the current turn's user message (appended
-        // before this send) must not count, or a fresh/cleared conversation would
-        // treat its own first message as a resumed session (see
-        // historyBeforeCurrentTurn). A compaction adds no message, so all of
-        // the thread is prior.
+        // Genuine prior history only: the current turn's user message is already appended and must
+        // not count, or a fresh thread would treat its own first message as a resumed session. A
+        // compaction adds no message, so all of the thread is prior.
         const hasHistory = (compact ? messages : historyBeforeCurrentTurn(messages)).some(
           (m) => (m.role === 'user' || m.role === 'agent') && m.content.trim()
         )
 
-        // Claude's start() confirms a resume before it returns (see
-        // ClaudeStreamSession.confirmResume). It can't wait for init here: the CLI
-        // emits init only after the first user message, so that wait always timed
-        // out and replayed the whole history into a session that already had it.
+        // Claude's start() confirms a resume before it returns, so it can't wait for init here:
+        // the CLI emits init only after the first user message. That wait always timed out and
+        // replayed the whole history into a session that already had it.
         const confirmsResume = (agent.brand ?? 'claude') === 'claude'
-        // Kiro's start() loads the session and reports the id it landed on, so
-        // that event says whether the resume held. Muse ACP sessions (MuseAcpSession)
-        // extend AcpChatSession with the exact same `start()`-time `loadSession` behavior.
-        // Every other brand resumes inside its first turn and emits nothing until a
-        // message is sent: waiting here always ran out the 30 s, held the conversation's
-        // dispatch claim throughout, and then replayed the history into a session that
-        // was about to resume with it.
+        // Kiro's start() reports the session id it landed on, so that event says whether the
+        // resume held. Muse ACP sessions share that start()-time loadSession. Other brands resume
+        // inside their first turn, so waiting here always ran out the 30 s.
         const reportsSessionOnStart = agent.brand === 'kiro' || agent.brand === 'muse'
         const initPromise =
           resumeSessionId && hasHistory && reportsSessionOnStart
@@ -384,18 +367,17 @@ export function useChatSend() {
         if (resumeSessionId && !confirmsResume && !reportsSessionOnStart) {
           resumed = !(await window.api.claudeStreamLostResume(convId))
         } else if (isHttpAgenticBrand(agent.brand)) {
-          // An HTTP session rebuilds its history from the stored chat (from the
-          // latest checkpoint on) unless that read failed (spec-chat-compaction CC6).
+          // An HTTP session rebuilds its history from the stored chat, from the latest checkpoint
+          // on, unless that read failed.
           resumed = !(await window.api.claudeStreamLostResume(convId))
         }
 
         chatStore.recordPlacement(convId, placement)
 
-        // Capture which brand/agent actually started this stream — unconditionally,
-        // not only when bindChatWorktree fires (worktree-creation paths only) — so
-        // setClaudeSessionId attributes this turn's session id to the right
-        // sessionIds slot even if the composer moves to a different brand before
-        // the stream finishes. See the ChatSession.brand doc in chat.ts.
+        // Capture which brand and agent actually started this stream, on every path, not only
+        // worktree creation. Then setClaudeSessionId files this turn's session id under the right
+        // sessionIds slot even if the composer changes brand mid-stream. See ChatSession.brand in
+        // chat.ts.
         session.agentId = agent.id
         session.brand = agent.brand
 
@@ -417,11 +399,9 @@ export function useChatSend() {
           needsContextInjection = hasHistory && !resumed
         }
 
-        // Stop landed during the setup above (worktree, spawn, resume wait). It
-        // closed this turn's bubble and found nothing to interrupt, so sending
-        // now would run a turn the user already stopped. A bubble closed by
-        // anything else (a late event from the session that died) is not a
-        // Stop, and that turn is still sent.
+        // A Stop landed during setup (worktree, spawn, resume wait). It closed this turn's bubble
+        // and found nothing to interrupt, so sending now would run a turn the user stopped. A
+        // bubble closed by anything else is not a Stop, and that turn is still sent.
         if (chatStore.stopCountFor(convId) !== stopsBefore && !chatStore.isStreamingFor(convId)) {
           if (needsContextInjection) owedHistory.add(convId)
           return
@@ -443,10 +423,9 @@ export function useChatSend() {
       }
 
       if (needsContextInjection) {
-        // WS20-9: the store holds only the loaded tail window. Re-injecting
-        // context into a fresh CLI session needs the FULL thread, so read it
-        // straight from the DB (legacy full-history shape) instead of the
-        // window; fall back to the window if that read fails.
+        // The store holds only the loaded tail window. Re-injecting context into a fresh CLI
+        // session needs the FULL thread, so read it from the DB (legacy full-history shape),
+        // falling back to the window if that read fails.
         const fullHistory = await window.api
           .chatGetMessages(convId)
           .catch(() => chatStore.getMessagesFor(convId) as Pick<ChatMessage, 'role' | 'content'>[])
@@ -460,12 +439,10 @@ export function useChatSend() {
         owedHistory.add(convId)
       }
 
-      // Emulated plan mode (Codex): prepend the read-only planning discipline so
-      // the agent designs a plan and calls kleron_propose_plan instead of
-      // implementing. Claude's plan flow is CLI-native (set_permission_mode), so
-      // this never fires for it. HTTP-agentic brands (Ollama/OpenRouter/Kimi)
-      // inject the instruction server-side via setPermissionMode → syncPlanInstruction,
-      // so skip them here to avoid double-injection.
+      // Emulated plan mode (Codex): prepend the read-only planning discipline so the agent plans
+      // and calls kleron_propose_plan instead of implementing. Claude's plan flow is CLI-native,
+      // and HTTP-agentic brands inject it server-side, so they are skipped here to avoid
+      // double-injection.
       const adapter = adapterOf(agent)
       const isNativeReview =
         adapter?.capabilities.nativeReview === true &&
@@ -536,10 +513,9 @@ export function useChatSend() {
   }
 
   /**
-   * Send the next queued message for `convId`. A manual Stop pauses the queue
-   * so the backlog doesn't immediately undo the stop; `force` is the user
-   * asking directly (Resume), which outranks both the auto-send preference and
-   * a pause.
+   * Send the next queued message for `convId`. A manual Stop pauses the queue so the backlog
+   * doesn't undo the stop. `force` is the user asking directly (Resume), which outranks both the
+   * auto-send preference and a pause.
    */
   async function drainQueue(convId: string, opts?: { force?: boolean }): Promise<void> {
     if (chatStore.isStreamingFor(convId)) return
@@ -587,10 +563,9 @@ export function useChatSend() {
   }
 
   /**
-   * Compact a conversation's agent context now, with an optional focus for
-   * the summary (spec-chat-compaction CC4). Resumes the agent's session when
-   * it isn't running. The turn shows as a compaction divider; failures report
-   * with a Retry.
+   * Compact a conversation's agent context now, with an optional focus for the summary. Resumes
+   * the agent's session when it isn't running. The turn shows as a compaction divider; failures
+   * report with a Retry.
    */
   async function compactConversation(convId: string, focus?: string): Promise<void> {
     const retry = (): void => {
@@ -642,14 +617,9 @@ export function useChatSend() {
 }
 
 /**
- * Drain every conversation's queue when its turn ends, whether or not a Chat
- * panel shows it. Install once, from App.vue.
- *
- * Level-triggered on purpose: the old per-panel watcher caught the falling
- * edge of "streaming", so a turn that ended while its chat was hidden was
- * never noticed. Reading the store's idle-with-a-queue set covers every way a
- * turn can end (completion, error, idle timeout, session death) for every
- * brand, and a chat that becomes eligible later (Resume) drains too.
+ * Drains every conversation's queue when its turn ends, shown or not. Install once, from App.vue.
+ * Level-triggered on purpose: a per-panel edge watcher missed turns that ended while their chat
+ * was hidden. Reading the idle-with-a-queue set covers every way a turn can end.
  */
 export function useQueueDrain(): void {
   const chatStore = useChatStore()

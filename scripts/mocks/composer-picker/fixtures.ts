@@ -1,4 +1,3 @@
-// Fixture models and the shared composer state every flow reads and writes.
 import { computed, reactive } from 'vue'
 
 export type Effort = 'default' | 'none' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultracode'

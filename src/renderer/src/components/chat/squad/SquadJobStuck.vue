@@ -1,5 +1,5 @@
 <template>
-  <!-- How a stuck job ends (U17): why, then the three ways out. -->
+  <!-- How a stuck job ends: why, then the three ways out. -->
   <div class="flex flex-col gap-2 px-4 py-3">
     <div class="flex gap-2.5">
       <FamiliarAvatar
@@ -21,9 +21,8 @@
 
 <script setup lang="ts">
 /**
- * The end of a stuck job's chat (WS37-13, U17; mock `scripts/mocks/squad2`
- * tab C): the Familiar says why it stopped, and you pick a way out here, the
- * same three as in Needs you.
+ * The end of a stuck job's chat: the Familiar says why it stopped, and you pick a way out here,
+ * the same three as in Needs you.
  */
 import { computed, onMounted } from 'vue'
 import type { Job } from '@shared/familiar/squad'

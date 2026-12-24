@@ -1,16 +1,7 @@
 /**
- * Kiro catalog discovery (WS28-9, spec `kiro-cli-acp-integration` § Models,
- * modes, effort, agents, and images).
- *
- * Kiro has no list command: models and modes arrive only as `configOptions`
- * on `session/new`. Discovery therefore runs one throwaway ACP session in a
- * neutral temp cwd with no MCP servers: spawn, `initialize`, `session/new`,
- * read the options (merging a late `config_option_update`), `session/delete`,
- * reap. The result is cached here and refreshed on demand or on capability
- * refresh, never on every app start. Live sessions stay authoritative: their
- * reported options are merged in through {@link KiroCatalogStore.applyLive}.
- *
- * Electron-free (vitest has no electron stub): `session.ts` wires the deps.
+ * Kiro catalog discovery: Kiro has no list command, so models and modes come from one throwaway
+ * ACP session in a neutral temp cwd with no MCP servers. Cached, refreshed on demand or capability
+ * refresh, never every start. Live sessions merge via applyLive. Electron-free.
  */
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -32,7 +23,7 @@ import { kiroShell } from './clientTools'
 import type { AcpProcess } from '../acp/acpProcess'
 import { kiroMeta, type KiroAgentCapabilitiesMeta } from './types'
 
-/** `_meta.kiro` on one value of the `model` option (WS28-1 probe). */
+/** `_meta.kiro` on one value of the `model` option, as the Kiro probe recorded it. */
 interface KiroModelMeta {
   rateMultiplier?: number
   rateUnit?: string
@@ -68,10 +59,9 @@ function selectValues(option: SelectOption): SelectValue[] {
 }
 
 /**
- * Map Kiro's advertised config onto a catalog. Effort comes from each model
- * value's `_meta.kiro.effortLevels`, plus a live `effortLevel` option for the
- * model it is advertised on; never from a fixed list. `base` carries what an
- * update leaves out (a live `config_option_update` may carry only some options).
+ * Maps Kiro's config onto a catalog. Effort comes from each model value's
+ * `_meta.kiro.effortLevels` (plus a live `effortLevel` option for the model it is advertised on),
+ * never a fixed list. `base` carries what an update leaves out.
  */
 export function kiroCatalogFrom(
   options: readonly SessionConfigOption[],
@@ -186,7 +176,7 @@ export async function discoverKiroCatalog(deps: KiroDiscoveryDeps): Promise<Kiro
     })
     sessionId = created.sessionId
     let options: SessionConfigOption[] = created.configOptions ?? []
-    // The model list can arrive late, in a `config_option_update` (WS28-1).
+    // The model list can arrive late, in a `config_option_update`.
     if (!findSelect(options, 'model')) {
       await new Promise<void>((resolve) => {
         const done = (): void => {

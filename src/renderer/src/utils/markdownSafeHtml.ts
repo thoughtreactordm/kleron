@@ -1,18 +1,6 @@
-// ---------------------------------------------------------------------------
-// markdown-it safe HTML allowlist plugin
-// ---------------------------------------------------------------------------
-// Kleron renders markdown into `v-html` with `html: false` so arbitrary raw
-// HTML (including `<script>`, event handlers, and unbackticked type params like
-// `<T>` or `<user-id>`) stays escaped as literal text rather than executing or
-// disappearing.
-//
-// Agents and GFM documents still routinely emit a small set of safe semantic
-// HTML tags — especially `<details><summary>...</summary>...</details>` for
-// collapsible logs/diagnostics, `<br>` inside table cells, and `<kbd>`, `<sub>`,
-// `<sup>`, `<mark>`, etc. This plugin parses ONLY that strict allowlist into
-// native markdown-it tokens with strictly validated attributes, keeping
-// `html: false` intact.
-// ---------------------------------------------------------------------------
+// Parses a strict allowlist of safe HTML (details and summary, br, hr, inline kbd, sub, sup, mark)
+// into tokens with validated attributes. html stays false, so other raw HTML, including script,
+// event handlers and unbackticked <T>, stays escaped text.
 
 import type MarkdownIt from 'markdown-it'
 
@@ -30,7 +18,6 @@ const FENCE_CLOSE_RE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/
 
 const HR_BLOCK_RE = /^ {0,3}<hr\s*\/?>[ \t]*$/i
 
-// Inline void tags
 const BR_INLINE_RE = /^<br\s*\/?>/i
 
 // Allowlisted paired inline tags (all lowercase).
@@ -235,7 +222,6 @@ function detailsBlockRule(
       firstLineRemainder = afterOpen
     }
   } else {
-    // Check the first non-blank line for `<summary>...</summary>`
     let probe = startLine + 1
     while (probe < closeLine && getLine(state, probe).trim() === '') {
       probe++
@@ -348,7 +334,6 @@ function safeHtmlInlineRule(state: any, silent: boolean): boolean {
     return true
   }
 
-  // 2. Closing allowlisted inline tag: `</tag>`
   const closeMatch = INLINE_CLOSE_RE.exec(tail)
   if (closeMatch) {
     const tag = closeMatch[1].toLowerCase()
@@ -365,7 +350,6 @@ function safeHtmlInlineRule(state: any, silent: boolean): boolean {
     return true
   }
 
-  // 3. Opening allowlisted inline tag: `<tag>` (or `<abbr title="...">`)
   const openMatch = INLINE_OPEN_RE.exec(tail)
   if (openMatch) {
     const tag = openMatch[1].toLowerCase()
@@ -386,10 +370,9 @@ function safeHtmlInlineRule(state: any, silent: boolean): boolean {
 }
 
 /**
- * Post-pass over inline tokens: ensures every `safe_html_open` has a matching
- * `safe_html_close`. Unmatched open/close tags are downgraded back to plain
- * `text` tokens so they render as escaped literal text instead of leaking
- * unbalanced HTML into the DOM.
+ * Ensures every safe_html_open has a matching safe_html_close. Unmatched open or close tags are
+ * downgraded to plain text, so they render as escaped literal text instead of leaking unbalanced
+ * HTML into the DOM.
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function balanceSafeHtmlInline(state: any): boolean {

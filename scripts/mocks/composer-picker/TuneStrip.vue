@@ -1,5 +1,4 @@
 <template>
-  <!-- Effort / context / mode as pill tabs — the segmented control Nuxt UI ships. -->
   <div class="flex flex-col gap-2">
     <div
       v-if="!model.ctx"

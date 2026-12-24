@@ -1,6 +1,6 @@
 <template>
-  <!-- Run chip (spec-spec-to-ship K27): a check run's state on a kanban card
-       and in the bottom bar. Clicking it opens the run's read-only log tab. -->
+  <!-- Run chip: a check run's state on a kanban card and in the bottom bar. Clicking it opens the
+       run's read-only log tab. -->
   <UTooltip
     :text="tooltip"
     disable-hoverable-content

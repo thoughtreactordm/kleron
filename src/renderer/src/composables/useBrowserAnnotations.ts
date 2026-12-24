@@ -1,10 +1,6 @@
-// =============================================================================
-// useBrowserAnnotations — Browser Review Tray IPC Wiring (WS66-4, BR6 & BR7)
-// =============================================================================
-// Subscribes to `window.kleron.preview` annotation events, enriches source
-// bindings via `resolveComponentName`, mirrors active tray pins onto the live
-// page overlay, and exposes mode toggling / text capture / scroll-to-pin.
-// =============================================================================
+// Subscribes to `window.kleron.preview` annotation events, enriches source bindings via
+// `resolveComponentName`, mirrors active tray pins onto the live page overlay, and exposes mode
+// toggling, text capture and scroll-to-pin.
 
 import { computed, onScopeDispose, toValue, watch, type MaybeRefOrGetter } from 'vue'
 import type { PreviewSession } from '@shared/preview/preview'
@@ -176,8 +172,6 @@ export function useBrowserAnnotations(options: UseBrowserAnnotationsOptions): {
     )
   }
 
-  // Re-sync numbered pin overlays whenever items, active tab/URL, session readiness,
-  // or hovered/active item changes.
   const stopPinWatch = watch(
     () => {
       const sid = spaceId.value

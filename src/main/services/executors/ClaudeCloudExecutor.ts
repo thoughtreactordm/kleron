@@ -1,16 +1,6 @@
-// =============================================================================
-// ClaudeCloudExecutor — async Claude `--bg` executor (LM-17 / WS13-15).
-// =============================================================================
-// Implements the shared Executor seam against the LM-16 `claude-local-bg`
-// contract (`REMOTE_EXEC_CONTRACTS`):
-//   dispatch → `claude --bg "<prompt>"`  (returns promptly; remoteId = short id)
-//   poll     → `claude agents --json [--all] [--cwd]`
-//   cancel   → `claude stop <short-id>`
-//   apply    → merge session worktree under `.claude/worktrees/` (not `claude logs`)
-//
-// Claude flags only — do NOT copy Codex cloud verbs here.
-// True web cloud (`claude --cloud`) is TTY-gated; see wiki `executors-remote-cli`.
-// =============================================================================
+// Async Claude `--bg` executor. dispatch runs `claude --bg`, poll runs `claude agents --json`,
+// cancel runs `claude stop`, apply merges the session worktree under `.claude/worktrees/`. Claude
+// flags only; `claude --cloud` is TTY-gated.
 
 import { execFile } from '../../platform/process'
 import { promises as fs } from 'fs'
@@ -55,9 +45,8 @@ export interface ClaudeCloudExecutorDeps extends Partial<CloudCliExecutorDeps> {
   apply?: ClaudeBgApply
   now?: () => Date
   /**
-   * Default permission mode for unsupervised background turns.
-   * Background sessions that sit in `blocked` stay `running` per the LM-16 map;
-   * prefer bypass so a run does not hang on interactive prompts.
+   * Default permission mode for unsupervised background turns. Background sessions in `blocked`
+   * stay `running`, so prefer bypass so a run does not hang on interactive prompts.
    */
   permissionMode?: string
 }
@@ -78,7 +67,6 @@ interface JobState extends CloudJob {
   sessionId?: string
 }
 
-/** Parse the short session id from `claude --bg` stdout/stderr. */
 export function parseBackgroundSessionId(output: string): string | null {
   const bg = output.match(BG_ID_RE)
   if (bg?.[1]) return bg[1].toLowerCase()
@@ -95,7 +83,6 @@ export function isClaudeQuotaExhaustion(message: string): boolean {
   return CLAUDE_QUOTA_RE.test(message)
 }
 
-/** Map a vendor agent row onto ExecStatusKind via the LM-16 status map. */
 export function mapClaudeAgentStatus(row: AgentRow | null | undefined): ExecStatusKind {
   if (!row) return 'pending'
   const map = CLAUDE_BG.statusMap
@@ -231,7 +218,6 @@ export async function applyClaudeBackgroundSession(
   const worktreePath = candidates[0]!
   const filesChanged = await detectChangedFiles(worktreePath)
 
-  // Resolve the worktree branch from `git worktree list --porcelain`.
   let branch: string | undefined
   try {
     const { stdout } = await execFileAsync(
@@ -422,7 +408,6 @@ export class ClaudeCloudExecutor extends CloudCliExecutor<JobState> {
       return { ...job.status }
     }
 
-    // done — apply once, then settle.
     if (!job.applied) {
       job.applied = true
       const applied = await this.applyFn({

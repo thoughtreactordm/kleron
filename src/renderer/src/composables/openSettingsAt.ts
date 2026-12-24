@@ -12,12 +12,9 @@ import {
 // node-only unit tests that load the stores cannot transform.
 
 /**
- * Open Settings at a section and/or search query, scrolled to `anchor` (an
- * element id in the section) when given. With `item`, the section's collection
- * opens that row and scrolls the setting `key` in it into view. Settings live in the Dockview
- * panel while a space is showing; in the Hub the grid is hidden (or there is
- * none), so they open in the right-side slideover. Until an experience mode is
- * picked, both route to the onboarding wizard.
+ * Opens Settings at a section and/or query, scrolled to `anchor`; with `item`, opens that row and
+ * scrolls setting `key` into view. In the Hub, or with no grid, it uses the right-side slideover,
+ * not the panel. Before an experience mode is picked, both go to the onboarding wizard.
  */
 export function openSettingsAt(target: {
   section?: SettingsSectionId

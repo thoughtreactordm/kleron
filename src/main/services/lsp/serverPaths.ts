@@ -1,28 +1,12 @@
-// =============================================================================
-// Finding the servers — on disk, in an asar, or on PATH
-// =============================================================================
-// Two of Kleron's three language servers ship *inside* the app as npm packages
-// and one is whatever the user installed. Both cases end up as an absolute path
-// here, because the registry declares configs and something has to turn
-// "typescript-language-server" into a file that exists.
-//
-// The JS servers are launched through `process.execPath` with
-// `ELECTRON_RUN_AS_NODE`, not through a `node` on PATH: a packaged Kleron has no
-// business assuming the user has Node installed, and Electron's own binary is a
-// Node of a known version that is guaranteed to be there.
-//
-// Node only (`fs`, `os`, `path`, `process`) — no `electron` import — so the
-// whole module is unit-testable, see [[vitest-no-electron-stub]]. That is also
-// why every entry point takes its search roots as arguments instead of reaching
-// for `app.getAppPath()`.
-// =============================================================================
+// Turns each server into an absolute path. JS servers run via `process.execPath` with
+// `ELECTRON_RUN_AS_NODE`, not a `node` on PATH, since a packaged Kleron cannot assume Node is
+// installed. No `electron` import: every entry point takes its search roots as arguments.
 
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { resolveWindowsExecutable, resolvePosixExecutable } from '../../platform'
 
-/** How to run a bundled JS server: Electron's binary, in plain-Node mode. */
 export interface NodeRuntime {
   command: string
   env: Record<string, string>
@@ -33,14 +17,9 @@ export function nodeRuntime(execPath: string = process.execPath): NodeRuntime {
 }
 
 /**
- * The `app.asar.unpacked` twin of a path inside `app.asar`, or the path
- * unchanged when it is not in an archive.
- *
- * A packaged Kleron has its own `out/main` inside `app.asar`, so walking up from
- * `__dirname` finds `…/app.asar/node_modules` — a path only Electron's patched
- * `fs` can read, and the servers are spawned as separate processes that cannot.
- * `electron-builder.yml` unpacks the server packages for exactly that reason,
- * and this is how the unpacked copy gets found.
+ * The `app.asar.unpacked` twin of a path inside `app.asar`, or the path unchanged. Servers are
+ * spawned as separate processes, which cannot read inside an asar; only Electron's patched `fs`
+ * can. `electron-builder.yml` unpacks the server packages for that reason.
  */
 export function unpackedPath(target: string): string {
   return target.replace(/([\\/])app\.asar\1/, '$1app.asar.unpacked$1')
@@ -88,13 +67,9 @@ export function resolvePackageDir(pkg: string, startDir: string): string | null 
 }
 
 /**
- * The `typescript/lib` directory nearest to `startDir`.
- *
- * Walks up rather than checking `startDir` alone: a monorepo package roots at
- * its own `tsconfig.json` but hoists `typescript` to the repository root, and
- * "the workspace has no TypeScript" would be the wrong conclusion there. The
- * `typescript.js` check is what both servers actually need — `@vue/language-server`
- * requires it out of the `--tsdk` directory by name.
+ * Returns the `typescript/lib` directory nearest `startDir`, walking up because a monorepo package
+ * hoists `typescript` to the repository root. Checks for `typescript.js`, the file both servers
+ * load; `@vue/language-server` requires it out of the `--tsdk` directory by name.
  */
 export function findTypescriptLib(startDir: string): string | null {
   const entry = firstExisting(
@@ -102,10 +77,6 @@ export function findTypescriptLib(startDir: string): string | null {
   )
   return entry ? path.dirname(entry) : null
 }
-
-// ---------------------------------------------------------------------------
-// Executables
-// ---------------------------------------------------------------------------
 
 /**
  * Candidate absolute paths for `name`, searching `extraDirs` before `PATH`.
@@ -135,12 +106,9 @@ export function executableCandidates(
 }
 
 /**
- * Find `name` in `extraDirs`, then `PATH`, through the shared platform
- * resolvers. `platform` picks the resolver (PATHEXT on win32, the execute
- * bit on POSIX), but PATH is split and joined with the host's rules: the
- * resolvers serve the running app, where host and target are the same.
- * `executableCandidates` keeps the target-platform rules for callers that
- * need to list paths for another platform.
+ * Finds `name` in `extraDirs`, then `PATH`, via the platform resolvers: PATHEXT on win32, the
+ * execute bit on POSIX. PATH is split with the host's rules because the resolvers serve the
+ * running app; `executableCandidates` handles other platforms.
  */
 export function findExecutable(
   name: string,
@@ -160,14 +128,9 @@ export function findExecutable(
 }
 
 /**
- * Where a rust-analyzer might live besides `PATH`.
- *
- * `rustup component add rust-analyzer` installs a shim into `~/.cargo/bin`,
- * which is on `PATH` for a shell that sourced the cargo env but *not* for a GUI
- * app launched from a desktop entry — the case that made the old bare
- * `spawn('rust-analyzer')` report "not installed" on machines where it plainly
- * was. Toolchain bins are searched too, since a toolchain-scoped install never
- * reaches `~/.cargo/bin` at all.
+ * `rustup component add rust-analyzer` installs a shim into `~/.cargo/bin`, which is on PATH for a
+ * shell that sourced the cargo env but not for a GUI app launched from a desktop entry. Toolchain
+ * bins are searched too, since a toolchain-scoped install never reaches `~/.cargo/bin`.
  */
 export function rustAnalyzerSearchDirs(home: string = os.homedir()): string[] {
   const dirs = [path.join(home, '.cargo', 'bin')]

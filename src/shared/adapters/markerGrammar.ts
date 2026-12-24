@@ -1,34 +1,14 @@
 /**
- * Kleron marker-fallback grammar — typed SPEC ONLY in this phase.
- *
- * For models without tool-use (small local/Ollama models), parity directives
- * are emitted as inline text markers instead of MCP tool calls:
- *
- *   ⟦KLERON:ask_user {"questions":[{"question":"…","options":[{"label":"…"}]}]}⟧
- *
- * Rules:
- * - A directive occupies its own line, outside fenced code blocks.
- * - The payload is ONE-LINE JSON matching the corresponding `kleron_*` MCP
- *   tool input schema — the MCP schemas are the single source of truth.
- * - ASCII aliases `[[KLERON:` / `]]` are accepted for models that mangle the
- *   bracket glyphs.
- * - Responses flow back by injecting a synthetic user message of the form
- *   `⟦KLERON:result {"verb":"ask_user","payload":{…}}⟧` as the next turn
- *   (possible because the Ollama chat loop is in-process). Build it with
- *   `formatMarkerResult()`.
- *
- * The streaming scanner that parses these directives lives in
- * `src/main/adapters/markerFallbackParser.ts`.
+ * Directives sit on their own line outside fenced code, with a one-line JSON payload matching the
+ * `kleron_*` MCP tool schemas (the source of truth). Results return as a synthetic user turn via
+ * `formatMarkerResult()`. Scanner: `src/main/adapters/markerFallbackParser.ts`.
  */
 
 import type { ArtifactType } from '../artifacts'
 
 /**
- * Marker verbs. Two families:
- *   • interaction / PM verbs — mirror the curated `kleron_*` MCP tools, so a
- *     tool-less model can still drive the rich-UI surfaces; and
- *   • core-tool verbs (`read_file`…`bash`) — mirror `tools/coreTools.ts`, so a
- *     tool-less model can actually read/write/run, not just talk.
+ * Verbs mirror two sets: the `kleron_*` interaction tools, and `tools/coreTools.ts` (`read_file`
+ * through `bash`), so a tool-less model can read, write and run.
  */
 export type MarkerVerb =
   | 'ask_user'
@@ -94,7 +74,6 @@ export interface MarkerPayloadMap {
    * a file path, which is the part a small local model can act on anyway.
    */
   screenshot_artifact: { id: string; version?: number }
-  // Core-tool verbs — payloads mirror `tools/coreTools.ts`.
   read_file: { path: string }
   write_file: { path: string; content: string }
   edit_file: { path: string; old_string: string; new_string: string; replace_all?: boolean }
@@ -105,7 +84,6 @@ export interface MarkerPayloadMap {
 export interface MarkerDirective<V extends MarkerVerb = MarkerVerb> {
   verb: V
   payload: MarkerPayloadMap[V]
-  /** The raw directive text as it appeared in the stream. */
   raw: string
   /** Char span in the cleaned stream — for stripping from displayed text. */
   start: number
@@ -147,7 +125,6 @@ export const KLERON_MARKER_GRAMMAR: MarkerGrammarSpec = {
 /** ASCII aliases for models that mangle the bracket glyphs. */
 export const KLERON_MARKER_ALIAS = { open: '[[KLERON:', close: ']]' } as const
 
-/** Set membership check that also narrows an arbitrary string to `MarkerVerb`. */
 export function isMarkerVerb(value: string): value is MarkerVerb {
   return (KLERON_MARKER_GRAMMAR.verbs as readonly string[]).includes(value)
 }
@@ -171,24 +148,13 @@ export function formatMarkerResult(verb: MarkerVerb, payload: unknown): string {
   return `${KLERON_MARKER_GRAMMAR.open}result ${JSON.stringify(envelope)}${KLERON_MARKER_GRAMMAR.close}`
 }
 
-// ---------------------------------------------------------------------------
-// Native JSON tool-call recognition
-// ---------------------------------------------------------------------------
-
 const VERB_KEYS = ['name', 'tool', 'function'] as const
 const ARGS_KEYS = ['arguments', 'parameters', 'input'] as const
 
 /**
- * Try to extract a (verb, payload) pair from a parsed JSON object that matches
- * a native tool-call shape — the format small models reach for when they skip
- * the bespoke `⟦KLERON:verb {json}⟧` grammar.
- *
- * Recognized shapes:
- *   flat    — `{"name"|"tool"|"function": "<verb>", "arguments"|"parameters"|"input": {…}}`
- *   nested  — `{"type":"function","function":{"name":"<verb>","arguments":{…}}}`
- *
- * Returns null if the object doesn't match any recognized shape or the verb
- * isn't in the `MarkerVerb` set.
+ * Recognizes native JSON tool calls that small models emit instead of the `⟦KLERON:verb⟧` grammar:
+ * flat `{name|tool|function, arguments|parameters|input}` and nested OpenAI `{type:'function',
+ * function:{...}}`. Other shapes or verbs return null.
  */
 export function tryParseNativeJsonToolCall(
   obj: unknown
@@ -196,7 +162,6 @@ export function tryParseNativeJsonToolCall(
   if (typeof obj !== 'object' || obj === null || Array.isArray(obj)) return null
   const rec = obj as Record<string, unknown>
 
-  // Flat shapes: {"name":"read_file","arguments":{"path":"x"}}
   for (const vk of VERB_KEYS) {
     const verbVal = rec[vk]
     if (typeof verbVal !== 'string' || !isMarkerVerb(verbVal)) continue
@@ -206,8 +171,6 @@ export function tryParseNativeJsonToolCall(
     }
   }
 
-  // Nested OpenAI tool_calls shape:
-  // {"type":"function","function":{"name":"<verb>","arguments":{…}}}
   if (rec.type === 'function' && typeof rec.function === 'object' && rec.function !== null) {
     const fn = rec.function as Record<string, unknown>
     if (typeof fn.name === 'string' && isMarkerVerb(fn.name)) {
@@ -219,7 +182,6 @@ export function tryParseNativeJsonToolCall(
   return null
 }
 
-/** Resolve an arguments value to an object — handles both object and JSON-string forms. */
 function resolveArgs(value: unknown): Record<string, unknown> | null {
   if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
     return value as Record<string, unknown>

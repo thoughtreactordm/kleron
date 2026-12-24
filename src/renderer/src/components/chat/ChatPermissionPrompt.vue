@@ -7,7 +7,6 @@
       v-for="req in requests"
       :key="req.requestId"
     >
-      <!-- Plan approval (ExitPlanMode) — reuse the rich plan card -->
       <ChatPlanCard
         v-if="req.toolName === 'ExitPlanMode'"
         :content="planContent(req)"
@@ -19,7 +18,6 @@
         @open-markdown="openPlanMarkdown(req)"
       />
 
-      <!-- AskUserQuestion — present each question's options -->
       <div
         v-else-if="req.toolName === 'AskUserQuestion'"
         tabindex="-1"
@@ -34,7 +32,6 @@
           <span class="type-item-title text-highlighted">The agent needs your input</span>
         </div>
         <div class="flex flex-col gap-3 px-3 pb-3">
-          <!-- Progress indicator (multi-step only) -->
           <div
             v-if="isMultiStep(req)"
             class="flex items-center justify-between"
@@ -62,7 +59,6 @@
             </div>
           </div>
 
-          <!-- Single visible question -->
           <div
             :key="currentQuestionIndex(req)"
             class="flex flex-col gap-1.5"
@@ -127,7 +123,6 @@
             />
           </div>
 
-          <!-- Navigation -->
           <div class="flex items-center gap-2 pt-0.5">
             <UButton
               v-if="isMultiStep(req) && stepFor(req.requestId) > 0"
@@ -223,7 +218,6 @@
         </div>
       </div>
 
-      <!-- Generic gated tool — allow / deny, or the agent's own options -->
       <div
         v-else
         class="fx-card rounded-lg border border-warning/40 bg-warning/5"
@@ -362,7 +356,6 @@ function questions(req: PermissionRequest): QuestionShape[] {
   return (req.toolInput.questions as QuestionShape[] | undefined) ?? []
 }
 
-// ── Plan (ExitPlanMode) ────────────────────────────────────────────────
 function planContent(req: PermissionRequest): string {
   return (req.toolInput.plan as string | undefined) ?? ''
 }
@@ -377,10 +370,9 @@ async function approvePlan(req: PermissionRequest): Promise<void> {
   // ask first whether this decision can still land in-band. Echoing and then
   // resuming would post the same line twice.
   const detached = await store.isInteractionDetached(req.requestId)
-  // Split the turn BEFORE resolving: freeze the planning bubble (collapsing the
-  // plan into a locked Approved card), echo the decision, and open a fresh bubble
-  // so execution streams below the echo instead of above it. Runs while the
-  // permission is still pending so the plan is treated as handled-live.
+  // Split the turn BEFORE resolving: freeze the planning bubble (collapsing the plan into a locked
+  // Approved card), echo the decision, and open a fresh bubble so execution streams below the
+  // echo. Runs while the permission is still pending so the plan is treated as handled live.
   if (!detached) store.recordPermissionDecision(convKey.value, APPROVE_PLAN_TEXT, 'approved')
   // Allowing ExitPlanMode releases the agent from plan mode; switching to Auto
   // (acceptEdits) keeps the toggle in sync and stops the execution that follows
@@ -405,8 +397,7 @@ function openPlanMarkdown(req: PermissionRequest): void {
   void useProsePanel().openPlan(planContent(req), planFilePath(req))
 }
 
-// ── AskUserQuestion ────────────────────────────────────────────────────
-// Selections keyed by requestId → (questionIndex → chosen label(s)).
+// Selections keyed by requestId, then questionIndex, holding the chosen label(s).
 const selections = reactive<Record<string, Record<number, string[]>>>({})
 const notes = reactive<Record<string, Record<number, string>>>({})
 const stepIndex = reactive<Record<string, number>>({})
@@ -568,10 +559,9 @@ function answerSummary(req: PermissionRequest): string {
 }
 
 /**
- * The answers as a user turn, for when the agent's tool call has already been
- * released. Unlike the transcript echo this spells out each full question:
- * the model is reading it cold, one turn removed from the card, and a bare
- * `**Stack:** Vue 3` header line is ambiguous out of that context.
+ * The answers as a user turn, for when the agent's tool call has already been released. Unlike the
+ * transcript echo it spells out each full question, since the model reads it cold and a bare
+ * `Stack: Vue 3` header line is ambiguous out of context.
  */
 function resumePrompt(req: PermissionRequest): string {
   const sel = selFor(req.requestId)
@@ -588,7 +578,6 @@ function resumePrompt(req: PermissionRequest): string {
   return `Answers to your questions:\n\n${body}`
 }
 
-// ── Generic tools ──────────────────────────────────────────────────────
 /** The raw shell command for shell-ish tools, or null when absent. */
 function shellCommand(req: PermissionRequest): string | null {
   return typeof req.toolInput.command === 'string' ? req.toolInput.command : null
@@ -671,11 +660,9 @@ async function decideTool(
 
 async function allowAlways(req: PermissionRequest): Promise<void> {
   await decideTool(req, true)
-  // Kleron domain tools (kleron_preview_*, kleron_kanban_*) are remembered
-  // per-tool in agents.mcp.alwaysAllow — they auto-approve on future prompts
-  // without flipping the whole thread to Auto. HTTP-agentic brands
-  // (Ollama/OpenRouter/Kimi) have no Auto mode to flip, so ALL their tools use
-  // the per-tool list too. Everything else keeps the "switch to Auto" semantics.
+  // Kleron domain tools (kleron_*) are remembered per tool in agents.mcp.alwaysAllow, so they
+  // auto-approve without flipping the thread to Auto. HTTP-agentic brands (Ollama/OpenRouter/Kimi)
+  // have no Auto mode, so all their tools use that list. Everything else switches to Auto.
   if (req.toolName.startsWith('kleron_') || store.isHttpAgenticConv(convKey.value)) {
     store.addAlwaysAllowTool(req.toolName)
   } else {

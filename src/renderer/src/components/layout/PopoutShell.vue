@@ -1,9 +1,8 @@
 <template>
   <UApp>
     <UTheme :ui="{}">
-      <!-- Spaced mode (S20): no Dockview here, so the shell carries the same
-           rules itself — canvas behind the titlebar, and the panel as one
-           outlined card inset by the gap, with no tab strip. -->
+      <!-- Spaced mode: no Dockview here, so the shell carries the same rules itself: canvas behind
+           the titlebar, and the panel as one outlined card inset by the gap, with no tab strip. -->
       <div class="popout-shell flex flex-col h-screen bg-default spaced:bg-canvas">
         <div
           class="popout-titlebar titlebar-inset h-[34px] bg-elevated select-none shrink-0 spaced:bg-canvas"

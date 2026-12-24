@@ -1,6 +1,6 @@
 // @vitest-environment node
-// WS38-4: Host / Origin refusal, the token-free bearer route, and the 0600
-// Claude config file with its startup sweep.
+// Host / Origin refusal, the token-free bearer route, and the 0600 Claude config file with its
+// startup sweep.
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 import {
   existsSync,

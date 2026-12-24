@@ -1,8 +1,6 @@
-// familiar/squad/SquadStore.ts — the squad's job records and pauses, in
-// `userData/familiar/squad.db` (spec-familiar-squad §4, §10), and the schedule
-// triggers' last slots. Apart from the old `familiar.db` so the old engine can
-// be deleted without touching it (R16).
-// Electron-free: tests run it on node:sqlite.
+// The squad's job records, pauses and schedule slots, in `userData/familiar/squad.db`, apart from
+// the old `familiar.db` so the old engine can be deleted without touching it. Electron-free: tests
+// run it on node:sqlite.
 
 import type { ReasoningEffort } from '../../../shared/modelCapabilities'
 import type {
@@ -153,7 +151,7 @@ const COLUMNS: Record<keyof Omit<Job, 'id'>, keyof JobRow> = {
 
 /** A field as SQLite stores it: JSON for objects, 0/1 for booleans, null for absent. */
 function toColumn(key: keyof Omit<Job, 'id'>, value: unknown): unknown {
-  // Optional, and stored NOT NULL.
+  // Both are optional but stored NOT NULL, so a missing value is written as 0.
   if (key === 'spendAllowed') return value ? 1 : 0
   if (key === 'verifyTries') return typeof value === 'number' ? value : 0
   if (value === undefined || value === null) return null
@@ -347,17 +345,17 @@ function rowToHandoff(row: HandoffRow): CardHandoff {
 const SQUAD = '*'
 
 export class SquadStore {
-  /** Each schedule trigger's last slot, for the scheduler (WS37-18). */
+  /** Each schedule trigger's last slot, for the scheduler. */
   readonly schedules: ScheduleStateStore
 
-  /** The chat app's pairing, thread map, floors and Familiars' webhooks (squad 008, WS37-21). */
+  /** The chat app's pairing, thread map, floors and Familiars' webhooks. */
   readonly connector: ConnectorTables &
     ConnectorWebhookTable & {
       /** Decrypt the webhook tokens, and encrypt any kept as plaintext. Run once at startup. */
       loadConnectorWebhooks(): Promise<number>
       /** Asks posted to the chat app whose message doesn't yet say who answered. */
       unsettledAskRefs(provider: ConnectorProvider): ConnectorRef[]
-      /** Every ask ref sharing one chat-app message (for batched asks, SH8). */
+      /** Every ask ref sharing one chat-app message, for batched asks. */
       askRefsForMessage(provider: ConnectorProvider, messageId: string): ConnectorRef[]
       /** Every message for an ask now says who answered it. */
       settleAskRefs(provider: ConnectorProvider, askId: string, at: number): void
@@ -466,8 +464,6 @@ export class SquadStore {
     return row?.spent ?? 0
   }
 
-  // ── Asks (§6.2, R14) ──────────────────────────────────────────────────────
-
   insertAsk(rec: SquadAskRecord): void {
     stmt(
       this.db,
@@ -518,8 +514,8 @@ export class SquadStore {
 
   /** The open asks of `kind` that `jobId` has, whoever raised them, oldest first. */
   openAsksFor(jobId: string, kind: SquadAsk['kind']): SquadAskRecord[] {
-    // `job_id` and `kind` mirror the ask's own fields (insertAsk), so this
-    // reads squad_asks_job instead of parsing every open ask (WS48-5).
+    // `job_id` and `kind` mirror the ask's own fields (insertAsk), so this filters on those
+    // columns instead of parsing every open ask.
     const rows = stmt(
       this.db,
       `SELECT * FROM squad_asks WHERE job_id = ? AND kind = ? AND state = 'open'
@@ -541,8 +537,6 @@ export class SquadStore {
     )
     return this.getAsk(id)
   }
-
-  // ── Routes (§3, R9, R10) ──────────────────────────────────────────────────
 
   insertRoute(route: CardRoute): void {
     const cols = ['id', ...Object.values(ROUTE_COLUMNS)]
@@ -593,8 +587,8 @@ export class SquadStore {
   }
 
   /**
-   * Your routing answers (routing memory, U29): the routes you picked a
-   * Familiar for, newest first, at most `limit`.
+   * Your routing answers (routing memory): the routes you picked a Familiar for, newest first, at
+   * most `limit`.
    */
   answeredRoutes(limit: number): CardRoute[] {
     const rows = stmt(
@@ -609,20 +603,10 @@ export class SquadStore {
     stmt(this.db, 'DELETE FROM squad_jobs WHERE id = ?').run(id)
   }
 
-  // ── Retention (WS48-5) ────────────────────────────────────────────────────
-
   /**
-   * Drop finished history older than `before` (epoch ms), so squad.db stops
-   * growing for good. Only what nothing acts on again goes:
-   * - jobs that are done or taken over, with no open PR (parked, stuck and
-   *   in-review jobs wait on you, however old);
-   * - closed asks;
-   * - closed routes whose job is gone, except your own answers (routing memory);
-   * - hand-offs whose filing job is gone;
-   * - briefs, all but the newest (the Hub pins it);
-   * - chat-app refs, except an ask ref not yet settled.
-   * Jobs go first, so the later checks see them gone. Chats, worktrees and
-   * branches are never touched. Returns the rows removed.
+   * Drops finished history older than `before` (epoch ms) that nothing acts on again: done or
+   * taken-over jobs with no open PR, closed asks, closed routes whose job is gone (not your
+   * answers), orphaned hand-offs, older briefs. Chats, worktrees, branches stay.
    */
   prune(before: number): number {
     const steps = [
@@ -647,8 +631,6 @@ export class SquadStore {
     for (const sql of steps) removed += Number(stmt(this.db, sql).run({ before }).changes)
     return removed
   }
-
-  // ── Hand-offs (R32–R34) ───────────────────────────────────────────────────
 
   insertHandoff(h: CardHandoff): void {
     stmt(
@@ -688,8 +670,6 @@ export class SquadStore {
     return rows.map(rowToHandoff)
   }
 
-  // ── The morning brief (R22, U34–U36) ──────────────────────────────────────
-
   /** Keep a brief job's reply whole. A retry's later reply replaces it. */
   saveBrief(brief: SquadBrief): void {
     stmt(
@@ -714,8 +694,6 @@ export class SquadStore {
       BriefRow | undefined
     return row ? rowToBrief(row) : null
   }
-
-  // ── Pauses (U18) ──────────────────────────────────────────────────────────
 
   pauses(): { squad: boolean; familiars: Set<FamiliarId> } {
     const targets = (

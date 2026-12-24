@@ -1,6 +1,6 @@
 <template>
-  <!-- Parked jobs list & clear popover (spec-squad-hardening SH4): lists parked
-       jobs (pause, quit, allowance, lost) with per-row Clear and Clear all. -->
+  <!-- Parked jobs list & clear popover: lists parked jobs (pause, quit, allowance, lost) with
+       per-row Clear and Clear all. -->
   <UPopover v-model:open="open">
     <slot />
     <template #content>

@@ -1,7 +1,6 @@
-// help.ts — on-demand Kleron product guide tool (`kleron_help`, WS64-4 / Q10).
-// Keeps system prompts lean by letting agents look up accurate, live-derived
-// documentation for panels, Experience Modes, keyboard & mouse shortcuts,
-// settings tabs, and core workflows only when the user asks.
+// On-demand Kleron product guide (`kleron_help`): agents look up live-derived docs for panels,
+// Experience Modes, shortcuts, settings tabs and workflows only when the user asks, which keeps
+// system prompts lean.
 
 import { z } from 'zod'
 import { PANEL_METADATA, type PanelMeta } from '../../shared/panels'
@@ -655,7 +654,6 @@ export const kleronHelp = defineTool({
           })
         )
       }
-      // Unknown topic name: fall back to searching using it as a query if none was passed.
       const fallbackTokens = tokens.length > 0 ? tokens : tokenize(topic)
       const fallbackMatches = searchAll(fallbackTokens)
       if (fallbackMatches.sections.length === 0) {
@@ -722,7 +720,6 @@ function searchAll(tokens: readonly string[]): {
         topic: spec.id,
         title: spec.title,
         summary: spec.summary,
-        // Narrow dynamic topics (panels/shortcuts/settings) by tokens when matched via body
         content:
           spec.id === 'shortcuts' || spec.id === 'panels' || spec.id === 'settings'
             ? spec.buildContent(matchesMeta ? [] : tokens)

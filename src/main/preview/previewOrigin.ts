@@ -1,25 +1,14 @@
-// ---------------------------------------------------------------------------
-// Preview navigation origin gate (WS18-2).
-// ---------------------------------------------------------------------------
-//
-// The preview is a real Chromium view pointed at the user's dev server. An
-// agent may only navigate it *within that origin* — never off to an arbitrary
-// external site where it could act with the user's browser. Enforcement lives
-// here, in main, once: the navigate tool takes a PATH, resolves it against the
-// session's current URL, and rejects anything that lands on a different origin.
-//
-// This module is deliberately electron-free (pure URL logic) so it can be unit
-// tested without an Electron stub — see previewOrigin.test.ts.
+// Origin gate for agent navigation in the preview. The agent may only move within the dev server's
+// origin, never to an external site where it could act with the user's browser. The navigate tool
+// takes a path and rejects any result on a different origin.
 
 export type PreviewNavResolution =
   { ok: true; url: string; origin: string } | { ok: false; error: string }
 
 /**
- * Resolve an agent-requested navigation target against the session's current
- * URL, enforcing the same-origin boundary.
- *
- * @param currentUrl the session's current absolute URL (its origin anchor)
- * @param path       agent-supplied path or URL (relative or absolute)
+ * Resolves an agent-requested navigation target against the session's current URL and enforces the
+ * same-origin boundary. `currentUrl` is the session's absolute URL and anchors the origin; `path`
+ * may be relative or absolute.
  */
 export function resolvePreviewNavigation(
   currentUrl: string | null | undefined,

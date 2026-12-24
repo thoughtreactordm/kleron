@@ -1,13 +1,7 @@
 /**
- * Single home for the Muse wire shapes the adapter tests construct
- * (WS31-15). Both dialect-unit tests (`museChat.test.ts`) and the session
- * replay (`museWireFixture.test.ts`) build their updates through these
- * factories instead of re-typing literals, so a shape correction lands in
- * one place. The recorded-payload section of `museChat.test.ts` stays
- * verbatim literals on purpose: those are capture transcripts, not shapes.
- *
- * Builders return plain records; call sites wrap with their local
- * `asUpdate(...)` cast to `AcpUpdate`, exactly as the literals did.
+ * Single home for the Muse wire shapes the adapter tests build, so a shape correction lands in one
+ * place. Builders return plain records that call sites cast with their local asUpdate. Recorded
+ * payloads in museChat.test.ts stay verbatim literals: they are capture transcripts.
  */
 
 /** The `_meta.dev.muse.branch` block session-info updates carry. */
@@ -15,17 +9,14 @@ export function wireBranchMeta(branch: string): Record<string, unknown> {
   return { 'dev.muse': { branch } }
 }
 
-/** A `tool_call` announcement update with the given wire fields. */
 export function wireToolCall(fields: Record<string, unknown>): Record<string, unknown> {
   return { sessionUpdate: 'tool_call', ...fields }
 }
 
-/** A `tool_call_update` update with the given wire fields. */
 export function wireToolCallUpdate(fields: Record<string, unknown>): Record<string, unknown> {
   return { sessionUpdate: 'tool_call_update', ...fields }
 }
 
-/** An `agent_message_chunk` text update. */
 export function wireMessageChunk(text: string, messageId = 'msg-1'): Record<string, unknown> {
   return {
     sessionUpdate: 'agent_message_chunk',

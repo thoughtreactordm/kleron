@@ -1,15 +1,12 @@
 /**
- * A Stop, or a turn cut off by something else (`interrupted`, with a `cut-off` part saying why),
- * leaves one persisted `system` row after the message it marks. Its
- * `content` is a machine token, never the wording shown to the user, so prose
- * cannot collide with it and the label can change without touching stored rows.
- * The main process uses the prefix to keep these rows out of previews and search.
+ * A Stop, or a turn cut off by something else, leaves one persisted `system` row after the message
+ * it marks. Its content is a machine token, not the shown wording, so prose cannot collide with
+ * it. Main uses the prefix to keep these rows out of previews and search.
  */
 export type StopMarkKind = 'cancelled' | 'stopped' | 'interrupted'
 
 export const STOP_MARKER_PREFIX = 'kleron:stop-marker:'
 
-/** Stored row content per kind. */
 export const STOP_MARKER_TOKEN: Record<StopMarkKind, string> = {
   cancelled: `${STOP_MARKER_PREFIX}cancelled`,
   stopped: `${STOP_MARKER_PREFIX}stopped`,

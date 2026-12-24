@@ -15,10 +15,9 @@ import {
 import { shownSpaceId } from '../spaceScope'
 import { atHub } from '../hubState'
 
-// WS35-13 (spec-hub H22): a cold return runs under the veil, and the camera
-// moves only once the grid has restored and the main thread has gone calm.
-// Frames are driven by hand: `frame(gap)` advances the clock and runs the
-// pending rAF callbacks, so a long gap stands in for a long task.
+// A cold return runs under the veil, and the camera moves only once the grid has restored and the
+// main thread has gone calm. Frames are driven by hand: `frame(gap)` advances the clock and runs
+// the pending rAF callbacks, so a long gap stands in for a long task.
 
 let now = 0
 let rafs: Array<() => void> = []
@@ -221,7 +220,6 @@ describe('warm space-to-space fade (B9)', () => {
     expect(spaceFading.value).toBe(false)
     veilUp.value = false
 
-    // prefers-reduced-motion: reduce
     stubReducedMotion(true)
     shownSpaceId.value = 'space:a'
     expect(spaceFading.value).toBe(false)

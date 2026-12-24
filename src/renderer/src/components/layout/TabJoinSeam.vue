@@ -1,10 +1,8 @@
 <template>
   <template v-if="join">
-    <!-- A sheet hung clear of its trigger (PeekPopover's `hang`): the tab's
-         surface and edge lines carried across the gap, so the trigger still
-         reaches the sheet. Its ends cover the trigger's ring on that side and
-         the sheet's, and the flares below paint over it where it meets the
-         sheet. -->
+    <!-- A sheet hung clear of its trigger (PeekPopover's `hang`): the tab's surface and edge lines
+         carry across the gap so the trigger still reaches the sheet. The bridge's ends cover the
+         trigger's ring and the sheet's. -->
     <span
       v-if="hasBridge"
       aria-hidden="true"
@@ -24,13 +22,9 @@
       :data-fx-join-rim="hasTopRim ? 'top' : undefined"
       :style="seamStyle"
     />
-    <!-- The panel tabs' concave flare (PanelHost §9.4) on the trigger's
-         trailing corner: right of it for top/bottom sheets, below it for
-         left/right ones. It sits in the sheet, which stacks above the trigger,
-         so it paints over the sheet's ring the way a tab flare paints over the
-         strip line. Its first row or column covers the trigger's side ring.
-         A trigger at the sheet's end (a bottom-of-strip tile, its sheet
-         shifted up to fit) has no trailing corner to flare. -->
+    <!-- The panel tabs' concave flare, on the trigger's trailing corner: right of it for top and
+         bottom sheets, below it for left and right ones. It sits in the sheet, so it paints over the
+         sheet's ring. A trigger at the sheet's end has no trailing corner to flare. -->
     <span
       v-if="!joinsAtEnd(join)"
       aria-hidden="true"

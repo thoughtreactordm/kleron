@@ -44,9 +44,8 @@ export function maybeAutoInitKanban(root: string): void {
 }
 
 /**
- * Kanban IPC — thin pass-through to KanbanService (main owns the `.kleron/`
- * store). The renderer never touches the filesystem directly; the future board
- * panel drives the board through these channels.
+ * Thin pass-through to KanbanService: main owns the `.kleron/` store, and the renderer never
+ * touches the filesystem directly.
  */
 export function registerKanbanHandlers(): void {
   handleIpc('kanban:isInitialized', () => kanbanService.isInitialized())
@@ -68,8 +67,8 @@ export function registerKanbanHandlers(): void {
     kanbanService.createCard(input)
   )
 
-  // Moving a card into In Review runs checks in-place when checks.json exists (V11);
-  // without checks, the chat checkout releases immediately.
+  // Moving a card into In Review runs checks in-place when checks.json exists; without checks, the
+  // chat checkout releases immediately.
   handleIpc('kanban:updateCard', async (_event, taskId: string, patch: KanbanCardUpdate) => {
     const root = getCurrentProjectPath()
     const previousStatus = (await kanbanService.getCard(taskId))?.status
@@ -98,12 +97,12 @@ export function registerKanbanHandlers(): void {
     return releaseCheckoutOnReview(card, root)
   })
 
-  // A stuck chat card's ways out (K49): hint and retry, Take over, To Do.
+  // A stuck chat card's ways out: hint and retry, Take over, To Do.
   handleIpc('checks:verify-stuck', (_event, input: VerifyStuckInput) =>
     verifyFlow.resolveStuck(input)
   )
 
-  // Run chips and the log tab (WS43-11, K27): every run's changes go to the windows.
+  // Run chips and the log tab: every run's changes go to the windows.
   checkRunner.subscribe((run) => broadcast('checks:run-changed', summarizeRun(run)))
 
   handleIpc('checks:run', async (_event, start: CheckRunStart) => {
@@ -149,7 +148,6 @@ export function registerKanbanHandlers(): void {
   // Return the absolute path to a card file so the renderer can open it externally.
   handleIpc('kanban:getCardPath', (_event, taskId: string) => kanbanService.getCardPath(taskId))
 
-  // checks.json setup (WS43-3): the board banner's suggestion, accept and dismiss.
   handleIpc('kanban:getChecksSuggestion', () => {
     const root = getPmRoot()
     if (!root || !settingsService.get('kanban.suggestChecks')) return null
@@ -173,7 +171,6 @@ export function registerKanbanHandlers(): void {
     }
   })
 
-  // Local / gitignored board (WS50-2, spec-kanban-v2 V6): status probe, opt-in migration, dismiss.
   handleIpc('kanban:getStorageStatus', async () => {
     const root = getPmRoot()
     if (!root) {

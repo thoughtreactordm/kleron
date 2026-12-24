@@ -1,21 +1,7 @@
 /**
- * Generates `src/shared/theme/palettes.ts` from the installed Tailwind theme.
- *
- * The token layer needs Tailwind's ramps as *data*, not as CSS. T5a lets an
- * operator name a Tailwind palette for a colour role, and the resolved values
- * have to be readable in JS — to write them into `--ui-color-<role>-<step>`, to
- * measure contrast against them, and to show them as swatches in the editor.
- *
- * Referencing `var(--color-red-500)` instead would be smaller and wrong:
- * Tailwind v4 tree-shakes theme variables no utility mentions, so a palette
- * nothing in `src/` names would resolve to nothing at runtime — and the whole
- * point is that the operator picks one we did not anticipate.
- *
- * Regenerate after a Tailwind upgrade:
- *
- *     npm run palettes
- *
- * Change Tailwind's version, not the generated file.
+ * Generates `src/shared/theme/palettes.ts` from the installed Tailwind theme, so the ramps are
+ * readable as data. A reference to the Tailwind colour variables would be tree-shaken away for any
+ * palette nothing in src/ names. Regenerate with `npm run palettes` after a Tailwind upgrade.
  */
 
 /* eslint-disable @typescript-eslint/explicit-function-return-type -- plain-JS dev script, same as audit-typography.mjs */
@@ -62,12 +48,9 @@ const body = complete
   .join(',\n')
 
 /*
- * The shape of a Tailwind ramp, averaged, so a seed-derived ramp lands
- * somewhere an eye trained on Tailwind reads as normal.
- *
- * Only the chromatic palettes contribute. The neutrals sit on a different
- * lightness ladder — `neutral-500` is 55.6% where `red-500` is 63.7% — and
- * averaging the two families produces a ladder that matches neither.
+ * A seed-derived ramp is shaped like the average Tailwind ramp, so it reads as normal. Only
+ * chromatic palettes count: neutrals sit on a different lightness ladder (`neutral-500` is 55.6%
+ * where `red-500` is 63.7%), so averaging them matches neither family.
  */
 // Hue is `none` on the pure greys — an achromatic colour has no hue angle to
 // state — so only lightness and chroma are read here, which is all the ladder

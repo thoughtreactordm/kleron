@@ -148,11 +148,9 @@
       />
     </div>
 
-    <!--
-      The contrast summary is a count, not a gatekeeper. Refusing the write would
-      make a deliberately low-contrast theme unauthorable, and a footer that said
-      "cannot save" would be that refusal wearing a friendlier hat.
-    -->
+    <!-- The contrast summary is a count, not a gatekeeper. Refusing the write would make a
+         deliberately low-contrast theme unauthorable; a footer saying "cannot save" would be that
+         refusal in disguise. -->
     <footer
       class="flex shrink-0 items-center gap-2 border-t border-default px-4 py-2 type-micro"
       aria-live="polite"
@@ -206,17 +204,9 @@ import {
 } from '@shared/theme'
 
 /**
- * The inline categorized token editor — everything `theme.overrides` means to a user.
- *
- * Two things are worth knowing about how it works, because neither is visible
- * in the markup:
- *
- * 1. **There is no apply button and no preview mode, and building one would be
- *    a bug.** The settings store is reactive and `useThemeSync` watches
- *    `theme.overrides`, so writing an override repaints on the next tick.
- * 2. **Effective values are read from the painted theme, not resolved again.**
- *    `currentTheme` is what is on screen — including the theme's own ramp where
- *    an override failed, and including the reduced-motion clamp.
+ * No apply button or preview mode, and building one would be a bug: writing `theme.overrides`
+ * repaints through useThemeSync on the next tick. Effective values are read from the painted
+ * theme, including the theme's own ramp where an override failed.
  */
 const props = defineProps<{
   modelValue: ThemeOverrides
@@ -288,18 +278,17 @@ function clearFilters(): void {
 }
 
 /**
- * Which tokens the user has moved, which is also what `findContrastFailures`
- * uses to apportion blame. A pairing that was already short before they touched
- * anything is the theme's problem, not theirs, and the finding says so.
+ * The tokens the user has moved, which `findContrastFailures` uses to apportion blame. A pairing
+ * already short before they touched anything is the theme's problem, and the finding says so.
  */
 const changed = computed(() => new Set(Object.keys(props.modelValue)))
 
 const findings = computed(() => findContrastFailures(tokens.value, CONTRAST_PAIRS, changed.value))
 
 /**
- * A finding names two tokens and either could be the one to fix, so it is filed
- * under both. Blamed rows come first, so the row the user just changed shows its
- * own consequence rather than a warning about a token they have not opened.
+ * A finding names two tokens and either could be the one to fix, so it is filed under both. Blamed
+ * rows sort first, so the row just changed shows its own consequence, not a warning about an
+ * unopened token.
  */
 const warningsById = computed(() => {
   const byToken = new Map<string, ContrastFinding[]>()
@@ -325,9 +314,8 @@ const catalog = computed(() =>
 )
 
 /**
- * Said on the surface that would otherwise look broken. Motion tokens are
- * clamped after overrides, so a user who sets a duration here and sees nothing
- * move is looking at an accessibility preference working correctly.
+ * Motion tokens are clamped after overrides, so a duration set here with nothing moving is the
+ * reduced-motion accessibility preference working correctly.
  */
 const systemReducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)')
 

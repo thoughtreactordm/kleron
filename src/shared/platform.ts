@@ -1,9 +1,6 @@
-// Platform predicates both processes can use (WS22-1). Main-only helpers
-// (login shell, executable resolution, keep-awake, login items) live in
-// src/main/platform/.
-//
-// The predicates are functions, not constants, so a test that stubs
-// `process.platform` or `window.api` after import still steers them.
+// Platform predicates both processes can use. Main-only helpers live in src/main/platform/. The
+// predicates are functions, not constants, so a test that stubs `process.platform` or `window.api`
+// after import still steers them.
 
 /**
  * The host OS. The renderer has no `process`, so it reads the value the
@@ -33,7 +30,6 @@ export function isPrimaryModifier(e: ModifierState): boolean {
   return isMac() ? Boolean(e.metaKey ?? e.meta) : Boolean(e.ctrlKey ?? e.control)
 }
 
-/** Backslashes to forward slashes, for comparing or displaying paths. */
 export function toPosixPath(p: string): string {
   return p.replace(/\\/g, '/')
 }

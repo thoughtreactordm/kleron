@@ -53,10 +53,9 @@ export function useAgentCommands(): void {
   const { compactConversation, continueTurn } = useChatSend()
   const { distillToWiki } = useChatDistill()
 
-  // Global chat shortcuts target the *visibly active* chat panel. When no chat
-  // panel is active we do not silently act on the last-focused conversation —
-  // that would be an invisible target. Instead we open/focus the conversation
-  // launcher and bail, so the next keypress has a visible target. (WS17-5)
+  // Global chat shortcuts target the visibly active chat panel. When none is active, do not act on
+  // the last-focused conversation, which would be an invisible target. Open or focus the
+  // conversation launcher and bail, so the next keypress has a visible target.
   function requireActiveChat(): boolean {
     if (layout.activePanelIsChat) return true
     void layout.launchConversation()
@@ -68,7 +67,6 @@ export function useAgentCommands(): void {
     return false
   }
 
-  // ── Chat tool-permission decisions ───────────────────────────────────────
   const MODE_TOAST: Record<'default' | 'auto' | 'plan', { label: string; icon: string }> = {
     default: {
       label: 'Permission mode: Default — prompt per tool',
@@ -109,8 +107,6 @@ export function useAgentCommands(): void {
     const mode = chatStore.cyclePermissionMode()
     toast.add({ title: MODE_TOAST[mode].label, icon: MODE_TOAST[mode].icon })
   })
-
-  // ── Chat composer selection (agent / effort / FAFO / fresh) ──────────────
 
   registerAction('chat:select-agent', () => {
     if (!requireActiveChat()) return
@@ -178,7 +174,6 @@ export function useAgentCommands(): void {
     toast.add({ title: VERBOSITY_TOAST[next].label, icon: VERBOSITY_TOAST[next].icon })
   })
 
-  // ── Subagent cards (expand/collapse all in the focused conversation) ────
   function setAllSubagentsExpanded(expanded: boolean): void {
     if (!requireActiveChat()) return
     const convId = chatStore.currentConversationId
@@ -209,8 +204,6 @@ export function useAgentCommands(): void {
     }
     backgroundTasksStore.toggleSubagentDrawer(convId)
   })
-
-  // ── Chat turn control ────────────────────────────────────────────────────
 
   registerAction('chat:show-earlier', () => {
     if (!requireActiveChat()) return
@@ -288,8 +281,6 @@ export function useAgentCommands(): void {
     )
   })
 
-  // ── Chat message queue ───────────────────────────────────────────────────
-
   registerAction('chat:push-queued', () => {
     if (!requireActiveChat()) return
     if (chatStore.requestQueuePush()) return
@@ -312,7 +303,7 @@ export function useAgentCommands(): void {
     })
   })
 
-  // `/compact` with no focus; the composer takes `/compact <focus>` (spec-chat-compaction CC4).
+  // `/compact` with no focus; the composer takes `/compact <focus>`.
   registerAction('chat:compact-context', () => {
     if (!requireActiveChat()) return
     const convId = chatStore.currentConversationId
@@ -325,7 +316,7 @@ export function useAgentCommands(): void {
     )
   })
 
-  // Distill the active chat into a wiki doc, with a preview first (spec-chat-compaction CC8).
+  // Distill the active chat into a wiki doc, with a preview first.
   registerAction('chat:distill-to-wiki', () => {
     if (!requireActiveChat()) return
     const convId = chatStore.currentConversationId
@@ -420,7 +411,6 @@ export function useAgentCommands(): void {
     })
   })
 
-  // ── Chat speech (TTS) ────────────────────────────────────────────────────
   registerAction('chat:speak-last', () => {
     const enabled =
       (settingsStore.get('chat.speech.enabled') as boolean) &&
@@ -442,7 +432,6 @@ export function useAgentCommands(): void {
     stop()
   })
 
-  // ── Chat dictation (STT) ─────────────────────────────────────────────────
   registerAction('chat:toggle-dictation', () => {
     if (!dictation.isEnabled()) {
       toast.add({
@@ -473,7 +462,6 @@ export function useAgentCommands(): void {
       .catch((e) => notifyError({ title: 'Model download failed', error: e }))
   })
 
-  // ── Kleron MCP bridge (runtime adapter) ──────────────────────────────────
   registerAction('agents:bridge-status', () => {
     void window.api
       .kleronMcpStatus()
@@ -510,7 +498,6 @@ export function useAgentCommands(): void {
       .catch((e) => notifyError({ title: 'Bridge restart failed', error: e }))
   })
 
-  // ── Chat groups & sidebar (WS57-2) ───────────────────────────────────────
   registerAction('chat:toggle-sidebar', () => {
     chatStore.toggleSidebar()
   })

@@ -6,16 +6,10 @@ import { useBackgroundTasksStore } from '../backgroundTasks'
 import type { BackgroundTask } from '@shared/streamEvents'
 import { initStdoutParser, destroyStdoutParser } from '../../utils/stdoutParser'
 
-// ---------------------------------------------------------------------------
-// Freeze completed messages + LRU conversation eviction (WS20-10).
-//
-// Completed messages (DB-hydrated, older-page, and turn-finalized) are dropped
-// out of Vue's reactive graph via markRaw so historical transcripts stop
-// growing the dep-tracking cost. `convStates` is LRU-bounded so visiting many
-// conversations can't leak memory: only the focused thread, panel-bound
-// threads, live turns, and the few most-recently-focused survive; the rest are
-// evicted and re-hydrated from SQLite on next selection.
-// ---------------------------------------------------------------------------
+// Completed messages (DB-hydrated, older-page, turn-finalized) are markRaw so they stay out of
+// Vue's reactive graph. convStates is LRU-bounded: focused, panel-bound and live threads plus the
+// few most recently focused are kept; others are evicted and re-hydrated from SQLite on next
+// selection.
 
 function persistedMsg(
   id: string,

@@ -23,13 +23,9 @@ function run(frames: object[], transportMode: TransportMode = 'stream-session'):
   return events
 }
 
-// ---------------------------------------------------------------------------
-// Claude never emits a top-level `tool_result` frame. Per the real capture in
-// docs/logs/claude-subagent-stream-capture-2026-09-17.ndjson, every result
-// arrives wrapped in a top-level `user` message with `parent_tool_use_id:
-// null` for the agent's own calls. That case used to return [] outright, so
-// no Claude tool call ever produced an `agent:tool-result`.
-// ---------------------------------------------------------------------------
+// Claude never emits a top-level `tool_result` frame: every result arrives wrapped in a top-level
+// `user` message with `parent_tool_use_id: null` for the agent's own calls. Returning [] for that
+// shape would drop every Claude tool result.
 
 /** Shape copied from the capture (line 13), content abridged. */
 function parentToolResult(overrides: Record<string, unknown> = {}): object {

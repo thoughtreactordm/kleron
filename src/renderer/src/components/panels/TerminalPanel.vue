@@ -16,10 +16,9 @@ import TerminalPaneGroup from '../TerminalPaneGroup.vue'
 import { useTerminalStore, PRIMARY_TERMINAL_GROUP_ID } from '@renderer/stores/terminal'
 import { useLayoutStore } from '@renderer/stores/layout'
 
-// Dockview passes panel context as `params` ({ api, params, containerApi }),
-// mirroring DynamicTimerPanel. The group id is read from explicit params first,
-// falling back to the Dockview panel id so the preset-built `terminal` panel
-// (added without params) resolves to the primary group.
+// Dockview passes panel context as `params` ({ api, params, containerApi }), mirroring
+// DynamicTimerPanel. The group id comes from explicit params first, then the Dockview panel id, so
+// the preset-built `terminal` panel (added without params) resolves to the primary group.
 const props = defineProps<{
   params?: {
     api?: { id: string; title: string; close?: () => void }
@@ -44,10 +43,9 @@ onMounted(() => {
   terminalStore.setActiveGroup(groupId.value)
 })
 
-// Auto-close a duplicated (non-primary) terminal panel once its last pane is
-// gone. Guarded on prev > 0 so a freshly-created, not-yet-populated group isn't
-// closed before its first tab lands. The primary `terminal` panel is exempt —
-// it keeps its empty-state placeholder.
+// Auto-close a duplicated (non-primary) terminal panel once its last pane is gone. Guarded on prev
+// > 0 so a new, unpopulated group isn't closed before its first tab lands. The primary `terminal`
+// panel is exempt and keeps its empty-state placeholder.
 watch(
   () => terminalStore.getGroup(groupId.value)?.panes.length ?? 0,
   (count, prev) => {

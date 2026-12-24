@@ -1,22 +1,7 @@
-// =============================================================================
-// diagnostics — shared contract for the crash / reload diagnostics log.
-// =============================================================================
-// One append-only JSONL file, owned by the main process, receives in order:
-//   - main-process console output, uncaught exceptions, unhandled rejections
-//   - every BrowserWindow's console output and load / crash lifecycle
-//   - structured renderer reports: Vue errors, window errors, Vite HMR updates
-//     and full reloads, and post-update dock health probes
-//
-// The renderer has no disk, and with `sandbox: true` its preload has no Node,
-// so reports cross to main over the channels below. They are fire-and-forget
-// (`ipcRenderer.send`) so logging can never block or throw in the renderer.
-// The one exception is REPORT_SYNC, used for the entry written immediately
-// before a page reload, where an async send would die with the document.
-//
-// Read the file directly (path is printed at startup as `[diag] log file:`)
-// or call `window.__kleronDiag.dumpMain()` from the renderer. See
-// docs/DIAGNOSTICS.md.
-// =============================================================================
+// One append-only JSONL log owned by main; the sandboxed renderer has no disk, so reports cross
+// over these channels. Fire-and-forget (`ipcRenderer.send`) so logging never blocks or throws.
+// REPORT_SYNC is the exception, for the entry just before a reload, where an async send would die
+// with the document.
 
 export const DIAG_CHANNELS = {
   /** renderer → main, fire-and-forget. Payload: DiagReport. */
@@ -36,10 +21,9 @@ export type DiagChannel = (typeof DIAG_CHANNELS)[keyof typeof DIAG_CHANNELS]
 export type DiagLevel = 'debug' | 'info' | 'warn' | 'error'
 
 /**
- * Where an entry came from:
- *   main     — the Node side (console tee, process hooks)
- *   window   — Electron's view of a BrowserWindow (console-message, crashes, loads)
- *   renderer — a structured report the page itself sent
+ * Source of an entry: `main` is the Node side (console tee, process hooks); `window` is Electron's
+ * view of a BrowserWindow (console-message, crashes, loads); `renderer` is a structured report the
+ * page itself sent.
  */
 export type DiagSource = 'main' | 'window' | 'renderer'
 
@@ -203,12 +187,9 @@ export function createReportBudget(limit: number, windowMs: number): (now: numbe
 }
 
 /**
- * One line per cause with a count, for failures that repeat (an IPC handler
- * polled every second against a broken repo, a watcher erroring per event).
- * The first occurrence of a key reports; repeats within `windowMs` of the last
- * report are only counted; the next occurrence after the window reports again
- * with `repeats` = how many were held back in between. Keys are evicted
- * oldest-first past `maxKeys` so an unbounded key space can't grow forever.
+ * One log line per cause, with a count, for failures that repeat. The first occurrence of a key
+ * reports; repeats within `windowMs` of the last report are only counted, and the next one after
+ * the window reports with `repeats` set. Keys are evicted oldest-first past `maxKeys`.
  */
 export interface RepeatCollapser {
   (key: string, now: number): { report: boolean; repeats: number }
@@ -274,11 +255,9 @@ export function sanitizeReport(input: unknown): DiagReport | null {
 }
 
 /**
- * Key names whose value is masked outright before it ever reaches the log —
- * narrow and pattern-based on purpose (matched against the key, never the
- * value), so it catches known-sensitive fields (MCP bearer tokens, Antigravity
- * CSRF tokens) without hiding ordinary debug data that merely looks
- * credential-shaped.
+ * Key names whose value is masked before it reaches the log. Matched on the key name, never the
+ * value, so known-sensitive fields (MCP bearer tokens, Antigravity CSRF tokens) are caught without
+ * hiding ordinary debug data that looks credential-shaped.
  */
 const SENSITIVE_KEY_PATTERN = /token|csrf|bearer|authorization|api[-_]?key|secret|password/i
 
@@ -289,11 +268,9 @@ function redactValue(value: unknown): unknown {
 }
 
 /**
- * Bound the strings inside a `data` object (depth-limited). A stack trace or a
- * stringified DOM node must not turn one entry into a megabyte. Also redacts
- * any value keyed by a known-sensitive name (see SENSITIVE_KEY_PATTERN) — the
- * single point every diagnostics entry passes through before it is written to
- * disk (DiagnosticsLog.record) or accepted from the renderer (sanitizeReport).
+ * Bounds strings inside `data` (depth-limited) so one entry cannot grow to a megabyte, and redacts
+ * sensitive-named values. This is the single point every entry passes through before it is written
+ * (DiagnosticsLog.record) or accepted from the renderer (sanitizeReport).
  */
 export const DIAG_MAX_DATA_KEYS = 50
 

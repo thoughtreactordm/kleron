@@ -1,10 +1,6 @@
-// =============================================================================
-// Production ExecutorRegistry singleton — the built-in executors wired once.
-// =============================================================================
-// Static-import all Electron-bound deps here. Executor modules keep lazy
-// require() fallbacks for vitest, but those paths break after electron-vite
-// bundles main into `out/main/index.js` — so production must inject.
-// =============================================================================
+// Production ExecutorRegistry singleton with the built-in executors wired once. Static-import all
+// Electron-bound deps here: executor modules keep lazy require() fallbacks for vitest, but those
+// break once electron-vite bundles main into `out/main/index.js`, so production must inject.
 
 import type { StreamEvent } from '../../../shared/streamEvents'
 import { agentSessionService } from '../AgentSessionService'
@@ -34,8 +30,8 @@ function onParserStreamEvents(listener: (events: StreamEvent[]) => void): () => 
 }
 
 /**
- * The built-in executors, wired once with their production deps. The artifact
- * "Refine with…" action (WS14-11) dispatches one-shot runs through here.
+ * The built-in executors, wired once with their production deps. The artifact "Refine with…"
+ * action dispatches one-shot runs through here.
  */
 export function getExecutorRegistry(): ExecutorRegistry {
   if (!registry) {

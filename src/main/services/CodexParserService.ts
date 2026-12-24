@@ -1,4 +1,3 @@
-// Parses the OpenAI Codex CLI's JSONL output into StreamEvents.
 import type {
   StreamEvent,
   StreamEventType,
@@ -670,9 +669,9 @@ export class CodexParser {
   }
 
   /**
-   * Session usage snapshot. Every counter is sent, zero included: the renderer keeps a field's
-   * previous value when an event omits it, so a skipped zero would carry a finished process's cost
-   * and cache totals into the next one.
+   * Every counter is sent, zero included: the renderer keeps a field's previous value when an
+   * event omits it, so a skipped zero would carry a finished process's cost and cache totals into
+   * the next one.
    */
   private makeUsageEvent(): StreamEvent {
     return this.makeEvent('agent:usage', 'usage snapshot', {

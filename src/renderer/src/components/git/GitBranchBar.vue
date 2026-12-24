@@ -1,7 +1,7 @@
 <template>
   <div class="flex flex-col border-b border-default shrink-0">
-    <!-- Row 1: repo name + branch — kept full-width; the mini-picker (WS19-7)
-         lands here and needs the room. -->
+    <!-- Row 1 holds the repo name and branch, kept full width because the branch mini-picker needs
+         the room. -->
     <div class="flex items-center gap-2 px-3 pt-1.5 pb-1">
       <!-- Active repo name — static; repo switching is the Project Picker's job -->
       <span
@@ -15,11 +15,10 @@
         >│</span
       >
 
-      <!-- Branch / worktree mini-picker (WS19-7) — drives the same global
-           active-repo state as the top-bar Project Picker. -->
+      <!-- Branch and worktree mini-picker, driving the same global active-repo state as the top-bar
+           Project Picker. -->
       <GitBranchMiniPicker />
 
-      <!-- Ahead/behind badges (absorbed from the old branch bar) -->
       <span
         v-if="gitStore.ahead > 0 || gitStore.behind > 0"
         class="text-xs text-muted shrink-0"
@@ -39,7 +38,6 @@
       </span>
     </div>
 
-    <!-- Row 2: operations toolbar -->
     <div class="flex items-center gap-1 px-2 pb-1">
       <IconButton
         label="Pull"

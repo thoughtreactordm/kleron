@@ -1,7 +1,6 @@
 <template>
   <SettingsSection section="languageServers">
     <div class="space-y-8">
-      <!-- Autocomplete & hover -->
       <div v-show="intelliSenseGroupVisible">
         <p class="type-section-label text-muted mb-4">Autocomplete &amp; Hover</p>
         <div class="space-y-4">
@@ -64,7 +63,6 @@
         </div>
       </div>
 
-      <!-- Language servers -->
       <div v-show="languageServerGroupVisible">
         <p class="type-section-label text-muted mb-4">Language Servers</p>
         <div class="space-y-4">

@@ -1,5 +1,3 @@
-// WindowManager: the main window, application menu and tray, and the cleanup when a window
-// closes.
 import { createDropRecorder, recordDiagnostic } from '../diagnostics/record'
 import { serializeError } from '@shared/diagnostics'
 import { isMac, isPrimaryModifier, isWindows } from '@shared/platform'
@@ -432,8 +430,8 @@ export function refreshTray(): void {
 }
 
 /**
- * Show `count` waiting items on the tray and the app badge (Familiar, D21). Linux trays have no
- * badge, so the tooltip carries it there; 0 clears both.
+ * Show `count` waiting items on the tray and the app badge. Linux trays have no badge, so the
+ * tooltip carries it there; 0 clears both.
  */
 export function setTrayBadge(count: number): void {
   trayBadge = Math.max(0, count)

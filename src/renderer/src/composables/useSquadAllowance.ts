@@ -1,5 +1,5 @@
-// The squad's weekly allowance (spec-settings-squad SQ8): one label, clamp and setter for its
-// three editors, the Caps row, Meet your squad (SquadMeet) and RaiseAllowancePopover.
+// The squad's weekly allowance: one label, clamp and setter shared by its three editors, the Caps
+// row, Meet your squad (`SquadMeet`) and `RaiseAllowancePopover`.
 import { useSettingsStore } from '@renderer/stores/settings'
 import { settingBounds, settingLabel, settingNumberValue } from './useSettingsFields'
 

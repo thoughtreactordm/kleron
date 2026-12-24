@@ -274,8 +274,6 @@ const paletteStore = useCommandPaletteStore()
 
 const searchTerm = ref('')
 
-// ── Focus handoff ──────────────────────────────────────────────────────────
-
 /**
  * Set by actions that deliberately move the caret somewhere on the way out, so
  * `onCloseAutoFocus` knows to leave it there.
@@ -290,21 +288,13 @@ watch(
 )
 
 /**
- * With no `DialogTrigger` to restore to, reka captures whatever held focus when
- * the palette opened and calls it the trigger (`DialogContentImpl`'s `onMounted`),
- * then focuses it when the leave transition ends — a good ~180ms after an action
- * has already put the caret where the user wants it. Preventing the default
- * stops both that restore and `FocusScope`'s own fallback to
- * `previouslyFocusedElement`.
- *
- * Only when an action claimed focus: dismissing the palette without picking
- * anything should still hand focus back to where it came from.
+ * With no DialogTrigger, reka refocuses the element that held focus at open once the leave
+ * transition ends, about 180ms after an action moved the caret. Preventing the default stops that
+ * only when an action claimed focus (focusHandedOff); a plain dismissal still returns focus.
  */
 function onCloseAutoFocus(event: Event): void {
   if (focusHandedOff) event.preventDefault()
 }
-
-// ── Dynamic badge-width → input padding ───────────────────────────────────
 
 const badgeContainerRef = useTemplateRef<HTMLDivElement>('badgeContainer')
 const paletteWrapperRef = useTemplateRef<HTMLDivElement>('paletteWrapper')
@@ -349,9 +339,6 @@ watchEffect(
   { flush: 'post' }
 )
 
-// ── Mode providers ─────────────────────────────────────────────────────────
-
-/** Hand a palette pick from a pop-out to the main window, reporting a failed hand-off. */
 function dispatchToMainWindow(payload: PopoutDispatch): void {
   window.api.popoutDispatch(payload).catch((error: unknown) => {
     notifyError({
@@ -378,10 +365,8 @@ const ctx: PaletteContext = {
 const isCommandMode = ref(false)
 const isTerminalMode = ref(false)
 const isChatMode = ref(false)
-// PM search modes (wiki / kanban / artifact). Prefix-entered like the others
-// (? wiki, # kanban, ~ artifact). Unlike the others their result sets are
-// resolved asynchronously (a wiki full-text search hits the main process), so
-// they render from `asyncGroups` — see the debounced watcher.
+// Wiki, kanban and artifact modes resolve asynchronously (a wiki full-text search hits the main
+// process), so they render from `asyncGroups`, not the sync `groups` computed.
 const isWikiMode = ref(false)
 const isKanbanMode = ref(false)
 const isArtifactMode = ref(false)
@@ -397,7 +382,6 @@ const asyncModes: Record<'wiki' | 'kanban' | 'artifact', AsyncPaletteMode> = {
   artifact: useArtifactMode(ctx)
 }
 
-// Template-facing aliases.
 const isLoadingFiles = files.isLoading
 const isGitMode = git.active
 const gitPhase = git.phase
@@ -440,8 +424,6 @@ function resetTo(mode: PaletteMode): void {
   asyncGroups.value = []
   asyncLoading.value = false
 }
-
-// ── Mode resolution ────────────────────────────────────────────────────────
 
 const currentMode = computed<PaletteMode | 'git'>(() => {
   if (isGitMode.value) return 'git'
@@ -524,9 +506,8 @@ const {
   }
 })
 
-// ── Scope hints footer ─────────────────────────────────────────────────────
-// Lists every search scope with its prefix and the shortcut that opens the
-// palette straight into it. Clicking one switches scope in place.
+// Lists every search scope with its prefix and the shortcut that opens the palette straight into
+// it. Clicking one switches scope in place.
 
 const SCOPES: { mode: PaletteMode; prefix: string; label: string; action?: ShortcutAction }[] = [
   { mode: 'file', prefix: '', label: 'Files', action: 'commandPalette.fileSearch' },
@@ -551,10 +532,9 @@ async function enterScope(mode: PaletteMode): Promise<void> {
   git.clear()
   clearAllModes()
   const prefix = SCOPES.find((s) => s.mode === mode)?.prefix ?? ''
-  // Routing through the prefix reuses the searchTerm watcher's mode entry
-  // (chat phase reset, model loading) instead of duplicating it here.
-  // Cleared first so the watcher still fires when a PM-mode query already
-  // equals the prefix (e.g. searching the wiki for a literal "?").
+  // Routing through the prefix reuses the searchTerm watcher's mode entry (chat phase reset, model
+  // loading) instead of duplicating it. Cleared first so the watcher still fires when a PM-mode
+  // query already equals the prefix, e.g. searching the wiki for a literal "?".
   searchTerm.value = ''
   await nextTick()
   searchTerm.value = prefix
@@ -562,8 +542,6 @@ async function enterScope(mode: PaletteMode): Promise<void> {
   measureBadgePad()
   paletteWrapperRef.value?.querySelector('input')?.focus()
 }
-
-// ── Mode switching ─────────────────────────────────────────────────────────
 
 watch(searchTerm, (val) => {
   // Prefix mode-switches are disabled inside the git sub-phase — a commit
@@ -659,8 +637,6 @@ function onKeydown(e: KeyboardEvent): void {
   }
 }
 
-// ── Open / mode-prop changes ───────────────────────────────────────────────
-
 watch(() => props.mode, resetTo)
 
 watch(
@@ -686,12 +662,9 @@ watch(
   }
 )
 
-// Debounced async search for the PM modes. The sync `groups` computed stays
-// authoritative for every other mode; only wiki/kanban/artifact resolve
-// through here into `asyncGroups`. A version token drops any batch that a newer
-// query has already superseded, so fast typing never flashes stale results.
-// `modelValue` is watched too: reopening in the same scope with an empty box
-// changes neither of the others, and `resetTo` has just cleared the results.
+// Only wiki, kanban and artifact resolve here into `asyncGroups`; the sync `groups` computed
+// covers every other mode. `modelValue` is watched because reopening with an empty box changes
+// neither of the others.
 watch(
   [searchTerm, currentMode, () => props.modelValue],
   ([query, mode, open]) => {

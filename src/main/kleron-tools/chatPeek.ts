@@ -1,7 +1,6 @@
-// Read-only peeking at related chats (WS65-1). A chat may read the other chats in
-// its Chat Group, the chat it was spun off from, and the chats spun off from it.
-// Scoped to the calling conversation's own DB (space or Hub): never reads across
-// spaces, and never reads an unrelated chat in the same space.
+// Read-only: a chat may read the other chats in its Chat Group, its parent and its spin-offs, all
+// within its own DB (space or Hub). Never reads across spaces, or an unrelated chat in the same
+// space.
 
 import { z } from 'zod'
 import type { ChatMessagePart } from '../../shared/chat'
@@ -419,7 +418,6 @@ export const chatPeek = defineTool({
         )
       }
 
-      // action === 'read'
       const targetId = conversationId?.trim()
       if (!targetId) {
         return textResult("conversationId is required when action is 'read'.", true)

@@ -1,7 +1,6 @@
-// familiar/connectors/render.ts — chat app text (spec-familiar-connectors §4):
-// escaping and formatting, and fitting a message to Discord's limits. Outside
-// text (PR titles, ticket text, commit messages, agent words) is escaped so it
-// can't format, link or mention anything. Electron-free.
+// Escaping, formatting and fitting of chat app text to Discord's limits. Outside text (PR titles,
+// ticket text, commit messages, agent words) is escaped so it can't format, link or mention
+// anything. Electron-free.
 
 import type { OutboundMessage } from './types'
 
@@ -16,8 +15,6 @@ export const PROSE_TOTAL_LIMIT = 5800
 /** Discord's embeds per message. */
 const PROSE_BLOCKS = 10
 
-// ── Escaping (§4) ─────────────────────────────────────────────────────────────
-
 /**
  * Text from outside, made inert for Discord: markdown, links, headings, quotes
  * and spoilers are backslash-escaped, and every `@` gets a zero-width space so
@@ -31,12 +28,9 @@ export function escapeText(text: string): string {
 const CODE = /(```[\s\S]*?```|`[^`\n]+`)/g
 
 /**
- * Text the Familiar wrote, kept as markdown (bold, italics, code, lists,
- * headings, quotes) with the parts that could mislead made inert: a masked
- * link `[text](url)` shows its real address as `text (<url>)`, `<` can't open
- * a mention, channel or emoji tag, and every `@` gets a zero-width space.
- * Code is left alone. Outside text the Familiar quotes still goes through
- * `escapeText` where it's known to be outside (titles, approvals, status).
+ * Text the Familiar wrote stays markdown (bold, italics, code, lists, headings, quotes) with the
+ * risky parts made inert: a masked link shows its real address as `text (<url>)`, `<` can't open a
+ * mention, channel or emoji tag, and every `@` gets a zero-width space.
  */
 export function formatText(text: string): string {
   return text
@@ -111,10 +105,9 @@ export function fit(msg: OutboundMessage): OutboundMessage {
 }
 
 /**
- * Text the Familiar wrote, formatted (`formatText`) and split into blocks of
- * at most `limit` characters, one message each, on paragraph boundaries. A
- * code fence stays in one block when it fits; a paragraph too long for a
- * block splits at its lines, and a line too long at the limit.
+ * Splits Familiar text (already through `formatText`) into blocks of at most `limit` characters on
+ * paragraph boundaries. A code fence stays in one block when it fits; a paragraph too long for one
+ * splits at its lines, and a line too long at the limit.
  */
 export function splitProse(text: string, limit = PROSE_LIMIT): string[] {
   const paragraphs: string[] = []

@@ -1,7 +1,7 @@
 /**
- * The app's Antigravity chat over `agy acp` (WS40-5): {@link AgyAcpChat}
- * wired to the electron-bound services, the same way Kiro's `session.ts` is.
- * Kept separate so the class itself stays reachable from vitest.
+ * The app's Antigravity chat over `agy acp`: {@link AgyAcpChat} wired to the electron-bound
+ * services, the same way Kiro's `session.ts` is. Kept separate so the class itself stays reachable
+ * from vitest.
  */
 import path from 'path'
 import { app } from 'electron'
@@ -75,7 +75,7 @@ function disposeLogWatchdog(conversationId: string, expected?: TaskLogWatchdog):
 }
 
 export const agyAcpChat = new AgyAcpChat({
-  // A key sign-in reads the Gemini key, which boot decrypts without waiting (WS48-2).
+  // A key sign-in reads the Gemini key, which boot decrypts without waiting.
   signIn: async () => {
     await secretsReady()
     return agyChatSignIn()
@@ -163,17 +163,15 @@ export const agyAcpChat = new AgyAcpChat({
   clientVersion: () => app.getVersion(),
   spawnEnv: buildAgentSpawnEnv,
   requestDecision: requestKleronDecision,
-  // agy's native ask_question ends the turn; its answer is the next prompt (Q3).
+  // agy's native ask_question ends the turn; its answer is the next prompt.
   raiseTurnQuestion,
   // Declared per process as an ACP HTTP server (confirmed working in the
   // probe); agy names its tools `mcp_kleron_<tool>`, which the dialect maps
   // onto the `mcp__kleron__<tool>` names the chat already renders.
   attachMcp: (opts) => bindAcpSessionMcp({ ...opts, brand: 'antigravity' }),
-  // agy's Default mode asks before edits only in a trusted folder; the hook
-  // makes every write ask (WS40-11). A Familiar's run answers from its gate
-  // instead: `deny` with the reason, or `ask` (WS40-10). One shared script,
-  // so every agy session in a checkout writes the same `.agents/hooks.json`
-  // and they share it; the gate URL is per process, in its env.
+  // agy's Default mode asks before edits only in a trusted folder, so the hook makes every write
+  // ask. A Familiar's run answers from its gate: `deny` with the reason, or `ask`. The script is
+  // shared per checkout (`.agents/hooks.json`); the gate URL is per process, in its env.
   attachEditHook: async ({ cwd, mode, gate }) => {
     const hook = await openGateHook({
       brand: 'antigravity',

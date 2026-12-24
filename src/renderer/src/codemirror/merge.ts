@@ -1,34 +1,7 @@
 /**
- * Merge/diff editor factory — the engine behind `DiffTab.vue`.
- *
- * `@codemirror/merge` ships two genuinely different renderers and this module
- * hides that seam behind one handle:
- *
- *   - **unified** — an ordinary `EditorView` holding the *modified* document,
- *     with `unifiedMergeView()` painting the original in as widgets. Accept and
- *     reject are first-class here (`acceptChunk`/`rejectChunk`).
- *   - **split** — a `MergeView`, which builds its own two `EditorView`s and
- *     keeps them vertically aligned. It has no accept/reject; it only offers
- *     inline revert buttons, so both operations are implemented here as the
- *     cross-pane copies they actually are.
- *
- * In both modes the *outcome* of the two verbs is identical, which is the point
- * of the abstraction:
- *
- *   - **accept** — the chunk resolves in favour of the modified text.
- *   - **revert** — the chunk resolves in favour of the original text.
- *
- * and in both cases the chunk stops being highlighted, so "no chunks left"
- * means "every change has been decided on". That is what the review layer keys
- * `isReviewed` off.
- *
- * ### Documents are scratch buffers, not registry docs
- *
- * A diff pane deliberately does not `acquireDoc`. `docRegistry` is a
- * reopen-without-reload cache keyed by path; feeding half-reviewed diff text
- * into it would mean the next plain open of that file starts from a buffer the
- * user never saved. Writing to disk is explicit here (`DiffTab`'s apply
- * action), so the cache stays a picture of what the *editor* holds.
+ * Merge/diff editor factory behind DiffTab.vue. Unified mode accepts and rejects natively; split
+ * mode is a MergeView with no such verbs, so both are cross-pane copies. Diff panes are scratch
+ * buffers and never call acquireDoc, keeping half-reviewed text out of docRegistry.
  */
 
 import {
@@ -70,19 +43,12 @@ export interface CreateMergeEditorOptions {
   /** Extra extensions installed into every pane (the `diffActions` facet). */
   extensions?: Extension
   /**
-   * Render one per-chunk control, so the buttons can be app components rather
-   * than the package's bare `<button>`s. Returns the element to place in the
-   * chunk's control row; `action` is already wired to accept/revert that chunk
-   * and already calls `preventDefault`.
-   *
-   * Unified mode only — the side-by-side revert column recreates its buttons on
-   * every viewport measure with no removal hook, so anything needing teardown
-   * would leak there.
+   * Renders one per-chunk control so the buttons can be app components. Unified mode only: the
+   * side-by-side revert column recreates its buttons on every measure with no removal hook, so
+   * anything needing teardown would leak.
    */
   mergeControl?: (type: 'accept' | 'reject', action: (e: MouseEvent) => void) => HTMLElement
-  /** Fired when the modified document changes, for whatever reason. */
   onModifiedChange?: (content: string) => void
-  /** Fired whenever the chunk count or the cursor's chunk changes. */
   onChunkState?: (state: DiffChunkState) => void
 }
 
@@ -110,21 +76,15 @@ export interface MergeHandle {
 }
 
 /**
- * Diffing a 5000-line agent payload with the precise algorithm is the perf risk
- * the spec flagged, so the scan is bounded twice: `scanLimit` caps how much of
- * a range gets the expensive treatment, `timeout` caps wall-clock. Past either,
- * the package falls back to a coarser diff — chunks stay correct, they are just
- * less tightly aligned.
+ * Diffing a large agent payload is the perf risk, so the scan is capped twice: scanLimit bounds
+ * the expensive treatment per range, and timeout bounds wall-clock time. Past either, the package
+ * falls back to a coarser diff: chunks stay correct, just less aligned.
  */
 const DIFF_CONFIG = { scanLimit: 500, timeout: 1000 }
 
 /**
- * Above this many lines, unchanged stretches collapse to a clickable band.
- *
- * Small diffs stay fully readable (which is what the previous diff view did), and
- * large ones stop rendering thousands of untouched lines the reviewer scrolled
- * past anyway. The threshold is on the larger side because collapsing is a
- * readability *cost* when the whole file already fits in a few screens.
+ * Above this many lines, unchanged stretches collapse to a clickable band. Small diffs stay fully
+ * readable, since collapsing costs readability when the whole file already fits in a few screens.
  */
 const COLLAPSE_LINE_THRESHOLD = 400
 const COLLAPSE_CONFIG = { margin: 4, minSize: 8 }
@@ -144,12 +104,8 @@ function countLines(text: string): number {
 }
 
 /**
- * The chunk a position sits in, or the next one after it.
- *
- * "Next one after it" matters for the toolbar: a reviewer who has not clicked
- * into the document yet has the cursor at offset 0, and an accept button that
- * did nothing there would read as broken. Falling forward makes the first click
- * resolve the first change, which is what the button looks like it does.
+ * The chunk containing the position, or the next one after it. Falling forward means a first
+ * toolbar click, with the caret at offset 0, resolves the first change instead of doing nothing.
  */
 export function chunkNear(chunks: readonly Chunk[], pos: number, side: 'a' | 'b'): Chunk | null {
   let following: Chunk | null = null
@@ -185,8 +141,6 @@ export function createMergeEditor(options: CreateMergeEditorOptions): MergeHandl
     : createUnifiedMerge(options, languageId)
 }
 
-// ── Unified ──────────────────────────────────────────────────────────────────
-
 function createUnifiedMerge(
   options: CreateMergeEditorOptions,
   languageId: LanguageId
@@ -213,13 +167,9 @@ function createUnifiedMerge(
         // than no control. Otherwise the caller's renderer if it supplied one,
         // falling back to the package's plain buttons.
         mergeControls: readOnly ? false : (options.mergeControl ?? true),
-        // `allowInlineDiffs` stays off (the package default). It renders a
-        // single-token change inline instead of as a deleted/inserted pair,
-        // which reads better — but it does that by suppressing the deleted
-        // chunk's *content* while still emitting its container, and that
-        // container is what holds the Accept/Reject buttons. The result is a
-        // button row with no box, floating over the next line. Readability is
-        // not worth unusable controls.
+        // allowInlineDiffs stays off. It suppresses a deleted chunk's content but keeps its
+        // container, which holds the Accept and Reject buttons, leaving a button row with no box
+        // floating over the next line.
         collapseUnchanged: collapseFor(options.original, options.modified),
         diffConfig: DIFF_CONFIG
       }),
@@ -278,9 +228,8 @@ function createUnifiedMerge(
 }
 
 /**
- * `acceptChunk`/`rejectChunk` only act on the chunk strictly under the cursor.
- * Falling forward to the next chunk (see `chunkNear`) is what makes the toolbar
- * buttons work before the reviewer has clicked into the document.
+ * Acts only on the chunk under the cursor, falling forward to the next one (see chunkNear), so the
+ * toolbar buttons work before the reviewer has clicked into the document.
  */
 function acceptAtCursor(
   view: EditorView,
@@ -299,8 +248,6 @@ function unifiedChunkState(view: EditorView): DiffChunkState {
     current: indexOfChunkAt(chunks, view.state.selection.main.head, 'b')
   }
 }
-
-// ── Side-by-side ─────────────────────────────────────────────────────────────
 
 function createSplitMerge(options: CreateMergeEditorOptions, languageId: LanguageId): MergeHandle {
   const readOnly = options.readOnly ?? false
@@ -335,9 +282,9 @@ function createSplitMerge(options: CreateMergeEditorOptions, languageId: Languag
     a: { doc: options.original, extensions: originalFoundation.extensions },
     b: { doc: options.modified, extensions: modifiedFoundation.extensions },
     parent: options.parent,
-    // A→B: the button between the panes pushes the original over the modified,
-    // i.e. reverts. There is no B→A control because the original is a baseline
-    // the reviewer reads, not a document they author.
+    // The button between the panes copies the original over the modified, which is a revert. There
+    // is no B-to-A control: the original is a baseline the reviewer reads, not a document they
+    // author.
     revertControls: readOnly ? undefined : 'a-to-b',
     gutter: true,
     highlightChanges: true,
@@ -348,10 +295,9 @@ function createSplitMerge(options: CreateMergeEditorOptions, languageId: Languag
   originalFoundation.attach(merge.a)
   modifiedFoundation.attach(merge.b)
 
-  // The merge view is `height: auto` by design so the two editors can grow to
-  // the same height; the wrapper is what scrolls. This cannot live in the
-  // chrome theme — `EditorView.theme` can only reach inside `.cm-editor`, and
-  // `.cm-mergeView` is its parent.
+  // The MergeView is height auto so its editors can grow to the same height, and the wrapper
+  // scrolls. This cannot live in the chrome theme: EditorView.theme only reaches inside
+  // .cm-editor, and .cm-mergeView is its parent.
   merge.dom.style.height = '100%'
   merge.dom.style.overflow = 'auto'
 
@@ -370,12 +316,9 @@ function createSplitMerge(options: CreateMergeEditorOptions, languageId: Languag
   observer.observe(options.parent)
 
   /**
-   * Copy one chunk from one pane to the other. This is `MergeView`'s own revert
-   * logic, generalised to run in either direction and driven from the cursor
-   * instead of a click — including its two quirks: the copied range stops one
-   * character short of `to` (that character is the trailing newline, which
-   * belongs to the *next* line) and the line break is re-added only when the
-   * destination is not the end of the document.
+   * Copies one chunk between panes from the cursor, matching MergeView's own revert quirks. The
+   * range stops one character short of to, since that newline belongs to the next line, and the
+   * line break is re-added only when the destination is not at document end.
    */
   function copyChunk(direction: 'a-to-b' | 'b-to-a'): boolean {
     if (!merge) return false

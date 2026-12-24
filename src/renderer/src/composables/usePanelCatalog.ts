@@ -12,14 +12,9 @@ import { useWidgetStore } from '@renderer/stores/widgets'
 import { useChatStore } from '@renderer/stores/chat'
 import { useShortcuts } from './useShortcuts'
 
-// ---------------------------------------------------------------------------
-// Panel catalog — the categorized, ordered, numbered list behind the "+"
-// add-panel picker (spec-panel-picker § Taxonomy, D2–D6, D9).
-//
-// `buildPanelCatalog` is pure (no stores, no Dockview) so ordering, numbering
-// and open-state logic are unit-testable; `usePanelCatalog` feeds it live state
-// and owns the spawn functions.
-// ---------------------------------------------------------------------------
+// Panel catalog behind the "+" add-panel picker. `buildPanelCatalog` is pure (no stores, no
+// Dockview) so ordering, numbering and open-state logic are unit-testable; `usePanelCatalog` feeds
+// it live state and owns the spawn functions.
 
 export type PanelCatalogKind = 'editor' | 'panel' | 'widget'
 
@@ -34,17 +29,16 @@ export interface PanelCatalogEntry {
   icon: string
   keywords: string[]
   openState: PanelOpenState
-  /** Resolved binding of the entry's existing toggle/new shortcut (D10). */
+  /** Resolved binding of the entry's existing toggle/new shortcut. */
   shortcut?: string
-  /** 1–9 quick-pick number, across group boundaries (D6). */
+  /** 1–9 quick-pick number, across group boundaries. */
   number?: number
   spawn: () => void
 }
 
 /**
- * Fixed Editors order (D3). Explicit rather than `PANEL_METADATA` key order so
- * 1–6 never drift when metadata is edited. Multi-instance kinds missing here
- * are appended after these.
+ * Fixed Editors order. Explicit rather than `PANEL_METADATA` key order so 1–6 never drift when
+ * metadata is edited. Multi-instance kinds missing here are appended after these.
  */
 export const EDITOR_ORDER = ['chat', 'terminal', 'editor', 'wiki', 'artifact', 'media'] as const
 
@@ -79,9 +73,8 @@ export interface CatalogWidget {
 }
 
 /**
- * Widgets eligible for the catalog: those with a panel surface. Seeded per
- * widget, not from the generic PANEL_METADATA.widget kind — see
- * panel-widgets-api-design Q2.
+ * Widgets eligible for the catalog: those with a panel surface. Seeded per widget, not from the
+ * generic PANEL_METADATA.widget kind.
  */
 export function panelSurfaceWidgets(widgets: Array<{ manifest: WidgetManifest }>): CatalogWidget[] {
   return widgets
@@ -112,7 +105,7 @@ export interface PanelCatalogInput {
   widgets: CatalogWidget[]
   /** Resolve a shortcut action to its binding; '' when unbound. */
   resolveShortcut: (action: ShortcutAction) => string
-  /** Whether a panel kind may be opened (WS24-2); defaults to all. */
+  /** Whether a panel kind may be opened; defaults to all. */
   isAvailable?: (panelId: string) => boolean
   spawners: CatalogSpawners
 }
@@ -153,8 +146,8 @@ export function buildPanelCatalog(input: PanelCatalogInput): PanelCatalogEntry[]
       spawn: () => spawners.instance(m.id)
     }))
 
-  // Panels — single-instance kinds in metadata order, then timers so they never
-  // shift built-in numbers. Docked entries stay listed (D5) for stable positions.
+  // Panels: single-instance kinds in metadata order, then timers so they never shift built-in
+  // numbers. Docked entries stay listed for stable positions.
   const panels: PanelCatalogEntry[] = [
     ...metas
       .filter((m) => !m.multiInstance)
@@ -194,11 +187,6 @@ export function buildPanelCatalog(input: PanelCatalogInput): PanelCatalogEntry[]
   )
 }
 
-// ---------------------------------------------------------------------------
-// "Move here" — live instances docked elsewhere (D13)
-// ---------------------------------------------------------------------------
-
-/** A docked panel as seen by the "Move here" section. */
 export interface MovablePanel {
   id: string
   /** Live tab title (`panel.api.title`). */
@@ -228,9 +216,8 @@ export interface MovableInput {
 }
 
 /**
- * Multi-instance panels docked in other groups, MRU-first. Singletons, widgets
- * and timers are left out — their D5 `Open` rows already bring them here.
- * Never numbered, so it can't shift 1–9 (D6).
+ * Multi-instance panels docked in other groups, MRU-first. Singletons, widgets and timers are left
+ * out, since their `Open` rows already bring them here. Never numbered, so it can't shift 1–9.
  */
 export function buildMovableEntries(input: MovableInput): MovableEntry[] {
   const rank = (id: string): number => {
@@ -257,10 +244,6 @@ export function buildMovableEntries(input: MovableInput): MovableEntry[] {
       spawn: () => input.move(p.id)
     }))
 }
-
-// ---------------------------------------------------------------------------
-// Live composable
-// ---------------------------------------------------------------------------
 
 interface CatalogPanel {
   id: string
@@ -294,7 +277,7 @@ function sourceLabel(panel: IDockviewPanel): string {
 
 export interface PanelCatalog {
   entries: ComputedRef<PanelCatalogEntry[]>
-  /** "Move here" rows (D13) — separate so they never take a 1–9 number. */
+  /** "Move here" rows, kept separate so they never take a 1–9 number. */
   movable: ComputedRef<MovableEntry[]>
   /**
    * Re-read open state. Dockview's panel list isn't reactive, so call this when
@@ -318,14 +301,14 @@ export function usePanelCatalog(
     return api?.getPanel?.(panelId) ?? api?.panels.find((p) => p.id === panelId)
   }
 
-  /** New tabs land inside the group the picker was opened on (D8). */
+  /** New tabs land inside the group the picker was opened on. */
   const here = (): { referenceGroup: DockviewGroupPanel; direction: 'within' } | undefined => {
     const id = toValue(groupId)
     const group = dockviewApi.value?.groups.find((g) => g.id === id)
     return group && { referenceGroup: group, direction: 'within' }
   }
 
-  /** Move the panel here if docked (D5), else add it as a tab in this group. */
+  /** Move the panel here if docked, else add it as a tab in this group. */
   function openHere(
     panelId: string,
     options: { component: string; title: string; params?: Record<string, unknown> }
@@ -372,8 +355,8 @@ export function usePanelCatalog(
       })
     },
     widget(widgetId, title) {
-      // A `singleton: false` widget (W7) adds another instance here once its
-      // first panel is docked; any other widget moves its one panel here.
+      // A `singleton: false` widget adds another instance here once its first panel is docked; any
+      // other widget moves its one panel here.
       const manifest = widgetStore.widgets[widgetId]?.manifest
       let panelId = widgetPanelId(widgetId)
       if (manifest && widgetIsMultiInstance(manifest) && findPanel(panelId)) {
@@ -411,7 +394,7 @@ export function usePanelCatalog(
       timers: timers.value,
       widgets: widgets.value,
       resolveShortcut: resolve,
-      // One-chat mode offers no "New Chat" panel (WS24-3).
+      // One-chat mode offers no "New Chat" panel.
       isAvailable: (id) =>
         layout.isPanelAvailable(id) && (id !== 'chat' || layout.multipleChatsAllowed),
       spawners

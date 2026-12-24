@@ -2,29 +2,9 @@ import { nextTick, onMounted, onUnmounted, ref, watch, type ComputedRef, type Re
 import { useChatStore } from '@renderer/stores/chat'
 import { notifyError } from '@renderer/utils/notifyError'
 
-// ── Auto-scroll ─────────────────────────────────────────────────────────
-// Two signals drive sticky-bottom, because "a part landed" is not the same
-// event as "the thread got taller":
-//
-//   1. `chatStore.scrollGeneration` — a message or part was appended.
-//   2. A ResizeObserver on the thread wrapper — parts that mount short and grow
-//      a few frames later. Diff/tool cards are the worst offenders: CodePreview
-//      awaits Shiki before it can emit any markup, so a card first occupies its
-//      header only and then jumps by up to ~280px. Scrolling on signal 1 alone
-//      pins to the pre-growth height, which is why a long run of edits walks
-//      the viewport further and further off the bottom.
-//
-// Only the user unsticks the thread. Layout shifts fire scroll events too:
-// scroll anchoring, `content-visibility` placeholders (chat-markdown.css)
-// resolving to real heights, Shiki cards growing. Judging stickiness by
-// distance alone let those strand the view mid-thread. So leaving the bottom
-// counts only when the thread moves up right after wheel, touch, key or
-// pointer input on it. Returning within the threshold re-sticks it however it
-// got there.
-//
-// Following glides rather than snaps (`glideToBottom`): an eased approach
-// that each frame re-reads the bottom, so a stream that keeps growing is
-// chased smoothly. Opening a chat and panel resizes still jump instantly.
+// Sticky-bottom has two signals: a message appended, and the thread growing after mount (Shiki
+// cards grow up to ~280px). Only a user's scroll input unsticks it, since layout shifts also fire
+// scroll events.
 const STICKY_THRESHOLD = 200
 /** Distance from the bottom at which the jump-to-latest button shows. */
 const JUMP_THRESHOLD = 100
@@ -73,15 +53,12 @@ const REVEAL_GLIDE_MAX_MS = 1500
 const REVEAL_TOP_GAP = 32
 
 export interface ChatScrollOptions {
-  /** The scroller. */
   container: Ref<HTMLElement | null>
   /** The thread wrapper inside it, observed for growth. */
   content: Ref<HTMLElement | null>
   /** The message list, asked to mount a windowed-out message before a reveal. */
   messageList: Ref<{ ensureMounted: (messageId: string) => void } | null>
-  /** The panel's conversation. */
   convId: ComputedRef<string | null>
-  /** Whether the panel's thread has any messages loaded. */
   hasMessages: ComputedRef<boolean>
   /** Whether the host space/grid is currently visible (unveiled and shown). */
   visible?: Readonly<Ref<boolean>>
@@ -96,15 +73,13 @@ export interface ChatScroll {
   showEarlierMessages: () => Promise<void>
   onTranscriptBackfill: () => void
   /**
-   * Glide to a message in this thread (paging it in if needed) and highlight
-   * it; `seg` lands on one of its segments (`data-chat-seg`), and `tone` (a
-   * CSS colour, primary by default) tints the highlight. Resolves once it has
-   * landed. Reports its own failures.
+   * Glide to a message in this thread (paging it in if needed) and highlight it. `seg` lands on
+   * one of its segments (`data-chat-seg`); `tone` (a CSS colour, primary by default) tints the
+   * highlight. Resolves once it has landed and reports its own failures.
    */
   revealMessage: (messageId: string, seg?: number, tone?: string) => Promise<void>
 }
 
-/** Sticky-bottom scrolling, older-page reveal and search-hit reveal for one chat thread. */
 export function useChatScroll(opts: ChatScrollOptions): ChatScroll {
   const chatStore = useChatStore()
   const { container } = opts
@@ -255,11 +230,9 @@ export function useChatScroll(opts: ChatScrollOptions): ChatScroll {
   }
 
   /**
-   * Reveal the next older page of messages (WS20-9), keeping the currently
-   * visible content pinned in place. The absolute scroll target is computed from
-   * pre-load metrics, so it's correct regardless of any native scroll-anchoring
-   * that fires while the prepended nodes lay out. Applied in a rAF so the read of
-   * `scrollHeight` happens after the browser has laid the new nodes out.
+   * Reveal the next older page, keeping the visible content pinned. The target comes from pre-load
+   * metrics, so native scroll anchoring firing during the prepend can't shift it. Applied in a rAF
+   * so `scrollHeight` is read after layout.
    */
   async function showEarlierMessages(): Promise<void> {
     const convId = opts.convId.value
@@ -276,9 +249,9 @@ export function useChatScroll(opts: ChatScrollOptions): ChatScroll {
   }
 
   /**
-   * Older messages were mounted above the visible ones (WS25-21). Chromium does
-   * not anchor a scroller sitting at offset 0, so a short first tail would slide
-   * down as they land; jumping back before paint keeps the bottom still.
+   * Older messages were mounted above the visible ones. Chromium does not anchor a scroller at
+   * offset 0, so a short first tail would slide down as they land; jumping back before paint keeps
+   * the bottom still.
    */
   function onTranscriptBackfill(): void {
     if (stickToBottom) scrollToBottom()
@@ -299,10 +272,9 @@ export function useChatScroll(opts: ChatScrollOptions): ChatScroll {
   }
 
   /**
-   * ResizeObserver callback. The thread growing (streaming, an expanded tool
-   * card's body landing at once) glides down to follow it. The scroller itself
-   * resizing (a dockview tab re-shown, a panel or the composer resized) jumps,
-   * since there is no motion there worth showing.
+   * ResizeObserver callback. Thread growth (streaming, an expanded card's body landing at once)
+   * glides down to follow it. The scroller itself resizing (a dockview tab re-shown, a panel or
+   * composer resized) jumps, since there is no motion worth showing.
    */
   function onThreadResize(entries: ResizeObserverEntry[]): void {
     const el = container.value
@@ -316,10 +288,9 @@ export function useChatScroll(opts: ChatScrollOptions): ChatScroll {
   }
 
   /**
-   * The scrollTop that lands a revealed target: centred when it fits
-   * comfortably, else its top just below the fade, so a long reply opens at its
-   * start rather than somewhere in its middle. Read live each frame, because
-   * rows that come on screen for the first time resize as they render.
+   * The scrollTop that lands a revealed target: centred when it fits comfortably, else its top
+   * just below the fade, so a long reply opens at its start. Read live each frame, because rows
+   * first shown resize as they render.
    */
   function revealScrollTop(scroller: HTMLElement, el: HTMLElement): number {
     const view = scroller.getBoundingClientRect()
@@ -333,11 +304,9 @@ export function useChatScroll(opts: ChatScrollOptions): ChatScroll {
   }
 
   /**
-   * Ease the thread onto a revealed target. Like `glideToBottom` it chases a
-   * live target, so `content-visibility` placeholders sizing mid-flight (rows
-   * never shown yet guess 400px) can't strand it on the wrong message. A long
-   * way off, it jumps to a viewport and a half short first. Resolves true once
-   * the target holds still, false if a newer reveal or the reader cut in.
+   * Ease onto a revealed target, chasing it live so `content-visibility` placeholders sizing
+   * mid-flight can't strand it. A long way off, it first jumps to a viewport and a half short.
+   * Resolves true once the target holds still, false if a newer reveal or the reader cut in.
    */
   function glideToReveal(el: HTMLElement, token: number): Promise<boolean> {
     return new Promise((resolve) => {
@@ -384,11 +353,9 @@ export function useChatScroll(opts: ChatScrollOptions): ChatScroll {
   }
 
   /**
-   * The arrival highlight: a soft wash that fades in, holds and fades out. It
-   * runs through the Web Animations API, not a CSS `animation`, because the
-   * target may carry its own (`.chat-entrance`'s fade-in): swapping the
-   * `animation` property in and out would replay that fade when the highlight
-   * ends, which reads as a flash.
+   * Arrival highlight: a soft wash run through the Web Animations API, not a CSS `animation`. The
+   * target may carry its own (`.chat-entrance`'s fade-in), and swapping the `animation` property
+   * would replay that fade when the highlight ends, which reads as a flash.
    */
   function highlightReveal(el: HTMLElement, tone?: string): void {
     // The wash reaches past `el`, so its message drops paint containment meanwhile.
@@ -551,9 +518,8 @@ export function useChatScroll(opts: ChatScrollOptions): ChatScroll {
 
   watch(() => chatStore.scrollGeneration, pinToBottom)
 
-  // A chat opens at its latest message. Panels bound to one conversation remount
-  // on a switch, but the welcome embed follows the store's focused chat in
-  // place, and a cold hydrate fills an empty thread after mount; either way the
+  // A chat opens at its latest message. Bound panels remount on a switch, but the welcome embed
+  // follows the focused chat in place and a cold hydrate fills an empty thread after mount, so the
   // previous scroll state must not decide where the new thread lands.
   watch(opts.convId, () =>
     nextTick(() => {
@@ -568,8 +534,8 @@ export function useChatScroll(opts: ChatScrollOptions): ChatScroll {
     }
   })
 
-  // WS20-9: the command palette can't run this panel's anchored scroll itself, so
-  // it bumps a store signal; the panel bound to that conversation responds here.
+  // The command palette can't run this panel's anchored scroll itself, so it bumps a store signal;
+  // the panel bound to that conversation responds here.
   watch(
     () => chatStore.showEarlierSignal,
     (sig) => {

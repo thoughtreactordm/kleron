@@ -167,7 +167,6 @@ function openResult(result: WikiSearchResult): void {
   close()
 }
 
-/** Resolve a search hit's name to its absolute on-disk path via the index. */
 function pathForResult(result: WikiSearchResult): string | null {
   const entry = wikiIndex.entryFor(result.name)
   if (entry) return wikiIndex.pathForEntry(entry)

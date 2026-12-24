@@ -1,18 +1,6 @@
-// =============================================================================
-// Marker verb → tool routing.
-// =============================================================================
-// Tool-less models act by writing `⟦KLERON:<verb> {json}⟧` directives instead
-// of emitting native tool calls. This map is what collapses the two channels
-// into one: a directive is rewritten into a `ToolCall` for the named tool and
-// runs through the exact same dispatch, gating and event path as a native call.
-//
-// Core verbs are 1:1 with `coreTools.ts`; interaction/PM verbs route to their
-// `kleron_*` tool. `Record<MarkerVerb, string>` makes a missing verb a compile
-// error; `markerVerbTools.test.ts` covers the other half — that each target is
-// a tool the loop actually exposes.
-//
-// Lives outside `session.ts` so it stays importable without Electron.
-// =============================================================================
+// Routes marker verbs to tools. Tool-less models write `⟦KLERON:<verb> {json}⟧` directives, which
+// become a ToolCall so they share the native dispatch, gating and event path. Core verbs match
+// `coreTools.ts`; interaction and PM verbs go to Kleron tools.
 
 import type { MarkerVerb } from '../../../../shared/adapters/markerGrammar'
 

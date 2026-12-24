@@ -12,7 +12,6 @@
         class="space-y-4"
         data-testid="micro-recording-scrubber"
       >
-        <!-- Preview stage (single frame or rendered contact sheet preview) -->
         <div
           v-if="sheetPreviewUri"
           class="rounded-lg border border-default bg-elevated/30 overflow-hidden"
@@ -80,7 +79,6 @@
           />
         </div>
 
-        <!-- Transport & scrubber slider -->
         <div class="space-y-2">
           <div class="flex items-center gap-2">
             <UButton
@@ -115,7 +113,6 @@
                 aria-label="Frame scrubber"
                 data-testid="scrubber-slider"
               />
-              <!-- Marker rail for pinned keyframes & correlated events -->
               <div
                 v-if="clip.frames.length > 1 && (pinnedList.length > 0 || eventMarkers.length > 0)"
                 class="relative h-3 mt-0.5"
@@ -200,7 +197,6 @@
             </div>
           </div>
 
-          <!-- Filmstrip thumbnails -->
           <div
             ref="filmstripRef"
             class="flex items-center gap-1.5 overflow-x-auto pb-1 pt-0.5"
@@ -239,7 +235,6 @@
           </div>
         </div>
 
-        <!-- Frame annotation row -->
         <div class="flex items-center gap-2">
           <UInput
             v-model="frameNoteInput"
@@ -268,7 +263,6 @@
           />
         </div>
 
-        <!-- Pinned keyframe chips (hidden when empty) -->
         <div
           v-if="pinnedList.length > 0"
           class="flex flex-wrap items-center gap-1.5"
@@ -300,7 +294,6 @@
           </div>
         </div>
 
-        <!-- Correlated Insights errors (hidden when empty) -->
         <div
           v-if="clip.correlatedEvents.length > 0"
           class="rounded-lg border border-error/30 bg-error/5 p-2.5 space-y-1.5"
@@ -345,7 +338,6 @@
           </div>
         </div>
 
-        <!-- Overall clip note -->
         <UTextarea
           v-model="clipNote"
           size="sm"
@@ -358,7 +350,6 @@
           data-testid="scrubber-clip-note"
         />
 
-        <!-- Single calm export row -->
         <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-default">
           <div class="flex flex-wrap items-center gap-2">
             <UFieldGroup size="sm">

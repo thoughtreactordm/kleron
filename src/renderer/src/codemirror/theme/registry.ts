@@ -1,14 +1,7 @@
 /**
- * Live-view registry for theme changes.
- *
- * Appearance settings change in one place (`useThemeSync`) but have to reach
- * every open editor at once — a tab, a diff pane, a wiki editor, a pop-out
- * window. CodeMirror has no global `setTheme` call the way the previous engine
- * did, so views register their theme compartment here and `setEditorTheme`
- * dispatches a reconfigure to all of them.
- *
- * The current theme is also *stored*, so an editor created after a theme change
- * opens correctly themed instead of flashing the default first.
+ * Views register their theme compartment here, and `setEditorTheme` reconfigures them all, because
+ * CodeMirror has no global `setTheme`. The current theme is stored so an editor created after a
+ * theme change opens correctly themed instead of flashing the default.
  */
 
 import type { Compartment, Extension } from '@codemirror/state'
@@ -28,7 +21,6 @@ const views = new Set<RegisteredView>()
 
 let current: Extension | null = null
 
-/** Chrome + syntax for one appearance state. */
 export function buildEditorTheme(options: EditorThemeOptions): Extension {
   return [
     buildChromeTheme({ tokens: options.tokens, variant: options.variant }),
@@ -67,7 +59,6 @@ export function unregisterEditorView(view: EditorView): void {
   }
 }
 
-/** Store the theme and push it to every live view. */
 export function setEditorTheme(extension: Extension): void {
   current = extension
   for (const { view, compartment } of views) {

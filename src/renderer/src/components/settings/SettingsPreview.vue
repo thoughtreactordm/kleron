@@ -1,7 +1,7 @@
 <template>
   <SettingsSection section="preview">
     <div class="space-y-8">
-      <!-- Global settings first (PV1); the per-project build configs come last. -->
+      <!-- Global settings first; the per-project build configs come last. -->
       <UFormField
         v-show="vis('preview.defaultCwd')"
         :label="label('preview.defaultCwd')"
@@ -340,9 +340,7 @@ const MICRO_RECORDING_FPS_ITEMS: Array<{ label: string; value: 10 | 15 }> = [
   { label: '15 Hz', value: 15 }
 ]
 
-// ── Build configs (PV2–PV7) ───────────────────────────────────────────────
-
-// No project: one empty state in place of the list (PV7); loading shows the skeleton.
+// No project: one empty state in place of the list; loading shows the skeleton.
 const groups = computed(() => [{ id: 'configs', items: store.hasProject ? store.configs : [] }])
 
 const folderName = computed(() => store.targetPath?.split(/[\\/]/).filter(Boolean).pop() ?? '')
@@ -375,7 +373,7 @@ async function expand(id: string | null): Promise<void> {
   listRef.value?.open(id)
 }
 
-// Add (SC5) and Duplicate append or insert, then expand the new row.
+// Add and Duplicate append or insert, then expand the new row.
 async function addConfig(): Promise<void> {
   await expand(await store.addConfig())
 }
@@ -384,7 +382,7 @@ async function duplicateConfig(id: string): Promise<void> {
   await expand(await store.duplicateConfig(id))
 }
 
-// Delete (SC4): straight away, with Undo restoring it in place (and as active, if it was).
+// Delete: straight away, with Undo restoring it in place (and as active, if it was).
 async function deleteConfig(id: string): Promise<void> {
   const removed = await store.removeConfig(id)
   if (!removed) return

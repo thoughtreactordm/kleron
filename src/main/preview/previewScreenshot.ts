@@ -1,23 +1,6 @@
-// =============================================================================
-// previewScreenshot — capture the live dev-server preview for agent readback (WS18-3).
-// =============================================================================
-// Capture only. The byte-budget/encode/temp-write transport is shared with the
-// artifact self-review path (screenshotEncoding) so there is exactly one place
-// that decides how a screenshot is shrunk to fit a model turn.
-//
-// Three scopes:
-//   • selector  — clip to an element's content box (via DOM.getBoxModel)
-//   • fullPage  — the whole scrollable document (via Page.getLayoutMetrics)
-//   • viewport  — what is currently on screen (default)
-//
-// Hang-proofing (WS18-3 follow-up): a raw `Page.captureScreenshot` against a
-// WebContentsView Chromium has no reason to paint (the preview panel is hidden
-// or occluded) does not fail — it never resolves. So every CDP call is raced
-// against a timeout, and the common viewport path goes through the manager's
-// *proven* capture (the same call its 5s retention loop makes) with a fall back
-// to the last retained frame. The tool therefore always returns a real image
-// within a few seconds instead of wedging the agent's turn.
-// =============================================================================
+// Captures the live preview for agent readback in three scopes: selector, fullPage and viewport
+// (the default). Every CDP call is raced against a timeout. Viewport falls back to the last
+// retained frame, so a stalled capture never wedges the agent's turn.
 
 import { getPreviewSessionManager } from './PreviewSessionManager'
 import {
@@ -40,7 +23,7 @@ export interface PreviewScreenshotResult extends EncodedScreenshot {
   selector?: string
   /** True when the live capture failed and a recent retained frame was used instead. */
   fallback: boolean
-  /** Plain-language caveat when the image is not what was asked for (E6). */
+  /** Plain-language caveat when the image is not what was asked for. */
   note?: string
   /** Data URI (base64) of the encoded image — for surfacing the shot inline in chat. */
   dataUri: string
@@ -54,9 +37,8 @@ interface Rect {
 }
 
 /**
- * Screenshot the preview session `sessionId`. Throws with an actionable message
- * on every failure path — the tool layer turns the message into the model's
- * tool result verbatim, so it must say what to do next, not just what broke.
+ * Throws an actionable message on every failure. The tool layer passes it to the model verbatim,
+ * so it must say what to do next, not just what broke.
  */
 export async function capturePreviewScreenshot(
   sessionId: string,
@@ -215,7 +197,6 @@ function retainedFrame(
   return dataUri ? stripDataUri(dataUri) : null
 }
 
-/** Strip the `data:<mime>;base64,` prefix, leaving raw base64 (png or jpeg). */
 function stripDataUri(dataUri: string): string {
   const comma = dataUri.indexOf(',')
   return comma >= 0 ? dataUri.slice(comma + 1) : dataUri

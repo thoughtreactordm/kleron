@@ -1,20 +1,6 @@
-// Linux safeStorage backend selection.
-//
-// Chromium picks safeStorage's Linux backend from the desktop environment and
-// only recognises GNOME-family desktops (libsecret) and KDE (KWallet). Any
-// other session — Hyprland, Sway, i3, niri — falls to `basic_text`, so
-// encryption reports unavailable even with a running Secret Service
-// (gnome-keyring, KeePassXC, KWallet's secretservicecompat).
-//
-// Outside KDE we force `gnome-libsecret`: that is what Chromium already picks
-// on GNOME-family desktops, and an upgrade over `basic_text` everywhere else.
-// With no Secret Service reachable Chromium still reports encryption
-// unavailable, so SecretsService's plaintext fallback takes over as before.
-// KDE is left alone — switching it off KWallet would orphan ciphertext
-// already written under that backend.
-//
-// Electron-free so it can be unit-tested; index.ts applies the result as a
-// command-line switch before app-ready (it has no effect after).
+// Chromium recognises only GNOME-family and KDE desktops; others fall to `basic_text`. Outside KDE
+// this forces `gnome-libsecret`, and KDE is left alone since switching off KWallet orphans
+// ciphertext. With no Secret Service the plaintext fallback applies. Must be set before app-ready.
 
 function isKdeSession(env: NodeJS.ProcessEnv): boolean {
   const desktops = (env.XDG_CURRENT_DESKTOP ?? '').toLowerCase().split(':')

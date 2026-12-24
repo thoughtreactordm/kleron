@@ -1,5 +1,5 @@
 <template>
-  <!-- The job brief (U16): the prompt the attempt started on, folded away. -->
+  <!-- The job brief: the prompt the attempt started on, folded away. -->
   <div
     :data-message-id="msg.id"
     class="chat-msg-root py-1"
@@ -38,9 +38,8 @@
 
 <script setup lang="ts">
 /**
- * A squad job's brief (WS37-13, U16; mock `scripts/mocks/squad2` tab C): the
- * playbook, the card or message, and where a resumed attempt picks back up.
- * Collapsed by default, with a label naming what it carries.
+ * A squad job's brief: the playbook, the card or message, and where a resumed attempt picks back
+ * up. Collapsed by default, with a label naming what it carries.
  */
 import { computed, ref } from 'vue'
 import { formatJobModelLine } from '@shared/familiar/squad'

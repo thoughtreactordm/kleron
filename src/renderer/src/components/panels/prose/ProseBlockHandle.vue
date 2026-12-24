@@ -97,8 +97,8 @@ async function copyHeadingLink(pos: number): Promise<void> {
 }
 
 /**
- * Inline AI actions (WS27-14) on the whole block, or on a top-level heading's
- * whole section, so a section is one click instead of a long selection.
+ * Inline AI actions on the whole block, or on a top-level heading's whole section, so a section is
+ * one click instead of a long selection.
  */
 function aiItems(pos: number, isSection: boolean): DropdownMenuItem[] {
   if (!settingsStore.get('prose.ai.enabled')) return []

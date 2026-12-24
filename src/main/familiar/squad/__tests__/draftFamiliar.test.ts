@@ -1,9 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { checkDraft, draftPrompt, fileFromReply, type DraftContext } from '../draftFamiliar'
 
-// ---------------------------------------------------------------------------
-// R11, U19: New Familiar from a sentence. The app drafts the file; you check it.
-// ---------------------------------------------------------------------------
+// New Familiar from a sentence: the app drafts the file and you check it.
 
 const ctx: DraftContext = {
   familiars: [{ id: 'pip', name: 'Pip', outcome: 'Keeps main green.' }],

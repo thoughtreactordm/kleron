@@ -6,7 +6,6 @@ import type { SpaceTag } from '@shared/spaces'
 export const fsApi = {
   readDirectory: (dirPath: string) => invokeIpc('fs:readDirectory', dirPath),
 
-  // File IPC (WS-2)
   fsReadFile: (filePath: string) =>
     invokeFs('fs:readFile', filePath).then((v) => {
       if (v === null) throw new Error(`File not found: ${filePath}`)
@@ -37,13 +36,13 @@ export const fsApi = {
   fsFlushStaged: (stageId: string) => invokeFs('fs:flushStaged', stageId),
   fsReveal: (filepath: string) => invokeFs('fs:reveal', filepath),
 
-  // File watcher (fs:changed push): every dir that changed in one debounce
-  // window. `root` is the owning workspace root they belong to (WS19-10 multi-root).
+  // File watcher push: every dir that changed in one debounce window. `root` is the owning
+  // workspace root they belong to, for multi-root workspaces.
   onFsChanged: (
     callback: (payload: { dirs: string[]; root?: string } & Partial<SpaceTag>) => void
   ): (() => void) => onIpc('fs:changed', callback),
 
-  // Workspace search (WS29-4). Matches stream in batches; `done` ends the run.
+  // Workspace search. Matches stream in batches; `done` ends the run.
   searchStart: (opts: SearchStartOptions) => invokeIpc('search:start', opts),
   searchCancel: (searchId: string) => invokeIpc('search:cancel', searchId),
   onSearchResults: (callback: (event: SearchResultsEvent) => void): (() => void) =>
@@ -51,9 +50,8 @@ export const fsApi = {
   onSearchDone: (callback: (event: SearchDoneEvent) => void): (() => void) =>
     onIpc('search:done', callback),
 
-  // File listing for command palette (CMND-02)
   fsListAllFiles: (rootDir: string) => invokeIpc('fs:listAllFiles', rootDir),
 
-  // Recently-modified project files, newest first (WS15 — editor empty state)
+  // Recently-modified project files, newest first, for the editor empty state.
   fsRecentFiles: (rootDir: string, limit?: number) => invokeIpc('fs:recentFiles', rootDir, limit)
 }

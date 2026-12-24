@@ -558,7 +558,5 @@ const rolodexMarkRows = SETTINGS_METADATA.filter((m) =>
 })
 const ROLODEX_MARK_KEYS = rolodexMarkRows.map((row) => row.key)
 
-// ── Context cards ─────────────────────────────────────────────────────────────
-
 const autoDismissOnSend = settingModel('contextCards.autoDismissOnSend')
 </script>

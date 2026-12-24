@@ -43,16 +43,13 @@ describe('ClaudeStreamParser - slash commands & local-command output', () => {
           'usage',
           'frontend-design:frontend-design',
           'anthropic-skills:pdf',
-          // Terminal-only
           'doctor',
           'heapdump',
           'reload-plugins',
           'reload-skills',
           'custom-tui-only',
-          // Internal
           '__remote-workflow',
           'workflow-launch-exec',
-          // Clashing with Kleron controls
           'model',
           'effort',
           'fast',

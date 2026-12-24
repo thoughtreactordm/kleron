@@ -1,4 +1,4 @@
-// Module-level helpers and constants shared by the chat store's modules (WS47-6).
+// Module-level helpers and constants shared by the chat store's modules.
 
 import type { ChatMessage, ChatMessagePart, EffortLevel } from '../../types'
 import type { AgentImageBlock } from '@shared/agentImages'
@@ -38,16 +38,9 @@ export interface SlashCommand {
 }
 
 /**
- * A user message composed while a turn was already running.
- *
- * The composer never disables, so anything typed mid-turn lands here instead of
- * being dropped. Queueing captures the *fully composed* agent prompt — context
- * cards are resolved at compose time — so a queued
- * message sends what the user had pinned when they hit Enter, not whatever the
- * context tray happens to hold when the queue eventually drains.
- *
- * Drains FIFO on turn completion, or jumps the queue via `pushQueued` (see
- * `takeQueued`), which interrupts the running turn first.
+ * A message typed while a turn is running, held until it can send. The prompt is fully composed at
+ * Enter, so context pins from that moment are kept. Drains FIFO on turn completion; `pushQueued`
+ * jumps the queue after interrupting the running turn.
  */
 export interface QueuedChatMessage {
   id: string
@@ -58,10 +51,9 @@ export interface QueuedChatMessage {
   /** Transcript-facing text (slash-command expansion, retry payloads, …). */
   displayContent: string
   /**
-   * Inline image content blocks for vision-capable stream sessions (Claude).
-   * Non-vision / non-Claude transports instead get a temp-file path baked into
-   * `agentPrompt` and Read it, so this stays empty for them. Snapshotted at
-   * compose time like everything else in the queued message.
+   * Inline image blocks for vision-capable stream sessions (Claude). Other transports get a
+   * temp-file path in `agentPrompt` that the agent reads instead, so this stays empty for them.
+   * Snapshotted at compose time.
    */
   imageBlocks?: AgentImageBlock[]
   /**
@@ -76,10 +68,9 @@ export interface QueuedChatMessage {
 export const STREAM_PREFIX = STREAM_TERMINAL_PREFIX
 
 /**
- * Sentinel key for the "draft" conversation — the in-memory thread used by the
- * project-less welcome embed before `ensureConversation` assigns a real id.
- * Every Dockview ChatPanel is created with a durable conversation id, so this
- * bucket is no longer used for panels.
+ * Sentinel key for the draft conversation: the in-memory thread the project-less welcome embed
+ * uses before `ensureConversation` assigns a real id. Dockview chat panels always have a durable
+ * id, so they never use it.
  */
 export const DRAFT_KEY = '__draft__'
 
@@ -141,9 +132,9 @@ const TOOL_CALLS: ReadonlySet<string> = new Set([
 ])
 
 /**
- * What to rebuild a running reply from after a reload. The journal has the whole turn, unless the
- * turn outgrew it; then `head` holds the saved parts up to the first tool call that both have, and
- * the journal goes on from there. With no such call the two may overlap, but nothing is lost.
+ * What to rebuild a running reply from after a reload. If the turn outgrew the journal, `head`
+ * holds the saved parts up to the first tool call both have, and the journal continues from there.
+ * With no shared call the two may overlap, but nothing is lost.
  */
 export function joinReplay(
   saved: readonly ChatMessagePart[],

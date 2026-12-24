@@ -1,14 +1,6 @@
-// hub.ts — the Hub chat's cross-space tools (spec-hub P3, H31): gated to Hub
-// chats by `gateHub`, never Familiar, in every mode.
-//
-// `kleron_spaces_list` (WS35-23) reads the same data as a space's peek (H7):
-// the registry, runtime state from main's live set, the window's status report
-// (attention, running chats, dev servers), the board's counts and the branch.
-//
-// `kleron_space_dispatch` and `kleron_space_result` (WS35-24, H33–H35) start a
-// chat in a named space and read how it went, like `kleron_familiar_handoff`
-// and `_result`. The window side lives behind `setHubChatsBackend`, wired by
-// `ipc/hubDispatchHandlers.ts`, so this file stays electron-free.
+// Hub chat cross-space tools, gated to Hub chats by `gateHub`, never Familiar. The window side
+// lives behind `setHubChatsBackend` (wired by `ipc/hubDispatchHandlers.ts`), so this file stays
+// electron-free.
 
 import fs from 'fs'
 import { z } from 'zod'
@@ -34,7 +26,6 @@ import { defineTool, errMessage, textResult } from './core'
 import { gateHub, gateHubDispatch } from './gate'
 import { listSpaceEntries, resolveHubSpace, spacePmRoot, spaceStatusReport } from './spaces'
 
-/** How long ago, compactly: `40s`, `12m`, `3h`, `2d`. */
 function age(since: number, now = Date.now()): string {
   const s = Math.max(0, Math.round((now - since) / 1000))
   if (s < 60) return `${s}s`
@@ -91,7 +82,7 @@ async function describeSpace(entry: SpaceEntry, now: number): Promise<Record<str
     state: live ? 'live' : entry.suspended ? 'suspended' : 'inactive'
   }
   if (live) {
-    // A space not shown since launch (WS35-18) has no report yet: nothing runs in it.
+    // A space not shown since launch has no report yet: nothing runs in it.
     const report = spaceStatusReport(entry.id)
     out.status = report?.status ?? 'idle'
     if (report?.attention.length) {
@@ -139,8 +130,6 @@ export const spacesList = defineTool({
   }
 })
 
-// ── Dispatch and result (WS35-24) ───────────────────────────────────────────
-
 export interface HubDispatchInput {
   /** Who dispatched it: a Hub chat, or a Familiar's job. */
   origin: ConversationOrigin
@@ -148,7 +137,7 @@ export interface HubDispatchInput {
   prompt: string
   /** The chat's title. Defaults to the prompt's first line. */
   title?: string
-  /** Exact catalog `AgentConfig.id` to use (SH6). */
+  /** Exact catalog `AgentConfig.id` to use. */
   agentId?: string
   agent?: string
   model?: string
@@ -165,12 +154,11 @@ export interface HubDispatchInput {
 }
 
 /**
- * A squad Hub job's chat (spec-familiar-squad U34): made in the Hub's own db,
- * tied to no space and with no worktree, as a Familiar's thread is.
+ * A squad Hub job's chat: made in the Hub's own db, tied to no space and with no worktree, as a
+ * Familiar's thread is.
  */
 export type HubJobDispatchInput = Omit<HubDispatchInput, 'entry' | 'worktree'>
 
-/** A worktree named for its branch (spec-familiar-squad R17). */
 export interface NamedWorktree {
   branch: string
   /** The folder a parked job left, to pick back up. */
@@ -209,7 +197,6 @@ export interface DispatchedChat {
   messages: { role: ChatMessageRole; content: string; parts?: ChatMessagePart[] }[]
 }
 
-/** What the tools need from the window and the chat dbs. */
 export interface HubChatsBackend {
   /** Wake the space if it isn't live, create the chat there and send the prompt. Resolves once the chat exists. */
   dispatch(input: HubDispatchInput): Promise<HubDispatchOutcome>
@@ -226,7 +213,7 @@ export function setHubChatsBackend(next: HubChatsBackend | null): void {
   backend = next
 }
 
-/** The window side, for the squad host's jobs (spec-familiar-squad §4). Null until the window is wired. */
+/** The window side, for the squad host's jobs. Null until the window is wired. */
 export function getHubChatsBackend(): HubChatsBackend | null {
   return backend
 }
@@ -250,10 +237,9 @@ export interface DispatchReport {
 }
 
 /**
- * A dispatched chat's state (H35): needs you or running from the window's
- * status report (the same feed as the strip's), else done or failed from its
- * last reply in the db. A chat with no reply after its last prompt that isn't
- * running counts as starting for a grace period, then as failed.
+ * A dispatched chat's state: needs you or running from the window's status report, else done or
+ * failed from its last reply in the db. No reply after its last prompt and not running counts as
+ * starting for a grace period, then as failed.
  */
 export function dispatchReport(
   chat: DispatchedChat,

@@ -6,20 +6,10 @@ import { useAppStore } from '@renderer/stores/app'
 import { onlyShown } from '@renderer/composables/spaceScope'
 import { useProjectLifecycle } from '@renderer/composables/useProjectLifecycle'
 
-// ---------------------------------------------------------------------------
-// Renderer-side wiki index mirror (shared B2 ⇆ B3 infra)
-// ---------------------------------------------------------------------------
-// A reactive mirror of `wikiGetIndex()` ({ name, title, kind }), refreshed on
-// `wiki:changed` + `kanban:changed`. It lets render-time code (the wikilink
-// markdown-it plugin, B2) decide resolved-vs-broken SYNCHRONOUSLY, and gives
-// the `[[` completion source (B3) the doc/card list. It is a
-// module-level singleton so every consumer shares one mirror and one set of
-// IPC listeners.
-//
-// Resolution here is best-effort for STYLING/COMPLETION. For authoritative
-// navigation (which needs the target's on-disk path + collision handling),
-// call `window.api.wikiResolveLink(target)` — its result node carries `path`.
-// ---------------------------------------------------------------------------
+// Renderer mirror of `wikiGetIndex()`, refreshed on `wiki:changed` and `kanban:changed`, so
+// render-time styling and `[[` completion stay synchronous. Best-effort only: navigation must call
+// `window.api.wikiResolveLink(target)` for the path. A singleton, so there is one set of IPC
+// listeners.
 
 /** Card directory relative to the project root (`.kleron/board`). */
 const BOARD_DIR = `${KLERON_DIR}/${KANBAN_CARDS_DIR}`
@@ -81,8 +71,8 @@ function ensureInit(): void {
   entries = ref<WikiIndexEntry[]>([])
   ready = ref(false)
   void refresh()
-  // The shown space's index: a hidden space's changes are dropped, and showing
-  // a space re-reads its own (WS35-11).
+  // The shown space's index: a hidden space's changes are dropped, and showing a space re-reads
+  // its own.
   window.api.onWikiChanged(onlyShown(() => void refresh()))
   window.api.onKanbanChanged(onlyShown(() => void refresh()))
   // Once per window, whichever component asks first: a detached scope, so the
@@ -95,7 +85,6 @@ function ensureInit(): void {
 }
 
 export interface WikiIndexMirror {
-  /** Reactive list of `{ name, title, kind }` nodes (wiki docs + cards). */
   entries: Ref<WikiIndexEntry[]>
   /** True once the first `wikiGetIndex()` has resolved. */
   ready: Ref<boolean>

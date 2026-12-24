@@ -57,9 +57,9 @@ export function parseCodexReviewTarget(text: string): CodexReviewTarget | null {
 
 type Turn = {
   /**
-   * A context compaction in this turn (spec-chat-compaction CC2, §4): opened by
-   * `thread/compact/start` or a `contextCompaction` item, then `done` once the
-   * server reports it, waiting for the next usage update to give `postTokens`.
+   * A context compaction in this turn: opened by `thread/compact/start` or a `contextCompaction`
+   * item, then `done` once the server reports it, waiting for the next usage update to give
+   * `postTokens`.
    */
   compaction?: { trigger: 'auto' | 'manual'; preTokens?: number; started?: boolean; done?: boolean }
   compacted?: boolean
@@ -431,9 +431,8 @@ export class CodexAppServerSession extends CodexExecSession {
   }
 
   /**
-   * Compact the thread now (`thread/compact/start`, spec-chat-compaction CC4).
-   * The server runs it as a turn of its own, so it streams and ends like one.
-   * False when the session can't take a turn now.
+   * Compact the thread now (`thread/compact/start`). The server runs it as a turn of its own, so
+   * it streams and ends like one. False when the session can't take a turn now.
    */
   compact(id: string): boolean {
     const entry: Entry | undefined = this.sessions.get(id)
@@ -771,8 +770,8 @@ export class CodexAppServerSession extends CodexExecSession {
   }
 
   /**
-   * Open a compaction on the shared `agent:compaction` contract (CC2): the
-   * HUD shows it running and the usage store stops inferring one (CC9).
+   * Open a compaction on the shared `agent:compaction` contract: the HUD shows it running and the
+   * usage store stops inferring one.
    */
   private compactionStarted(entry: Entry, turn: Turn, trigger: 'auto' | 'manual'): void {
     if (turn.compaction?.started) return
@@ -793,7 +792,7 @@ export class CodexAppServerSession extends CodexExecSession {
     turn.compaction!.done = true
   }
 
-  /** Close the turn's compaction once: one divider and one count (CC3). */
+  /** Close the turn's compaction once: one divider and one count. */
   private compactionCompleted(entry: Entry, turn: Turn, postTokens?: number): void {
     const compaction = turn.compaction
     if (!compaction?.done) return
@@ -821,7 +820,7 @@ export class CodexAppServerSession extends CodexExecSession {
   }
 
   private compactionEvent(entry: Entry, message: string, extra: Partial<StreamEvent>): void {
-    // This transport bypasses StreamParserService, so it records its own phases (CC10).
+    // This transport bypasses StreamParserService, so it records its own phases.
     recordCompaction(entry.terminalId, this.brand, {
       type: 'agent:compaction',
       message,

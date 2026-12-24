@@ -73,11 +73,9 @@ export interface SubagentFallback {
 }
 
 /**
- * Antigravity's server-side model enums (`MODEL_PLACEHOLDER_M318`). The main
- * process resolves these to human labels when the child is spawned, but a run
- * persisted BEFORE that resolution existed — or one spawned while the model
- * catalog was still loading — hydrates with the raw token, which is meaningless
- * in a badge.
+ * Antigravity's server-side model enums (`MODEL_PLACEHOLDER_M318`). Main resolves them to labels
+ * at spawn, but a run persisted before that, or spawned while the catalog loaded, hydrates with
+ * the raw token, which is meaningless in a badge.
  */
 const RAW_MODEL_ENUM_RE = /^MODEL_[A-Z0-9_]*$/
 

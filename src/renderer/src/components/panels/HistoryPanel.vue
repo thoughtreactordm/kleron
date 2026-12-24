@@ -156,8 +156,8 @@ const rows = computed<LaidOutCommit[]>(() => {
   const dark = resolvedColorMode.value === 'dark'
   return computeLanes(commits.value, (refs, tip) => laneColor(refs, tip, dark))
 })
-// Only the rows near the viewport mount (WS48-6): a 2,000-commit history is
-// one SVG plus a screenful of rows, not 2,000 rows of badges.
+// Only the rows near the viewport mount: a 2,000-commit history is one SVG plus a screenful of
+// rows, not 2,000 rows of badges.
 const scrollEl = ref<HTMLElement | null>(null)
 const rowVirtualizer = useVirtualizer(
   computed(() => {
@@ -233,8 +233,6 @@ async function load(): Promise<void> {
   })()
   return inFlight
 }
-
-// ── Context menu ─────────────────────────────────────────────────────────────
 
 const menuCommit = shallowRef<LaidOutCommit | null>(null)
 
@@ -314,11 +312,9 @@ async function copyHash(hash: string): Promise<void> {
   }
 }
 
-// ── Lifecycle ────────────────────────────────────────────────────────────────
-
 watch([scope, maxCommits], () => void load())
 
-// Follow the active repo like the Git panel does (WS19-13).
+// Follow the active repo like the Git panel does.
 watch(
   () => workspaceStore.activeRepoPath ?? appStore.currentProject?.path ?? null,
   () => {

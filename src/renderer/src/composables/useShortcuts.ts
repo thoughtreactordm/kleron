@@ -3,11 +3,9 @@ import { currentPlatform } from '@shared/platform'
 import { formatShortcutKeycaps, getDefaultShortcut, type ShortcutAction } from '@shared/shortcuts'
 
 /**
- * Provides a `resolve` function that merges the platform-aware default shortcut
- * registry with user overrides stored in `settings.shortcuts`.
- *
- * Returns the resolved key string (underscore grammar, e.g. `ctrl_b` or
- * `raw_ctrl_\``) for a given action ID, or an empty string if explicitly unbound.
+ * Resolves an action's shortcut: the platform default merged with user overrides in
+ * `settings.shortcuts`. Returns the key string in underscore grammar (e.g. `ctrl_b`), or an empty
+ * string when explicitly unbound.
  */
 export function useShortcuts(): { resolve: (action: ShortcutAction) => string } {
   const settingsStore = useSettingsStore()
@@ -23,11 +21,9 @@ export function useShortcuts(): { resolve: (action: ShortcutAction) => string } 
 }
 
 /**
- * Binding → kbds array for `UKbd` / UCommandPalette / UDropdownMenu items.
- * Single bindings split into platform-appropriate keycaps (`['⌘', '⇧', 'P']` or
- * `['⌃', '`']` on macOS; `['Ctrl', 'Shift', 'P']` elsewhere). Chord bindings
- * yield one compact string per segment (`['⌘K', '⌘P']` on macOS,
- * `['Ctrl+K', 'Ctrl+P']` elsewhere).
+ * Binding → kbds array for `UKbd` and menu items. Single bindings split into keycaps (`['⌘', '⇧',
+ * 'P']` on macOS, `['Ctrl', 'Shift', 'P']` elsewhere); chords give one string per segment (`['⌘K',
+ * '⌘P']` on macOS, `['Ctrl+K', 'Ctrl+P']` elsewhere).
  */
 export function bindingToKbds(
   binding: string,

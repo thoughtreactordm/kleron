@@ -69,11 +69,9 @@ export interface WindowChrome {
 }
 
 /**
- * Derived from the resolved surface rather than a constant, so the window, the
- * overlay and the header behind it stay one surface across every theme,
- * variant, dark-surface choice and override. In spaced mode the header sits on
- * the canvas, so the window and overlay follow it there (spec-spaced-panels
- * S11); flush keeps the base surface.
+ * Derived from the resolved surface rather than a constant, so the window, overlay and header stay
+ * one surface across every theme, variant and override. In spaced mode the header sits on the
+ * canvas, so these follow it there; flush keeps the base surface.
  */
 export function windowChrome(resolved: ResolvedTheme): WindowChrome {
   const hex = themeHex(resolved.tokens)

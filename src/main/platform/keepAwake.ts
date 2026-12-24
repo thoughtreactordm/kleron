@@ -1,8 +1,7 @@
 /**
- * Blocks idle system sleep only. Display sleep stays allowed, and so does
- * anything the user asks for (lid close, the Sleep menu, the power button).
- * Linux uses a logind inhibitor: Electron's prevent-app-suspension makes no
- * D-Bus call there (spec-familiar §14.3).
+ * Blocks idle system sleep only: display sleep and user-requested sleep (lid close, Sleep menu,
+ * power button) stay allowed. Linux uses a logind inhibitor, because Electron's
+ * prevent-app-suspension makes no D-Bus call there.
  */
 import { spawn, type ChildProcess } from './process'
 
@@ -19,16 +18,13 @@ export interface KeepAwakeDeps {
 export interface KeepAwake {
   /** Returns an idempotent release function. Holds are ref-counted: the OS hold is taken on the first hold and dropped when the last one is released. */
   holdAwake(reason: string): () => void
-  /** Reasons currently held (for status/tests). */
   heldReasons(): string[]
 }
 
 /**
- * Idle-sleep hold. The OS assertion is taken on the first overlapping hold and
- * dropped when the last one is released. A failed Linux inhibitor is warned
- * about once for this instance; later holds still return a working release,
- * and any new hold while the OS hold is down tries again, so a long-lived hold
- * (Familiar's plugged-in one) is not left unprotected until it ends.
+ * The OS hold is taken on the first overlapping hold and dropped with the last. A failed Linux
+ * inhibitor warns once; later holds retry it, so a long-lived hold like Familiar's plugged-in one
+ * is not left unprotected.
  */
 export function createKeepAwake(deps: KeepAwakeDeps): KeepAwake {
   const holds: string[] = []
@@ -178,7 +174,6 @@ function sharedKeepAwake(): KeepAwake {
   return defaultInstance
 }
 
-/** Lazily-created default instance wired to Electron and child_process. */
 export function holdAwake(reason: string): () => void {
   return sharedKeepAwake().holdAwake(reason)
 }

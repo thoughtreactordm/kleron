@@ -1,5 +1,5 @@
 <template>
-  <!-- Wide layout (D1): an analytical view of every conversation's runs. -->
+  <!-- Wide layout: an analytical view of every conversation's runs. -->
   <div class="flex flex-col gap-3">
     <!-- Summary strip. Today and this week count by local day of last activity. -->
     <dl class="grid grid-cols-6 gap-2">
@@ -749,13 +749,12 @@ const needingInputSet = computed(() => new Set(chatStore.conversationsNeedingInp
 const layoutStore = useLayoutStore()
 const settingsStore = useSettingsStore()
 
-// D14: subagents are hidden everywhere when background tasks are off.
+// Subagents are hidden everywhere when background tasks are off.
 const showBackgroundTasks = computed(
   () => settingsStore.get('agents.showBackgroundTasks') as boolean
 )
 const allowMultipleChats = computed(() => settingsStore.get('chat.allowMultipleChats') !== false)
 
-// ── Summary strip ───────────────────────────────────────────────────────────
 const priceOf = useRunPricing(() => agentRunsStore.runs)
 
 // One cost split per group per render, shared by the cell, strip and sort.
@@ -804,7 +803,6 @@ const stats = computed<
   ]
 })
 
-// ── Chat groups lookup ──────────────────────────────────────────────────────
 const convById = computed(() => new Map(chatStore.conversations.map((c) => [c.id, c])))
 const groupById = computed(() => new Map(chatStore.chatGroups.map((g) => [g.id, g])))
 
@@ -858,7 +856,6 @@ const groupFilterMenuItems = computed<DropdownMenuItem[][]>(() => [
   ]
 ])
 
-// ── Filter ──────────────────────────────────────────────────────────────────
 // The panel's search and group filter narrow every tab; the summary tiles above stay on all runs.
 function matching(groups: ConversationRunGroup[]): ConversationRunGroup[] {
   let result = groups
@@ -907,9 +904,8 @@ const FILTER_EMPTY: Record<RunFilter, string> = {
   history: 'No finished runs'
 }
 
-// ── Sort and page ───────────────────────────────────────────────────────────
-// Sorted here rather than by the table, so a sort key needs no column and
-// "Show more" pages the sorted list.
+// Sorted here rather than by the table, so a sort key needs no column and "Show more" pages the
+// sorted list.
 const now = useSharedNowWhile(
   () =>
     activeGroups.value.length > 0 && (sort.value.id === 'duration' || sort.value.id === 'waiting')
@@ -1009,7 +1005,6 @@ const sortMenuItems = computed<DropdownMenuItem[][]>(() => [
   }))
 ])
 
-// ── Columns ─────────────────────────────────────────────────────────────────
 const columnChoice = computed<Record<string, boolean>>(
   () => settingsStore.get('agents.tableColumns') ?? {}
 )
@@ -1084,7 +1079,6 @@ const tableMeta = {
   }
 }
 
-// ── Grouped row helpers & actions ───────────────────────────────────────────
 function groupRowId(row: TableRow<ConversationRunGroup>): string {
   return String(row.groupingValue ?? UNGROUPED_KEY)
 }
@@ -1217,7 +1211,6 @@ async function commitRenameGroup(group: ChatGroup): Promise<void> {
   }
 }
 
-// ── Rows ────────────────────────────────────────────────────────────────────
 function attentionOf(group: ConversationRunGroup): ReturnType<typeof runAttention> {
   return runAttention(group.status, needingInputSet.value.has(group.conversationId))
 }
@@ -1288,8 +1281,8 @@ function handleRowSelect(row: TableRow<ConversationRunGroup>): void {
   void focusConversation(row.original)
 }
 
-// A row click focuses its chat — focus only; never starts or stops a stream (D-PANEL).
-// Grouped chats co-dock via openConversationInGroup.
+// A row click focuses its chat: focus only, never starts or stops a stream. Grouped chats co-dock
+// via openConversationInGroup.
 async function focusConversation(group: ConversationRunGroup): Promise<void> {
   if (renamingConvId.value === group.conversationId) return
   const parent = chatGroupOf(group.conversationId)

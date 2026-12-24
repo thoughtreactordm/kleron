@@ -91,13 +91,9 @@ interface SubagentCardData {
 }
 
 /**
- * A tool-card group whose tool call spawned one or more subagents (Claude
- * native `Agent`/`Task`, Antigravity `invoke_subagent`, `kleron_delegate`)
- * renders as N `ChatSubagentCard`s instead of the plain `ChatToolCard` — see
- * docs/plans/subagent-visibility-all-brands.md. `spec` is always available
- * (parsed from the persisted tool-use input); `task`/`steps` come from the
- * live/retained background-tasks store when correlation succeeds, and are
- * left undefined/empty otherwise (rendered as "untracked" by the card).
+ * A tool-card group whose call spawned subagents (Claude Agent/Task, Antigravity invoke_subagent,
+ * kleron_delegate) renders as ChatSubagentCards. `spec` comes from the persisted tool-use input;
+ * `task` and `steps` come from the retained store and stay empty when correlation fails.
  */
 const subagentCards = computed<SubagentCardData[]>(() => {
   if (props.group.kind !== 'tool-card') return []

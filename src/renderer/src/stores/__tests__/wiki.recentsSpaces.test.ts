@@ -5,9 +5,8 @@ import { useWikiStore } from '../wiki'
 import { shownSpaceId } from '@renderer/composables/spaceScope'
 import { useProjectLifecycle } from '@renderer/composables/useProjectLifecycle'
 
-// Q1 (spec-0-30-0-qol-and-fixes): wiki recents never bleed between spaces.
-// Every read and write names its own project, so a late open callback or a
-// visit to another space's doc can't land under the shown space's key.
+// Wiki recents never bleed between spaces. Every read and write names its own project, so a late
+// open callback or a visit to another space's doc can't land under the shown space's key.
 
 const A = { path: '/projects/a', name: 'a' }
 const B = { path: '/projects/b', name: 'b' }

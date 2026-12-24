@@ -1,22 +1,7 @@
-// delegate/toolCatalog.ts — the delegate's tool catalog, kept pure (WS14-10).
-//
-// Split out of `./index` (which is electron-bound) so the catalog policy — which
-// core tools a delegate may call, and which are refused — is unit-testable
-// (vitest has no electron stub, see [[vitest-no-electron-stub]]). `./index` owns
-// the wiring: it reads the settings gate and executes the wiki tools against
-// `wikiService`.
-//
-// Policy (spec-artifacts §10, WS23-13): a delegate is read-only unless the call
-// passes `needs: ['write']`. Read tools (and wiki read/search) are always
-// available. `write_file`/`edit_file` are granted only for that call, and even
-// then confined by `resolveInCwd`, so the blast radius is the project. `bash`
-// stays behind its own off-by-default setting, because a shell escapes that
-// confinement. Any OTHER mutating core tool added later still stays out until
-// it is listed in `DELEGATE_WRITE_TOOLS` on purpose.
-//
-// Turning that setting on does NOT grant a general shell: the command must also
-// clear `./commandPolicy`, which is deny-by-default. This module decides whether
-// the *tool* is available; that one decides whether the *command* is.
+// Read-only unless the call passes `needs: ['write']`, which confines `write_file` and `edit_file`
+// to `resolveInCwd`. `bash` is off by default, and even when on each command must clear the
+// deny-by-default `./commandPolicy`. Other mutating tools stay out until listed in
+// `DELEGATE_WRITE_TOOLS`.
 
 import { CORE_TOOLS } from '../../adapters/http-agentic/tools/coreTools'
 import { MARKER_VERB_TO_TOOL } from '../../adapters/http-agentic/tools/markerVerbTools'
@@ -63,7 +48,6 @@ function delegateBashDescription(allowlist: readonly string[]): string {
   )
 }
 
-/** Whether the delegate's catalog includes a given core tool. */
 function isDelegateTool(
   name: string,
   mutating: boolean,
@@ -76,9 +60,8 @@ function isDelegateTool(
 }
 
 /**
- * The tool catalog advertised to a KRA delegate: the read tools (read_file,
- * list_dir, grep), the confined write tools when the call asked for them,
- * `bash` when explicitly allowed, plus wiki read/search.
+ * The tool catalog advertised to a KRA delegate: read tools, confined write tools when the call
+ * asked for them, `bash` when explicitly allowed, and wiki read/search.
  */
 export function buildDelegateTools(
   allowBash: boolean,
@@ -131,10 +114,9 @@ export function buildDelegateTools(
 }
 
 /**
- * Guard a model-requested tool name before it reaches the core dispatcher.
- * Returns a refusal message when the delegate may not call it (a small model can
- * still name `bash` from its priors even though it was never advertised), or null
- * when the call is allowed through.
+ * Guards a model-requested tool name before it reaches the core dispatcher. Returns a refusal when
+ * the delegate may not call it (a small model can name `bash` from its priors though it was never
+ * advertised), or null when the call is allowed through.
  */
 export function refuseDelegateTool(
   name: string,
@@ -151,10 +133,9 @@ export function refuseDelegateTool(
 }
 
 /**
- * The core tool a tool-less delegate's marker directive runs as, or null for a
- * verb delegates don't get (the interaction/PM verbs route to `kleron_*` tools,
- * which are chat-only). The result still passes through `refuseDelegateTool`,
- * so `bash` stays behind its setting on this path too.
+ * The core tool a tool-less delegate's marker directive runs as, or null for verbs delegates don't
+ * get (the interaction and PM verbs route to chat-only `kleron_*` tools). The result still passes
+ * through `refuseDelegateTool`, so `bash` stays behind its setting here too.
  */
 export function delegateMarkerTool(verb: MarkerVerb): string | null {
   const name = MARKER_VERB_TO_TOOL[verb]
@@ -172,24 +153,9 @@ const CLAUDE_WRITE_TOOLS = ['Write', 'Edit']
 const SHELL_TOOLS_CLI = ['Bash', 'PowerShell']
 
 /**
- * Permission flags for the Claude one-shot runner — the same policy the KRA
- * catalog advertises, expressed in CLI tool names.
- *
- * `--allowedTools` pre-approves the writes when the call passed
- * `needs: ['write']` (the CLI's default headless permissions decline them, so
- * without it a writable delegate cannot write). It is additive, NOT exclusive —
- * smoke-tested: a one-shot with `Bash` absent from the allowlist still ran
- * `echo hi`, because the user's own settings allowlist still applies. So
- * withholding the shell, and withholding writes, needs the deny side:
- * `--disallowedTools` removes the tools outright. Denying only `Bash` left
- * Windows' `PowerShell` tool usable with the setting off; denying only `Write`
- * would leave `Edit`.
- *
- * That same additivity is why the command policy is NOT expressed as scoped
- * `Bash(npm run lint:*)` patterns here: they would not subtract anything the
- * user's own Claude settings already permit. With `allowBash` on, `Bash` is
- * pre-approved and each command is instead gated by the `PreToolUse` hook from
- * `CLAUDE_ADAPTER.shellGate` (see `./shellGate`), whose deny beats any allow.
+ * `--allowedTools` is additive, so withholding the shell or writes needs `--disallowedTools`:
+ * denying only `Bash` leaves Windows' `PowerShell` usable. Scoped `Bash(...)` patterns cannot
+ * subtract, so each command is gated by the PreToolUse hook (`./shellGate`) instead.
  */
 export function claudeDelegatePermissionArgs(
   allowBash: boolean,
@@ -209,22 +175,9 @@ export function claudeDelegatePermissionArgs(
 }
 
 /**
- * `codex exec` args for a delegate one-shot (codex-cli 0.153, smoke-tested).
- * The chat adapter's `--dangerously-bypass-approvals-and-sandbox` is NOT reused:
- *
- * - `--sandbox workspace-write` + `approval_policy="never"` confine writes to
- *   `-C <cwd>`: an out-of-root `apply_patch` is rejected, and a shell write
- *   hits a read-only filesystem. workspace-write also makes `/tmp` and
- *   `$TMPDIR` writable by default, so both are excluded (a delegate wrote
- *   `/tmp/elsewhere` in testing until they were).
- * - `allowBash: false` → `--disable shell_tool --disable unified_exec` removes
- *   the shell tools, leaving `apply_patch`. Codex reads files through the
- *   shell, so a shell-less delegate sees only its preloaded context.
- * - Web search and image generation are off; the delegate catalog has neither.
- * - `--ephemeral` keeps one-shots out of the user's Codex session history.
- * - The prompt (preload included) comes in on stdin (`-`).
- * - `toolless`, or a call that did not pass `needs: ['write']`, swaps the
- *   sandbox for `read-only`, so `apply_patch` is refused too.
+ * `--sandbox workspace-write` with `approval_policy="never"` keeps writes in `-C <cwd>`, and
+ * `/tmp` and `$TMPDIR` are excluded. `allowBash: false` disables the shell tools. `toolless` or no
+ * `needs: ['write']` uses `read-only`. The chat adapter's bypass flag is not reused.
  */
 export function codexDelegateArgs(
   model: string,
@@ -264,18 +217,9 @@ export function codexDelegateArgs(
 }
 
 /**
- * `agent` (Cursor CLI) args for a delegate one-shot (2026.09, smoke-tested).
- * The chat adapter's `--force` (run every command) is NOT reused. Without it,
- * `-p` still auto-applies file edits, and the CLI itself rejects writes outside
- * `--workspace`. `--sandbox enabled` also confines shell commands' writes when
- * the shell is allowed. The prompt comes in on stdin: a 200 KB preload would
- * exceed Linux's 128 KB single-argument limit as argv. Output streams
- * (`stream-json` + `--stream-partial-output`) so the runner's idle timer sees
- * a working run; the closing result event carries the `json` mode fields.
- *
- * Cursor has no flag to withhold the shell. That lives in `cli-config.json`
- * (see `cursorDelegateConfig`), which the runner writes to a Kleron-owned
- * `CURSOR_CONFIG_DIR`.
+ * The prompt comes in on stdin: a 200 KB preload would exceed Linux's 128 KB single-argument
+ * limit. `--sandbox enabled` confines shell writes when the shell is allowed. Cursor has no flag
+ * to withhold the shell, so that lives in `cli-config.json` (see `cursorDelegateConfig`).
  */
 export function cursorDelegateArgs(model: string, cwd?: string): string[] {
   const args = [
@@ -294,13 +238,9 @@ export function cursorDelegateArgs(model: string, cwd?: string): string[] {
 }
 
 /**
- * The Cursor CLI config a delegate runs under. The user's own config can't be
- * trusted to gate the shell: its allowlist (e.g. `Shell(ls)`) still applies in
- * `-p` mode. So `allowBash: false` denies `Shell(*)` outright
- * ("Command blocked by permissions configuration" in testing), and
- * `allowBash: true` allows it under the sandbox. A call that did not pass
- * `needs: ['write']` denies `Write(**)`, which covers creates, edits and
- * deletes. Auth is not stored here, so a fresh dir stays logged in.
+ * The user's own config can't gate the shell, since its allowlist still applies in `-p` mode.
+ * `allowBash: false` denies every Shell rule outright. A call without `needs: ['write']` denies
+ * the Write rule. Auth is not stored here, so a fresh dir stays logged in.
  */
 export function cursorDelegateConfig(
   allowBash: boolean,

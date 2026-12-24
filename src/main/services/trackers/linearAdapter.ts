@@ -1,11 +1,5 @@
-// =============================================================================
-// Linear Tracker Adapter — Pull-only GraphQL API
-// =============================================================================
-// Implements TrackerAdapter (spec-kanban-v2 §5.2, V15).
-// Strictly read-only GraphQL queries (`POST https://api.linear.app/graphql`):
-// never sends mutations or modifies remote Linear issues.
-// Electron-free with injectable fetch & API key getter for unit testing.
-// =============================================================================
+// Pull-only Linear adapter over the GraphQL API at api.linear.app/graphql. Read-only queries only:
+// it never sends mutations. Electron-free, with injectable fetch and API key getter.
 
 import type {
   NormalizedSubtask,
@@ -163,7 +157,6 @@ interface LinearGraphQLResponseRaw<T> {
   errors?: LinearGraphQLErrorRaw[]
 }
 
-/** Map Linear workflow state `type` to Kleron's normalized `TicketStatusCategory`. */
 export function mapLinearStatusCategory(stateType: string | undefined): TicketStatusCategory {
   switch (stateType?.trim().toLowerCase()) {
     case 'triage':

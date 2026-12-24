@@ -1,11 +1,7 @@
 /**
- * The project model: the shapes widgets read Kleron's own data through
- * (`kleron.model.*`, spec-widget-sdk-inspectors as cut back on 2026-12-06).
- *
- * Only built-in, read-only types exist: the kanban board's cards as
- * `kleron.card` and the wiki's docs as `kleron.doc`. Projects no longer
- * declare their own types; cards and docs change through the board, the wiki
- * and their agent tools.
+ * The shapes widgets read Kleron's data through. Only built-in, read-only types exist: the board's
+ * cards as `kleron.card` and the wiki's docs as `kleron.doc`. Cards and docs change through the
+ * board, the wiki and agent tools, not through projects.
  */
 import type { SpaceId, SpaceTag } from './spaces'
 
@@ -26,7 +22,6 @@ export function isBuiltinModelType(value: unknown): value is BuiltinModelTypeId 
   return typeof value === 'string' && BUILTIN_MODEL_TYPE_IDS.includes(value)
 }
 
-/** A JSON Schema object, describing a type's fields. */
 export type JSONSchema = Record<string, unknown>
 
 /** The reserved field that holds a card's or doc's markdown body. */
@@ -35,7 +30,6 @@ export const BODY_FIELD = '$body'
 export interface ModelType {
   id: string
   label: string
-  /** The field that titles a record. */
   titleField: string
   /** The record's fields, as JSON Schema, so a widget can lay them out. */
   schema: JSONSchema

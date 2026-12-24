@@ -163,7 +163,7 @@ interface PanelPickerItem extends CommandPaletteItem {
   openState: PanelOpenState
   shortcutKbds: string[]
   keywords: string
-  /** A D13 "Move here" row — an existing instance, not a catalog entry. */
+  /** A "Move here" row is an existing instance, not a catalog entry. */
   move?: boolean
 }
 
@@ -242,7 +242,7 @@ const GROUPS: Array<{ kind: PanelCatalogKind; label: string }> = [
 /** Slot items come back as the base palette item type. */
 const pickerItem = (item: CommandPaletteItem): PanelPickerItem => item as PanelPickerItem
 
-/** D13 — rows shown with an empty query; search reaches every eligible panel. */
+/** Rows are shown with an empty query; search reaches every eligible panel. */
 const MOVE_HERE_LIMIT = 5
 
 function pick(entry: PanelCatalogEntry | MovableEntry): void {
@@ -288,8 +288,8 @@ const { groups, refreshing, listClass } = usePaletteGroups({
           id: entry.id,
           label: entry.label,
           icon: entry.icon,
-          // While searching, the suffix names the category (D9); the category is
-          // also indexed so "widget" lists every widget.
+          // While searching, the suffix names the category; the category is also indexed so
+          // "widget" lists every widget.
           suffix: searching.value ? label : undefined,
           keywords: [...entry.keywords, label].join(' '),
           number: entry.number,
@@ -298,13 +298,13 @@ const { groups, refreshing, listClass } = usePaletteGroups({
           onSelect: () => pick(entry)
         }))
     }))
-    // D13 — between Editors and Panels; unnumbered, so 1–9 never shift.
+    // The move-here group sits between Editors and Panels, unnumbered, so 1–9 never shift.
     catalog.splice(1, 0, moveHereGroup.value)
     return catalog.filter((group) => !!group.items?.length)
   }
 })
 
-/** D6 — a bare 1–9 on an empty query picks that entry; the digit never reaches the input. */
+/** A bare 1–9 on an empty query picks that entry; the digit never reaches the input. */
 function onQuickPick(e: KeyboardEvent): void {
   if (searchTerm.value || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return
   if (!/^[1-9]$/.test(e.key)) return

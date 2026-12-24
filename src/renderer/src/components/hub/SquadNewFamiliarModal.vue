@@ -1,6 +1,6 @@
 <template>
-  <!-- New Familiar (spec-familiar-squad R11, U19): describe a domain in a
-       sentence, Kleron drafts its file, and you review and add it. -->
+  <!-- New Familiar: describe a domain in a sentence, Kleron drafts its file, and you review and add
+       it. -->
   <UModal
     v-model:open="open"
     title="New Familiar"

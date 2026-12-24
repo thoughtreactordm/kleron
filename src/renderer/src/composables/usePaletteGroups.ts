@@ -93,10 +93,9 @@ export interface PaletteGroupsOptions<T extends CommandPaletteItem> {
 }
 
 /**
- * Rows for a UCommandPalette, which highlights its first row, scrolling the list
- * to the top, whenever `groups` or `fuse` changes identity. Equal rows keep
- * theirs. Rows that change under the user swap while the list is faded: bind
- * `refreshing` to `loading` and add `listClass` to the `viewport` ui slot.
+ * Rows for a UCommandPalette, which highlights and scrolls to its first row whenever `groups` or
+ * `fuse` changes identity; equal rows keep theirs. Rows that change under the user swap while
+ * faded: bind `refreshing` to `loading` and add `listClass` to the `viewport` ui slot.
  */
 export function usePaletteGroups<T extends CommandPaletteItem = CommandPaletteItem>(
   opts: PaletteGroupsOptions<T>

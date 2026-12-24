@@ -5,7 +5,6 @@
       gateway. Connect at least one to continue.
     </p>
 
-    <!-- Agents detected on this machine -->
     <section class="space-y-2">
       <p class="type-section-label text-muted">On this machine</p>
       <ul class="space-y-2">
@@ -84,7 +83,6 @@
       </ul>
     </section>
 
-    <!-- Default model picker -->
     <UFormField
       label="Default model"
       :description="
@@ -109,7 +107,6 @@
       />
     </UFormField>
 
-    <!-- Validation / detection state -->
     <UAlert
       v-if="!hasAgents"
       color="warning"
@@ -164,11 +161,9 @@ const secrets = useSecretsStatus()
 const settingsStore = useSettingsStore()
 const onboarding = useOnboardingStore()
 
-// ── Local agent rows ─────────────────────────────────────────────────────
-// CLI brands gate on their detected capability; Ollama gates on a pulled model
-// (it has no CLI capability — the in-process HTTP loop runs it). Antigravity
-// rides the IDE's sign-in: a degraded discovery still yields fallback models,
-// so it reads as "limited" rather than missing.
+// CLI brands gate on their detected capability; Ollama gates on a pulled model, since it has no
+// CLI capability and the in-process HTTP loop runs it. Antigravity rides the IDE's sign-in: a
+// degraded discovery still yields fallback models, so it reads as limited, not missing.
 type BrandStatus = 'detected' | 'limited' | 'checking' | 'missing'
 
 interface BrandRow {
@@ -189,7 +184,6 @@ const STATUS_BADGES: Record<
   missing: { color: 'neutral', label: 'Not found' }
 }
 
-/** Whether the Antigravity install probe is still running. */
 const probingAntigravity = ref(true)
 
 const isDetecting = computed(
@@ -243,7 +237,7 @@ const brands = computed<BrandRow[]>(() => {
       hint: available ? undefined : capStore.hintFor(cap)
     }
   })
-  // Off by default (WS40-2): the opt-in lives in Settings, not onboarding.
+  // Off by default: the opt-in lives in Settings, not onboarding.
   if (antigravity.enabled.value) rows.push(antigravityRow())
   const hasOllama = ollama.installed.value.length > 0
   rows.push({
@@ -258,10 +252,9 @@ const brands = computed<BrandRow[]>(() => {
   return rows
 })
 
-// ── API provider rows ────────────────────────────────────────────────────
-// OpenRouter and Vercel list their models as soon as a key is saved
-// (useCatalogModels listens for secrets:changed), which lifts the Next gate.
-// TypeSafe adds no chat models; it only backs Smart Routing's decision model.
+// OpenRouter and Vercel list their models as soon as a key is saved (useCatalogModels listens for
+// secrets:changed), which lifts the Next gate. TypeSafe adds no chat models; it only backs Smart
+// Routing's decision model.
 interface ProviderRow {
   secretKey: SecretSettingKey
   label: string
@@ -299,7 +292,6 @@ function openKeysPage(url: string): void {
   void openExternal(url)
 }
 
-// ── Default model picker ─────────────────────────────────────────────────
 const modelItems = computed(() =>
   availableAgents.value.map((a) => {
     const meta: string[] = []
@@ -342,9 +334,8 @@ function ensureValidSelection(): void {
   if (!ok) onboarding.pendingDefaultModel = availableAgents.value[0]?.id ?? null
 }
 
-// ── Validity gating ──────────────────────────────────────────────────────
-// Re-runs as detection settles (availableAgents changes): updates the Next gate
-// and keeps the default pointed at a still-available agent.
+// Re-runs as detection settles (availableAgents changes): updates the Next gate and keeps the
+// default pointed at a still-available agent.
 watch(
   availableAgents,
   () => {
@@ -359,9 +350,9 @@ async function recheck(): Promise<void> {
 }
 
 onMounted(async () => {
-  // chatStore.init() lists Ollama models at startup, but the wizard can open
-  // before that settles (or after the user installs something) — refresh here so
-  // detection reflects reality. Capabilities are hydrated at app start.
+  // chatStore.init() lists Ollama models at startup, but the wizard can open before that settles
+  // (or after the user installs something), so refresh here so detection reflects reality.
+  // Capabilities are hydrated at app start.
   if (ollama.installed.value.length === 0) void ollama.listInstalled()
   // Antigravity discovery is lazy (it spawns `agy`), so only run it once the
   // cheap install probe says `agy` is on PATH.

@@ -1,17 +1,6 @@
-// =============================================================================
-// User-defined language servers — lsp.json loader
-// =============================================================================
-// Reads, validates, and converts user-authored `lsp.json` files into
-// `LanguageServerConfig[]`. Two locations, merged by `mergeRegistries`:
-//
-//   1. `~/.config/kleron/lsp.json`  — global, per-user
-//   2. `.kleron/lsp.json`           — per-project, git-tracked
-//
-// The project file overrides the global by `id`, following the same precedence
-// the composed registry already uses (builtins < global < project).
-//
-// Node-only — no `electron` import — so it stays unit-testable.
-// =============================================================================
+// Reads and validates user-authored `lsp.json` files into `LanguageServerConfig[]`. The project
+// file (`.kleron/lsp.json`) overrides the global one by `id`. Node-only, with no `electron`
+// import, so it stays unit-testable.
 
 import fs from 'fs'
 import path from 'path'
@@ -20,10 +9,6 @@ import type { LspLanguageId } from '@shared/lsp'
 import type { LanguageServerConfig } from './serverRegistry'
 import type { LspTransportConfig } from './transport'
 import { findExecutable } from './serverPaths'
-
-// ---------------------------------------------------------------------------
-// Schema — the serializable subset of LanguageServerConfig
-// ---------------------------------------------------------------------------
 
 export interface UserServerEntry {
   id: string
@@ -53,13 +38,8 @@ export interface UserServerEntry {
   searchDirs?: string[]
 }
 
-// ---------------------------------------------------------------------------
-// Extension → language id mapping
-// ---------------------------------------------------------------------------
-// Kept small and deliberate: these are the extensions a user is most likely to
-// write in `lsp.json`. Unknown extensions pass through as-is (the user knows
-// the language id they mean; the server registry already treats an unrecognised
-// id as "no server for this file" rather than a crash).
+// Kept small on purpose. Unknown extensions pass through as-is: an unrecognised language id means
+// no server for the file, not a crash.
 
 const EXTENSION_TO_LANGUAGE: Record<string, LspLanguageId> = {
   '.ts': 'typescript',
@@ -131,22 +111,20 @@ export function extensionToLanguageId(ext: string): LspLanguageId {
   return EXTENSION_TO_LANGUAGE[normalised] ?? normalised.slice(1)
 }
 
-/** Desugar an extensions array into deduplicated language ids. */
 export function extensionsToLanguageIds(extensions: string[]): LspLanguageId[] {
   const ids = new Set<LspLanguageId>()
   for (const ext of extensions) ids.add(extensionToLanguageId(ext))
   return [...ids]
 }
 
-// ---------------------------------------------------------------------------
-// Validation
-// ---------------------------------------------------------------------------
-
 export interface UserServerError {
   index: number
   id?: string
   message: string
-  /** Which lsp.json produced this error — set by `loadUserServers`. */
+  /**
+   * Which lsp.json produced this error. Set by `loadLspJson` from its `scope` argument, along with
+   * `path`.
+   */
   scope?: 'global' | 'project'
   /** Absolute path of the lsp.json that produced this error. */
   path?: string
@@ -257,10 +235,6 @@ export function validateEntry(raw: unknown): { entry?: UserServerEntry; errors: 
 
   return { entry: raw as unknown as UserServerEntry, errors: [] }
 }
-
-// ---------------------------------------------------------------------------
-// Loader
-// ---------------------------------------------------------------------------
 
 function expandHome(p: string): string {
   if (p.startsWith('~/')) return path.join(os.homedir(), p.slice(2))
@@ -378,10 +352,6 @@ export function loadLspJson(filePath: string, scope?: UserServerScope): LoadResu
   return { configs, errors }
 }
 
-// ---------------------------------------------------------------------------
-// Paths
-// ---------------------------------------------------------------------------
-
 export function globalLspJsonPath(): string {
   return path.join(os.homedir(), '.config', 'kleron', 'lsp.json')
 }
@@ -389,10 +359,6 @@ export function globalLspJsonPath(): string {
 export function projectLspJsonPath(projectRoot: string): string {
   return path.join(projectRoot, '.kleron', 'lsp.json')
 }
-
-// ---------------------------------------------------------------------------
-// Public API — the function serverRegistry.ts calls
-// ---------------------------------------------------------------------------
 
 let _projectRoot: string | null = null
 
@@ -427,13 +393,9 @@ export function getUserServersProjectRoot(): string | null {
   return _projectRoot
 }
 
-// ---------------------------------------------------------------------------
-// Writing — the settings list's add, edit and remove
-// ---------------------------------------------------------------------------
-// Every write round-trips through `validateEntry`, so the settings UI cannot
-// write a file the loader would reject. A file that does not already parse as a
-// JSON array is left alone: clobbering a hand-edited config to change one row
-// would be worse than failing.
+// Every write round-trips through `validateEntry`, so the settings UI cannot write a file the
+// loader would reject. A file that doesn't already parse as a JSON array is left alone, since
+// clobbering a hand-edited config would be worse than failing.
 
 export type WriteResult = { ok: true } | { ok: false; errors: string[] }
 

@@ -6,20 +6,9 @@
 </template>
 
 <script setup lang="ts">
-// Borrows a running external widget's iframe for as long as this host is
-// mounted (see "Iframe placement" in stores/widgets.ts). Released in
-// onBeforeUnmount, while this element is still in the document, so the iframe
-// moves back to its hidden mount instead of being torn down with the panel or
-// flyout around it.
-//
-// With `instanceId` (a `widget:<id>:<n>` panel, W7) the host runs a frame of
-// its own instead, started on mount and stopped on unmount (see "Frames").
-// `panelId` and `params` are what a v2 widget reads as `kleron.panel`.
-//
-// Mounted is not the same as on the page: Dockview mounts panel content before
-// attaching it, and the store skips a claimant that is off the page. A
-// ResizeObserver fires when the element gains or loses a box, which is exactly
-// when placement has to run again.
+// Borrows a running external widget's iframe while mounted and releases it in onBeforeUnmount,
+// while the element is still in the document, so the iframe returns to its hidden mount. With
+// `instanceId` it runs its own frame instead.
 import { computed, onBeforeUnmount, onMounted, ref, toRaw, watch } from 'vue'
 import type { WidgetPanelParams } from '@shared/widgets'
 import { useWidgetStore } from '@renderer/stores/widgets'

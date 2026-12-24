@@ -47,9 +47,8 @@
 
 <script setup lang="ts">
 /**
- * `squad_ask` (WS37-13, spec-familiar-squad §6.2, R14): a hand-back in the job
- * chat, as one line after the refused call. It waits for you while its ask is
- * open in Needs you, which the button opens.
+ * `squad_ask`: a hand-back in the job chat, as one line after the refused call. It waits for you
+ * while its ask is open in Needs you, which the button opens.
  */
 import { computed } from 'vue'
 import type { WidgetSpec } from '@renderer/utils/kleronToolWidget'

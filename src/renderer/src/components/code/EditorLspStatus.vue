@@ -17,30 +17,22 @@
 
 <script setup lang="ts">
 /**
- * What the language servers are doing for this file — but only when that is
- * something the user would want to know.
- *
- * A running server says nothing: "TypeScript ✓" on every tab is chrome nobody
- * reads. The badge exists for the states where intelligence is missing and the
- * reason is actionable — rust-analyzer not installed, a server crashed out of
- * its restart budget, one still starting on a cold repository. That is the
- * "degrades cleanly" half of WS15-8: no errors, no silence either.
+ * Shown only when the server's state needs the user: not installed, crashed out of its restart
+ * budget, or still starting on a cold repository. A running server stays silent, since a status on
+ * every tab is chrome nobody reads.
  */
 
 import { computed } from 'vue'
-// Reached directly rather than through `@renderer/codemirror`, which
-// deliberately re-exports only the two LSP seams a panel needs — status is the
-// rest of the surface, and this is the "whoever needs it next" it names.
+// Imported directly rather than through @renderer/codemirror, which re-exports only the two LSP
+// seams a panel needs. Status sits outside those seams.
 import { lspEnabledForLanguage, statusFor } from '@renderer/codemirror/lsp'
 
 const props = defineProps<{ languageId: string }>()
 
 /**
- * Human names for the three builtin ids, which are spelled for machines.
- *
- * Only the builtins live here. Catalog and user servers carry their own
- * `displayName` in the status payload, because this file cannot know the id of
- * a server someone declared in their own `lsp.json`.
+ * Display names for the three builtin server ids. Catalog and user servers carry their own
+ * displayName in the status payload, since this file cannot know the id of a server declared in a
+ * user's lsp.json.
  */
 const SERVER_NAMES: Record<string, string> = {
   typescript: 'TypeScript',
@@ -87,9 +79,8 @@ const status = computed<Presentation | null>(() => {
         tone: 'text-muted animate-spin'
       }
     case 'waiting':
-      // A server we connect to rather than spawn, whose port is not open yet.
-      // Neutral, not a warning: nothing is broken, we are just waiting for it —
-      // so a muted plug, not the amber of a crash.
+      // A server the editor connects to rather than spawns, whose port is not open yet. Neutral
+      // rather than a warning: nothing is broken, the editor is only waiting.
       return {
         label: `${name} waiting`,
         detail: current.message

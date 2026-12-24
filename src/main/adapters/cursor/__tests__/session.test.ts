@@ -5,9 +5,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-// Cursor's per-turn session as a Familiar run drives it (WS31-82): a steer that
-// lands while the turn's process is still exiting waits for it, and a resume of
-// a chat Cursor no longer has starts fresh and says so.
+// Cursor's per-turn session as a Familiar run drives it: a steer that lands while the turn's
+// process is still exiting waits for it, and a resume of a chat Cursor no longer has starts fresh
+// and says so.
 
 interface FakeProc extends EventEmitter {
   args: string[]

@@ -1,10 +1,9 @@
 import type { ThemePolishFlags } from '@shared/theme'
 
 /**
- * Polish (spec-themes-2 TH5 / spec-ui-effects): three designed layers over the
- * flat look, each on or off. Values live in `theme/polish.css`; this writes the
- * root flags it keys on (`data-fx-depth|sheen|glass|glass-window="on|off"`) and
- * the live Glass canvas opacity (`--fx-canvas-opacity`).
+ * Three polish layers (Depth, Sheen, Glass) over the flat look, each on or off. Values live in
+ * `theme/polish.css`; this writes the root flags it keys on (data-fx-depth, data-fx-sheen,
+ * data-fx-glass and data-fx-glass-window) and the live Glass canvas opacity.
  */
 export const POLISH_KEYS = {
   depth: 'appearance.polish.depth',

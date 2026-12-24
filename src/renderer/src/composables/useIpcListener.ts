@@ -1,17 +1,9 @@
 import { onScopeDispose } from 'vue'
 
 /**
- * Subscribes to a preload event feed (`window.api.onX`) for the lifetime of the
- * calling component, composable or effect scope, and unsubscribes when that
- * scope is disposed. Replaces the hand-rolled `let off; onMounted(() => off =
- * window.api.onX(…)); onUnmounted(() => off?.())` pair.
- *
- * Subscribes immediately rather than on mount: every caller only refreshes
- * state from the event, so the earlier start loses nothing, and it works in
- * composables and effect scopes that never mount. Stores and module-level
- * singletons live for the whole session and keep their own subscriptions.
- *
- * @example useIpcListener(window.api.onWikiChanged, onlyShown(() => void load()))
+ * Subscribes to a preload event feed for the calling scope and unsubscribes when that scope is
+ * disposed. Subscribes immediately rather than on mount, since every caller only refreshes state
+ * from the event; stores and singletons keep their own subscriptions.
  */
 export function useIpcListener<A extends unknown[]>(
   subscribe: (handler: (...args: A) => void) => () => void,

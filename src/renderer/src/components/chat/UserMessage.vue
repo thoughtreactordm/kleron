@@ -8,7 +8,6 @@
     :class="['chat-msg-root', entranceClass]"
   >
     <template #content>
-      <!-- Pinned context — compact preview of each card sent with this turn. -->
       <div
         v-if="pinParts.length"
         class="flex flex-col items-end gap-1.5"
@@ -87,7 +86,7 @@
         </template>
       </div>
 
-      <!-- Pasted/dragged images attached to this turn (WS10-3). -->
+      <!-- Pasted/dragged images attached to this turn. -->
       <div
         v-if="imageParts.length"
         class="flex flex-wrap justify-end gap-2"
@@ -122,7 +121,7 @@
         v-html="userHtml"
       />
 
-      <!-- A squad job's chat: the Familiar read this (WS37-13, U15). -->
+      <!-- A squad job's chat: the Familiar read this. -->
       <p
         v-if="steeredBy"
         class="type-supporting mt-1.5 flex items-center justify-end gap-1.5 text-muted"
@@ -165,7 +164,7 @@ const props = defineProps<{
   msg: ChatMessage
   /** The user stopped the turn before the agent produced anything. */
   cancelled?: boolean
-  /** In a squad job's chat, the Familiar the message steered (U15). */
+  /** In a squad job's chat, the Familiar this message steered. */
   steeredBy?: string
   /** In a Familiar's thread, a quiet context line (e.g. `Steered WS43-12`). */
   userContext?: string
@@ -175,7 +174,7 @@ const props = defineProps<{
 
 const entranceClass = useMountEntrance()
 
-/** Inline image parts attached to this user message (pasted/dragged, WS10-3). */
+/** Inline image parts attached to this user message (pasted/dragged). */
 const imageParts = computed(
   () =>
     props.msg.parts?.filter(
@@ -193,10 +192,9 @@ const pinParts = computed(
 )
 
 /**
- * Rendered HTML for user messages. Prefers `displayContent` (set when the
- * submission was a `/command` with a `display-text` frontmatter override),
- * otherwise renders the raw `content` through markdown so inline code, bold,
- * lists etc. show up in the transcript just like agent replies.
+ * Rendered HTML for user messages. Prefers `displayContent` (set for a `/command` with a
+ * `display-text` frontmatter override), otherwise renders raw `content` through markdown like
+ * agent replies.
  */
 const userTextToRender = computed(() => {
   const display = props.msg.displayContent ?? props.msg.content

@@ -1,11 +1,6 @@
-// ---------------------------------------------------------------------------
-// Executors — one-shot dispatch contract (LM-01 / LM-06)
-// ---------------------------------------------------------------------------
-// Shared interface so local (AgentSessionService / DelegateJobService) and
-// async/remote executors are interchangeable. Claude: local `--bg` (proven) +
-// web `--cloud` (TTY-gated). Codex: `codex cloud exec|list|apply`. See
-// `remote.ts` / wiki `executors-remote-cli`. Do NOT cross-copy brand flags.
-// ---------------------------------------------------------------------------
+// Shared dispatch contract so local and async executors are interchangeable. Brand flags differ:
+// never cross-copy them. Claude uses local `--bg` and web `--cloud` (TTY-gated); Codex uses `codex
+// cloud exec|list|apply`. Recipes are in remote.ts.
 
 import type { ClaudePermissionMode, PermissionHandler, ToolGate } from '../permissions'
 import { STREAM_TERMINAL_PREFIX } from '../streamEvents'
@@ -17,12 +12,10 @@ import { STREAM_TERMINAL_PREFIX } from '../streamEvents'
  */
 export const EXECUTOR_SESSION_PREFIX = 'exec-'
 
-/** True when `id` is an executor session key (not a persisted chat conversation). */
 export function isExecutorSessionId(id: string | null | undefined): boolean {
   return typeof id === 'string' && id.startsWith(EXECUTOR_SESSION_PREFIX)
 }
 
-/** True when a stream terminal belongs to an executor session (`stream:exec-…`). */
 export function isExecutorStreamTerminalId(terminalId: string | null | undefined): boolean {
   return (
     typeof terminalId === 'string' &&
@@ -30,7 +23,6 @@ export function isExecutorStreamTerminalId(terminalId: string | null | undefined
   )
 }
 
-/** Built-in executor registry ids (LM-07 / LM-08 / LM-17 / LM-18). */
 export const EXECUTOR_IDS = {
   LOCAL_AGENT: 'local-agent',
   DELEGATE: 'delegate',
@@ -40,21 +32,17 @@ export const EXECUTOR_IDS = {
 
 export type ExecutorId = (typeof EXECUTOR_IDS)[keyof typeof EXECUTOR_IDS]
 
-/** Where the executor actually runs work (LM-19 picker locality). */
 export type ExecutorLocality = 'local' | 'cloud'
 
 /**
- * Catalog entry for executor pickers (LM-19).
- * Ids match {@link EXECUTOR_IDS} / ExecutorRegistry registrations.
+ * Catalog entry for executor pickers. Ids match {@link EXECUTOR_IDS} / ExecutorRegistry
+ * registrations.
  */
 export interface ExecutorOption {
   id: ExecutorId
-  /** Short select label. */
   label: string
-  /** One-line description for the picker hint / option description. */
   description: string
   locality: ExecutorLocality
-  /** Placeholder for the agent / model override when this executor is selected. */
   agentIdHint: string
 }
 
@@ -102,7 +90,10 @@ export function executorOption(id: string | undefined | null): ExecutorOption | 
   return OPTION_BY_ID.get(key as ExecutorId)
 }
 
-/** Human-readable label for a registry id (falls back to the raw id). */
+/**
+ * Human-readable label for a registry id, falling back to the trimmed id, or `executor` when the
+ * id is empty.
+ */
 export function executorLabel(id: string | undefined | null): string {
   return executorOption(id)?.label ?? (id?.trim() || 'executor')
 }
@@ -122,22 +113,19 @@ export interface ExecutionRequest {
    * on, independent of `context.cwd`. Unset → the window's open project.
    */
   projectRoot?: string
-  /** Optional agent / model override. */
   agentId?: string
   effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultracode'
   signal?: AbortSignal
   /**
-   * Answers the run's permission requests main-side instead of the local
-   * executor's auto-allow (Familiar's PolicyGate, WS31-8). Main-process only,
-   * and only `LocalAgentExecutor` honours it: never hand one to another executor.
+   * Answers the run's permission requests main-side instead of the local executor's auto-allow
+   * (Familiar's PolicyGate). Main-process only, and only `LocalAgentExecutor` honours it: never
+   * hand one to another executor.
    */
   permissionHandler?: PermissionHandler
   /**
-   * Routes every tool call of the run through this gate before it runs
-   * (Familiar's PolicyGate, WS31-9). The executor refuses a brand that can't
-   * be gated (Antigravity, spec-familiar D22) and kills the run when its
-   * stream reports a tool no gate decision covers. Main-process only, and only
-   * `LocalAgentExecutor` honours it.
+   * Routes every tool call through this gate before it runs (Familiar's PolicyGate). Refuses a
+   * brand that can't be gated (Antigravity) and kills the run when its stream reports a tool no
+   * gate decision covers. Main-process only; only `LocalAgentExecutor` honours it.
    */
   toolGate?: ToolGate
   /**
@@ -147,11 +135,9 @@ export interface ExecutionRequest {
    */
   permissionMode?: ClaudePermissionMode
   /**
-   * Continue this CLI session instead of starting a new one (a reply on a
-   * Familiar request, spec-familiar-sidekick SK4). When it can't be resumed
-   * (its transcript is gone, or the cwd moved), a fresh session gets
-   * `fallbackPrompt`, which carries the context itself. Only
-   * `LocalAgentExecutor` honours it.
+   * Continue this CLI session instead of starting a new one (a reply on a Familiar request). When
+   * it can't be resumed (its transcript is gone, or the cwd moved), a fresh session gets
+   * `fallbackPrompt`, which carries the context itself. Only `LocalAgentExecutor` honours it.
    */
   resume?: { sessionId: string; fallbackPrompt: string }
 }
@@ -185,8 +171,8 @@ export interface ExecStatus {
 }
 
 /**
- * One-shot execution seam. Cloud dispatch MUST return promptly with a
- * `pending` handle — callers poll rather than block (LM-09).
+ * One-shot execution seam. Cloud dispatch must return promptly with a `pending` handle; callers
+ * poll rather than block.
  */
 export interface Executor {
   readonly id: string
@@ -194,10 +180,9 @@ export interface Executor {
   poll(handle: ExecHandle): Promise<ExecStatus>
   cancel(handle: ExecHandle): Promise<void>
   /**
-   * Give the dispatch in flight for `runId` an owner instruction as its next
-   * turn, cutting the live turn short first with `interrupt` (Familiar
-   * steering). False when no turn of that run is in flight, or its session
-   * can't take one. Only `LocalAgentExecutor` implements it.
+   * Queues an owner instruction as the next turn of the run's in-flight dispatch, interrupting the
+   * live turn first when `interrupt` is set. Returns false when no turn of that run is in flight
+   * or its session can't take one. Only `LocalAgentExecutor` implements it.
    */
   steer?(runId: string, text: string, opts?: { interrupt?: boolean }): boolean
 }

@@ -16,11 +16,9 @@ function commit(hash: string, parents: string[] = []): RawGraphCommit {
 const noColor = (): string => 'x'
 
 /**
- * Replay the laid-out rows against the DAG and assert the row-local topology a
- * renderer draws is faithful: a line only enters a row if it leaves the row
- * above, a dot has an incoming line exactly when a child is on screen, no lane
- * carries two commits at once, and every parent edge reaches its parent's dot
- * (or runs off the bottom when the parent is outside the window).
+ * Replays the laid-out rows and asserts the row-local topology is faithful: a line enters a row
+ * only if it left the row above, a dot has an incoming line exactly when a child is on screen, no
+ * lane carries two commits, and each parent edge reaches its dot or runs off the bottom.
  */
 function assertFaithful(out: LaidOutCommit[]): void {
   const inWindow = new Set(out.map((c) => c.hash))
@@ -115,7 +113,6 @@ describe('computeLanes', () => {
   })
 
   it('linear history stays on lane 0', () => {
-    // C -> B -> A (newest first)
     const out = computeLanes([commit('C', ['B']), commit('B', ['A']), commit('A')], noColor)
     expect(out.map((c) => c.lane)).toEqual([0, 0, 0])
     expect(out.every((c) => c.passThroughLanes.length === 0)).toBe(true)
@@ -176,13 +173,11 @@ describe('computeLanes', () => {
     const [M, P1, P2, P3] = out
     expect(M.lane).toBe(0)
     expect(M.parentLanes).toHaveLength(3)
-    // Each parent lane is distinct.
     expect(new Set(M.parentLanes).size).toBe(3)
     // Subsequent parents prefer slots >= M.lane.
     expect(M.parentLanes[0]).toBe(0)
     expect(M.parentLanes[1]).toBeGreaterThan(0)
     expect(M.parentLanes[2]).toBeGreaterThan(0)
-    // Each parent commit lands on the lane the merge placed it on.
     expect(P1.lane).toBe(M.parentLanes[0])
     expect(P2.lane).toBe(M.parentLanes[1])
     expect(P3.lane).toBe(M.parentLanes[2])

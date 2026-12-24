@@ -1,20 +1,9 @@
 import { computed, nextTick, onScopeDispose, ref, watch, type ComputedRef, type Ref } from 'vue'
 
 /**
- * Mount a transcript newest-first (WS25-21).
- *
- * Mounting a whole window of messages in one go blocked the renderer for up to
- * ~800 ms after a reload, because every message carries a stack of Nuxt UI
- * components (tool cards, badges, menus). The view opens scrolled to the
- * bottom, so only the newest messages are on screen at first. This mounts the
- * newest `tail` rows immediately and the older rows `chunk` at a time in idle
- * callbacks, so each piece of work stays well under a long task. Older rows
- * are in place before anyone can scroll up to them.
- *
- * The boundary is the id of the oldest mounted row, not an index or a count,
- * so streaming appends and "Show earlier" prepends leave it alone. A reset
- * (another conversation, or the list filling from empty) starts again from
- * the tail. A row id that disappears (a cleared chat) mounts everything.
+ * Mounts a transcript newest-first: the newest `tail` rows at once and older rows `chunk` at a
+ * time in idle callbacks, so mounting a whole window cannot block the renderer for up to ~800 ms.
+ * The boundary is the oldest mounted row's id, so appends and prepends leave it alone.
  */
 export interface TranscriptBackfillOptions {
   /** Rows mounted straight away. */

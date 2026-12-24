@@ -1,7 +1,5 @@
-// =============================================================================
-// Storage (WS20-13) — what Kleron keeps in its userData folder, and the actions
-// that reclaim it. Measured on demand by `storage:usage`, never in the background.
-// =============================================================================
+// What Kleron keeps in its userData folder, and the actions that reclaim it. Measured on demand by
+// `storage:usage`, never in the background.
 
 /** The rows of the Storage tab, in display order. */
 export const STORAGE_CATEGORIES = [

@@ -4,17 +4,9 @@ import { recordArtifactVisit } from '@renderer/composables/useArtifactRecents'
 import type { ArtifactMeta, ArtifactOpenPayload } from '@shared/artifacts'
 
 /**
- * Artifact panel routing (WS14-3).
- *
- * A multi-instance panel: each opened artifact gets its own dockview panel in a
- * group adjacent to chat, and re-opening a known `artifactId` activates the
- * existing panel rather than spawning a duplicate. Instance ids, `{ instanceId }`
- * params, positioning and constraints all come from `layout.addInstancePanel` —
- * there is deliberately no bespoke id generator here.
- *
- * The renderers themselves land in WS14-5 (html on a WebContentsView) and
- * WS14-6 (svg / markdown / mermaid inline); this composable only owns the
- * instance ↔ artifact binding and its hydration across layout restore.
+ * Each opened artifact gets its own dockview panel beside chat, and re-opening a known
+ * `artifactId` activates it. Ids and positioning come from `layout.addInstancePanel`; this module
+ * owns only the instance to artifact binding and restore hydration.
  */
 
 /**
@@ -44,9 +36,9 @@ export function getArtifactEntry(instanceId: string): ArtifactEntry | undefined 
 }
 
 /**
- * True when a live dockview panel is currently bound to this artifact. Drives
- * the inline chat card's Open ↔ Reopen affordance (WS14-7); reactive because
- * `entries` is, so the label flips as panels open and close.
+ * True when a live dockview panel is currently bound to this artifact. Drives the inline chat
+ * card's Open ↔ Reopen affordance; reactive because `entries` is, so the label flips as panels
+ * open and close.
  */
 export function isArtifactOpen(artifactId: string): boolean {
   for (const [instanceId, entry] of entries) {
@@ -56,10 +48,9 @@ export function isArtifactOpen(artifactId: string): boolean {
 }
 
 /**
- * Existence check for inline references, memoised per id — a long transcript can
- * hold many cards pointing at the same artifact and they should not each cost an
- * IPC round-trip. Publishing a new version invalidates the entry so a re-created
- * artifact stops reading as missing.
+ * Existence check for inline references, memoised per id so a long transcript does not repeat the
+ * IPC round-trip per card. Publishing a new version invalidates the entry so a re-created artifact
+ * stops reading as missing.
  */
 const existenceCache = new Map<string, Promise<boolean>>()
 
@@ -133,11 +124,9 @@ export async function ensureArtifactLoaded(instanceId: string, artifactId: strin
 }
 
 /**
- * Bind an artifact into a panel that is already open — the browser empty state
- * picking something from its own host (WS14-10). Loading in place beats
- * spawning a sibling, which would leave the panel the user clicked in sitting
- * empty next to the one they wanted. The `artifactId` param is written through
- * so a layout restore rebinds it like any agent-opened panel.
+ * Bind an artifact into an already open panel, e.g. the browser empty state picking from its own
+ * host. Loading in place beats spawning a sibling, which would leave the clicked panel empty. The
+ * `artifactId` param is written through so a layout restore rebinds it.
  */
 export async function bindArtifactToInstance(
   instanceId: string,
@@ -152,11 +141,9 @@ export async function bindArtifactToInstance(
 }
 
 /**
- * Point a panel at a different revision (WS14-8). Purely a view change: every
- * `vN` file is immutable and the switcher only re-reads, so browsing history
- * can never mutate the artifact. Out-of-range versions are ignored rather than
- * clamped — silently landing on a neighbouring revision would be worse than
- * doing nothing.
+ * Purely a view change: every `vN` file is immutable, so browsing history never mutates the
+ * artifact. Out-of-range versions are ignored, not clamped, since silently landing on a
+ * neighbouring revision is worse than doing nothing.
  */
 export function setArtifactVersion(instanceId: string, version: number): void {
   const entry = entries.get(instanceId)
@@ -165,7 +152,6 @@ export function setArtifactVersion(instanceId: string, version: number): void {
   entry.version = version
 }
 
-/** Tear down an artifact instance — drops the entry. */
 export function disposeArtifactInstance(instanceId: string): void {
   entries.delete(instanceId)
 }
@@ -177,10 +163,9 @@ export function useArtifactPanel(): {
   const layout = useLayoutStore()
 
   /**
-   * Open (or refocus) the panel for an artifact. Accepts the broadcast payload
-   * — which already carries title/version, so a fresh panel can be titled
-   * before the store read resolves — a bare id, or the `{ id, version }` a
-   * parsed explorer path yields.
+   * Opens or refocuses the panel for an artifact. Accepts the broadcast payload, which already
+   * carries title and version so a fresh panel can be titled before the store read resolves; also
+   * a bare id or an explorer path's `{ id, version }`.
    */
   async function openArtifact(
     request: ArtifactOpenRequest,
@@ -197,9 +182,8 @@ export function useArtifactPanel(): {
       ? { id: request, title: undefined, version: undefined }
       : request
 
-    // Reuse the existing panel for this artifact — a re-published version
-    // refreshes it in place rather than stacking up duplicates. Shift+middle-
-    // click (Q5) asks for a second panel instead.
+    // Reuse the existing panel for this artifact, so a re-published version refreshes it in place
+    // rather than stacking duplicates. Shift+middle-click asks for a second panel instead.
     for (const [id, entry] of opts?.newPanel ? [] : entries) {
       if (entry.artifactId !== artifactId) continue
       const panel = api.getPanel(id)

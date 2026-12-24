@@ -1,8 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-// `chat:compact` (spec-chat-compaction CC4): slash brands take `/compact
-// [focus]` as a turn, Codex App Server a native compact request, the HTTP
-// brands Kleron's own checkpoint compactor (with the focus), and brands
+// `chat:compact`: slash brands send `/compact [focus]` as a turn, Codex App Server sends a native
+// compact request, HTTP brands run Kleron's own checkpoint compactor with the focus, and brands
 // without manual compaction refuse with a reason. Every request is logged.
 
 const h = vi.hoisted(() => {

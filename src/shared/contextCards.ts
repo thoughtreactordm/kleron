@@ -11,16 +11,16 @@ export type ContextCardType =
   | 'widget-output'
   | 'image'
   | 'pasted-text'
-  /** An element of another chat a spin-off was started from (WS65-3). */
+  /** An element of another chat that a spin-off was started from. */
   | 'chat-excerpt'
-  /** A kanban card or wiki doc a widget picked (`RecordRef` in `source.metadata.ref`, W6). */
+  /** A kanban card or wiki doc a widget picked (`RecordRef` in `source.metadata.ref`). */
   | 'entity'
-  /** Scrubbed diagnostics snapshot attached to a Bug Report chat (WS56-9). */
+  /** Scrubbed diagnostics snapshot attached to a Bug Report chat. */
   | 'bug-report'
 
 /**
- * Per-type default intent for pinned context cards (WS10-5).
- * Shown as an editable hint chip; silent on send unless the user customizes it.
+ * Per-type default intent for pinned context cards. Shown as an editable hint chip; silent on send
+ * unless the user customizes it.
  */
 export const CARD_INTENT_DEFAULTS: Record<ContextCardType, string> = {
   'kanban-card': 'work this card',
@@ -54,9 +54,8 @@ export interface ContextCard {
   pinned: boolean
   createdAt: number
   /**
-   * Inferred send intent for this pin (WS10-5).
-   * Defaults to {@link CARD_INTENT_DEFAULTS}[type] when omitted on add.
-   * Empty string = user cleared the hint (omit intent).
+   * Inferred send intent for this pin. Defaults to {@link CARD_INTENT_DEFAULTS}[type] when omitted
+   * on add. Empty string = user cleared the hint (omit intent).
    */
   hint?: string
 }

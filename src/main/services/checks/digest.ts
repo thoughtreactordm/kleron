@@ -1,9 +1,5 @@
-// =============================================================================
-// Check run digest (WS43-7, spec-spec-to-ship §v1 F Parsers, K25, K46)
-// =============================================================================
-// The short text the model sees instead of raw output: one line per check,
-// then the failures of the failed ones, about 40 lines in all. Pure.
-// =============================================================================
+// The short text the model sees instead of raw output: one line per check, then the failures of
+// the failed ones, about 40 lines in all. Pure.
 
 import {
   isFailedResult,

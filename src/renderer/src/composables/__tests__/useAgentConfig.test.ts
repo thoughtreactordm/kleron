@@ -154,19 +154,19 @@ describe('usesStreamSession', () => {
       const gemini = getAgentById('antigravity:gemini-3.8-flash-high')
       const opus = getAgentById('antigravity:claude-opus-5-5-high')
       const gptOss = getAgentById('antigravity:gpt-oss-120b-medium')
-      // One brand (the picker's Google group) for all three...
+      // One brand for all three: the picker's Google group.
       expect([gemini, opus, gptOss].map((a) => a?.brand)).toEqual([
         'antigravity',
         'antigravity',
         'antigravity'
       ])
-      // ...the Google glyph on each, since chat and other surfaces show the group...
+      // Each gets the Google glyph, since chat and other surfaces show the group.
       expect([gemini, opus, gptOss].map((a) => a?.icon)).toEqual([
         'simple-icons:google',
         'simple-icons:google',
         'simple-icons:google'
       ])
-      // ...and the vendor rides along so pickers can draw its glyph with a Google badge.
+      // The vendor rides along so pickers can draw its glyph with a Google badge.
       expect([gemini, opus, gptOss].map((a) => a?.vendor)).toEqual([
         'Google',
         'Anthropic',
@@ -260,7 +260,7 @@ describe('Kiro catalog agents', () => {
     expect(auto.validEfforts).toBeUndefined()
     expect(opus.supportsEffort).toBe(true)
     expect(opus.validEfforts).toEqual(['low', 'medium', 'high'])
-    // The WS24-9 ceiling clamps to the model's own levels.
+    // The ceiling clamps to the model's own levels.
     expect(resolveEffectiveEffort(opus, 'high', { ceiling: 'medium', pickerShown: true })).toBe(
       'medium'
     )

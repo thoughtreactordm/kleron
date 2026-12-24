@@ -36,7 +36,6 @@
         class="w-80 max-w-[calc(100vw-2rem)] p-3 space-y-2.5 overflow-hidden rounded-[inherit]"
         data-kanban-workstream-peek-content
       >
-        <!-- Header & progress -->
         <div class="space-y-1.5">
           <div class="flex items-center gap-2 min-w-0">
             <span
@@ -63,7 +62,6 @@
           </div>
         </div>
 
-        <!-- Description snippet -->
         <p
           v-if="descriptionSnippet"
           class="type-supporting text-muted line-clamp-3 break-words"
@@ -71,7 +69,6 @@
           {{ descriptionSnippet }}
         </p>
 
-        <!-- Clickable metadata rows: Spec / Integration branch / Linked ticket -->
         <div
           v-if="hasMetadata"
           class="space-y-1 border-t border-default pt-2"
@@ -165,7 +162,6 @@
           </div>
         </div>
 
-        <!-- Explicit actions -->
         <div class="border-t border-default pt-2 flex flex-col gap-0.5">
           <UButton
             block

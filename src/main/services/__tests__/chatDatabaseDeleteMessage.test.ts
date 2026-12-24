@@ -295,7 +295,7 @@ describe('where a new message goes', () => {
   })
 })
 
-// A Familiar's thread folds its older talk into a summary (spec-familiar-squad R25).
+// A Familiar's thread folds its older talk into a summary.
 describe('savedDelegateInput', () => {
   beforeEach(() => {
     getChatDatabase(PROJECT)

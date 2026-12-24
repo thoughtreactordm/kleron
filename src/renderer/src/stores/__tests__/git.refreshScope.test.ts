@@ -7,13 +7,9 @@ import { useProjectLifecycle } from '../../composables/useProjectLifecycle'
 import type { Project } from '../../types'
 import type { Workspace } from '../../../../shared/workspace'
 
-// ---------------------------------------------------------------------------
-// Every window gets one `git:changed` per workspace root. A refresh used to
-// ignore which root changed: it ran `git status` on every root plus the git
-// panel's commands for each event, and overlapping passes stacked up. A
-// five-folder workspace of large repos pegged the CPU with git processes on
-// macOS. These tests lock the scoping and the coalescing.
-// ---------------------------------------------------------------------------
+// Every window gets one `git:changed` per workspace root. A refresh must scope to the changed root
+// and coalesce overlapping passes: running git status on every root per event pegged the CPU on a
+// five-folder workspace on macOS.
 
 const ROOTS = ['/a', '/b', '/c']
 

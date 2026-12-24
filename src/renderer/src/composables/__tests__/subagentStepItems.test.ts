@@ -5,7 +5,7 @@ import { groupRoundParts, type RoundInnerPart } from '../useMessageSegments'
 
 const html = (s: SubagentStep): string => `<p>${s.text}</p>`
 
-/** The full rebuild SubagentDetail ran on every step before WS25-19: the reference output. */
+/** Reference output: the full rebuild SubagentDetail ran on every step. */
 function fullRebuild(steps: SubagentStep[]): StepRenderItem[] {
   const items: StepRenderItem[] = []
   let current: { part: RoundInnerPart; sourceIndex: number }[] = []

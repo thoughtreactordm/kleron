@@ -166,13 +166,11 @@ describe('buildBugReportBundle', () => {
     // Never touched disk even though the bundle captured entries.
     expect(fs.existsSync(file)).toBe(false)
 
-    // Only the last 3 entries were included.
     const lines = bundle.diagnosticsTail.split('\n').filter(Boolean)
     expect(lines).toHaveLength(3)
     expect(lines[0]).toContain('entry 3')
     expect(lines[2]).toContain('entry 5')
 
-    // All sensitive strings scrubbed across both logs and error context.
     expect(bundle.diagnosticsTail).not.toContain('alice')
     expect(bundle.diagnosticsTail).toContain('<workspace>/file.ts')
     expect(bundle.diagnosticsTail).toContain('[REDACTED_EMAIL]')

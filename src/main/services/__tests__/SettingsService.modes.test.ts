@@ -9,10 +9,8 @@ vi.mock('electron', () => ({ app: { getPath: () => h.dir } }))
 
 import { SettingsService } from '../SettingsService'
 
-// ---------------------------------------------------------------------------
-// WS24-1: settings resolve as override ?? mode default ?? base default, and an
-// explicit override outlives a mode switch.
-// ---------------------------------------------------------------------------
+// Settings resolve as override ?? mode default ?? base default, and an explicit override outlives
+// a mode switch.
 
 function serviceWith(stored: Record<string, unknown>): SettingsService {
   fs.writeFileSync(path.join(h.dir, 'settings.json'), JSON.stringify(stored))

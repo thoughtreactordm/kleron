@@ -1,11 +1,7 @@
-// =============================================================================
-// Ticket snapshot persistence (WS50-5) — storage-agnostic, like CheckRunStore
-// =============================================================================
-// Stores per-workstream `NormalizedTicket` current + reviewed baseline snapshots
-// in the per-project chat.db (`ticket_snapshots`, migration 024) so
-// `.kleron/workstreams.json` holds only the lightweight `WorkstreamTicketBinding`.
-// Tests wire `node:sqlite` in-memory; production wires `getChatDatabase(pmRoot)`.
-// =============================================================================
+// Ticket snapshots per workstream (current and reviewed baseline) in the per-project chat.db
+// `ticket_snapshots` table (migration 024), keeping `.kleron/workstreams.json` to the
+// `WorkstreamTicketBinding`. Tests use in-memory `node:sqlite`; production uses
+// `getChatDatabase(pmRoot)`.
 
 import type Database from 'better-sqlite3'
 import {
@@ -20,11 +16,9 @@ export interface TicketSnapshotStore {
   /** Read all stored snapshots in this project, ordered by workstream tag. */
   getAll(): TicketSnapshotRecord[]
   /**
-   * Persist a freshly fetched ticket for `tag`.
-   * - On first fetch (or when re-bound to a different provider/key), sets
-   *   `baseline = current` and `reviewedAt = fetchedAt`.
-   * - On subsequent refreshes of the same ticket, updates `current` and
-   *   `fetchedAt` while preserving `baseline` and `reviewedAt` for drift diffs.
+   * Persists a freshly fetched ticket for `tag`. The first fetch, or a re-bind to a different
+   * provider or key, sets `baseline = current` and `reviewedAt = fetchedAt`. Later refreshes
+   * update `current` and `fetchedAt` and keep `baseline` and `reviewedAt` for drift diffs.
    */
   upsertFetch(tag: string, ticket: NormalizedTicket, now?: number): TicketSnapshotRecord
   /**

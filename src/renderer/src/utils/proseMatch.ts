@@ -4,9 +4,9 @@ import { firstTextMatch } from '@shared/textSearch'
 type PMNode = Editor['state']['doc']
 
 /**
- * The first hit for a search query in a ProseMirror doc, as a selectable range:
- * the whole phrase anywhere in the doc if it appears, else the first block's
- * earliest term. Matches are found within a textblock, across its marks.
+ * The first hit for a search query in a ProseMirror doc, as a range: the whole phrase anywhere if
+ * it appears, else the first block's earliest term. Matches stay within one textblock but may
+ * cross its marks.
  */
 export function findDocMatch(doc: PMNode, terms: string[]): { from: number; to: number } | null {
   const passes = terms.length > 1 ? [[terms.join(' ')], terms] : [terms]

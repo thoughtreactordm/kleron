@@ -1,23 +1,6 @@
-// =============================================================================
-// widgetInstaller — staged, fail-closed installer for external widgets (WS55-5).
-// =============================================================================
-// Installs widgets into `~/.kleron/widgets/<id>/` from three sources:
-//   1. Local folder
-//   2. `.zip` archive (pure Node.js PKZIP parser with strict zip-slip confinement,
-//      symlink rejection, entry count cap, and decompressed byte cap)
-//   3. Git repository URL (`https://`, `ssh://`, `git@...`, shallow clone via
-//      `execFile` with no shell interpolation and `.git` stripped)
-//
-// Every install stages into a temporary directory first, runs fail-closed
-// `validateWidgetManifest` plus confined entry/backend file checks, rejects
-// built-in and project-reserved IDs, checks for existing target conflicts,
-// and atomically swaps into `~/.kleron/widgets/<id>/` while preserving any
-// existing `data/` jail on overwrite. All temporary directories are cleaned up
-// in `finally` on both success and failure.
-//
-// Kept electron-free (accepts `targetRoot`) so it can be unit-tested directly
-// in Vitest without an Electron runtime.
-// =============================================================================
+// Staged, fail-closed installer for folder, `.zip` (zip-slip and symlink checks, size caps) and
+// git URL (`execFile`, no shell, `.git` stripped) sources. Staging is validated, then atomically
+// swapped in, keeping any existing `data/` jail on overwrite; temp dirs are removed in `finally`.
 
 import { execFile } from '../../platform/process'
 import { randomBytes } from 'crypto'
@@ -37,8 +20,8 @@ import { validateWidgetManifest } from '../../../shared/widgetPolicy'
 import { confineRealPath } from './pathConfine'
 
 export const MAX_INSTALL_FILES = 2_000
-export const MAX_INSTALL_TOTAL_BYTES = 50 * 1024 * 1024 // 50 MiB
-export const MAX_ZIP_FILE_BYTES = 50 * 1024 * 1024 // 50 MiB
+export const MAX_INSTALL_TOTAL_BYTES = 50 * 1024 * 1024
+export const MAX_ZIP_FILE_BYTES = 50 * 1024 * 1024
 export const GIT_CLONE_TIMEOUT_MS = 60_000
 
 const EOCD_SIG = 0x06054b50
@@ -62,10 +45,8 @@ export interface InstallWidgetOptions {
 }
 
 /**
- * Validate a git repository URL for widget installation.
- * Accepts only `https://`, `ssh://`, or SCP-style `git@host:owner/repo`.
- * Rejects `file://`, `http://`, `git://`, local paths, whitespace, control
- * characters, and leading dashes (git option injection).
+ * Accepts only https, ssh or SCP-style `git@host:owner/repo` URLs. Rejects file, http and git
+ * schemes, local paths, whitespace, control characters and leading dashes (git option injection).
  */
 export function validateWidgetGitUrl(
   raw: unknown
@@ -127,13 +108,9 @@ function hasWhitespaceOrControlChars(value: string): boolean {
 }
 
 /**
- * Safely extract a `.zip` archive into `destDir` with strict fail-closed checks:
- * - Rejects multi-disk, encrypted, and unsupported compression methods
- * - Rejects Unix symlinks
- * - Rejects absolute paths, drive letters, null bytes, `..` traversal, and
- *   anything that escapes `destDir` via `confineRealPath`
- * - Enforces entry count and total decompressed byte caps (including zip-bomb
- *   protection via `zlib.inflateRawSync`'s `maxOutputLength`)
+ * Fails closed on encrypted, multi-disk or unsupported archives, Unix symlinks, and paths that are
+ * absolute, have a drive letter or null byte, or escape `destDir` (`confineRealPath`). Caps entry
+ * count and decompressed bytes via `zlib.inflateRawSync`'s `maxOutputLength`.
  */
 export function extractZipSafe(
   zipPath: string,
@@ -330,11 +307,9 @@ function isZipMetadataNoise(relPath: string): boolean {
 }
 
 /**
- * Stage, validate fail-closed, and install a widget from a local folder, `.zip`
- * archive, or git repository URL into `targetRoot/<id>/`.
- *
- * Never auto-approves permissions; the caller triggers discovery so the newly
- * installed widget appears in pending approval state.
+ * Stages, validates fail-closed and installs a widget from a folder, `.zip` or git URL into
+ * `targetRoot/<id>/`. Never auto-approves permissions: the caller triggers discovery, so the new
+ * widget shows as pending approval.
  */
 export async function installWidget(
   raw: unknown,

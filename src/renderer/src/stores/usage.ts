@@ -39,7 +39,7 @@ export interface AgentUsageSnapshot {
   updatedAt: number
 }
 
-/** Cost accumulated during a history-replay pass (E2). Keyed by conversation ID. */
+/** Cost accumulated during a history-replay pass. Keyed by conversation ID. */
 export interface ReplayCostSummary {
   /** Session-level cumulative cost across all replayed turns (USD). */
   costUsd: number
@@ -50,7 +50,7 @@ export interface ReplayCostSummary {
   updatedAt: number
 }
 
-/** A conversation's compaction state for the HUD and the live pill (spec-chat-compaction CC3). */
+/** A conversation's compaction state for the HUD and the live pill. */
 export interface CompactionState {
   /** Compactions recorded on the conversation, persisted ones included once hydrated. */
   count: number
@@ -64,9 +64,8 @@ export interface CompactionState {
 }
 
 /**
- * Usage-drop fallback (CC9): a silent compaction is inferred when the context
- * shrinks by at least this share AND this many tokens between two usage reports
- * on the same session.
+ * Usage-drop fallback: a silent compaction is inferred when the context shrinks by at least this
+ * share AND this many tokens between two usage reports on the same session.
  */
 export const USAGE_DROP_MIN_RATIO = 0.35
 export const USAGE_DROP_MIN_TOKENS = 15_000
@@ -84,14 +83,14 @@ export const useUsageStore = defineStore('usage', () => {
   const byTerminalId = ref<Record<string, AgentUsageSnapshot>>({})
 
   /**
-   * Terminals that reported a native compaction whose usage drop has not shown
-   * yet. That drop is the compaction's, not a silent one (CC9).
+   * Terminals that reported a native compaction whose usage drop has not shown yet. That drop is
+   * the compaction's, not a silent one.
    */
   const nativeCompactionSeen = new Set<string>()
 
   /**
-   * A silent compaction inferred from a usage drop (CC9), or null. Same session
-   * means the same terminal and, when the event says, the same session start.
+   * A silent compaction inferred from a usage drop, or null. Same session means the same terminal
+   * and, when the event says, the same session start.
    */
   function detectUsageDrop(prev: AgentUsageSnapshot, event: StreamEvent): StreamEvent | null {
     const before = prev.contextUsedTokens
@@ -116,10 +115,9 @@ export const useUsageStore = defineStore('usage', () => {
   }
 
   /**
-   * Fold an `agent:usage` event into its terminal's snapshot. Returns a
-   * synthesized `agent:compaction` (`trigger: 'detected'`) when the context
-   * dropped sharply with no native compaction reported first (CC9); the caller
-   * routes it like a native one.
+   * Fold an `agent:usage` event into its terminal's snapshot. Returns a synthesized
+   * `agent:compaction` (`trigger: 'detected'`) when the context dropped sharply with no native
+   * compaction reported first; the caller routes it like a native one.
    */
   function ingest(event: StreamEvent): StreamEvent | null {
     if (event.type !== 'agent:usage') return null
@@ -183,7 +181,6 @@ export const useUsageStore = defineStore('usage', () => {
     return detected
   }
 
-  // ── Compaction (spec-chat-compaction CC3, CC9) ───────────────────────────
   // Keyed by conversation: the count is the chat's, across sessions.
   const compactionByConv = ref<Record<string, CompactionState>>({})
 
@@ -192,10 +189,9 @@ export const useUsageStore = defineStore('usage', () => {
   }
 
   /**
-   * Apply an `agent:compaction` event to its conversation's state. Returns the
-   * conversation id, or null when the terminal belongs to no conversation.
-   * The count goes up here at once; `setCompactionCount` settles it to the
-   * persisted total.
+   * Applies an `agent:compaction` event to its conversation's state. Returns the conversation id,
+   * or null when the terminal belongs to no conversation. The count rises here at once, and
+   * `setCompactionCount` settles it to the persisted total.
    */
   function ingestCompaction(event: StreamEvent): string | null {
     if (event.type !== 'agent:compaction') return null
@@ -273,11 +269,9 @@ export const useUsageStore = defineStore('usage', () => {
   }
 
   /**
-   * Drop the usage snapshot(s) for a conversation. Called when a conversation is
-   * deleted or its live state is cleared — otherwise `sessionStartedAt` (and the
-   * rest of the snapshot) lives forever under `stream:{convId}`, so the HUD
-   * "session lifetime" timer keeps counting from a dead session even after the
-   * chat is gone. Clears both the stream key and any one-shot terminal key.
+   * Drops a conversation's usage snapshots when it is deleted or its live state is cleared.
+   * Otherwise `sessionStartedAt` lives forever under `stream:{convId}` and the HUD session timer
+   * keeps counting from a dead session.
    */
   function clearForConversation(convId: string | null): void {
     if (!convId) return
@@ -288,7 +282,6 @@ export const useUsageStore = defineStore('usage', () => {
     nativeCompactionSeen.delete(`stream:${convId}`)
   }
 
-  /** Drop the usage snapshot for a single terminal id. */
   function clear(terminalId: string | null): void {
     if (!terminalId) return
     delete byTerminalId.value[terminalId]
@@ -296,11 +289,10 @@ export const useUsageStore = defineStore('usage', () => {
   }
 
   /**
-   * Stop the HUD "session lifetime" timer for a terminal whose session has ended
-   * (error, idle timeout, process exit) without discarding the final token/cost
-   * summary. `sessionLifetime` is `now - sessionStartedAt` with a live clock, so
-   * a dead session keeps ticking up forever unless we drop its start time here.
-   * The next session on this terminal re-stamps `sessionStartedAt` from turn 1.
+   * Stops the HUD session timer for a terminal whose session ended (error, idle timeout, process
+   * exit), keeping the final token and cost summary. `sessionLifetime` runs live from
+   * `sessionStartedAt`, so that start time must be dropped here. The next session re-stamps it
+   * from turn 1.
    */
   function endSessionTimer(terminalId: string | null): void {
     if (!terminalId) return
@@ -309,7 +301,6 @@ export const useUsageStore = defineStore('usage', () => {
     byTerminalId.value[terminalId] = { ...snap, sessionStartedAt: undefined }
   }
 
-  // ── Replay cost tracking (E2) ────────────────────────────────────────────
   const replayCosts = ref<Record<string, ReplayCostSummary>>({})
 
   /**
@@ -352,11 +343,9 @@ export const useUsageStore = defineStore('usage', () => {
     return replayCosts.value[convId] ?? null
   }
 
-  // ── Provider plan usage (session / weekly windows, credits) ─────────────
-  //
-  // Account-level, not per-terminal: one snapshot per brand, pushed from
-  // main's ProviderUsageService on `usage:update`. Survives project close —
-  // the plan is the user's, not the project's.
+  // Account-level, not per-terminal: one snapshot per brand, pushed from main's
+  // ProviderUsageService on `usage:update`. Survives project close, since the plan is the user's,
+  // not the project's.
   const providerByBrand = ref<Partial<Record<AgentBrand, ProviderUsageSnapshot>>>({})
   const requestedBrands = new Set<AgentBrand>()
   let unsubscribeUsage: (() => void) | null = null
@@ -431,9 +420,8 @@ export const useUsageStore = defineStore('usage', () => {
     })
   }
 
-  // Register project lifecycle cleanup
-  // Keyed by terminal and conversation, so a switch keeps every space's
-  // snapshots (WS35-11); a space's close drops its own conversations'.
+  // Keyed by terminal and conversation, so a switch keeps every space's snapshots; a space's close
+  // drops its own conversations'.
   const lifecycle = useProjectLifecycle()
   lifecycle.onSpaceClose((spaceId) => {
     const routing = useChatRoutingStore()

@@ -1,8 +1,6 @@
 <template>
-  <!-- The drawer sits between the transcript and the bar, and OUTSIDE the
-       `v-if="tasks.length"` below: the bar only lists running tasks, but the
-       drawer is meant to stay open on a finished subagent's result until the
-       user dismisses it, long after the bar itself is gone. -->
+  <!-- The drawer sits outside the `v-if="tasks.length"` below: the bar lists only running tasks, but
+       the drawer stays open on a finished subagent's result until dismissed. -->
   <ChatSubagentDrawer
     :open="drawer.open.value"
     :task-id="drawer.selectedTaskId.value"
@@ -164,10 +162,9 @@
     </ul>
   </div>
 
-  <!-- Now only the "Pop Out" destination: the drawer above is the default way
-       in. Same sibling placement and the same reason — it reads the retained
-       registry by id, so it keeps working after the task finishes or its row
-       is gone. -->
+  <!-- The 'Pop Out' destination: the drawer above is the default way in. It sits beside the bar and
+       reads the retained registry by id, so it keeps working after the task finishes or its row is
+       gone. -->
   <SubagentModal
     v-if="conversationId"
     :conversation-id="conversationId"
@@ -194,10 +191,9 @@ const props = defineProps<{
   tasks: BackgroundTask[]
   conversationId: string | null
   /**
-   * True when the turn has ended on `turn:waiting` and the CLI will resume by
-   * itself. False while the turn is still live and merely has background work
-   * (foreground subagents, a backgrounded command) in flight — the same rows,
-   * but nothing is being "waited on" yet.
+   * True when the turn has ended on `turn:waiting` and the CLI will resume by itself. False while
+   * the turn is still live and merely has background work in flight, since nothing is being waited
+   * on yet.
    */
   parked?: boolean
 }>()
@@ -228,11 +224,11 @@ const headline = computed(() => {
 
 const backgroundTasksStore = useBackgroundTasksStore()
 
-/** A row is a subagent (Claude Agent/Task, Antigravity invoke_subagent,
- *  kleron_delegate) when its snapshot already carries `subagent`, or the
- *  retained registry has picked it up since this snapshot was taken — reads
- *  the store live so a task that gets identified as a subagent shortly after
- *  the turn parks still becomes clickable. */
+/**
+ * A row is a subagent (Claude Agent/Task, Antigravity invoke_subagent, kleron_delegate) when its
+ * snapshot carries `subagent` or the retained registry has since identified it. Reading the store
+ * live keeps a task identified after the turn parks clickable.
+ */
 function isSubagentTask(task: BackgroundTask): boolean {
   return !!task.subagent || !!backgroundTasksStore.subagentTask(props.conversationId, task.id)
 }
@@ -275,10 +271,9 @@ watch(
   }
 )
 
-// `poppedOutTaskId` deliberately stays set once the modal has been opened —
-// only `modalOpen` toggles. UModal keeps its content mounted through its
-// ~200ms close transition; nulling the id on close would swap the still-
-// fading modal to its "no longer tracked" empty state mid-animation.
+// `poppedOutTaskId` stays set after the modal opens; only `modalOpen` toggles. UModal keeps
+// content mounted through its ~200ms close transition, and nulling the id would swap the fading
+// modal to its 'no longer tracked' state mid-animation.
 const poppedOutTaskId = ref<string | null>(null)
 const modalOpen = ref(false)
 

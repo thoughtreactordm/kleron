@@ -38,9 +38,8 @@
 
 <script setup lang="ts">
 /**
- * `squad_file_card` (WS37-7, spec-familiar-squad R32): a hand-off in the job
- * chat, as one compact line. "Filed WS9-8 · … into Agent To Do", with where
- * routing sent it, read live from the board's squad views.
+ * `squad_file_card`: a hand-off in the job chat, as one compact line, such as "Filed WS9-8 · …
+ * into Agent To Do", with where routing sent it, read live from the board's squad views.
  */
 import { computed } from 'vue'
 import type { SquadFamiliarRef } from '@shared/familiar/squad'

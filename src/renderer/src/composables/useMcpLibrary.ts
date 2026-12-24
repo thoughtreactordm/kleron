@@ -1,8 +1,5 @@
-// useMcpLibrary — the external MCP servers Claude Code and Codex have configured (WS45-7).
-//
-// Module-level state, so the Bridge tab's list and settings search (which learns the server
-// names to find and deep-link them) read the same load. Reading spawns `codex mcp list`, so
-// search only loads once per window and the tab re-reads when it mounts or on Refresh.
+// Module-level state, so the Bridge tab and settings search share one load. Reading spawns `codex
+// mcp list`, so search loads once per window; the tab re-reads when it mounts or on Refresh.
 
 import { ref } from 'vue'
 import type { McpLibraryEntry } from '@shared/mcpRegistry'

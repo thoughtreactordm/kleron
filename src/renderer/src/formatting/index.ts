@@ -1,14 +1,7 @@
 /**
- * Formatter coordinator — engine-agnostic.
- *
- * The coordinator is string-in/string-out (`formatCode`) plus the "which
- * formatter is active" state. Editor surfaces apply the result themselves as
- * their own changesets, so there is no provider to register with the editor
- * and no disposable to track.
- *
- * `activate()` selects the backend; Biome gets the project's config then,
- * Prettier per file at format time (see `prettierFormatter`). The backends themselves are imported dynamically so neither
- * Prettier's plugins nor the Biome bridge load until something formats.
+ * Engine-agnostic formatter coordinator: string in, string out (`formatCode`), plus which
+ * formatter is active. `activate()` hands Biome the project config up front; Prettier resolves per
+ * file. Both backends are imported dynamically, so neither loads until something formats.
  */
 
 import { watch } from 'vue'
@@ -31,13 +24,9 @@ async function activate(formatter: 'prettier' | 'biome'): Promise<void> {
 }
 
 /**
- * Format `source` and hand the result back as a string. Never throws — a
- * formatter that fails returns the input unchanged, so callers can apply the
- * result unconditionally.
- *
- * `languageId` is the plain language name (`typescript`, `vue`, `json`…) that
- * Prettier/Biome key their parsers off; it is deliberately not the CodeMirror
- * `LanguageId`.
+ * Never throws: a failing formatter returns the input unchanged, so callers can apply the result
+ * unconditionally. `languageId` is the plain name Prettier and Biome key their parsers off, not
+ * the CodeMirror `LanguageId`.
  */
 export async function formatCode(
   source: string,

@@ -206,7 +206,6 @@
                     :editor="editor"
                     :items="emojiItems"
                   />
-                  <!-- Selection-based drag handle: shown when text is selected in this tab -->
                   <UTooltip
                     v-if="hasSelection && proseStore.activeTabId === tab.id"
                     text="Drag selection to chat"
@@ -223,7 +222,6 @@
                       <span>Drag to chat</span>
                     </div>
                   </UTooltip>
-                  <!-- Register selection + TOC listeners on mount via editor instance -->
                   <template v-if="editor">
                     {{ registerEditor(editor, tab.id) }}
                   </template>
@@ -348,9 +346,8 @@ async function saveTab(id: string): Promise<void> {
   }
 }
 
-// ── Images (WS27-13) ───────────────────────────────────────────────────────
-// UEditor's own Image is swapped for one bound to the tab, so relative images
-// resolve against the doc's folder and paste/drop store into its assets/.
+// UEditor's own Image is swapped for one bound to the tab, so relative images resolve against the
+// doc's folder and paste or drop store into its assets/.
 
 const { imageExtension, onSourcePaste, onSourceDrop } = useProseImages()
 const extensionsByTab = new Map<string, Extensions>()
@@ -368,9 +365,8 @@ function extensionsFor(tabId: string): Extensions {
   return extensions
 }
 
-// ── Inline AI actions (WS27-14) ────────────────────────────────────────────
-// Bubble menu, slash items and the context menu all start a run through
-// useProseAi; the suggestion renders in the editor until accepted or rejected.
+// Bubble menu, slash items and the context menu all start a run through useProseAi; the suggestion
+// renders in the editor until accepted or rejected.
 
 const aiEnabled = computed(() => settingsStore.get('prose.ai.enabled') as boolean)
 const slashItems = computed(() => {
@@ -378,7 +374,7 @@ const slashItems = computed(() => {
   return aiEnabled.value ? [...items, aiItems] : items
 })
 
-/** What each rich block slash item inserts (WS27-17). */
+/** What each rich block slash item inserts. */
 const RICH_BLOCK_INSERTS: Record<
   ProseRichBlock,
   (chain: ReturnType<Editor['chain']>) => ReturnType<Editor['chain']>
@@ -429,8 +425,6 @@ function handlersFor(tabId: string): EditorCustomHandlers {
 function sourceView(tabId: string): EditorView | null {
   return sourceEditors.get(tabId)?.getEditor() ?? null
 }
-
-// ── Autosave and live reload (WS27-11) ─────────────────────────────────────
 
 const { flush: flushAutosave } = useProseSync(preserveView)
 
@@ -622,14 +616,11 @@ const splitterKey = computed(
 const closeConfirmOpen = ref(false)
 const tabToClose = ref<string | null>(null)
 
-// Track whether the active editor has a non-empty text selection
 const hasSelection = ref(false)
-// Store reference to selected text for use in drag handler
 const selectedText = ref('')
 // Defer blur-based clearing so dragstart can fire first
 let blurTimeout: ReturnType<typeof setTimeout> | undefined
 
-// Keep track of registered editors to avoid duplicate listeners
 const registeredEditors = new WeakSet<Editor>()
 // Live editor per tab, so the contents rail can read the active one's DOM.
 const editorsByTab = new Map<string, Editor>()
@@ -656,9 +647,8 @@ const tocTarget = computed(() => {
   return { container, scrollRoot: container.parentElement }
 })
 
-// ── Contents rail in source mode ────────────────────────────────────────────
-// Headings are parsed from the text; scroll-spy and navigation go through the
-// tab's CodeMirror view.
+// Headings are parsed from the text; scroll-spy and navigation go through the tab's CodeMirror
+// view.
 
 interface SourceEditor {
   getEditor: () => EditorView | null
@@ -677,7 +667,7 @@ function setSourceEditor(tabId: string, el: unknown): void {
   if (next && proseStore.revealMatch?.tabId === tabId) setTimeout(() => revealMatch(tabId), 0)
 }
 
-/** Put the caret at the end of a new doc's first line, its `# Title` (WS27-6). */
+/** Put the caret at the end of a new doc's first line, its `# Title`. */
 function focusTitle(tabId: string): void {
   if (proseStore.focusTitleTabId !== tabId) return
   proseStore.focusTitleTabId = null
@@ -693,7 +683,7 @@ function focusTitle(tabId: string): void {
   view.focus()
 }
 
-/** Select and scroll to a search hit's first match in a doc opened from search (WS27-7). */
+/** Select and scroll to a search hit's first match in a doc opened from search. */
 function revealMatch(tabId: string): void {
   const request = proseStore.revealMatch
   const tab = proseStore.getTab(tabId)
@@ -820,7 +810,6 @@ function registerEditor(editor: Editor, tabId: string): undefined {
   })
 
   editor.on('selectionUpdate', () => {
-    // Only track selection state for the currently active tab
     if (proseStore.activeTabId !== tabId) return
     const { selection } = editor.state
     if (selection.empty) {
@@ -955,7 +944,6 @@ const docTabs = computed<DocTab[]>(() =>
 
 function onTabSelect(id: string): void {
   proseStore.setActive(id)
-  // Clear selection state when switching tabs
   hasSelection.value = false
   selectedText.value = ''
 }

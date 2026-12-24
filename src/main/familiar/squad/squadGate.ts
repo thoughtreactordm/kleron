@@ -1,7 +1,6 @@
-// familiar/squad/squadGate.ts — the hard-lines gate for a session that starts
-// in a squad worktree (spec-familiar-squad §6.1, §6.2). Resolves the paths a
-// Familiar never writes, which need Electron, the worktree's branch and the
-// job's allowance, and leaves the deciding to `hardLines.ts`.
+// The hard-lines gate for a session that starts in a squad worktree. Resolves the paths a Familiar
+// never writes, which need Electron, the worktree's branch and the job's allowance; `hardLines.ts`
+// makes the decision.
 
 import { isMac } from '@shared/platform'
 import { app } from 'electron'
@@ -27,7 +26,7 @@ function installDirs(): string[] {
   return [isMac() ? path.resolve(resources, '..', '..') : path.dirname(resources)]
 }
 
-/** Everything a job in `wt` may not write (R3). */
+/** Everything a job in `wt` may not write. */
 export function squadProtectedPaths(wt: SquadWorktree): string[] {
   const userData = app.getPath('userData')
   return [
@@ -61,8 +60,8 @@ export function setSquadSpendCheck(check: ((worktree: string) => boolean) | null
 }
 
 /**
- * Whether a Familiar's jobs only read (`code: false` in its file, R35). Set
- * while the squad runs (`squadMain.ts`), from its roster.
+ * Whether a Familiar's jobs only read (`code: false` in its file). Set while the squad runs
+ * (`squadMain.ts`), from its roster.
  */
 let readOnlyCheck: ((familiar: string) => boolean) | null = null
 

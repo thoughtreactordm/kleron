@@ -128,9 +128,9 @@ export function createTurns(c: TurnsContext) {
       // timer counting from this now-dead session.
       useUsageStore().clearForConversation(id)
 
-      // Reset the live state in place (rather than delete) so a bound panel that renders this
-      // conversation immediately shows an empty transcript instead of falling through to the shared
-      // draft state.
+      // Resets the live state in place rather than deleting it, so a bound panel showing this
+      // conversation renders an empty transcript instead of falling through to the shared draft
+      // state.
       resetViewState(id)
     }
 
@@ -238,16 +238,15 @@ export function createTurns(c: TurnsContext) {
     const stopTerminal = state.streamingTurnTerminalId ?? state.activeTerminalId
     if (!stopTerminal) return ''
 
-    // All of this belongs to the conversation that owns the stopped terminal, not always the
-    // caller's `state`.
-    // Drain buffered parts before the soft stop below discards them: a part that arrived with the
-    // Stop still counts as output.
+    // This belongs to the conversation that owns the stopped terminal, not always the caller's
+    // `state`. Drain buffered parts before the soft stop discards them: a part that arrived with
+    // the Stop still counts as output.
     applyBufferedParts(stopTerminal)
     const found = findStreamingMessage(stopTerminal)
     const owner = found?.state ?? state
 
-    // Capture the prompt before any completeAgentMessage call, which clears lastSubmittedPrompt for
-    // the focused conversation.
+    // Capture the prompt before any completeAgentMessage call, which clears lastSubmittedPrompt on
+    // the owning conversation.
     const prompt = owner.lastSubmittedPrompt
 
     let mark: { kind: StopMarkKind; at: number; after: string; convKey: string } | null = null

@@ -1,36 +1,14 @@
 /*
- * The bridge: Kleron tokens in, Tailwind and Nuxt UI variables out.
- *
- * This file is why a theme swap touches zero component code. Components render
- * against Nuxt UI's semantic classes — `text-highlighted`, `bg-elevated`,
- * `border-default` — and Tailwind's utilities. Neither knows a colour.
- * Assigning the variables those classes resolve to, from the token layer, is
- * what makes the whole surface themeable without an edit.
- *
- * Nothing here declares a value. Every right-hand side is a `--kleron-*`
- * custom property that `applyTheme.ts` writes at runtime, so there is exactly
- * one place a colour can enter the app. The one exception is the `@property`
- * floor for the length tokens below.
- *
- * The variable block is deliberately unlayered: Nuxt UI declares its own
- * `--ui-*` defaults inside `@layer theme`, and an unlayered declaration beats
- * any layered one regardless of order or specificity. The element rules at the
- * bottom are the opposite case and sit in `@layer base`, so a component's own
- * `font-bold` or `font-mono` utility still wins over the role default.
+ * Maps Kleron tokens onto Nuxt UI and Tailwind variables, so a theme swap touches no component
+ * code. Right-hand sides are `--kleron-` custom properties that `applyTheme.ts` writes. The block
+ * is unlayered to beat Nuxt UI's `@layer theme`; element rules in `@layer base` let component
+ * utilities win.
  */
 
 /*
- * The length tokens the ladders below multiply. Unregistered, a value that is
- * not a length (a bare `0`, junk from an old cache) makes every `calc()` built
- * on it invalid at computed-value time, which drops each consumer to its
- * initial value: square corners by accident, and a 0px-long sash bar wherever a
- * radius is used as an inset. Registered as `<length>`, an invalid value falls
- * back to `initial-value` instead, so the ladders always compute.
- *
- * `resolveTheme` already rejects non-lengths before they get here; this is the
- * floor for the boot replay of a stale cache and anything else that bypasses
- * it. The initial values are the default theme's (0.25rem and 1rem), in px
- * because `initial-value` must be computationally independent.
+ * Registers the length tokens the ladders multiply as `<length>`. Unregistered, a bare `0` or junk
+ * from a stale cache makes every `calc()` built on them invalid; registered, an invalid value
+ * falls back to `initial-value`, the default theme's 0.25rem and 1rem in px.
  */
 @property --kleron-shape-radius {
   syntax: '<length>';
@@ -144,7 +122,6 @@
   --ui-error: var(--kleron-accent-error);
   --ui-neutral: var(--kleron-color-neutral-500);
 
-  /* Surfaces, text weights and borders. */
   --ui-bg: var(--kleron-surface-base);
   --ui-bg-muted: var(--kleron-surface-muted);
   --ui-bg-elevated: var(--kleron-surface-elevated);
@@ -166,8 +143,7 @@
   --ui-border-inverted: var(--kleron-border-inverted);
 
   /*
-   * Shape. `rounded-lg` compiles to `var(--radius-lg)`, so redefining the
-   * ladder from one base re-shapes every rounded thing in the app. The
+   * `rounded-lg` compiles to `var(--radius-lg)`, so one base re-shapes every rounded element. The
    * multipliers are Tailwind's own ratios against its 0.25rem `--radius-sm`.
    */
   --ui-radius: var(--kleron-shape-radius);
@@ -181,18 +157,9 @@
   --radius-4xl: calc(var(--kleron-shape-radius) * 8);
 
   /*
-   * Tab corners and their flares share one radius: a step up the ladder from
-   * the base, so they sit between the controls and the card. Capped so a large
-   * base radius cannot round a 32px tab into a pill, or push a flare past the
-   * next tab's padding into its label. The flare side, r + min(r, hairline),
-   * covers the tab's 1px side border, and min() makes the flare vanish at
-   * radius 0 (spaced-panels §9.4). On :root, not the dock, so tab joins
-   * elsewhere (the top menu, portaled sheets) inherit them.
-   *
-   * `--kleron-hairline` is one rendered 1px border in CSS px, kept in step
-   * with the device pixel ratio by useThemeSync (0.8px at 125%). Tab chrome
-   * offsets that must land on a border use it rather than a literal 1px,
-   * which is 1.25 device px at 125% while the border snaps to 1.
+   * Tab corners and flares share one radius, capped at min(radius-lg, 10px) so a large base cannot
+   * round a 32px tab into a pill. Border-aligned offsets use `--kleron-hairline`, kept at one
+   * rendered 1px by useThemeSync (0.8px at 125%).
    */
   --kleron-hairline: 1px;
   --kleron-tab-radius: min(var(--radius-lg), 10px);
@@ -246,12 +213,9 @@
 }
 
 /*
- * Font roles.
- *
- * `--default-font-family` and `--default-mono-font-family` resolve at build
- * time through Tailwind's `--theme()` function, so overriding `--font-sans` and
- * `--font-mono` alone moves neither the body font nor preflight's `code`/`pre`
- * font. Both have to be set on the elements.
+ * `--default-font-family` and `--default-mono-font-family` resolve at build time through
+ * Tailwind's `--theme()`, so overriding `--font-sans` and `--font-mono` alone moves neither the
+ * body font nor preflight's `code` and `pre` font. Both must be set on the elements.
  */
 @layer base {
   body {

@@ -1,6 +1,6 @@
-// The `agy acp` contract helpers (WS40-3): the subscription gate, the in-band
-// executor error mapping, and model/mode selection from `configOptions`.
-// Shapes are from the WS40-4 probe (wiki `spike-agy-acp-probe`).
+// Tests for the `agy acp` contract helpers: the subscription gate, in-band executor error mapping,
+// and model and mode selection from `configOptions`. Shapes come from the probe, recorded in wiki
+// `spike-agy-acp-probe`.
 import { describe, expect, it } from 'vitest'
 import type { RequestPermissionRequest, SessionConfigOption } from '@agentclientprotocol/sdk'
 import type { ClientConnection, InitializeResponse } from '@agentclientprotocol/sdk'

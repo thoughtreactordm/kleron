@@ -23,7 +23,6 @@
     @dblclick.stop="emit('open', card)"
     @keydown="onRowKeydown"
   >
-    <!-- Priority glyph -->
     <div class="flex w-4 shrink-0 items-center justify-center">
       <LazyTooltip
         v-if="card.priority !== 'none'"
@@ -42,7 +41,6 @@
       </LazyTooltip>
     </div>
 
-    <!-- Mono workstream static ID -->
     <span
       v-if="showIdColumn"
       class="type-micro w-16 shrink-0 truncate font-mono tabular-nums text-dimmed"
@@ -51,7 +49,6 @@
       {{ card.workstreamId || '—' }}
     </span>
 
-    <!-- Title / inline rename -->
     <div class="min-w-0 flex-1">
       <UInput
         v-if="renaming"
@@ -74,7 +71,6 @@
       </span>
     </div>
 
-    <!-- Live signals: Blocked, Checks, Squad, Running / Merge Ready -->
     <div
       v-if="hasSignals"
       class="flex shrink-0 items-center gap-1.5"
@@ -165,7 +161,6 @@
       />
     </div>
 
-    <!-- Clickable PR pill -->
     <div
       v-if="card.prUrl"
       class="shrink-0"
@@ -426,7 +421,6 @@ function onRowKeydown(e: KeyboardEvent): void {
   }
 }
 
-// ── Inline rename (F2 or context menu Rename) ────────────────────────────────
 const renaming = computed(() => kanban.renamingCardId === props.card.taskId)
 const draftTitle = ref('')
 watch(renaming, (on) => {
@@ -463,7 +457,6 @@ async function commitRename(refocus: boolean): Promise<void> {
   }
 }
 
-// ── Relative updated timestamp ───────────────────────────────────────────────
 const updatedLabel = computed(() => {
   const then = Date.parse(props.card.updated)
   if (Number.isNaN(then)) return ''

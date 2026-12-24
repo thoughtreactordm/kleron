@@ -7,10 +7,9 @@ vi.mock('../windowBroadcast', () => ({ broadcast: () => {}, onBroadcast: () => (
 
 const { ClaudeStreamParser } = await import('../ClaudeStreamParser')
 
-// WS62-1 (spec-chat-compaction CC1, §4). The fixture is a real `/compact` run
-// captured from Claude Code 2.1.352 (`claude -p "/compact …" --resume <id>
-// --output-format stream-json --verbose`), trimmed of the command list and with
-// the summary text shortened.
+// The fixture is a real `/compact` run captured from Claude Code 2.1.352 (`claude -p "/compact …"
+// --resume <id> --output-format stream-json --verbose`), trimmed of the command list and with the
+// summary text shortened.
 
 function parse(lines: string[]): StreamEvent[] {
   const events: StreamEvent[] = []

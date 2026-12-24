@@ -19,8 +19,8 @@ import {
   type WorktreeInfo
 } from '../WorktreeService'
 
-// Real git against a temp repo: the point of WS24-11 is what lands in the
-// checkout's index, so mocking git would test nothing.
+// Real git against a temp repo: the point is what lands in the checkout's index, so mocking git
+// would test nothing.
 
 let repo: string
 

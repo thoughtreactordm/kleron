@@ -1,5 +1,3 @@
-// Permission modes, permission requests and their decisions (WS47-6).
-
 import { computed, reactive, toRaw } from 'vue'
 import { resolvePermissionMode } from '@shared/agents/chatBounds'
 import { adapterOf } from '@renderer/composables/useAgentConfig'
@@ -52,7 +50,6 @@ export function createPermissions(c: PermissionsContext) {
   }
   const permissionModes = reactive(new Map<string, PermissionMode>())
 
-  /** Clamp a mode to `chat.allowAutoPermission` for the conversation's brand (WS24-9). */
   function boundPermissionMode(convKey: string, mode: PermissionMode): PermissionMode {
     const agent = agentConfigFor(convKey)
     return resolvePermissionMode(
@@ -69,10 +66,9 @@ export function createPermissions(c: PermissionsContext) {
   function storedPermissionMode(convKey: string): PermissionMode {
     const override = permissionModes.get(convKey)
     if (override) return override
-    // HTTP-agentic brands have their own selector now, but must NOT inherit the
-    // global sticky default the user set for another brand (e.g. flipping Claude
-    // to Auto). Default them to 'default' (prompt) so writes stay gated until the
-    // user opts into Auto on the Ollama composer itself.
+    // HTTP-agentic brands must NOT inherit the global sticky default (for example Auto set for
+    // Claude). They default to 'default' (prompt), so writes stay gated until the user opts into
+    // Auto on the Ollama composer itself.
     if (isHttpAgenticConv(convKey)) return 'default'
     // Otherwise fall back to the persisted default (chat.permissionMode) so the
     // mode the user last left the composer in survives restarts and seeds any
@@ -101,7 +97,6 @@ export function createPermissions(c: PermissionsContext) {
     return getPermissionMode(keyFor(convId))
   }
 
-  /** Set a specific conversation's permission mode (mirrors the focused setter). */
   function setPermissionModeFor(
     convId: string | null,
     requested: PermissionMode,
@@ -120,13 +115,11 @@ export function createPermissions(c: PermissionsContext) {
     if (mode === 'auto') autoAllowPending(convKey)
   }
 
-  /** Focused conversation's permission mode (writable view for the composer). */
   const focusedPermissionMode = computed<PermissionMode>({
     get: () => permissionModeFor(_currentConvId.value),
     set: (mode) => setPermissionModeFor(_currentConvId.value, mode)
   })
 
-  /** Auto-allow a conversation's queued generic tool requests (Auto-mode drain). */
   function autoAllowPending(convKey: string): void {
     const list = pendingPermissions.get(convKey)
     if (!list) return
@@ -143,14 +136,11 @@ export function createPermissions(c: PermissionsContext) {
     }
   }
 
-  // Cycle order for the keyboard-shortcut / command-palette mode toggle.
   const PERMISSION_MODE_CYCLE: PermissionMode[] = ['default', 'auto', 'plan']
 
   /**
-   * Advance the focused conversation's permission mode to the next in the
-   * cycle. Brand-aware: only cycles through the modes the selected agent's
-   * adapter exposes (Codex skips 'default', offering Auto ⇄ Plan), minus Auto
-   * when `chat.allowAutoPermission` is off.
+   * Brand-aware: cycles only through the modes the selected agent's adapter exposes (Codex skips
+   * 'default', offering Auto and Plan), minus Auto when `chat.allowAutoPermission` is off.
    */
   function cyclePermissionMode(): PermissionMode {
     const adapter = selectedAgent.value ? adapterOf(selectedAgent.value) : undefined
@@ -199,7 +189,6 @@ export function createPermissions(c: PermissionsContext) {
     focusedPermissionMode.value = 'auto'
   }
 
-  /** The brand driving a conversation, from its most recent branded message. */
   function conversationBrand(convKey: string): AgentBrand | undefined {
     const state = convStates.get(convKey)
     if (!state) return undefined
@@ -211,10 +200,9 @@ export function createPermissions(c: PermissionsContext) {
   }
 
   /**
-   * True when a conversation runs on the in-process HTTP-agentic loop
-   * (Ollama/OpenRouter/Kimi). These brands expose no permission-mode selector, so
-   * Auto isn't a state the user can see or control for them — callers use this to
-   * avoid silently auto-approving and to remember "always allow" per-tool instead.
+   * True when a conversation runs on the in-process HTTP-agentic loop (Ollama, OpenRouter, Kimi).
+   * These brands expose no permission-mode selector, so callers must avoid silently auto-approving
+   * and remember "always allow" per tool instead.
    */
   function isHttpAgenticConv(convKey: string): boolean {
     const b = conversationBrand(convKey)
@@ -235,7 +223,6 @@ export function createPermissions(c: PermissionsContext) {
     return !req.options || !!defaultOptionId(req.options, 'allow')
   }
 
-  /** Record an agent-side model/mode change against its conversation. */
   function ingestAgentConfig(terminalId: string, config: AgentConfigReport): void {
     const convKey = ownerKeyOf(terminalId)
     if (!convKey) return
@@ -247,14 +234,12 @@ export function createPermissions(c: PermissionsContext) {
     return readState(convId).agentReportedConfig
   }
 
-  /** Route an incoming permission request to its owning conversation's queue. */
   function ingestPermissionRequest(terminalId: string, req: PermissionRequest): void {
     const convKey = ownerKeyOf(terminalId)
     if (!convKey) return
-    // Tiered gating. Questions and plan exits always need a human, so they
-    // surface as cards regardless of mode. Other gated tools are silently
-    // allowed when the thread is in Auto mode OR the specific tool was marked
-    // "always allow" (agents.mcp.alwaysAllow) on a prior prompt.
+    // Tiered gating: questions and plan exits always surface as cards, whatever the mode. Other
+    // gated tools are silently allowed in Auto mode, or when the tool is in
+    // `agents.mcp.alwaysAllow`.
     const interactive = req.toolName === 'AskUserQuestion' || req.toolName === 'ExitPlanMode'
     const needsCard = interactive || !autoAllowable(req)
     const alwaysAllowed =
@@ -274,12 +259,10 @@ export function createPermissions(c: PermissionsContext) {
       return
     }
     const list = pendingPermissions.get(convKey) ?? []
-    if (list.some((r) => r.requestId === req.requestId)) return // de-dupe
-    // Claude's native AskUserQuestion / ExitPlanMode path does not go through
-    // the MCP broker. Cap interactive cards at one live card so a parallel
-    // batch cannot stack questionnaires the way Grok/Cursor did via MCP.
-    // Generic gated tools (writes, etc.) may still queue — that's the CLI's
-    // existing permission UX.
+    if (list.some((r) => r.requestId === req.requestId)) return
+    // Claude's native AskUserQuestion and ExitPlanMode skip the MCP broker. Cap interactive cards
+    // at one live card, so a parallel batch cannot stack questionnaires as Grok and Cursor did via
+    // MCP. Generic gated tools may still queue.
     if (
       interactive &&
       list.some((r) => r.toolName === 'AskUserQuestion' || r.toolName === 'ExitPlanMode')
@@ -296,9 +279,9 @@ export function createPermissions(c: PermissionsContext) {
   }
 
   /**
-   * Hand a chat event to main's notifications layer (spec-notifications §3.2),
-   * which decides whether it shows. Reads the owning conversation, never the
-   * focused one. A draft has no row for a click to open, so it stays quiet.
+   * Hand a chat event to main's notifications layer, which decides whether it shows. Reads the
+   * owning conversation, never the focused one. A draft has no row for a click to open, so it
+   * stays quiet.
    */
   function notifyChatEvent(convKey: string, event: ChatNotificationEvent): void {
     if (convKey === DRAFT_KEY) return
@@ -315,15 +298,14 @@ export function createPermissions(c: PermissionsContext) {
     )
   }
 
-  /** A turn finished for real: a streaming bubble is still open to complete. */
   function notifyTurnComplete(terminalId: string): void {
     const found = c.findStreamingMessage(terminalId)
     if (found) notifyChatEvent(found.convKey, { type: 'turnComplete' })
   }
 
-  // Dev fixture (WS28-3): queue a synthetic option-list card on the focused
-  // thread, e.g. `__kleronPermissionFixture()` or `__kleronPermissionFixture('policy')`.
-  // The chosen optionId shows in main's `[ipc] respondToPermission reached` log.
+  // Dev fixture: queue a synthetic option-list card on the focused thread, e.g.
+  // `__kleronPermissionFixture()` or `__kleronPermissionFixture('policy')`. The chosen optionId
+  // shows in main's `[ipc] respondToPermission reached` log.
   if (import.meta.env.DEV) {
     ;(window as unknown as Record<string, unknown>).__kleronPermissionFixture = (
       variant: 'options' | 'always-only' | 'policy' = 'options'
@@ -351,7 +333,6 @@ export function createPermissions(c: PermissionsContext) {
     }
   }
 
-  /** Persist a tool name to the always-allow list (silent-approve on future prompts). */
   function addAlwaysAllowTool(toolName: string): void {
     const list = (settingsStore.get('agents.mcp.alwaysAllow') as string[]) ?? []
     if (list.includes(toolName)) return
@@ -365,7 +346,6 @@ export function createPermissions(c: PermissionsContext) {
     return count
   }
 
-  /** Remove a resolved/cancelled request from a conversation's queue. */
   function dropPermission(convKey: string, requestId: string): void {
     const list = pendingPermissions.get(convKey)
     if (!list) return
@@ -380,13 +360,9 @@ export function createPermissions(c: PermissionsContext) {
   }
 
   /**
-   * Answer a pending permission request and write the decision to the CLI.
-   * `convKey` is the conversation id (which is also the stream conversationId).
-   *
-   * Resolves true when the decision could NOT be delivered in-band — the
-   * agent's MCP client abandons a tool call after 60s, so any card the user
-   * sat with for longer answers into a dead request. The caller must then
-   * replay the decision as a user turn (see ChatPermissionPrompt's `resume`).
+   * Resolves true when the decision could NOT be delivered in-band, since the agent's MCP client
+   * abandons a tool call after 60s. The caller must then replay the decision as a user turn
+   * (ChatPermissionPrompt's `resume`).
    */
   async function respondToPermission(
     convKey: string,
@@ -396,9 +372,8 @@ export function createPermissions(c: PermissionsContext) {
   }
 
   /**
-   * `respondToPermission`, reporting how the decision landed. The card only
-   * needs `resume`; the Hub's inbox (H36) answers away from the thread, so it
-   * reports `lost` too.
+   * `respondToPermission`, reporting how the decision landed. The card only needs `resume`; the
+   * Hub's inbox answers away from the thread, so it also reports `lost`.
    */
   async function deliverPermission(
     convKey: string,
@@ -421,9 +396,9 @@ export function createPermissions(c: PermissionsContext) {
     }
     dropPermission(convKey, decision.requestId)
     if (convKey === DRAFT_KEY) return 'delivered' // no live session backs the draft thread
-    // Strip any Vue reactive Proxies from updatedInput before IPC serialization.
-    // Reactive Proxies stored in a reactive Map are lazily wrapped — spreading
-    // them produces nested Proxies that fail Electron's structured-clone step.
+    // Strip Vue reactive Proxies from updatedInput before IPC. Proxies held in a reactive Map are
+    // lazily wrapped, so spreading them yields nested Proxies that fail Electron's
+    // structured-clone step.
     const safeDecision = decision.updatedInput
       ? { ...decision, updatedInput: JSON.parse(JSON.stringify(toRaw(decision.updatedInput))) }
       : decision
@@ -437,7 +412,6 @@ export function createPermissions(c: PermissionsContext) {
     }
   }
 
-  /** Allow or deny a gated tool off its card (the Hub's inbox, H36). */
   function decidePermission(
     convKey: string,
     requestId: string,
@@ -466,7 +440,6 @@ export function createPermissions(c: PermissionsContext) {
     }
   }
 
-  /** Allow a gated tool to run with its original (or overridden) input. */
   function allowPermission(
     convKey: string,
     requestId: string,
@@ -480,12 +453,10 @@ export function createPermissions(c: PermissionsContext) {
     })
   }
 
-  /** Deny a gated tool, optionally with feedback shown to the agent. */
   function denyPermission(convKey: string, requestId: string, message?: string): Promise<boolean> {
     return respondToPermission(convKey, { requestId, behavior: 'deny', message })
   }
 
-  /** Answer an option-list request with one of its agent-supplied options. */
   function choosePermissionOption(
     convKey: string,
     requestId: string,
@@ -504,10 +475,9 @@ export function createPermissions(c: PermissionsContext) {
   }
 
   /**
-   * Answer an AskUserQuestion request. The CLI reads the user's selection from
-   * the tool input's `answers` map (question text → chosen label); `annotations`
-   * carries optional free-text notes per question. We merge them onto the
-   * original input and allow the tool to run.
+   * The CLI reads the selection from the tool input's `answers` map (question text to chosen
+   * label); `annotations` carries optional per-question notes. Both are merged onto the original
+   * input before the tool is allowed to run.
    */
   function answerQuestions(
     convKey: string,
@@ -525,21 +495,9 @@ export function createPermissions(c: PermissionsContext) {
   }
 
   /**
-   * Record a live permission decision (plan approve/reject, AskUserQuestion
-   * answer) into the transcript. These decisions are made MID-TURN — the agent
-   * is still streaming when the user clicks — so this splits the turn:
-   *
-   *  1. Freeze the in-flight agent bubble so the agent's continued response can't
-   *     keep appending to it. When `planDecision` is given, the bubble's
-   *     ExitPlanMode parts collapse into a single LOCKED plan card (so the
-   *     approved/rejected plan stays visible but can never be re-approved).
-   *  2. Echo the user's decision as a user message AFTER the frozen bubble.
-   *  3. Open a fresh agent bubble so the continuation renders BELOW the echo
-   *     instead of above it.
-   *
-   * Must run BEFORE the permission is resolved (allow/deny), so the frozen
-   * bubble still sees ExitPlanMode as pending and treats the plan as handled
-   * live. Falls back to a plain echo if there is no active streaming turn.
+   * Records a mid-turn plan or question decision: freezes the streaming bubble (a plan locks when
+   * `planDecision` is set), echoes the decision, opens a fresh bubble below it. Runs before the
+   * permission resolves; with no streaming turn, it only echoes.
    */
   function recordPermissionDecision(
     convKey: string,
@@ -554,10 +512,8 @@ export function createPermissions(c: PermissionsContext) {
     const agentIcon = streamingMsg?.agentIcon
     const model = agentActivity.get(convKey)?.model ?? ''
 
-    // 1. Freeze the in-flight bubble (collapses the plan into a locked card).
     if (termId) c.completeAgentMessage(termId, false, undefined, planDecision)
 
-    // 2. Echo the decision as a user message after the frozen bubble.
     const echo: ChatMessage = {
       id: crypto.randomUUID(),
       role: 'user',
@@ -574,7 +530,6 @@ export function createPermissions(c: PermissionsContext) {
       c.persistMessage(convKey, echo).catch(reportPersistFailure('permission decision echo'))
     }
 
-    // 3. Open a fresh agent bubble so the continuation renders below the echo.
     if (termId) c.startAgentMessage(termId, agentLabel, agentIcon, model, streamingMsg?.brand)
   }
 

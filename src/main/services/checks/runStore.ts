@@ -1,10 +1,6 @@
-// =============================================================================
-// Check run persistence (WS43-7) — storage-agnostic, like taskWorktreeBindings
-// =============================================================================
-// The runner writes through a small `CheckRunStore`. Production wires the
-// per-project chat.db (`check_runs`, migration 022); tests wire memory or
-// node:sqlite. Only a capped tail of each check's output is kept here.
-// =============================================================================
+// Persists check runs through a small `CheckRunStore`, kept storage-agnostic like
+// taskWorktreeBindings. Production wires the per-project chat.db (`check_runs`, migration 022);
+// tests wire memory or node:sqlite. Only a capped tail of each check's output is kept.
 
 import type Database from 'better-sqlite3'
 import type { CheckRun } from '../../../shared/checks'

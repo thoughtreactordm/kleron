@@ -1,10 +1,6 @@
-// =============================================================================
-// useInsightsHost — mutually exclusive coordinator for Insights (BR2)
-// =============================================================================
-// Single code path used by the Browser toolbar, <InsightsContent>, standalone
-// InsightsPanel, and command palette actions. Enforces strict mutual exclusion
-// per space: `hostMode` is always one of 'closed' | 'docked' | 'panel'.
-// =============================================================================
+// Single code path for the Browser toolbar, InsightsContent, the standalone InsightsPanel and
+// palette actions. Enforces mutual exclusion per space: `hostMode` is always one of 'closed',
+// 'docked' or 'panel'.
 
 import { useInsightsFeedStore, type InsightsTab } from '@renderer/stores/insightsFeed'
 import { useLayoutStore } from '@renderer/stores/layout'

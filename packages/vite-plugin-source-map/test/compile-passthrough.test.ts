@@ -1,14 +1,7 @@
 /**
- * Compile-passthrough regression test.
- *
- * Runs every .vue file in kleron's renderer through the vendored plugin's
- * Vue adapter + magic-string transform, then feeds the result into Vue's own
- * @vue/compiler-sfc pipeline. If Vue's compiler rejects our output, the plugin
- * is broken.
- *
- * This is the regression bar from Spike 2 (originally 28/28). The file count
- * may grow as the project evolves — the assertion is "all files pass", not a
- * fixed number.
+ * Runs every .vue file in the renderer through the vendored Vue adapter and magic-string
+ * transform, then through @vue/compiler-sfc; if Vue rejects the output, the plugin is broken. The
+ * assertion is that all files pass, not a fixed count.
  */
 
 import { describe, it, expect } from 'vitest'
@@ -65,11 +58,9 @@ describe('compile-passthrough — all .vue files survive transform + SFC compile
       const code = readFileSync(fullPath, 'utf-8')
       const transformed = transformWithAdapter(code, rel)
 
-      // Step 1: SFC parse
       const { descriptor, errors: parseErrors } = sfcParse(transformed, { filename: rel })
       expect(parseErrors, `SFC parse errors in ${rel}`).toHaveLength(0)
 
-      // Step 2: Template compile
       if (descriptor.template) {
         const templateResult = compileTemplate({
           source: descriptor.template.content,
@@ -83,7 +74,6 @@ describe('compile-passthrough — all .vue files survive transform + SFC compile
         ).toHaveLength(0)
       }
 
-      // Step 3: Script compile
       if (descriptor.scriptSetup || descriptor.script) {
         expect(() => compileScript(descriptor, { id: 'compile-passthrough-test' })).not.toThrow()
       }

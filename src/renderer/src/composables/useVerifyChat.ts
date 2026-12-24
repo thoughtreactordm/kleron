@@ -1,7 +1,6 @@
-// composables/useVerifyChat.ts — a chat-run card's Verify failures (WS43-9).
-// A bounce sends the digest into the card's chat as a follow-up turn (K48):
-// queued behind a running turn, so the owner can still interrupt. Stuck (K49)
-// posts the three ways out in that chat and sends nothing.
+// A chat-run card's Verify failures. A bounce sends the digest into the card's chat as a follow-up
+// turn, queued behind a running turn so the owner can still interrupt. Stuck posts the three ways
+// out in that chat and sends nothing.
 
 import { verifyFollowUp, type VerifyChatEvent } from '@shared/checks'
 import type { ChatMessage } from '@renderer/types'

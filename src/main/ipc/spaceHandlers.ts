@@ -1,6 +1,5 @@
-// Space registry IPC (WS35-1): spaces:list / upsert / setPinned / setFamiliarsOff / reorderPins /
-// rename / remove / reveal. Every change broadcasts `spaces:changed` so each
-// window's mirror (useSpacesStrip) re-reads the list.
+// Space registry IPC. Every change broadcasts `spaces:changed` so each window's mirror
+// (useSpacesStrip) re-reads the list.
 import { existsSync } from 'fs'
 import { shell } from 'electron'
 import { store } from '../store'
@@ -35,17 +34,16 @@ export function findSpaceId(input: Pick<SpaceUpsert, 'kind' | 'location'>): Spac
 }
 
 /**
- * Record that main opened a space (WS35-9): bumps or mints its registry entry,
- * whose id becomes the live space's id. The renderer's own `recordSpace` after
- * an open finds the same entry.
+ * Record that main opened a space: bumps or mints its registry entry, whose id becomes the live
+ * space's id. The renderer's own `recordSpace` after an open finds the same entry.
  */
 export function recordSpaceOpen(input: SpaceUpsert): SpaceEntry {
   return changed(registry.upsert(input))
 }
 
 /**
- * The live set saved at the last quit (WS35-18, H26), and the legacy
- * `activeProject` pointer a build before it left, for the boot restore.
+ * The live set saved at the last quit, and the legacy `activeProject` pointer a build before it
+ * left, for the boot restore.
  */
 export function savedLiveSpaces(): {
   saved: PersistedLiveSpaces | null
@@ -57,17 +55,14 @@ export function savedLiveSpaces(): {
   }
 }
 
-/** Save the live set for the next launch. */
 export function saveLiveSpaces(live: PersistedLiveSpaces): void {
   store.set('liveSpaces', live)
 }
 
-/** The registered space with this id, if any. */
 export function getSpaceEntry(id: SpaceId): SpaceEntry | null {
   return registry.list().find((e) => e.id === id) ?? null
 }
 
-/** Display name of the registered local space matching `folderPath`, if any. */
 export function findSpaceNameByPath(folderPath: string): string | null {
   const match = registry
     .list()
@@ -75,14 +70,14 @@ export function findSpaceNameByPath(folderPath: string): string | null {
   return match?.name?.trim() || null
 }
 
-/** Whether Suspend parked this space (H24). False for an unknown id. */
+/** Whether Suspend parked this space. False for an unknown id. */
 export function isSpaceSuspended(id: SpaceId): boolean {
   return registry.list().find((e) => e.id === id)?.suspended === true
 }
 
 /**
- * Park a space after Suspend, or drop it back to Inactive (H24). A space no
- * longer in the registry (removed while it was live) is left alone.
+ * Park a space after Suspend, or drop it back to Inactive. A space no longer in the registry
+ * (removed while it was live) is left alone.
  */
 export function setSpaceSuspended(id: SpaceId, suspended: boolean): void {
   const entry = registry.list().find((e) => e.id === id)
@@ -91,7 +86,7 @@ export function setSpaceSuspended(id: SpaceId, suspended: boolean): void {
 }
 
 export function registerSpaceHandlers(): void {
-  // Hub-chat tools name their space through the registry (spec-hub H30).
+  // Hub-chat tools name their space through the registry.
   setSpaceEntriesSource(() => registry.list())
   // Migrate the old recents lists at startup, before any window asks.
   try {
@@ -101,8 +96,8 @@ export function registerSpaceHandlers(): void {
   }
 
   handleIpc('spaces:list', () => registry.list())
-  // The live spaces' status, for `kleron_spaces_list` (WS35-23). The Hub lives
-  // in the main window only, so only its report counts.
+  // The live spaces' status, for `kleron_spaces_list`. The Hub lives in the main window only, so
+  // only its report counts.
   onIpcMessage('spaces:set-status', (event, reports: SpaceStatusReport[]) => {
     if (event.sender !== getMainWindow()?.webContents) return
     if (Array.isArray(reports)) setSpaceStatusReports(reports)

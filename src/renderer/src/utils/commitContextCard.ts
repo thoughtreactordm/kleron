@@ -7,7 +7,6 @@ export interface CommitRef {
   date: string
 }
 
-/** Build a pinnable context card for a commit. */
 export function buildCommitContextCard(commit: CommitRef, panelId: string): ContextCard {
   const short = commit.fullHash.slice(0, 7)
   return {
@@ -25,7 +24,6 @@ export function buildCommitContextCard(commit: CommitRef, panelId: string): Cont
   }
 }
 
-/** Load a commit onto a drag so it can be dropped into chat as a context card. */
 export function setCommitDragData(event: DragEvent, commit: CommitRef, panelId: string): void {
   if (!event.dataTransfer) return
   const card = buildCommitContextCard(commit, panelId)

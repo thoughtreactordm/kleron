@@ -16,7 +16,6 @@ interface FakeSource {
   listenerCount: () => number
 }
 
-/** A scriptable SettleSource: tests fire events and resolve probes by hand. */
 function fakeSource(opts: { busy?: () => boolean } = {}): FakeSource {
   const listeners = new Map<SettleEvent, Set<() => void>>()
   const probes: FakeSource['probes'] = []

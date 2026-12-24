@@ -30,7 +30,7 @@ describe('SquadRoster', () => {
     expect(squad.familiars[0].avatar).toEqual({ species: 'frog', color: 'orange', accent: 'amber' })
     expect(squad.familiars[1].avatar).toEqual({ species: 'owl', color: 'slate' })
     expect(squad.familiars[2].avatar).toEqual({ species: 'rabbit', color: 'violet' })
-    // Pastel stone until the avatar kit has a white (U20).
+    // Pastel stone until the avatar kit has a white.
     expect(squad.familiars[3].avatar).toEqual({ species: 'cat', color: 'stone', tone: 'pastel' })
     expect(squad.broken).toEqual([])
     expect(squad.removedBuiltIns).toEqual([])

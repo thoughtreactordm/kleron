@@ -11,18 +11,9 @@ import { notifyError } from '@renderer/utils/notifyError'
 import { loadReviewSides, notifyLeftOutOfReview } from '@renderer/utils/readWorkingTreeSide'
 
 /**
- * Worktree operations (Preview / Review / Merge / Discard) for a single
- * worktree, reusable wherever a worktree surfaces — the Agents panel run cards
- * (C4) being the first consumer.
- *
- * This is the standalone worktree-operations layer. It is intentionally free of
- * any panel-UI state coupling — worktree filtering / selection is a panel
- * concern, not a worktree operation — so the operations stay reusable across any
- * surface that lists worktrees.
- *
- * The discard confirmation dialog state is owned per-consumer (each caller
- * renders its own `WorktreeDiscardDialog`); only one is ever open at a time
- * since a Delete click targets a single run's worktree.
+ * Worktree operations (Preview, Review, Merge, Discard) for one worktree, free of panel-UI state.
+ * Each consumer renders its own WorktreeDiscardDialog; only one is open at a time, since a Delete
+ * click targets a single run's worktree.
  */
 interface WorktreeActions {
   discardDialogOpen: Ref<boolean>
@@ -44,11 +35,9 @@ export function useWorktreeActions(): WorktreeActions {
   const gitStore = useGitStore()
   const toast = useToast()
 
-  // ── Discard confirmation dialog ──────────────────────────────────────────
   const discardDialogOpen = ref(false)
   const discardTarget = ref<WorktreeInfo | null>(null)
 
-  /** Preview: install deps + run the worktree's `dev` script in a terminal. */
   async function previewWorktree(wt: WorktreeInfo): Promise<void> {
     try {
       const pkgPath = wt.path.replace(/\\/g, '/') + '/package.json'
@@ -88,7 +77,6 @@ export function useWorktreeActions(): WorktreeActions {
     }
   }
 
-  /** Review: load the worktree's diff into the review store. */
   async function reviewWorktree(wt: WorktreeInfo): Promise<void> {
     try {
       const diff = await window.api.worktreeGetDiff(wt.branch, wt.path)
@@ -142,7 +130,6 @@ export function useWorktreeActions(): WorktreeActions {
     }
   }
 
-  /** Merge: merge the worktree branch into the base, then clean it up. */
   async function mergeWorktree(wt: WorktreeInfo): Promise<void> {
     try {
       const result = await window.api.worktreeMerge(wt.branch, wt.path)
@@ -156,7 +143,6 @@ export function useWorktreeActions(): WorktreeActions {
           icon: 'i-tabler-check'
         })
       } else if (result.success && !result.merged) {
-        // No changes — auto-clean the worktree.
         await window.api.worktreeDiscard(wt.path, wt.branch)
         worktreesStore.remove(wt.id)
         toast.add({
@@ -191,13 +177,11 @@ export function useWorktreeActions(): WorktreeActions {
     terminalStore.setActive(terminalId)
   }
 
-  /** Open the discard confirmation dialog for a worktree. */
   function openDiscardDialog(wt: WorktreeInfo): void {
     discardTarget.value = wt
     discardDialogOpen.value = true
   }
 
-  /** Confirm discard: removes the worktree dir + branch in the background. */
   function confirmDiscard(): void {
     if (!discardTarget.value) return
     const wt = discardTarget.value

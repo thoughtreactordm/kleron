@@ -1,5 +1,5 @@
 <template>
-  <!-- Read-only (spec-settings-inventories § MCP servers): no switch, no ⋯. -->
+  <!-- Read-only: no switch, no ⋯. -->
   <InventoryList
     ref="listRef"
     description="Read from Claude Code, Codex config, and active Kleron widget companions."

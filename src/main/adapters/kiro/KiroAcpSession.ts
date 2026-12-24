@@ -1,21 +1,7 @@
 /**
- * KiroAcpSession: Kiro CLI chat over ACP, one `kiro-cli acp` process per
- * Kleron conversation (spec `kiro-cli-acp-integration`, "Runtime shape"), on
- * the shared {@link AcpChatSession}. This file is what Kiro does differently:
- *
- * - **V3 gate**: `initialize` must advertise `_meta.kiro.replayMarking`, and
- *   replayed `session/load` updates carry `_meta.kiro.replay`.
- * - **client tools**: Kiro's `read_file`, `fs_write` and `execute_bash` run
- *   through Kleron's `fs/*` and `terminal/*` (`clientTools.ts`), so the
- *   capabilities are advertised on and every `terminal/create` needs an
- *   approval the user gave on the permission card.
- * - **initial values** ride `session/new` as `_meta.kiro` (V3 rejects the
- *   launch flags and ignores a plain `model` key).
- * - **config**: Kleron's mode maps onto Kiro's `autopilot` and `mode`, and
- *   effort onto the model's `effortLevel` (see {@link kiroConfigFor}).
- * - **MCP status** arrives as `_kiro/mcp/status`.
- *
- * Electron-free (vitest has no electron stub); `session.ts` wires the deps.
+ * Kiro CLI chat over ACP: one `kiro-cli acp` process per conversation, on the shared
+ * AcpChatSession. Electron-free. Requires `_meta.kiro.replayMarking` at initialize; client tools
+ * run through Kleron's fs and terminal handlers; initial values ride session/new as `_meta.kiro`.
  */
 import { kiroEffortValue } from '../../../shared/kiroCatalog'
 import { AcpChatSession, AcpLinkError } from '../acp/AcpChatSession'
@@ -48,16 +34,10 @@ export type KiroMcpAttachment = AcpMcpAttachment
 export type KiroStartOpts = AcpStartOpts
 
 /**
- * The config Kiro should run with. Model first, then effort, because effort
- * values are per model and the model's set response re-advertises them.
- * An effort the current model doesn't advertise is left out: Kiro would
- * accept it silently and ignore it.
- *
- * `autopilot` is on only in Auto: `off` adds Kiro's turn-level "Review
- * changes" step, and neither value skips per-tool approval (WS28-1 finding
- * 5), so Auto's no-card edits come from the renderer answering allow-once,
- * after Kleron's policy. Plan selects Kiro's `plan` mode; leaving it restores
- * the previous mode, and any other mode Kiro is in is left alone.
+ * Model first, then effort, since effort values are per model. An effort the model doesn't
+ * advertise is dropped: Kiro would accept it and ignore it. `autopilot` is on only in Auto: `off`
+ * adds Kiro's turn-level Review changes step, and neither value skips per-tool approval. Plan
+ * selects Kiro's `plan` mode.
  */
 export function kiroConfigFor(wanted: AcpWanted, config: AcpConfig): Array<[string, string]> {
   const { mode } = wanted

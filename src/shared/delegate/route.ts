@@ -1,13 +1,6 @@
-// ---------------------------------------------------------------------------
-// Delegator router shapes (WS23-7). The router picks a delegate model for a
-// `kleron_delegate` call that omitted `model`: profile the task (Jev, or the
-// heuristic fallback), map class × complexity → tier, clamp, then pick the
-// first qualifying model in that tier of the user's ladder. See the
-// jev-decision-model-integration wiki doc, § Layer 2.
-//
-// Shared (not main-only) so the settings UI can render the tier ladder and the
-// read-only policy table without an IPC round-trip.
-// ---------------------------------------------------------------------------
+// The router picks a delegate model for a `kleron_delegate` call that omitted `model`: profile the
+// task (Jev, or the heuristic fallback), map class × complexity to a tier, clamp, then take the
+// first qualifying model on the user's ladder. Shared so the settings UI needs no IPC.
 
 import type { AgentBrand } from '../adapters/types'
 import type { CatalogModelPricing } from '../httpAgentic'
@@ -76,9 +69,9 @@ export interface RouteHop {
 }
 
 /**
- * The route carried on a routed job's `BackgroundTask` (the WS23-10 badge).
- * `model`/`tier` are the model running now: after an escalation they are the
- * hop's, not the original pick. Absent for explicit-id and default-delegate jobs.
+ * The route carried on a routed job's `BackgroundTask`. `model` and `tier` are the model running
+ * now: after an escalation they are the hop's, not the original pick. Absent for explicit-id and
+ * default-delegate jobs.
  */
 export interface DelegateRouteInfo {
   tier: Tier
@@ -140,19 +133,15 @@ export const ROUTING_POLICY: Readonly<Record<TaskClass, readonly Tier[]>> = Obje
 })
 
 /**
- * The lowest tier a class may route to, whatever the policy, prefer-local or a
- * minTier hint say (only a lower maxTier beats it). `search` explores the repo
- * with tools, and small local models return confident but low-recall results
- * there — a partial answer that never trips failure escalation. `read-digest`
- * stays local-friendly: its content is preloaded, not searched for.
+ * Lowest tier a class may route to, whatever the policy, prefer-local or minTier hint says (only a
+ * lower maxTier beats it). `search` explores the repo with tools, where small local models return
+ * confident, low-recall answers that never trip failure escalation.
  */
 export const CLASS_FLOOR: Readonly<Partial<Record<TaskClass, Tier>>> = Object.freeze({
   search: 'cheap'
 })
 
 export const DEFAULT_ROUTER_CONFIDENCE_THRESHOLD = 0.6
-
-// ── Tier arithmetic ──────────────────────────────────────────────────────────
 
 export function policyTier(taskClass: TaskClass, complexity: Complexity): Tier {
   return ROUTING_POLICY[taskClass][complexity - 1]
@@ -189,13 +178,9 @@ export function tierRange(from: Tier, to: Tier): Tier[] {
   return TIERS.slice(tierIndex(from), tierIndex(to) + 1)
 }
 
-// ── The route decision (RS10) ────────────────────────────────────────────────
-//
-// Steps 2, 4, 6 and 7 of the router (roster, short-circuit, policy, select),
-// pure and synchronous. Main's `routeDelegate` runs them around its async
-// profiling; Settings → Routing's "Try a route" runs them on a profile it
-// builds from its inputs. Both get the environment (ladder problems,
-// runnability, capabilities) passed in, so the preview can't drift from the router.
+// Steps 2, 4, 6 and 7 of the router, pure and synchronous. Main's `routeDelegate` runs them around
+// its async profiling; Settings → Routing's "Try a route" runs them on its own profile, so the
+// preview can't drift from the router.
 
 /** Catalog-derived capabilities; any field undefined = unknown. */
 export interface ModelCapabilities {
@@ -256,10 +241,9 @@ export class RouteError extends Error {
 }
 
 /**
- * Whether a model meets the flags. Write needs tool calling, but only an
- * explicit `tools: false` disqualifies, because gateway tool flags are
- * unreliable. Vision must be advertised. Long context needs a KNOWN
- * `contextLength` ≥ the estimate: unknown never qualifies.
+ * Whether a model meets the flags. Write needs tool calling, but only an explicit `tools: false`
+ * disqualifies, because gateway tool flags are unreliable. Vision must be advertised. Long context
+ * needs a KNOWN `contextLength` ≥ the estimate; unknown never qualifies.
  */
 export function qualifies(caps: ModelCapabilities | undefined, req: RouteRequirements): boolean {
   if (req.write && caps?.tools === false) return false
@@ -356,7 +340,7 @@ export interface RouteBounds {
 /** The tier bounds from hints, peer cap and budget, independent of the profile. */
 function routeBounds(state: RouteState, trail: RouteTrail): RouteBounds {
   const hints = state.hints ?? {}
-  // The profile's floor (SK8) holds whatever the hint, the peer cap or the budget say.
+  // The profile's floor holds whatever the hint, the peer cap or the budget say.
   const profileFloor: Tier = state.minTier ?? 'local'
   let floor: Tier = higherTier(hints.minTier ?? 'local', profileFloor)
   let ceiling: Tier = 'strong'
@@ -591,8 +575,6 @@ export function decideRoute(
   return { model, tier, baseTier, reasons: trail.reasons, escalationPath, shortCircuit: false }
 }
 
-// ── Routing profiles ─────────────────────────────────────────────────────────
-
 /**
  * A named tier ladder plus the router knobs that tune it. One profile is the
  * default (`agents.delegator.router.activeProfile`); a `kleron_delegate` call
@@ -612,9 +594,8 @@ export interface RoutingProfile {
   /** Rerun a failed or timed-out routed job once on the next model up the ladder. */
   escalateOnFailure: boolean
   /**
-   * The delegate floor (spec-familiar-sidekick SK8): calls routed through this
-   * profile never go below this tier, and never fall back to a default
-   * delegate below it. `local` is no floor.
+   * The delegate floor: calls routed through this profile never go below this tier, and never fall
+   * back to a default delegate below it. `local` is no floor.
    */
   minTier: Tier
 }
@@ -735,10 +716,10 @@ export const DELEGATE_BRAND_OF_AGENT: Partial<Record<AgentBrand, string>> = {
   claude: 'claude',
   openai: 'codex',
   cursor: 'cursor'
-  // No `antigravity`: a Gemini delegate runs on an API key session
-  // (`runAgyDelegate`), never as the Antigravity chat agent, whose sign-in may
-  // be a Google subscription. Mapping it would let Familiar run a Gemini route
-  // as that agent, and fill the ladder picker with the chat's model list.
+  // No `antigravity`: a Gemini delegate runs on an API key session (`runAgyDelegate`), never as
+  // the Antigravity chat agent, whose sign-in may be a Google subscription. Mapping it would let
+  // Familiar run a Gemini route as that agent and fill the ladder picker with the chat's model
+  // list.
 }
 
 /** What an agent's routing steer says about one profile. */

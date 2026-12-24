@@ -1,23 +1,6 @@
-// =============================================================================
-// artifactNetworkPolicy — egress control for HTML artifacts (WS14-5).
-// =============================================================================
-// An artifact is agent-authored markup executing inside the desktop app. It is
-// useful precisely because it can pull Tailwind / React / D3 off a CDN, so a
-// hard no-network rule would gut it — but unrestricted egress was considered
-// and rejected as a default (spec-artifacts §6).
-//
-// The policy is therefore deny-by-default with an explicit host allowlist,
-// installed on the artifact's own `artifact:<id>` partition via
-// `session.webRequest.onBeforeRequest`. Three things are refused no matter what
-// the allowlist says:
-//
-//   - `file://`   — the artifact must never reach the user's filesystem
-//   - loopback    — no talking to the user's dev servers or local daemons
-//   - non-web schemes other than the artifact's own bytes
-//
-// `decideRequest` is deliberately pure so it can be unit-tested without an
-// Electron session; only `applyArtifactNetworkPolicy` touches Electron.
-// =============================================================================
+// Egress control for html artifacts: deny by default, with an explicit host allowlist installed on
+// the artifact's partition session. file:// and loopback are refused whatever the allowlist says.
+// decideRequest stays pure so unit tests need no Electron session.
 
 import type { Session } from 'electron'
 import { ARTIFACT_SCHEME, type ArtifactBlockedRequest } from '../../../shared/artifacts'
@@ -33,7 +16,6 @@ export type ArtifactRequestDecision = { allow: true } | { allow: false; reason: 
 
 export { normalizeAllowlist, normalizeAllowlistEntry }
 
-/** True when `host` is the allowlisted host itself or a subdomain of it. */
 function hostMatches(host: string, allowed: string): boolean {
   return host === allowed || host.endsWith(`.${allowed}`)
 }
@@ -77,15 +59,9 @@ export function decideRequest(url: string, allowlist: readonly string[]): Artifa
 }
 
 /**
- * Install the policy on an artifact partition's session.
- *
- * `getAllowlist` is read per request rather than captured, so editing the
- * setting takes effect on the next reload without rebuilding the session — the
- * partition outlives any one panel and cannot be reconfigured after creation.
- *
- * Blocked requests are reported through `onBlocked` so the panel can say *why*
- * an artifact rendered unstyled; a silently cancelled CDN fetch is the most
- * confusing failure this policy can produce.
+ * Installs the policy on an artifact partition's session. getAllowlist is read per request, so a
+ * Settings edit applies on the next reload without rebuilding the session. Blocked requests go to
+ * onBlocked so the panel can explain why an artifact rendered unstyled.
  */
 export function applyArtifactNetworkPolicy(
   session: Session,

@@ -20,9 +20,8 @@ export function ledgerFor(brand: AgentBrand): ToolGateLedger {
 }
 
 /**
- * Tools a brand runs without firing any hook, which are not counted against the 'count' ledger.
- * Cursor's `getMcpTools` only returns an MCP tool's schema before the model calls it (checked
- * live on 2026.10.22).
+ * Tools a brand runs without firing any hook, so the count ledger skips them. Cursor's
+ * `getMcpTools` returns an MCP tool's schema only before the model calls it.
  */
 const HOOKLESS_TOOLS: Partial<Record<AgentBrand, ReadonlySet<string>>> = {
   cursor: new Set(['getMcpTools'])
@@ -30,9 +29,8 @@ const HOOKLESS_TOOLS: Partial<Record<AgentBrand, ReadonlySet<string>>> = {
 
 /**
  * A throw is a deny. A repeated `toolUseId` for the same tool gets the first verdict, so paired
- * hooks never spend a grant twice.
- * Another tool under that id is decided on its own: Cursor's edit hooks fire as `Read`, then
- * `Write`, with one id.
+ * hooks never spend a grant twice. Another tool under the same id is decided on its own: Cursor's
+ * edit hooks fire as Read then Write with one id.
  */
 export function createToolGate(
   decide: (call: ToolGateCall) => ToolGateVerdict,

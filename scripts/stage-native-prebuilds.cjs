@@ -1,30 +1,8 @@
 /* eslint-disable @typescript-eslint/no-require-imports, @typescript-eslint/explicit-function-return-type */
-// ---------------------------------------------------------------------------
-// stage-native-prebuilds — put node-pty's Node-API prebuild where its loader
-// looks, before electron-builder packages the app
-// ---------------------------------------------------------------------------
-//
-// Why this exists:
-// - Both native dependencies ship Node-API prebuilds, so no Electron rebuild is
-//   needed: better-sqlite3 13.x as `prebuilds/<platform>-<arch>.node`, node-pty
-//   1.1.0 as `prebuilds/<platform>-<arch>/` (on Windows `pty.node`, `conpty.node`,
-//   `conpty_console_list.node`, `winpty-agent.exe`, `winpty.dll` and `conpty/`;
-//   on macOS `pty.node` and `spawn-helper`). electron-builder.yml therefore sets
-//   `npmRebuild: false`; the node-gyp rebuild it would run is unnecessary and
-//   fails on Windows (winpty's GetCommitHash.bat exits 1).
-// - electron-builder.yml excludes node-pty's `prebuilds/` folder from the
-//   package, because per-arch prebuilds conflict when universal macOS builds
-//   are merged. node-pty's loader checks `build/Release`, `build/Debug`, then
-//   `prebuilds/<platform>-<arch>`, and node-pty's own install step does not copy
-//   a prebuild into `build/Release`. Without this step a package built with
-//   `npmRebuild: false` ships with no terminal binding (seen 2026-11-08).
-// - The tarball ships prebuilds for win32 and darwin only (1.1.0). On a host
-//   without one (Linux), node-pty's install step compiled the binary into
-//   `build/Release` already; a host build keeps it.
-//
-// Usage:
-//   node scripts/stage-native-prebuilds.cjs                        # host platform/arch
-//   node scripts/stage-native-prebuilds.cjs --platform win32 --arch x64
+// Puts node-pty's Node-API prebuild where its loader looks. electron-builder excludes prebuilds/
+// and sets npmRebuild: false (node-gyp fails on Windows). node-pty's loader checks build/Release
+// before prebuilds/<platform>-<arch>, and its install does not copy there, so without this step
+// the package has no terminal binding.
 
 const fs = require('fs')
 const path = require('path')

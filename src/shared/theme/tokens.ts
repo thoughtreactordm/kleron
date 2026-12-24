@@ -1,17 +1,7 @@
 /**
- * The token catalog — the public surface of the theme layer.
- *
- * Every id here is a name we keep stable, because a user's overrides are keyed
- * by it and a rename silently orphans their work. Adding a token is free;
- * renaming or removing one is a breaking change to somebody's saved theme.
- *
- * The split that makes that commitment affordable is `public: false`. Internal
- * tokens exist for the same reasons any implementation detail does — the bridge
- * needs somewhere to put a derived value — and the editor never shows them, so
- * they carry no promise at all.
- *
- * A descriptor names its kind so exactly one editor control knows how to render
- * each kind, and nothing else in the app switches on a token's type.
+ * The token catalog, the public surface of the theme layer. Ids are stable because user overrides
+ * are keyed by them: renaming or removing one breaks saved themes, while adding is free. `public:
+ * false` tokens stay out of the editor and carry no stability promise.
  */
 
 import type { RampSteps } from './ramp'
@@ -100,12 +90,9 @@ export const COLOR_ROLES = [
 export type ColorRoleId = (typeof COLOR_ROLES)[number]['id']
 
 /**
- * The token ids a resolved theme actually holds for a colour role.
- *
- * A role is stored as one `ramp` token — `color.primary` — but resolves to
- * eleven `color.primary-<step>` entries, because that is the granularity the
- * bridge writes and the contrast checker reads. The editor edits the former;
- * everything downstream sees the latter.
+ * A role is stored as one `ramp` token, `color.primary`, but resolves to eleven
+ * `color.primary-<step>` entries, the granularity the bridge writes and the contrast checker
+ * reads. The editor edits the former; everything downstream sees the latter.
  */
 export function rampTokenId(role: ColorRoleId | string, step: string): string {
   return `color.${role}-${step}`
@@ -126,15 +113,9 @@ function colorRoleDescriptors(): TokenDescriptor[] {
 }
 
 /**
- * The single step of each role that actually lands on a surface.
- *
- * `text-primary` and `bg-primary` do not resolve to a ramp — they resolve to
- * one colour, Nuxt UI's `--ui-primary`, and that colour has to differ between
- * light and dark or it fails contrast in one of them. A mid-ramp amber that
- * reads correctly on a dark surface is around 2:1 on a white one.
- *
- * These exist as their own tokens rather than as a hardcoded step of the ramp
- * so the mapping is visible, checkable and overridable.
+ * Accents resolve to one colour, Nuxt UI's `--ui-primary` and friends, rather than a ramp. That
+ * colour must differ between light and dark: a mid-ramp amber reads on dark but is about 2:1 on
+ * white. Own tokens keep the mapping visible and overridable.
  */
 function accentDescriptors(): TokenDescriptor[] {
   return COLOR_ROLES.filter((role) => role.id !== 'neutral').map((role, index) => ({
@@ -151,20 +132,14 @@ function accentDescriptors(): TokenDescriptor[] {
 }
 
 /**
- * Surface, text and border tokens.
- *
- * These are single colours rather than ramps, and they are exactly the set Nuxt
- * UI's semantic variables consume — `--ui-bg-elevated` and friends. Keeping the
- * public names one-to-one with that set is deliberate: every component already
- * renders against it, so a value written here is visible without anything being
- * rewired. The editor and terminal chrome derive from the same tokens.
+ * Single colours matching the set Nuxt UI's semantic variables consume (`--ui-bg-elevated` and
+ * friends), named one-to-one on purpose so a value written here shows without rewiring components.
+ * Editor and terminal chrome derive from the same tokens.
  */
 const SEMANTIC_COLORS: readonly Omit<TokenDescriptor, 'kind' | 'public'>[] = [
   /*
-   * The one surface Nuxt UI has no variable for. It sits behind the panels:
-   * the tab strips in both modes, and the gaps between the cards once panel
-   * spacing is above zero. A colour rather than a mix of `surface.base`,
-   * because the native window chrome needs it as a literal hex.
+   * Nuxt UI has no variable for this surface, which sits behind the panels. It is a colour rather
+   * than a mix of `surface.base` because the native window chrome needs a literal hex.
    */
   {
     id: 'surface.canvas',
@@ -315,14 +290,9 @@ const SEMANTIC_COLORS: readonly Omit<TokenDescriptor, 'kind' | 'public'>[] = [
 ]
 
 /**
- * Shape, type and motion.
- *
- * Each of these drives a Tailwind theme variable, which is what lets them be
- * themeable without a component edit: `rounded-lg` compiles to
- * `var(--radius-lg)`, so redefining the radius ladder from one base value
- * re-shapes every rounded thing in the app. The ladders are derived rather than
- * exposed step by step — eight radius tokens would be eight names to keep
- * stable in exchange for control nobody asked for.
+ * Each drives a Tailwind theme variable, so `rounded-lg` compiles to `var(--radius-lg)` and one
+ * base value reshapes every rounded element. Ladders are derived, since eight radius tokens would
+ * be eight stable names for control nobody asked for.
  */
 const STRUCTURAL: readonly TokenDescriptor[] = [
   {
@@ -337,9 +307,8 @@ const STRUCTURAL: readonly TokenDescriptor[] = [
     public: true
   },
   /*
-   * The gap between docked panels. Zero is flush, the default; anything above
-   * zero is spaced mode, which is derived from this value rather than stored
-   * beside it. Only `px` and `rem` mean anything — see `panelGapPx`.
+   * Gap between docked panels. Zero is flush; anything above zero is spaced mode, derived from
+   * this value rather than stored beside it. Only `px` and `rem` mean anything; see `panelGapPx`.
    */
   {
     id: 'shape.panelGap',
@@ -353,14 +322,9 @@ const STRUCTURAL: readonly TokenDescriptor[] = [
     public: true
   },
   /*
-   * There is no border-width token, and it is not an oversight.
-   *
-   * Tailwind compiles `.border` to a literal `border-width: 1px` with no
-   * variable behind it — unlike `--radius-*` and `--text-*`, which are exactly
-   * why shape and type are themeable at all. A border-width token would appear
-   * in the editor, accept a value, and change nothing until every component had
-   * its `border` classes rewritten. A control that silently does nothing is
-   * worse than an absent one.
+   * No border-width token, on purpose: Tailwind compiles `.border` to a literal 1px with no
+   * variable behind it. A token would accept a value and change nothing until every `border` class
+   * was rewritten, and a control that silently does nothing is worse than none.
    */
 
   {
@@ -400,11 +364,9 @@ const STRUCTURAL: readonly TokenDescriptor[] = [
 ]
 
 /**
- * The three font roles, each with a family, a weight and a slant.
- *
- * `mono` is interface monospace — inline code, paths, ids, `.font-mono`. The
- * editor and terminal keep their own `editor.fontFamily` / `terminal.fontFamily`
- * settings, because a code font is a per-tool ergonomic choice, not a theme's.
+ * `mono` is interface monospace for inline code, paths, ids and `.font-mono`. The editor and
+ * terminal keep their own `editor.fontFamily` and `terminal.fontFamily` settings, since a code
+ * font is a per-tool choice, not a theme's.
  */
 export const FONT_ROLES = [
   {
@@ -523,13 +485,9 @@ export function findToken(id: string): TokenDescriptor | undefined {
 export const PUBLIC_TOKENS: readonly TokenDescriptor[] = TOKENS.filter((t) => t.public)
 
 /**
- * Curated font stacks. The first two ship with the app — Fontsource's
- * self-hosted Nunito Sans and Space Mono, imported in `assets/main.css` — so
- * they render identically on every platform. The rest resolve to something
- * reasonable on macOS, Windows and Linux without shipping a font file: first the
- * platform's own, then a widely-packaged Linux equivalent, then the generic
- * family. The editor's free-text escape hatch exists for the user who has
- * something specific installed.
+ * The first two ship self-hosted (Fontsource Nunito Sans and Space Mono, imported in
+ * `assets/main.css`) so they render the same everywhere. Later stacks use the platform's font,
+ * then a common Linux equivalent, then the generic family, shipping no file.
  */
 export const FONT_STACKS = [
   {

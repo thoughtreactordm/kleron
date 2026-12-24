@@ -3,9 +3,8 @@ import { tmpdir } from 'os'
 import type Database from 'better-sqlite3'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-// WS37-4 end to end: a job that tries `gh pr comment` is handed back, files a
-// `post` ask with its draft through `kleron_squad_ask`, keeps running, and a
-// click on Send posts the comment.
+// End to end: a job that tries `gh pr comment` is handed back, files a `post` ask with its draft
+// through `kleron_squad_ask`, keeps running, and a click on Send posts the comment.
 
 vi.mock('electron', () => ({
   app: { getPath: () => tmpdir(), getVersion: () => '0.0.0-test' },
@@ -163,7 +162,6 @@ describe('kleron_squad_ask', () => {
     expect(refused.allow).toBe(false)
     expect(refused.reason).toMatch(/kleron_squad_ask with kind "post" and target "pr 42"/)
 
-    // The agent files it, and carries on.
     const draft = 'The flake was a race in the fixture.'
     const filed = await squadAsk.handler({ kind: 'post', target: 'pr 42', draft }, ctx('chat-1'))
     expect(filed.isError).toBe(false)

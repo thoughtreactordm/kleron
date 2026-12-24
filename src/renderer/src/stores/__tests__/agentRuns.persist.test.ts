@@ -10,11 +10,9 @@ function project(path: string): Project {
   return { name: path.split('/').pop() ?? path, path } as Project
 }
 
-// ---------------------------------------------------------------------------
-// C2 regression guards: run aggregates survive restart via SQLite, run metric
-// changes are persisted, and the stale electron-store timeline key is cleared
-// (or ignored on garbage) on project open without throwing.
-// ---------------------------------------------------------------------------
+// Regression guards: run aggregates survive restart through SQLite, run metric changes are
+// persisted, and a stale electron-store timeline key is cleared, or ignored when corrupt, on
+// project open without throwing.
 
 function persistedRun(overrides: Partial<PersistedAgentRun> = {}): PersistedAgentRun {
   return {
@@ -281,7 +279,6 @@ describe('agentRuns store — stale electron-store timeline key cleanup (C5 / D-
 
   beforeEach(() => {
     mock = setupHarness()
-    // Register the agentRuns project-lifecycle hooks (cleanup + loadPersisted).
     useAgentRunsStore().init()
   })
 
@@ -294,7 +291,6 @@ describe('agentRuns store — stale electron-store timeline key cleanup (C5 / D-
     const lifecycle = useProjectLifecycle()
     await lifecycle.emitOpen(project('/home/user/proj'), 'space-a')
 
-    // The legacy key was read and then cleared (set to null).
     const expectedKey = 'timeline__home_user_proj'
     expect(storeGet).toHaveBeenCalledWith(expectedKey)
     expect(storeSet).toHaveBeenCalledWith(expectedKey, null)

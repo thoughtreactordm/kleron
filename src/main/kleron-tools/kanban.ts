@@ -1,6 +1,3 @@
-// kanban.ts — kleron_kanban_* / kleron_task_{status,in_review,blocked} /
-// kleron_workstream_* tools, plus the card validation and assignment helpers.
-
 import { z } from 'zod'
 import { broadcast } from '../services/windowBroadcast'
 import { settingsService } from '../services/SettingsService'
@@ -33,8 +30,6 @@ import {
 import { gateKanban, gateWorkstreams } from './gate'
 import { resolveBoundTaskId, boundCard, boundTaskIdCache } from './conversation'
 import { squadJobOf } from './squad'
-
-// ── Shared lifecycle hints (verbatim from the former KleronMcpService) ─────────
 
 const KANBAN_STATUS_LIFECYCLE_HINT =
   'Use blocked:true (or kleron_task_blocked) when stuck and status:"in-review" after work is pushed.'
@@ -77,9 +72,9 @@ function kanbanCardListing(card: KanbanCard): Record<string, unknown> {
 }
 
 /**
- * Cross-session assignment annotation for a card read (WS1-15). Lets an agent see
- * that another chat has already checked out a card before it starts working it,
- * without any enforcement. Undefined when the card is unassigned.
+ * Cross-session assignment annotation for a card read: lets an agent see that another chat has
+ * already checked out a card before it starts working it, without any enforcement. Undefined when
+ * the card is unassigned.
  */
 function assignmentFor(
   taskId: string,
@@ -133,10 +128,9 @@ function validateDoneStatusChange(
 }
 
 /**
- * When the effective `forceAssignment` is on, every card must belong to a
- * workstream. Returns an instructive error (listing the existing streams) when a
- * create omits `workstream`, so the agent assigns one or mints a new stream via
- * `kleron_workstream_create` instead of silently creating an unassigned card.
+ * When `forceAssignment` is on, every card must belong to a workstream. A create that omits
+ * `workstream` gets an error listing the existing streams, so the agent assigns one or mints one
+ * via `kleron_workstream_create`.
  */
 function validateForceAssignment(
   workstream: string | undefined,
@@ -165,7 +159,6 @@ function validateForceAssignment(
   )
 }
 
-// Shared enums.
 const priorityEnum = z.enum(['none', 'low', 'medium', 'high', 'urgent'])
 const triageKindEnum = z.enum(['bug', 'suggestion', 'human-verify'])
 const effortEnum = z.enum(['low', 'medium', 'high', 'xhigh', 'max', 'ultracode'])
@@ -188,13 +181,11 @@ const SQUAD_AUTO_IN_REVIEW_NOTE =
   'Kleron moves this card to In Review and runs checks automatically when your turn finishes. ' +
   'Commit/push your work and finish your reply.'
 
-/** Whether `ctx` is an active Familiar job trying to move its own card to In Review mid-turn (SH10). */
+/** Whether `ctx` is an active Familiar job trying to move its own card to In Review mid-turn. */
 function isActiveSquadJobCard(ctx: KleronToolContext, taskId: string): boolean {
   const job = squadJobOf(ctx)
   return !!job && job.cardId === taskId && OPEN_JOB_STATES.includes(job.state)
 }
-
-// ── Kanban tools ─────────────────────────────────────────────────────────────
 
 export const kanbanGetBoard = defineTool({
   name: 'kleron_kanban_get_board',
@@ -695,8 +686,6 @@ export const openCard = defineTool({
   }
 })
 
-// ── Card-bound lifecycle tools (D1 card-awareness) ───────────────────────────
-
 export const taskStatus = defineTool({
   name: 'kleron_task_status',
   description:
@@ -774,7 +763,7 @@ export const taskInReview = defineTool({
           })
         )
       }
-      // Handing the card back to the user — release this chat's checkout (WS1-15).
+      // Handing the card back to the user: release this chat's checkout.
       releaseCheckoutOnReview(card, toolRoot(ctx))
       boundTaskIdCache.delete(ctx.conversationId)
       return textResult(JSON.stringify(kanbanCardSummary(card)))
@@ -919,8 +908,6 @@ export const kanbanUnassign = defineTool({
     }
   }
 })
-
-// ── Workstream tools ─────────────────────────────────────────────────────────
 
 export const workstreamList = defineTool({
   name: 'kleron_workstream_list',

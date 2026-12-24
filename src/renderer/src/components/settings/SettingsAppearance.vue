@@ -414,10 +414,9 @@ const glassCanvasHelp = computed<string | undefined>(() => {
   return undefined
 })
 
-// Panel spacing writes `theme.overrides['shape.panelGap']`, so it has no
-// settings key or experience-mode tier and shows in every mode (spec S2, S20).
-// It reads the painted gap, so a custom value from the token editor shows as
-// Custom rather than as the nearest preset.
+// Panel spacing writes `theme.overrides['shape.panelGap']`, so it has no settings key or
+// experience-mode tier and shows in every mode. It reads the painted gap, so a custom value from
+// the token editor shows as Custom rather than as the nearest preset.
 const CUSTOM_SPACING = 'custom'
 const panelGap = computed(() => panelGapPx(currentTheme.value.resolved.tokens))
 

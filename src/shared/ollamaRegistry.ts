@@ -1,10 +1,7 @@
 /**
- * Types for in-app Ollama model management.
- *
- * Ollama has no official model-search API and community alternatives proved
- * unreliable, so there is no in-app catalog: users install by pasting a model
- * name/tag (from ollama.com), and manage/update/delete what's installed.
- * Install/update/delete/list all talk to the local Ollama daemon directly.
+ * Types for in-app Ollama model management. There is no in-app catalog: Ollama has no official
+ * search API and community alternatives proved unreliable, so users paste a model name or tag.
+ * Install, update, delete and list talk to the local Ollama daemon directly.
  */
 
 /**
@@ -31,7 +28,6 @@ export type OllamaPullResult = { ok: true; aborted?: boolean } | { ok: false; er
 
 export type OllamaDeleteResult = { ok: true } | { ok: false; error: OllamaError }
 
-/** Result of probing the local machine for the Ollama binary + daemon. */
 export interface OllamaStatus {
   /** `ollama` binary resolvable on PATH. */
   installed: boolean
@@ -41,7 +37,6 @@ export interface OllamaStatus {
   version?: string
 }
 
-/** Platform-appropriate way to install Ollama itself on a fresh machine. */
 export interface OllamaInstallCommand {
   /** Shell command to run in a terminal, or null when there's no clean CLI path. */
   command: string | null

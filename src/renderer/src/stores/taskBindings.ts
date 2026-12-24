@@ -1,16 +1,6 @@
-// ---------------------------------------------------------------------------
-// Task ↔ worktree bindings renderer store (D3)
-// ---------------------------------------------------------------------------
-// A reactive mirror of the per-project SQLite bindings owned by main (D1). The
-// kanban card popovers and worktree badges read from here to know whether a card
-// is bound to a running worktree; the kickoff flow writes here (via IPC) when it
-// turns a card into agent work.
-//
-// Main is the source of truth: every mutation re-broadcasts the full binding list
-// on `task:bindings-changed`, which this store applies wholesale. The optional
-// `notice` on that broadcast (e.g. a discard that unlinked a card without moving
-// it) is surfaced as a toast here, so the subscription lives in exactly one place.
-// ---------------------------------------------------------------------------
+// A reactive mirror of main's per-project task-to-worktree bindings. Main re-broadcasts the full
+// list on `task:bindings-changed` and this store applies it wholesale; that broadcast's optional
+// `notice` is shown as a toast here. Writes go through IPC.
 
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
@@ -24,27 +14,22 @@ export const useTaskBindingsStore = defineStore('taskBindings', () => {
   let unsubscribe: (() => void) | null = null
   let lifecycleBound = false
 
-  // ── getters ──────────────────────────────────────────────────────────────────
-  /** The binding for a card, or undefined when the card isn't bound. */
   const bindingForTask = computed(() => {
     const index = new Map(bindings.value.map((b) => [b.taskId, b]))
     return (taskId: string): TaskWorktreeBinding | undefined => index.get(taskId)
   })
 
-  /** The binding owning a worktree, or undefined when the worktree is unbound. */
   const bindingForWorktree = computed(() => {
     const index = new Map(bindings.value.map((b) => [b.worktreeId, b]))
     return (worktreeId: string): TaskWorktreeBinding | undefined => index.get(worktreeId)
   })
 
-  /** Whether a card currently has a worktree binding. */
   const isBound = computed(
     () =>
       (taskId: string): boolean =>
         bindingForTask.value(taskId) != null
   )
 
-  // ── actions ──────────────────────────────────────────────────────────────────
   async function load(): Promise<void> {
     try {
       bindings.value = await window.api.taskListBindings()
@@ -65,9 +50,9 @@ export const useTaskBindingsStore = defineStore('taskBindings', () => {
   }
 
   /**
-   * Check out a card to a chat conversation with no worktree (WS1-15). A binding
-   * with a null worktreeId; the board shows it in-progress and it survives project
-   * open. Reuses the bind IPC — main reconciles via the change broadcast.
+   * Check out a card to a chat conversation with no worktree: a binding with a null worktreeId.
+   * The board shows it in-progress and it survives project open. Reuses the bind IPC, and main
+   * reconciles via the change broadcast.
    */
   async function assignToChat(
     taskId: string,
@@ -76,7 +61,6 @@ export const useTaskBindingsStore = defineStore('taskBindings', () => {
     return window.api.taskBindWorktree({ taskId, worktreeId: null, conversationId })
   }
 
-  /** Release a chat-only checkout (the inverse of {@link assignToChat}). */
   async function unassign(taskId: string): Promise<void> {
     await window.api.taskUnbindWorktree(taskId)
   }
@@ -90,8 +74,8 @@ export const useTaskBindingsStore = defineStore('taskBindings', () => {
 
     if (!lifecycleBound) {
       const lifecycle = useProjectLifecycle()
-      // A cache of the shown space's bindings (main only broadcasts the
-      // visible space's), so a switch drops it and reloads (WS35-11).
+      // A cache of the shown space's bindings (main only broadcasts the visible space's), so a
+      // switch drops it and reloads.
       lifecycle.onSpaceShow((next) => {
         if (next) void load()
       })

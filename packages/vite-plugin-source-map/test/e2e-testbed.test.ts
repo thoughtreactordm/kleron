@@ -1,11 +1,7 @@
 /**
- * End-to-end validation against the builder-mode-testbed project.
- *
- * Verifies:
- * - Testbed .vue files survive transform + @vue/compiler-sfc compile
- * - Sourcemap output is real (non-null, has decoded mappings)
- * - Total injection site count matches the spike baseline (37)
- * - No duplicate offsets within a single file
+ * Checks that testbed .vue files survive the transform and @vue/compiler-sfc compile, that
+ * sourcemap output has decoded mappings, and that no offsets repeat within a file. The total
+ * injection site count is asserted at 39.
  */
 
 import { describe, it, expect } from 'vitest'

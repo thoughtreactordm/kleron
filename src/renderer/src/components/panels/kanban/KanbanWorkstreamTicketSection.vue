@@ -39,14 +39,12 @@
       />
     </div>
 
-    <!-- Full tracker binding (Jira / GitHub / Linear) -->
     <UCollapsible
       v-else
       v-model:open="sectionOpen"
     >
       <template #default="{ open: isOpen }">
         <div class="flex flex-col gap-1.5 p-2.5 cursor-pointer select-none">
-          <!-- Top row: toggle, provider, clickable key, actions -->
           <div class="flex items-center gap-1.5">
             <span class="flex items-center gap-1 text-left">
               <UIcon
@@ -104,7 +102,6 @@
             </UDropdownMenu>
           </div>
 
-          <!-- Meta row: status, drift pill, assignee, last-fetched -->
           <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted pl-4">
             <UBadge
               v-if="ticket?.statusName"
@@ -171,7 +168,6 @@
           </div>
 
           <template v-else>
-            <!-- Remote labels -->
             <div
               v-if="ticket.labels.length > 0"
               class="flex flex-wrap gap-1"
@@ -186,7 +182,6 @@
               />
             </div>
 
-            <!-- Story description -->
             <div class="space-y-1">
               <p class="type-section-label text-muted">Story description</p>
               <MarkdownViewer

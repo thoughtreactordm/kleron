@@ -4,7 +4,6 @@
     class="size-full flex flex-col min-w-0 min-h-0 overflow-hidden bg-default border-l border-default"
     data-testid="browser-review-tray"
   >
-    <!-- Header -->
     <div
       class="shrink-0 flex items-center justify-between gap-2 px-3 py-2 border-b border-default bg-elevated/40"
     >
@@ -48,7 +47,6 @@
       </div>
     </div>
 
-    <!-- Body -->
     <div class="flex-1 min-h-0 overflow-y-auto p-2.5 space-y-2.5">
       <div
         v-if="items.length === 0"
@@ -101,7 +99,6 @@
         @focusin="emit('hover-item', item.id)"
         @focusout="emit('hover-item', null)"
       >
-        <!-- Item header -->
         <div class="flex items-center gap-1.5 min-w-0">
           <button
             type="button"
@@ -174,7 +171,6 @@
           </div>
         </div>
 
-        <!-- DOM nodes body -->
         <div
           v-if="item.kind === 'dom-nodes'"
           class="space-y-1.5"
@@ -235,7 +231,6 @@
           </div>
         </div>
 
-        <!-- Text highlight body -->
         <div
           v-else-if="item.kind === 'text-highlight'"
           class="space-y-1.5"
@@ -267,7 +262,6 @@
           </code>
         </div>
 
-        <!-- Micro-recording summary, keyframe thumbnails & correlated events (WS66-5) -->
         <div
           v-else
           class="space-y-2"
@@ -364,7 +358,6 @@
           </div>
         </div>
 
-        <!-- Inline note editor -->
         <UTextarea
           :model-value="item.note"
           aria-label="Annotation note"
@@ -383,7 +376,6 @@
       </article>
     </div>
 
-    <!-- Footer dispatch actions -->
     <div
       class="shrink-0 px-3 py-2.5 border-t border-default bg-elevated/40 flex items-center gap-2"
     >

@@ -48,7 +48,6 @@ export interface AcpConfig {
   currentModel: string | undefined
 }
 
-/** What Kleron asks of a session: the composer's model, effort and mode. */
 export interface AcpWanted {
   mode: AcpPermissionMode
   model: string | undefined
@@ -83,7 +82,6 @@ export interface AcpClientSide {
   clear(): void
 }
 
-/** What the session hands a profile hook about the process being opened. */
 export interface AcpLinkContext<P extends AcpProcess> {
   conversationId: string
   proc: P
@@ -96,7 +94,6 @@ export interface AcpLinkContext<P extends AcpProcess> {
   request<T>(send: () => Promise<T>): Promise<T>
 }
 
-/** Everything one agent does differently. */
 export interface AcpChatProfile<P extends AcpProcess = AcpProcess> {
   dialect: AcpPermissionDialect
   /** `[KiroAcpSession]`: the log line prefix. */
@@ -116,11 +113,10 @@ export interface AcpChatProfile<P extends AcpProcess = AcpProcess> {
   /** A `session/load` replay the agent marks as such. Unmarked replay is caught regardless. */
   isReplay?(update: SessionNotification['update']): boolean
   /**
-   * Map Kleron's composer mode onto this profile's ACP mode, replacing the
-   * shared `acceptEdits`/`bypassPermissions` → `auto` collapse when the
-   * brand's auto mode grants more than the composer name promises (WS31-4,
-   * Muse only). Receives whether auto-permission is allowed at all, so the
-   * global setting keeps its meaning. Absent: the shared mapping.
+   * Maps Kleron's composer mode onto this brand's ACP mode, replacing the shared
+   * acceptEdits/bypassPermissions to auto collapse when its auto mode grants more than the
+   * composer name promises (Muse only). allowAuto keeps the global setting's meaning. Absent: the
+   * shared mapping.
    */
   modeFor?(mode: ClaudePermissionMode, allowAuto: boolean): AcpPermissionMode
   /** The config the session should run with, in the order to set it. */
@@ -155,24 +151,22 @@ export interface AcpChatProfile<P extends AcpProcess = AcpProcess> {
    */
   turnFailure?: { matches(text: string): boolean; describe(text: string, proc: P): string }
   /**
-   * The agent ends its turn, without a reply, when a permission request is
-   * rejected (agy, WS40-8). The chat then says so instead of looking stalled.
+   * The agent ends its turn, without a reply, when a permission request is rejected (agy). The
+   * chat then says so instead of looking stalled.
    */
   rejectionEndsTurn?: boolean
   /**
-   * Shown once per opened session as an `agent:warning` when a Kleron MCP
-   * bridge was declared for it but this agent is known not to consume ACP
-   * `mcpServers` declarations (Muse, WS31-19: live probe saw zero connection
-   * attempts). Absent: no notice (the agent consumes the declaration, or
-   * there is nothing to declare).
+   * Shown once per opened session as an agent:warning when a Kleron MCP bridge was declared but
+   * this agent is known not to consume ACP mcpServers declarations (Muse: live probe saw zero
+   * connection attempts). Absent: no notice.
    */
   mcpDeclaredNotice?: string
 }
 
 export interface AcpSessionDeps<P extends AcpProcess = AcpProcess> {
   /**
-   * Spawn the agent in `cwd` for `conversationId`. Tests hand back the fake
-   * ACP agent. May be async (agy places its chat hook first, WS40-11).
+   * Spawn the agent in cwd for conversationId. Tests hand back the fake ACP agent. May be async
+   * (agy places its chat hook first).
    */
   spawn(cwd: string, onStderrLine: (line: string) => void, conversationId: string): P | Promise<P>
   emit(event: StreamEvent): void
@@ -240,10 +234,9 @@ export interface AcpSessionDeps<P extends AcpProcess = AcpProcess> {
    */
   requestDecision?: AcpDecide
   /**
-   * Show Kleron's question card for a native question the agent ends its turn
-   * on (agy `ask_question`; `raiseTurnQuestion` in the app). The answer comes
-   * back as the next prompt, which completes the call. Aborting `signal` drops
-   * the card. False when another card already holds the conversation.
+   * Shows the question card for a native question the agent ends its turn on (agy ask_question).
+   * The answer returns as the next prompt, which completes the call. Aborting signal drops the
+   * card. Returns false when another card already holds the conversation.
    */
   raiseTurnQuestion?(opts: {
     conversationId: string
@@ -256,11 +249,11 @@ export interface AcpSessionDeps<P extends AcpProcess = AcpProcess> {
     }
     signal: AbortSignal
   }): boolean
-  /** `chat.allowAutoPermission` (WS24-9). False turns a requested Auto into Default. */
+  /** chat.allowAutoPermission. False turns a requested Auto into Default. */
   allowAutoPermission?(): boolean
   /** A conversation's child process is gone, for any reason (its terminals are already reaped). */
   onProcessExit?(conversationId: string): void
-  /** A conversation's session was stopped for good (WS28-8 revokes its MCP bridge). */
+  /** A conversation's session was stopped for good (it revokes its MCP bridge). */
   onSessionEnd?(conversationId: string): void
   /**
    * Optional fallback for completed MCP tool calls that arrive with empty
@@ -279,10 +272,9 @@ export interface AcpSessionDeps<P extends AcpProcess = AcpProcess> {
   questionSettleMs?: number
 }
 
-/** A live Kleron MCP endpoint, as the agent is told about it. */
 export interface AcpMcpAttachment {
   server: McpServer
-  /** Additional Kleron-managed MCP servers (e.g. approved widget companions, WS55-7). */
+  /** Additional Kleron-managed MCP servers (e.g. approved widget companions). */
   extraServers?: McpServer[]
   /** Revoke the endpoint. Idempotent. */
   release(): void
@@ -296,20 +288,19 @@ export interface AcpStartOpts {
   effort?: string
   resumeSessionId?: string
   /**
-   * With `resumeSessionId`: fork that session instead of continuing it. The new
-   * session gets the history under a new id; the original is left as it was
-   * (Continue in chat, spec-familiar §13 Q6). Agents that can't fork start fresh.
+   * With resumeSessionId: fork that session instead of continuing it. The new session gets the
+   * history under a new id; the original is left as it was. Agents that can't fork start fresh.
    */
   forkSession?: boolean
   agentLabel?: string
-  /** Binds the session's Kleron tools to this PM root (WS31-5); unset → the open project. */
+  /** Binds the session's Kleron tools to this PM root; unset means the open project. */
   projectRoot?: string
-  /** Answers every `session/request_permission` main-side instead of the card (WS31-8). */
+  /** Answers every session/request_permission main-side instead of the card. */
   permissionHandler?: PermissionHandler
   /**
-   * Decides every `session/request_permission` first (a Familiar run, WS31-9),
-   * ahead of the Kleron MCP auto-allow. What it allows is allowed once, with
-   * no card, unless a `permissionHandler` also has a say.
+   * Decides every session/request_permission first (a Familiar run), ahead of the Kleron MCP
+   * auto-allow. What it allows is allowed once, with no card, unless a permissionHandler also has
+   * a say.
    */
   toolGate?: ToolGate
 }

@@ -492,9 +492,7 @@ describe('resolveIdleTimeoutMs', () => {
   })
 })
 
-// ---------------------------------------------------------------------------
-// Idle timeout: a quiet run is stopped, a busy one is not.
-// ---------------------------------------------------------------------------
+// A quiet run is stopped by the idle timeout; a busy one is not.
 
 /** A fetch whose stream sends `chunks` one per `gapMs`, then closes. */
 function stubSlowStream(chunks: string[], gapMs: number): void {
@@ -601,12 +599,9 @@ describe('runKraDelegate idle timeout', () => {
   })
 })
 
-// ---------------------------------------------------------------------------
-// `onStep` — a delegate's own activity, forwarded as the same `SubagentStep`
-// shape Claude-native and Antigravity children emit, so its card fills the
-// Activity section through the existing store/components rather than a second
-// pipeline. See `DelegateJobService.run()` for the emit side.
-// ---------------------------------------------------------------------------
+// onStep: a delegate's own activity, forwarded as the same SubagentStep shape Claude-native and
+// Antigravity children emit, so the existing store and components render it. The emit side is
+// `DelegateJobService.run()`.
 
 describe('capToolInput', () => {
   it('cuts nested and array strings, leaving other values alone', () => {
@@ -807,8 +802,6 @@ describe('runKraDelegate — onStep activity forwarding', () => {
     expect(result.text).toBe('the digest')
   })
 })
-
-// ── HTTP gateway brands (WS23-5) ─────────────────────────────────────────────
 
 /** A fetch that answers each call from `responses` in order and records the request bodies. */
 function stubFetchResponses(responses: Array<() => Response>): Array<Record<string, unknown>> {

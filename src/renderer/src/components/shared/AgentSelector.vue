@@ -74,9 +74,8 @@
           </span>
         </div>
       </DefineFooter>
-      <!-- Fixed height: switching brands (a one-row "not installed" group vs a
-           long catalog) or a brand arriving late must not resize the popover.
-           The list flexes to fill it and the footer stays pinned to the bottom. -->
+      <!-- Fixed height so switching brands, or a brand arriving late, never resizes the popover. The
+           list flexes to fill it and the footer stays pinned to the bottom. -->
       <div
         ref="popoverBodyRef"
         class="flex flex-col"
@@ -89,11 +88,9 @@
         @keydown="onPopoverKeydown"
       >
         <div class="flex items-stretch flex-1 min-h-0">
-          <!-- Provider rail. Hidden while searching so a query spans every brand
-             (the palette then renders all groups instead of just the active one).
-             Only the non-draggable Quick section suppresses mousedown; brand
-             tiles keep mousedown free for HTML5 dragstart and refocus the
-             search input on click/drop so arrow-key navigation survives. -->
+          <!-- Hidden while searching so a query spans every brand. Only the non-draggable Quick
+               section suppresses mousedown; brand tiles keep it free for HTML5 dragstart and refocus
+               the search input on click/drop so arrow-key navigation survives. -->
           <div
             v-if="railVisible"
             class="w-[5.5rem] shrink-0 border-e border-default bg-elevated/40 p-1 flex flex-col min-h-0"
@@ -515,7 +512,6 @@ const slots = useSlots()
 
 const [DefineFooter, ReuseFooter] = createReusableTemplate()
 
-// ── Tab join (opt-in) ─────────────────────────────────────────────────────
 const triggerRef = ref<{ $el: HTMLElement } | null>(null)
 const joined = useTabJoin(
   () => props.tabJoin && open.value,
@@ -662,10 +658,8 @@ interface LazyCatalog {
 }
 
 /**
- * Antigravity and Kiro discover their models lazily. Antigravity reserves its
- * slot once installed; Kiro always does, so a missing CLI reads "not
- * installed" like the other CLI brands. A discovery failure degrades only the
- * brand's own entries.
+ * Antigravity reserves its slot once installed; Kiro always does, so a missing CLI reads "not
+ * installed" like the other CLI brands. A discovery failure degrades only the brand's own entries.
  */
 const lazyCatalogs = computed<Record<string, LazyCatalog>>(() => ({
   antigravity: {
@@ -720,11 +714,9 @@ const reorderableBrandKeys = computed(() => brandKeys.value.filter((b) => b !== 
 const hasOtherBrand = computed(() => brandKeys.value.includes(OTHER_BRAND))
 
 /**
- * Agents to show for a brand group. Gateway catalogs (OpenRouter: 400+ models)
- * are trimmed pre-search to the brand's curated {@link featuredCatalogModels}
- * shortlist (in featured order); a search escapes the filter and reveals the
- * whole catalog. Falls back to the full alpha list if none of the curated ids
- * are present in the live catalog. Brands without a shortlist show as-is.
+ * Gateway catalogs (OpenRouter: 400+ models) are trimmed before search to the brand's curated
+ * `featuredCatalogModels` shortlist, in featured order. A search shows the whole catalog. Falls
+ * back to the full alpha list if no curated id is live; brands without a shortlist show as-is.
  */
 function brandDisplayAgents(brand: string): AgentConfig[] {
   const all = agentsByBrand.value.get(brand) ?? []
@@ -747,10 +739,9 @@ function brandCurated(brand: string): boolean {
 }
 
 /**
- * Discovery health is a softer signal than a missing CLI: Antigravity's
- * degraded reasons still return a clickable seed fallback, and Kiro keeps its
- * last good catalog through a transient failure. So it surfaces as a per-agent
- * warning hint instead of gating the brand out.
+ * Discovery health is a softer signal than a missing CLI: Antigravity's degraded reasons still
+ * return a clickable seed fallback, and Kiro keeps its last good catalog through a transient
+ * failure. So it shows as a per-agent warning hint, not a gate on the brand.
  */
 function catalogHealthHint(brand: string | undefined): string | undefined {
   return brand ? lazyCatalogs.value[brand]?.hint : undefined
@@ -955,8 +946,6 @@ const hiddenMatchesCount = computed(() => {
   }
   return count
 })
-
-// ── Provider rail ────────────────────────────────────────────────────────
 
 /**
  * Rail earns its space with multiple brands, Quick entries to switch to, or
@@ -1248,8 +1237,6 @@ const footerHint = computed(() => {
   return `${count} ${count === 1 ? 'model' : 'models'} · ${label}`
 })
 
-// ── Selection & Favorites ────────────────────────────────────────────────
-
 function itemId(item: { id?: unknown } | string | null | undefined): string | undefined {
   if (typeof item === 'string') return item
   if (item && typeof item === 'object' && 'id' in item) return String(item.id)
@@ -1318,8 +1305,8 @@ function onPaletteSelect(value: unknown): void {
   const nextRecent = recordRecentModel(recentIds.value, id)
   void settingsStore.set(MODEL_PICKER_SETTING_KEYS.recent, nextRecent)
   emit('select', id)
-  // With a tuning strip, picking a model reveals its effort/context/mode, so the
-  // sheet stays open; Escape or a click outside closes it (WS10-19).
+  // With a tuning strip, picking a model reveals its effort/context/mode, so the sheet stays open;
+  // Escape or a click outside closes it.
   if (!slots.strip) open.value = false
 }
 </script>

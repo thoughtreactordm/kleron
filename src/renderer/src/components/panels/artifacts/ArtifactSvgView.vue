@@ -49,8 +49,8 @@
       </div>
     </div>
 
-    <!-- Zoom controls. Diagrams arrive at whatever size their generator chose —
-         usually far too small to read — so the view is never stuck at 1:1. -->
+    <!-- Diagrams arrive at whatever size their generator chose, usually far too small to read, so
+         the view is never stuck at 1:1. -->
     <div
       v-if="sanitized.markup"
       class="fx-overlay absolute bottom-2 right-2 flex items-center gap-0.5 rounded-md border border-default bg-elevated/90 p-0.5 shadow-sm backdrop-blur"
@@ -125,9 +125,9 @@ const props = withDefaults(
     /** `paper` draws on a white card; `app` on the panel's own surface. */
     surface?: 'paper' | 'app'
     /**
-     * Whether "fit" may scale *up*. Right for generated diagrams, which are
-     * sized by their node count and are usually unreadably small; wrong for
-     * hand-authored SVG, where the author picked the size on purpose.
+     * Whether fit may scale up. Right for generated diagrams, which are sized by their node count
+     * and are usually unreadably small; wrong for hand-authored SVG, where the author picked the
+     * size on purpose.
      */
     upscaleToFit?: boolean
   }>(),
@@ -136,10 +136,9 @@ const props = withDefaults(
 
 const sanitized = computed(() => sanitizeArtifactSvg(props.source))
 
-// ── Zoom + pan ──────────────────────────────────────────────────────────────
-// Transform-based, mirroring MediaPanel's image viewer: no scrollbars, pan by
-// dragging, and the wheel zooms about the pointer so you can dive into a corner
-// of a large diagram without chasing it back to the centre.
+// Transform-based, mirroring MediaPanel's image viewer: no scrollbars, pan by dragging, and the
+// wheel zooms about the pointer so you can dive into a corner of a large diagram without chasing
+// it back to the centre.
 
 const ZOOM_STEP = 1.25
 const MIN_ZOOM = 0.1
@@ -184,9 +183,9 @@ function clamp(v: number, min: number, max: number): number {
 }
 
 /**
- * A `width="100%" style="max-width:Npx"` root — what mermaid emits — collapses
- * to whatever the pane gives it, which defeats both zooming and measuring. The
- * viewBox is the real size, so it is pinned on as explicit px.
+ * A root with width="100%" and a style max-width (what mermaid emits) collapses to whatever the
+ * pane gives it, which defeats zooming and measuring. The viewBox is the real size, so it is
+ * pinned on as explicit px.
  */
 function measure(): void {
   const svg = contentEl.value?.querySelector('svg')
@@ -346,10 +345,9 @@ watch(
 )
 
 /**
- * Docking a panel changes its size constantly, and a fit computed against the
- * old rectangle is the "too small to read" bug all over again. Bound to the
- * element rather than `onMounted`: the viewport only exists once there is
- * markup, which for mermaid is well after mount.
+ * Docking a panel changes its size constantly, and a fit computed against the old rectangle is the
+ * too-small-to-read bug again. Bound to the element, not onMounted: the viewport only exists once
+ * there is markup, which for mermaid is well after mount.
  */
 let observer: ResizeObserver | null = null
 

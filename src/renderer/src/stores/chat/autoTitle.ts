@@ -1,4 +1,4 @@
-// Auto-titling from the first prompt and agent-supplied titles (WS47-6).
+// Auto-titling from the first prompt and from agent-supplied titles.
 import { clampTitle, DEFAULT_CHAT_TITLE, DRAFT_KEY, TITLE_MAX } from './shared'
 import type { AutoTitleContext } from './context'
 import { DEFAULT_HELPER_MODEL, OllamaCallError, useOllama } from '@renderer/composables/useOllama'

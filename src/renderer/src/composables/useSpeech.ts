@@ -1,13 +1,6 @@
-// ---------------------------------------------------------------------------
-// useSpeech — the single renderer seam routing TTS between providers
-// ---------------------------------------------------------------------------
-//
-// `system` (Web Speech API) runs entirely here; `piper` round-trips to the
-// main process for WAV bytes which we play via an HTMLAudioElement. A
-// module-level reactive singleton tracks which message is speaking so message
-// action bars can reflect Speak/Stop state across every composable instance.
-// If a main-process engine fails to resolve (missing binary / espeak data) we
-// transparently fall back to the system voice so the button is never dead.
+// `system` (Web Speech API) runs here; `piper` gets WAV bytes from the main process and plays them
+// through an HTMLAudioElement. A module-level singleton tracks the speaking message. If a
+// main-process engine fails (missing binary or espeak data), it falls back to the system voice.
 
 import { reactive } from 'vue'
 import { useSettingsStore } from '../stores/settings'
@@ -105,7 +98,6 @@ export function useSpeech(): UseSpeech {
     activeIpcId = null
   }
 
-  /** Stop any current speech — cancels system synthesis and/or kills Piper. */
   function stop(): void {
     if (typeof window !== 'undefined' && window.speechSynthesis) {
       window.speechSynthesis.cancel()
@@ -171,7 +163,6 @@ export function useSpeech(): UseSpeech {
       return
     }
 
-    // Main-process engine (Piper).
     activeProvider = provider
     activeIpcId = id
     state.busy = true

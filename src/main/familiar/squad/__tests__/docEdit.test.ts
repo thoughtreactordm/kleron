@@ -1,6 +1,5 @@
-// docEdit.test.ts — WS60-7 (FP5 §7.2): `kleron_squad_propose_edit` MCP tool,
-// gate checks, proposal-time validation, dedup, apply, drift errors, and
-// legacy `kind: 'memory'` display fallback.
+// Covers the `kleron_squad_propose_edit` MCP tool: gate checks, proposal-time validation, dedup,
+// apply, drift errors, and the legacy `kind: 'memory'` display fallback.
 
 import { DatabaseSync } from 'node:sqlite'
 import fs from 'fs/promises'
@@ -229,7 +228,6 @@ describe('kleron_squad_propose_edit tool & doc-edit flow (WS60-7)', () => {
     const payload1 = JSON.parse(res1.content) as { askId: string; target: string }
     expect(payload1.target).toBe('playbook')
 
-    // Re-proposing the same edit from the thread deduplicates against the open ask.
     const res2 = await squadProposeEdit.handler(
       {
         target: 'playbook',

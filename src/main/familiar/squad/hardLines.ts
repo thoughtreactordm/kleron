@@ -1,22 +1,7 @@
-// familiar/squad/hardLines.ts — the tool gate of every session in a squad
-// worktree (spec-familiar-squad §6.1, R3). It holds the two hard lines, then
-// the four hand-backs of §6.2 (`handBacks.ts`). A job runs unattended (R13),
-// so any other call is allowed.
-//
-// - Never modify itself: no write under `~/.kleron/familiars/`, Kleron's
-//   userData (settings, DBs), the app install, or the worktree's own git dir
-//   (where its pre-push hook lives); no `kleron_change_settings`.
-// - Never push to main: a push to a ref outside `<familiar>/*`, a force push,
-//   a delete, or a push that skips or rewires the pre-push hook is refused.
-//
-// This gate runs on the per-run tool hooks (`cli-per-run-shell-hooks`), and
-// every CLI lets a call through when its hook times out. It is defense in
-// depth: the pre-push hook (`squadHooks.ts`) is what holds main, and it fails
-// closed. The shell reading is best effort for the same reason. A program
-// that writes a protected path it only builds at run time gets past it.
-//
-// Reuses `policy/shell.ts` and `policy/git.ts` as parsers, and the tool tables
-// of `policy/toolCall.ts`. Electron-free.
+// Tool gate for squad worktrees. Hard lines: never write under `~/.kleron/familiars/`, Kleron's
+// userData, the app or the worktree's git dir, and never push outside the Familiar's own branches.
+// Best effort: a timed-out hook lets a call through, so the pre-push hook (`squadHooks.ts`), which
+// fails closed, is what holds main.
 
 import path from 'path'
 import type { AgentBrand } from '../../../shared/adapters/types'
@@ -60,7 +45,7 @@ export interface HardLines {
   home?: string
   /** The branch checked out in the worktree now, so a merge into another one is caught. */
   branch?: () => string | undefined
-  /** Whether the job may make a paid call now: false once the allowance is spent (§5, U18). */
+  /** Whether the job may make a paid call now: false once the allowance is spent. */
   canSpend?: () => boolean
   /** Scratch space outside the worktree a job may delete in. Defaults to the OS temp dir. */
   tmpDir?: string
@@ -82,7 +67,6 @@ const HOOK_SETTINGS = /hookspath|worktreeconfig/i
 /** Kleron tools that change what Kleron itself runs on. */
 const SELF_TOOLS = new Set(['kleron_change_settings'])
 
-/** Decide one call of a squad worktree session. */
 export function hardLineVerdict(call: ToolGateCall, lines: HardLines): ToolGateVerdict {
   const kleron = kleronTool(call)
   if (kleron && SELF_TOOLS.has(kleron)) {
@@ -179,7 +163,7 @@ function shellVerdict(
       }
     }
     if (program === 'git') {
-      // Deleting a remote branch waits for you (§6.2): a hand-back, ahead of the push line.
+      // Deleting a remote branch waits for you: a hand-back, ahead of the push line.
       const verdict = pushDeleteHandBack(args) ?? gitVerdict(args, seg.raw, lines)
       if (verdict) return verdict
     }
@@ -200,7 +184,7 @@ function shellVerdict(
       const root = lines.protectedPaths.find((p) => text.includes(p))
       if (root) return selfWrite(clip(word), root)
     }
-    // Past the hard lines: what waits for you (§6.2).
+    // Past the hard lines: what waits for you.
     const back = segmentHandBack(program, args, seg.raw, dir, walk, lines)
     if (back) return back
   }

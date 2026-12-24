@@ -1,13 +1,11 @@
 <template>
-  <!-- Hybrid Familiar Library view (spec-familiar-polish-2 §6.4, WS60-6):
-       search + filter pills, space-managed open via resolvePosition, inline
-       preview & promote-to-space for personal items, per-item context menu,
-       and one-click missing-file cleanup. -->
+  <!-- The Familiar Library view: search and filter pills, space items opened via `resolvePosition`,
+       inline preview and promote-to-space for personal items, a per-item context menu, and one-click
+       missing-file cleanup. -->
   <div
     class="flex h-full min-h-0 flex-col bg-default"
     data-familiar-library-view
   >
-    <!-- Inline reader / preview pane for a selected personal item -->
     <template v-if="preview">
       <div class="flex shrink-0 items-center gap-2 border-b border-default px-3 py-2">
         <UButton
@@ -154,7 +152,6 @@
       </div>
     </template>
 
-    <!-- Main searchable + filterable list -->
     <template v-else>
       <div class="flex shrink-0 flex-col gap-2 border-b border-default px-3 py-2.5">
         <UInput
@@ -505,7 +502,6 @@ async function openItem(item: FamiliarLibraryItem): Promise<void> {
     return
   }
 
-  // Personal item: open inline preview inside this Library view.
   previewLoading.value = true
   preview.value = { item, body: null }
   try {

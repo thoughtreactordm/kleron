@@ -1,6 +1,4 @@
-// ---------------------------------------------------------------------------
-// Shared Stream Event Types — used by main (StreamParserService) and renderer
-// ---------------------------------------------------------------------------
+// Stream event types used by main (`StreamParserService`) and the renderer.
 
 import type { ArtifactOpenPayload } from './artifacts'
 import type { DelegateRouteInfo } from './delegate/route'
@@ -36,7 +34,7 @@ export type StreamEventType =
   | 'agent:config'
   /** The agent replaced its advertised slash-command list (ACP `available_commands_update`). */
   | 'agent:commands'
-  /** The agent's context is being, or was, compacted (spec-chat-compaction CC1). */
+  /** The agent's context is being, or was, compacted. */
   | 'agent:compaction'
   | 'turn:start'
   | 'turn:end'
@@ -49,8 +47,8 @@ export type TransportMode = 'one-shot' | 'stream-session'
 /** Where an `agent:compaction` event sits in a compaction's life. */
 export type CompactionPhase = 'started' | 'completed' | 'failed'
 /**
- * What set a compaction off: the harness on its own (`auto`), the user
- * (`manual`), or Kleron inferring one from a usage drop (`detected`, CC9).
+ * What set a compaction off: the harness on its own (`auto`), the user (`manual`), or Kleron
+ * inferring one from a usage drop (`detected`).
  */
 export type CompactionTrigger = 'auto' | 'manual' | 'detected'
 
@@ -77,12 +75,11 @@ export interface ActiveTurnSnapshot {
   truncated?: true
 }
 
-/** A background task an agent is running out-of-band (a `run_in_background` Bash
- *  command, a `Task`/sub-agent, or a `kleron_delegate` job). Derived from each
- *  brand's own task signals (Claude's `system/task_*` events,
- *  DelegateJobService). The turn that
- *  spawned it can end while the task is still in flight — the conversation
- *  auto-resumes when the task completes. */
+/**
+ * A background task an agent runs out-of-band (a `run_in_background` Bash command, a
+ * `Task`/sub-agent, or a `kleron_delegate` job), derived from each brand's own task signals. The
+ * turn that spawned it can end while it runs; the conversation auto-resumes when it completes.
+ */
 export interface BackgroundTask {
   /** Brand task id (CLI `task_id`, delegate job id) — stable across events. */
   id: string
@@ -94,11 +91,12 @@ export interface BackgroundTask {
   label: string
   /** Unix epoch (ms) when the task started, from the parser's clock. */
   startedAt: number
-  /** `'queued'` = accepted by the delegate engine and waiting for a concurrency
-   *  slot. `'abandoned'` is terminal like `'done'`/`'failed'`, but means neither:
-   *  Kleron stopped waiting on the task (a max-wait deadline, an interrupt, or a
-   *  session stop) without the task itself reporting anything — it may still be
-   *  running server-side (a daemon/dev server). Never repurpose `'failed'` for this. */
+  /**
+   * `'queued'` = waiting for a delegate concurrency slot. `'abandoned'` is terminal like
+   * `'done'`/`'failed'` but means neither: Kleron stopped waiting (max-wait deadline, interrupt or
+   * session stop) and the task may still run server-side, e.g. a dev server. Never repurpose
+   * `'failed'` for this.
+   */
   status: 'queued' | 'running' | 'done' | 'failed' | 'abandoned'
   /** 1-based queue position while `status === 'queued'`. */
   queuePosition?: number
@@ -157,10 +155,9 @@ export function isDetachedTaskOwner(agentId: string): boolean {
 export const TOOL_RESULT_MAX_CHARS = 8000
 
 /**
- * Clip tool-result text to {@link TOOL_RESULT_MAX_CHARS}, flagging the cut.
- * When `preferTail` is true (e.g. error/failed command output), keep a short
- * leading excerpt plus the trailing failure lines so compiler/test errors at
- * the bottom of long logs are never dropped.
+ * Clip tool-result text to `TOOL_RESULT_MAX_CHARS`, flagging the cut. With `preferTail` (e.g.
+ * failed command output) keep a short leading excerpt plus the trailing failure lines, so compiler
+ * or test errors at the bottom of long logs are never dropped.
  */
 export function clipToolResult(
   text: string,
@@ -183,10 +180,11 @@ export function clipToolResult(
   return { content: text.slice(0, TOOL_RESULT_MAX_CHARS), truncated: true }
 }
 
-/** Brand-neutral view of a spawned agent: Claude `Agent`/`Task` (task_type
- *  `local_agent`), Antigravity `invoke_subagent` children, and `kleron_delegate`
- *  jobs all normalize to this. Later events may carry only the fields they
- *  learned (e.g. `result` on done) — consumers merge, never replace. */
+/**
+ * Brand-neutral view of a spawned agent: Claude `Agent`/`Task` (task_type `local_agent`),
+ * Antigravity `invoke_subagent` children and `kleron_delegate` jobs all normalize to this. Later
+ * events may carry only the fields they learned, so consumers merge, never replace.
+ */
 export interface SubagentDetails {
   source: 'codex-native' | 'claude-native' | 'antigravity-native' | 'kleron-delegate'
   /** The exact prompt the parent gave the subagent. */
@@ -224,27 +222,18 @@ export interface PermissionSuggestion {
 }
 
 /**
- * In-band tool error when a second blocking interaction arrives while one is
- * already pending for the conversation. The broker refuses (does not queue)
- * so a parallel `kleron_ask_user` / `kleron_propose_plan` / gated-tool batch
- * cannot stack live cards. Renderer uses the same copy for Claude's native
- * AskUserQuestion path, which does not go through the broker.
+ * In-band tool error when a second blocking interaction arrives while one is already pending for
+ * the conversation. The broker refuses rather than queues, so a parallel batch cannot stack live
+ * cards. The renderer reuses this copy for Claude's native AskUserQuestion, which skips the
+ * broker.
  */
 export const INTERACTION_BUSY_MESSAGE =
   'A blocking interaction is already awaiting the user; wait for their response before issuing another.'
 
 /**
- * In-band tool result when a blocking interaction outlives the MCP client's
- * request timeout. Agent CLIs call tools through the MCP SDK client with no
- * `RequestOptions`, so the call is abandoned after the SDK default of 60s —
- * far shorter than a human takes to answer a planning question. Rather than
- * write into a response nobody is reading, the broker *detaches* the tool call
- * at `agents.mcp.interactionAckSeconds` and hands back this text. The card
- * stays live, the conversation's admission slot stays claimed, and the user's
- * answer is delivered as a fresh user turn instead.
- *
- * Deliberately NOT an error result: the question was not lost and nothing
- * failed, so a retry is exactly the wrong reaction.
+ * In-band tool result for a blocking interaction that outlives the MCP client's 60s default
+ * timeout. The broker detaches the call at `agents.mcp.interactionAckSeconds` and returns this;
+ * the card stays live and the answer arrives as a new user turn. Not an error: retrying is wrong.
  */
 export const INTERACTION_DETACHED_MESSAGE =
   'Still waiting on the user — the card is on screen and has not been answered yet. ' +
@@ -401,10 +390,12 @@ export interface StreamEvent {
   backgroundTask?: BackgroundTask
   /** A subagent's own step — present on `agent:task-updated` for tasks with `subagent`. */
   subagentStep?: SubagentStep
-  /** The artifact just published — present on `agent:artifact` (WS14-7). */
+  /** The artifact just published, present on `agent:artifact`. */
   artifact?: ArtifactOpenPayload
-  /** A screenshot the agent captured — present on `agent:screenshot` (WS18-3);
-   *  lands an inline image card in the transcript as visible proof of the shot. */
+  /**
+   * A screenshot the agent captured, present on `agent:screenshot`; it lands an inline image card
+   * in the transcript as visible proof of the shot.
+   */
   screenshot?: AgentScreenshotPayload
   /** The agent-generated conversation title — present on `agent:title`. */
   title?: string
@@ -412,7 +403,7 @@ export interface StreamEvent {
   config?: AgentConfigReport
   /** The agent's advertised slash commands — present on `agent:commands`. An empty list clears the menu. */
   commands?: AgentCommand[]
-  /** Compaction fields — present on `agent:compaction` (spec-chat-compaction §3.1). */
+  /** Compaction fields, present on `agent:compaction`. */
   compactionPhase?: CompactionPhase
   /** Absent on `started`: Claude only names the trigger at the boundary. */
   compactionTrigger?: CompactionTrigger
@@ -455,7 +446,7 @@ export interface AgentConfigOption {
   values: Array<{ value: string; name: string }>
 }
 
-/** Payload carried by an `agent:screenshot` StreamEvent (WS18-3). */
+/** Payload carried by an `agent:screenshot` StreamEvent. */
 export interface AgentScreenshotPayload {
   /** `data:<mime>;base64,…` of the (already downscaled) capture. */
   dataUri: string
@@ -479,7 +470,7 @@ export interface AgentCostData {
   turnCostUsd?: number
 }
 
-/** Structured handoff emitted on agent completion — feeds WS-C context/handoffs. */
+/** Structured handoff emitted on agent completion. */
 export interface HandoffData {
   agentId: string
   agentLabel: string

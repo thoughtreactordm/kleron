@@ -1,24 +1,7 @@
 /**
- * Single owner of every layout-snapshot read/write (WS17-4).
- *
- * Keys:
- *   layout-state-v3:chat[:projectPath]
- *   layout-state-v3:editor[:projectPath]
- *   layout-mode-v2:<spaceKey>
- *   layout-mode-v1 (global fallback)
- *   layout-preset-v1:<mode> (last picked anywhere; the default for a new project)
- *   layout-preset-v1:<mode>:<projectPath>
- *   layout-preset-state-v1:<mode>:<encoded preset name>[:projectPath]
- *
- * The v3 snapshot is always the live layout of the project's active preset. The preset-state
- * slots hold only the presets that were switched away from, so an older build ignores them.
- *
- * Early WS17 drafts stored the second mode as `agent`. Reads still accept
- * those keys and rewrite them to `editor` on the next persist.
- *
- * Callers pass `mode` (and optionally `projectPath`). WS16-7 can add a
- * canonical project key here without hunting through the layout store.
- * No other module may touch these localStorage keys.
+ * Sole owner of layout-snapshot storage. Keys are versioned by prefix (layout-state-v3,
+ * layout-mode-v2, layout-preset-v1, layout-preset-state-v1) and may end in a project path. Legacy
+ * `agent` mode tokens are read and rewritten to `editor`. No other module may touch these keys.
  */
 
 import type { SerializedDockview } from 'dockview-core'

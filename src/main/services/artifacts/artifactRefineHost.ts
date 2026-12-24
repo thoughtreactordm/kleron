@@ -1,12 +1,6 @@
-// =============================================================================
-// Production ArtifactRefineService singleton (WS14-11).
-// =============================================================================
-// Static-import the Electron-bound deps here and inject them, the same shape
-// `executors/registryHost` uses for the executors. The service itself must stay
-// electron-free for vitest, and a lazy require() fallback cannot cover that:
-// electron-vite bundles main into `out/main/index.js`, where a relative
-// require('./ArtifactStoreService') has nothing to resolve against.
-// =============================================================================
+// Production ArtifactRefineService singleton. Electron-bound deps are static-imported and injected
+// here, since the service must stay electron-free for vitest. A lazy
+// require('./ArtifactStoreService') cannot resolve in out/main/index.js, the electron-vite bundle.
 
 import { getExecutorRegistry } from '../executors/registryHost'
 import { getCurrentProjectPath } from '../projectState'

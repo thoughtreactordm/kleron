@@ -1,22 +1,6 @@
-// DelegateJobService — live-only, in-memory registry of delegate jobs (WS7-2).
-//
-// Mirrors the BackgroundTask philosophy: the source of truth is the live run,
-// nothing is persisted. An orchestrator starts a job (returns immediately with a
-// jobId), then blocks on `await` for the structured result — Kleron cannot "wake"
-// a CLI orchestrator, so await is a blocking MCP call, not a notification.
-//
-// Concurrency is capped per conversation (excess queue FIFO); completed results
-// are retained (capped) so a late await still resolves. The class is electron-free
-// — the real runner (`runDelegate`, which pulls in providers/wiki/settings) is
-// INJECTED so the queue/await/retention logic is unit-testable with a fake.
-// See [[delegator-design]] (Q3, Q7).
-//
-// Routed jobs (WS23-8) carry their route: a failure or timeout reruns ONCE on
-// the escalation model, each run is recorded as a hop, and the route rides the
-// task-* events for the tier badge.
-//
-// Every job reaching a terminal state is handed to the injected `onFinished`
-// hook — the route log (WS23-9) — with each runner call it made.
+// Live-only, in-memory registry of delegate jobs; nothing is persisted. await is a blocking MCP
+// call, since Kleron cannot wake a CLI orchestrator. Concurrency is capped per conversation (FIFO
+// queue). Electron-free: the runner is injected. Every terminal job goes to onFinished.
 
 import { randomBytes } from 'node:crypto'
 import { existsSync } from 'node:fs'
@@ -30,9 +14,8 @@ import type { DelegateEscalation } from './router/resolveDelegate'
 export type DelegateEmit = (partial: Omit<StreamEvent, 'agentId' | 'timestamp'>) => void
 
 /**
- * Blocking permission gate forwarded from the parent conversation so eligible
- * delegates can invoke companion widget MCP tools under standard approval
- * gates — never silently auto-approved (WS55-7).
+ * Blocking permission gate forwarded from the parent conversation so eligible delegates can invoke
+ * companion widget MCP tools under standard approval gates, never silently auto-approved.
  */
 export type DelegateDecisionFn = (req: {
   toolName: string
@@ -57,7 +40,6 @@ export type DelegateRunner = (opts: {
   /** PM root for wiki reads and the route log; unset → the open project. */
   projectRoot?: string
   signal?: AbortSignal
-  /** Forwards the delegate's own activity live; see `onStep` in `run()`. */
   onStep?: (step: SubagentStep) => void
   /** A plain completion with no tools (`RunDelegateOptions.toolless`). */
   toolless?: boolean
@@ -77,7 +59,7 @@ export interface DelegateJobParams {
   conversationId: string
   /** Emits the job's task-* lifecycle events; captured for the async terminal event. */
   emit: DelegateEmit
-  /** Parent conversation approval gate for companion widget MCP tools (WS55-7). */
+  /** Parent conversation approval gate for companion widget MCP tools. */
   requestDecision?: DelegateDecisionFn
   /** Resolved brand-qualified delegate id (e.g. `ollama:qwen3:8b`). */
   model: string
@@ -330,11 +312,9 @@ export class DelegateJobService {
   }
 
   /**
-   * Block until the job finishes (or the await timeout elapses). Returns the
-   * job's `DelegateRunResult`, a `DelegateAwaitTimeout` when the wait ends first
-   * (not a failure of the job), or null when the job is unknown for this
-   * conversation. An await timeout does NOT cancel the job — a later
-   * await/status still sees it (the job self-terminates at its own wall-clock).
+   * Returns the DelegateRunResult when the job finishes; a DelegateAwaitTimeout if the wait ends
+   * first (not a job failure); null for a job unknown to this conversation. An await timeout does
+   * NOT cancel the job, which self-terminates at its own wall-clock.
    */
   async await(
     conversationId: string,
@@ -452,7 +432,7 @@ export class DelegateJobService {
       }))
   }
 
-  /** Brand-qualified models of every queued or running job, across conversations (WS20-13). */
+  /** Brand-qualified models of every queued or running job, across conversations. */
   activeModels(): string[] {
     return Array.from(this.jobs.values())
       .filter((j) => j.status === 'queued' || j.status === 'running')
@@ -460,10 +440,9 @@ export class DelegateJobService {
   }
 
   /**
-   * Abort one job. Queued jobs settle immediately as cancelled; running jobs
-   * abort their runner signal and settle when the runner returns. Already-
-   * terminal jobs are a no-op. Returns false when the job is unknown for this
-   * conversation.
+   * Aborts one job. A queued job settles at once as cancelled; a running one aborts its runner
+   * signal and settles when the runner returns. Finished jobs are a no-op. Returns false for a job
+   * unknown to this conversation.
    */
   cancel(conversationId: string, jobId: string, why?: string): boolean {
     const known = this.cancelJob(conversationId, jobId, why)
@@ -527,12 +506,9 @@ export class DelegateJobService {
   }
 
   /**
-   * Cancel every unfinished job of a conversation (the user's Stop, or
-   * `kleron_delegate_cancel` with no jobId) via `cancel`. Unlike
-   * `clearConversation` the jobs stay registered, so an `await` still returns
-   * their cancelled result. Queued jobs leave the queue here, synchronously, so
-   * none starts when a running one frees its slot. `scope: 'queued'` leaves
-   * running jobs to finish and cancels only the ones still waiting for a slot.
+   * Cancels a conversation's unfinished jobs. Unlike clearConversation, jobs stay registered so an
+   * await still returns the cancelled result. Queued jobs leave the queue synchronously, so none
+   * starts when a slot frees. scope 'queued' lets running jobs finish.
    */
   cancelAll(
     conversationId: string,
@@ -680,12 +656,9 @@ export class DelegateJobService {
         ...(job.params.taskClass && { taskClass: job.params.taskClass }),
         ...(job.params.runtime && { runtime: job.params.runtime }),
         signal: job.controller.signal,
-        // The delegate's activity rides the same rail Claude-native and
-        // Antigravity children use: `agent:task-updated` + `subagentStep`,
-        // which the background-tasks store accumulates and `SubagentDetail`
-        // renders. `subagent` is omitted deliberately — the prompt already
-        // went out on `agent:task-started` and the renderer merges by id, so
-        // re-sending it per step is wasted IPC (mirrors `routeSubagentStep`).
+        // Step updates omit `subagent` on purpose: the prompt already went out on
+        // agent:task-started and the renderer merges by id, so resending it per step is wasted
+        // IPC. Same rail as Claude-native children: agent:task-updated with subagentStep.
         onStep: (step) =>
           job.emit({
             type: 'agent:task-updated',

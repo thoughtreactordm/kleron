@@ -94,7 +94,6 @@
       </template>
     </UTable>
 
-    <!-- Detail -->
     <InsightsDetailPane
       v-if="selected"
       @close="feedStore.select(null)"

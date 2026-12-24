@@ -1,27 +1,16 @@
-// ---------------------------------------------------------------------------
-// Claude slash-command filtering, normalization, and local-command output
-// ---------------------------------------------------------------------------
-// Pure helpers used by ClaudeStreamParser to turn `system/init` and
-// `system/commands_changed` into per-conversation `agent:commands` lists, and
-// to extract `<local-command-stdout>` / `<local-command-stderr>` payloads from
-// replayed user frames.
+// Pure helpers for ClaudeStreamParser. They build the per-conversation `agent:commands` list from
+// `system/init` and `system/commands_changed`, and pull `<local-command-stdout>` and
+// `<local-command-stderr>` payloads from replayed user frames.
 
 import type { AgentCommand } from '../../../shared/streamEvents'
 import { stripAnsi } from '../../../shared/stripAnsi'
 
 /**
- * Claude built-ins that are either terminal-only (meaningless or broken inside
- * Kleron's chat composer) or clash with controls Kleron owns itself (so CLI
- * state and Kleron's composer never disagree).
- *
- * Clashing commands Kleron handles directly (`/model`, `/effort`, `/rename`,
- * `/clear`, `/compact`) are exposed via Kleron's own `builtinCommands` in the
- * composer; hiding the clashing ones here ensures Claude's raw built-in never
- * leaks when a Kleron control is conditionally unavailable (e.g. `/effort` on
- * a model without effort, or `/rename` on an unsaved welcome draft).
+ * Hidden built-ins are terminal-only, or clash with Kleron controls. Clashing ones Kleron handles
+ * itself (/model, /effort, /rename, /clear, /compact) via `builtinCommands`; hiding them here
+ * stops Claude's raw built-in leaking when a Kleron control is unavailable.
  */
 export const HIDDEN_CLAUDE_COMMANDS: ReadonlySet<string> = new Set([
-  // Terminal / TUI-only
   'doctor',
   'heapdump',
   'reload-plugins',
@@ -39,7 +28,6 @@ export const HIDDEN_CLAUDE_COMMANDS: ReadonlySet<string> = new Set([
   'extra-usage',
   'plugin-authoring',
   'workflow-launch-exec',
-  // Clashing with Kleron's own composer / settings controls
   'model',
   'effort',
   'fast',
@@ -99,7 +87,6 @@ export interface ClaudeRichCommand {
   aliases?: string[]
 }
 
-/** Whether a Claude slash-command name should be suppressed from the composer menu. */
 export function isHiddenClaudeCommand(
   name: string,
   terminalCommands?: ReadonlySet<string>
@@ -115,12 +102,10 @@ export function isHiddenClaudeCommand(
   return false
 }
 
-/** Collapse multi-line descriptions to a single trimmed line for menu display. */
 function cleanDescription(desc: string): string {
   return desc.replace(/\s+/g, ' ').trim()
 }
 
-/** Parse the `commands` array from a `system/commands_changed` frame. */
 export function parseClaudeCommandsChanged(raw: unknown): ClaudeRichCommand[] {
   if (!Array.isArray(raw)) return []
   const out: ClaudeRichCommand[] = []
@@ -147,13 +132,9 @@ export function parseClaudeCommandsChanged(raw: unknown): ClaudeRichCommand[] {
 }
 
 /**
- * Build the filtered `AgentCommand[]` to emit on `agent:commands`.
- *
- * When `richCommands` (from `system/commands_changed`) is available, its
- * structured entries lead — giving plugin skills and built-ins their real
- * descriptions and argument hints — and any extra names from `initNames` not
- * already covered (by name or alias) are appended with fallback descriptions.
- * Before `commands_changed` arrives, `initNames` populates the menu immediately.
+ * `richCommands` from `system/commands_changed` lead, with their real descriptions. `initNames`
+ * not covered by name or alias are appended with fallback descriptions, and fill the menu until
+ * `commands_changed` arrives.
  */
 export function buildClaudeAgentCommands(opts: {
   initNames: readonly string[]

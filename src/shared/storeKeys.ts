@@ -5,16 +5,16 @@
 export const ALLOWED_STORE_KEYS = new Set([
   'activeProject',
   'chat.lastConversationId',
-  // Legacy worktree whole-map key (WS31-1): kept only so the one-time
-  // migration can clear it after splitting into per-folder keys below.
+  // Legacy worktree whole-map key, kept only so the one-time migration can clear it after
+  // splitting into per-folder keys below.
   'worktrees.records',
-  // Project paths whose "initialize git?" prompt was declined (WS24-12).
+  // Project paths whose "initialize git?" prompt was declined.
   'gitInitDeclined'
 ])
 
 export const ALLOWED_STORE_KEY_PREFIXES = ['timeline_', 'wellbeing_', 'worktrees.records.']
 
-/** Per-value size cap main enforces on `store:set` (WS31-1 guard). */
+/** Per-value size cap main enforces on `store:set`. */
 export const MAX_STORE_VALUE_BYTES = 64 * 1024
 
 const utf8Encoder = new TextEncoder()

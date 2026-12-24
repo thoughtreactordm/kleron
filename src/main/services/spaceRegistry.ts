@@ -1,9 +1,7 @@
 /**
- * The space registry (WS35-1, spec-hub H4/H16/H19): every project and
- * workspace Kleron has opened, uncapped, kept until removed.
- *
- * Electron-free so vitest can drive it against a real JsonFileStore; the IPC
- * wiring and change broadcast live in `ipc/spaceHandlers.ts`.
+ * The space registry: every project and workspace Kleron has opened, uncapped, kept until removed.
+ * Electron-free so vitest can drive it against a real JsonFileStore; the IPC wiring and change
+ * broadcast live in `ipc/spaceHandlers.ts`.
  */
 import { randomUUID } from 'crypto'
 import type { RecentProject, RecentWorkspace } from '../store/schema'
@@ -55,7 +53,6 @@ function compactPins(entries: SpaceEntry[]): SpaceEntry[] {
   })
 }
 
-/** The entry with an optional flag set, or without the key when it isn't. */
 function withFlag(entry: SpaceEntry, key: 'suspended' | 'familiarsOff', on: boolean): SpaceEntry {
   if (on) return { ...entry, [key]: true }
   if (entry[key] === undefined) return entry
@@ -71,7 +68,7 @@ export interface SpaceRegistry {
   list(): SpaceEntry[]
   upsert(input: SpaceUpsert): SpaceEntry
   setPinned(id: string, pinned: boolean): SpaceEntry
-  /** Park a space after Suspend, or drop it back to Inactive (H24). */
+  /** Park a space after Suspend, or drop it back to Inactive. */
   setSuspended(id: string, suspended: boolean): SpaceEntry
   /** Stop or allow Familiars' automatic runs in a space. */
   setFamiliarsOff(id: string, off: boolean): SpaceEntry
@@ -99,11 +96,9 @@ export function createSpaceRegistry(
   }
 
   /**
-   * Fold `recentProjects` and `recentWorkspaces` into the registry, keeping
-   * `lastOpened`. Runs once: the flag stops a removed space coming back from
-   * the old keys, which stay in place for one release. Merging by path also
-   * makes a second run a no-op on its own. A path listed twice (within or
-   * across the lists) becomes one space, the most recently opened listing's.
+   * Folds `recentProjects` and `recentWorkspaces` in, keeping `lastOpened`. Runs once, so a
+   * removed space can't come back from the old keys, which stay for one release. A path listed
+   * twice becomes one space, from its most recent listing.
    */
   function migrate(): void {
     if (store.get(MIGRATED_KEY) === true) return
@@ -151,10 +146,9 @@ export function createSpaceRegistry(
     },
 
     /**
-     * Record an open: bumps `lastOpened` on the entry at that kind + location,
-     * or adds one. An existing entry keeps its id, pin and name (a rename in
-     * the Hub outlives the folder's basename). An open resumes a suspended
-     * space, so it is no longer parked.
+     * Records an open: bumps `lastOpened` on the entry at that kind and location, or adds one. An
+     * existing entry keeps its id, pin and name (a rename in the Hub outlives the folder's
+     * basename). An open resumes a suspended space.
      */
     upsert(input: SpaceUpsert): SpaceEntry {
       const list = entries()

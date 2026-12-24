@@ -1,7 +1,6 @@
 <template>
-  <!-- Stuck work's three ways out (U17): Give a hint and retry, Take over (U14),
-       Move to To Do. A stuck squad job's (SquadStuckActions) and a chat card's
-       stuck in Verify (VerifyStuckRow). A way the caller doesn't pass is hidden. -->
+  <!-- Stuck work's three ways out: give a hint and retry, take over, or move to To Do. Used by
+       SquadStuckActions and VerifyStuckRow; a way the caller doesn't pass is hidden. -->
   <div class="flex flex-col gap-1.5">
     <UTextarea
       v-if="hinting"

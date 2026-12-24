@@ -121,7 +121,6 @@
           </OverrideField>
         </div>
 
-        <!-- Moved from Agent Runtimes (spec-settings-providers PR9). -->
         <div v-show="anyVis('agents.httpAgentic.temperature', 'ollama.numCtx', 'ollama.keepAlive')">
           <p class="type-section-label mb-1">Local agent loop</p>
           <p class="text-xs text-muted mb-2">
@@ -228,8 +227,6 @@ const appStore = useAppStore()
 const terminalStore = useTerminalStore()
 const layoutStore = useLayoutStore()
 
-// ── Runtime pages (`ollama.modelProfiles`) ───────────────────────────────────
-
 /** The model whose runtime page is open; null shows the tab's list. */
 const openModel = ref<string | null>(null)
 
@@ -253,8 +250,6 @@ function resetProfile(model: string): void {
   // The store reports a failed write itself.
   void settingsStore.set('ollama.modelProfiles', profiles)
 }
-
-// ── Local agent loop ──────────────────────────────────────────────────────────
 
 const KEEP_ALIVE_ITEMS = [...OLLAMA_KEEP_ALIVE_PRESETS]
 
@@ -332,8 +327,6 @@ async function installOllama(): Promise<void> {
   }
 }
 
-// ── Model per feature (spec-settings-overrides OV4) ───────────────────────────
-
 const OVERRIDE_FEATURES = [
   { id: 'tabNaming', label: 'Tab naming' },
   { id: 'commitDraft', label: 'Commit drafts' }
@@ -376,7 +369,7 @@ const modelItems = computed(() => {
     })
 })
 
-/** OV2: picking the starred model drops the override; `undefined` reverts. */
+/** Picking the starred model drops the override; `undefined` reverts. */
 function setModelOverride(feature: string, value: string | undefined): void {
   const next = withOverride(modelOverrides.value, feature, value, starredModel.value)
   settingsStore.set('ollama.models', next).catch((error: unknown) => {

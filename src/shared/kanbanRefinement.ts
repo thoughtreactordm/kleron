@@ -1,9 +1,5 @@
-// ---------------------------------------------------------------------------
-// Interactive Workstream refinement prompt builder (spec-kanban-v2 §5.3.2, V16)
-// ---------------------------------------------------------------------------
-// Pure, process-agnostic prompt assembly for conversational Story refinement
-// and card breakdown inside a normal chat. Zero Node or browser globals.
-// ---------------------------------------------------------------------------
+// Pure prompt assembly for interactive Workstream refinement and card breakdown inside a normal
+// chat. Zero Node or browser globals.
 
 import type { KanbanCard, Workstream } from './kanban'
 import type { NormalizedTicket } from './trackers'
@@ -55,10 +51,7 @@ function formatExistingCardLine(
   return `- **${id}** ${card.title} (${meta.join(' · ')})`
 }
 
-/**
- * Assemble the initial prompt for an interactive Workstream refinement &
- * breakdown conversation (spec-kanban-v2 §5.3.2, V16).
- */
+/** Assemble the initial prompt for an interactive Workstream refinement & breakdown conversation. */
 export function buildWorkstreamRefinementPrompt(input: WorkstreamRefinementInput): string {
   const { workstream, ticket, cards, repos } = input
   const lines: string[] = [

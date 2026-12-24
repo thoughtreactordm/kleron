@@ -1,15 +1,7 @@
-// =============================================================================
-// Browser — On-demand Accessibility Audit Engine (BR5)
-// =============================================================================
-// Runs an accessibility audit against the active Browser tab using:
-//   1. Lazily injected `axe-core` (never loaded until an audit runs), saving
-//      and restoring any existing `window.axe` global on the page.
-//   2. CDP `Accessibility.getFullAXTree` for role/name enrichment and as a
-//      fallback ruleset if axe injection/execution fails.
-//   3. `source-binding.ts` parsing for ancestor `data-kleron-source` bindings,
-//      normalized to workspace-relative POSIX paths when inside projectRoot.
-//   4. Existing `cdp-wrappers.ts` `highlight()` for click-to-highlight.
-// =============================================================================
+// Injects `axe-core` lazily, only when an audit runs, saving and restoring any existing
+// `window.axe`. Uses CDP `Accessibility.getFullAXTree` for role and name enrichment and as the
+// fallback ruleset if axe fails. Source bindings become workspace-relative POSIX paths inside
+// projectRoot.
 
 import path from 'node:path'
 import {

@@ -1,17 +1,6 @@
-// Chromium's native log level on Linux Wayland.
-//
-// Under Wayland (Hyprland at least), Chromium's compositor logs
-// "Frame latency is negative" at ERROR level for every frame it presents with
-// an early timestamp, so anything animating (a streaming chat, a spinner)
-// floods stderr many times a second. It's an upstream timing quirk with
-// nothing to act on, and Chromium can't filter one message, so on Wayland we
-// raise its native threshold to FATAL. This only touches Chromium's own stderr
-// lines (passed to the GPU and other child processes); Kleron's console and
-// diagnostics.jsonl are unaffected.
-//
-// KLERON_CHROMIUM_LOGS=1 keeps Chromium's default level, e.g. to debug the GPU
-// process. Electron-free so it can be unit-tested; index.ts applies the result
-// as a command-line switch before app-ready.
+// Raises Chromium's log level to FATAL on Linux Wayland, where its compositor logs a harmless
+// "Frame latency is negative" at ERROR per frame. Set before app-ready in index.ts. Touches only
+// Chromium's stderr. KLERON_CHROMIUM_LOGS=1 keeps the default.
 
 /** Chromium's `--log-level` for FATAL only (0 INFO, 1 WARNING, 2 ERROR, 3 FATAL). */
 const FATAL_ONLY = '3'

@@ -41,12 +41,8 @@ describe('customThemes store', () => {
   const themesImport = vi.fn()
   const themesExport = vi.fn()
   const themesOpenCssInEditor = vi.fn()
-  const onThemesChanged = vi.fn(() => () => {
-    // test unsubscribe stub
-  })
-  const onThemesCssUpdated = vi.fn(() => () => {
-    // test unsubscribe stub
-  })
+  const onThemesChanged = vi.fn(() => () => {})
+  const onThemesCssUpdated = vi.fn(() => () => {})
 
   beforeEach(() => {
     setActivePinia(createPinia())

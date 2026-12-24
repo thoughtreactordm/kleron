@@ -1,15 +1,5 @@
-// shared/familiar/squadFeed.ts — pure view-model folding for a Familiar's
-// conversational thread (spec-familiar-conversational-feed CF2, CF4, CF5, CF7).
-//
-// Operates on the already-persisted ChatMessage[] list without mutating disk
-// history, so compaction (`planCompaction`) and search stay untouched:
-// - Folds consecutive `squad-job-line` messages for the same `jobId` into one
-//   living row with a chronological `steps[]` timeline.
-// - Attaches a `steered` job line to the user message right before it as a
-//   subtle `userContext` label instead of rendering a separate system card.
-// - Marks consecutive Familiar items (`agent` replies or `squad-job-line`
-//   updates) as `grouped: true` unless a user message intervenes or the model
-//   changes.
+// Pure view-model folding of a Familiar's thread. It works on the persisted ChatMessage[] without
+// mutating disk history, so compaction (`planCompaction`) and search stay untouched.
 
 import type { SquadAsk, SquadDocEditTarget } from './squad'
 import { askNote, type SquadAskView, type SquadJobLine } from './squadThread'
@@ -54,9 +44,8 @@ export interface SquadFeedRow<T extends SquadFeedMessageLike, M = unknown> {
    */
   userContext?: string
   /**
-   * For a Familiar reply that called `kleron_squad_propose_edit` successfully:
-   * the proposed target (`'playbook'` or `'you'`), surfaced as a quiet chip
-   * above the inline Apply ask (spec-familiar-polish-2 §7.3, FP5).
+   * For a Familiar reply that called `kleron_squad_propose_edit` successfully: the proposed target
+   * (`'playbook'` or `'you'`), surfaced as a quiet chip above the inline Apply ask.
    */
   editProposed?: SquadDocEditTarget
 }
@@ -138,11 +127,9 @@ function modelKeyOf<T extends SquadFeedMessageLike, M>(row: SquadFeedRow<T, M>):
 }
 
 /**
- * Fold a Familiar thread's rows into conversational groups:
- * 1. Attach `steered` job lines onto the immediately preceding user message.
- * 2. Collapse consecutive job lines with the same `jobId` into one row
- *    (keeping the latest event as `msg` and the full sequence in `jobSteps`).
- * 3. Compute `grouped` for consecutive Familiar items unless the model changes.
+ * Folds thread rows into groups. Steered job lines attach to the user message before them; job
+ * lines sharing a `jobId` collapse into one row showing the latest event, with the full sequence
+ * in `jobSteps`; `grouped` marks a Familiar item that follows one on the same model.
  */
 export function foldSquadFeedRows<T extends SquadFeedMessageLike, M = unknown>(
   rows: readonly { msg: T; mark?: M }[]
@@ -153,13 +140,11 @@ export function foldSquadFeedRows<T extends SquadFeedMessageLike, M = unknown>(
     const line = jobLineOf(row.msg)
     const prev = out[out.length - 1]
 
-    // 1. Fold `steered` system line onto the preceding user bubble.
     if (line?.event === 'steered' && prev && prev.msg.role === 'user') {
       prev.userContext = `Steered ${line.title}`
       continue
     }
 
-    // 2. Collapse consecutive job lines for the same jobId into one living row.
     if (line && prev) {
       const prevLine = jobLineOf(prev.msg)
       if (prevLine && prevLine.jobId === line.jobId) {
@@ -171,9 +156,8 @@ export function foldSquadFeedRows<T extends SquadFeedMessageLike, M = unknown>(
       }
     }
 
-    // 2b. When a job finishes (`in-review` or `done`), fold an earlier standalone
-    //     `started` row for the same jobId into this final row's steps so the
-    //     thread reads as one conversational message, not "Started X" + "Finished X" (FP1).
+    // When a job finishes (`in-review` or `done`), an earlier standalone `started` row for the
+    // same `jobId` folds into this row's steps, so the thread reads as one message.
     let foldedStarted: SquadJobLine[] | undefined
     if (line && (line.event === 'in-review' || line.event === 'done')) {
       const startIdx = out.findIndex((candidate) => {
@@ -204,7 +188,6 @@ export function foldSquadFeedRows<T extends SquadFeedMessageLike, M = unknown>(
     })
   }
 
-  // 3. Compute model-aware grouping across consecutive Familiar rows.
   let activeModel: string | null = null
   for (let i = 0; i < out.length; i++) {
     const cur = out[i]
@@ -242,12 +225,9 @@ const SINGLE_ASK_NOTE_PREFIXES = [
 ]
 
 /**
- * Find the open `SquadAskView`(s) corresponding to an `asked` job line in a
- * Familiar's thread (spec-familiar-conversational-feed CF5).
- *
- * Matches single asks by exact `askNote`, coalesced bursts by batch kind, and
- * avoids false positives when an earlier ask on the same job was already
- * answered while a newer ask remains open.
+ * Finds the open `SquadAskView`(s) for an `asked` job line. Matches a single ask by exact
+ * `askNote`, a coalesced burst by batch kind, and skips an earlier ask already answered while a
+ * newer one on the same job stays open.
  */
 export function matchingOpenAsksForLine(
   line: SquadJobLine,

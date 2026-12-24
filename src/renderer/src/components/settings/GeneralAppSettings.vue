@@ -1,5 +1,4 @@
 <template>
-  <!-- General tab's App group: tray and login-item lifecycle settings. -->
   <section
     v-show="anyVis('familiar.closeToTray', 'familiar.startAtLogin')"
     class="mt-8"
@@ -69,8 +68,6 @@ const { vis, anyVis, label, desc } = useSettingsFields(props)
 const settingsStore = useSettingsStore()
 
 const closeToTray = settingModel('familiar.closeToTray')
-
-// ── Start at login (D10) ─────────────────────────────────────────────────────
 
 const loginItem = ref<FamiliarLoginItem | null>(null)
 

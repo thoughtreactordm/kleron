@@ -181,11 +181,9 @@ export function agyHookAnswer(decision: AgyHookDecision, reason?: string): strin
 export const AGY_HOOK_PASS = agyHookAnswer('ask')
 
 /**
- * agy's hook wire is camelCase with capitalised args, and `conversationId` is the ACP
- * `sessionId`.
- * A gate allow answers `ask`, not `allow`, which would skip the user's deny rules.
- * Calls use the names of agy's ACP permission requests, so a request raised after `ask` gets the
- * hook's verdict from the ledger.
+ * A gate allow answers `ask`, not `allow`, which would skip the user's deny rules. Calls use agy's
+ * ACP permission request names, so a request raised after `ask` gets the hook's verdict from the
+ * ledger.
  */
 const AGY_PRETOOLUSE_CODEC: ToolHookCodec = {
   parse(payload) {
@@ -401,10 +399,9 @@ export const GATE_WIRE_HEADER = 'x-kleron-hook-wire'
 const RELAY_DEADLINE_MS = 10_000
 
 /**
- * Runs on Electron's own binary, so it needs no Node on PATH. Any failure prints the wire's
- * refusal, because every CLI treats a crashed or silent hook as an allow.
- * The one exception is a workspace wire (agy) with no URL variable set: that is the user's own
- * CLI, so it answers "no opinion".
+ * Runs on Electron's binary, so it needs no Node on PATH. A failure prints the wire's refusal,
+ * since every CLI treats a crashed or silent hook as an allow. Exception: a workspace wire (agy)
+ * with no URL variable set is the user's own CLI and answers "no opinion".
  */
 export function shellHookScriptSource(): string {
   const wires: GateHookWire[] = [
@@ -471,8 +468,7 @@ function quoteArg(arg: string): string {
 /**
  * Cursor's agent shell unsets `ELECTRON_RUN_AS_NODE` before every command. Without it
  * `process.execPath` is the packaged app, and on macOS each shell attempt opens a new Kleron
- * window.
- * `/usr/bin/env` sets it on the exec itself, and the payload on stdin still reaches the script.
+ * window. `/usr/bin/env` sets it on the exec itself; stdin still reaches the script.
  */
 export function shellHookCommand(execPath: string, scriptPath: string, wire: GateHookWire): string {
   const invocation = `${quoteArg(execPath)} ${quoteArg(scriptPath)} ${wire}`

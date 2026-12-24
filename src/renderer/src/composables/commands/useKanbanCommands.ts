@@ -54,7 +54,7 @@ export function useKanbanCommands(): void {
     }
   })
 
-  // WS43-11: runAndReport reports its own failures.
+  // `runAndReport` reports its own failures.
   registerAction('checks:run', () => void useChecksStore().runAndReport())
 
   registerAction('palette:kanban', () => {
@@ -91,10 +91,9 @@ export function useKanbanCommands(): void {
     }
   })
 
-  // Kick off the kanban card currently pinned to chat context, using the agent
-  // (and effort) selected in chat. The board has no global card selection, so a
-  // pinned context card is the palette's card reference; the card popover is the
-  // in-board entry point with full agent/effort controls.
+  // Kicks off the kanban card pinned to chat context, using the agent and effort selected in chat.
+  // The board has no global card selection, so the pinned context card is the palette's card
+  // reference.
   registerAction('kanban:kickoff-card', async () => {
     if (noProject()) return
     const pinned = contextCardsStore.cards.find(
@@ -166,7 +165,6 @@ export function useKanbanCommands(): void {
     void settingsStore.set('kanban.viewMode', next)
   })
 
-  // Toggle in-column workstream grouping on the board.
   registerAction('kanban:toggle-group-by-workstream', () => {
     if (noProject()) return
     focusKanbanPanel()
@@ -174,7 +172,6 @@ export function useKanbanCommands(): void {
     void settingsStore.set('kanban.boardGroupBy', next)
   })
 
-  // Toggle Bottom Split ⇄ Canvas Push card inspector mode.
   registerAction('kanban:toggle-inspector-mode', () => {
     if (noProject()) return
     focusKanbanPanel()

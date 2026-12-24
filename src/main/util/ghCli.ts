@@ -1,10 +1,5 @@
-// =============================================================================
-// Shared GitHub CLI (`gh`) subprocess helper
-// =============================================================================
-// Single `execFile('gh', ...)` wrapper shared by Familiar Squad (`familiar/github.ts`)
-// and the GitHub Issues tracker adapter (`services/trackers/githubAdapter.ts`).
-// Electron-free.
-// =============================================================================
+// Single `execFile('gh', ...)` wrapper shared by Familiar Squad (`familiar/github.ts`) and the
+// GitHub Issues tracker adapter (`services/trackers/githubAdapter.ts`). Electron-free.
 
 import { execFile } from '../platform/process'
 

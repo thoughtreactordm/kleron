@@ -48,7 +48,6 @@ describe('self-modification (R3)', () => {
     expect(
       decide({ tool: 'Write', input: { file_path: path.join(userData, 'kleron-config.json') } })
     ).toBe(false)
-    // Cursor's names, and a relative path that climbs out of the worktree.
     expect(
       decide({ tool: 'StrReplace', input: { path: '../../../../home/.kleron/familiars/pip.md' } })
     ).toBe(false)

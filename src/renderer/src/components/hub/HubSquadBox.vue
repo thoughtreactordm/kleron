@@ -1,8 +1,7 @@
 <template>
-  <!-- The squad in the Hub's right column, under Needs you (spec-familiar-squad
-       U3): today's brief pinned (U36), what each Familiar is doing, the next
-       schedule, the allowance and quota meters, and Pause squad. Tallies stay
-       in the peek (U1). -->
+  <!-- The squad in the Hub's right column, under Needs you: today's brief pinned, what each Familiar
+       is doing, the next schedule, the allowance and quota meters, and Pause squad. Tallies stay in
+       the peek. -->
   <!-- data-peek-container: the rows' peeks hang off the box's edge. -->
   <section
     class="fx-card flex shrink-0 flex-col gap-3 rounded-xl border border-default bg-default px-3 py-2.5"
@@ -37,7 +36,7 @@
       </UTooltip>
     </div>
 
-    <!-- Off (U10, U12): Activate Familiars opens the first-run card. -->
+    <!-- Off: Activate Familiars opens the first-run card. -->
     <div
       v-if="!enabled"
       class="flex flex-col items-start gap-2"
@@ -57,7 +56,7 @@
     </div>
 
     <template v-else>
-      <!-- Why work isn't moving: your pause, the allowance, the quota reserve (U18). -->
+      <!-- Why work isn't moving: your pause, the allowance, the quota reserve. -->
       <div
         v-if="banner"
         class="flex items-center gap-2 rounded-md border px-2 py-1.5"
@@ -87,7 +86,7 @@
         </RaiseAllowancePopover>
       </div>
 
-      <!-- Stranded parked jobs (lost, allowance, quit) when the squad itself isn't paused (SH4). -->
+      <!-- Stranded parked jobs (lost, allowance, quit) when the squad itself isn't paused. -->
       <div
         v-if="!paused && parkedCount > 0"
         class="flex items-center gap-2 rounded-md border border-warning/30 bg-warning/5 px-2 py-1.5"
@@ -109,7 +108,7 @@
         </ParkedJobsPopover>
       </div>
 
-      <!-- Today's brief (R22, U36): the same text as the thread's line and Discord. -->
+      <!-- Today's brief: the same text as the thread's line and Discord. -->
       <UCollapsible
         v-if="brief"
         v-model:open="briefOpen"
@@ -273,7 +272,6 @@ const plural = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : 
 const clock = (at: number): string =>
   new Date(at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
 
-/** One row per switched-on Familiar: its face and what it's doing. */
 const onFamiliars = computed(() => threads.roster.value.filter((f) => f.on))
 
 /** Live spaces Familiars don't run in on their own (switched off, no git). */

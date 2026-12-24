@@ -1,32 +1,7 @@
 /**
- * `EditorView` factory.
- *
- * Every editing surface in Kleron (CodeTab, DiffTab, the wiki MarkdownEditor)
- * is built from this one function. Three things it guarantees:
- *
- *   - **Settings never recreate the view.** Each settings cluster owns a
- *     `Compartment`; a change dispatches `Compartment.reconfigure` and the view,
- *     its history, selection and scroll position all survive. Watchers are keyed
- *     on cluster identity strings so changing the font does not rebuild the
- *     completion keymap.
- *   - **Documents come from the registry.** Pass a `path` and the view is backed
- *     by `docRegistry`, with refcounted lifetime and reopen-without-reload;
- *     pass raw `doc` text for scratch buffers that own nothing.
- *   - **It measures itself.** CodeMirror has no `automaticLayout`, and Dockview
- *     resizes panels without firing `window.resize`, so a `ResizeObserver` on
- *     the parent drives `requestMeasure`.
- *
- * The theme compartment is fed by `theme/registry.ts`: the view registers its
- * compartment on creation and picks up the stored theme immediately, so an
- * editor opened after an appearance change is correct on its first frame rather
- * than flashing a default.
- *
- * `editorFoundation` splits those guarantees away from view *construction*,
- * because `MergeView` (WS15-5) builds its own two `EditorView`s from
- * `EditorStateConfig`s and will not accept a view we made. A foundation hands
- * out extensions first and is `attach`ed to whatever view ends up owning them,
- * so a diff pane gets the same settings clusters, theme wiring and language
- * loading as a normal tab instead of a hand-copied subset.
+ * Settings reconfigure through `Compartment`s, never recreating the view. Path-backed docs come
+ * from `docRegistry`. A `ResizeObserver` drives `requestMeasure` since Dockview resizes without a
+ * window event. `editorFoundation` exists for `MergeView`, which builds its own views.
  */
 
 import { history, historyKeymap, defaultKeymap } from '@codemirror/commands'
@@ -68,17 +43,9 @@ import {
 } from './settingsExtensions'
 
 /**
- * Fill the parent element and scroll internally.
- *
- * CodeMirror's base theme gives `.cm-scroller` `height: 100%` but leaves
- * `.cm-editor` at `height: auto`, so out of the box the editor grows to the
- * full document height, the scroller's percentage height resolves against that,
- * and a long file simply overflows its panel with nothing to scroll. Pinning
- * the editor to the parent is what turns the scroller on. The base theme also
- * only sets `overflow-x`, so the vertical axis is ours to declare.
- *
- * This is layout rather than appearance, which is why it lives here and not in
- * the chrome theme — it must not be rebuilt when the palette changes.
+ * Pin the editor to its parent and scroll inside it. CodeMirror's base theme leaves `.cm-editor`
+ * at `height: auto` and sets only `overflow-x`, so a long file would otherwise overflow its panel.
+ * Layout, not palette, so it is never rebuilt on a theme change.
  */
 const layoutTheme = EditorView.theme({
   '&': { height: '100%', maxHeight: '100%' },
@@ -86,13 +53,9 @@ const layoutTheme = EditorView.theme({
 })
 
 /**
- * Centre a `y: 'center'` scroll inside the editor's own scroller, and nowhere else.
- *
- * When the scroller can't travel the whole way (a line near the end of the
- * file), CodeMirror goes on centring the line in every overflowing ancestor —
- * `overflow: hidden` panel wrappers included. Those scroll anyway, sliding the
- * tab strip out of view, and nothing can scroll them back. Horizontally this
- * does what CodeMirror's `nearest` would, clear of the gutter.
+ * Centre `y: 'center'` scrolls inside the editor's own scroller only. Otherwise CodeMirror also
+ * centres in overflowing ancestors like `overflow: hidden` panel wrappers, which scroll and slide
+ * the tab strip out of view. Horizontally it acts like `nearest`, clear of the gutter.
  */
 const centerWithinScroller = EditorView.scrollHandler.of((view, range, { y, xMargin }) => {
   if (y !== 'center') return false
@@ -116,21 +79,16 @@ const centerWithinScroller = EditorView.scrollHandler.of((view, range, { y, xMar
 })
 
 export interface EditorFoundationOptions {
-  /** Grammar to load into the language compartment. */
   languageId: LanguageId
-  /** Render the content read-only (diff originals, previews). */
   readOnly?: boolean
   /**
-   * Pin the view to its parent's height and scroll internally (the default).
-   *
-   * Merge panes set this to false: a `MergeView` sizes both editors to their
-   * content and scrolls the `.cm-mergeView` wrapper instead, which is what
-   * keeps the two sides vertically aligned.
+   * Pin the view to its parent's height and scroll inside it (default). Merge panes set this to
+   * false, because `MergeView` sizes both editors to their content and scrolls the `.cm-mergeView`
+   * wrapper, keeping the two sides vertically aligned.
    */
   fill?: boolean
-  /** Accessible name of the editable content (WS49-3); defaults to "Code editor". */
+  /** Accessible name of the editable content; defaults to "Code editor". */
   label?: string
-  /** Extra extensions from the calling surface. */
   extensions?: Extension
 }
 
@@ -145,18 +103,14 @@ export interface EditorFoundation {
    * `parent` to also drive `requestMeasure` from a `ResizeObserver`.
    */
   attach(view: EditorView, parent?: HTMLElement): void
-  /** Swap the language, loading its grammar on demand. */
   setLanguage(id: LanguageId): Promise<void>
   /** Tear down watchers, the observer and the theme registration. */
   destroy(): void
 }
 
 /**
- * The settings/theme/language machinery of an editor, minus the view.
- *
- * Everything here is view-agnostic on purpose — see the module header. A caller
- * builds its own `EditorView` (or lets `MergeView` build one) from
- * `extensions`, then calls `attach`.
+ * The settings, theme and language machinery of an editor without the view. A caller builds its
+ * own `EditorView` (or `MergeView` does) from `extensions`, then calls `attach`.
  */
 export function editorFoundation(options: EditorFoundationOptions): EditorFoundation {
   const displayCompartment = new Compartment()
@@ -179,23 +133,15 @@ export function editorFoundation(options: EditorFoundationOptions): EditorFounda
   let destroyed = false
 
   const extensions: Extension = [
-    // ── Fixed base ─────────────────────────────────────────────────────────
     options.fill === false ? [] : [layoutTheme, centerWithinScroller],
     history(),
     highlightSpecialChars(),
     dropCursor(),
     rectangularSelection(),
     crosshairCursor(),
-    // Alt is the multi-cursor modifier, not Ctrl/Cmd — those now navigate
-    // (`lsp/clickToDefinition`), and Alt already owned the drag half of the
-    // gesture through `rectangularSelection` above. So Alt-click adds a cursor
-    // and Alt-drag adds a column of them, which is one coherent rule rather
-    // than two modifiers that each do half of multi-cursor.
-    //
-    // The cost, and it is not avoidable: an Alt-drag now *adds* its rectangle
-    // to whatever was selected where stock CodeMirror replaced it.
-    // `MouseSelection` reads this facet once, at mousedown, so a click and the
-    // drag that starts with the same event cannot answer it differently.
+    // Alt, not Ctrl/Cmd, is the multi-cursor modifier, because Ctrl/Cmd click navigates
+    // (`lsp/clickToDefinition`). Alt-drag adds its rectangle to the existing selection rather than
+    // replacing it. `MouseSelection` reads this facet at mousedown, so a click and its drag agree.
     EditorView.clickAddsSelectionRange.of((event) => event.altKey),
     indentOnInput(),
     highlightSelectionMatches(),
@@ -214,22 +160,18 @@ export function editorFoundation(options: EditorFoundationOptions): EditorFounda
     keymapCompartment.of(editorCommandKeymap(shortcutOverrides.value)),
     EditorState.readOnly.of(options.readOnly ?? false),
     EditorView.editable.of(!options.readOnly),
-    // `.cm-content` is a role="textbox"; without a name a screen reader
-    // announces only "edit text". The explicit tabindex keeps a read-only
-    // editor (contenteditable=false) reachable for keyboard scrolling, and lets
-    // axe see the scroller has focusable content (scrollable-region-focusable);
-    // an editable one is a tab stop either way.
+    // `.cm-content` is a textbox, so without a name a screen reader announces only "edit text".
+    // The explicit tabindex keeps a read-only editor keyboard-scrollable and satisfies axe's
+    // scrollable-region-focusable rule.
     EditorView.contentAttributes.of({
       'aria-label': options.label ?? 'Code editor',
       tabindex: '0'
     }),
 
-    // ── Settings clusters ──────────────────────────────────────────────────
     displayCompartment.of(displayExtensions(initial)),
     behaviorCompartment.of(behaviorExtensions(initial)),
     wrapCompartment.of(wrapExtensions(initial)),
 
-    // ── Language (async) and theme slots ───────────────────────────────────
     languageCompartment.of([]),
     themeCompartment.of(currentEditorTheme()),
 
@@ -311,7 +253,6 @@ export function editorFoundation(options: EditorFoundationOptions): EditorFounda
 }
 
 export interface CreateEditorOptions {
-  /** Element the view mounts into. */
   parent: HTMLElement
   /**
    * Absolute path of the file being edited. When present the document is
@@ -325,19 +266,14 @@ export interface CreateEditorOptions {
   doc?: string
   /** Force a language instead of detecting it from `path`. */
   languageId?: LanguageId
-  /** Render the content read-only (diff panes, previews). */
   readOnly?: boolean
   /**
-   * Caret to open on, as document offsets. Seeded into the initial state rather
-   * than dispatched afterwards, so the view never renders at 0:0 first. Offsets
-   * are clamped: a remembered position may outlive an edit that shortened the
-   * file. Scrolling it into view is the caller's job — the view has not measured
-   * anything yet at this point.
+   * Caret to open on, as document offsets, seeded into the initial state so the view never renders
+   * at 0:0 first. Offsets are clamped, since a remembered position may outlive an edit that
+   * shortened the file. The caller scrolls it into view, as nothing is measured yet.
    */
   selection?: { anchor: number; head: number }
-  /** Extra extensions from the calling surface (diff chunks, wiki completion…). */
   extensions?: Extension
-  /** Fired after any document change, with the new document. */
   onChange?: (doc: Text, view: EditorView) => void
 }
 
@@ -347,11 +283,8 @@ export interface EditorHandle {
   readonly path: string | null
   /** Language currently loaded into the language compartment. */
   readonly languageId: LanguageId
-  /** Swap the language, loading its grammar on demand. */
   setLanguage(id: LanguageId): Promise<void>
-  /** Replace the whole document (external reload, revert). */
   setDoc(content: string): void
-  /** Current document as a string. */
   getValue(): string
   /** Tear down watchers, the observer, the view, and the registry hold. */
   destroy(): void
@@ -385,12 +318,9 @@ export function createEditor(options: CreateEditorOptions): EditorHandle {
         if (path) syncDoc(path, update.state.doc)
         options.onChange?.(update.state.doc, update.view)
       }),
-      // Language servers attach to *files*, which is exactly what having a
-      // `path` means here — so a code tab and the wiki editor both get LSP
-      // without asking for it, and a scratch buffer or a diff pane (which
-      // builds its views from `editorFoundation` directly) never does.
-      // Completion and hover are not here: they live in the settings clusters,
-      // where their settings can reconfigure them without rebuilding the view.
+      // Language servers attach wherever there is a `path`, so code tabs and the wiki editor get
+      // LSP, while scratch buffers and diff panes never do. Completion and hover sit in the
+      // settings clusters so they reconfigure without rebuilding the view.
       path
         ? lspExtensions({
             path: entry?.path ?? path,
@@ -438,10 +368,10 @@ export function createEditor(options: CreateEditorOptions): EditorHandle {
       return foundation.setLanguage(id)
     },
     setDoc(content: string): void {
-      // Snapshot + replay the scroll position in the same transaction: a bare
-      // whole-document replace resets the viewport to the document start, and a
-      // post-dispatch scrollTop restore clamps against CM's momentarily-shrunken
-      // scrollHeight. The effect is applied inside the measure cycle instead.
+      // Snapshot and replay the scroll position in the same transaction. A bare whole-document
+      // replace resets the viewport to the document start, and restoring scrollTop after dispatch
+      // clamps against CodeMirror's momentarily shrunken scrollHeight. The effect runs in the
+      // measure cycle.
       const scroll = view.scrollSnapshot()
       view.dispatch({
         changes: { from: 0, to: view.state.doc.length, insert: content },

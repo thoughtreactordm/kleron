@@ -172,7 +172,6 @@ describe('Familiar Library MCP tools (FP4)', () => {
     expect(deniedRes.isError).toBe(true)
     expect(deniedRes.content).toContain('Not now')
 
-    // Approved save writes to the job's space.
     const approved = makeCtx({}, { behavior: 'allow' })
     const okRes = await dispatchKleronTool(
       'kleron_familiar_library_save',
@@ -191,7 +190,6 @@ describe('Familiar Library MCP tools (FP4)', () => {
     expect(saved.spaceId).toBe('space-alpha')
     expect(fs.existsSync(path.join(spaceDir, '.kleron', 'wiki', 'design-doc.md'))).toBe(true)
 
-    // Claim an existing space wiki from a Hub thread by passing `space: 'Alpha'`.
     await new WikiService(() => spaceDir).create({
       name: 'existing-guide',
       title: 'Existing Guide',
@@ -199,7 +197,6 @@ describe('Familiar Library MCP tools (FP4)', () => {
     })
     caller = { familiarId: 'vivi', spaceId: null }
 
-    // Missing `space` fails cleanly.
     const noSpace = await dispatchKleronTool(
       'kleron_familiar_library_claim',
       { scope: 'space', kind: 'wiki', refKey: 'existing-guide' },
@@ -239,7 +236,6 @@ describe('Familiar Library MCP tools (FP4)', () => {
       body: 'Personal only'
     })
 
-    // Another Familiar cannot remove vivi's item.
     caller = { familiarId: 'orin', spaceId: null }
     const forbidden = await dispatchKleronTool(
       'kleron_familiar_library_remove',

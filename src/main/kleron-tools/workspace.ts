@@ -1,6 +1,3 @@
-// workspace.ts — general tools: open / create project, change safe settings, and
-// workspace awareness.
-
 import { z } from 'zod'
 import { app, nativeTheme } from 'electron'
 import { existsSync, mkdirSync, readdirSync, realpathSync, statSync } from 'fs'
@@ -36,13 +33,9 @@ import { gateAlways, modeSelected, preModeSettingsError, PICK_MODE_FIRST } from 
 
 const KLERON_OPEN_PROJECT_CHANNEL = 'kleron:open-project'
 
-// ── General tools: open / create project, inspect / change settings ──────────
-// Exposed to every chat (gateAlways) — not behind a domain feature toggle — so an
-// agent can help a user open or scaffold a project, inspect current settings, and
-// propose safe preference changes from chat (especially useful in onboarding).
-// Before a mode is picked only change_settings (mode only), get_settings, help,
-// and workspace_info are exposed; open/create project still refuse in case a
-// stale catalog reaches them.
+// Exposed to every chat (gateAlways), not behind a feature toggle. Before a mode is picked only
+// change_settings (mode only), get_settings, help and workspace_info are exposed; open/create
+// project still refuse in case a stale catalog reaches them.
 
 /** Apply one validated, write-gated setting; SettingsService.set persists and broadcasts. */
 function applySafeSetting(key: keyof SettingsSchema, value: unknown): void {
@@ -186,8 +179,8 @@ export const openProject = defineTool({
     const name = basename(resolved)
     broadcast(KLERON_OPEN_PROJECT_CHANNEL, { path: resolved, name })
     slog('open-project-broadcast', { conversationId: ctx.conversationId, path: resolved })
-    // Forced isolation (WS24-12): with FAFO disallowed, chat in a non-git folder
-    // stays blocked until the user initializes git, which Kleron offers on open.
+    // Forced isolation: with FAFO disallowed, chat in a non-git folder stays blocked until the
+    // user initializes git, which Kleron offers on open.
     if (settingsService.get('chat.allowFafo') === false && !(await isGitWorkTree(resolved))) {
       return textResult(
         JSON.stringify({
@@ -493,8 +486,6 @@ export const changeSettings = defineTool({
     return textResult(JSON.stringify(payload))
   }
 })
-
-// ── Workspace awareness (WS19-15) ────────────────────────────────────────────
 
 /** Git branch + dirty state for one folder; null when it is not a git repo. */
 async function folderGitInfo(

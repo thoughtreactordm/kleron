@@ -1,23 +1,6 @@
-// familiar/squad/squadHooks.ts — the git hooks of a squad worktree
-// (spec-familiar-squad §6.1, R3 and R17).
-//
-// The pre-push hook is the load-bearing control for "never push to main". Git
-// runs it before every push and stops the push on a non-zero exit, so it fails
-// closed, unlike the per-run tool hooks (`hardLines.ts`), which every CLI
-// skips on a timeout. It refuses any ref outside `refs/heads/<familiar>/*`, a
-// deleted ref and a ref the push would rewrite.
-//
-// Hooks belong to the whole repo, so a worktree gets its own through
-// worktree config: `extensions.worktreeConfig` on the repo, then
-// `core.hooksPath` set for this worktree alone, pointing into the worktree's
-// private git dir (removed with the worktree). The main checkout and other
-// worktrees keep their hooks. The project's own hooks still run in the squad
-// worktree: every other hook is a shim that runs the one the worktree had
-// before, and the pre-push hook runs that one's pre-push after its own check.
-//
-// `--no-verify` skips the hook, and a config change can unset it. The tool
-// gate refuses both, but fails open; GitHub branch protection on main is the
-// backstop for that (`BRANCH_PROTECTION_NOTE`). Electron-free.
+// The pre-push hook is the load-bearing control for "never push to main": git stops a push on its
+// non-zero exit, so it fails closed, unlike per-run tool hooks. `--no-verify` skips it and a
+// config change can unset it; GitHub branch protection on main is the backstop.
 
 import { isWindows, toPosixPath } from '@shared/platform'
 import fs from 'fs'
@@ -62,7 +45,6 @@ export interface SquadWorktreeMarker {
 
 /** A squad worktree as the tool gate sees it. */
 export interface SquadWorktree extends SquadWorktreeMarker {
-  /** The worktree's top folder. */
   root: string
   /** Its private git dir (`<repo>/.git/worktrees/<id>`), which holds the hooks. */
   gitDir: string
@@ -76,7 +58,7 @@ function shQuote(text: string): string {
   return `'${posix.replace(/'/g, `'\\''`)}'`
 }
 
-/** The Familiar a squad branch belongs to: its first segment (R17). */
+/** The Familiar a squad branch belongs to: its first segment. */
 export function familiarOfBranch(branch: string): FamiliarId {
   const familiar = branch.split('/')[0]
   if (!branch.includes('/') || !FAMILIAR_ID_PATTERN.test(familiar)) {
@@ -173,10 +155,9 @@ function readMarker(hooksDir: string): SquadWorktreeMarker | null {
 }
 
 /**
- * Install (or refresh) the squad hooks in `worktree` for `familiar`. Safe to
- * run again on a worktree a parked job left: the hooks it chains to stay the
- * ones it had before the first install. Throws when the hooks can't be set,
- * so a job never runs in a worktree without them.
+ * Install or refresh the squad hooks in `worktree` for `familiar`. Safe to rerun on a parked job's
+ * worktree: the hooks it chains to stay the ones it had before the first install. Throws when they
+ * can't be set, so a job never runs without them.
  */
 export async function installSquadHooks(worktree: string, familiar: FamiliarId): Promise<void> {
   if (!FAMILIAR_ID_PATTERN.test(familiar)) throw new Error(`Not a Familiar id: ${familiar}`)
@@ -215,10 +196,9 @@ export async function installSquadHooks(worktree: string, familiar: FamiliarId):
 }
 
 /**
- * Hand a squad worktree back to you (Take over, U14): git runs the hooks it
- * had before again, and the squad's folder goes, so `squadWorktreeOf` no
- * longer sees it and no session there is gated as the Familiar. A worktree
- * without squad hooks is left alone.
+ * Hand a squad worktree back to you (Take over): git runs the hooks it had before again, and the
+ * squad's folder goes, so `squadWorktreeOf` no longer sees it and no session there is gated as the
+ * Familiar. A worktree without squad hooks is left alone.
  */
 export async function releaseSquadHooks(worktree: string): Promise<void> {
   const gitDir = path.resolve(worktree, await revParse(worktree, '--git-dir'))

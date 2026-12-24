@@ -1,6 +1,5 @@
-// Token estimates and transcript formatting shared by every summarizer that
-// folds a conversation: Familiar thread compaction (R25) and HTTP/Ollama chat
-// checkpoints (spec-chat-compaction CC5).
+// Token estimates and transcript formatting shared by every summarizer that folds a conversation:
+// Familiar thread compaction and HTTP/Ollama chat checkpoints.
 
 /** Characters per token for the rough estimate (no tokenizer on hand). */
 export const CHARS_PER_TOKEN = 4

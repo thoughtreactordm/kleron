@@ -1,11 +1,7 @@
 <template>
-  <!-- The cold-return veil (H22): the boot splash's mark and spinner over a
-       blur of the view being left. Both animations are opacity and transform
-       keyframes, so they run on the compositor and keep moving while the
-       grid rebuild holds the main thread. They reuse index.html's
-       splash-pulse and splash-spin keyframes, which outlive the splash node.
-       The leave's end state sits in the active class (as with the Hub), so a
-       busy frame can't hold the veil opaque. Reduced motion: opacity only. -->
+  <!-- The veil's animations are opacity and transform only, so they keep running while the grid
+       rebuild holds the main thread. The leave's end state sits in the active class so a busy frame
+       can't hold the veil opaque. Reduced motion: opacity only. -->
   <Transition
     enter-active-class="transition-opacity duration-100 ease-out"
     enter-from-class="opacity-0"

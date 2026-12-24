@@ -1,7 +1,6 @@
-// The widget authoring kit (WS3-21) keeps three copies of the SDK's shape: the
-// real SDK (widgetSdk.ts), its types (kleron-widget.d.ts, the source of truth
-// agents read) and the mock host (@kleron/widget-testing). These tests fail
-// when one of them gains or loses a member the others don't have.
+// The widget authoring kit keeps three copies of the SDK's shape: the real SDK (widgetSdk.ts), its
+// types (kleron-widget.d.ts, the source of truth agents read) and the mock host
+// (@kleron/widget-testing). These tests fail when one gains or loses a member the others don't have.
 
 import { describe, expect, it } from 'vitest'
 import * as path from 'path'
@@ -40,7 +39,6 @@ interface Booted {
   printed: unknown[][]
 }
 
-/** Run the generated SDK against a stub window, document, parent and console. */
 function bootSdk(apiVersion: number, devMode: boolean): Booted {
   const printed: unknown[][] = []
   const root = {

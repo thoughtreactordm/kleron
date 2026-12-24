@@ -1,16 +1,6 @@
-// ---------------------------------------------------------------------------
-// useSpeechToText — the single renderer seam for dictation (mic → transcript)
-// ---------------------------------------------------------------------------
-//
-// `whisper` records audio, converts it to 16 kHz mono WAV here, and round-trips
-// to the main process for offline transcription; the (large) model downloads on
-// first use with streamed progress. `system` uses the browser SpeechRecognition
-// API as an experimental fallback. A module-level reactive singleton tracks
-// status so the prompt mic button and the command-palette entry stay in sync.
-//
-// Transcripts are delivered to a registered "sink" (Chat.vue inserts them into
-// the prompt input — never auto-sent), so dictation can also be driven from the
-// command palette against whichever chat prompt is active.
+// `whisper` records and converts audio to 16 kHz mono WAV here, then transcribes in the main
+// process; the model downloads on first use with streamed progress. `system` is an experimental
+// browser SpeechRecognition fallback. Transcripts go to the sink and are never auto-sent.
 
 import { reactive } from 'vue'
 import { useSettingsStore } from '../stores/settings'
@@ -41,10 +31,9 @@ let unsubscribeProgress: (() => void) | null = null
 function ensureProgressSubscription(): void {
   if (unsubscribeProgress) return
   unsubscribeProgress = window.api.onWhisperInstallProgress((p) => {
-    // Only surface install progress AFTER recording ends — flipping to
-    // 'installing' mid-recording would mislead the UI and break stop() (which
-    // only acts while status === 'recording'). A download that overlaps with
-    // speaking just completes silently in the background.
+    // Install progress is surfaced only after recording ends: flipping to 'installing'
+    // mid-recording would mislead the UI and break stop(), which only acts while status ===
+    // 'recording'. A download that overlaps a recording completes silently in the background.
     if (state.status === 'transcribing' || state.status === 'installing') {
       state.status = 'installing'
       state.install = { model: p.model, received: p.received, total: p.total, fraction: p.fraction }
@@ -152,7 +141,6 @@ export function useSpeechToText(): UseSpeechToText {
     ensurePromise = null
   }
 
-  // ── whisper ──────────────────────────────────────────────────────────────
   async function startWhisper(): Promise<void> {
     ensureProgressSubscription()
     state.error = null
@@ -190,7 +178,6 @@ export function useSpeechToText(): UseSpeechToText {
         return
       }
 
-      // Ensure the model is ready (progress events may flip status to installing).
       if (ensurePromise) await ensurePromise
 
       state.status = 'transcribing'
@@ -210,7 +197,6 @@ export function useSpeechToText(): UseSpeechToText {
     }
   }
 
-  // ── system (experimental browser SpeechRecognition) ──────────────────────
   function startSystem(): void {
     const w = window as unknown as {
       SpeechRecognition?: RecognitionCtor
@@ -242,7 +228,6 @@ export function useSpeechToText(): UseSpeechToText {
     rec.start()
   }
 
-  // ── public ───────────────────────────────────────────────────────────────
   async function start(): Promise<void> {
     if (!isEnabled() || isActive()) return
     try {

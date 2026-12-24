@@ -26,7 +26,7 @@ symlinkSync(join(outside, 'secret.txt'), join(ws, 'secret-link.txt'))
 
 afterAll(() => rmSync(base, { recursive: true, force: true }))
 
-/** A shell permission request shaped like the WS28-1 capture. */
+/** A shell permission request shaped like the capture. */
 function shellPermission(command: string): RequestPermissionRequest {
   return {
     sessionId: 'sess_1',

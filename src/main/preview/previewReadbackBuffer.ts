@@ -1,20 +1,10 @@
-// ---------------------------------------------------------------------------
-// previewReadbackBuffer — the bounded, redacted console/network ring (WS18-3).
-// ---------------------------------------------------------------------------
-//
-// The pure core of the preview-readback collector: one per live preview
-// session. Kept electron-free (no manager / settings / CDP imports — it ingests
-// already-received CDP params and a caller-supplied `now`) so the bounding and
-// redaction — the parts the card's verify pins down — are unit tested. See
-// previewReadbackBuffer.test.ts. The collector in previewReadback.ts owns the
-// session lifecycle, domain enable, and CDP subscription and feeds this.
+// Bounded, redacted console and network ring for one live preview session. Electron-free: it takes
+// already-received CDP params and a caller-supplied `now`, so bounding and redaction are unit
+// tested. previewReadback.ts owns lifecycle and CDP subscription.
 
 import { oneBasedLine } from './cdpNormalize'
 
-// ── Bounds ───────────────────────────────────────────────────────────────────
-/** Console ring capacity per session. */
 export const MAX_CONSOLE_ENTRIES = 500
-/** Network ring capacity per session. */
 export const MAX_NETWORK_ENTRIES = 300
 /** Per-entry console text budget. A stringified DOM node is megabytes on its own. */
 const MAX_CONSOLE_TEXT_CHARS = 800
@@ -26,7 +16,7 @@ const MAX_URL_CHARS = 500
 const CONSOLE_RESULT_CAP = 200
 /** How many network entries a single read returns (failures first). */
 const NETWORK_RESULT_CAP = 100
-/** An in-flight request older than this is a long poll, not page work (WS18-13 settle). */
+/** An in-flight request older than this is a long poll, not page work. */
 export const IN_FLIGHT_STALE_MS = 10_000
 /** CDP resource types that stay open by design and never count as in flight. */
 const STREAMING_TYPES = new Set(['EventSource', 'WebSocket'])
@@ -85,10 +75,9 @@ const LEVEL_RANK: Record<PreviewConsoleLevel, number> = {
 }
 
 /**
- * One session's console + network rings. All ingestion goes through the
- * `record*` methods (which take a caller-supplied `now` so tests are
- * deterministic); reads apply filtering + a result cap that always keeps the
- * errors/failures an agent actually reads.
+ * One session's console and network rings. Ingestion goes through the methods prefixed `record`,
+ * which take a caller-supplied `now` so tests are deterministic. Reads cap results but always keep
+ * errors and failures.
  */
 export class PreviewSessionBuffer {
   private console: PreviewConsoleEntry[] = []
@@ -252,8 +241,6 @@ function isFailure(e: PreviewNetworkEntry): boolean {
   return e.failed || (typeof e.status === 'number' && e.status >= 400)
 }
 
-// ── Redaction + stringify helpers ──────────────────────────────────────────────
-
 /** Header names whose value must never reach an agent's context. */
 export function isSensitiveHeader(name: string): boolean {
   const n = name.toLowerCase()
@@ -341,8 +328,6 @@ function mapConsoleType(type: string): PreviewConsoleLevel {
       return 'log'
   }
 }
-
-// ── Minimal CDP param shapes (the fields we read) ──────────────────────────────
 
 export interface CdpRemoteObject {
   type: string
