@@ -113,7 +113,7 @@
             data-preview-tile="code"
           >
             <pre
-              class="chat-card-pre overflow-x-auto rounded-md border border-default bg-muted/60 px-2.5 py-2 font-mono type-micro leading-relaxed"
+              class="chat-card-pre overflow-x-auto rounded-md border border-default bg-muted/60 px-2.5 py-2 font-mono text-xs leading-relaxed"
               data-preview-syntax
             ><code class="block"><span :style="{ color: syntaxColors.comment }">// Live theme preview</span>
 <span :style="{ color: syntaxColors.keyword }">const</span> <span :style="{ color: syntaxColors.variable }">radius</span><span :style="{ color: syntaxColors.punctuation }">:</span> <span :style="{ color: syntaxColors.type }">number</span> <span :style="{ color: syntaxColors.operator }">=</span> <span :style="{ color: syntaxColors.number }">8</span>

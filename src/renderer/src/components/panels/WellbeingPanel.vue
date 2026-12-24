@@ -46,7 +46,7 @@
                 class="text-base text-muted shrink-0"
               />
               <span class="text-sm text-highlighted truncate flex-1">{{ timer.name }}</span>
-              <span class="text-xs font-mono text-muted tabular-nums">
+              <span class="text-xs text-muted tabular-nums">
                 {{ formatCountdown(timer.seconds) }}
               </span>
               <IconButton

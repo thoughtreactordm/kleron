@@ -78,7 +78,7 @@
           size="xs"
           variant="ghost"
           color="neutral"
-          class="w-14 justify-center font-mono tabular-nums"
+          class="w-14 justify-center tabular-nums"
           @click="zoomTo(1)"
         />
       </UTooltip>

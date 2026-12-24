@@ -5,7 +5,7 @@
        shrink, and below @md only labels and percentages remain. -->
   <div
     v-if="hasContent"
-    class="@container flex min-w-0 items-center justify-between gap-3 whitespace-nowrap px-2 pb-1.5 text-xs text-muted font-mono"
+    class="@container flex min-w-0 items-center justify-between gap-3 whitespace-nowrap px-2 pb-1.5 text-xs text-muted tabular-nums"
   >
     <!-- Left: Session lifetime & turn count -->
     <div
@@ -81,7 +81,7 @@
           variant="ghost"
           size="xs"
           :aria-label="contextButtonLabel"
-          :ui="{ base: 'px-1 py-0 gap-1.5 font-mono text-xs text-muted' }"
+          :ui="{ base: 'px-1 py-0 gap-1.5 text-xs text-muted tabular-nums' }"
         >
           <template v-if="contextPct !== null">
             <span class="text-dimmed">Ctx.</span>
@@ -100,7 +100,7 @@
             :color="driftReached ? 'warning' : 'neutral'"
             variant="subtle"
             size="xs"
-            class="font-mono"
+            class="tabular-nums"
           />
           <UIcon
             v-if="compaction?.isCompacting"
@@ -118,7 +118,7 @@
               class="flex items-center justify-between gap-3"
             >
               <span class="text-muted">{{ row.label }}</span>
-              <span class="font-mono">{{ row.value }}</span>
+              <span class="tabular-nums">{{ row.value }}</span>
             </div>
             <UAlert
               v-if="driftNudge"
@@ -185,7 +185,7 @@
             color="neutral"
             variant="ghost"
             size="xs"
-            :ui="{ base: 'px-1 py-0 gap-1.5 font-mono text-xs text-muted' }"
+            :ui="{ base: 'px-1 py-0 gap-1.5 text-xs text-muted tabular-nums' }"
           >
             <template v-if="sessionChip">
               <span class="text-dimmed">{{ sessionChip.label }}</span>
@@ -244,7 +244,7 @@
         class="flex items-center gap-1"
       >
         <span
-          class="inline-flex items-center rounded-full px-1.5 py-0.5 type-micro leading-none"
+          class="inline-flex items-center rounded-full px-1.5 py-0.5 text-xs font-medium leading-none"
           :class="rateLimitPill.class"
           >{{ rateLimitPill.label }}</span
         >
@@ -301,7 +301,7 @@
               :class="row.class"
             >
               <span :class="row.class ? '' : 'text-muted'">{{ row.label }}</span>
-              <span class="font-mono">{{ row.value }}</span>
+              <span class="tabular-nums">{{ row.value }}</span>
             </div>
           </div>
         </template>

@@ -44,7 +44,7 @@
             :color="TONES[row.tone].badge"
             variant="subtle"
             size="sm"
-            class="max-w-40 shrink-0 font-mono"
+            class="max-w-40 shrink-0 tabular-nums"
             :title="row.failureText"
           />
           <span

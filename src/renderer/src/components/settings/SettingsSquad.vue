@@ -306,11 +306,7 @@
           name="i-tabler-file-alert"
           class="size-6 shrink-0 text-error"
         />
-        <span
-          class="truncate"
-          :class="id !== 'discord' && !openFamiliar && 'font-mono'"
-          >{{ itemLabel }}</span
-        >
+        <span class="truncate">{{ itemLabel }}</span>
       </span>
     </template>
 

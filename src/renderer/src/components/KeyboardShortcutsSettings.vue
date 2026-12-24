@@ -161,11 +161,7 @@
             </span>
             <span>…</span>
           </template>
-          <span
-            v-else
-            class="font-mono"
-            >Press key combination…</span
-          >
+          <span v-else>Press key combination…</span>
         </span>
         <UButton
           v-else
@@ -194,7 +190,7 @@
           </span>
           <span
             v-else
-            class="font-mono italic opacity-40"
+            class="italic opacity-40"
             >unbound</span
           >
         </UButton>

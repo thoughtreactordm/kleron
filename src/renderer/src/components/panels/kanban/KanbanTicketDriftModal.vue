@@ -25,7 +25,7 @@
             size="xs"
             trailing-icon="i-tabler-external-link"
             :label="snapshot.ticketKey"
-            class="px-0 font-mono font-medium"
+            class="px-0 font-medium tabular-nums"
             @click="void openExternal(snapshot.url)"
           />
           <span v-if="reviewedLabel">Last reviewed {{ reviewedLabel }}</span>
@@ -215,7 +215,7 @@
                   label="Added"
                   class="shrink-0"
                 />
-                <span class="font-mono text-muted shrink-0">{{ st.key }}</span>
+                <span class="font-medium text-toned tabular-nums shrink-0">{{ st.key }}</span>
                 <span class="min-w-0 flex-1 truncate text-default">{{ st.title }}</span>
               </li>
 
@@ -231,7 +231,9 @@
                   label="Removed"
                   class="shrink-0"
                 />
-                <span class="font-mono text-muted shrink-0 line-through">{{ st.key }}</span>
+                <span class="font-medium text-muted tabular-nums shrink-0 line-through">{{
+                  st.key
+                }}</span>
                 <span class="min-w-0 flex-1 truncate text-muted line-through">{{ st.title }}</span>
               </li>
 
@@ -240,7 +242,7 @@
                 :key="`chg-${st.key}`"
                 class="flex flex-wrap items-center gap-2 px-2.5 py-1.5"
               >
-                <span class="font-mono text-muted shrink-0">{{ st.key }}</span>
+                <span class="font-medium text-toned tabular-nums shrink-0">{{ st.key }}</span>
                 <span class="min-w-0 flex-1 truncate text-default">{{ st.title }}</span>
                 <div class="flex items-center gap-1 shrink-0">
                   <UBadge

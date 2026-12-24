@@ -152,7 +152,7 @@
             class="size-4 shrink-0 text-muted"
           />
           <span class="min-w-0 flex-1 truncate text-default">{{ task.label }}</span>
-          <span class="shrink-0 font-mono text-xs tabular-nums text-dimmed">{{
+          <span class="shrink-0 text-xs tabular-nums text-dimmed">{{
             task.status === 'queued' ? 'Queued' : formatElapsedTimer(now - task.startedAt)
           }}</span>
         </div>

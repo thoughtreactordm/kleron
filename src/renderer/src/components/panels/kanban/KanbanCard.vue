@@ -142,7 +142,7 @@
               color="neutral"
               variant="link"
               size="xs"
-              class="type-micro max-w-full p-0 text-muted"
+              class="max-w-full p-0 text-muted"
               :class="!filedBy.chatId && 'pointer-events-none'"
               :ui="{ label: 'truncate' }"
               :disabled="!filedBy.chatId"
@@ -201,7 +201,7 @@
               :text="worktreeBadge.label"
             >
               <span
-                class="inline-flex items-center gap-1 type-micro"
+                class="inline-flex items-center gap-1 text-xs font-medium"
                 :class="worktreeBadge.colorClass"
               >
                 <UIcon
@@ -219,7 +219,7 @@
           <!-- Single typographic metadata footer driven strictly by cardProperties. -->
           <div
             v-if="hasFooter"
-            class="flex items-center flex-wrap gap-x-2 gap-y-1 mt-2 type-micro text-muted"
+            class="flex items-center flex-wrap gap-x-2 gap-y-1 mt-2 text-xs text-muted"
             data-card-footer
           >
             <!-- Priority renders independently of labels whenever cardProperties.priority is on. -->
@@ -242,7 +242,7 @@
             <!-- Static workstream card ID (e.g. WS51-2). -->
             <span
               v-if="showCardId"
-              class="font-mono text-dimmed tabular-nums"
+              class="font-medium text-toned tabular-nums"
               data-card-id
             >
               {{ workstreamId }}
@@ -291,7 +291,7 @@
               :text="`Ticket ${card.ticketKey}`"
             >
               <span
-                class="font-mono text-dimmed"
+                class="font-medium text-muted tabular-nums"
                 data-card-ticket
               >
                 {{ card.ticketKey }}
@@ -352,7 +352,7 @@
                 color="primary"
                 variant="link"
                 size="xs"
-                class="type-micro p-0 max-w-24"
+                class="p-0 max-w-24"
                 :ui="{ label: 'truncate' }"
                 data-card-pr
                 @click.stop="openPr"
@@ -366,7 +366,7 @@
               :active="armed"
               :text="`Repo: ${repoLabel}`"
             >
-              <span class="inline-flex items-center gap-0.5 text-dimmed max-w-28">
+              <span class="inline-flex items-center gap-0.5 text-muted max-w-28">
                 <UIcon
                   name="i-tabler-folder-root"
                   class="size-3 shrink-0"

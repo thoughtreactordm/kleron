@@ -101,7 +101,7 @@
               :disabled="currentIndex <= 0"
               @click="stepFrame(-1)"
             />
-            <span class="text-xs font-mono tabular-nums text-muted shrink-0">
+            <span class="text-xs tabular-nums text-muted shrink-0">
               {{ currentIndex + 1 }}/{{ clip.frames.length }} ·
               {{ (currentFrame.timestampMs / 1000).toFixed(1) }}s
             </span>
@@ -283,7 +283,7 @@
               class="inline-flex items-center gap-1.5 text-xs text-default min-w-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-xs"
               @click="jumpToFrame(pin.frameIndex)"
             >
-              <span class="font-mono text-muted tabular-nums shrink-0">
+              <span class="text-muted tabular-nums shrink-0">
                 #{{ pin.frameIndex + 1 }} ·
                 {{ ((clip.frames[pin.frameIndex]?.timestampMs ?? 0) / 1000).toFixed(1) }}s
               </span>
@@ -335,9 +335,7 @@
                 variant="subtle"
                 class="shrink-0"
               />
-              <span class="font-mono text-muted tabular-nums shrink-0">
-                +{{ ev.timestampMs }}ms
-              </span>
+              <span class="text-muted tabular-nums shrink-0"> +{{ ev.timestampMs }}ms </span>
               <span class="text-default truncate flex-1 min-w-0">
                 {{ ev.summary }}
               </span>

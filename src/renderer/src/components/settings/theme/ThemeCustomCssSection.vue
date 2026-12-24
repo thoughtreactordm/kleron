@@ -60,7 +60,7 @@
                 :color="sizeBadgeColor"
                 variant="soft"
                 size="sm"
-                class="font-mono"
+                class="tabular-nums"
               />
             </div>
 

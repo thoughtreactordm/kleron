@@ -321,7 +321,7 @@
                   />
                   <span class="w-4 text-xs text-dimmed tabular-nums shrink-0">{{ i + 1 }}</span>
                   <span
-                    class="font-mono text-sm truncate"
+                    class="text-sm truncate"
                     :class="problemFor(tier, id)?.color === 'error' && 'text-muted'"
                     >{{ id }}</span
                   >
@@ -468,9 +468,7 @@
             size="sm"
             :label="TIER_LABEL[tier]"
           />
-          <span class="font-mono text-xs text-muted ml-2">{{
-            pending?.[tier].join(', ') || '—'
-          }}</span>
+          <span class="text-xs text-muted ml-2">{{ pending?.[tier].join(', ') || '—' }}</span>
         </p>
       </div>
     </template>

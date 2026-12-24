@@ -66,7 +66,7 @@
           size="sm"
           :variant="seg.part.selectedKey === choice.key ? 'solid' : 'soft'"
           color="primary"
-          class="mt-px shrink-0 font-mono"
+          class="mt-px shrink-0 tabular-nums"
         />
         <span class="flex-1 text-sm leading-relaxed text-default">{{ choice.text }}</span>
         <UIcon
@@ -217,7 +217,7 @@
       />
       <figcaption
         v-if="seg.part.caption"
-        class="border-t border-default px-3 py-1.5 font-mono text-xs text-muted"
+        class="border-t border-default px-3 py-1.5 text-xs text-muted"
       >
         {{ seg.part.caption }}
       </figcaption>

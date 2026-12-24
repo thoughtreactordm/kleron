@@ -32,7 +32,7 @@
               class="shrink-0"
             />
           </div>
-          <div class="type-micro truncate font-mono text-muted">
+          <div class="type-supporting truncate text-muted">
             {{ preview.item.refKey }}
           </div>
         </div>
@@ -150,7 +150,7 @@
         v-else
         class="min-h-0 flex-1 overflow-y-auto p-3"
       >
-        <pre class="type-micro whitespace-pre-wrap font-mono text-default">{{ preview.body }}</pre>
+        <pre class="text-xs whitespace-pre-wrap font-mono text-default">{{ preview.body }}</pre>
       </div>
     </template>
 
@@ -326,7 +326,7 @@
                       variant="outline"
                       size="xs"
                     />
-                    <span class="type-micro truncate font-mono text-dimmed">
+                    <span class="type-supporting truncate text-muted">
                       {{ item.refKey }}
                     </span>
                   </div>

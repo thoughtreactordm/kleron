@@ -19,16 +19,18 @@
             <UBadge
               :color="workstreamBadgeColor(ws.color)"
               variant="subtle"
+              size="sm"
               :label="ws.tag"
-              class="shrink-0 rounded-sm px-1.5 py-0.5 text-xs font-medium"
+              class="shrink-0"
             />
             <UBadge
               v-if="ws.ticketKey"
               icon="i-tabler-ticket"
               color="neutral"
               variant="outline"
+              size="sm"
               :label="ws.ticketKey"
-              class="shrink-0 rounded-sm px-1.5 py-0.5 text-xs font-mono font-medium"
+              class="shrink-0 tabular-nums"
             />
             <span class="min-w-0 flex-1 truncate text-sm text-default">{{ ws.name }}</span>
           </span>

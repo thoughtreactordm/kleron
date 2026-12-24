@@ -25,7 +25,6 @@
       size="sm"
       variant="subtle"
       color="neutral"
-      class="font-mono"
     />
     <UBadge
       :label="statusLabel"

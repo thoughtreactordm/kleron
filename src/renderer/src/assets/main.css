@@ -7,6 +7,7 @@
 
 @import 'tailwindcss';
 @import '@nuxt/ui';
+@source '../../../../scripts/nuxtUiOptions.ts';
 @import 'dockview-vue/dist/styles/dockview.css';
 
 /* Theme token layer → Tailwind / Nuxt UI variables. After every library sheet. */
