@@ -9,7 +9,7 @@ import {
 import { useAppStore } from '@renderer/stores/app'
 import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
 import { useChatStore } from '@renderer/stores/chat'
-import { useTerminalStore } from '@renderer/stores/terminal'
+import { PRIMARY_TERMINAL_GROUP_ID, useTerminalStore } from '@renderer/stores/terminal'
 import { useLayoutStore, dockviewApi } from '@renderer/stores/layout'
 import { usePreviewSessionsStore } from '@renderer/stores/previewSessions'
 import { usePreviewStore } from '@renderer/stores/preview'
@@ -482,8 +482,13 @@ export function useAppShortcuts(): AppShortcuts {
         const opening = !layoutStore.isPanelOpen('terminal')
         layoutStore.togglePanel('terminal')
         if (!opening) return
-        if (terminalStore.allTabs.length === 0) {
-          terminalStore.openTab({ cwd: terminalStore.resolveNewTerminalCwd(), pending: true })
+        // Extra terminals put away with another layout do not fill this one.
+        if (!terminalStore.getGroup(PRIMARY_TERMINAL_GROUP_ID)?.panes.length) {
+          terminalStore.openTab({
+            cwd: terminalStore.resolveNewTerminalCwd(),
+            groupId: PRIMARY_TERMINAL_GROUP_ID,
+            pending: true
+          })
         } else {
           terminalStore.pendingFocusTabId = terminalStore.activeTabId
         }

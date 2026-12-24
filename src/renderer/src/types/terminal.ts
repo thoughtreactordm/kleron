@@ -17,6 +17,8 @@ export interface TerminalGroup {
   id: string
   panes: TerminalPane[]
   activePaneId: string | null
+  /** Its panel is in a layout that is not on screen; the shells still run. */
+  putAway?: boolean
 }
 
 /**

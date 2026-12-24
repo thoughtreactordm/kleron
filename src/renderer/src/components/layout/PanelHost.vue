@@ -479,7 +479,10 @@ function onReady(event: DockviewReadyEvent): void {
     if (removed.id !== baseId) {
       switch (baseId) {
         case 'terminal':
-          useTerminalStore().removeGroup(removed.id)
+          // A preset or mode switch puts the panel away with its layout, so its shells keep running.
+          // The layout store closes the ones no layout brings back.
+          if (isDockRebuilding()) useTerminalStore().putAwayGroup(removed.id)
+          else useTerminalStore().removeGroup(removed.id)
           break
         case 'media':
           disposeMediaInstance(removed.id)

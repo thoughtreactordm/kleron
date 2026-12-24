@@ -3,6 +3,7 @@ import { useAppStore } from '@renderer/stores/app'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useReviewStore } from '@renderer/stores/reviewStore'
 import { useTerminalStore } from '@renderer/stores/terminal'
+import { useLayoutStore } from '@renderer/stores/layout'
 import { useWorktreesStore } from '@renderer/stores/worktrees'
 import { useGitStore } from '@renderer/stores/git'
 import { languageFromExt } from '@renderer/utils/languageFromExt'
@@ -189,6 +190,7 @@ export function useWorktreeActions(): WorktreeActions {
     if (!terminalId || !terminalStore.allTabs.some((t) => t.id === terminalId)) return
     if (!appStore.isTerminalPanelOpen) appStore.toggleTerminalPanel()
     terminalStore.setActive(terminalId)
+    useLayoutStore().ensurePanel(terminalStore.activeGroupId ?? 'terminal')
   }
 
   /** Open the discard confirmation dialog for a worktree. */
