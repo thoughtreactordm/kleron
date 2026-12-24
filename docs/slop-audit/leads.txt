@@ -1,0 +1,1004 @@
+# DEAD: name occurs once in non-test code. TESTONLY: only tests use it. CLONE: exact clone over 60 tokens. Rest: see README.
+DEAD exports scripts/mocks/kanban-v2/fixtures.ts:327 ACTIVITY
+DEAD exports src/main/preview/PreviewSessionManager.ts:1246 resolveShellForDevServer
+DEAD exports src/main/services/lsp/userServers.ts:426 getUserServersProjectRoot
+DEAD exports src/main/services/workspacePersistence.ts:110 forgetPersistedWorkspace
+DEAD exports src/main/window/PopoutWindowManager.ts:31 getPopoutWindow
+DEAD exports src/main/window/WindowManager.ts:95 showAndRun
+DEAD exports src/renderer/src/composables/useArtifactRefine.ts:34 artifactRefineRun
+DEAD exports src/renderer/src/composables/useSettingsFields.ts:36 settingControl
+DEAD exports src/renderer/src/services/preview-adapters/index.ts:104 clearPreviewAdapters
+DEAD exports src/renderer/src/services/preview-adapters/index.ts:112 listPreviewAdapters
+DEAD exports src/renderer/src/services/preview-adapters/vue.ts:144 _internal
+DEAD exports src/renderer/src/theme/polish.ts:25 DEFAULT_POLISH_FLAGS
+DEAD exports src/renderer/src/utils/cssColor.ts:24 twHexAlpha
+DEAD exports src/renderer/src/utils/cssColor.ts:29 twRgba
+DEAD exports src/renderer/src/utils/perfMarks.ts:75 perfMarksEnabled
+DEAD exports src/renderer/src/utils/providerBrands.ts:32 PROVIDER_GROUP_LABEL
+DEAD exports src/renderer/src/utils/workstreamLabel.ts:42 bijectiveBase26
+DEAD exports src/shared/adapters/index.ts:47 canForkSession
+DEAD exports src/shared/adapters/index.ts:52 canResumeSession
+DEAD exports src/shared/adapters/index.ts:62 canSteerBetweenTools
+DEAD exports src/shared/diagnostics.ts:165 truncateWithFlag
+DEAD exports src/shared/familiar/wallClock.ts:102 wallMinute
+DEAD exports src/shared/preview/insights.ts:135 A11Y_CATEGORIES
+DEAD exports src/shared/providerUsage.ts:246 titleCaseWords
+DEAD types src/main/adapters/kiro/KiroAcpSession.ts:45 KiroPermissionMode
+DEAD types src/main/adapters/kiro/KiroAcpSession.ts:47 KiroMcpAttachment
+DEAD types src/main/adapters/kiro/KiroAcpSession.ts:48 KiroStartOpts
+DEAD types src/main/adapters/muse/museChat.ts:86 MuseStartOpts
+DEAD types src/main/services/usage/openrouterUsage.ts:40 OpenRouterKeyResponse
+DEAD types src/main/services/usage/openrouterUsage.ts:49 OpenRouterCreditsResponse
+DEAD types src/renderer/src/composables/commands/useEditorCommands.ts:103 EditorEditMenuId
+DEAD types src/renderer/src/composables/commands/useEditorCommands.ts:95 EditorNavMenuId
+DEAD types src/renderer/src/theme/polish.ts:22 PolishLayer
+DEAD types src/renderer/src/types/git.ts:4 GitFileStatus
+DEAD types src/renderer/src/types/spec.ts:11 SpecDoc
+DEAD types src/shared/antigravityCatalog.ts:9 AntigravityCatalogModel
+DEAD types src/shared/diagnostics.ts:34 DiagChannel
+DEAD types src/shared/familiar/squad.ts:484 SquadJobAskKind
+DEAD types src/shared/museCatalog.ts:8 MuseCatalogModel
+DEAD types src/shared/panels.ts:62 PanelDef
+DEAD types src/shared/popout.ts:13 PopoutWindowInfo
+DEAD types src/shared/preview/types.ts:269 PreviewEventPayloads
+DEAD types src/shared/preview/types.ts:75 PermissionTier
+DEAD types src/shared/widgets.ts:570 WidgetBridgeMessage
+DEAD types src/shared/widgets.ts:606 WidgetHostMessage
+TESTONLY exports src/main/adapters/antigravity/agyCatalog.ts:131 resetAgyCatalogCache (test refs 6)
+TESTONLY exports src/main/adapters/http-agentic/tools/curatedKleronToolNames.ts:95 DELIBERATELY_UNCURATED_KLERON_TOOL_NAMES (test refs 3)
+TESTONLY exports src/main/adapters/muse/museCatalog.ts:109 resetMuseCatalogCache (test refs 2)
+TESTONLY exports src/main/familiar/squad/landJob.ts:24 landOnBase (test refs 9)
+TESTONLY exports src/main/familiar/worktree.ts:155 createFamiliarGit (test refs 5)
+TESTONLY exports src/main/formatter/prettierProject.ts:218 disposePrettierWorker (test refs 2)
+TESTONLY exports src/main/kleron-tools/index.ts:172 gatedKleronToolNames (test refs 5)
+TESTONLY exports src/main/platform/agentContainment.ts:484 setAgentContainmentForTests (test refs 4)
+TESTONLY exports src/main/platform/environment.ts:141 clearLoginShellPATHCache (test refs 4)
+TESTONLY exports src/main/platform/executable.ts:306 resolveRealExecutable (test refs 4)
+TESTONLY exports src/main/services/ChatDatabase.ts:233 adoptConversations (test refs 4)
+TESTONLY exports src/main/services/lsp/serverRegistry.ts:542 _resetLanguageServers (test refs 4)
+TESTONLY exports src/main/services/projectState.ts:84 isPmRootAvailable (test refs 4)
+TESTONLY exports src/main/services/widgets/widgetCapabilities.ts:333 resetWidgetDelegateQuotas (test refs 3)
+TESTONLY exports src/main/theme/noctaliaSetup.ts:34 registerNoctaliaTemplate (test refs 5)
+TESTONLY exports src/renderer/src/codemirror/cursorMemory.ts:80 _resetCursorMemory (test refs 2)
+TESTONLY exports src/renderer/src/codemirror/docRegistry.ts:140 _resetDocRegistry (test refs 2)
+TESTONLY exports src/renderer/src/codemirror/theme/roles.ts:290 familyForRole (test refs 2)
+TESTONLY exports src/renderer/src/codemirror/theme/shikiTheme.ts:101 ROLE_SCOPES_FOR_TEST (test refs 5)
+TESTONLY exports src/renderer/src/components/panels/familiar/avatar/kit.ts:824 REACTIONS (test refs 4)
+TESTONLY exports src/renderer/src/composables/useBrowserReviewTrayHook.ts:42 registerBrowserReviewTrayHandler (test refs 2)
+TESTONLY exports src/renderer/src/composables/useInsightsFeed.ts:105 resetInsightsFeedManagerForTests (test refs 3)
+TESTONLY exports src/renderer/src/stores/browserReviewTray.ts:54 setMicroRecordingCleanupHandler (test refs 3)
+TESTONLY exports src/renderer/src/utils/notifyError.ts:177 resetNotifyErrorDedupe (test refs 6)
+TESTONLY exports src/renderer/src/utils/notifyError.ts:30 resetBugReportHandler (test refs 2)
+TESTONLY exports src/renderer/src/utils/proseFidelity.ts:70 serializeProseBody (test refs 9)
+TESTONLY exports src/shared/editSliceDiff.ts:203 isFileEditSliceCandidate (test refs 5)
+TESTONLY exports src/shared/familiar/avatar.ts:80 parseFamiliarAvatar (test refs 2)
+TESTONLY exports src/shared/familiar/wallClock.ts:221 wallDateTimeToInstant (test refs 8)
+TESTONLY exports src/shared/familiar/wallClock.ts:260 wallClockLine (test refs 3)
+TESTONLY exports src/shared/panelId.ts:108 isKanbanCardPanelId (test refs 4)
+TESTONLY exports src/shared/panelId.ts:78 isChatPanelId (test refs 5)
+TESTONLY exports src/shared/panelId.ts:98 isWidgetPanelId (test refs 5)
+TESTONLY exports src/shared/widgetScaffold.ts:263 scaffoldV3WidgetTemplate (test refs 2)
+STORE-MEMBER src/renderer/src/composables/useBrowserAnnotations.ts:363 syncPinsNow not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/composables/useChatGroupDnd.ts:220 dropGroupIndex not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/composables/useChatGroupDnd.ts:221 dropChatTargetGroupId not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/composables/useChatGroupDnd.ts:232 moveChatToGroup not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/composables/useChatGroupDnd.ts:233 moveGroupBy not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/composables/useChatTypeaheads.ts:235 isAnyMenuOpen not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/composables/useCommandRegistry.ts:125 refreshShortcuts not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/composables/useExplorerFileOps.ts:468 rootOf not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/composables/useExplorerFileOps.ts:469 sameRoot not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/composables/useExplorerFileOps.ts:471 rebaseOpenTabs not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/composables/useGitActions.ts:562 githubBase not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/composables/useGitActions.ts:563 mergeTarget not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/composables/useGitActions.ts:564 rebaseTarget not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/composables/useKanbanCardFields.ts:353 labelItems not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/composables/useKanbanCardFields.ts:356 resolveRepoLabel not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/composables/useKanbanCardMenu.ts:732 agentPickerItems not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/composables/useKanbanCardMenu.ts:736 workstreamMenuItems not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/composables/useMessageSegments.ts:881 renderedTextHtml not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/composables/useOllamaModels.ts:203 isPulling not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/composables/useRunGroupWork.ts:41 failedSubagents not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/composables/useRunGroupWork.ts:42 abandonedSubagents not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/composables/useSpacesStrip.ts:892 backTargetId not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/composables/useThemeSync.ts:103 cursorAccent not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/composables/useWikiSearch.ts:23 closeSearch not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/composables/useWorktreeActions.ts:242 reviewWorktree not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/agentRuns.ts:915 deleteRun not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/agentRuns.ts:921 ingestCost not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/agentRuns.ts:922 ingestHandoff not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/app.ts:425 isFileExplorerOpen not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/app.ts:427 isAgentsPanelOpen not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/app.ts:428 terminalFullscreen not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/app.ts:429 terminalPanelHeight not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/app.ts:430 fileExplorerWidth not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/app.ts:431 agentsPanelWidth not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/app.ts:435 toggleFileExplorer not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/app.ts:437 toggleAgentsPanel not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/app.ts:438 toggleTerminalFullscreen not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/app.ts:439 setTerminalPanelHeight not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/app.ts:440 setFileExplorerWidth not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/app.ts:441 setAgentsPanelWidth not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/backgroundTasks.ts:602 byConversation not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/backgroundTasks.ts:631 reloadPersistedCounts not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/browserRecording.ts:470 phaseFor not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/browserReviewTray.ts:36 trayOpen not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/browserReviewTray.ts:39 hoveredItemId not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/browserReviewTray.ts:326 trayOpen not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/browserReviewTray.ts:329 hoveredItemId not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/bugReport.ts:84 initialError not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/chat/autoTitle.ts:166 titledConversations not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/chat/autoTitle.ts:168 setAutoTitle not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/chat/composer.ts:339 persistStickySelection not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/chat/composer.ts:340 persistComposerSelection not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/chat/composer.ts:344 writeComposerAgent not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/chat/composer.ts:345 writeComposerEffort not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/chat/composer.ts:357 EFFORT_CYCLE not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/chat/composer.ts:359 effortCycleFor not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/chat/composer.ts:368 MULTI_AGENT_ICON not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/chat/conversations.ts:439 withCarriedOver not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/chat/conversations.ts:440 fetchSummaries not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/chat/hydration.ts:500 MAX_BACKGROUND_CONVERSATIONS not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/chat/hydration.ts:501 focusOrder not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/chat/hydration.ts:502 touchConversationFocus not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/chat/hydration.ts:503 boundChatConversationIds not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/chat/hydration.ts:511 writeMessage not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/chat/lifecycle.ts:193 _initialized not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/chat/permissions.ts:582 CLI_MODE not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/chat/permissions.ts:584 boundPermissionMode not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/chat/permissions.ts:585 getPermissionMode not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/chat/permissions.ts:586 storedPermissionMode not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/chat/permissions.ts:591 autoAllowPending not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/chat/permissions.ts:592 PERMISSION_MODE_CYCLE not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/chat/permissions.ts:594 firstFocusedGatedRequest not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/chat/permissions.ts:600 autoAllowable not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/chat/permissions.ts:611 deliverPermission not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/chat/state.ts:607 draftChars not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/chat/state.ts:875 _preserveSkillSuggestions not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/chat/streamIngest.ts:1535 isStreamTerminal not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/chat/streamIngest.ts:1546 relabelStreamingMessage not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/chat/streamIngest.ts:1553 flushRafId not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/chat/streamIngest.ts:1554 scheduleStreamingFlush not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/chat/streamIngest.ts:1558 freezeCompletedMessage not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/code.ts:1043 activeDiffTab not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/code.ts:1049 revealIn not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/code.ts:1077 getDiffHandle not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/code.ts:1078 getActiveDiffView not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/code.ts:1079 getActiveEditorInstance not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/code.ts:1087 reloadRecents not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/contextCards.ts:344 pinnedCards not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/contextCards.ts:349 cardCountFor not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/contextCards.ts:355 imagePathFor not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/contextCards.ts:363 currentSelectionCard not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/git.ts:469 statusesByRoot not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/git.ts:481 refreshRootStatuses not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/insightsFeed.ts:53 selectedFindingId not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/insightsFeed.ts:472 retentionCap not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/insightsFeed.ts:475 dockEdgeOverride not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/insightsFeed.ts:485 networkEvents not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/insightsFeed.ts:490 a11yState not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/insightsFeed.ts:492 a11yFindings not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/insightsFeed.ts:521 resetForSession not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/insightsFeed.ts:525 setRetentionCap not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/kanban.ts:1459 selectionAnchor not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/kanban.ts:1467 columnSort not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/kanban.ts:1468 exitIntent not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/kanban.ts:1479 visibleCardsByColumn not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/kanban.ts:1482 visibleGroupsByColumn not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/kanban.ts:1485 triageByKind not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/kanban.ts:1537 ticketSnapshots not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/kanban.ts:1544 loadTicketSnapshots not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/layout.ts:2960 activeChatConversationId not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/layout.ts:2964 isBuiltInPreset not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/layout.ts:2966 poppedOutPanels not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/layout.ts:2971 activeGridSpaceId not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/layout.ts:2974 restoreLiveLayout not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/layout.ts:3025 setWorkspaceMode not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/layout.ts:3028 repairChatPanels not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/preview.ts:355 pickerHoverNodeId not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/preview.ts:362 editableSource not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/preview.ts:363 pointedSource not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/preview.ts:364 canJumpToSource not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/preview.ts:366 _requireBridge not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/preview.ts:373 refreshSelection not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/previewConfig.ts:199 applyChanged not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/previewSessions.ts:490 agentControllingConversationIds not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/previewSessions.ts:491 hasAnySession not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/previewSessions.ts:495 activeTabForSession not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/previewSessions.ts:498 applyEvent not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/previewSessions.ts:500 upsertSession not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/previewSessions.ts:501 createAndStart not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/prose.ts:552 relocateTabs not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/prose.ts:569 hydrateConfig not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/reviewStore.ts:147 unreviewedCount not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/reviewStore.ts:149 hasDiff not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/settings.ts:191 flushPending not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/settings.ts:192 _applyChanged not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/taskBindings.ts:127 isBound not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/terminal.ts:732 activePane not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/terminal.ts:736 tabsFor not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/terminal.ts:737 findTab not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/terminal.ts:755 killSpace not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/terminal.ts:757 _flushOutput not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/todoWidget.ts:116 openTasks not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/todoWidget.ts:117 doneTasks not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/usage.ts:454 byTerminalId not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/usage.ts:457 compactionByConv not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/wellbeing.ts:447 installWatchers not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/wellbeing.ts:448 startAllTimers not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/wellbeing.ts:449 stopAllTimers not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/wellbeing.ts:450 startTimer not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/wellbeing.ts:452 fireAlert not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/wellbeing.ts:455 incrementHydration not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/wellbeing.ts:456 dismissGetUp not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/wellbeing.ts:458 persistStats not referenced in any other non-test file
+STORE-MEMBER src/renderer/src/stores/widgets.ts:1129 registerExternal not referenced in any other non-test file
+IPC src/preload/domains/agents.ts:17 invokeIpc name never appears in renderer
+IPC src/preload/domains/agents.ts:24 invokeIpc name never appears in renderer
+IPC src/preload/domains/agents.ts:30 ollamaChatStream name never appears in renderer
+IPC src/preload/domains/agents.ts:36 ollamaChatAbort name never appears in renderer
+IPC src/preload/domains/agents.ts:37 onOllamaChatToken name never appears in renderer
+IPC src/preload/domains/agents.ts:46 onIpc name never appears in renderer
+IPC src/preload/domains/agents.ts:57 onIpc name never appears in renderer
+IPC src/preload/domains/agents.ts:63 invokeIpc name never appears in renderer
+IPC src/preload/domains/agents.ts:78 onIpc name never appears in renderer
+IPC src/preload/domains/agents.ts:90 invokeIpc name never appears in renderer
+IPC src/preload/domains/agents.ts:91 kleronMcpRevokeByConversation name never appears in renderer
+IPC src/preload/domains/agents.ts:92 invokeIpc name never appears in renderer
+IPC src/preload/domains/agents.ts:94 invokeIpc name never appears in renderer
+IPC src/preload/domains/artifacts.ts:15 invokeIpc name never appears in renderer
+IPC src/preload/domains/artifacts.ts:17 invokeIpc name never appears in renderer
+IPC src/preload/domains/artifacts.ts:22 invokeIpc name never appears in renderer
+IPC src/preload/domains/artifacts.ts:25 invokeIpc name never appears in renderer
+IPC src/preload/domains/artifacts.ts:27 invokeIpc name never appears in renderer
+IPC src/preload/domains/artifacts.ts:29 invokeIpc name never appears in renderer
+IPC src/preload/domains/artifacts.ts:37 onIpc name never appears in renderer
+IPC src/preload/domains/artifacts.ts:40 onIpc name never appears in renderer
+IPC src/preload/domains/chat.ts:37 onIpc name never appears in renderer
+IPC src/preload/domains/chat.ts:45 onIpc name never appears in renderer
+IPC src/preload/domains/chat.ts:47 onIpc name never appears in renderer
+IPC src/preload/domains/chat.ts:51 invokeIpc name never appears in renderer
+IPC src/preload/domains/chat.ts:53 chatListConversations name never appears in renderer
+IPC src/preload/domains/chat.ts:55 invokeIpc name never appears in renderer
+IPC src/preload/domains/chat.ts:57 invokeIpc name never appears in renderer
+IPC src/preload/domains/chat.ts:60 invokeIpc name never appears in renderer
+IPC src/preload/domains/chat.ts:62 invokeIpc name never appears in renderer
+IPC src/preload/domains/chat.ts:72 invokeIpc name never appears in renderer
+IPC src/preload/domains/chat.ts:77 invokeIpc name never appears in renderer
+IPC src/preload/domains/chat.ts:78 chatSearchMessages name never appears in renderer
+IPC src/preload/domains/chat.ts:79 invokeIpc name never appears in renderer
+IPC src/preload/domains/chat.ts:81 invokeIpc name never appears in renderer
+IPC src/preload/domains/chat.ts:85 invokeIpc name never appears in renderer
+IPC src/preload/domains/chat.ts:87 invokeIpc name never appears in renderer
+IPC src/preload/domains/chat.ts:89 invokeIpc name never appears in renderer
+IPC src/preload/domains/chat.ts:95 invokeIpc name never appears in renderer
+IPC src/preload/domains/chat.ts:97 invokeIpc name never appears in renderer
+IPC src/preload/domains/chat.ts:99 invokeIpc name never appears in renderer
+IPC src/preload/domains/chat.ts:102 invokeIpc name never appears in renderer
+IPC src/preload/domains/chat.ts:104 invokeIpc name never appears in renderer
+IPC src/preload/domains/chat.ts:106 onIpc name never appears in renderer
+IPC src/preload/domains/chat.ts:124 invokeIpc name never appears in renderer
+IPC src/preload/domains/chat.ts:126 invokeIpc name never appears in renderer
+IPC src/preload/domains/chat.ts:132 invokeIpc name never appears in renderer
+IPC src/preload/domains/chat.ts:134 invokeIpc name never appears in renderer
+IPC src/preload/domains/chat.ts:136 invokeIpc name never appears in renderer
+IPC src/preload/domains/chat.ts:138 invokeIpc name never appears in renderer
+IPC src/preload/domains/chat.ts:140 invokeIpc name never appears in renderer
+IPC src/preload/domains/chat.ts:142 invokeIpc name never appears in renderer
+IPC src/preload/domains/chat.ts:144 invokeIpc name never appears in renderer
+IPC src/preload/domains/chat.ts:146 invokeIpc name never appears in renderer
+IPC src/preload/domains/chat.ts:148 invokeIpc name never appears in renderer
+IPC src/preload/domains/chat.ts:150 invokeIpc name never appears in renderer
+IPC src/preload/domains/chat.ts:152 invokeIpc name never appears in renderer
+IPC src/preload/domains/chat.ts:154 invokeIpc name never appears in renderer
+IPC src/preload/domains/editor.ts:20 invokeIpc name never appears in renderer
+IPC src/preload/domains/editor.ts:22 invokeIpc name never appears in renderer
+IPC src/preload/domains/editor.ts:28 invokeIpc name never appears in renderer
+IPC src/preload/domains/editor.ts:33 sendIpc name never appears in renderer
+IPC src/preload/domains/editor.ts:44 invokeIpc name never appears in renderer
+IPC src/preload/domains/editor.ts:46 invokeIpc name never appears in renderer
+IPC src/preload/domains/editor.ts:48 onIpc name never appears in renderer
+IPC src/preload/domains/editor.ts:50 onIpc name never appears in renderer
+IPC src/preload/domains/editor.ts:52 onIpc name never appears in renderer
+IPC src/preload/domains/editor.ts:54 onIpc name never appears in renderer
+IPC src/preload/domains/fs.ts:11 invokeFs name never appears in renderer
+IPC src/preload/domains/fs.ts:20 invokeFs name never appears in renderer
+IPC src/preload/domains/fs.ts:25 fsEnsureDir name never appears in renderer
+IPC src/preload/domains/fs.ts:32 invokeFs name never appears in renderer
+IPC src/preload/domains/fs.ts:34 invokeFs name never appears in renderer
+IPC src/preload/domains/fs.ts:50 onIpc name never appears in renderer
+IPC src/preload/domains/fs.ts:52 onIpc name never appears in renderer
+IPC src/preload/domains/git.ts:15 onIpc name never appears in renderer
+IPC src/preload/domains/git.ts:20 invokeIpc name never appears in renderer
+IPC src/preload/domains/git.ts:22 invokeIpc name never appears in renderer
+IPC src/preload/domains/git.ts:37 invokeIpc name never appears in renderer
+IPC src/preload/domains/git.ts:41 invokeIpc name never appears in renderer
+IPC src/preload/domains/git.ts:43 gitFileStatuses name never appears in renderer
+IPC src/preload/domains/git.ts:49 invokeIpc name never appears in renderer
+IPC src/preload/domains/git.ts:64 invokeIpc name never appears in renderer
+IPC src/preload/domains/git.ts:66 invokeIpc name never appears in renderer
+IPC src/preload/domains/git.ts:68 invokeIpc name never appears in renderer
+IPC src/preload/domains/git.ts:70 invokeIpc name never appears in renderer
+IPC src/preload/domains/git.ts:75 invokeIpc name never appears in renderer
+IPC src/preload/domains/git.ts:77 invokeIpc name never appears in renderer
+IPC src/preload/domains/git.ts:79 invokeIpc name never appears in renderer
+IPC src/preload/domains/git.ts:81 invokeIpc name never appears in renderer
+IPC src/preload/domains/git.ts:88 onIpc name never appears in renderer
+IPC src/preload/domains/kanban.ts:35 kanbanListCards name never appears in renderer
+IPC src/preload/domains/kanban.ts:36 kanbanGetCard name never appears in renderer
+IPC src/preload/domains/kanban.ts:39 invokeIpc name never appears in renderer
+IPC src/preload/domains/kanban.ts:41 invokeIpc name never appears in renderer
+IPC src/preload/domains/kanban.ts:49 invokeIpc name never appears in renderer
+IPC src/preload/domains/kanban.ts:52 onIpc name never appears in renderer
+IPC src/preload/domains/kanban.ts:56 onIpc name never appears in renderer
+IPC src/preload/domains/kanban.ts:64 onIpc name never appears in renderer
+IPC src/preload/domains/kanban.ts:68 workstreamList name never appears in renderer
+IPC src/preload/domains/kanban.ts:69 workstreamGet name never appears in renderer
+IPC src/preload/domains/kanban.ts:70 workstreamResolveConfig name never appears in renderer
+IPC src/preload/domains/kanban.ts:73 invokeIpc name never appears in renderer
+IPC src/preload/domains/kanban.ts:75 invokeIpc name never appears in renderer
+IPC src/preload/domains/kanban.ts:77 invokeIpc name never appears in renderer
+IPC src/preload/domains/kanban.ts:79 invokeIpc name never appears in renderer
+IPC src/preload/domains/kanban.ts:81 onIpc name never appears in renderer
+IPC src/preload/domains/kanban.ts:86 invokeIpc name never appears in renderer
+IPC src/preload/domains/kanban.ts:88 invokeIpc name never appears in renderer
+IPC src/preload/domains/kanban.ts:90 invokeIpc name never appears in renderer
+IPC src/preload/domains/kanban.ts:95 invokeIpc name never appears in renderer
+IPC src/preload/domains/model.ts:7 onIpc name never appears in renderer
+IPC src/preload/domains/popout.ts:17 onIpc name never appears in renderer
+IPC src/preload/domains/popout.ts:23 onIpc name never appears in renderer
+IPC src/preload/domains/preview.ts:18 previewSleep name never appears in renderer
+IPC src/preload/domains/preview.ts:27 sendIpc name never appears in renderer
+IPC src/preload/domains/preview.ts:33 sendSyncIpc name never appears in renderer
+IPC src/preload/domains/preview.ts:36 sendIpc name never appears in renderer
+IPC src/preload/domains/preview.ts:43 invokeIpc name never appears in renderer
+IPC src/preload/domains/preview.ts:46 sendIpc name never appears in renderer
+IPC src/preload/domains/preview.ts:48 invokeIpc name never appears in renderer
+IPC src/preload/domains/preview.ts:57 invokeIpc name never appears in renderer
+IPC src/preload/domains/preview.ts:59 invokeIpc name never appears in renderer
+IPC src/preload/domains/preview.ts:61 invokeIpc name never appears in renderer
+IPC src/preload/domains/preview.ts:63 invokeIpc name never appears in renderer
+IPC src/preload/domains/preview.ts:70 onIpc name never appears in renderer
+IPC src/preload/domains/preview.ts:77 invokeIpc name never appears in renderer
+IPC src/preload/domains/preview.ts:83 invokeIpc name never appears in renderer
+IPC src/preload/domains/preview.ts:85 invokeIpc name never appears in renderer
+IPC src/preload/domains/settings.ts:15 settingsGet name never appears in renderer
+IPC src/preload/domains/settings.ts:18 invokeIpc name never appears in renderer
+IPC src/preload/domains/settings.ts:22 invokeIpc name never appears in renderer
+IPC src/preload/domains/settings.ts:30 onIpc name never appears in renderer
+IPC src/preload/domains/settings.ts:37 onIpc name never appears in renderer
+IPC src/preload/domains/settings.ts:43 onIpc name never appears in renderer
+IPC src/preload/domains/settings.ts:46 onIpc name never appears in renderer
+IPC src/preload/domains/speech.ts:18 sendIpc name never appears in renderer
+IPC src/preload/domains/speech.ts:21 invokeIpc name never appears in renderer
+IPC src/preload/domains/speech.ts:23 sendIpc name never appears in renderer
+IPC src/preload/domains/speech.ts:26 onIpc name never appears in renderer
+IPC src/preload/domains/squad.ts:27 squadDevStartJob name never appears in renderer
+IPC src/preload/domains/squad.ts:36 invokeIpc name never appears in renderer
+IPC src/preload/domains/squad.ts:38 invokeIpc name never appears in renderer
+IPC src/preload/domains/squad.ts:46 invokeIpc name never appears in renderer
+IPC src/preload/domains/squad.ts:48 invokeIpc name never appears in renderer
+IPC src/preload/domains/squad.ts:58 invokeIpc name never appears in renderer
+IPC src/preload/domains/squad.ts:65 invokeIpc name never appears in renderer
+IPC src/preload/domains/squad.ts:68 invokeIpc name never appears in renderer
+IPC src/preload/domains/squad.ts:70 invokeIpc name never appears in renderer
+IPC src/preload/domains/squad.ts:72 invokeIpc name never appears in renderer
+IPC src/preload/domains/squad.ts:74 invokeIpc name never appears in renderer
+IPC src/preload/domains/squad.ts:86 squadLibrarySave name never appears in renderer
+IPC src/preload/domains/squad.ts:87 squadLibraryClaim name never appears in renderer
+IPC src/preload/domains/squad.ts:90 invokeIpc name never appears in renderer
+IPC src/preload/domains/squad.ts:92 invokeIpc name never appears in renderer
+IPC src/preload/domains/squad.ts:96 invokeIpc name never appears in renderer
+IPC src/preload/domains/squad.ts:103 onIpc name never appears in renderer
+IPC src/preload/domains/squad.ts:105 onIpc name never appears in renderer
+IPC src/preload/domains/squad.ts:114 onIpc name never appears in renderer
+IPC src/preload/domains/system.ts:17 invokeIpc name never appears in renderer
+IPC src/preload/domains/system.ts:24 onIpc name never appears in renderer
+IPC src/preload/domains/system.ts:27 invokeIpc name never appears in renderer
+IPC src/preload/domains/system.ts:49 onIpc name never appears in renderer
+IPC src/preload/domains/system.ts:54 invokeIpc name never appears in renderer
+IPC src/preload/domains/system.ts:56 invokeIpc name never appears in renderer
+IPC src/preload/domains/system.ts:58 sendIpc name never appears in renderer
+IPC src/preload/domains/system.ts:63 onIpc name never appears in renderer
+IPC src/preload/domains/system.ts:65 onIpc name never appears in renderer
+IPC src/preload/domains/system.ts:73 invokeIpc name never appears in renderer
+IPC src/preload/domains/system.ts:81 invokeIpc name never appears in renderer
+IPC src/preload/domains/system.ts:84 invokeIpc name never appears in renderer
+IPC src/preload/domains/system.ts:85 bugReportCheckGhAuth name never appears in renderer
+IPC src/preload/domains/system.ts:87 invokeIpc name never appears in renderer
+IPC src/preload/domains/system.ts:90 invokeIpc name never appears in renderer
+IPC src/preload/domains/system.ts:92 invokeIpc name never appears in renderer
+IPC src/preload/domains/system.ts:95 onIpc name never appears in renderer
+IPC src/preload/domains/system.ts:100 onIpc name never appears in renderer
+IPC src/preload/domains/system.ts:102 onIpc name never appears in renderer
+IPC src/preload/domains/system.ts:104 onIpc name never appears in renderer
+IPC src/preload/domains/terminal.ts:19 sendIpc name never appears in renderer
+IPC src/preload/domains/terminal.ts:23 onIpc name never appears in renderer
+IPC src/preload/domains/terminal.ts:25 onIpc name never appears in renderer
+IPC src/preload/domains/terminal.ts:29 onIpc name never appears in renderer
+IPC src/preload/domains/themes.ts:19 onIpc name never appears in renderer
+IPC src/preload/domains/widgets.ts:21 invokeIpc name never appears in renderer
+IPC src/preload/domains/widgets.ts:29 onIpc name never appears in renderer
+IPC src/preload/domains/widgets.ts:34 invokeIpc name never appears in renderer
+IPC src/preload/domains/widgets.ts:38 widgetsListDevLinks name never appears in renderer
+IPC src/preload/domains/widgets.ts:40 onIpc name never appears in renderer
+IPC src/preload/domains/widgets.ts:48 onIpc name never appears in renderer
+IPC src/preload/domains/widgets.ts:50 onIpc name never appears in renderer
+IPC src/preload/domains/widgets.ts:54 onIpc name never appears in renderer
+IPC src/preload/domains/wiki.ts:12 wikiDelete name never appears in renderer
+IPC src/preload/domains/wiki.ts:18 onIpc name never appears in renderer
+IPC src/preload/domains/wiki.ts:24 invokeIpc name never appears in renderer
+IPC src/preload/domains/wiki.ts:26 invokeIpc name never appears in renderer
+IPC src/preload/domains/wiki.ts:30 invokeIpc name never appears in renderer
+IPC src/preload/domains/wiki.ts:32 invokeIpc name never appears in renderer
+IPC src/preload/domains/wiki.ts:38 invokeIpc name never appears in renderer
+IPC src/preload/domains/wiki.ts:45 onIpc name never appears in renderer
+IPC src/preload/domains/workspace.ts:30 onIpc name never appears in renderer
+IPC src/preload/domains/workspace.ts:33 onIpc name never appears in renderer
+IPC src/preload/domains/workspace.ts:42 spaceHide name never appears in renderer
+IPC src/preload/domains/workspace.ts:46 onIpc name never appears in renderer
+IPC src/preload/domains/workspace.ts:48 getClaimedByOthers name never appears in renderer
+IPC src/preload/domains/workspace.ts:54 onProjectClaimsChanged name never appears in renderer
+IPC src/preload/domains/workspace.ts:55 onIpc name never appears in renderer
+IPC src/preload/domains/workspace.ts:57 onIpc name never appears in renderer
+IPC src/preload/domains/workspace.ts:64 invokeIpc name never appears in renderer
+IPC src/preload/domains/workspace.ts:67 invokeIpc name never appears in renderer
+IPC src/preload/preview.ts:104 correlationId name never appears in renderer
+IPC src/shared/ipc/contract.ts:739 arg1 name never appears in renderer
+IPC src/shared/ipc/contract.ts:761 bearerToken name never appears in renderer
+IPC src/shared/ipc/contract.ts:762 headerAuthUrl name never appears in renderer
+IPC src/shared/ipc/contract.ts:763 configFilePath name never appears in renderer
+IPC src/shared/ipc/contract.ts:1403 removeListener name never appears in renderer
+IPC src/shared/ipc/contract.ts:1431 invokeIpc name never appears in renderer
+IPC src/shared/ipc/contract.ts:1432 sendIpc name never appears in renderer
+IPC src/shared/ipc/contract.ts:1433 sendSyncIpc name never appears in renderer
+IPC src/shared/ipc/contract.ts:1434 onIpc name never appears in renderer
+IPC src/shared/ipc/contract.ts:1475 handleIpc name never appears in renderer
+IPC src/shared/ipc/contract.ts:1477 onIpc name never appears in renderer
+IPC src/shared/ipc/contract.ts:1480 handleSyncIpc name never appears in renderer
+CHANNEL-ONCE src/main/services/artifacts/artifactProtocol.ts:23 artifact:read-failed
+CHANNEL-ONCE src/main/preview/a11yAudit.ts:699 browser:a11y-audit
+CHANNEL-ONCE src/main/preview/a11yAudit.ts:715 browser:a11y-audit-failed
+CHANNEL-ONCE src/main/preview/microRecordingController.ts:626 browser:recording-started
+CHANNEL-ONCE src/main/preview/microRecordingController.ts:782 browser:recording-stopped
+CHANNEL-ONCE src/main/preview/PreviewSessionManager.ts:670 browser:tab-hibernated
+CHANNEL-ONCE src/main/preview/PreviewSessionManager.ts:524 browser:tab-restore-failed
+CHANNEL-ONCE src/main/preview/PreviewSessionManager.ts:546 browser:tab-restored
+CHANNEL-ONCE src/main/preview/a11yAudit.ts:534 cdp-landmark-main:document
+CHANNEL-ONCE src/main/services/checks/CheckRunner.ts:23 checks:probe
+CHANNEL-ONCE src/main/services/delegate/router/suggestLadder.ts:53 codex:gpt-6-luna
+CHANNEL-ONCE src/main/services/delegate/router/suggestLadder.ts:61 cursor:claude-opus-5-5
+CHANNEL-ONCE src/main/services/delegate/router/suggestLadder.ts:59 cursor:gpt-6-luna
+CHANNEL-ONCE src/main/services/delegate/index.ts:927 delegate:manifest
+CHANNEL-ONCE src/main/services/gateHook.ts:144 gate:hook-failed
+CHANNEL-ONCE src/main/services/gateHook.ts:58 gate:hook-script
+CHANNEL-ONCE src/main/services/delegate/commandPolicy.ts:277 gate:policy
+CHANNEL-ONCE src/main/git/repoHealth.ts:22 git:repo-recovered
+CHANNEL-ONCE src/main/git/repoHealth.ts:22 git:repo-unreadable
+CHANNEL-ONCE src/main/adapters/http-agentic/loop.ts:321 http-agentic:tool-call-parse
+CHANNEL-ONCE src/main/diagnostics/mainDiagnostics.ts:515 ipc:handler-error
+CHANNEL-ONCE src/main/diagnostics/mainDiagnostics.ts:513 ipc:handler-failed
+CHANNEL-ONCE src/main/services/KanbanService.ts:625 kanban:delete
+CHANNEL-ONCE src/main/services/KanbanService.ts:586 kanban:update
+CHANNEL-ONCE src/main/services/LanguageServerManager.ts:547 lsp:forward-failed
+CHANNEL-ONCE src/main/services/LanguageServerSession.ts:535 lsp:log
+CHANNEL-ONCE src/main/services/LanguageServerSession.ts:39 lsp:probe
+CHANNEL-ONCE src/main/services/LanguageServerSession.ts:184 lsp:protocol
+CHANNEL-ONCE src/main/services/LanguageServerSession.ts:302 lsp:restart
+CHANNEL-ONCE src/main/diagnostics/mainDiagnostics.ts:634 main:stall
+CHANNEL-ONCE src/main/services/KleronMcpService.ts:146 mcp:session
+CHANNEL-ONCE src/main/util/urlSafety.ts:1 node:dns
+CHANNEL-ONCE src/main/util/urlSafety.ts:2 node:net
+CHANNEL-ONCE src/main/adapters/kiro/clientTools.ts:22 node:string_decoder
+CHANNEL-ONCE src/main/window/webContentsPolicy.ts:67 permission:denied
+CHANNEL-ONCE src/main/window/WindowManager.ts:277 preview:stop-all
+CHANNEL-ONCE src/main/diagnostics/mainDiagnostics.ts:207 process:child-process-gone
+CHANNEL-ONCE src/main/diagnostics/mainDiagnostics.ts:169 process:uncaughtException
+CHANNEL-ONCE src/main/services/search/SearchService.ts:18 search:probe
+CHANNEL-ONCE src/main/index.ts:175 secrets:backend
+CHANNEL-ONCE src/main/services/SecretsService.ts:228 secrets:decode-failed
+CHANNEL-ONCE src/main/services/SecretsService.ts:181 secrets:encrypt-failed
+CHANNEL-ONCE src/main/services/secretsHost.ts:33 secrets:init-failed
+CHANNEL-ONCE src/main/services/secretsHost.ts:69 secrets:listener-failed
+CHANNEL-ONCE src/main/services/SecretsService.ts:127 secrets:read-before-init
+CHANNEL-ONCE src/main/ipc/secretsHandlers.ts:28 secrets:refetchAccount
+CHANNEL-ONCE src/main/services/SecretsService.ts:142 secrets:stale-read
+CHANNEL-ONCE src/main/services/AgentSessionService.ts:217 session:start
+CHANNEL-ONCE src/main/ipc/spaceLifecycle.ts:94 space:persist-failed
+CHANNEL-ONCE src/main/services/artifacts/artifactProtocol.ts:44 squad:artifact-stores
+CHANNEL-ONCE src/main/familiar/squad/squadMain.ts:313 squad:chat-say
+CHANNEL-ONCE src/main/familiar/squad/FamiliarLibraryService.ts:167 squad:library-stores
+CHANNEL-ONCE src/main/familiar/squad/FamiliarLibraryService.ts:87 squad:library-tags
+CHANNEL-ONCE src/main/familiar/connectors/pairing.ts:225 squad:pairing-visibility
+CHANNEL-ONCE src/main/terminal/TerminalManager.ts:18 terminal:probe
+CHANNEL-ONCE src/main/services/usage/codexUsage.ts:17 usage:probe
+CHANNEL-ONCE src/main/services/widgets/widgetDevSdkServer.ts:83 widgets:dev-sdk
+CHANNEL-ONCE src/main/diagnostics/mainDiagnostics.ts:787 window:created
+CHANNEL-ONCE src/main/diagnostics/mainDiagnostics.ts:772 window:did-fail-load
+CHANNEL-ONCE src/main/diagnostics/mainDiagnostics.ts:785 window:did-finish-load
+CHANNEL-ONCE src/main/diagnostics/mainDiagnostics.ts:781 window:navigation
+CHANNEL-ONCE src/main/diagnostics/mainDiagnostics.ts:763 window:preload-error
+CHANNEL-ONCE src/main/window/WindowManager.ts:40 window:probe
+CHANNEL-ONCE src/main/diagnostics/mainDiagnostics.ts:746 window:render-process-gone
+CHANNEL-ONCE src/main/diagnostics/mainDiagnostics.ts:760 window:responsive
+CHANNEL-ONCE src/main/diagnostics/mainDiagnostics.ts:757 window:unresponsive
+CHANNEL-ONCE src/main/services/projectState.ts:301 workspace:load
+CHANNEL-ONCE src/main/git/WorktreeService.ts:20 worktree:probe
+CHANNEL-ONCE src/main/services/TaskWorktreeService.ts:287 worktree:prune
+CSS src/main/services/widgets/kleron-widget.css:24 .k-table-empty never used as a bare word
+CSS src/renderer/src/assets/chat-markdown.css:25 .chat-markdown-compact never used as a bare word
+CSS src/renderer/src/assets/chat-markdown.css:315 .task-list-item never used as a bare word
+CSS src/renderer/src/assets/chat-markdown.css:500 .footnote-ref never used as a bare word
+CSS src/renderer/src/assets/chat-markdown.css:506 .footnotes never used as a bare word
+CSS src/renderer/src/assets/chat-markdown.css:517 .footnote-backref never used as a bare word
+CSS src/renderer/src/assets/chat-markdown.css:685 .chat-fade-enter-active never used as a bare word
+CSS src/renderer/src/assets/chat-markdown.css:686 .chat-round-enter-active never used as a bare word
+CSS src/renderer/src/assets/chat-markdown.css:690 .chat-fade-leave-active never used as a bare word
+CSS src/renderer/src/assets/chat-markdown.css:691 .chat-round-leave-active never used as a bare word
+CSS src/renderer/src/assets/main.css:232 .type-voice never used as a bare word
+CSS src/renderer/src/components/panels/familiar/avatar/avatar.css:96 .acc-ears never used as a bare word
+CSS src/renderer/src/components/panels/familiar/avatar/avatar.css:97 .acc-gills never used as a bare word
+CSS src/renderer/src/components/panels/familiar/avatar/avatar.css:98 .acc-face never used as a bare word
+CSS src/renderer/src/components/panels/familiar/avatar/avatar.css:99 .acc-nose never used as a bare word
+CSS src/renderer/src/components/panels/familiar/avatar/avatar.css:193 .backdrop-pale never used as a bare word
+CSS src/renderer/src/components/panels/familiar/avatar/avatar.css:196 .backdrop-dark never used as a bare word
+CSS src/renderer/src/components/panels/familiar/avatar/avatar.css:245 .expr-idle never used as a bare word
+CSS src/renderer/src/components/panels/familiar/avatar/avatar.css:248 .expr-asleep never used as a bare word
+CSS src/renderer/src/components/panels/familiar/avatar/avatar.css:251 .expr-working never used as a bare word
+CSS src/renderer/src/components/panels/familiar/avatar/avatar.css:254 .expr-needs never used as a bare word
+CSS src/renderer/src/components/panels/familiar/avatar/avatar.css:257 .expr-done never used as a bare word
+CSS src/renderer/src/components/panels/familiar/avatar/avatar.css:262 .expr-failed never used as a bare word
+CSS src/renderer/src/components/panels/familiar/avatar/avatar.css:265 .expr-denied never used as a bare word
+CSS src/renderer/src/components/panels/wiki/WikiReadView.vue:263 .wiki-aside-l-enter-active never used as a bare word
+CSS src/renderer/src/components/panels/wiki/WikiReadView.vue:264 .wiki-aside-l-leave-active never used as a bare word
+CSS src/renderer/src/components/panels/wiki/WikiReadView.vue:265 .wiki-aside-r-enter-active never used as a bare word
+CSS src/renderer/src/components/panels/wiki/WikiReadView.vue:266 .wiki-aside-r-leave-active never used as a bare word
+CSS src/renderer/src/components/panels/wiki/WikiReadView.vue:272 .wiki-aside-l-enter-from never used as a bare word
+CSS src/renderer/src/components/panels/wiki/WikiReadView.vue:273 .wiki-aside-l-leave-to never used as a bare word
+CSS src/renderer/src/components/panels/wiki/WikiReadView.vue:274 .wiki-aside-r-enter-from never used as a bare word
+CSS src/renderer/src/components/panels/wiki/WikiReadView.vue:275 .wiki-aside-r-leave-to never used as a bare word
+CSS src/renderer/src/components/shared/markdown/MarkdownViewer.vue:324 .wiki-callout--warning never used as a bare word
+CSS src/renderer/src/components/shared/markdown/MarkdownViewer.vue:325 .wiki-callout--caution never used as a bare word
+CSS src/renderer/src/components/shared/markdown/MarkdownViewer.vue:328 .wiki-callout--danger never used as a bare word
+CSS src/renderer/src/components/shared/markdown/MarkdownViewer.vue:329 .wiki-callout--error never used as a bare word
+CSS src/renderer/src/components/shared/markdown/MarkdownViewer.vue:330 .wiki-callout--bug never used as a bare word
+CSS src/renderer/src/components/shared/markdown/MarkdownViewer.vue:333 .wiki-callout--tip never used as a bare word
+CSS src/renderer/src/components/shared/markdown/MarkdownViewer.vue:334 .wiki-callout--success never used as a bare word
+CSS src/renderer/src/components/shared/markdown/MarkdownViewer.vue:335 .wiki-callout--note never used as a bare word
+CSS src/renderer/src/theme/polish.css:87 .fx-c-neutral never used as a bare word
+CSS src/renderer/src/theme/polish.css:90 .fx-c-primary never used as a bare word
+CSS src/renderer/src/theme/polish.css:93 .fx-c-secondary never used as a bare word
+CSS src/renderer/src/theme/polish.css:96 .fx-c-success never used as a bare word
+CSS src/renderer/src/theme/polish.css:99 .fx-c-info never used as a bare word
+CSS src/renderer/src/theme/polish.css:102 .fx-c-warning never used as a bare word
+CSS src/renderer/src/theme/polish.css:105 .fx-c-error never used as a bare word
+CSS src/renderer/src/theme/polish.css:108 .fx-c-red never used as a bare word
+CSS src/renderer/src/theme/polish.css:111 .fx-c-orange never used as a bare word
+CSS src/renderer/src/theme/polish.css:114 .fx-c-amber never used as a bare word
+CSS src/renderer/src/theme/polish.css:117 .fx-c-yellow never used as a bare word
+CSS src/renderer/src/theme/polish.css:120 .fx-c-lime never used as a bare word
+CSS src/renderer/src/theme/polish.css:123 .fx-c-green never used as a bare word
+CSS src/renderer/src/theme/polish.css:126 .fx-c-emerald never used as a bare word
+CSS src/renderer/src/theme/polish.css:129 .fx-c-teal never used as a bare word
+CSS src/renderer/src/theme/polish.css:132 .fx-c-cyan never used as a bare word
+CSS src/renderer/src/theme/polish.css:135 .fx-c-sky never used as a bare word
+CSS src/renderer/src/theme/polish.css:138 .fx-c-blue never used as a bare word
+CSS src/renderer/src/theme/polish.css:141 .fx-c-indigo never used as a bare word
+CSS src/renderer/src/theme/polish.css:144 .fx-c-violet never used as a bare word
+CSS src/renderer/src/theme/polish.css:147 .fx-c-purple never used as a bare word
+CSS src/renderer/src/theme/polish.css:150 .fx-c-fuchsia never used as a bare word
+CSS src/renderer/src/theme/polish.css:153 .fx-c-pink never used as a bare word
+CSS src/renderer/src/theme/polish.css:156 .fx-c-rose never used as a bare word
+CSS src/renderer/src/theme/polish.css:990 .fx-tab-side-right never used as a bare word
+CSS src/renderer/src/theme/polish.css:990 .fx-tab-side-left never used as a bare word
+EMIT src/renderer/src/components/chat/ChatGroupHeader.vue edit-icon no @listener anywhere
+PROP src/renderer/src/components/layout/PanelPlaceholder.vue containerApi declared, never read by name in the file
+EMIT src/renderer/src/components/layout/ResizeHandle.vue resizeStart no @listener anywhere
+PROP src/renderer/src/components/panels/ChatPanel.vue containerApi declared, never read by name in the file
+PROP src/renderer/src/components/panels/DynamicTimerPanel.vue api declared, never read by name in the file
+PROP src/renderer/src/components/panels/DynamicTimerPanel.vue containerApi declared, never read by name in the file
+PROP src/renderer/src/components/panels/EditorPanel.vue containerApi declared, never read by name in the file
+PROP src/renderer/src/components/panels/WidgetPanel.vue containerApi declared, never read by name in the file
+EMIT src/renderer/src/components/panels/kanban/KanbanImportTicketModal.vue bound no @listener anywhere
+PROP src/renderer/src/components/panels/preview/BrowserFrameScrubberModal.vue payload declared, never read by name in the file
+EMIT src/renderer/src/components/panels/preview/BrowserFrameScrubberModal.vue payload no @listener anywhere
+EMIT src/renderer/src/components/panels/preview/BrowserFrameScrubberModal.vue note no @listener anywhere
+PROP src/renderer/src/components/panels/preview/BrowserReviewTray.vue annotateMode declared, never read by name in the file
+EMIT src/renderer/src/components/panels/preview/BrowserReviewTray.vue item no @listener anywhere
+EMIT src/renderer/src/components/panels/preview/BrowserReviewTray.vue frame no @listener anywhere
+PROP src/renderer/src/components/panels/wiki/WikiPanel.vue containerApi declared, never read by name in the file
+PROP src/renderer/src/components/settings/GeneralAppSettings.vue filter declared, never read by name in the file
+PROP src/renderer/src/components/settings/SettingsArtifacts.vue filter declared, never read by name in the file
+PROP src/renderer/src/components/settings/SettingsEditor.vue filter declared, never read by name in the file
+PROP src/renderer/src/components/settings/SettingsFilesGit.vue filter declared, never read by name in the file
+PROP src/renderer/src/components/settings/SettingsLanguageServers.vue filter declared, never read by name in the file
+PROP src/renderer/src/components/settings/SettingsLayout.vue filter declared, never read by name in the file
+PROP src/renderer/src/components/settings/SettingsProse.vue filter declared, never read by name in the file
+PROP src/renderer/src/components/settings/SettingsTerminal.vue filter declared, never read by name in the file
+PROP src/renderer/src/components/settings/SettingsWiki.vue filter declared, never read by name in the file
+EMIT src/renderer/src/components/shared/StepperModal.vue after:leave no @listener anywhere
+CLONE 313 lines | src/renderer/src/components/panels/familiar/__tests__/fixtures/avatar-prototype-familiars-v2.html:131-443 | src/renderer/src/components/panels/familiar/__tests__/fixtures/avatar-prototype-v7.html:121-388
+CLONE 104 lines | src/renderer/src/components/panels/insights/ConsoleTab.vue:27-130 | src/renderer/src/components/panels/insights/NetworkTab.vue:15-58
+CLONE 60 lines | src/main/adapters/http-agentic/__tests__/session.images.test.ts:9-68 | src/main/adapters/http-agentic/__tests__/session.multiRoot.test.ts:10-69
+CLONE 57 lines | src/main/kleron-tools/__tests__/hubScope.test.ts:10-66 | src/main/kleron-tools/__tests__/squadInReviewGuard.test.ts:11-62
+CLONE 56 lines | src/main/services/__tests__/chatDatabaseDeleteMessage.test.ts:13-68 | src/main/services/__tests__/conversationOrigin.test.ts:11-60
+CLONE 55 lines | src/main/kleron-tools/__tests__/chatGroups.test.ts:15-69 | src/main/services/__tests__/spinOffProvenance.test.ts:11-62
+CLONE 52 lines | src/main/services/__tests__/chatGroups.test.ts:10-61 | src/main/services/__tests__/spinOffProvenance.test.ts:10-59
+CLONE 52 lines | src/main/services/__tests__/chatCompaction.test.ts:10-61 | src/main/services/__tests__/spinOffProvenance.test.ts:10-59
+CLONE 52 lines | src/main/kleron-tools/__tests__/spaceDispatch.test.ts:10-61 | src/main/kleron-tools/__tests__/squadInReviewGuard.test.ts:11-61
+CLONE 51 lines | src/main/kleron-tools/__tests__/chatPeek.test.ts:22-72 | src/main/services/__tests__/spinOffProvenance.test.ts:11-59
+CLONE 45 lines | src/renderer/src/components/panels/kanban/__tests__/KanbanInspector.dom.test.ts:76-120 | src/renderer/src/components/panels/kanban/__tests__/KanbanListView.dom.test.ts:82-126
+CLONE 43 lines | src/renderer/src/components/panels/familiar/__tests__/fixtures/avatar-prototype-familiars-v2.html:89-131 | src/renderer/src/components/panels/familiar/__tests__/fixtures/avatar-prototype-v7.html:79-121
+CLONE 36 lines | src/renderer/src/components/panels/kanban/KanbanWorkstreamDeleteModal.vue:27-62 | src/renderer/src/components/panels/kanban/KanbanWorkstreamRetireModal.vue:48-82
+CLONE 35 lines | src/main/adapters/muse/__tests__/museWireFixture.test.ts:545-579 | src/main/adapters/muse/__tests__/museWireFixture.test.ts:468-446
+CLONE 35 lines | src/main/services/__tests__/chatDatabaseMigration021.test.ts:33-67 | src/main/services/__tests__/spinOffProvenance.test.ts:29-63
+CLONE 32 lines | src/renderer/src/composables/__tests__/groupRoundParts.test.ts:251-282 | src/renderer/src/composables/__tests__/groupRoundParts.test.ts:209-241
+CLONE 32 lines | src/main/adapters/antigravity/__tests__/agyCatalog.test.ts:78-109 | src/main/adapters/muse/__tests__/museCatalog.test.ts:72-103
+CLONE 31 lines | src/main/adapters/muse/__tests__/museWireFixture.test.ts:675-705 | src/main/adapters/muse/__tests__/museWireFixture.test.ts:606-636
+CLONE 29 lines | src/renderer/src/components/panels/familiar/__tests__/fixtures/avatar-prototype-familiars-v2.html:301-329 | src/renderer/src/components/panels/familiar/__tests__/fixtures/avatar-prototype-v7.html:254-282
+CLONE 29 lines | src/renderer/src/components/layout/__tests__/panelLoaders.dom.test.ts:7-35 | src/renderer/src/components/panels/kanban/__tests__/KanbanPanel.dom.test.ts:37-65
+CLONE 28 lines | src/main/kleron-tools/__tests__/squadAsk.test.ts:41-68 | src/main/familiar/squad/__tests__/squadConnector.test.ts:27-56
+CLONE 26 lines | src/renderer/src/components/panels/familiar/__tests__/fixtures/avatar-prototype-familiars-v2.html:377-402 | src/renderer/src/components/panels/familiar/__tests__/fixtures/avatar-prototype-v7.html:323-348
+CLONE 26 lines | src/renderer/src/components/chat/squad/__tests__/SquadJobLine.dom.test.ts:337-362 | src/renderer/src/components/chat/squad/__tests__/SquadJobLine.dom.test.ts:173-198
+CLONE 26 lines | src/renderer/src/components/shared/__tests__/AgentSelector.dom.test.ts:433-458 | src/renderer/src/components/shared/__tests__/AgentSelector.dom.test.ts:31-56
+CLONE 26 lines | src/renderer/src/stores/__tests__/layout.chatGroups.test.ts:79-104 | src/renderer/src/stores/__tests__/layout.chatPanels.test.ts:84-109
+CLONE 25 lines | src/renderer/src/components/chat/squad/__tests__/SquadJobLine.dom.test.ts:478-502 | src/renderer/src/components/chat/squad/__tests__/SquadJobLine.dom.test.ts:403-427
+CLONE 25 lines | src/renderer/src/components/panels/kanban/KanbanWorkstreamDeleteModal.vue:116-140 | src/renderer/src/components/panels/kanban/KanbanWorkstreamRetireModal.vue:168-192
+CLONE 25 lines | src/main/services/__tests__/ClaudeStreamSession.interrupt.test.ts:42-66 | src/main/services/__tests__/ClaudeStreamSession.permissionGate.test.ts:40-65
+CLONE 23 lines | scripts/mocks/spaces-rail/RailColumn.vue:196-218 | scripts/mocks/spaces-rail/RailColumn.vue:160-183
+CLONE 23 lines | src/renderer/src/components/panels/kanban/__tests__/KanbanInspector.dom.test.ts:142-164 | src/renderer/src/components/panels/kanban/__tests__/KanbanListView.dom.test.ts:154-176
+CLONE 23 lines | src/renderer/src/components/panels/kanban/KanbanCard.vue:539-561 | src/renderer/src/components/panels/kanban/KanbanListRow.vue:313-334
+CLONE 23 lines | src/renderer/src/components/panels/kanban/KanbanCard.vue:675-697 | src/renderer/src/components/panels/kanban/KanbanListRow.vue:369-391
+CLONE 23 lines | src/renderer/src/composables/__tests__/nativeViewWarmSwitch.test.ts:282-304 | src/renderer/src/composables/__tests__/nativeViewWarmSwitch.test.ts:171-193
+CLONE 23 lines | src/renderer/src/components/hub/SpacesStrip.vue:75-97 | src/renderer/src/components/hub/SpacesStrip.vue:39-62
+CLONE 23 lines | src/renderer/src/components/hub/HubSquadAsk.vue:391-413 | src/renderer/src/components/chat/squad/SquadAskQuickActions.vue:356-378
+CLONE 23 lines | src/main/services/__tests__/chatDatabaseUpdateTitle.test.ts:8-30 | src/main/services/__tests__/spinOffProvenance.test.ts:10-32
+CLONE 23 lines | src/main/kleron-tools/__tests__/specSpine.test.ts:29-51 | src/main/kleron-tools/__tests__/squadInReviewGuard.test.ts:28-50
+CLONE 22 lines | src/renderer/src/components/panels/kanban/__tests__/KanbanBoard.dom.test.ts:34-55 | src/renderer/src/components/panels/kanban/__tests__/KanbanScopeAndViews.dom.test.ts:53-74
+CLONE 22 lines | src/renderer/src/components/hub/HubSquadAsk.vue:242-263 | src/renderer/src/components/hub/HubSquadAsk.vue:220-132
+CLONE 22 lines | src/main/services/delegate/__tests__/DelegateJobService.queued.test.ts:87-108 | src/main/services/delegate/__tests__/DelegateJobService.queued.test.ts:30-52
+CLONE 22 lines | src/main/services/__tests__/chatDatabaseMigration021.test.ts:11-32 | src/main/services/__tests__/conversationOrigin.test.ts:11-29
+CLONE 21 lines | scripts/electron-builder-after-pack.cjs:39-59 | scripts/electron-builder-after-pack.cjs:8-28
+CLONE 21 lines | scripts/electron-builder-after-pack.cjs:69-89 | scripts/electron-builder-after-pack.cjs:8-59
+CLONE 21 lines | src/renderer/src/components/panels/familiar/__tests__/fixtures/avatar-prototype-familiars-v2.html:99-119 | src/renderer/src/components/panels/familiar/__tests__/fixtures/avatar-prototype-v7.html:89-109
+CLONE 21 lines | src/renderer/src/components/chat/squad/__tests__/SquadJobLine.dom.test.ts:249-269 | src/renderer/src/components/chat/squad/__tests__/SquadJobLine.dom.test.ts:87-107
+CLONE 21 lines | src/renderer/src/stores/__tests__/layout.modeFlip.test.ts:22-42 | src/renderer/src/stores/__tests__/layoutStorage.test.ts:31-51
+CLONE 21 lines | src/renderer/src/composables/__tests__/messageSegments.artifact.test.ts:1-21 | src/renderer/src/composables/__tests__/messageSegments.image.test.ts:1-21
+CLONE 21 lines | src/renderer/src/components/widgets/WidgetDevLinkModal.vue:88-108 | src/renderer/src/components/widgets/WidgetInstallModal.vue:95-115
+CLONE 21 lines | src/main/services/widgets/__tests__/WidgetBackendManager.test.ts:20-40 | src/main/services/widgets/__tests__/WidgetMcpBridge.test.ts:24-44
+CLONE 21 lines | src/main/adapters/muse/__tests__/museWireFixture.test.ts:481-501 | src/main/adapters/muse/__tests__/museWireFixture.test.ts:426-446
+CLONE 21 lines | src/main/services/__tests__/AgentSessionService.fallback.test.ts:31-51 | src/main/services/__tests__/AgentSessionService.stopDelegates.test.ts:28-49
+CLONE 21 lines | src/main/kleron-tools/__tests__/projectBinding.test.ts:60-80 | src/main/kleron-tools/__tests__/specSpine.test.ts:52-61
+CLONE 21 lines | src/main/adapters/antigravity/agyAcp.ts:218-238 | src/main/adapters/muse/museAcp.ts:78-94
+CLONE 20 lines | src/renderer/src/components/panels/familiar/__tests__/fixtures/avatar-prototype-familiars-v2.html:143-162 | src/renderer/src/components/panels/familiar/__tests__/fixtures/avatar-prototype-v7.html:131-151
+CLONE 20 lines | src/renderer/src/components/chat/squad/__tests__/SquadAskQuickActions.dom.test.ts:89-108 | src/renderer/src/components/chat/squad/__tests__/SquadJobLine.dom.test.ts:407-422
+CLONE 20 lines | src/renderer/src/components/hub/ParkedJobsPopover.vue:110-129 | src/renderer/src/components/hub/SquadResumeModal.vue:111-129
+CLONE 20 lines | src/renderer/src/components/chat/ChatPermissionPrompt.vue:244-263 | src/renderer/src/components/chat/ChatPermissionPrompt.vue:196-214
+CLONE 20 lines | src/main/familiar/squad/__tests__/squadSchedules.test.ts:15-34 | src/main/familiar/squad/__tests__/webhookTokens.test.ts:19-38
+CLONE 20 lines | src/main/familiar/squad/__tests__/docEdit.test.ts:32-51 | src/main/familiar/squad/__tests__/squadAskBatch.test.ts:26-44
+CLONE 20 lines | src/renderer/src/composables/useAntigravityModels.ts:152-171 | src/renderer/src/composables/useMuseModels.ts:89-101
+CLONE 20 lines | src/main/services/__tests__/conversationOrigin.test.ts:39-58 | src/main/services/__tests__/spinOffProvenance.test.ts:41-60
+CLONE 19 lines | src/renderer/src/components/panels/familiar/__tests__/fixtures/avatar-prototype-familiars-v2.html:423-441 | src/renderer/src/components/panels/familiar/__tests__/fixtures/avatar-prototype-v7.html:368-386
+CLONE 19 lines | src/renderer/src/components/panels/kanban/__tests__/KanbanBoard.dom.test.ts:55-73 | src/renderer/src/components/panels/kanban/__tests__/KanbanListView.dom.test.ts:396-414
+CLONE 19 lines | src/renderer/src/components/chat/squad/__tests__/SquadJobLine.dom.test.ts:314-332 | src/renderer/src/components/chat/squad/__tests__/SquadJobLine.dom.test.ts:150-168
+CLONE 19 lines | src/renderer/src/components/chat/__tests__/ChatSidebar.dom.test.ts:12-30 | src/renderer/src/components/panels/__tests__/AgentsPanel.dom.test.ts:140-158
+CLONE 19 lines | src/renderer/src/stores/__tests__/layout.chatGroups.test.ts:53-71 | src/renderer/src/stores/__tests__/layout.chatPanels.test.ts:61-78
+CLONE 19 lines | src/renderer/src/stores/__tests__/kickoffCard.test.ts:309-327 | src/renderer/src/stores/__tests__/kickoffCard.test.ts:258-276
+CLONE 19 lines | src/renderer/src/stores/__tests__/git.refreshScope.test.ts:22-40 | src/renderer/src/stores/__tests__/git.repoFailure.test.ts:23-41
+CLONE 19 lines | src/main/services/widgets/__tests__/WidgetBackendManager.test.ts:37-55 | src/main/services/widgets/__tests__/widgetCapabilities.test.ts:24-41
+CLONE 19 lines | src/main/adapters/muse/__tests__/museWireFixture.test.ts:617-635 | src/main/adapters/muse/__tests__/museWireFixture.test.ts:479-442
+CLONE 19 lines | src/main/adapters/http-agentic/__tests__/session.compaction.test.ts:40-58 | src/main/adapters/http-agentic/__tests__/session.multiRoot.test.ts:24-46
+CLONE 19 lines | src/main/services/__tests__/runActivity.fixtures.test.ts:52-70 | src/main/adapters/kiro/__tests__/events.test.ts:40-58
+CLONE 19 lines | src/main/services/__tests__/AgentSessionService.compact.test.ts:30-48 | src/main/services/__tests__/AgentSessionService.stopDelegates.test.ts:32-54
+CLONE 19 lines | src/main/kleron-tools/__tests__/projectBinding.test.ts:30-48 | src/main/kleron-tools/__tests__/squadInReviewGuard.test.ts:26-45
+CLONE 19 lines | src/main/preview/PreviewNavigationHistory.test.ts:19-37 | src/main/preview/PreviewWarmSwitchGuards.test.ts:10-28
+CLONE 18 lines | src/renderer/src/components/panels/familiar/__tests__/fixtures/avatar-prototype-familiars-v2.html:183-200 | src/renderer/src/components/panels/familiar/__tests__/fixtures/avatar-prototype-v7.html:171-188
+CLONE 18 lines | src/renderer/src/components/panels/kanban/__tests__/KanbanListView.dom.test.ts:16-33 | src/renderer/src/components/panels/kanban/__tests__/KanbanScopeAndViews.dom.test.ts:15-32
+CLONE 18 lines | src/renderer/src/components/shared/__tests__/AgentSelector.dom.test.ts:218-235 | src/renderer/src/components/shared/__tests__/AgentSelector.dom.test.ts:165-182
+CLONE 18 lines | src/renderer/src/stores/__tests__/wiki.assignPath.test.ts:6-23 | src/renderer/src/components/panels/wiki/__tests__/WikiEditView.dom.test.ts:78-95
+CLONE 18 lines | src/renderer/src/stores/__tests__/chat.autoTitlePinLabel.test.ts:81-98 | src/renderer/src/stores/__tests__/chat.autoTitlePinLabel.test.ts:31-48
+CLONE 18 lines | src/renderer/src/composables/__tests__/useAvatarGaze.dom.test.ts:37-54 | src/renderer/src/components/panels/familiar/__tests__/FamiliarAvatar.dom.test.ts:54-71
+CLONE 18 lines | src/renderer/src/composables/__tests__/openJobChat.spaceOrder.test.ts:48-65 | src/renderer/src/stores/__tests__/layout.warmGrids.test.ts:23-40
+CLONE 18 lines | src/renderer/src/components/panels/ProsePanel.vue:926-943 | src/renderer/src/components/panels/ProsePanel.vue:879-870
+CLONE 18 lines | src/renderer/src/components/chat/ChatSidebar.vue:362-379 | src/renderer/src/components/panels/AgentsPanel.vue:159-176
+CLONE 18 lines | src/main/services/speech/providers/PiperTtsProvider.ts:98-115 | src/main/services/speech/providers/WhisperSttProvider.ts:119-136
+CLONE 18 lines | src/main/services/delegate/__tests__/commandPolicyEnforcement.test.ts:5-22 | src/main/services/widgets/__tests__/widgetCapabilities.test.ts:24-41
+CLONE 18 lines | src/main/familiar/squad/__tests__/squadAskBatch.test.ts:28-45 | src/main/familiar/squad/__tests__/squadConnector.test.ts:27-44
+CLONE 18 lines | src/main/adapters/codex/__tests__/appServer.test.ts:560-577 | src/main/adapters/codex/__tests__/appServer.test.ts:302-324
+CLONE 18 lines | src/renderer/src/stores/customThemes.ts:290-307 | src/renderer/src/stores/customThemes.ts:123-139
+CLONE 18 lines | src/renderer/src/stores/customThemes.ts:382-399 | src/renderer/src/stores/customThemes.ts:337-354
+CLONE 18 lines | src/main/kleron-tools/__tests__/specSpine.test.ts:10-27 | src/main/kleron-tools/__tests__/squadInReviewGuard.test.ts:11-28
+CLONE 18 lines | src/main/familiar/__tests__/connectorHub.test.ts:1-18 | src/main/ipc/__tests__/ipcFailure.test.ts:2-19
+CLONE 17 lines | packages/vite-plugin-source-map/test/compile-passthrough.test.ts:21-37 | packages/vite-plugin-source-map/test/e2e-testbed.test.ts:19-38
+CLONE 17 lines | src/renderer/src/components/panels/kanban/KanbanScopeDeck.vue:2-18 | src/renderer/src/components/panels/kanban/KanbanWorkstreamPeek.vue:2-18
+CLONE 17 lines | src/renderer/src/stores/__tests__/kickoffCard.test.ts:349-365 | src/renderer/src/stores/__tests__/kickoffCard.test.ts:187-203
+CLONE 17 lines | src/renderer/src/composables/__tests__/openJobChat.spaceOrder.test.ts:83-99 | src/renderer/src/stores/__tests__/layout.warmGrids.test.ts:70-86
+CLONE 17 lines | src/renderer/src/components/panels/EditorPanel.vue:92-108 | src/renderer/src/components/panels/ProsePanel.vue:252-268
+CLONE 17 lines | src/renderer/src/components/hub/HubSquadAsk.vue:264-280 | src/renderer/src/components/hub/HubSquadAsk.vue:220-236
+CLONE 17 lines | src/renderer/src/components/chat/ContextCardPreview.vue:11-27 | src/renderer/src/components/chat/UserContextCardPart.vue:17-33
+CLONE 17 lines | src/main/services/usage/__tests__/vercelGatewayUsage.test.ts:182-198 | src/main/services/usage/__tests__/vercelGatewayUsage.test.ts:163-179
+CLONE 17 lines | src/main/services/delegate/__tests__/commandPolicy.test.ts:5-21 | src/main/services/widgets/__tests__/widgetCapabilities.test.ts:26-55
+CLONE 17 lines | src/main/adapters/antigravity/__tests__/agyCatalog.test.ts:18-34 | src/main/adapters/muse/__tests__/museCatalog.test.ts:16-27
+CLONE 17 lines | src/main/services/executors/ClaudeCloudExecutor.test.ts:53-69 | src/main/services/executors/CodexCloudExecutor.test.ts:66-81
+CLONE 17 lines | src/main/services/__tests__/conversationOrigin.test.ts:16-32 | src/main/services/__tests__/spinOffProvenance.test.ts:13-29
+CLONE 17 lines | src/main/services/__tests__/StreamParserService.rateLimit.test.ts:90-106 | src/main/services/__tests__/StreamParserService.rateLimit.test.ts:61-78
+CLONE 17 lines | src/main/services/__tests__/ClaudeStreamSession.fork.test.ts:64-80 | src/main/services/__tests__/ClaudeStreamSession.permissionGate.test.ts:50-68
+CLONE 17 lines | src/main/kleron-tools/__tests__/hubScope.test.ts:300-316 | src/main/kleron-tools/__tests__/modeGating.test.ts:27-43
+CLONE 16 lines | src/renderer/src/components/panels/familiar/__tests__/fixtures/avatar-prototype-familiars-v2.html:406-421 | src/renderer/src/components/panels/familiar/__tests__/fixtures/avatar-prototype-v7.html:352-367
+CLONE 16 lines | src/renderer/src/components/chat/squad/SquadAskQuickActions.vue:139-154 | src/renderer/src/components/chat/squad/SquadAskQuickActions.vue:73-88
+CLONE 16 lines | src/renderer/src/components/chat/squad/SquadAskQuickActions.vue:167-182 | src/renderer/src/components/chat/squad/SquadAskQuickActions.vue:73-88
+CLONE 16 lines | src/renderer/src/components/chat/squad/SquadAskQuickActions.vue:189-204 | src/renderer/src/components/chat/squad/SquadAskQuickActions.vue:139-88
+CLONE 16 lines | src/renderer/src/components/chat/kleron/KleronConsoleWidget.vue:2-17 | src/renderer/src/components/chat/kleron/KleronNetworkWidget.vue:2-17
+CLONE 16 lines | src/renderer/src/components/chat/__tests__/GeneratingIndicator.dom.test.ts:113-128 | src/renderer/src/components/chat/__tests__/GeneratingIndicator.dom.test.ts:13-28
+CLONE 16 lines | src/renderer/src/components/chat/__tests__/ChatPermissionPrompt.dom.test.ts:9-24 | src/renderer/src/components/chat/__tests__/GeneratingIndicator.dom.test.ts:13-28
+CLONE 16 lines | src/renderer/src/components/agents/__tests__/AgentRunRow.dom.test.ts:46-61 | src/renderer/src/components/chat/__tests__/GeneratingIndicator.dom.test.ts:13-28
+CLONE 16 lines | src/renderer/src/stores/__tests__/layout.perSpaceMode.test.ts:25-40 | src/renderer/src/stores/__tests__/layout.presetState.test.ts:29-44
+CLONE 16 lines | src/renderer/src/stores/__tests__/layout.focusAndCycle.test.ts:322-337 | src/renderer/src/stores/__tests__/layout.focusAndCycle.test.ts:214-229
+CLONE 16 lines | src/renderer/src/stores/__tests__/git.ignored.test.ts:42-57 | src/renderer/src/stores/__tests__/git.repoFailure.test.ts:26-41
+CLONE 16 lines | src/renderer/src/components/git/GitChangesList.vue:163-178 | src/renderer/src/components/git/GitChangesList.vue:131-146
+CLONE 16 lines | src/renderer/src/components/chat/ChatToolCard.vue:475-490 | src/renderer/src/components/chat/RoundPart.vue:138-153
+CLONE 16 lines | src/renderer/src/components/chat/ChatSidebar.vue:674-689 | src/renderer/src/components/panels/AgentsPanel.vue:650-665
+CLONE 16 lines | src/main/adapters/codex/__tests__/appServer.test.ts:31-46 | src/main/adapters/codex/__tests__/appServerGate.test.ts:47-62
+CLONE 16 lines | src/renderer/src/widgets/PokemonFlyout.vue:4-19 | src/renderer/src/widgets/TodoFlyout.vue:7-22
+CLONE 16 lines | src/main/services/trackers/jiraAdapter.ts:211-226 | src/main/services/trackers/linearAdapter.ts:241-255
+CLONE 16 lines | src/main/preview/microRecordingController.test.ts:424-439 | src/main/preview/microRecordingController.test.ts:392-407
+CLONE 15 lines | src/renderer/src/components/panels/familiar/__tests__/fixtures/avatar-prototype-familiars-v2.html:348-362 | src/renderer/src/components/panels/familiar/__tests__/fixtures/avatar-prototype-v7.html:298-313
+CLONE 15 lines | src/renderer/src/components/panels/kanban/KanbanWorkstreamContextStrip.vue:274-288 | src/renderer/src/components/panels/kanban/KanbanWorkstreamsManager.vue:572-586
+CLONE 15 lines | src/renderer/src/components/panels/_shared/DocTabBar.vue:22-36 | src/renderer/src/components/panels/preview/BrowserTabBar.vue:8-22
+CLONE 15 lines | src/renderer/src/components/chat/ChatSidebar.vue:574-588 | src/renderer/src/components/panels/AgentsPanel.vue:597-611
+CLONE 15 lines | src/renderer/src/components/chat/ChatSidebar.vue:659-673 | src/renderer/src/components/panels/AgentsPanel.vue:635-649
+CLONE 15 lines | src/main/services/decision/transports/openrouter.ts:52-66 | src/main/services/decision/transports/typesafe.ts:52-66
+CLONE 15 lines | src/main/adapters/http-agentic/__tests__/session.images.test.ts:68-82 | src/main/adapters/http-agentic/__tests__/session.multiRoot.test.ts:69-83
+CLONE 15 lines | src/renderer/src/composables/useAntigravityModels.ts:122-136 | src/renderer/src/composables/useMuseModels.ts:68-82
+CLONE 15 lines | src/main/services/executors/ClaudeCloudExecutor.test.ts:281-295 | src/main/services/executors/ClaudeCloudExecutor.test.ts:208-227
+CLONE 15 lines | src/main/services/__tests__/kleronMcpService.bodyLimit.test.ts:6-20 | src/main/services/__tests__/kleronMcpService.gatedDecision.test.ts:6-34
+CLONE 15 lines | src/main/services/__live__/claudeStreaming.live.ts:13-27 | src/main/services/__live__/claudeThinking.live.ts:11-25
+CLONE 15 lines | src/main/kleron-tools/__tests__/spacesList.test.ts:10-24 | src/main/kleron-tools/__tests__/squadInReviewGuard.test.ts:11-28
+CLONE 15 lines | src/main/kleron-tools/__tests__/chatGroups.test.ts:106-120 | src/main/kleron-tools/__tests__/chatPeek.test.ts:121-135
+CLONE 15 lines | src/main/ipc/__tests__/chatDbRouting.test.ts:19-33 | src/main/ipc/__tests__/ipcFailure.test.ts:4-19
+CLONE 15 lines | src/main/preview/microRecordingController.test.ts:399-413 | src/main/preview/microRecordingController.test.ts:294-307
+CLONE 15 lines | src/main/preview/PreviewTabsAndHibernation.test.ts:491-505 | src/main/preview/PreviewTabsAndHibernation.test.ts:220-234
+CLONE 15 lines | src/main/kleron-tools/help.ts:736-750 | src/main/kleron-tools/help.ts:151-165
+CLONE 14 lines | src/renderer/src/components/chat/squad/__tests__/SquadJobLine.dom.test.ts:154-167 | src/renderer/src/components/chat/squad/__tests__/SquadJobLine.dom.test.ts:49-61
+CLONE 14 lines | src/renderer/src/components/chat/squad/__tests__/SquadJobLine.dom.test.ts:384-397 | src/renderer/src/components/chat/squad/__tests__/SquadJobLine.dom.test.ts:153-167
+CLONE 14 lines | src/renderer/src/components/panels/kanban/KanbanCard.vue:614-627 | src/renderer/src/components/panels/kanban/KanbanListRow.vue:431-444
+CLONE 14 lines | src/renderer/src/composables/__tests__/messageSegments.verbose.test.ts:269-282 | src/renderer/src/composables/__tests__/messageSegments.verbose.test.ts:200-213
+CLONE 14 lines | src/renderer/src/components/panels/ProsePanel.vue:882-895 | src/renderer/src/components/panels/ProsePanel.vue:857-870
+CLONE 14 lines | src/main/services/widgets/__tests__/WidgetMcpBridge.test.ts:27-40 | src/main/services/widgets/__tests__/widgetCapabilities.test.ts:13-24
+CLONE 14 lines | src/main/services/usage/__tests__/codexUsage.test.ts:587-600 | src/main/services/usage/__tests__/codexUsage.test.ts:557-570
+CLONE 14 lines | src/main/services/decision/__tests__/openrouterTransport.test.ts:21-34 | src/main/services/decision/__tests__/vercelGatewayTransport.test.ts:16-29
+CLONE 14 lines | src/main/familiar/squad/__tests__/jobWorktree.test.ts:114-127 | src/main/familiar/squad/__tests__/jobWorktree.test.ts:35-48
+CLONE 14 lines | src/main/adapters/http-agentic/__tests__/openrouterProvider.test.ts:187-200 | src/main/adapters/http-agentic/__tests__/vercelGatewayProvider.test.ts:125-138
+CLONE 14 lines | src/main/adapters/http-agentic/__tests__/loop.test.ts:234-247 | src/main/adapters/http-agentic/__tests__/loop.test.ts:175-188
+CLONE 14 lines | src/renderer/src/utils/markdownSafeHtml.ts:252-265 | src/renderer/src/utils/markdownSafeHtml.ts:222-234
+CLONE 14 lines | src/main/familiar/squad/FamiliarLibraryService.ts:591-604 | src/main/familiar/squad/FamiliarLibraryService.ts:552-564
+CLONE 14 lines | src/main/familiar/__tests__/worktree.test.ts:15-28 | src/main/familiar/squad/__tests__/jobWorktree.test.ts:35-48
+CLONE 14 lines | src/main/adapters/antigravity/agyAcp.ts:426-439 | src/main/adapters/muse/museAcp.ts:191-204
+CLONE 14 lines | src/main/services/KanbanWatcher.ts:34-47 | src/main/services/WorkstreamWatcher.ts:25-38
+CLONE 14 lines | src/main/services/KanbanWatcher.ts:69-82 | src/main/services/WorkstreamWatcher.ts:58-71
+CLONE 14 lines | src/main/services/KanbanService.ts:790-803 | src/main/services/WorkstreamService.ts:650-666
+CLONE 14 lines | src/main/preview/PreviewNavigationHistory.test.ts:164-177 | src/main/preview/PreviewWarmSwitchGuards.test.ts:147-160
+CLONE 13 lines | src/renderer/src/components/panels/wiki/__tests__/WikiEditView.dom.test.ts:187-199 | src/renderer/src/components/panels/wiki/__tests__/WikiEditView.dom.test.ts:119-130
+CLONE 13 lines | src/renderer/src/stores/__tests__/layout.edgePlacement.test.ts:407-419 | src/renderer/src/stores/__tests__/layout.edgePlacement.test.ts:220-232
+CLONE 13 lines | src/renderer/src/stores/__tests__/layout.chatGroups.test.ts:137-149 | src/renderer/src/stores/__tests__/layout.chatPanels.test.ts:143-155
+CLONE 13 lines | src/renderer/src/composables/__tests__/useAvatarGaze.dom.test.ts:25-37 | src/renderer/src/components/panels/familiar/__tests__/FamiliarAvatar.dom.test.ts:42-54
+CLONE 13 lines | src/renderer/src/composables/__tests__/openJobChat.spaceOrder.test.ts:65-77 | src/renderer/src/stores/__tests__/layout.modeFlip.test.ts:63-76
+CLONE 13 lines | src/renderer/src/composables/__tests__/openJobChat.spaceOrder.test.ts:72-84 | src/renderer/src/stores/__tests__/layout.warmGrids.test.ts:54-66
+CLONE 13 lines | src/renderer/src/components/chat/ComposerTuneStrip.vue:36-48 | scripts/mocks/composer-picker/TuneStrip.vue:37-49
+CLONE 13 lines | src/main/services/widgets/__tests__/WidgetBackendManager.test.ts:1-13 | src/main/services/widgets/__tests__/WidgetMcpBridge.test.ts:1-12
+CLONE 13 lines | src/main/services/decision/transports/openrouter.ts:33-45 | src/main/services/decision/transports/vercelGateway.ts:32-44
+CLONE 13 lines | src/renderer/src/stores/layoutStorage.ts:256-268 | src/renderer/src/stores/layoutStorage.ts:246-258
+CLONE 13 lines | src/main/services/__tests__/toolGate.test.ts:468-480 | src/main/services/delegate/__tests__/shellGate.test.ts:271-283
+CLONE 13 lines | src/main/services/__tests__/kleronMcpService.gatedDecision.test.ts:8-20 | src/main/services/__tests__/kleronMcpService.hardening.test.ts:22-34
+CLONE 13 lines | src/main/services/__tests__/TurnJournal.test.ts:2-14 | src/main/services/__tests__/toolGateRecord.test.ts:2-14
+CLONE 13 lines | src/main/services/__tests__/SettingsService.modes.test.ts:1-13 | src/main/services/__tests__/SettingsService.secrets.test.ts:1-13
+CLONE 13 lines | src/main/services/__tests__/SecretsService.test.ts:38-50 | src/main/familiar/squad/__tests__/webhookTokens.test.ts:47-59
+CLONE 13 lines | src/main/services/__tests__/AgentSessionService.compact.test.ts:12-24 | src/main/services/__tests__/AgentSessionService.stopDelegates.test.ts:10-22
+CLONE 13 lines | src/main/services/__live__/claudeStreaming.live.ts:68-80 | src/main/services/__live__/claudeThinking.live.ts:58-70
+CLONE 13 lines | src/main/platform/__tests__/executable.test.ts:17-29 | src/main/services/__tests__/shells.test.ts:8-20
+CLONE 13 lines | src/main/kleron-tools/__tests__/squadInReviewGuard.test.ts:159-171 | src/main/kleron-tools/__tests__/squadInReviewGuard.test.ts:146-158
+CLONE 13 lines | src/main/kleron-tools/__tests__/squadInReviewGuard.test.ts:186-198 | src/main/kleron-tools/__tests__/squadInReviewGuard.test.ts:146-158
+CLONE 13 lines | src/main/adapters/antigravity/agyAcp.ts:244-256 | src/main/adapters/antigravity/agyChat.ts:285-292
+CLONE 13 lines | src/main/adapters/antigravity/agyAcp.ts:291-303 | src/main/adapters/muse/museAcp.ts:95-107
+CLONE 13 lines | src/main/adapters/antigravity/agyAcp.ts:315-327 | src/main/adapters/muse/museAcp.ts:118-130
+CLONE 13 lines | src/main/adapters/antigravity/agyAcp.ts:381-393 | src/main/adapters/muse/museAcp.ts:160-172
+CLONE 13 lines | src/main/preview/InsightsBridge.ts:425-437 | src/main/preview/InsightsBridge.ts:403-415
+CLONE 13 lines | src/main/kleron-tools/delegate.ts:389-401 | src/main/kleron-tools/delegate.ts:149-161
+CLONE 12 lines | scripts/audit-a11y.mjs:113-124 | scripts/diagnostics-e2e.mjs:129-140
+CLONE 12 lines | src/renderer/src/components/panels/kanban/__tests__/KanbanListView.dom.test.ts:199-210 | src/renderer/src/components/panels/kanban/__tests__/KanbanListView.dom.test.ts:142-152
+CLONE 12 lines | src/renderer/src/components/chat/squad/__tests__/SquadJobLine.dom.test.ts:462-473 | src/renderer/src/components/chat/squad/__tests__/SquadJobLine.dom.test.ts:52-398
+CLONE 12 lines | src/renderer/src/composables/commands/__tests__/useWidgetCommands.test.ts:186-197 | src/renderer/src/composables/commands/__tests__/useWidgetCommands.test.ts:60-71
+CLONE 12 lines | src/renderer/src/components/panels/kanban/KanbanWorkstreamContextStrip.vue:250-261 | src/renderer/src/components/panels/kanban/KanbanWorkstreamPeek.vue:273-284
+CLONE 12 lines | src/renderer/src/components/panels/kanban/KanbanFilterPopover.vue:275-286 | src/renderer/src/components/panels/kanban/KanbanWorkstreamPeek.vue:260-271
+CLONE 12 lines | src/renderer/src/components/panels/_shared/PanelScopeDeck.vue:123-134 | src/renderer/src/components/panels/kanban/KanbanScopeDeck.vue:138-149
+CLONE 12 lines | src/renderer/src/components/chat/bugReport/BugDiagnosisForkModal.vue:232-243 | src/renderer/src/components/chat/bugReport/BugReportDiagnosisBar.vue:104-115
+CLONE 12 lines | src/renderer/src/composables/__tests__/useChatSend.resume.test.ts:15-26 | src/renderer/src/composables/__tests__/useQueueDrain.test.ts:10-21
+CLONE 12 lines | src/renderer/src/composables/__tests__/useChatSend.resume.test.ts:72-83 | src/renderer/src/composables/__tests__/useQueueDrain.test.ts:43-54
+CLONE 12 lines | src/renderer/src/composables/__tests__/useChatSend.compact.test.ts:11-22 | src/renderer/src/composables/__tests__/useQueueDrain.test.ts:10-21
+CLONE 12 lines | src/renderer/src/components/panels/EditorPanel.vue:131-142 | src/renderer/src/components/panels/wiki/WikiPanel.vue:138-149
+CLONE 12 lines | src/renderer/src/components/chat/ChatSidebar.vue:698-709 | src/renderer/src/components/panels/AgentsPanel.vue:673-684
+CLONE 12 lines | src/renderer/src/components/chat/AgentMessage.vue:286-297 | src/renderer/src/components/chat/MessageParts.vue:327-217
+CLONE 12 lines | src/main/services/decision/__tests__/openrouterTransport.test.ts:40-51 | src/main/services/decision/__tests__/vercelGatewayTransport.test.ts:40-51
+CLONE 12 lines | src/main/adapters/muse/__tests__/museWireFixture.test.ts:302-313 | src/main/adapters/muse/__tests__/museWireFixture.test.ts:274-285
+CLONE 12 lines | src/main/adapters/http-agentic/providers/openrouter.ts:71-82 | src/main/adapters/http-agentic/providers/vercelGateway.ts:166-178
+CLONE 12 lines | src/main/adapters/http-agentic/__tests__/loop.test.ts:216-227 | src/main/adapters/http-agentic/__tests__/loop.test.ts:174-184
+CLONE 12 lines | src/main/adapters/http-agentic/__tests__/loop.test.ts:409-420 | src/main/adapters/http-agentic/__tests__/loop.test.ts:304-315
+CLONE 12 lines | src/main/adapters/codex/__tests__/appServer.test.ts:403-414 | src/main/adapters/codex/__tests__/appServer.test.ts:302-315
+CLONE 12 lines | src/renderer/src/utils/resolveProjectFilePath.spec.ts:116-127 | src/renderer/src/utils/resolveProjectFilePath.spec.ts:70-81
+CLONE 12 lines | src/renderer/src/utils/resolveProjectFilePath.spec.ts:247-258 | src/renderer/src/utils/resolveProjectFilePath.spec.ts:168-179
+CLONE 12 lines | src/renderer/src/utils/chatPostProcess.ts:414-425 | src/renderer/src/utils/chatPostProcess.ts:313-325
+CLONE 12 lines | src/main/services/executors/LocalAgentExecutor.test.ts:762-773 | src/main/services/executors/LocalAgentExecutor.test.ts:721-732
+CLONE 12 lines | src/main/services/__tests__/gateHook.test.ts:1-12 | src/main/services/__tests__/toolGateRecord.test.ts:2-14
+CLONE 12 lines | src/main/services/__tests__/chatDatabaseMigration021.test.ts:78-89 | src/main/services/__tests__/chatGroups.test.ts:84-95
+CLONE 12 lines | src/main/services/__tests__/StreamParserService.claudeSubagent.test.ts:17-28 | src/main/services/__tests__/StreamParserService.claudeToolResult.test.ts:12-23
+CLONE 12 lines | src/main/services/__tests__/StreamParserService.claudeFailedTurn.test.ts:11-22 | src/main/services/__tests__/StreamParserService.claudeSubagent.test.ts:17-28
+CLONE 12 lines | src/main/kleron-tools/__tests__/spacesList.test.ts:49-60 | src/main/kleron-tools/__tests__/specSpine.test.ts:61-71
+CLONE 12 lines | src/main/familiar/squad/SquadRouting.ts:429-440 | src/main/familiar/squad/squadPump.ts:513-523
+CLONE 12 lines | src/main/services/ProseConfigService.ts:830-841 | src/main/services/WorkstreamService.ts:694-705
+CLONE 11 lines | scripts/mocks/squad/SquadMock.vue:2-12 | scripts/mocks/squad2/Mock2.vue:2-12
+CLONE 11 lines | src/renderer/src/components/panels/familiar/__tests__/fixtures/avatar-prototype-familiars-v2.html:169-179 | src/renderer/src/components/panels/familiar/__tests__/fixtures/avatar-prototype-v7.html:156-166
+CLONE 11 lines | src/renderer/src/components/panels/familiar/__tests__/fixtures/avatar-prototype-familiars-v2.html:36-46 | src/renderer/src/components/panels/familiar/__tests__/fixtures/avatar-prototype-v7.html:30-39
+CLONE 11 lines | src/renderer/src/components/panels/kanban/__tests__/KanbanPanel.dom.test.ts:143-153 | src/renderer/src/components/panels/kanban/__tests__/KanbanPanel.dom.test.ts:70-80
+CLONE 11 lines | src/renderer/src/components/panels/kanban/__tests__/KanbanPanel.dom.test.ts:157-167 | src/renderer/src/components/panels/kanban/__tests__/KanbanPanel.dom.test.ts:91-102
+CLONE 11 lines | src/renderer/src/components/panels/kanban/KanbanWorkstreamContextStrip.vue:209-219 | src/renderer/src/components/panels/kanban/KanbanWorkstreamsManager.vue:395-405
+CLONE 11 lines | src/renderer/src/components/panels/kanban/KanbanWorkstreamContextStrip.vue:228-238 | src/renderer/src/components/panels/kanban/KanbanWorkstreamsManager.vue:414-424
+CLONE 11 lines | src/renderer/src/components/panels/kanban/KanbanCard.vue:640-650 | src/renderer/src/components/panels/kanban/KanbanListRow.vue:456-466
+CLONE 11 lines | src/renderer/src/theme/__tests__/polishScrim.dom.test.ts:46-56 | src/renderer/src/theme/__tests__/polishScrim.dom.test.ts:23-33
+CLONE 11 lines | src/renderer/src/stores/__tests__/layout.modeFlip.test.ts:51-61 | src/renderer/src/stores/__tests__/layout.perSpaceMode.test.ts:38-59
+CLONE 11 lines | src/renderer/src/stores/__tests__/layout.focusAndCycle.test.ts:564-574 | src/renderer/src/stores/__tests__/layout.focusAndCycle.test.ts:537-546
+CLONE 11 lines | src/renderer/src/stores/__tests__/chat.freeze.test.ts:32-42 | src/renderer/src/stores/__tests__/chat.windowing.test.ts:29-42
+CLONE 11 lines | src/renderer/src/composables/__tests__/openJobChat.spaceOrder.test.ts:108-118 | src/renderer/src/stores/__tests__/layout.modeFlip.test.ts:110-120
+CLONE 11 lines | src/renderer/src/composables/__tests__/openJobChat.spaceOrder.test.ts:122-132 | src/renderer/src/stores/__tests__/layout.warmGrids.test.ts:103-113
+CLONE 11 lines | src/renderer/src/components/settings/SettingsChat.vue:433-443 | src/renderer/src/components/settings/__tests__/SettingControl.dom.test.ts:113-122
+CLONE 11 lines | src/renderer/src/components/layout/PanelTabAdd.vue:103-113 | src/renderer/src/components/panels/kanban/KanbanScopeDeck.vue:132-142
+CLONE 11 lines | src/renderer/src/components/layout/PanelTabAdd.vue:113-123 | src/renderer/src/components/panels/kanban/KanbanScopeDeck.vue:141-136
+CLONE 11 lines | src/main/adapters/kiro/__tests__/permissions.test.ts:361-371 | src/main/adapters/kiro/__tests__/permissions.test.ts:160-170
+CLONE 11 lines | src/main/adapters/http-agentic/providers/openrouter.ts:97-107 | src/main/adapters/http-agentic/providers/vercelGateway.ts:194-204
+CLONE 11 lines | src/main/adapters/http-agentic/__tests__/session.compaction.test.ts:61-71 | src/main/adapters/http-agentic/__tests__/session.images.test.ts:60-70
+CLONE 11 lines | src/main/adapters/codex/__tests__/session.test.ts:137-147 | src/main/adapters/codex/__tests__/session.test.ts:64-74
+CLONE 11 lines | src/main/adapters/codex/__tests__/appServer.test.ts:49-59 | src/main/adapters/codex/__tests__/appServerGate.test.ts:66-76
+CLONE 11 lines | src/main/services/executors/ClaudeCloudExecutor.test.ts:192-202 | src/main/services/executors/CodexCloudExecutor.test.ts:252-262
+CLONE 11 lines | src/main/services/executors/ClaudeCloudExecutor.test.ts:210-220 | src/main/services/executors/CodexCloudExecutor.test.ts:217-227
+CLONE 11 lines | src/main/services/delegate/claudeRunner.ts:162-172 | src/main/services/delegate/codexRunner.ts:145-155
+CLONE 11 lines | src/main/services/artifacts/ArtifactStoreService.ts:268-278 | src/main/services/artifacts/ArtifactStoreService.ts:252-260
+CLONE 11 lines | src/main/services/artifacts/ArtifactRefineService.test.ts:176-186 | src/main/services/artifacts/ArtifactRefineService.test.ts:155-163
+CLONE 11 lines | src/main/services/__tests__/spaceRegistry.test.ts:14-24 | src/main/store/__tests__/JsonFileStore.test.ts:12-22
+CLONE 11 lines | src/main/services/__tests__/StreamParserService.apiKeySource.test.ts:8-18 | src/main/services/__tests__/StreamParserService.rateLimit.test.ts:8-18
+CLONE 11 lines | src/main/services/__live__/claudeStreaming.live.ts:109-119 | src/main/services/__live__/claudeThinking.live.ts:91-101
+CLONE 11 lines | src/main/services/__live__/claudeResumeSteer.live.ts:69-79 | src/main/services/__live__/claudeThinking.live.ts:90-100
+CLONE 11 lines | src/main/kleron-tools/__tests__/spacesList.test.ts:30-40 | src/main/kleron-tools/__tests__/specSpine.test.ts:49-61
+CLONE 11 lines | src/main/kleron-tools/__tests__/delegateAwait.test.ts:8-18 | src/main/kleron-tools/__tests__/runChecks.test.ts:13-17
+CLONE 11 lines | src/main/kleron-tools/__tests__/chatGroups.test.ts:8-18 | src/main/kleron-tools/__tests__/chatPeek.test.ts:9-18
+CLONE 11 lines | src/main/ipc/__tests__/noProjectReads.test.ts:16-26 | src/main/ipc/__tests__/restoreLiveSpaces.test.ts:19-29
+CLONE 11 lines | src/main/familiar/squad/SquadStore.ts:400-410 | src/main/familiar/squad/SquadStore.ts:384-394
+CLONE 11 lines | src/main/services/OllamaService.ts:88-98 | src/main/services/OllamaService.ts:60-70
+CLONE 11 lines | src/main/services/KanbanService.test.ts:369-379 | src/main/services/KanbanService.test.ts:228-238
+CLONE 11 lines | src/main/preview/InsightsBridge.ts:542-552 | src/main/preview/previewReadbackBuffer.ts:312-322
+CLONE 11 lines | src/main/platform/executable.ts:245-255 | src/main/platform/executable.ts:151-161
+CLONE 11 lines | src/main/ipc/previewInsightsIpc.ts:36-46 | src/main/ipc/previewRecordingIpc.ts:34-44
+CLONE 10 lines | src/renderer/src/components/panels/familiar/__tests__/fixtures/avatar-prototype-familiars-v2.html:44-53 | src/renderer/src/components/panels/familiar/__tests__/fixtures/avatar-prototype-v7.html:42-51
+CLONE 10 lines | src/renderer/src/components/panels/familiar/__tests__/fixtures/avatar-prototype-familiars-v2.html:62-71 | src/renderer/src/components/panels/familiar/__tests__/fixtures/avatar-prototype-v7.html:52-61
+CLONE 10 lines | src/renderer/src/components/hub/__tests__/HubSquadAsk.docEdit.dom.test.ts:62-71 | src/renderer/src/components/chat/squad/__tests__/SquadAskQuickActions.dom.test.ts:70-79
+CLONE 10 lines | src/renderer/src/components/hub/__tests__/HubSquadAsk.docEdit.dom.test.ts:114-123 | src/renderer/src/components/hub/__tests__/HubSquadAsk.docEdit.dom.test.ts:81-90
+CLONE 10 lines | src/renderer/src/theme/__tests__/polishScrim.dom.test.ts:58-67 | src/renderer/src/theme/__tests__/polishScrim.dom.test.ts:23-33
+CLONE 10 lines | src/renderer/src/theme/__tests__/polish.dom.test.ts:68-77 | src/renderer/src/theme/__tests__/polish.dom.test.ts:47-56
+CLONE 10 lines | src/renderer/src/stores/__tests__/worktrees.test.ts:391-400 | src/renderer/src/stores/__tests__/worktrees.test.ts:369-378
+CLONE 10 lines | src/renderer/src/composables/__tests__/useChatSend.resume.test.ts:188-197 | src/renderer/src/composables/__tests__/useChatSend.resume.test.ts:116-125
+CLONE 10 lines | src/main/adapters/http-agentic/providers/openrouter.ts:88-97 | src/main/adapters/http-agentic/providers/vercelGateway.ts:185-194
+CLONE 10 lines | src/main/adapters/codex/__tests__/appServer.test.ts:688-697 | src/main/adapters/codex/__tests__/appServer.test.ts:303-312
+CLONE 10 lines | src/renderer/src/composables/useExplorerState.ts:154-163 | src/renderer/src/composables/useExplorerState.ts:140-149
+CLONE 10 lines | src/main/services/trackers/githubAdapter.ts:668-677 | src/main/services/trackers/githubAdapter.ts:639-648
+CLONE 10 lines | src/main/services/__tests__/StreamParserService.claudeFailedTurn.test.ts:2-11 | src/main/services/__tests__/StreamParserService.claudeToolResult.test.ts:5-12
+CLONE 10 lines | src/main/kleron-tools/__tests__/squadAsk.test.ts:10-19 | src/main/kleron-tools/__tests__/squadInReviewGuard.test.ts:11-23
+CLONE 10 lines | src/main/kleron-tools/__tests__/squadAsk.test.ts:84-93 | src/main/familiar/squad/__tests__/squadAskBatch.test.ts:84-93
+CLONE 10 lines | src/main/kleron-tools/__tests__/delegateCancel.test.ts:8-17 | src/main/kleron-tools/__tests__/runChecks.test.ts:13-17
+CLONE 10 lines | src/main/git/__tests__/gitDirs.test.ts:22-31 | src/main/adapters/codex/__tests__/session.test.ts:67-76
+CLONE 10 lines | src/main/familiar/squad/SquadRoster.ts:257-266 | src/main/familiar/squad/SquadRoster.ts:204-213
+CLONE 10 lines | src/main/familiar/squad/FamiliarLibraryService.ts:611-620 | src/main/familiar/squad/FamiliarLibraryService.ts:505-514
+CLONE 10 lines | src/main/adapters/kiro/session.ts:5-14 | src/main/adapters/muse/session.ts:7-16
+CLONE 10 lines | src/main/services/KanbanService.ts:678-687 | src/main/services/WikiService.ts:626-635
+CLONE 10 lines | src/main/preview/previewInput.ts:584-593 | src/main/preview/previewScreenshot.ts:229-238
+CLONE 10 lines | src/main/preview/previewInput.ts:608-617 | src/main/services/artifacts/artifactScreenshot.ts:193-202
+CLONE 10 lines | src/main/preview/PreviewNavigationHistory.test.ts:321-330 | src/main/preview/PreviewNavigationHistory.test.ts:222-231
+CLONE 10 lines | src/main/ipc/previewInspectorIpc.ts:86-95 | src/main/ipc/previewRecordingIpc.ts:34-43
+CLONE 10 lines | src/main/ipc/hubDispatchHandlers.ts:204-213 | src/main/ipc/hubDispatchHandlers.ts:174-182
+CLONE 9 lines | src/renderer/src/components/panels/familiar/__tests__/fixtures/avatar-prototype-familiars-v2.html:282-290 | src/renderer/src/components/panels/familiar/__tests__/fixtures/avatar-prototype-v7.html:240-248
+CLONE 9 lines | src/renderer/src/components/panels/kanban/__tests__/KanbanInspector.dom.test.ts:23-31 | src/renderer/src/components/panels/kanban/__tests__/KanbanScopeAndViews.dom.test.ts:19-27
+CLONE 9 lines | src/renderer/src/components/panels/__tests__/AgentsPanel.dom.test.ts:464-472 | src/renderer/src/components/panels/__tests__/AgentsPanel.dom.test.ts:428-437
+CLONE 9 lines | src/renderer/src/components/hub/__tests__/FamiliarLibrarySurfaces.dom.test.ts:192-200 | src/renderer/src/components/hub/__tests__/FamiliarLibrarySurfaces.dom.test.ts:118-126
+CLONE 9 lines | src/renderer/src/components/chat/__tests__/ChatSidebar.dom.test.ts:45-53 | src/renderer/src/components/panels/chat/__tests__/Chat.dom.test.ts:30-38
+CLONE 9 lines | src/renderer/src/stores/__tests__/layout.perSpaceMode.test.ts:40-48 | src/renderer/src/stores/__tests__/layoutStorage.test.ts:51-59
+CLONE 9 lines | src/renderer/src/stores/__tests__/layout.modeFlip.test.ts:332-340 | src/renderer/src/stores/__tests__/layout.modeFlip.test.ts:318-326
+CLONE 9 lines | src/renderer/src/stores/__tests__/customThemes.test.ts:415-423 | src/renderer/src/stores/__tests__/customThemes.test.ts:328-336
+CLONE 9 lines | src/renderer/src/composables/__tests__/useGitActions.reviewQueue.test.ts:168-176 | src/renderer/src/composables/__tests__/useGitActions.reviewQueue.test.ts:156-163
+CLONE 9 lines | src/renderer/src/composables/__tests__/openJobChat.spaceOrder.test.ts:102-110 | src/renderer/src/stores/__tests__/layout.warmGrids.test.ts:87-95
+CLONE 9 lines | src/renderer/src/components/picker/RepoSwitcher.vue:86-94 | src/renderer/src/components/panels/kanban/KanbanScopeDeck.vue:141-149
+CLONE 9 lines | src/renderer/src/components/chat/ChatMessageList.vue:92-100 | src/renderer/src/components/chat/MessageParts.vue:327-335
+CLONE 9 lines | src/renderer/src/components/chat/ChatMessageItem.vue:207-215 | src/renderer/src/components/chat/MessageParts.vue:327-101
+CLONE 9 lines | src/renderer/src/codemirror/languages/gdscript.spec.ts:52-60 | src/renderer/src/codemirror/languages/gdscript.spec.ts:24-32
+CLONE 9 lines | src/main/services/usage/__tests__/openrouterUsage.test.ts:274-282 | src/main/services/usage/__tests__/openrouterUsage.test.ts:231-239
+CLONE 9 lines | src/main/services/decision/__tests__/openrouterTransport.test.ts:89-97 | src/main/services/decision/__tests__/vercelGatewayTransport.test.ts:92-100
+CLONE 9 lines | src/main/familiar/squad/__tests__/squadConnector.test.ts:33-41 | src/main/familiar/squad/__tests__/webhookTokens.test.ts:27-35
+CLONE 9 lines | src/main/adapters/http-agentic/__tests__/ollamaProvider.test.ts:159-167 | src/main/adapters/http-agentic/__tests__/ollamaProvider.test.ts:24-32
+CLONE 9 lines | src/renderer/src/diagnostics/report.ts:389-397 | src/renderer/src/diagnostics/report.ts:342-350
+CLONE 9 lines | src/renderer/src/composables/useKanbanCardFields.ts:103-111 | src/renderer/src/composables/useKanbanCardMenu.ts:112-120
+CLONE 9 lines | src/renderer/src/composables/useKanbanCardFields.ts:171-179 | src/renderer/src/components/panels/kanban/KanbanCardActionDialogs.vue:127-135
+CLONE 9 lines | src/main/services/trackers/githubAdapter.ts:683-691 | src/main/services/trackers/githubAdapter.ts:654-662
+CLONE 9 lines | src/main/services/executors/LocalAgentExecutor.test.ts:840-848 | src/main/services/executors/LocalAgentExecutor.test.ts:827-835
+CLONE 9 lines | src/main/services/__tests__/toolGate.test.ts:437-445 | src/main/services/delegate/__tests__/shellGate.test.ts:244-252
+CLONE 9 lines | src/main/services/__tests__/runActivity.fixtures.test.ts:70-78 | src/main/adapters/kiro/__tests__/events.test.ts:58-66
+CLONE 9 lines | src/main/services/__live__/claudeResumeSteer.live.ts:41-49 | src/main/services/__live__/claudeThinking.live.ts:62-70
+CLONE 9 lines | src/main/kleron-tools/__tests__/delegateTaskClass.test.ts:8-16 | src/main/kleron-tools/__tests__/runChecks.test.ts:13-20
+CLONE 9 lines | src/main/kleron-tools/__tests__/delegateEarlierJobs.test.ts:8-16 | src/main/kleron-tools/__tests__/runChecks.test.ts:13-20
+CLONE 9 lines | src/main/ipc/__tests__/antigravityHandlers.test.ts:10-18 | src/main/ipc/__tests__/museHandlers.test.ts:8-16
+CLONE 9 lines | src/main/familiar/squad/squadPump.ts:451-459 | src/main/familiar/squad/squadPump.ts:423-430
+CLONE 9 lines | src/main/familiar/__tests__/squadDbHarness.ts:17-25 | src/main/familiar/squad/__tests__/webhookTokens.test.ts:27-35
+CLONE 9 lines | src/main/adapters/antigravity/agyAcp.ts:209-217 | src/main/adapters/muse/museAcp.ts:65-72
+CLONE 9 lines | src/shared/preview/reviewFormat.ts:89-97 | src/shared/preview/reviewFormat.ts:79-87
+CLONE 9 lines | src/main/services/KleronMcpInteractionBroker.test.ts:239-247 | src/main/services/KleronMcpInteractionBroker.test.ts:225-233
+CLONE 9 lines | src/main/preview/previewSnapshot.ts:177-185 | src/main/services/artifacts/artifactScreenshot.ts:194-202
+CLONE 9 lines | src/main/preview/previewScreenshot.ts:236-244 | src/main/services/artifacts/artifactScreenshot.ts:194-202
+CLONE 9 lines | src/main/preview/cdp-wrappers.ts:214-222 | src/main/preview/previewInput.ts:582-235
+CLONE 8 lines | scripts/audit-a11y.mjs:321-328 | scripts/diagnostics-e2e.mjs:162-169
+CLONE 8 lines | src/renderer/src/components/panels/familiar/__tests__/fixtures/avatar-prototype-familiars-v2.html:27-34 | src/renderer/src/components/panels/familiar/__tests__/fixtures/avatar-prototype-v7.html:24-31
+CLONE 8 lines | src/renderer/src/components/panels/familiar/__tests__/fixtures/avatar-prototype-familiars-v2.html:77-84 | src/renderer/src/components/panels/familiar/__tests__/fixtures/avatar-prototype-v7.html:67-74
+CLONE 8 lines | src/renderer/src/components/panels/familiar/__tests__/fixtures/avatar-prototype-familiars-v2.html:124-131 | src/renderer/src/components/panels/familiar/__tests__/fixtures/avatar-prototype-v7.html:114-121
+CLONE 8 lines | src/renderer/src/components/chat/squad/__tests__/SquadAskQuickActions.dom.test.ts:208-215 | src/renderer/src/components/chat/squad/__tests__/SquadJobLine.dom.test.ts:47-54
+CLONE 8 lines | src/renderer/src/components/chat/__tests__/ChatMessageList.familiar.dom.test.ts:73-80 | src/renderer/src/components/chat/squad/__tests__/SquadJobLine.dom.test.ts:47-53
+CLONE 8 lines | src/renderer/src/stores/__tests__/spaces.twoSpaces.test.ts:64-71 | src/renderer/src/stores/__tests__/unsavedEditorsGate.test.ts:22-33
+CLONE 8 lines | src/renderer/src/stores/__tests__/layout.presetState.test.ts:452-459 | src/renderer/src/stores/__tests__/layout.presetState.test.ts:164-171
+CLONE 8 lines | src/renderer/src/stores/__tests__/layout.chatPanels.test.ts:835-842 | src/renderer/src/stores/__tests__/layout.chatPanels.test.ts:824-831
+CLONE 8 lines | src/renderer/src/stores/__tests__/chat.ingestion.test.ts:723-730 | src/renderer/src/stores/__tests__/chat.ingestion.test.ts:614-621
+CLONE 8 lines | src/renderer/src/composables/__tests__/useExplorerFileOps.dom.test.ts:78-85 | src/renderer/src/composables/__tests__/useExplorerFileOps.dom.test.ts:54-62
+CLONE 8 lines | src/renderer/src/composables/__tests__/useChatSend.agentSwitch.test.ts:76-83 | src/renderer/src/composables/__tests__/useQueueDrain.test.ts:47-54
+CLONE 8 lines | src/renderer/src/composables/__tests__/groupRoundParts.test.ts:342-349 | src/renderer/src/composables/__tests__/groupRoundParts.test.ts:239-246
+CLONE 8 lines | src/renderer/src/components/chat/ChatMessageItem.vue:90-97 | src/renderer/src/components/chat/ChatMessageList.vue:26-33
+CLONE 8 lines | src/renderer/src/components/chat/AttachPicker.vue:87-94 | src/renderer/src/components/shared/CommandPickerModal.vue:58-65
+CLONE 8 lines | src/main/services/widgets/__tests__/WidgetMcpBridge.test.ts:204-211 | src/main/services/widgets/__tests__/WidgetMcpBridge.test.ts:187-194
+CLONE 8 lines | src/main/services/delegate/__tests__/DelegateJobService.test.ts:355-362 | src/main/services/delegate/__tests__/DelegateJobService.test.ts:314-321
+CLONE 8 lines | src/main/services/delegate/__tests__/DelegateJobService.test.ts:659-666 | src/main/services/delegate/__tests__/DelegateJobService.test.ts:314-321
+CLONE 8 lines | src/main/services/decision/__tests__/openrouterTransport.test.ts:77-84 | src/main/services/decision/__tests__/typesafeTransport.test.ts:61-68
+CLONE 8 lines | src/main/services/bugReport/__tests__/DiagnosisWorkspaceService.test.ts:417-424 | src/main/services/bugReport/__tests__/DiagnosisWorkspaceService.test.ts:354-361
+CLONE 8 lines | src/main/adapters/http-agentic/__tests__/session.images.test.ts:151-158 | src/main/adapters/http-agentic/__tests__/session.images.test.ts:117-126
+CLONE 8 lines | src/main/adapters/http-agentic/__tests__/openrouterProvider.test.ts:35-42 | src/main/adapters/http-agentic/__tests__/vercelGatewayProvider.test.ts:19-26
+CLONE 8 lines | src/main/adapters/codex/__tests__/appServer.test.ts:699-706 | src/main/adapters/codex/__tests__/appServer.test.ts:414-324
+CLONE 8 lines | src/renderer/src/composables/useMessageSegments.spec.ts:181-188 | src/renderer/src/composables/useMessageSegments.spec.ts:108-51
+CLONE 8 lines | src/renderer/src/composables/useHubDispatch.ts:126-133 | src/renderer/src/composables/useHubDispatch.ts:83-90
+CLONE 8 lines | src/main/services/lsp/catalog.spec.ts:233-240 | src/main/services/lsp/catalog.spec.ts:222-229
+CLONE 8 lines | src/main/services/executors/ClaudeCloudExecutor.test.ts:15-22 | src/main/services/executors/CodexCloudExecutor.test.ts:18-25
+CLONE 8 lines | src/main/services/artifacts/ArtifactRefineService.test.ts:237-244 | src/main/services/artifacts/ArtifactRefineService.test.ts:221-228
+CLONE 8 lines | src/main/services/__tests__/StreamParserService.interruptedTurn.test.ts:1-8 | src/main/services/__tests__/StreamParserService.rateLimit.test.ts:1-8
+CLONE 8 lines | src/main/services/__tests__/StreamParserService.interruptedStreaming.test.ts:1-8 | src/main/services/__tests__/StreamParserService.rateLimit.test.ts:1-8
+CLONE 8 lines | src/main/services/__tests__/StreamParserService.claudeStreaming.test.ts:1-8 | src/main/services/__tests__/StreamParserService.rateLimit.test.ts:1-8
+CLONE 8 lines | src/main/services/__tests__/StreamParserService.claudeCommands.test.ts:1-8 | src/main/services/__tests__/StreamParserService.claudeCompaction.test.ts:3-10
+CLONE 8 lines | src/main/services/__tests__/StreamParserService.apiKeySource.test.ts:1-8 | src/main/services/__tests__/StreamParserService.rateLimit.test.ts:1-8
+CLONE 8 lines | src/main/ipc/__tests__/filesystemHandlers.test.ts:142-149 | src/main/ipc/__tests__/filesystemHandlers.test.ts:107-114
+CLONE 8 lines | src/main/diagnostics/__tests__/DiagnosticsLog.test.ts:133-140 | src/main/diagnostics/__tests__/DiagnosticsLog.test.ts:113-120
+CLONE 8 lines | src/main/services/projectState.ts:312-319 | src/main/services/projectState.ts:264-271
+CLONE 8 lines | src/main/diagnostics/mainDiagnostics.ts:425-432 | src/main/ipc/ipcFailure.ts:10-17
+CLONE 7 lines | src/renderer/src/components/panels/familiar/__tests__/fixtures/avatar-prototype-familiars-v2.html:332-338 | src/renderer/src/components/panels/familiar/__tests__/fixtures/avatar-prototype-v7.html:285-291
+CLONE 7 lines | src/renderer/src/components/panels/familiar/__tests__/fixtures/avatar-prototype-familiars-v2.html:340-346 | src/renderer/src/components/panels/familiar/__tests__/fixtures/avatar-prototype-v7.html:291-297
+CLONE 7 lines | src/renderer/src/components/panels/familiar/__tests__/fixtures/avatar-prototype-familiars-v2.html:6-12 | src/renderer/src/components/panels/familiar/__tests__/fixtures/avatar-prototype-v7.html:6-12
+CLONE 7 lines | src/renderer/src/components/panels/kanban/KanbanCard.vue:752-758 | src/renderer/src/components/panels/kanban/KanbanListRow.vue:351-357
+CLONE 7 lines | src/renderer/src/stores/__tests__/unsavedEditorsGate.test.ts:23-29 | src/renderer/src/stores/__tests__/wiki.recentsSpaces.test.ts:27-33
+CLONE 7 lines | src/renderer/src/stores/__tests__/spaces.relaunch.test.ts:59-65 | src/renderer/src/stores/__tests__/unsavedEditorsGate.test.ts:23-33
+CLONE 7 lines | src/renderer/src/stores/__tests__/layout.presetState.test.ts:92-98 | src/renderer/src/stores/__tests__/layout.warmGrids.test.ts:54-60
+CLONE 7 lines | src/renderer/src/stores/__tests__/kanban.spaceViewState.test.ts:77-83 | src/renderer/src/stores/__tests__/unsavedEditorsGate.test.ts:23-33
+CLONE 7 lines | src/renderer/src/stores/__tests__/chat.stopMarkers.test.ts:110-116 | src/renderer/src/stores/__tests__/chat.stopMarkers.test.ts:68-74
+CLONE 7 lines | src/renderer/src/composables/__tests__/useQueueDrain.test.ts:48-54 | src/renderer/src/stores/__tests__/chat.writeDropped.test.ts:46-52
+CLONE 7 lines | src/renderer/src/composables/__tests__/createModelCatalogStore.test.ts:4-10 | src/renderer/src/composables/__tests__/useGitActions.reviewQueue.test.ts:54-60
+CLONE 7 lines | src/renderer/src/components/settings/SettingsChat.vue:456-462 | src/renderer/src/components/settings/__tests__/SettingControl.dom.test.ts:114-121
+CLONE 7 lines | src/main/services/widgets/__tests__/widgetCapabilities.test.ts:878-884 | src/main/services/widgets/__tests__/widgetCapabilities.test.ts:489-495
+CLONE 7 lines | src/main/services/delegate/__tests__/DelegateJobService.queued.test.ts:122-128 | src/main/services/delegate/__tests__/DelegateJobService.queued.test.ts:32-38
+CLONE 7 lines | src/main/services/decision/__tests__/openrouterTransport.test.ts:34-40 | src/main/services/decision/__tests__/vercelGatewayTransport.test.ts:34-40
+CLONE 7 lines | src/main/adapters/codex/__tests__/appServerGate.test.ts:182-188 | src/main/adapters/codex/__tests__/appServerGate.test.ts:145-127
+CLONE 7 lines | src/main/adapters/acp/__tests__/stderrCollapse.test.ts:233-239 | src/main/adapters/acp/__tests__/stderrCollapse.test.ts:197-203
+CLONE 7 lines | src/renderer/src/composables/useMessageSegments.spec.ts:109-115 | src/renderer/src/composables/useMessageSegments.spec.ts:45-51
+CLONE 7 lines | src/renderer/src/composables/useFileDrop.ts:21-27 | src/main/services/delegate/router/profileQuestions.ts:57-509
+CLONE 7 lines | src/main/services/__tests__/StreamParserService.contextWindow.test.ts:1-7 | src/main/services/__tests__/StreamParserService.rateLimit.test.ts:1-8
+CLONE 7 lines | src/main/services/__live__/claudeStreaming.live.ts:149-155 | src/main/services/__live__/claudeStreaming.live.ts:133-139
+CLONE 7 lines | src/main/kleron-tools/__tests__/rerunDelegates.test.ts:18-24 | src/main/kleron-tools/__tests__/runChecks.test.ts:13-18
+CLONE 7 lines | src/main/kleron-tools/__tests__/delegateCancel.test.ts:38-44 | src/main/kleron-tools/__tests__/delegateEarlierJobs.test.ts:37-43
+CLONE 7 lines | src/main/services/OllamaService.ts:328-334 | src/main/services/OllamaService.ts:139-147
+CLONE 7 lines | src/main/preview/previewScreenshot.ts:155-161 | src/main/preview/previewSnapshot.ts:75-80
+CLONE 7 lines | src/main/preview/previewInput.ts:444-450 | src/main/preview/previewScreenshot.ts:168-172
+CLONE 7 lines | src/preload/preview.ts:197-203 | src/renderer/src/composables/usePreview.ts:84-90
