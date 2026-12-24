@@ -290,13 +290,27 @@ export async function mergeWorktree(
   }
 }
 
-/** True when the branch still carries the name Kleron gave it with the folder. */
+/** True when the branch still maps to the folder Kleron created with it. */
 function ownsBranch(wtPath: string, branch: string): boolean {
   return (
     !!branch &&
     path.basename(path.dirname(wtPath)) === 'worktrees' &&
     path.basename(wtPath) === worktreeDirFor(branch)
   )
+}
+
+/**
+ * The folder name can't tell `feat/x` from a rename to `feat-x`, so ask the branch's reflog. One
+ * that is off or expired no longer shows how the branch began, so that is not a yes.
+ */
+async function keptItsName(git: ReturnType<typeof createGit>, branch: string): Promise<boolean> {
+  try {
+    const log = await git.raw(['reflog', 'show', '--format=%gs', `refs/heads/${branch}`, '--'])
+    return /^branch: Created /m.test(log) && !/^Branch: renamed /m.test(log)
+  } catch (err) {
+    worktreeDrop('WorktreeService.ts:reflog', err)
+    return false
+  }
 }
 
 export async function removeWorktree(
@@ -318,7 +332,7 @@ export async function removeWorktree(
   }
 
   // A branch someone renamed is theirs: it may hold the only copy of the work.
-  if (!ownsBranch(wtPath, branchName)) return
+  if (!ownsBranch(wtPath, branchName) || !(await keptItsName(git, branchName))) return
   try {
     await git.branch(['-D', branchName])
   } catch (err) {
