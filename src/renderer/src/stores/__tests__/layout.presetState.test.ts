@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
+import { ref } from 'vue'
 import type { DockviewApi, SerializedDockview } from 'dockview-core'
 import { openSpace, setupHarness } from './_harness'
 import { useAppStore } from '../app'
 import { useChatStore } from '../chat'
 import { useSettingsStore } from '../settings'
+import { useTerminalStore } from '../terminal'
 import { useLayoutStore, dockviewApi, workspaceMode } from '../layout'
 import {
   hasPresetState,
@@ -15,6 +17,7 @@ import {
   writeSnapshot,
   writeStoredPreset
 } from '../layoutStorage'
+import type { SpaceGrid } from '@renderer/composables/spaceGrids'
 import { chatPanelId } from '@shared/panelId'
 import type { ConversationSummary } from '@shared/chatDb'
 
@@ -272,6 +275,86 @@ describe('layout — presets keep their own state', () => {
     expect(hasPresetState('chat', 'Mine: v2', A)).toBe(false)
     expect(hasPresetState('chat', 'Mine: v2', B)).toBe(false)
     expect(hasPresetState('chat', 'Mine', B)).toBe(true)
+  })
+
+  describe('extra terminals', () => {
+    const groupIds = (): string[] => useTerminalStore().groups.map((g) => g.id)
+
+    beforeEach(() => {
+      useTerminalStore().ensureGroup('terminal-2')
+      dock.place('terminal-2')
+    })
+
+    it('stay open while a kept preset holds them', async () => {
+      await layout.applyPreset('Minimal')
+      expect(dock.ids()).not.toContain('terminal-2')
+      expect(groupIds()).toContain('terminal-2')
+      await layout.applyPreset('Agentic')
+      expect(dock.ids()).toContain('terminal-2')
+      expect(groupIds()).toContain('terminal-2')
+    })
+
+    it('do not lend their id to a new terminal while put away', async () => {
+      await layout.applyPreset('Minimal')
+      expect(layout.addTerminalGroupPanel({ openInitialTab: false })).toBe('terminal-3')
+    })
+
+    it('keep their id reserved after a restart, when only the layout remembers it', async () => {
+      await layout.applyPreset('Minimal')
+      useTerminalStore().removeGroup('terminal-2')
+      expect(layout.addTerminalGroupPanel({ openInitialTab: false })).toBe('terminal-3')
+    })
+
+    it('are the panel that opens when one of their tabs is asked for', async () => {
+      await layout.applyPreset('Minimal')
+      useTerminalStore().putAwayGroup('terminal-2')
+      dock.place('terminal-3')
+      layout.ensurePanel('terminal-2')
+      expect(dock.ids()).toContain('terminal-2')
+    })
+
+    it('are left alone while the dock still belongs to the space being left', async () => {
+      await layout.saveCustomPreset('Mine')
+      await layout.applyPreset('Minimal')
+      const leaving = { spaceId: `space:${B}`, shown: ref(true) } as unknown as SpaceGrid
+      layout.attachGrid(leaving, dock.api, null)
+      useTerminalStore().ensureGroup('terminal-5')
+      await layout.deleteCustomPreset('Mine')
+      expect(groupIds()).toContain('terminal-5')
+    })
+
+    it('close when a preset saved over drops them', async () => {
+      await layout.saveCustomPreset('Mine')
+      await layout.applyPreset('Agentic')
+      dock.remove('terminal-2')
+      await layout.applyPreset('Minimal')
+      expect(groupIds()).toContain('terminal-2')
+      await layout.saveCustomPreset('Mine')
+      expect(groupIds()).not.toContain('terminal-2')
+    })
+
+    it('close when a reset drops them', async () => {
+      await layout.resetActivePreset()
+      expect(groupIds()).not.toContain('terminal-2')
+    })
+
+    it('close when the custom preset holding them is deleted', async () => {
+      await layout.saveCustomPreset('Mine')
+      await layout.applyPreset('Agentic')
+      dock.remove('terminal-2')
+      await layout.applyPreset('Minimal')
+      expect(groupIds()).toContain('terminal-2')
+      await layout.deleteCustomPreset('Mine')
+      expect(groupIds()).not.toContain('terminal-2')
+    })
+
+    it('stay open while the other mode holds them', async () => {
+      await layout.setWorkspaceMode('editor')
+      await layout.applyPreset('Designer')
+      expect(groupIds()).toContain('terminal-2')
+      await layout.setWorkspaceMode('chat')
+      expect(dock.ids()).toContain('terminal-2')
+    })
   })
 
   it.each([
