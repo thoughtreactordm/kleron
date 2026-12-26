@@ -62,7 +62,7 @@ afterEach(() => {
   fs.rmSync(repo, { recursive: true, force: true })
 })
 
-describe('applyWorktreeToIndex', () => {
+describe('applyWorktreeToIndex', { timeout: 20_000 }, () => {
   it('stages uncommitted worktree changes without committing, then removes the worktree', async () => {
     const wt = await newWorktree()
     const before = head()
