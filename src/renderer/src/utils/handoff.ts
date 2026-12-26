@@ -1,8 +1,10 @@
 import type { AgentBrand } from '@shared/adapters/types'
 import { agentBrandLabel } from '@shared/agentBrands'
 import type { HandoffDeliveryMode, HandoffDividerPart } from '@shared/chat'
-import type { HandoffModeSetting } from '@shared/chatHandoff'
+import type { BuildHandoffResult, HandoffModeSetting } from '@shared/chatHandoff'
 import type { AgentConfig, ChatMessage } from '@renderer/types'
+import { notifyError } from '@renderer/utils/notifyError'
+import { openSettingsAt } from '@renderer/composables/openSettingsAt'
 
 /** Format an estimated token count compactly (`6.4k`, `1.2M`, `450`). */
 export function formatApproxTokens(tokens: number): string {
@@ -167,5 +169,139 @@ export function detectPendingHandoff(input: DetectPendingHandoffInput): PendingH
     sinceMessageId: kind === 'delta' ? sinceMessageId : undefined,
     chipLabel: `Handoff from ${fromLabel} ready`,
     tooltip
+  }
+}
+
+/** Return the newest completed agent message in `messages`, or undefined when none exists. */
+export function lastPriorAgentMessage(messages: readonly ChatMessage[]): ChatMessage | undefined {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i]
+    if (m.role === 'agent' && !m.streaming) return m
+  }
+  return undefined
+}
+
+/** Whether `target` differs in brand, model, or label from the previous agent message. */
+export function isAgentSwitchFrom(
+  prevAgent: ChatMessage | undefined,
+  target: Pick<AgentConfig, 'label' | 'brand' | 'model'>
+): boolean {
+  if (!prevAgent) return false
+  const lastBrand = prevAgent.brand
+  const targetBrand = target.brand
+  const lastModel = prevAgent.model?.trim() || undefined
+  const targetModel = target.model?.trim() || undefined
+  if (lastBrand && targetBrand && lastBrand !== targetBrand) return true
+  if (lastModel && targetModel && lastModel !== targetModel) return true
+  if ((!lastModel || !targetModel) && prevAgent.agentLabel?.trim()) {
+    return prevAgent.agentLabel.trim() !== target.label
+  }
+  return false
+}
+
+/** Resolve display label and brand for the prior agent when building a divider. */
+export function fromAttributionOf(
+  prevAgent: ChatMessage | undefined,
+  fallbackBrand?: AgentBrand
+): { fromAgentLabel: string; fromBrand?: AgentBrand } {
+  const brand = prevAgent?.brand ?? fallbackBrand
+  return {
+    fromAgentLabel:
+      prevAgent?.agentLabel?.trim() || (brand ? agentBrandLabel(brand) : 'previous agent'),
+    fromBrand: brand
+  }
+}
+
+/** True when `messages` has at least one non-empty user/agent message strictly after `watermarkId`. */
+export function hasMessagesAfterWatermark(
+  messages: readonly ChatMessage[],
+  watermarkId: string | undefined
+): boolean {
+  if (!watermarkId) return false
+  const idx = messages.findIndex((m) => m.id === watermarkId)
+  // If the watermark aged out of the loaded window, everything in the window is newer.
+  const start = idx >= 0 ? idx + 1 : 0
+  for (let i = start; i < messages.length; i++) {
+    const m = messages[i]
+    if ((m.role === 'user' || m.role === 'agent') && !m.streaming && m.content.trim()) {
+      return true
+    }
+  }
+  return false
+}
+
+/** Count logical user/agent turns in a prior message slice (for HTTP native-hydrate dividers). */
+export function countPriorTurns(messages: readonly ChatMessage[]): number {
+  let turns = 0
+  let inTurn = false
+  for (const m of messages) {
+    if (m.role === 'user' && m.content.trim()) {
+      turns++
+      inTurn = true
+    } else if (m.role === 'agent' && !m.streaming && m.content.trim()) {
+      if (!inTurn) turns++
+      inTurn = false
+    }
+  }
+  return turns
+}
+
+/**
+ * Request structured handoff context from main (`chat:buildHandoffContext`) and
+ * surface degraded fallbacks or IPC errors as non-blocking toasts (AH11).
+ * Shared by `useChatSend.ts` and `useKickoff.ts` so no second transcript builder exists.
+ */
+export async function requestHandoffContext(opts: {
+  conversationId: string
+  agent: Pick<AgentConfig, 'brand' | 'model' | 'label' | 'capability'>
+  sinceMessageId?: string
+  excludeFromMessageId?: string
+  onRetry?: () => void
+}): Promise<BuildHandoffResult | null> {
+  const effectiveBrand: AgentBrand = opts.agent.brand ?? 'claude'
+  const buildActions = (): Array<{ label: string; icon?: string; onClick: () => void }> => {
+    const actions: Array<{ label: string; icon?: string; onClick: () => void }> = []
+    if (opts.onRetry) {
+      actions.push({ label: 'Retry', icon: 'i-tabler-rotate', onClick: opts.onRetry })
+    }
+    actions.push({
+      label: 'Open settings',
+      icon: 'i-tabler-settings',
+      onClick: () => openSettingsAt({ section: 'chat' })
+    })
+    return actions
+  }
+
+  try {
+    const result = await window.api.chatBuildHandoffContext({
+      conversationId: opts.conversationId,
+      targetBrand: effectiveBrand,
+      ...(opts.agent.model && { targetModel: opts.agent.model }),
+      targetAgentLabel: opts.agent.label,
+      ...(opts.agent.capability?.contextWindowTokens && {
+        targetContextLimit: opts.agent.capability.contextWindowTokens
+      }),
+      ...(opts.sinceMessageId && { sinceMessageId: opts.sinceMessageId }),
+      ...(opts.excludeFromMessageId && { excludeFromMessageId: opts.excludeFromMessageId })
+    })
+    if (result.degraded) {
+      notifyError({
+        title: 'Handoff summary fell back to a compact digest',
+        description:
+          result.warning ??
+          'The summary model was unavailable, so Kleron carried over a truncated transcript instead.',
+        reportable: false,
+        actions: buildActions()
+      })
+    }
+    return result
+  } catch (err) {
+    notifyError({
+      title: "Couldn't build handoff context",
+      description: 'Your message was sent without prior context from the previous agent.',
+      error: err,
+      actions: buildActions()
+    })
+    return null
   }
 }

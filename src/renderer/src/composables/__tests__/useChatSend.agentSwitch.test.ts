@@ -149,7 +149,7 @@ describe('useChatSend: sending after the composer model changed', () => {
     await useChatSend().sendMessage(CONV, queued('u1', 'next question'))
 
     const prompt = (h.api.claudeStreamSendUser as Mock).mock.calls[0]?.[1] as string
-    expect(prompt).toContain('<conversation_history>')
+    expect(prompt).toContain('<conversation_handoff')
     expect(prompt).toContain('earlier answer')
   })
 
@@ -196,7 +196,7 @@ describe('useChatSend: sending after the composer model changed', () => {
       })
     )
     const prompt = (h.api.claudeStreamSendUser as Mock).mock.calls[0]?.[1] as string
-    expect(prompt).toContain('<conversation_history>')
+    expect(prompt).toContain('<conversation_handoff')
     expect(prompt).toContain('worktree answer')
   })
 
@@ -258,7 +258,7 @@ describe('useChatSend: sending after the composer model changed', () => {
     it('starts fresh, with the thread, when FAFO was switched', async () => {
       const { start, prompt } = await sendAfterRestart(OPUS, CHECKOUT, false)
       expect(start).toMatchObject({ resumeSessionId: undefined, movedFrom: '/proj' })
-      expect(prompt).toContain('<conversation_history>')
+      expect(prompt).toContain('<conversation_handoff')
       expect(prompt).toContain('working folder changed from /proj to')
     })
 
@@ -269,7 +269,7 @@ describe('useChatSend: sending after the composer model changed', () => {
         movedFrom: OLD_WORKTREE.cwd
       })
       expect(prompt).toContain('working folder changed')
-      expect(prompt).not.toContain('<conversation_history>')
+      expect(prompt).not.toContain('<conversation_handoff')
 
       await useChatSend().sendMessage(CONV, queued('u2', 'and then'))
       const second = (h.api.claudeStreamSendUser as Mock).mock.calls[1][1] as string

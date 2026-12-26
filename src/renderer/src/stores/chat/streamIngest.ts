@@ -410,6 +410,7 @@ export function createStreamIngest(c: StreamIngestContext) {
     // A new turn is starting — any prior "waiting on background tasks" state is
     // now stale (the CLI resumed, or the user sent a fresh prompt).
     if (state.backgroundWaitTasks.length) state.backgroundWaitTasks = []
+    state.acceptedTurn = null
 
     const id = crypto.randomUUID()
     const message: ChatMessage = {
@@ -524,6 +525,10 @@ export function createStreamIngest(c: StreamIngestContext) {
     if (convKey === keyFor(_currentConvId.value)) notifyScroll()
     const persistChain = c
       .persistMessage(convKey, msg)
+      .then((saved) => {
+        if (saved && msg.brand) c.advanceSyncWatermark(convKey, msg.brand, msg.id)
+        return saved
+      })
       .catch(reportPersistFailure('background completion message'))
     c.trackPersist(msg.id, persistChain)
   }
@@ -1379,6 +1384,11 @@ export function createStreamIngest(c: StreamIngestContext) {
     const cutOff = streamTerminal && sessionEnd ? takeCutOff(terminalId, endReason) : undefined
     const isCommand = !!found && commandBubbles.delete(found.msg.id)
     const hasOutput = !!found?.msg.parts?.some((p) => p.type !== 'thinking' && p.type !== 'error')
+    const acceptedTurn = found?.state.acceptedTurn ?? null
+    if (found) found.state.acceptedTurn = null
+    const shouldAdvanceWatermark =
+      !isCommand && endReason !== 'error' && !cutOff && (hasOutput || !!acceptedTurn)
+    const watermarkBrand = found?.msg.brand ?? acceptedTurn?.brand ?? found?.state.chatSession.brand
 
     // An error keeps its bubble: it holds the message and Retry.
     const dropEmpty = isCommand || (!!cutOff && cutOff !== 'error-reap')
@@ -1443,6 +1453,9 @@ export function createStreamIngest(c: StreamIngestContext) {
           .then(() => c.persistMessage(realConvId, msg))
           .then((saved) => {
             if (saved) {
+              if (shouldAdvanceWatermark) {
+                c.advanceSyncWatermark(realConvId, watermarkBrand, msg.id)
+              }
               countCompactions(realConvId, msg).catch(
                 reportPersistFailure('context compaction count')
               )
@@ -1476,6 +1489,7 @@ export function createStreamIngest(c: StreamIngestContext) {
     // Terminal/turn cleanup — always on the OWNING conversation's state.
     const ownerKey = found?.convKey ?? ownerKeyOf(terminalId)
     const ownerState = ownerKey ? convStates.get(ownerKey) : undefined
+    if (!found && ownerState) ownerState.acceptedTurn = null
 
     // A turn parked on background work was going to carry on, so losing the session cuts it off too.
     const parked = !!ownerState?.backgroundWaitTasks.length

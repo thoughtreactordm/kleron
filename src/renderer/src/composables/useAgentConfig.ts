@@ -581,7 +581,9 @@ export function agentCapability(agent: AgentConfig): CapabilityId | undefined {
  * Resolve the runtime adapter descriptor for an agent — explicit override
  * first, then by brand. Undefined for brand-less custom agents.
  */
-export function adapterOf(agent: AgentConfig): KleronAgentAdapter | undefined {
+export function adapterOf(
+  agent: Pick<AgentConfig, 'brand' | 'adapter'>
+): KleronAgentAdapter | undefined {
   return agent.adapter ?? (agent.brand ? getAdapter(agent.brand) : undefined)
 }
 
@@ -611,6 +613,12 @@ export function usesStreamSession(
   return adapter?.capabilities.multiTurn === 'resume-exec' && !!settings.get('chat.codexMultiTurn')
 }
 
+export interface ResumeSessionResolution {
+  sessionId: string
+  /** True when reusing the brand's session after switching to another model on the same brand (AH5). */
+  nativeModelSwitch: boolean
+}
+
 /**
  * Resolve the CLI/session id to resume `agent` with, from a chat thread's
  * session state. `session.sessionIds` is a brand-keyed map (see the
@@ -620,24 +628,43 @@ export function usesStreamSession(
  * (`claudeSessionId`/`agentId`). Falls back to that legacy slot for threads
  * that predate the brand-keyed map.
  *
- * Shared by Chat.vue's `streamSessionKickoff` and useKickoff.ts's `kickoff()`
- * so both stream-start paths resume identically — do not reintroduce a
- * second, divergent copy of this check.
+ * When `sessionIds[brand]` exists for another model of the same brand and the
+ * adapter advertises `resumeAcrossModels: true` (AH5), returns that session id
+ * with `nativeModelSwitch: true` so the caller can switch models in-place.
+ *
+ * Shared by `useChatSend.ts` and `useKickoff.ts` so both stream-start paths
+ * resume identically — do not reintroduce a second, divergent copy of this check.
  */
 export function resumeSessionFor(
   session: { claudeSessionId?: string; agentId?: string; sessionIds?: Record<string, string> },
-  agent: Pick<AgentConfig, 'id' | 'brand'>
-): string | undefined {
+  agent: Pick<AgentConfig, 'id' | 'brand' | 'adapter'>
+): ResumeSessionResolution | undefined {
   const brandSessionId = agent.brand ? session.sessionIds?.[agent.brand] : undefined
   if (brandSessionId) {
     const brandAgentId = session.sessionIds?.[`${agent.brand}AgentId`]
-    // Require an explicit agent-id match before resuming this brand's slot —
-    // a missing marker means "unknown", not "safe to assume it matches".
-    // Falls through to the legacy single-slot check below, same as an
-    // explicit mismatch always did.
-    if (brandAgentId === agent.id) return brandSessionId
+    if (brandAgentId === agent.id) {
+      return { sessionId: brandSessionId, nativeModelSwitch: false }
+    }
+    // Preserve exact legacy single-slot match when the per-brand agent marker is absent.
+    if (!brandAgentId && session.agentId === agent.id && session.claudeSessionId) {
+      return { sessionId: session.claudeSessionId, nativeModelSwitch: false }
+    }
+    if (adapterOf(agent)?.capabilities.resumeAcrossModels === true) {
+      return { sessionId: brandSessionId, nativeModelSwitch: true }
+    }
   }
-  return session.agentId === agent.id ? session.claudeSessionId : undefined
+  if (session.agentId === agent.id && session.claudeSessionId) {
+    return { sessionId: session.claudeSessionId, nativeModelSwitch: false }
+  }
+  return undefined
+}
+
+/**
+ * `sessionIds` key recording the newest persisted message id already present in
+ * `brand`'s native session (spec-mid-chat-agent-handoff AH4, §3.2).
+ */
+export function syncedMsgKey(brand: string): string {
+  return `${brand}SyncedMsgId`
 }
 
 /**

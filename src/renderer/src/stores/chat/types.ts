@@ -99,6 +99,13 @@ export interface ConversationState {
   /** The last user-submitted prompt text — cleared on natural completion. */
   lastSubmittedPrompt: string
   /**
+   * Set once the current turn's user prompt has been accepted by the agent
+   * session (`claudeStreamSendUser` returned true or one-shot tab spawned).
+   * Distinguishes a Stop after dispatch (which advances `<brand>SyncedMsgId`)
+   * from a Stop during setup or a rejected send (which must not).
+   */
+  acceptedTurn: { brand: AgentBrand; userMsgId?: string } | null
+  /**
    * Background tasks parking the last turn. Non-empty means the CLI ended a
    * turn while background work was still running and will auto-resume when it
    * completes. Set on `turn:waiting`; cleared when the next turn starts or the
