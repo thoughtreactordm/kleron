@@ -100,7 +100,7 @@ describe('move', () => {
 
   it('refuses a target reached through a symlink that leaves the workspace', async () => {
     const file = write(path.join(rootA, 'f.txt'))
-    fs.symlinkSync(outside, path.join(rootA, 'escape'))
+    fs.symlinkSync(outside, path.join(rootA, 'escape'), 'junction')
     await expect(ops.move([file], path.join(rootA, 'escape'))).rejects.toThrow(
       'outside the workspace'
     )
@@ -304,10 +304,15 @@ describe('staged delete', () => {
     expect(fs.existsSync(external)).toBe(true)
   })
 
-  it('stages a symlink that points out of the workspace, not its target', async () => {
+  it('stages a symlink that points out of the workspace, not its target', async (ctx) => {
     const target = write(path.join(outside, 'real.txt'), 'real')
     const link = path.join(rootA, 'link')
-    fs.symlinkSync(target, link)
+    try {
+      fs.symlinkSync(target, link, 'file')
+    } catch {
+      // Windows without Developer Mode cannot create file symlinks.
+      ctx.skip()
+    }
     await ops.stageDelete([link])
     expect(fs.existsSync(link)).toBe(false)
     expect(read(target)).toBe('real')

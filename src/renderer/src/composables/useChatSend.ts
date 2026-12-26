@@ -3,12 +3,19 @@ import { useChatStore, type QueuedChatMessage } from '@renderer/stores/chat'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useUsageStore } from '@renderer/stores/usage'
 import { notifyError } from '@renderer/utils/notifyError'
+import { historyBeforeCurrentTurn } from '@renderer/utils/conversationHistory'
 import {
-  agentContentForHistory,
-  historyBeforeCurrentTurn
-} from '@renderer/utils/conversationHistory'
+  countPriorTurns,
+  fromAttributionOf,
+  hasMessagesAfterWatermark,
+  isAgentSwitchFrom,
+  lastPriorAgentMessage,
+  requestHandoffContext
+} from '@renderer/utils/handoff'
 import type { AgentConfig, ChatMessage } from '@renderer/types'
+import type { AgentBrand } from '@shared/adapters/types'
 import type { AgentImageBlock } from '@shared/agentImages'
+import type { HandoffDividerPart } from '@shared/chat'
 import type { StreamEvent } from '@shared/streamEvents'
 import type { SessionStopReason } from '@shared/sessionStop'
 import { continuePrompt } from '@shared/turnCutOff'
@@ -17,7 +24,13 @@ import { IsolationFailedError, placementChangeNote, samePlace } from '@shared/ch
 import { buildEmulatedPlanPrompt, isHttpAgenticBrand } from '@shared/adapters'
 import { AGENT_BRAND_LABELS } from '@shared/agentBrands'
 import { normalizeReasoningEffort } from '@shared/modelCapabilities'
-import { adapterOf, forkSessionFor, resumeSessionFor, usesStreamSession } from './useAgentConfig'
+import {
+  adapterOf,
+  forkSessionFor,
+  resumeSessionFor,
+  syncedMsgKey,
+  usesStreamSession
+} from './useAgentConfig'
 import { useKickoff } from './useKickoff'
 import { shownSpaceId } from './spaceScope'
 
@@ -56,38 +69,25 @@ export async function endStreamSession(convId: string, reason: SessionStopReason
 }
 
 /**
- * Build an XML conversation-history block from prior messages and prepend it
- * to the current prompt so a freshly spawned CLI session has full context.
+ * Pending handoff state owed to a conversation's session until a non-slash turn
+ * carrying it is accepted (`sent === true`). Survives Stop-during-setup,
+ * rejected sends, `/review`, and `/compact` (spec-mid-chat-agent-handoff §5).
  */
-function buildContextEnrichedPrompt(
-  currentPrompt: string,
-  messages: readonly Pick<ChatMessage, 'role' | 'content'>[]
-): string {
-  const history = messages.filter(
-    (m) => (m.role === 'user' || m.role === 'agent') && m.content.trim()
-  )
-  if (history.length === 0) return currentPrompt
-
-  const turns = history
-    .map((m) => {
-      if (m.role === 'user') return `<user>\n${m.content}\n</user>`
-      return `<assistant>\n${agentContentForHistory(m.content)}\n</assistant>`
-    })
-    .join('\n')
-
-  return (
-    `<conversation_history>\n${turns}\n</conversation_history>\n\n` +
-    `The above is our conversation history from a previous session that was interrupted. ` +
-    `Continue the conversation naturally, taking the full history into account.\n\n` +
-    currentPrompt
-  )
+interface OwedHandoff {
+  /** Watermark message id for `A -> B -> A` delta catch-up; omitted for full handoff. */
+  sinceMessageId?: string
+  /** True when resuming the same brand's session on another model (`AH5`). */
+  nativeModelSwitch?: boolean
+  /** True when switching to an HTTP-agentic brand that re-hydrates natively (`AH6`). */
+  httpHydrate?: boolean
+  /** Whether a `handoff-divider` row should be persisted when this handoff is delivered. */
+  recordDivider?: boolean
+  /** Prior-agent attribution snapshot for dividers that don't run `chatBuildHandoffContext`. */
+  fromAgentLabel?: string
+  fromBrand?: AgentBrand
 }
 
-/**
- * Conversations whose fresh session is still owed the thread's history: the
- * turn that would have carried it was stopped before it was sent.
- */
-const owedHistory = new Set<string>()
+const owedHandoff = new Map<string, OwedHandoff>()
 
 /**
  * What a chat's agent still has to be told about its folder changing. Kept until
@@ -203,7 +203,9 @@ export function useChatSend() {
         queued.agentPrompt,
         queued.imageBlocks,
         convId,
-        opts.onRetry
+        opts.onRetry,
+        undefined,
+        userMsg.id
       )
       return
     }
@@ -235,10 +237,15 @@ export function useChatSend() {
     imageBlocks: AgentImageBlock[] | undefined,
     convId: string,
     onRetry?: () => void,
-    compact?: CompactCommand
+    compact?: CompactCommand,
+    userMsgId?: string
   ): Promise<void> {
     const terminalId = `stream:${convId}`
     let effectivePrompt = prompt
+    const effectiveBrand: AgentBrand = agent.brand ?? 'claude'
+    const isHttp = isHttpAgenticBrand(agent.brand)
+    const handoffEnabled = settingsStore.get('chat.handoff.enabled') !== false
+    const isReviewSlash = !compact && /^\/review(?:\s|$)/.test(prompt.trim())
 
     // A live session keeps answering on the brand, model and isolation mode
     // (worktree vs FAFO live branch) it was started with, whatever the composer
@@ -251,9 +258,7 @@ export function useChatSend() {
     const live = await window.api.claudeStreamGetAgent(convId).catch(() => null)
     const fafoChanged = live?.fafo !== undefined && live.fafo !== fafo
     const agentChanged =
-      !!live &&
-      (live.brand !== (agent.brand ?? 'claude') ||
-        live.model !== (agent.model?.trim() || undefined))
+      !!live && (live.brand !== effectiveBrand || live.model !== (agent.model?.trim() || undefined))
     if (agentChanged || fafoChanged) {
       await endStreamSession(convId, agentChanged ? 'model-switch' : 'fafo-change')
       chatStore.clearPersistentStream(convId)
@@ -262,7 +267,7 @@ export function useChatSend() {
     // Show the agent's generating placeholder up front so the UI reflects activity
     // during the (potentially slow) worktree-create + process-spawn below, rather
     // than only once the session is live. Empty-content placeholders are excluded
-    // by hasHistory / buildContextEnrichedPrompt, so this never affects the turn.
+    // by prior-history checks, so this never affects the turn.
     const bubbleId = chatStore.startAgentMessage(
       terminalId,
       agent.label,
@@ -279,7 +284,8 @@ export function useChatSend() {
 
     try {
       const isAlive = await window.api.claudeStreamIsAlive(convId)
-      let needsContextInjection = owedHistory.has(convId)
+      let pendingHandoff: OwedHandoff | undefined = owedHandoff.get(convId)
+      let unresumedFreshSession = false
 
       if (!isAlive) {
         const effort = chatStore.effectiveEffortFor(convId)
@@ -309,25 +315,35 @@ export function useChatSend() {
         if (moved) owedMoveNote.set(convId, placementChangeNote(last, placement))
         // The user switching FAFO asks for a fresh session. Any other move keeps
         // the agent's own context, where resuming from a new folder is known to work.
-        const canResume = !fafoSwitched && (!moved || (agent.brand ?? 'claude') === 'claude')
-        const resumeSessionId =
+        const canResume = !fafoSwitched && (!moved || effectiveBrand === 'claude')
+        const resumeInfo =
           canResume && agent.supportsResume ? resumeSessionFor(sessionBefore, agent) : undefined
+        const resumeSessionId = resumeInfo?.sessionId
+        const nativeModelSwitch = resumeInfo?.nativeModelSwitch === true
         const forkSession = !!resumeSessionId && forkSessionFor(sessionBefore, agent)
 
         // Genuine PRIOR history only — the current turn's user message (appended
         // before this send) must not count, or a fresh/cleared conversation would
-        // treat its own first message as a resumed session (see
-        // historyBeforeCurrentTurn). A compaction adds no message, so all of
-        // the thread is prior.
-        const hasHistory = (compact ? messages : historyBeforeCurrentTurn(messages)).some(
-          (m) => (m.role === 'user' || m.role === 'agent') && m.content.trim()
+        // treat its own first message as a resumed session. A compaction adds no
+        // message, so all of the thread is prior.
+        const cutIdx = !compact && userMsgId ? messages.findIndex((m) => m.id === userMsgId) : -1
+        const priorMessages = compact
+          ? messages
+          : cutIdx >= 0
+            ? messages.slice(0, cutIdx)
+            : historyBeforeCurrentTurn(messages)
+        const hasHistory = priorMessages.some(
+          (m) => (m.role === 'user' || m.role === 'agent') && !m.streaming && m.content.trim()
         )
+        const prevAgent = lastPriorAgentMessage(priorMessages)
+        const switchedAgent = isAgentSwitchFrom(prevAgent, agent) || agentChanged
+        const fromAttr = fromAttributionOf(prevAgent, live?.brand)
 
         // Claude's start() confirms a resume before it returns (see
         // ClaudeStreamSession.confirmResume). It can't wait for init here: the CLI
         // emits init only after the first user message, so that wait always timed
         // out and replayed the whole history into a session that already had it.
-        const confirmsResume = (agent.brand ?? 'claude') === 'claude'
+        const confirmsResume = effectiveBrand === 'claude'
         // Kiro's start() loads the session and reports the id it landed on, so
         // that event says whether the resume held. Muse ACP sessions (MuseAcpSession)
         // extend AcpChatSession with the exact same `start()`-time `loadSession` behavior.
@@ -383,7 +399,7 @@ export function useChatSend() {
         // found the session gone (Cursor checks its store).
         if (resumeSessionId && !confirmsResume && !reportsSessionOnStart) {
           resumed = !(await window.api.claudeStreamLostResume(convId))
-        } else if (isHttpAgenticBrand(agent.brand)) {
+        } else if (isHttp) {
           // An HTTP session rebuilds its history from the stored chat (from the
           // latest checkpoint on) unless that read failed (spec-chat-compaction CC6).
           resumed = !(await window.api.claudeStreamLostResume(convId))
@@ -409,13 +425,57 @@ export function useChatSend() {
         if (initPromise) {
           try {
             const initEvent = await initPromise
-            needsContextInjection = initEvent.sessionId !== resumeSessionId
+            resumed = initEvent.sessionId === resumeSessionId
           } catch {
-            needsContextInjection = true
+            resumed = false
           }
-        } else {
-          needsContextInjection = hasHistory && !resumed
         }
+
+        // Resolve the §5 handoff dispatch matrix for this freshly started session.
+        pendingHandoff = undefined
+        if (hasHistory) {
+          if (!resumed) {
+            unresumedFreshSession = true
+            if (!switchedAgent || handoffEnabled) {
+              pendingHandoff = {
+                fromAgentLabel: fromAttr.fromAgentLabel,
+                fromBrand: fromAttr.fromBrand,
+                recordDivider: switchedAgent && handoffEnabled
+              }
+            }
+          } else if (isHttp) {
+            if (switchedAgent && handoffEnabled) {
+              pendingHandoff = {
+                httpHydrate: true,
+                fromAgentLabel: fromAttr.fromAgentLabel,
+                fromBrand: fromAttr.fromBrand,
+                recordDivider: true
+              }
+            }
+          } else if (nativeModelSwitch) {
+            if (handoffEnabled) {
+              const watermark = sessionBefore.sessionIds?.[syncedMsgKey(effectiveBrand)]
+              const intervening = hasMessagesAfterWatermark(priorMessages, watermark)
+              pendingHandoff = {
+                ...(intervening && watermark ? { sinceMessageId: watermark } : {}),
+                nativeModelSwitch: true,
+                fromAgentLabel: fromAttr.fromAgentLabel,
+                fromBrand: fromAttr.fromBrand,
+                recordDivider: true
+              }
+            }
+          } else if (switchedAgent && handoffEnabled) {
+            const watermark = sessionBefore.sessionIds?.[syncedMsgKey(effectiveBrand)]
+            pendingHandoff = {
+              ...(watermark ? { sinceMessageId: watermark } : {}),
+              fromAgentLabel: fromAttr.fromAgentLabel,
+              fromBrand: fromAttr.fromBrand,
+              recordDivider: true
+            }
+          }
+        }
+
+        if (!pendingHandoff) owedHandoff.delete(convId)
 
         // Stop landed during the setup above (worktree, spawn, resume wait). It
         // closed this turn's bubble and found nothing to interrupt, so sending
@@ -423,16 +483,23 @@ export function useChatSend() {
         // anything else (a late event from the session that died) is not a
         // Stop, and that turn is still sent.
         if (chatStore.stopCountFor(convId) !== stopsBefore && !chatStore.isStreamingFor(convId)) {
-          if (needsContextInjection) owedHistory.add(convId)
+          if (pendingHandoff) owedHandoff.set(convId, pendingHandoff)
           return
         }
       }
 
-      if (compact && needsContextInjection) {
-        // The agent's own session is gone, so the one just started holds none
-        // of the thread: there is nothing to compact. The next message still
-        // owes it the history.
-        owedHistory.add(convId)
+      const needsFullUnresumedContext =
+        unresumedFreshSession ||
+        (!!pendingHandoff &&
+          !pendingHandoff.sinceMessageId &&
+          !pendingHandoff.nativeModelSwitch &&
+          !pendingHandoff.httpHydrate)
+
+      if (compact && needsFullUnresumedContext) {
+        // The agent's own session is gone or brand new, so the one just started
+        // holds none of the thread: there is nothing to compact. The next
+        // message still owes it the handoff.
+        if (pendingHandoff) owedHandoff.set(convId, pendingHandoff)
         chatStore.completeAgentMessage(terminalId, false, 'error')
         notifyError({
           title: "Couldn't compact context",
@@ -441,23 +508,99 @@ export function useChatSend() {
         })
         return
       }
+      if (compact && pendingHandoff) {
+        // Session IS resumed (e.g. A -> B -> A delta or native model switch):
+        // keep the owed delta/divider queued for the next real user message.
+        owedHandoff.set(convId, pendingHandoff)
+      }
 
-      if (needsContextInjection) {
-        // WS20-9: the store holds only the loaded tail window. Re-injecting
-        // context into a fresh CLI session needs the FULL thread, so read it
-        // straight from the DB (legacy full-history shape) instead of the
-        // window; fall back to the window if that read fails.
-        const fullHistory = await window.api
-          .chatGetMessages(convId)
-          .catch(() => chatStore.getMessagesFor(convId) as Pick<ChatMessage, 'role' | 'content'>[])
-        // Strip the current turn's user message so only genuine prior turns are
-        // re-injected — otherwise a fresh/cleared thread gets its own first
-        // message framed as a "previous interrupted session".
-        const priorHistory = historyBeforeCurrentTurn(fullHistory)
-        effectivePrompt = buildContextEnrichedPrompt(prompt, priorHistory)
-        // Still owed until the send below is accepted: a rejected or failed
-        // send leaves a live session that the retry would not re-examine.
-        owedHistory.add(convId)
+      let dividerToRecord: HandoffDividerPart | null = null
+      if (pendingHandoff && !compact) {
+        if (isReviewSlash) {
+          // `/review` must stay first in its prompt; defer handoff until the next turn.
+          owedHandoff.set(convId, pendingHandoff)
+        } else if (pendingHandoff.httpHydrate) {
+          // HTTP brands hydrate natively from chat.db (AH6) — record divider only.
+          owedHandoff.set(convId, pendingHandoff)
+          if (pendingHandoff.recordDivider) {
+            const allMsgs = chatStore.getMessagesFor(convId)
+            const cut = userMsgId ? allMsgs.findIndex((m) => m.id === userMsgId) : -1
+            const priorMsgs = cut >= 0 ? allMsgs.slice(0, cut) : historyBeforeCurrentTurn(allMsgs)
+            dividerToRecord = {
+              type: 'handoff-divider',
+              fromAgentLabel: pendingHandoff.fromAgentLabel ?? 'previous agent',
+              ...(pendingHandoff.fromBrand && { fromBrand: pendingHandoff.fromBrand }),
+              toAgentLabel: agent.label,
+              toBrand: effectiveBrand,
+              mode: 'verbatim',
+              turnsIncluded: countPriorTurns(priorMsgs),
+              estimatedTokens: 0
+            }
+          }
+        } else if (pendingHandoff.nativeModelSwitch && !pendingHandoff.sinceMessageId) {
+          // Same-brand model switch with `resumeAcrossModels: true` and no intervening brand.
+          owedHandoff.set(convId, pendingHandoff)
+          if (pendingHandoff.recordDivider) {
+            dividerToRecord = {
+              type: 'handoff-divider',
+              fromAgentLabel: pendingHandoff.fromAgentLabel ?? 'previous agent',
+              ...(pendingHandoff.fromBrand && { fromBrand: pendingHandoff.fromBrand }),
+              toAgentLabel: agent.label,
+              toBrand: effectiveBrand,
+              mode: 'native-model-switch',
+              turnsIncluded: 0,
+              estimatedTokens: 0
+            }
+          }
+        } else {
+          // Full handoff (`sinceMessageId: undefined`), `A -> B -> A` delta catch-up,
+          // or native model switch with an intervening brand delta.
+          // Still owed until the send below is accepted: a Stop or rejected send
+          // leaves a live session that the retry would not re-examine.
+          owedHandoff.set(convId, pendingHandoff)
+          const handoffResult = await requestHandoffContext({
+            conversationId: convId,
+            agent,
+            sinceMessageId: pendingHandoff.sinceMessageId,
+            excludeFromMessageId: userMsgId,
+            onRetry
+          })
+          // Stop landed while handoff synthesis was running.
+          if (chatStore.stopCountFor(convId) !== stopsBefore && !chatStore.isStreamingFor(convId)) {
+            return
+          }
+          if (handoffResult?.prefix) {
+            effectivePrompt = `${handoffResult.prefix}\n\n${effectivePrompt}`
+            if (pendingHandoff.recordDivider) {
+              const fromBrand = handoffResult.fromBrand ?? pendingHandoff.fromBrand
+              dividerToRecord = {
+                type: 'handoff-divider',
+                fromAgentLabel:
+                  handoffResult.fromAgentLabel ?? pendingHandoff.fromAgentLabel ?? 'previous agent',
+                ...(fromBrand && { fromBrand }),
+                toAgentLabel: agent.label,
+                toBrand: effectiveBrand,
+                mode: pendingHandoff.nativeModelSwitch ? 'native-model-switch' : handoffResult.mode,
+                turnsIncluded: handoffResult.turnsIncluded,
+                estimatedTokens: handoffResult.estimatedTokens,
+                ...(handoffResult.usedCheckpoint && { usedCheckpoint: true }),
+                payloadPreview: handoffResult.prefix,
+                ...(handoffResult.degraded && { degraded: true })
+              }
+            }
+          } else if (pendingHandoff.nativeModelSwitch && pendingHandoff.recordDivider) {
+            dividerToRecord = {
+              type: 'handoff-divider',
+              fromAgentLabel: pendingHandoff.fromAgentLabel ?? 'previous agent',
+              ...(pendingHandoff.fromBrand && { fromBrand: pendingHandoff.fromBrand }),
+              toAgentLabel: agent.label,
+              toBrand: effectiveBrand,
+              mode: 'native-model-switch',
+              turnsIncluded: 0,
+              estimatedTokens: 0
+            }
+          }
+        }
       }
 
       // Emulated plan mode (Codex): prepend the read-only planning discipline so
@@ -468,12 +611,11 @@ export function useChatSend() {
       // so skip them here to avoid double-injection.
       const adapter = adapterOf(agent)
       const isNativeReview =
-        adapter?.capabilities.nativeReview === true &&
-        /^\/review(?:\s|$)/.test(effectivePrompt.trim())
+        adapter?.capabilities.nativeReview === true && /^\/review(?:\s|$)/.test(prompt.trim())
       if (
         !compact &&
         !isNativeReview &&
-        !isHttpAgenticBrand(agent.brand) &&
+        !isHttp &&
         adapter?.capabilities.planFlow === 'emulated' &&
         settingsStore.get('agents.planFlow.enabled') &&
         chatStore.permissionModeFor(convId) === 'plan'
@@ -502,8 +644,12 @@ export function useChatSend() {
 
       const sent = await window.api.claudeStreamSendUser(convId, effectivePrompt, imageBlocks)
       if (sent) {
-        owedHistory.delete(convId)
+        if (!isReviewSlash) owedHandoff.delete(convId)
         if (moveNote) owedMoveNote.delete(convId)
+        chatStore.markTurnAccepted(convId, effectiveBrand, userMsgId)
+        if (dividerToRecord) {
+          chatStore.recordHandoffDivider(convId, dividerToRecord, userMsgId)
+        }
       }
       if (!sent) {
         chatStore.completeAgentMessage(terminalId, false, 'error')

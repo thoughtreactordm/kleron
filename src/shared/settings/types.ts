@@ -24,6 +24,9 @@ import type { SettingTier, StoredExperienceMode } from './modes'
 import type { OllamaModelProfiles } from '../ollamaRuntime'
 import type { AgentMemoryLimit } from '../agentMemory'
 import type { WidgetDelegateMaxTier } from '../widgets'
+import type { HandoffModeSetting } from '../chatHandoff'
+
+export type { HandoffModeSetting }
 
 // ── Tailwind palette unions ────────────────────────────────────────────────
 
@@ -496,8 +499,14 @@ export interface SettingsSchema {
    * older pages of the same size on demand. Also the DB read page size.
    */
   'chat.messageWindowSize': number
-  /** Warn before switching agents in a conversation with an active resume session */
-  'chat.warnOnAgentSwitch': boolean
+  /** Automatically carry conversation context when switching agents mid-chat */
+  'chat.handoff.enabled': boolean
+  /** How context is carried on mid-chat agent switch: auto, verbatim, or summary */
+  'chat.handoff.mode': HandoffModeSetting
+  /** Max estimated tokens to inject verbatim before switching to a summarized brief and recent tail */
+  'chat.handoff.verbatimTokenBudget': number
+  /** Number of most recent turns kept verbatim when a handoff is summarized */
+  'chat.handoff.keepRecentTurns': number
   /** Pass input to Claude Code via --input-format stream-json (experimental — requires billing P0 confirmation before enabling) */
   'chat.claudeStreamInput': boolean
   /** Show Claude replies in the chat as they are written; the parser decides per content block, so it applies to live sessions */

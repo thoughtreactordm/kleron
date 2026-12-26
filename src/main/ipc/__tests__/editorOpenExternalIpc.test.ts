@@ -66,17 +66,30 @@ describe('editor:openExternal containment', () => {
   })
 
   it('rejects files outside the workspace and symlink escapes', async () => {
+    fs.symlinkSync(outside, path.join(root, 'escape'), 'junction')
     const link = path.join(root, 'leak.txt')
-    fs.symlinkSync(path.join(outside, 'secret.txt'), link)
+    let hasFileSymlink = true
+    try {
+      fs.symlinkSync(path.join(outside, 'secret.txt'), link, 'file')
+    } catch {
+      // Windows without Developer Mode cannot create file symlinks.
+      hasFileSymlink = false
+    }
 
     expect(await invoke(path.join(outside, 'secret.txt'))).toEqual({
       ok: false,
       error: 'Path is outside the workspace'
     })
-    expect(await invoke(link)).toEqual({
+    expect(await invoke(path.join(root, 'escape', 'secret.txt'))).toEqual({
       ok: false,
       error: 'Path is outside the workspace'
     })
+    if (hasFileSymlink) {
+      expect(await invoke(link)).toEqual({
+        ok: false,
+        error: 'Path is outside the workspace'
+      })
+    }
     expect(h.openPath).not.toHaveBeenCalled()
   })
 

@@ -123,7 +123,11 @@ describe('measureUserData', () => {
     write('settings.json', 4)
     write('Local Storage/leveldb/000003.log', 9)
     // A symlink (Chromium's SingletonLock) counts as nothing.
-    fs.symlinkSync('/nowhere', path.join(root, 'SingletonLock'))
+    try {
+      fs.symlinkSync('/nowhere', path.join(root, 'SingletonLock'))
+    } catch {
+      // Windows without Developer Mode cannot create file symlinks.
+    }
 
     const usage = await measureUserData(root, {
       spaces: [space('a', '/a', true)],

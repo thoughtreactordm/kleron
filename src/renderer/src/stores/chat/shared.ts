@@ -7,6 +7,7 @@ import {
   type ActiveTurnSnapshot,
   type StreamEvent
 } from '@shared/streamEvents'
+import { isAgentBrand } from '@shared/adapters/types'
 import { AGENT_BRAND_LABELS } from '@shared/agentBrands'
 import type { PersistedChatMessage } from '@shared/chatDb'
 
@@ -179,6 +180,8 @@ export function toRuntimeMessage(p: PersistedChatMessage): ChatMessage {
     terminalId: p.terminalId ?? undefined,
     agentLabel: p.agentLabel ?? undefined,
     agentIcon: p.agentIcon ?? undefined,
+    brand: p.agentBrand && isAgentBrand(p.agentBrand) ? p.agentBrand : undefined,
+    model: p.agentModel ?? undefined,
     parts: p.parts.length ? p.parts : undefined
   }
 }

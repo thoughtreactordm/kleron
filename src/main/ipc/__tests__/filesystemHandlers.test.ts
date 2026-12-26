@@ -245,7 +245,7 @@ describe('write, create, rename, duplicate and reveal', () => {
 
 describe('fs:readDirectory / fs:listAllFiles / fs:recentFiles containment', () => {
   it('refuses directories outside the workspace and symlink escapes', async () => {
-    fs.symlinkSync(outside, path.join(root, 'escape'))
+    fs.symlinkSync(outside, path.join(root, 'escape'), 'junction')
     await expect(invoke('fs:readDirectory', outside)).rejects.toThrow(
       /outside the workspace, so Kleron won't read it/
     )

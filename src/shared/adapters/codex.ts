@@ -35,6 +35,9 @@ export const CODEX_ADAPTER: KleronAgentAdapter = {
     usesMarkerFallback: false,
     // `codex exec resume <id>` in a new process, on the same PerTurnCliSession base as Cursor.
     sessionResume: true,
+    // Verified live on codex-cli 0.177.4: App Server `thread/resume` with a new
+    // `model` (and `codex exec resume -m <new>`) switches models with history intact.
+    resumeAcrossModels: true,
     liveSteer: true,
     // `codex exec` has no compact or review RPC; App Server has `thread/compact/start` and `review/start`.
     ...(codexTransport() === 'app-server' && {

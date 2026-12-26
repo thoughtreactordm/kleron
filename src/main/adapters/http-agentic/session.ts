@@ -91,6 +91,7 @@ import {
   type UserTurnRef
 } from './checkpointStore'
 import { CHARS_PER_TOKEN } from '../../../shared/chatTranscript'
+import { formatHandoffMessage } from '../../services/chatHandoffFormat'
 import type { CompactionTrigger } from '../../../shared/streamEvents'
 import type { PermissionDecision } from '../../services/ClaudeStreamSession'
 import type { ToolGate } from '../../../shared/permissions'
@@ -325,7 +326,9 @@ export class HttpAgenticSession {
     try {
       const loaded = loadForResume(conversationId)
       if (!loaded || loaded.stored.length === 0) return null
-      return hydrateHistory(loaded.stored, loaded.checkpoint)
+      return hydrateHistory(loaded.stored, loaded.checkpoint, {
+        formatAssistantMessage: formatHandoffMessage
+      })
     } catch (err) {
       console.warn(
         `[HttpAgenticSession] ${JSON.stringify({ event: 'hydrate-failed', conversationId, error: String(err) })}`

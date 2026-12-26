@@ -156,12 +156,13 @@ export async function restoreGitConfig(
   snap: GitConfigSnapshot,
   label: (file: string) => string
 ): Promise<string[]> {
+  const fmt = (file: string): string => label(file).replace(/\\/g, '/')
   const restored: string[] = []
 
   for (const [file, before] of snap.configs) {
     if (before.raw && !(await readOrNull(file))) {
       await fs.writeFile(file, before.raw)
-      restored.push(`${label(file)} (deleted, restored)`)
+      restored.push(`${fmt(file)} (deleted, restored)`)
       continue
     }
     const after = await readCommands(file)
@@ -174,7 +175,7 @@ export async function restoreGitConfig(
         // Exit 5: the key isn't set (the turn removed it). Nothing to unset.
       }
       for (const value of was ?? []) await gitConfig(file, ['--add', key, value])
-      restored.push(`${key} in ${label(file)}`)
+      restored.push(`${key} in ${fmt(file)}`)
     }
   }
 
@@ -185,13 +186,13 @@ export async function restoreGitConfig(
     const file = path.join(snap.hooksDir, name)
     await fs.writeFile(file, hook.content)
     await fs.chmod(file, hook.mode & 0o7777)
-    restored.push(`${label(file)} (${cur ? 'changed' : 'deleted'})`)
+    restored.push(`${fmt(file)} (${cur ? 'changed' : 'deleted'})`)
   }
   for (const name of now.keys()) {
     if (snap.hooks.has(name)) continue
     const file = path.join(snap.hooksDir, name)
     await fs.rm(file, { force: true })
-    restored.push(`${label(file)} (added, removed)`)
+    restored.push(`${fmt(file)} (added, removed)`)
   }
   return restored
 }

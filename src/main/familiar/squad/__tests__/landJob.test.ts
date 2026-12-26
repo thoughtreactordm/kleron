@@ -23,6 +23,7 @@ describe('landOnBase (real repo)', () => {
     git(repo, 'init', '-q', '-b', 'main')
     git(repo, 'config', 'user.email', 'test@example.com')
     git(repo, 'config', 'user.name', 'Test')
+    git(repo, 'config', 'core.autocrlf', 'false')
     commit(repo, 'README.md', 'hi\n')
     git(repo, 'branch', 'ws9/integration')
     job = path.join(repo, '.wt', 'job')

@@ -107,7 +107,7 @@ describe('useChatSend: first send into a session that has to be restarted', () =
     await useChatSend().sendMessage(CONV, queued('u1', 'next question'))
 
     const prompt = sentPrompt(h)
-    expect(prompt).toContain('<conversation_history>')
+    expect(prompt).toContain('<conversation_handoff')
     expect(prompt).toContain('earlier answer')
     expect(prompt.endsWith('next question')).toBe(true)
   })
@@ -157,7 +157,7 @@ describe('useChatSend: first send into a session that has to be restarted', () =
     h.api.claudeStreamSendUser = vi.fn(async () => true)
     await sendMessage(CONV, queued('u2', 'retried question'))
 
-    expect(sentPrompt(h)).toContain('<conversation_history>')
+    expect(sentPrompt(h)).toContain('<conversation_handoff')
   })
 
   it('never replays a stop marker, or a placeholder for the cancelled reply, to the agent', async () => {
@@ -199,7 +199,7 @@ describe('useChatSend: first send into a session that has to be restarted', () =
     await sendMessage(CONV, queued('u2', 'resent question'))
 
     const prompt = sentPrompt(h)
-    expect(prompt).toContain('<conversation_history>')
+    expect(prompt).toContain('<conversation_handoff')
     expect(prompt).toContain('earlier answer')
   })
 
@@ -217,7 +217,7 @@ describe('useChatSend: first send into a session that has to be restarted', () =
     await useChatSend().sendMessage(CONV, queued('u1', 'next question'))
 
     const prompt = sentPrompt(h)
-    expect(prompt).not.toContain('<conversation_history>')
+    expect(prompt).not.toContain('<conversation_handoff')
     expect(prompt.endsWith('next question')).toBe(true)
   })
 
@@ -234,7 +234,7 @@ describe('useChatSend: first send into a session that has to be restarted', () =
     await useChatSend().sendMessage(CONV, queued('u1', 'next question'))
 
     const prompt = sentPrompt(h)
-    expect(prompt).toContain('<conversation_history>')
+    expect(prompt).toContain('<conversation_handoff')
     expect(prompt).toContain('earlier answer')
     expect(prompt.endsWith('next question')).toBe(true)
   })

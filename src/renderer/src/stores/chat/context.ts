@@ -53,6 +53,11 @@ export interface LateBound {
   ): Promise<boolean>
   trackPersist<T>(id: string, p: Promise<T>): Promise<T>
   setClaudeSessionId(sessionId: string, terminalId?: string): void
+  advanceSyncWatermark(
+    convId: string,
+    brand: AgentBrand | undefined,
+    messageId: string | undefined
+  ): void
   loadConversations(): Promise<void>
   hydrateConversation(conversationId: string, restored?: Conversation): Promise<void>
 }
