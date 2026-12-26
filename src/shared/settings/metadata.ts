@@ -1510,14 +1510,54 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     step: 10
   },
   {
-    key: 'chat.warnOnAgentSwitch',
-    label: 'Warn on Agent Switch',
+    key: 'chat.handoff.enabled',
+    label: 'Mid-Chat Agent Handoff',
     valueType: 'boolean',
     default: true,
-    description:
-      "Ask before switching agents would break the conversation's active resume session.",
+    description: 'Automatically carry conversation context when switching agents mid-chat.',
     group: 'chat',
-    agentAccess: 'write-gated'
+    agentAccess: 'write-gated',
+    tier: { min: 'lite' }
+  },
+  {
+    key: 'chat.handoff.mode',
+    label: 'Handoff Context Mode',
+    valueType: 'string',
+    default: 'auto',
+    description:
+      'How context is carried on switch: auto sends verbatim under budget and summarizes above it.',
+    group: 'chat',
+    agentAccess: 'write-gated',
+    enum: ['auto', 'verbatim', 'summary'],
+    tier: { values: { lite: 'auto' } }
+  },
+  {
+    key: 'chat.handoff.verbatimTokenBudget',
+    label: 'Verbatim Token Budget',
+    valueType: 'number',
+    default: 40000,
+    description:
+      'Max estimated tokens to inject verbatim before switching to a summarized brief and recent tail.',
+    group: 'chat',
+    agentAccess: 'write-gated',
+    min: 4000,
+    max: 200000,
+    step: 2000,
+    unit: 'tokens',
+    tier: 'ungated' // sub-setting of chat.handoff.enabled
+  },
+  {
+    key: 'chat.handoff.keepRecentTurns',
+    label: 'Recent Turns Kept Verbatim',
+    valueType: 'number',
+    default: 4,
+    description: 'Number of most recent turns kept verbatim when a handoff is summarized.',
+    group: 'chat',
+    agentAccess: 'write-gated',
+    min: 0,
+    max: 20,
+    step: 1,
+    tier: 'ungated' // sub-setting of chat.handoff.enabled
   },
   {
     key: 'chat.claudeStreamInput',

@@ -21,6 +21,7 @@ import { useClearRunHistory } from '../useClearRunHistory'
 import { useChatSpinOff } from '../useChatSpinOff'
 import { useChatSend } from '../useChatSend'
 import { useChatDistill } from '../useChatDistill'
+import { useChatHandoff } from '../useChatHandoff'
 import { atHub } from '../hubState'
 import type { ChatGroup } from '@shared/chatDb'
 
@@ -52,6 +53,7 @@ export function useAgentCommands(): void {
   const spinOff = useChatSpinOff()
   const { compactConversation, continueTurn } = useChatSend()
   const { distillToWiki } = useChatDistill()
+  const { previewHandoff } = useChatHandoff()
 
   // Global chat shortcuts target the *visibly active* chat panel. When no chat
   // panel is active we do not silently act on the last-focused conversation —
@@ -335,6 +337,23 @@ export function useAgentCommands(): void {
     }
     distillToWiki({ conversationId: convId }).catch((err) =>
       notifyError({ title: "Couldn't distill to Wiki", error: err })
+    )
+  })
+
+  // Preview the exact context block the next mid-chat agent handoff would inject (§6.3).
+  registerAction('chat:preview-handoff', () => {
+    if (!requireActiveChat()) return
+    const convId = chatStore.currentConversationId
+    if (!convId) {
+      toast.add({
+        title: 'Nothing to preview yet',
+        description: 'Start a conversation first to preview its next handoff context.',
+        icon: 'i-tabler-info-circle'
+      })
+      return
+    }
+    previewHandoff(convId).catch((err) =>
+      notifyError({ title: "Couldn't preview handoff context", error: err })
     )
   })
 

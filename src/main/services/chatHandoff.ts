@@ -75,29 +75,20 @@ const BRAND_DISPLAY_NAME: Record<AgentBrand, string> = {
   muse: 'Muse'
 }
 
-function readSettingUnknown(key: string): unknown {
-  try {
-    return (settingsService.get as (k: string) => unknown)(key)
-  } catch {
-    // Expected until WS73-4 registers chat.handoff.* keys in SettingsSchema.
-    return undefined
-  }
-}
-
 export function readHandoffSettings(): HandoffSettings {
-  const rawMode = readSettingUnknown('chat.handoff.mode')
+  const rawMode = settingsService.get('chat.handoff.mode')
   const mode: HandoffModeSetting =
     rawMode === 'auto' || rawMode === 'verbatim' || rawMode === 'summary'
       ? rawMode
       : DEFAULT_HANDOFF_MODE
 
-  const rawBudget = readSettingUnknown('chat.handoff.verbatimTokenBudget')
+  const rawBudget = settingsService.get('chat.handoff.verbatimTokenBudget')
   const verbatimTokenBudget =
     typeof rawBudget === 'number' && Number.isFinite(rawBudget) && rawBudget > 0
       ? Math.floor(rawBudget)
       : DEFAULT_HANDOFF_VERBATIM_TOKEN_BUDGET
 
-  const rawKeep = readSettingUnknown('chat.handoff.keepRecentTurns')
+  const rawKeep = settingsService.get('chat.handoff.keepRecentTurns')
   const keepRecentTurns =
     typeof rawKeep === 'number' && Number.isFinite(rawKeep) && rawKeep >= 0
       ? Math.floor(rawKeep)
