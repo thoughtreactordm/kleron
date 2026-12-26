@@ -74,7 +74,12 @@ class Lexer {
         this.readDoubleQuoted()
       } else if (c === '\\') {
         if (next === '\n') this.i += 2
-        else {
+        else if (/^[A-Za-z]:/.test(this.word)) {
+          // Keep Windows drive-path separators (`C:\Users\...`) intact instead of
+          // treating them as POSIX escapes.
+          this.append(c)
+          this.i++
+        } else {
           this.append(next ?? '')
           this.i += 2
         }

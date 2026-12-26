@@ -217,7 +217,7 @@ describe('WidgetBackendManager', () => {
   afterAll(() => {
     widgetRegistry.setManifests([])
     const base = path.dirname(h.home)
-    fs.rmSync(base, { recursive: true, force: true })
+    fs.rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
   })
 
   beforeEach(() => {
@@ -387,19 +387,21 @@ describe('WidgetBackendManager', () => {
   })
 
   it('rejects backend.entry escaping the widget folder via symlink', async () => {
-    const outside = path.join(os.tmpdir(), `kleron-outside-${Date.now()}.js`)
+    const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kleron-outside-'))
+    const outside = path.join(outsideDir, 'outside.js')
     fs.writeFileSync(outside, ECHO_COMPANION_JS, 'utf8')
     const dir = path.join(rootDir, 'escape-widget')
     fs.mkdirSync(dir, { recursive: true })
-    const linkPath = path.join(dir, 'link.js')
-    if (fs.existsSync(linkPath)) fs.unlinkSync(linkPath)
-    fs.symlinkSync(outside, linkPath)
+    const linkPath = path.join(dir, 'escape')
+    if (fs.existsSync(linkPath)) fs.rmSync(linkPath, { force: true })
+    fs.symlinkSync(outsideDir, linkPath, 'junction')
     try {
-      const m = makeBackendManifest('escape-widget', { entry: 'link.js' })
+      const m = makeBackendManifest('escape-widget', { entry: 'escape/outside.js' })
       widgetRegistry.setManifests([m])
       await expect(manager.start('escape-widget')).rejects.toThrow(/escapes/i)
     } finally {
-      fs.rmSync(outside, { force: true })
+      fs.rmSync(linkPath, { force: true })
+      fs.rmSync(outsideDir, { recursive: true, force: true })
     }
   })
 
@@ -517,7 +519,7 @@ describe('WidgetBackendManager', () => {
       expect(manager.status('global-keep').state).toBe('running')
     } finally {
       warnSpy.mockRestore()
-      fs.rmSync(projDir, { recursive: true, force: true })
+      fs.rmSync(projDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
     }
   })
 })

@@ -164,9 +164,10 @@ describe('live dev widget loader (WS55-4)', () => {
     h.devMode = true
     const dist = path.join(tmpRoot, 'my-widget', 'dist')
     writeDevDist(dist, 'my-widget')
-    const secret = path.join(tmpRoot, 'secret.txt')
-    fs.writeFileSync(secret, 'top-secret')
-    fs.symlinkSync(secret, path.join(dist, 'leak.txt'))
+    const outsideDir = path.join(tmpRoot, 'outside-secret')
+    fs.mkdirSync(outsideDir, { recursive: true })
+    fs.writeFileSync(path.join(outsideDir, 'secret.txt'), 'top-secret')
+    fs.symlinkSync(outsideDir, path.join(dist, 'escape'), 'junction')
 
     const link = linkDevWidget({ mode: 'folder', dir: dist })
     expect(link).toMatchObject({
@@ -189,7 +190,7 @@ describe('live dev widget loader (WS55-4)', () => {
     expect(okRes.headers.get('access-control-allow-origin')).toBeNull()
 
     // Symlink escaping dist/ is refused by confineRealPath
-    const leakRes = serveWidgetRequest('kleron-widget://my-widget/leak.txt')
+    const leakRes = serveWidgetRequest('kleron-widget://my-widget/escape/secret.txt')
     expect(leakRes.status).toBe(400)
     expect(await leakRes.text()).not.toContain('top-secret')
   })

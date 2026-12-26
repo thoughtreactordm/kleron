@@ -22,7 +22,7 @@ describe('Familiar worktree git (real repo)', () => {
   })
 
   afterEach(() => {
-    fs.rmSync(repo, { recursive: true, force: true })
+    fs.rmSync(repo, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
   })
 
   it('tells a missing branch from an existing one', async () => {
@@ -95,7 +95,7 @@ describe('Familiar worktree git (real repo)', () => {
     await familiarGit.deleteBranch(repo, 'wt/familiar-02card')
     await familiarGit.deleteBranch(repo, 'wt/familiar-02card')
     expect(await familiarGit.branchTip(repo, 'wt/familiar-02card')).toBeNull()
-  })
+  }, 15_000)
 
   it('discards a branch that was never created without failing', async () => {
     const familiarGit = createFamiliarGit()

@@ -2,7 +2,7 @@
 // with the probe's real transcripts (`__fixtures__/agy-acp/`, agy 1.5.18, wiki
 // `spike-agy-acp-probe`) and scripted sessions in the same wire shapes.
 import { readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { StreamEvent } from '../../../../shared/streamEvents'
@@ -1032,7 +1032,7 @@ describe('AgyAcpChat in a multi-root workspace', () => {
     h.chat.sendUser('c', 'hi')
     await until(() => h.of('turn:end').length === 1)
     expect(paramsOf(h, 'session/new')).not.toHaveProperty('additionalDirectories')
-    expect(modeSteer).toHaveBeenCalledWith(SITE, 'c', undefined, [SITE, PM_ROOT])
+    expect(modeSteer).toHaveBeenCalledWith(SITE, 'c', undefined, [resolve(SITE), resolve(PM_ROOT)])
   })
 
   it('never widens a gated run', async () => {

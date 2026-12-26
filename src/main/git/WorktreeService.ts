@@ -211,7 +211,7 @@ export async function listAllWorktrees(folderPath?: string): Promise<WorktreeInf
 
     for (const line of lines) {
       if (line.startsWith('worktree ')) {
-        wtPath = line.slice('worktree '.length).trim()
+        wtPath = path.normalize(line.slice('worktree '.length).trim())
       } else if (line.startsWith('branch ')) {
         branchRef = line.slice('branch '.length).trim()
       }

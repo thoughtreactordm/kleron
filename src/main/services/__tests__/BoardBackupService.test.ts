@@ -42,8 +42,8 @@ beforeEach(() => {
 
 afterEach(() => {
   setBoardMirrorBaseDirResolver(() => null)
-  fs.rmSync(repoDir, { recursive: true, force: true })
-  fs.rmSync(mirrorBaseDir, { recursive: true, force: true })
+  fs.rmSync(repoDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
+  fs.rmSync(mirrorBaseDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
 })
 
 describe('BoardBackupService — git-wipe protection & auto-recovery', () => {

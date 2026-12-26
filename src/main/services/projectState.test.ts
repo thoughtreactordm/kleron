@@ -161,29 +161,37 @@ describe('checkWithinWorkspace — the non-throwing boundary check (WS26-4)', ()
     fs.mkdirSync(outside, { recursive: true })
     fs.writeFileSync(path.join(outside, 'secret.txt'), 'secret')
     fs.writeFileSync(path.join(ws, 'real.txt'), 'ok')
-    fs.symlinkSync(path.join(outside, 'secret.txt'), path.join(ws, 'leak.txt'))
-    fs.symlinkSync(outside, path.join(ws, 'escape-dir'))
-    fs.symlinkSync(path.join(outside, 'future.txt'), path.join(ws, 'dangle.txt'))
-    fs.symlinkSync(path.join(ws, 'real.txt'), path.join(ws, 'alias.txt'))
+    fs.symlinkSync(outside, path.join(ws, 'escape-dir'), 'junction')
+    let hasFileSymlink = true
+    try {
+      fs.symlinkSync(path.join(outside, 'secret.txt'), path.join(ws, 'leak.txt'), 'file')
+      fs.symlinkSync(path.join(outside, 'future.txt'), path.join(ws, 'dangle.txt'), 'file')
+      fs.symlinkSync(path.join(ws, 'real.txt'), path.join(ws, 'alias.txt'), 'file')
+    } catch {
+      // Windows without Developer Mode cannot create file symlinks.
+      hasFileSymlink = false
+    }
 
     try {
       showOnlyFolder(ws)
-      expect(checkWithinWorkspace(path.join(ws, 'leak.txt'))).toEqual({
-        ok: false,
-        reason: 'outside-workspace'
-      })
       expect(checkWithinWorkspace(path.join(ws, 'escape-dir', 'new.txt'))).toEqual({
         ok: false,
         reason: 'outside-workspace'
       })
-      expect(checkWithinWorkspace(path.join(ws, 'dangle.txt'))).toEqual({
-        ok: false,
-        reason: 'outside-workspace'
-      })
-      expect(checkWithinWorkspace(path.join(ws, 'alias.txt'))).toEqual({
-        ok: true,
-        resolved: path.join(ws, 'alias.txt')
-      })
+      if (hasFileSymlink) {
+        expect(checkWithinWorkspace(path.join(ws, 'leak.txt'))).toEqual({
+          ok: false,
+          reason: 'outside-workspace'
+        })
+        expect(checkWithinWorkspace(path.join(ws, 'dangle.txt'))).toEqual({
+          ok: false,
+          reason: 'outside-workspace'
+        })
+        expect(checkWithinWorkspace(path.join(ws, 'alias.txt'))).toEqual({
+          ok: true,
+          resolved: path.join(ws, 'alias.txt')
+        })
+      }
       expect(checkWithinWorkspace(path.join(ws, 'new-dir', 'leaf.ts'))).toEqual({
         ok: true,
         resolved: path.join(ws, 'new-dir', 'leaf.ts')

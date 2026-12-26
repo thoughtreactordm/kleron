@@ -268,7 +268,7 @@ describe('DiagnosisWorkspaceService', () => {
   })
 
   it('computes a diff summary with files, line counts, and untracked files', async () => {
-    const ws = '/tmp/kleron-userdata/diagnosis-workspaces/issue-42'
+    const ws = path.resolve('/tmp/kleron-userdata/diagnosis-workspaces/issue-42')
     const { service } = createMockService({
       pathExists: (p) => p === ws,
       gitRaw: async (_cwd, args) => {
@@ -298,7 +298,7 @@ describe('DiagnosisWorkspaceService', () => {
   })
 
   it('refuses to push or open a Draft PR without explicit user approval or when dirty', async () => {
-    const ws = '/tmp/kleron-userdata/diagnosis-workspaces/issue-42'
+    const ws = path.resolve('/tmp/kleron-userdata/diagnosis-workspaces/issue-42')
     const { service, runGh, gitRaw } = createMockService({
       pathExists: (p) => p === ws
     })
@@ -342,7 +342,7 @@ describe('DiagnosisWorkspaceService', () => {
   })
 
   it('pushes to fork and creates a Draft PR with Fixes #N and disclosure footer on approval', async () => {
-    const ws = '/tmp/kleron-userdata/diagnosis-workspaces/issue-42'
+    const ws = path.resolve('/tmp/kleron-userdata/diagnosis-workspaces/issue-42')
     const { service, runGh, gitRaw } = createMockService({
       pathExists: (p) => p === ws,
       runGh: vi.fn(async (args) => {
@@ -405,7 +405,7 @@ describe('DiagnosisWorkspaceService', () => {
   })
 
   it('creates a fork remote when pushing from a local checkout whose origin is upstream', async () => {
-    const ws = '/dev/kleron/.claude/worktrees/fix-issue-42'
+    const ws = path.resolve('/dev/kleron/.claude/worktrees/fix-issue-42')
     const { service, runGh, gitRaw } = createMockService({
       pathExists: (p) => p === ws,
       runGh: vi.fn(async (args) => {
