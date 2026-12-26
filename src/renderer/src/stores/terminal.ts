@@ -496,7 +496,17 @@ export const useTerminalStore = defineStore('terminal', () => {
   }
 
   function setActiveGroup(id: string): void {
-    if (getGroup(id)) activeGroupId.value = id
+    const group = getGroup(id)
+    if (!group) return
+    group.putAway = false
+    activeGroupId.value = id
+  }
+
+  /** The group's panel left with its layout. New tabs must not open in it, unseen. */
+  function putAwayGroup(id: string): void {
+    const group = getGroup(id)
+    if (group) group.putAway = true
+    if (activeGroupId.value === id) activeGroupId.value = null
   }
 
   function addPane(groupId: string): void {
@@ -544,8 +554,7 @@ export const useTerminalStore = defineStore('terminal', () => {
     const idx = groups.value.findIndex((g) => g.id === id)
     if (idx !== -1) groups.value.splice(idx, 1)
     if (activeGroupId.value === id) {
-      const last = groups.value[groups.value.length - 1] ?? null
-      activeGroupId.value = last ? last.id : null
+      activeGroupId.value = groups.value.findLast((g) => !g.putAway)?.id ?? null
     }
   }
 
@@ -738,6 +747,7 @@ export const useTerminalStore = defineStore('terminal', () => {
     setActive,
     setActivePane,
     setActiveGroup,
+    putAwayGroup,
     addPane,
     closePane,
     removeGroup,

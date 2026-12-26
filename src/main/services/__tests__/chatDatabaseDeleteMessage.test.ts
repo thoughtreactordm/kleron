@@ -283,6 +283,51 @@ describe('where a new message goes', () => {
     expect(getMessagesByConversation(PROJECT, 'conv-2').map((m) => m.sortOrder)).toEqual([5, 9])
   })
 
+  // Rows are listed in the order they were saved.
+  it.each([
+    {
+      name: 'messages saved after several were deleted go last',
+      rows: [
+        ['m0', 'user', 0],
+        ['m1', 'agent', 1],
+        ['m4', 'user', 4],
+        ['m5', 'agent', 5],
+        ['m6', 'user', 6],
+        ['m7', 'agent', 7],
+        ['new0', 'user', 6],
+        ['new1', 'agent', 7]
+      ],
+      expected: ['m0', 'm1', 'm4', 'm5', 'm6', 'm7', 'new0', 'new1']
+    },
+    {
+      name: 'a reply saved after the divider below it stays above it',
+      rows: [
+        ['u1', 'user', 0],
+        ['divider', 'system', 2],
+        ['a1', 'agent', 1],
+        ['u2', 'user', 2],
+        ['a2', 'agent', 3]
+      ],
+      expected: ['u1', 'a1', 'divider', 'u2', 'a2']
+    }
+  ])('the migration repairs a chat where $name', ({ rows, expected }) => {
+    const db = getChatDatabase(PROJECT)
+    const insert = db.prepare(
+      `INSERT INTO messages (id, conversationId, role, content, timestamp, sortOrder)
+       VALUES (?, ?, ?, ?, 't', ?)`
+    )
+    for (const [id, role, place] of rows) insert.run(id, CONV, role, `text ${id}`, place)
+    insert.run('stopped', CONV, 'system', STOP_MARKER_TOKEN.stopped, 99)
+    db.prepare("UPDATE conversations SET lastMessagePreview = 'stale' WHERE id = ?").run(CONV)
+
+    db.exec(untieSql)
+
+    expect(order()).toEqual([...expected, 'stopped'].map((id, i) => [id, i]))
+    expect(
+      db.prepare('SELECT lastMessagePreview AS p FROM conversations WHERE id = ?').get(CONV)
+    ).toEqual({ p: `text ${expected.at(-1)}` })
+  })
+
   it('does not touch rows above the place it takes', () => {
     for (const id of ['r0', 'r1', 'r2', 'r3']) add(id, 'user', id)
     add('new', 'system', 'line', ['r3'])

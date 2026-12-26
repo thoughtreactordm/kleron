@@ -1474,6 +1474,42 @@ export const useLayoutStore = defineStore('layout', () => {
     }
     // From here the live snapshot is this preset's state. Keep the slot if that did not save.
     if (persistLayout()) forgetPresetState(mode, name, projectPath)
+    closeOrphanedTerminals()
+  }
+
+  /** Panels held by a kept preset or by the other mode's layout, on screen or not. */
+  function putAwayPanelIds(): Set<string> {
+    const projectPath = currentProjectPath()
+    const ids = new Set<string>()
+    for (const mode of ['chat', 'editor'] as const) {
+      const names = [...BUILT_IN_PRESETS, ...Object.keys(customLayouts(mode))]
+      const layouts = names.map((name) => readPresetState(mode, name, projectPath))
+      if (mode !== workspaceMode.value) layouts.push(readSnapshot(mode, projectPath))
+      for (const layout of layouts) {
+        for (const id of Object.keys(layout?.panels ?? {})) ids.add(id)
+      }
+    }
+    return ids
+  }
+
+  /**
+   * A rebuild leaves an extra terminal's shells running because its layout may come back. Close
+   * the ones that neither the dock nor a layout still holds.
+   */
+  function closeOrphanedTerminals(): void {
+    const api = dockviewApi.value
+    // Mid space switch the terminals are already the next space's, and the dock is not.
+    if (!api || activeGridSpaceId() !== shownSpaceId.value) return
+    const terminals = useTerminalStore()
+    const hidden = terminals.groups.filter(
+      (g) =>
+        g.id !== PRIMARY_TERMINAL_GROUP_ID &&
+        !api.getPanel(g.id) &&
+        !poppedOutPanels.value.has(g.id)
+    )
+    if (hidden.length === 0) return
+    const kept = putAwayPanelIds()
+    for (const group of hidden) if (!kept.has(group.id)) terminals.removeGroup(group.id)
   }
 
   function activeChatIn(api: DockviewApi): string | null {
@@ -1522,6 +1558,7 @@ export const useLayoutStore = defineStore('layout', () => {
     rememberActivePreset(name)
     persistLayout()
     forgetPresetState(mode, name, currentProjectPath())
+    closeOrphanedTerminals()
   }
 
   async function deleteCustomPreset(name: string): Promise<void> {
@@ -1533,6 +1570,8 @@ export const useLayoutStore = defineStore('layout', () => {
     presetStateRev.value++
     if (activePreset.value === name) {
       await applyPreset(defaultPresetForMode())
+    } else {
+      closeOrphanedTerminals()
     }
   }
 
@@ -1594,8 +1633,12 @@ export const useLayoutStore = defineStore('layout', () => {
     const meta = PANEL_METADATA[baseId]
     if (!meta?.multiInstance || !guardPanel(baseId)) return ''
 
+    // A terminal's shells live under its id, so one held by another layout is not free.
+    const putAway = baseId === 'terminal' ? putAwayPanelIds() : null
+    const taken = (id: string): boolean =>
+      !!api.getPanel(id) || (!!putAway && (putAway.has(id) || !!useTerminalStore().getGroup(id)))
     let n = 2
-    while (api.getPanel(`${baseId}-${n}`)) n++
+    while (taken(`${baseId}-${n}`)) n++
     const id = `${baseId}-${n}`
 
     let position: Parameters<typeof api.addPanel>[0]['position']
@@ -2207,6 +2250,11 @@ export const useLayoutStore = defineStore('layout', () => {
     }
     const api = dockviewApi.value
     if (!api) return
+    // Another terminal would not show the tab that was asked for.
+    if (useTerminalStore().getGroup(panelId)?.putAway) {
+      ensureInstancePanel(panelId)
+      return
+    }
     const existing = findMountedPanel(api, panelId)
     if (existing) {
       expandRailOf(api, existing)

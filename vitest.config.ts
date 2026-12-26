@@ -75,7 +75,12 @@ export default defineConfig(async () => {
               deps: {
                 // Nuxt UI's components import `.vue`/css that only the Vite
                 // transform understands.
-                inline: ['@nuxt/ui', 'codemirror-json-schema', 'json-schema-library']
+                inline: [
+                  '@nuxt/ui',
+                  'codemirror-json-schema',
+                  'dockview-vue',
+                  'json-schema-library'
+                ]
               }
             }
           }
