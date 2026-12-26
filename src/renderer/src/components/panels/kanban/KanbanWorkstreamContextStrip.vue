@@ -59,7 +59,7 @@
           variant="outline"
           size="sm"
           :label="workstream.ticket?.key ?? workstream.ticketKey"
-          class="font-mono"
+          class="tabular-nums"
         />
         <UButton
           v-if="workstream.ticket?.hasDrift"
@@ -177,7 +177,7 @@
                 v-if="dependencies.length > 0"
                 class="flex flex-wrap items-center gap-1.5"
               >
-                <span class="type-micro text-dimmed">Depends on:</span>
+                <span class="type-supporting text-muted">Depends on:</span>
                 <UBadge
                   v-for="dep in dependencies"
                   :key="dep.tag"

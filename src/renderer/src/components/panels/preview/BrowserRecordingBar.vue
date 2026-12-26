@@ -55,11 +55,11 @@
           class="size-2 rounded-full bg-error animate-pulse shrink-0"
           aria-hidden="true"
         />
-        <span class="type-micro font-medium text-default shrink-0">
+        <span class="text-xs font-medium text-default shrink-0">
           {{ recordingLabel }}
         </span>
         <span
-          class="type-micro font-mono tabular-nums text-muted shrink-0"
+          class="text-xs tabular-nums text-muted shrink-0"
           data-testid="recording-elapsed"
         >
           {{ elapsedSec }}s / {{ maxSeconds }}s

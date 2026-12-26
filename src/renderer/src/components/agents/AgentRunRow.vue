@@ -110,7 +110,7 @@
               :text="group.models.join(', ')"
               :disabled="extraModels === 0"
             >
-              <span class="min-w-0 shrink-999 truncate font-mono text-dimmed">
+              <span class="min-w-0 shrink-999 truncate text-muted">
                 {{ primaryModel }}<template v-if="extraModels"> +{{ extraModels }}</template>
               </span>
             </UTooltip>

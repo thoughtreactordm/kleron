@@ -28,7 +28,7 @@
         <!-- The branch truncates, then gives way entirely below 16rem. -->
         <span
           v-if="branch"
-          class="type-micro font-mono text-muted min-w-0 hidden @3xs:flex items-center gap-0.5"
+          class="text-xs font-mono text-muted min-w-0 hidden @3xs:flex items-center gap-0.5"
         >
           <UIcon
             name="i-tabler-git-branch"

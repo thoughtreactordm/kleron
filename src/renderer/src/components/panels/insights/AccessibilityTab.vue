@@ -279,7 +279,7 @@
           </div>
 
           <div class="flex items-center gap-2 min-w-0 flex-wrap">
-            <span class="type-micro font-mono text-muted truncate max-w-full">
+            <span class="text-xs font-mono text-muted truncate max-w-full">
               {{ finding.selector }}
             </span>
 

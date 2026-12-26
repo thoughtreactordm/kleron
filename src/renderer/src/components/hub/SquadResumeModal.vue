@@ -33,7 +33,7 @@
                 class="shrink-0"
               />
             </div>
-            <div class="type-micro truncate text-muted">
+            <div class="type-supporting truncate text-muted">
               <template v-if="!familiarId">{{ nameFor(job.familiar) }} · </template>
               {{ spaceName(job) }}
             </div>

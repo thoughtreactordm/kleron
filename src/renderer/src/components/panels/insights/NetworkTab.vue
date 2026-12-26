@@ -137,12 +137,12 @@
         </UTooltip>
       </template>
 
-      <p class="type-micro break-all font-mono leading-relaxed text-info">
+      <p class="text-xs break-all font-mono leading-relaxed text-info">
         {{ net(selected).url }}
       </p>
       <pre
         v-if="net(selected).failureText"
-        class="type-micro whitespace-pre-wrap wrap-break-word rounded-md bg-muted p-2 font-mono text-error"
+        class="text-xs whitespace-pre-wrap wrap-break-word rounded-md bg-muted p-2 font-mono text-error"
         >{{ net(selected).failureText }}</pre>
       <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
         <template

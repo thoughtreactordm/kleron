@@ -30,7 +30,7 @@
             v-model="pullInput"
             placeholder="Pull a model…"
             size="sm"
-            class="flex-1 font-mono"
+            class="flex-1"
             aria-label="Model to pull, e.g. qwen2.5-coder:7b"
             @keydown.enter="pullSubmit"
           />
@@ -68,7 +68,7 @@
 
       <template #name-cell="{ row }">
         <div class="min-w-0">
-          <p class="truncate font-mono text-sm">{{ row.original.id }}</p>
+          <p class="truncate text-sm">{{ row.original.id }}</p>
           <div
             v-if="row.original.pull?.status === 'pulling'"
             class="mt-1 flex items-center gap-2"
@@ -163,8 +163,8 @@
     >
       <template #body>
         <p class="text-sm">
-          Remove <span class="font-mono">{{ deleteTarget }}</span> from this machine? Using it again
-          means downloading it again.
+          Remove <span class="font-medium">{{ deleteTarget }}</span> from this machine? Using it
+          again means downloading it again.
         </p>
       </template>
       <template #footer>

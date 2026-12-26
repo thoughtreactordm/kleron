@@ -51,7 +51,7 @@
                 variant="outline"
                 size="sm"
                 :label="parsedUrl.key"
-                class="font-mono"
+                class="tabular-nums"
               />
               <span
                 v-if="parsedUrl.provider === 'link'"
@@ -182,9 +182,9 @@
                   <UBadge
                     color="neutral"
                     variant="outline"
-                    size="xs"
+                    size="sm"
                     :label="item.key"
-                    class="shrink-0 font-mono"
+                    class="shrink-0 tabular-nums"
                   />
                   <span class="type-item-title min-w-0 flex-1 truncate text-default">
                     {{ item.title }}

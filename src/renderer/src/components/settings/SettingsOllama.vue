@@ -168,7 +168,7 @@
     </template>
 
     <template #crumb="{ id }">
-      <span class="truncate font-mono">{{ id }}</span>
+      <span class="truncate">{{ id }}</span>
     </template>
 
     <template #actions="{ id }">

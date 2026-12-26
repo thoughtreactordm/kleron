@@ -56,7 +56,18 @@ const polishRoles = {
         soft: 'fx-chip',
         subtle: 'fx-chip'
       },
-      color: colorClasses
+      color: colorClasses,
+      // Nuxt UI defaults xs/sm badges to 8px/10px arbitrary sizes that ignore
+      // --kleron-type-base-size; floor them to --type-size-micro (11px) while
+      // keeping them visually compact beside 12px/14px text.
+      size: {
+        xs: {
+          base: 'text-[length:var(--type-size-micro)] leading-3 px-1 py-0.5 gap-1 rounded-sm'
+        },
+        sm: {
+          base: 'text-[length:var(--type-size-micro)] leading-3.5 px-1.5 py-0.5 gap-1 rounded-sm'
+        }
+      }
     }
   },
   kbd: {
@@ -254,7 +265,7 @@ export const nuxtUiOptions: Parameters<typeof ui>[0] = {
     header: {
       slots: {
         root: 'fx-header',
-        title: 'text-md font-bold font-mono'
+        title: 'text-md font-bold'
       }
     },
     ...polishRoles

@@ -226,7 +226,7 @@
           :text="quickAddWorkstreamMeta.tooltip"
         >
           <span
-            class="ml-auto inline-flex min-w-0 items-center gap-1 type-micro text-muted"
+            class="ml-auto inline-flex min-w-0 items-center gap-1 text-xs font-medium text-toned"
             data-column-quick-add-workstream
           >
             <span
@@ -234,7 +234,7 @@
               :style="workstreamDotStyle(quickAddWorkstreamMeta.color)"
               aria-hidden="true"
             />
-            <span class="truncate font-mono">{{ quickAddWorkstreamMeta.tag }}</span>
+            <span class="truncate">{{ quickAddWorkstreamMeta.tag }}</span>
           </span>
         </UTooltip>
       </div>

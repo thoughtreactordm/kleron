@@ -38,7 +38,7 @@
           size="sm"
           variant="subtle"
           color="neutral"
-          class="shrink-0 font-mono"
+          class="shrink-0 tabular-nums"
         />
       </span>
       <span class="mt-0.5 block truncate text-xs text-muted">

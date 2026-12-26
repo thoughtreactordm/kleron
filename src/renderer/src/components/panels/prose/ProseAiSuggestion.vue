@@ -82,7 +82,7 @@
           />
           <span
             v-if="suggestion.model"
-            class="ml-auto truncate font-mono text-xs text-dimmed"
+            class="ml-auto truncate text-xs text-muted"
             >{{ suggestion.model }}</span
           >
         </template>

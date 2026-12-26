@@ -33,9 +33,9 @@
               />
               <span
                 v-if="card.workstreamId"
-                class="type-supporting shrink-0 font-mono text-muted bg-elevated rounded-sm px-1 py-0.5 leading-none"
+                class="text-xs font-medium shrink-0 tabular-nums text-toned bg-elevated rounded-sm px-1.5 py-0.5 leading-none"
               >
-                [{{ card.workstreamId }}]
+                {{ card.workstreamId }}
               </span>
               <UBadge
                 v-if="card.status"

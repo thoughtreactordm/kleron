@@ -12,14 +12,14 @@
         size="xs"
         :trailing-icon="open ? 'i-tabler-chevron-up' : 'i-tabler-chevron-down'"
         :aria-expanded="open"
-        class="font-mono text-xs text-muted"
+        class="text-xs text-muted tabular-nums"
         @click="open = !open"
       >
         {{ label }}
       </UButton>
       <span
         v-else
-        class="flex items-center gap-1.5 font-mono text-xs text-muted"
+        class="flex items-center gap-1.5 text-xs text-muted tabular-nums"
       >
         <UIcon
           name="i-tabler-fold"

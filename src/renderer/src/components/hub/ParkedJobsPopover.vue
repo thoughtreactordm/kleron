@@ -47,7 +47,7 @@
                   class="shrink-0"
                 />
               </div>
-              <div class="type-micro truncate text-muted">
+              <div class="type-supporting truncate text-muted">
                 <template v-if="!familiar">{{ nameFor(job.familiar) }} · </template>
                 {{ spaceName(job) }} · {{ clock(job.createdAt) }}
               </div>

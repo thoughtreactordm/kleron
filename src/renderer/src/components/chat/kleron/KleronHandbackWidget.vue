@@ -9,7 +9,7 @@
       <template v-if="spec.askKind === 'post'">
         <span
           v-if="spec.subject"
-          class="font-mono text-xs"
+          class="font-medium text-xs"
           >{{ spec.subject }}</span
         >
         {{ spec.subject ? 'waits' : 'Posting waits' }} for you: posting as you.

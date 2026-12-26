@@ -23,7 +23,9 @@ async function scan(directory) {
           'legacy section label',
           /text-(?:xs|\[[^\]]+\])[^"'\n]*(?:uppercase[^"'\n]*tracking-|tracking-[^"'\n]*uppercase)/g
         ],
-        ['legacy 14px emphasis', /text-sm[^"'\n]*font-(?:medium|semibold)/g]
+        ['legacy 14px emphasis', /text-sm[^"'\n]*font-(?:medium|semibold)/g],
+        ['micro monospace', /(?:type-micro[^"'\n]*font-mono|font-mono[^"'\n]*type-micro)/g],
+        ['micro badge', /<UBadge\b[^>]*\btype-micro\b[^>]*>/g]
       )
     }
 

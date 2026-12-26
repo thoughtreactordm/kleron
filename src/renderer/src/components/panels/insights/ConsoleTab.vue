@@ -98,7 +98,7 @@
           >
             <span
               v-if="sourceLabel(entry.event)"
-              class="type-micro min-w-0 truncate font-mono tabular-nums text-dimmed"
+              class="text-xs min-w-0 truncate font-mono tabular-nums text-dimmed"
               >{{ sourceLabel(entry.event) }}</span
             >
             <span class="type-micro shrink-0 whitespace-nowrap tabular-nums text-dimmed">
@@ -160,13 +160,13 @@
           />
           <span
             v-if="sourceLabel(selected)"
-            class="type-micro truncate font-mono text-muted"
+            class="text-xs truncate font-mono text-muted"
           >
             {{ sourceLabel(selected) }}
           </span>
         </div>
         <pre
-          class="type-micro whitespace-pre-wrap wrap-break-word rounded-md bg-muted p-2 font-mono leading-relaxed text-default"
+          class="text-xs whitespace-pre-wrap wrap-break-word rounded-md bg-muted p-2 font-mono leading-relaxed text-default"
           >{{ selected.detail.args.join(' ') }}</pre>
         <StackTrace
           v-if="selected.detail.stackTrace"
@@ -186,7 +186,7 @@
           />
           <span
             v-if="sourceLabel(selected)"
-            class="type-micro truncate font-mono text-muted"
+            class="text-xs truncate font-mono text-muted"
           >
             {{ sourceLabel(selected)
             }}<template v-if="selected.detail.columnNumber !== undefined"
@@ -195,7 +195,7 @@
           </span>
         </div>
         <pre
-          class="type-micro whitespace-pre-wrap wrap-break-word rounded-md bg-muted p-2 font-mono leading-relaxed text-error"
+          class="text-xs whitespace-pre-wrap wrap-break-word rounded-md bg-muted p-2 font-mono leading-relaxed text-error"
           >{{ selected.detail.message }}</pre>
         <StackTrace
           v-if="selected.detail.stackTrace"
