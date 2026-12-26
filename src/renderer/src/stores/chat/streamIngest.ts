@@ -421,6 +421,7 @@ export function createStreamIngest(c: StreamIngestContext) {
       agentLabel,
       agentIcon,
       brand,
+      model: model || undefined,
       parts: [],
       streaming: true
     }
@@ -472,6 +473,7 @@ export function createStreamIngest(c: StreamIngestContext) {
     const convKey = ownerKeyOf(terminalId)
     if (!convKey || convKey === DRAFT_KEY || isExecutorSessionId(convKey)) return
     const activity = agentActivity.get(convKey)
+    const brand = activity?.brand ?? ensureConvState(convKey).chatSession.brand
     // A placeholder names no model, so it must not replace the conversation's.
     const reported = displayableModel(hint?.model)
     const model = reported ?? activity?.model ?? ''
@@ -484,12 +486,9 @@ export function createStreamIngest(c: StreamIngestContext) {
     // session sends its agent's label), else the reported id. With no reported
     // model (empty or a placeholder) that last label is the best name there is.
     const label = reported
-      ? (modelLabel(reported, activity?.brand) ??
-        eventLabel ??
-        shortModelLabel(reported) ??
-        'Agent')
+      ? (modelLabel(reported, brand) ?? eventLabel ?? shortModelLabel(reported) ?? 'Agent')
       : (activity?.agentLabel ?? eventLabel ?? 'Agent')
-    startAgentMessage(terminalId, label, activity?.agentIcon, model, activity?.brand)
+    startAgentMessage(terminalId, label, activity?.agentIcon, model, brand)
   }
 
   /**
@@ -693,6 +692,8 @@ export function createStreamIngest(c: StreamIngestContext) {
   function relabelStreamingMessage(terminalId: string, model: string | undefined): void {
     const found = findStreamingMessage(terminalId)
     if (!found) return
+    const reported = displayableModel(model)
+    if (reported) found.msg.model = reported
     const label = modelLabel(model, found.msg.brand)
     if (label && label !== found.msg.agentLabel) found.msg.agentLabel = label
   }

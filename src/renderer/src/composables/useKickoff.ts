@@ -513,7 +513,13 @@ export function useKickoff() {
       }
 
       if (prompt) {
-        chatStore.startAgentMessage(terminalId, agent.label, agent.icon, agent.model ?? '')
+        chatStore.startAgentMessage(
+          terminalId,
+          agent.label,
+          agent.icon,
+          agent.model ?? '',
+          agent.brand
+        )
         const sent = await window.api.claudeStreamSendUser(convId, prompt)
         if (!sent) {
           chatStore.completeAgentMessage(terminalId, false, 'error')
@@ -714,7 +720,7 @@ export function useKickoff() {
       appStore.isTerminalPanelOpen = true
     }
 
-    chatStore.startAgentMessage(tabId, agent.label, agent.icon, agent.model ?? '')
+    chatStore.startAgentMessage(tabId, agent.label, agent.icon, agent.model ?? '', agent.brand)
 
     return tabId
   }
@@ -864,7 +870,13 @@ export function useKickoff() {
           return { status: 'error', message: 'Kickoff message could not be saved' }
         }
 
-        chatStore.startAgentMessage(terminalId, agent.label, agent.icon, agent.model ?? '')
+        chatStore.startAgentMessage(
+          terminalId,
+          agent.label,
+          agent.icon,
+          agent.model ?? '',
+          agent.brand
+        )
         const sent = await window.api.claudeStreamSendUser(conversationId, payload)
         if (!sent) {
           chatStore.completeAgentMessage(terminalId, false, 'error')
@@ -1051,7 +1063,13 @@ export function useKickoff() {
         chatStore.markPersistentStream(conversationId)
         chatStore.clearSessionEndState(conversationId)
 
-        chatStore.startAgentMessage(terminalId, agent.label, agent.icon, agent.model ?? '')
+        chatStore.startAgentMessage(
+          terminalId,
+          agent.label,
+          agent.icon,
+          agent.model ?? '',
+          agent.brand
+        )
         const sent = await window.api.claudeStreamSendUser(conversationId, prompt)
         if (!sent) {
           chatStore.completeAgentMessage(terminalId, false, 'error')

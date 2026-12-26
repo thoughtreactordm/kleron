@@ -149,6 +149,8 @@ function summarizePartText(part: ChatMessagePart): string | null {
     }
     case 'handoff-link':
       return `[continued ${part.direction === 'from' ? 'from' : 'in'}: ${part.conversationTitle}]`
+    case 'handoff-divider':
+      return `[handed off from ${part.fromAgentLabel} to ${part.toAgentLabel} (${part.mode}, ${part.turnsIncluded} turns)]`
     case 'tool-use':
     case 'tool-result':
       return null

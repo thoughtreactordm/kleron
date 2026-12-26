@@ -1,9 +1,9 @@
 ---
 title: 'Spec: Seamless Mid-Chat Agent Switching & Handoff'
 created: '2026-12-23T21:03:04.635Z'
-updated: '2026-12-23T21:03:04.635Z'
+updated: '2026-12-26T18:08:34.942Z'
 ---
-**Status:** Draft · 2026-12-23 · Related to [[spec-chat-compaction]], [[spec-fresh-threaded-chats]], [[spec-codex-app-server]], [[spec-experience-modes]]
+**Status:** Design Locked · **WS73** · 2026-12-26 · Related to [[spec-chat-compaction]], [[spec-fresh-threaded-chats]], [[spec-codex-app-server]], [[spec-experience-modes]]
 
 ---
 
@@ -26,15 +26,15 @@ Despite that plumbing, switching agents mid-chat currently feels discouraged and
 
 ---
 
-## 2. Proposed Design Decisions
+## 2. Locked Design Decisions
 
 | ID | Decision | Details |
 | --- | --- | --- |
-| **AH1** | **Seamless switch by default** | Switching agent or model in the composer never interrupts the user with a warning dialog once handoff is active. `chat.warnOnAgentSwitch` defaults to `false` (kept as an opt-in power-user guard rather than deleted, with updated copy explaining that context carries over via Kleron handoff instead of native resume). |
-| **AH2** | **Structured transcript handoff (`chatHandoff.ts`)** | Replace the renderer's text-only `buildContextEnrichedPrompt` with a single main-process builder (`src/main/services/chatHandoff.ts`) that reads `messages` + `message_parts` from `chat.db` starting after the latest `chat_compaction_checkpoints` row (if any). Serialize both prose and compact summaries of structured parts (tool calls & outcomes, edited files/diffs, active plan, artifact refs, pinned context/kanban cards, image descriptors) with explicit per-turn agent attribution (`agent="Claude Opus"`) and honest handoff framing. |
-| **AH3** | **Hybrid verbatim + auto-brief budget** | Compounding context across multiple switches is supported directly. When the serialized handoff transcript fits within `chat.handoff.verbatimTokenBudget` (default `40_000` estimated tokens, capped at 60% of the target model's context window when known), inject it **verbatim** with zero extra LLM latency. When it exceeds the budget — or when `chat.handoff.mode === 'summary'` — condense older turns via `hostCompletion` (reusing the CC5/CC7 summarizer, with local Ollama and deterministic `plainDigest` fallbacks) while keeping the last `chat.handoff.keepRecentTurns` (default `4`) turns verbatim. |
+| **AH1** | **Seamless switch — remove warning modal & setting** | Switching agent or model in the composer always applies immediately without a confirmation dialog. Remove `AgentSwitchWarningDialog.vue`, its wiring in `Chat.vue`, and the `chat.warnOnAgentSwitch` setting completely (`types.ts`, `defaults.ts`, `metadata.ts`, `SettingsChat.vue`). |
+| **AH2** | **Structured transcript handoff (`chatHandoff.ts`)** | Replace the renderer's text-only `buildContextEnrichedPrompt` with a single main-process builder (`src/main/services/chatHandoff.ts`) that reads `messages` + `message_parts` from `chat.db` starting after the latest `chat_compaction_checkpoints` row (if any). Serialize both prose and compact summaries of structured parts (tool calls & outcomes, edited files/diffs, active plan, artifact refs, pinned context/kanban cards, image descriptors) with explicit per-turn agent attribution (`agent="Claude Opus"`) and honest handoff framing. Exclude `thinking` blocks in v1. |
+| **AH3** | **Hybrid verbatim + auto-brief budget (`40k` default)** | Compounding context across multiple switches is supported directly. When the serialized handoff transcript fits within `chat.handoff.verbatimTokenBudget` (default `40_000` estimated tokens, capped at 60% of the target model's context window when known), inject it **verbatim** with zero extra LLM latency. When it exceeds the budget — or when `chat.handoff.mode === 'summary'` — condense older turns via `hostCompletion` (reusing the CC5/CC7 summarizer, with local Ollama and deterministic `plainDigest` fallbacks) while keeping the last `chat.handoff.keepRecentTurns` (default `4`) turns verbatim. |
 | **AH4** | **Per-session watermarks & A → B → A delta catch-up** | Record `lastSyncedMessageId` per brand inside `conversations.session_ids` (key `<brand>SyncedMsgId`). When returning to a previously used agent (`A → B → A`) whose native session is still resumable, resume A's native session **and** prepend only the intervening delta turns (`messages` after `<brand>SyncedMsgId`) in `<intervening_turns>…</intervening_turns>`. If A's resume fails (`lostResume` or dead handshake), fall back cleanly to a full handoff (`AH2`/`AH3`). |
-| **AH5** | **Same-brand cross-model native resume** | Add `resumeAcrossModels?: boolean` to `AdapterCapabilities` (`src/shared/adapters/types.ts`). When switching models within the same brand and `resumeAcrossModels` is `true` (and no intervening turns from another brand exist, or combined with `AH4` delta catch-up), reuse `sessionIds[brand]` with the new `--model` flag directly — zero context loss and zero replay overhead. Brands that cannot resume across models fall through to `AH2`/`AH3`. |
+| **AH5** | **Same-brand cross-model native resume (probe-gated)** | Add `resumeAcrossModels?: boolean` to `AdapterCapabilities` (`src/shared/adapters/types.ts`). When switching models within the same brand and `resumeAcrossModels` is `true` (and no intervening turns from another brand exist, or combined with `AH4` delta catch-up), reuse `sessionIds[brand]` with the new `--model` flag directly — zero context loss and zero replay overhead. Run a live CLI probe for Claude, Codex App Server, Kiro, and Antigravity in Wave 3 before enabling the flag per adapter; unverified or unsupported brands fall through cleanly to `AH2`/`AH3`. |
 | **AH6** | **Unified CLI / ACP / HTTP fidelity** | `HttpAgenticSession.hydrate()` (`src/main/adapters/http-agentic/session.ts`) already hydrates from `chat.db` + latest checkpoint. Reuse `chatHandoff.ts`'s part-summary formatter during hydration for assistant messages produced by non-HTTP brands (which lack native OpenAI-style `tool_calls` message arrays), so switching `CLI → HTTP → CLI` preserves tool and artifact awareness in both directions. |
 | **AH7** | **Non-destructive `handoff-divider` timeline part** | Record each executed switch as a `handoff-divider` part in `message_parts` (same non-destructive pattern as `CompactionDividerPart` in `src/shared/chat.ts`), persisted on a standalone `role: 'system'` row immediately before the turn that carries the handoff. Renders as a collapsible hairline divider (`Handed off to Codex · 12 turns carried over`) showing mode, token estimate, and an expandable preview of the exact context injected. |
 | **AH8** | **Persist `brand` & `model` per message (Migration `032`)** | Add nullable `agent_brand` and `agent_model` columns to `messages` in `032_message_agent_identity.sql` (latest shipped migration is `031_unfinished_messages.sql`). Avoids fuzzy-matching `agent_label` when building attribution, computing watermarks, or deciding whether a prior turn belonged to the same brand after an app restart. |
@@ -62,12 +62,11 @@ export interface AdapterCapabilities {
 }
 ```
 
-Initial conservative defaults (each verified by a live CLI probe before flipping to `true`):
-- `claude`: candidate `true` (`--resume <id> --model <new>`)
-- `openai` (Codex App Server): verify whether `thread/resume` accepts a changed `model` parameter
-- `antigravity` / `kiro` / `muse`: verify whether `session/load` + `setConfigOption('model', ...)` preserves context cleanly
-- `cursor`: `false` until verified
-- HTTP brands (`ollama`, `openrouter`, `kimi`, `vercel-gateway`): stateless re-hydration (`AH6`), so cross-model within the same brand already works natively via `chat.db`
+Rollout defaults:
+- Starts unset (`false`) on all static descriptors in Wave 1.
+- Wave 3 (`WS73-5`) runs a live probe per CLI — **Claude**, **Codex App Server**, **Kiro**, and **Antigravity** — and flips `resumeAcrossModels: true` only for brands verified to resume cleanly on the new model without losing context.
+- `cursor` stays `false` until verified.
+- HTTP brands (`ollama`, `openrouter`, `kimi`, `vercel-gateway`) re-hydrate statelessly from `chat.db` (`AH6`), so cross-model within the same brand already works natively.
 
 ### 3.2 `conversations.session_ids` Watermark Keys
 
@@ -184,7 +183,7 @@ Each message renders its prose plus concise structural markers (keeping token co
 | `ChatMessagePart` | Serialization in Handoff Transcript |
 | --- | --- |
 | `text` / `content` | Verbatim text (applying `agentContentForHistory` placeholder normalization). |
-| `thinking` | **Omitted** by default (internal scratchpad, high token noise, cross-vendor reasoning leaks poorly). |
+| `thinking` | **Excluded** (locked for v1 — internal scratchpad adds token noise and leaks poorly across vendors). |
 | `tool-use` + matching `tool-result` | Single compact line per call: `[tool: Edit src/foo.ts → ok]` or `[tool: Bash "npm test" → exit 1: <first 200 chars of error>]`. Read/grep/search calls collapse to `[tool: Read src/a.ts, src/b.ts]`. Never inline raw multi-KB stdout. |
 | `diff-card` | `[diff: modified src/a.ts (+14/-3), src/b.ts (+2/-1)]` (file list + line deltas, not full patch text — the new agent can read current files directly on disk). |
 | `plan` | Include the **most recent** plan's title and step statuses (`[x]`/`[ ]`) verbatim; older superseded plans collapse to one line. |
@@ -265,7 +264,7 @@ Your earlier context in this session is still intact; incorporate these interven
 - **Slash commands right after switching:** If the user switches agents and immediately runs `/compact` or `/review`:
   - `/compact` on a brand-new (unresumed) session keeps the existing guard (`useChatSend.ts:431–443`) — there is no native session to compact yet, and `owedHandoff` remains queued for the next real message.
   - `/review` (native Codex review) must keep the slash command first in the prompt; defer `owedHandoff` to the next non-slash turn (same pattern as `owedMoveNote`).
-- **Compaction inside Agent A, then switch to Agent B:** If Agent A ran native `/compact` (Claude/Codex/Antigravity) which emitted `CompactionDividerPart` *without* an HTTP `chat_compaction_checkpoints` row, `chatHandoff.ts` still has the full persisted messages in `chat.db` and applies `AH3`'s budget/summary threshold automatically. If the divider *did* capture a `summary` (from CC1/CC5), `chatHandoff.ts` can treat that divider as a floor just like a checkpoint.
+- **Compaction inside Agent A, then switch to Agent B:** If Agent A ran native `/compact` (Claude/Codex/Antigravity) which emitted `CompactionDividerPart` *without* an HTTP `chat_compaction_checkpoints` row, `chatHandoff.ts` still has the full persisted messages in `chat.db` and applies `AH3`'s budget/summary threshold automatically. If the divider *did* capture a `summary` (from CC1/CC5), `chatHandoff.ts` treats that divider as a floor just like a checkpoint.
 - **Unfinished messages & app crash:** Rows with `unfinished = 1` are skipped by `chatHandoff.ts`, and watermarks (`<brand>SyncedMsgId`) only advance on persisted finished turns, so a mid-turn crash never falsely marks a turn as synced.
 - **One-shot (`useKickoff.ts`) path:** Keep the same `chat:buildHandoffContext` helper available for non-stream adapters (`multiTurn === 'prompt-replay'`) so there is never a second divergent transcript formatter.
 
@@ -275,7 +274,7 @@ Your earlier context in this session is still intact; incorporate these interven
 
 ### 6.1 Composer & Switch Flow (`Chat.vue`, `AgentSelectorBar.vue`)
 
-- **No blocking modal by default (`AH1`):** Selecting another agent or model in `AgentSelectorBar.vue` immediately calls `applyAgentSwitch(id)` (ending the old live session cleanly) without popping `AgentSwitchWarningDialog.vue` unless `chat.warnOnAgentSwitch` is explicitly enabled.
+- **No blocking modal (`AH1`):** Selecting another agent or model in `AgentSelectorBar.vue` immediately calls `applyAgentSwitch(id)` (ending the old live session cleanly). Delete `src/renderer/src/components/chat/AgentSwitchWarningDialog.vue` and remove its template mount, import, reactive state (`agentSwitchWarningOpen`, `pendingAgentSwitch`), and handlers (`confirmAgentSwitch`, `cancelAgentSwitch`) from `Chat.vue`.
 - **Subtle pending-handoff hint:** When the composer agent differs from the last agent that spoke in the thread (and the conversation has prior turns), show a compact muted chip/hint near the composer footer (e.g. `Handoff from Claude Opus ready` with a `UTooltip` explaining verbatim vs. delta vs. native model resume, and an optional click to preview the payload). Disappears automatically once the turn dispatches.
 
 ### 6.2 `HandoffDividerRow.vue` (`src/renderer/src/components/chat/HandoffDividerRow.vue`)
@@ -296,35 +295,26 @@ Mirrors `CompactionDividerRow.vue` for visual consistency (Nuxt UI v4 primitives
 
 **Settings (`src/shared/settings/types.ts`, `defaults.ts`, `metadata.ts` + `SettingsChat.vue`):**
 
+- **Remove:** `chat.warnOnAgentSwitch` (from `types.ts`, `defaults.ts`, `metadata.ts`, and `SettingsChat.vue`).
+- **Add:**
+
 | Key | Type | Default | `tier` | Description |
 | --- | --- | --- | --- | --- |
 | `chat.handoff.enabled` | `boolean` | `true` | `{ min: 'lite' }` | Automatically carry conversation context when switching agents mid-chat. |
 | `chat.handoff.mode` | `'auto' \| 'verbatim' \| 'summary'` | `'auto'` | `{ values: { lite: 'auto' } }` | How context is carried on switch: `auto` sends verbatim under budget and summarizes above it. |
 | `chat.handoff.verbatimTokenBudget` | `number` | `40000` | `'ungated'` _(sub-setting of `chat.handoff.enabled`)_ | Max estimated tokens to inject verbatim before switching to a summarized brief + recent tail. |
 | `chat.handoff.keepRecentTurns` | `number` | `4` | `'ungated'` _(sub-setting of `chat.handoff.enabled`)_ | Number of most recent turns kept verbatim when a handoff is summarized. |
-| `chat.warnOnAgentSwitch` | `boolean` | `false` _(was `true`)_ | `'ungated'` _(existing key)_ | Show a confirmation dialog before switching agents in an active chat. |
 
 _Experience modes:_ Seamless mid-chat handoff (`chat.handoff.enabled`) and `HandoffDividerRow.vue` are available from `lite` onward so every user gets predictable agent switching. Mode/budget tuning controls sit under an advanced/collapsible row in `SettingsChat.vue`. Record the tier calls in `spec-experience-modes`.
 
 ---
 
-## 7. Open Questions to Lock Before Cutting Cards
+## 7. Workstream & Card Cut (**WS73**, `ws73/integration`)
 
-1. **Same-brand `--resume` + `--model` verification:** Before enabling `resumeAcrossModels: true` on Claude, Codex App Server, or ACP adapters, run a quick live probe per CLI confirming the resumed session genuinely answers on the new model without dropping history or erroring.
-2. **Default `chat.warnOnAgentSwitch` behavior:** Should existing users who never touched `chat.warnOnAgentSwitch` automatically inherit the new `false` default (since it wasn't explicitly overridden in their saved settings file), or should we remove the dialog altogether? _(Recommended: keep the setting with default `false` so users who want an explicit confirmation gate can still opt in.)_
-3. **Default verbatim token budget (`40_000` vs. `60_000`):** `40k` tokens keeps handoffs fast and comfortable even for 64k–128k local/smaller models while covering 90% of typical coding chats verbatim. Confirm whether you want a higher ceiling (e.g. `60k`–`80k`) since context compounding is acceptable.
-4. **Thinking blocks:** Spec excludes `thinking` parts from handoff transcripts by default to avoid token bloat and cross-vendor reasoning leakage. Confirm no opt-in toggle is needed for v1.
-
----
-
-## 8. Proposed Workstream & Card Cut
-
-Ready to cut once §7 is locked (incremental waves with zero file-overlap hazards across parallel cards):
-
-| Wave | Card | Proposed Branch | Scope |
+| Wave | Card | Branch | Scope |
 | --- | --- | --- | --- |
-| **Wave 1 — Foundation** | **Card 1** | `<ws>/handoff-schema-and-teardown` | Migration `032_message_agent_identity.sql` (`agent_brand`, `agent_model`); update `ChatDatabase.ts` & `src/shared/chatDb.ts`; add `HandoffDividerPart` to `src/shared/chat.ts`, `resumeAcrossModels` to `src/shared/adapters/types.ts`, and `src/shared/chatHandoff.ts`; harden `AgentSessionService.start()` cross-brand teardown (`AH9`); add `handoff` diagnostics tag to `docs/DIAGNOSTICS.md`. |
-| **Wave 1 — Core Builder** | **Card 2** _(after Card 1)_ | `<ws>/handoff-context-builder` | Implement `src/main/services/chatHandoff.ts` (checkpoint floor, part-aware serialization, verbatim vs. hybrid `hostCompletion`/Ollama/`plainDigest` summary, delta slicing); register `chat:buildHandoffContext` IPC + preload bridge; reuse part-summary helper in `HttpAgenticSession.hydrate()` (`AH6`); unit tests covering all part types, checkpoints, budgets, and degradation. |
-| **Wave 2 — Send & Watermarks** | **Card 3** _(after Card 2)_ | `<ws>/handoff-send-and-watermarks` | Persist `<brand>SyncedMsgId` watermarks in `stores/chat/turns.ts`; update `resumeSessionFor` for `resumeAcrossModels` (`AH5`); wire `useChatSend.ts` (`streamSessionKickoff` + `owedHandoff` + `handoff-divider` persistence) and `useKickoff.ts`; replace `buildContextEnrichedPrompt`; unit tests for A→B, A→B→A delta, lost-resume fallback, Stop-during-spawn, and slash-command deferral. |
-| **Wave 2 — UI & Settings** | **Card 4** _(after Card 1, parallel with Card 3)_ | `<ws>/handoff-ui-and-settings` | Add `chat.handoff.*` settings + flip `chat.warnOnAgentSwitch` default to `false` (`types.ts`, `defaults.ts`, `metadata.ts`, `SettingsChat.vue`, `modes.test.ts`); update `AgentSwitchWarningDialog.vue` copy; build `HandoffDividerRow.vue` and wire into `ChatMessageItem.vue`; add pending-handoff composer hint and `Chat: Preview Next Handoff Context` palette entry. |
-| **Wave 3 — CLI Probes & E2E** | **Card 5** _(after Cards 3 & 4)_ | `<ws>/handoff-cli-probes` | Live verification spike for `resumeAcrossModels` on Claude, Codex App Server, Kiro, and Antigravity; enable verified flags in `src/shared/adapters/*.ts`; update `spec-experience-modes` tier table; end-to-end verification across Claude ↔ Codex ↔ Antigravity ↔ Ollama switches. |
+| **Wave 1 — Foundation** | **WS73-1** | `ws73/handoff-schema-and-teardown` | Migration `032_message_agent_identity.sql` (`agent_brand`, `agent_model`); update `ChatDatabase.ts` & `src/shared/chatDb.ts`; add `HandoffDividerPart` to `src/shared/chat.ts`, `resumeAcrossModels` to `src/shared/adapters/types.ts`, and `src/shared/chatHandoff.ts`; harden `AgentSessionService.start()` cross-brand teardown (`AH9`); add `handoff` diagnostics tag to `docs/DIAGNOSTICS.md`. |
+| **Wave 1 — Core Builder** | **WS73-2** _(after WS73-1)_ | `ws73/handoff-context-builder` | Implement `src/main/services/chatHandoff.ts` (checkpoint floor, part-aware serialization excluding `thinking`, `40k` verbatim budget + `hostCompletion`/Ollama/`plainDigest` summary fallback, delta slicing); register `chat:buildHandoffContext` IPC + preload bridge; reuse part-summary helper in `HttpAgenticSession.hydrate()` (`AH6`); unit tests covering all part types, checkpoints, budgets, and degradation. |
+| **Wave 2 — Send & Watermarks** | **WS73-3** _(after WS73-2)_ | `ws73/handoff-send-and-watermarks` | Persist `<brand>SyncedMsgId` watermarks in `stores/chat/turns.ts`; update `resumeSessionFor` for `resumeAcrossModels` (`AH5`); wire `useChatSend.ts` (`streamSessionKickoff` + `owedHandoff` + `handoff-divider` persistence) and `useKickoff.ts`; replace `buildContextEnrichedPrompt`; unit tests for A→B, A→B→A delta, lost-resume fallback, Stop-during-spawn, and slash-command deferral. |
+| **Wave 2 — UI & Settings** | **WS73-4** _(after WS73-1, parallel with WS73-3)_ | `ws73/handoff-ui-and-settings` | Remove `AgentSwitchWarningDialog.vue`, `Chat.vue` warning state/handlers, and `chat.warnOnAgentSwitch` (`types.ts`, `defaults.ts`, `metadata.ts`, `SettingsChat.vue`); add `chat.handoff.*` settings + `modes.test.ts` coverage; build `HandoffDividerRow.vue` and wire into `ChatMessageItem.vue`; add pending-handoff composer hint and `Chat: Preview Next Handoff Context` palette entry. |
+| **Wave 3 — CLI Probes & E2E** | **WS73-5** _(after WS73-3 & WS73-4)_ | `ws73/handoff-cli-probes` | Live verification spike for `resumeAcrossModels` on Claude, Codex App Server, Kiro, and Antigravity; enable verified flags in `src/shared/adapters/*.ts`; update `spec-experience-modes` tier table; end-to-end verification across Claude ↔ Codex ↔ Antigravity ↔ Ollama switches. |

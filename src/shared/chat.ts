@@ -1,3 +1,4 @@
+import type { AgentBrand } from './adapters/types'
 import type { VerifyChatEvent } from './checks'
 import type { ArtifactType } from './artifacts'
 import type { ContextCardType } from './contextCards'
@@ -163,6 +164,7 @@ export type ChatMessagePart =
     }
   | CompactionDividerPart
   | HandoffLinkPart
+  | HandoffDividerPart
 
 /**
  * A context compaction (spec-chat-compaction CC2): inside the reply it interrupted,
@@ -197,4 +199,29 @@ export interface HandoffLinkPart {
   direction: 'from' | 'to'
   conversationId: string
   conversationTitle: string
+}
+
+export type HandoffDeliveryMode = 'verbatim' | 'delta' | 'summary' | 'native-model-switch'
+
+/**
+ * A mid-chat agent handoff recorded on a standalone `role: 'system'` row right
+ * before the turn carrying the handoff (spec-mid-chat-agent-handoff AH7).
+ */
+export interface HandoffDividerPart {
+  type: 'handoff-divider'
+  fromAgentLabel: string
+  fromBrand?: AgentBrand
+  toAgentLabel: string
+  toBrand?: AgentBrand
+  mode: HandoffDeliveryMode
+  /** Prior turns (or intervening turns, for `delta`) represented in the handoff. */
+  turnsIncluded: number
+  /** Estimated tokens of the injected handoff block (0 for `native-model-switch`). */
+  estimatedTokens: number
+  /** Whether a compaction checkpoint was used as the starting floor. */
+  usedCheckpoint?: boolean
+  /** Exact injected handoff text (or brief) for inspection in the collapsible UI. */
+  payloadPreview?: string
+  /** Set if brief summarization failed and Kleron fell back to truncated transcript. */
+  degraded?: boolean
 }

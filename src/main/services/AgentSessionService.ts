@@ -209,6 +209,12 @@ export class AgentSessionService {
       squadThreadGateFor(opts.conversationId, brand)
     // Resolve first so a brand with no session impl fails before it is recorded.
     const impl = this.implFor(brand)
+    // Stop any live session from a different brand before overwriting brandOf
+    // so an orphaned CLI/ACP process cannot keep writing to `stream:<conversationId>`.
+    const prevBrand = this.brandOf.get(opts.conversationId)
+    if (prevBrand && prevBrand !== brand && this.isAlive(opts.conversationId)) {
+      this.stop(opts.conversationId, 'model-switch')
+    }
     this.brandOf.set(opts.conversationId, brand)
     this.modelOf.set(opts.conversationId, opts.model?.trim() || undefined)
     this.fafoOf.set(opts.conversationId, opts.fafo)

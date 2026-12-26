@@ -44,6 +44,7 @@ export function buildFlatContent(parts: ChatMessagePart[]): string {
         case 'cut-off':
         case 'compaction-divider':
         case 'handoff-link':
+        case 'handoff-divider':
           return ''
       }
     })
