@@ -68,6 +68,16 @@ Rollout defaults:
 - `cursor` stays `false` until verified.
 - HTTP brands (`ollama`, `openrouter`, `kimi`, `vercel-gateway`) re-hydrate statelessly from `chat.db` (`AH6`), so cross-model within the same brand already works natively.
 
+#### Live Cross-Model Resume Probe Results (`WS73-5`, 2026-12-26)
+
+| Brand | CLI / Version | Mechanism Probed | Model Transition | Result | `resumeAcrossModels` | Notes / Quirks |
+| --- | --- | --- | --- | --- | --- | --- |
+| **Claude** | `claude` `2.1.347` | `ClaudeStreamSession` flags + `--resume <id> --model <new> --system-prompt-snapshot off` + `control_request` `initialize` | `haiku` (`claude-haiku-5-5`) → `sonnet` (`claude-sonnet-5-5`) | **PASS** | `true` (`src/shared/adapters/claude.ts`) | Session `2d96208f-ac02-4fdc-a721-82c5d9f56e6f`: `initialize` handshake returned `success`; `system/init` and `result.modelUsage` confirmed `claude-sonnet-5-5`; seeded codeword `AMBER-FALCON-731` recalled verbatim with `is_error: false`. |
+| **Codex** (`openai`) | `codex-cli` `0.177.4` | App Server `thread/read` + `thread/resume` (`model: <new>`) + `turn/start` (`model: <new>`); also `codex exec resume -m <new> <id> -` | `gpt-6.3-astra` → `gpt-6.2-astra` | **PASS** | `true` (`src/shared/adapters/codex.ts`) | App Server thread `01a2b477-cb6f-7953-a20a-1dbf9573655a`: `thread/resume` acknowledged `actual: gpt-6.2-astra` with 1 prior turn, `turn/start` completed with no `model/rerouted` and recalled `SILVER-KESTREL-842` (2 turns persisted). `codex exec resume` (`01a2b47a-20b9-7e21-b075-c57e6de0f0a6`) also exited 0 and recalled `COPPER-LYNCH-612`. |
+| **Antigravity** (`antigravity`) | `agy` `1.5.31` | `agy acp --disable-telemetry`: fresh process `initialize` → `authenticate` → `session/load` → `session/set_config_option` (`model` + `thought_level`) → `session/prompt` | `gemini-4-carbon` → `gemini-4-neon` and `gemini-4-neon` (`low`) → `gemini-4-carbon` (`high`) | **PASS** | `true` (`src/shared/adapters/antigravity.ts`) | Both probes replayed 2 updates on `session/load` and recalled codewords (`COBALT-ORIOLE-419`, `JADE-HERON-905`) with `stopReason: end_turn`. **Quirk:** `session/load` resets `configOptions.model` to the server default (`gemini-4-neon`), so `AcpChatSession.applyConfig()` calling `session/set_config_option('model', ...)` and `'thought_level'` before `session/prompt` is required to switch to a non-default model. Added `AcpChatSession.lostResume()` so failed `session/load` fallbacks trigger handoff replay cleanly. |
+| **Kiro** (`kiro`) | `kiro-cli` _(not installed on probe host)_ | Not probed | — | **UNVERIFIED** | unset (`false`, `src/shared/adapters/kiro.ts`) | `kiro-cli` was not installed on the Windows verification host; stays unset so Kiro same-brand model switches fall through safely to `AH2`/`AH3` until probed live. |
+| **Cursor** (`cursor`) | — | Out of scope for WS73-5 | — | **UNVERIFIED** | unset (`false`, `src/shared/adapters/cursor.ts`) | Stays `false` until verified per §3.1. |
+
 ### 3.2 `conversations.session_ids` Watermark Keys
 
 No schema change on `conversations` is needed. `session_ids` already stores a JSON `Record<string, string>` (`src/renderer/src/stores/chat/types.ts`):

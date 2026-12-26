@@ -25,6 +25,9 @@ export const CLAUDE_ADAPTER: KleronAgentAdapter = {
     usesMarkerFallback: false,
     sessionFork: true,
     sessionResume: true,
+    // Verified live on claude 2.1.347: `--resume <id> --model <new>` passes
+    // the initialize handshake, switches models, and keeps full history.
+    resumeAcrossModels: true,
     liveSteer: true,
     manualCompact: 'slash'
   },

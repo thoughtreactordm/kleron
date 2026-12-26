@@ -92,8 +92,8 @@ function stringProp(obj: Record<string, unknown> | undefined, keys: readonly str
   return ''
 }
 
-function stripToolPrefix(toolName: string, summary: string): string {
-  const trimmed = summary.trim()
+function stripToolPrefix(toolName: string, summary: string | undefined): string {
+  const trimmed = (summary ?? '').trim()
   if (!trimmed) return ''
   const lower = trimmed.toLowerCase()
   const nameLower = toolName.toLowerCase()

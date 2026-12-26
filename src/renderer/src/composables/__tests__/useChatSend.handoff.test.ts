@@ -69,6 +69,23 @@ const OLLAMA = {
   supportsResume: false
 } as AgentConfig
 
+const AGY_NEON = {
+  id: 'antigravity:gemini-4-neon-low',
+  label: 'Gemini Neon (Low)',
+  brand: 'antigravity',
+  model: 'gemini-4-neon-low',
+  cliCommand: 'antigravity',
+  shell: 'bash',
+  supportsResume: true
+} as AgentConfig
+
+const AGY_CARBON = {
+  ...AGY_NEON,
+  id: 'antigravity:gemini-4-carbon-high',
+  label: 'Gemini Carbon (High)',
+  model: 'gemini-4-carbon-high'
+} as AgentConfig
+
 function withResumeAcrossModels(agent: AgentConfig, enabled: boolean): AgentConfig {
   const base = adapterOf(agent)!
   const adapter: KleronAgentAdapter = {
@@ -442,6 +459,48 @@ describe('useChatSend: mid-chat handoff pipeline (WS73-3)', () => {
     const sentPrompt = (h.api.claudeStreamSendUser as Mock).mock.calls[0][1] as string
     expect(sentPrompt).toContain('<conversation_handoff')
     expect(findDividers(chat.getMessagesFor(CONV))[0]?.part.mode).toBe('verbatim')
+  })
+
+  it('Antigravity same-brand model switch resumes natively when session/load succeeds, and falls back to handoff on lostResume', async () => {
+    // 1. session/load succeeds: claudeStreamLostResume returns false
+    chat.addMessageTo(CONV, userMsg('u0', 'Neon step'))
+    chat.addMessageTo(CONV, agentMsg('a0', 'Neon done', AGY_NEON))
+    chat.getChatSessionFor(CONV).sessionIds = {
+      antigravity: 'agy-sess-1',
+      antigravityAgentId: AGY_NEON.id,
+      antigravitySyncedMsgId: 'a0'
+    }
+    h.api.claudeStreamLostResume = vi.fn(async () => false)
+
+    selected = AGY_CARBON
+    await useChatSend().sendMessage(CONV, queued('u1', 'Switch to Carbon'))
+
+    expect(h.api.claudeStreamStart).toHaveBeenCalledWith(
+      expect.objectContaining({
+        brand: 'antigravity',
+        model: AGY_CARBON.model,
+        resumeSessionId: 'agy-sess-1'
+      })
+    )
+    expect(h.api.chatBuildHandoffContext).not.toHaveBeenCalled()
+    expect(findDividers(chat.getMessagesFor(CONV))[0]?.part.mode).toBe('native-model-switch')
+
+    // 2. session/load fails and falls back to session/new: claudeStreamLostResume returns true
+    chat.getChatSessionFor(CONV).sessionIds = {
+      antigravity: 'agy-sess-expired',
+      antigravityAgentId: AGY_NEON.id,
+      antigravitySyncedMsgId: 'a0'
+    }
+    h.api.claudeStreamIsAlive = vi.fn(async () => false)
+    h.api.claudeStreamLostResume = vi.fn(async () => true)
+
+    await useChatSend().sendMessage(CONV, queued('u2', 'Retry after expiry'))
+
+    expect(h.api.chatBuildHandoffContext).toHaveBeenCalledWith(
+      expect.objectContaining({ conversationId: CONV, excludeFromMessageId: 'u2' })
+    )
+    const sentPrompt = (h.api.claudeStreamSendUser as Mock).mock.calls.at(-1)?.[1] as string
+    expect(sentPrompt).toContain('<conversation_handoff')
   })
 
   it('HTTP brand switch re-hydrates natively without injecting a prompt prefix and records verbatim divider', async () => {

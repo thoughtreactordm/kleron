@@ -32,6 +32,7 @@ export const KIRO_ADAPTER: KleronAgentAdapter = {
     sessionFork: true,
     // `session/load`; a load that fails opens a new session, which the
     // executor spots by its id and answers with the fallback prompt.
+    // `resumeAcrossModels` stays unset until `kiro-cli` is probed live.
     sessionResume: true,
     // ACP has no way into a `session/prompt` in flight, so a steer is the
     // next prompt, and an interrupt is `session/cancel` first.

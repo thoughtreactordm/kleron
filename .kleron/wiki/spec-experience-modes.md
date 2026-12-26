@@ -195,5 +195,8 @@ The audit on 2026-09-29 walked all 232 keys in `metadata.ts` and all 18 panels. 
 | `chat.compaction.httpEnabled` (WS62-6, spec-chat-compaction CC5, CC11) | min lite | On by default. It keeps long Ollama and HTTP gateway chats inside their context window with no setup, and never deletes scrollback, so Lite needs it as much as any mode. |
 | `chat.compaction.httpTriggerRatio`, `chat.compaction.httpKeepToolTurns` (WS62-6) | ungated | Sub-settings of `chat.compaction.httpEnabled`. |
 | Manual `/compact` on HTTP and Ollama chats (WS62-6, CC4) | ungated, every mode | No key of its own, like `/compact` on the CLI brands. It works even with `chat.compaction.httpEnabled` off, which only turns off the automatic stages. |
+| `chat.handoff.enabled` (WS73-4, WS73-5, spec-mid-chat-agent-handoff AH12) | min lite | On by default. Seamless mid-chat agent handoff and collapsible handoff dividers keep switching models or brands predictable with no setup, so Lite gets it alongside Nimble and Advanced. |
+| `chat.handoff.mode` (WS73-4, WS73-5, spec-mid-chat-agent-handoff AH12) | `values: { lite: 'auto' }` | Defaults to `'auto'` everywhere. Lite pins `'auto'` so users do not have to choose between verbatim and summarized handoff modes; Nimble and Advanced expose `'verbatim'` and `'summary'` overrides. |
+| `chat.handoff.verbatimTokenBudget`, `chat.handoff.keepRecentTurns` (WS73-4, WS73-5) | ungated | Sub-settings of `chat.handoff.enabled` (and inert when handoff is off). |
 
 Copy check: the WS24-4 steer derives its "features off" list from these tiers, so it matches by construction. The shared mode copy that the WS24-5 step and switch modal use now names Editor Mode and FAFO under Nimble.

@@ -114,6 +114,9 @@ export const ANTIGRAVITY_ADAPTER: KleronAgentAdapter = {
     mcp: 'streamable-http',
     planFlow: 'none',
     multiTurn: 'stream-session', // resumes via a persisted ACP session id, not a resume-exec re-spawn
+    // Verified live on agy 1.5.31: `session/load` restores history (resetting
+    // model to default), and `session/set_config_option` switches model + thought_level.
+    resumeAcrossModels: true,
     permissionModes: ['default', 'auto'],
     taskSource: 'none',
     usesMarkerFallback: false,
