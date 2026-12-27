@@ -52,22 +52,20 @@ export function registerWorktreeHandlers(): void {
         worktreePath,
         await mergeCommitMessageFor(getCurrentProjectPath(), branchName)
       )
+      const kept =
+        result.success && tip && worktreePath
+          ? await WorktreeService.removeLandedWorktree(worktreePath, branchName, tip)
+          : undefined
+      const worktreeId = worktreePath ? path.basename(worktreePath) : branchName
       // Merge→done automation: only on a real merge (post the auto-commit
       // fallback path). The bound card moves to `done` + the binding is removed;
       // the kanban watcher reconciles the UI, so we push nothing optimistic.
       if (result.success && result.merged) {
-        await handleWorktreeMerged(
-          getCurrentProjectPath(),
-          worktreePath ? path.basename(worktreePath) : branchName
-        )
+        await handleWorktreeMerged(getCurrentProjectPath(), worktreeId, !!kept)
+      } else if (result.success && worktreePath && !kept) {
+        handleWorktreeDiscarded(getCurrentProjectPath(), worktreeId)
       }
-      if (!result.success || !tip || !worktreePath) return result
-
-      const kept = await WorktreeService.removeLandedWorktree(worktreePath, branchName, tip)
-      if (kept) return { ...result, kept }
-      // Unbind only; a merge has already unbound its card.
-      handleWorktreeDiscarded(getCurrentProjectPath(), path.basename(worktreePath))
-      return result
+      return kept ? { ...result, kept } : result
     }
   )
 

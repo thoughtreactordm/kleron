@@ -72,13 +72,21 @@ describe('worktree:merge', { timeout: 20_000 }, () => {
     expect(await merge()).toEqual({ success: true, merged: true })
     expect(git(repo, 'show', 'HEAD:a.txt')).toBe('committed\n')
     expect(git(repo, 'show', 'HEAD:new.txt')).toBe('new\n')
-    expect(h.onMerged).toHaveBeenCalledTimes(1)
+    expect(h.onMerged).toHaveBeenCalledExactlyOnceWith(repo, wt.id, false)
     expect(fs.existsSync(wt.path)).toBe(false)
   })
 
   it('keeps a file written between the merge and the clean-up, and reports it', async () => {
     write(wt.path, 'a.txt', 'agent\n')
-    h.onMerged.mockImplementation(async () => write(wt.path, 'late.txt', 'late\n'))
+    // Git runs this hook right after the merge, which is before the clean-up.
+    const hook = path.join(repo, '.git', 'hooks', 'post-merge')
+    fs.mkdirSync(path.dirname(hook), { recursive: true })
+    write(
+      path.dirname(hook),
+      'post-merge',
+      `#!/bin/sh\necho late > ".claude/worktrees/${wt.id}/late.txt"\n`
+    )
+    fs.chmodSync(hook, 0o755)
 
     expect(await merge()).toEqual({
       success: true,
@@ -88,6 +96,8 @@ describe('worktree:merge', { timeout: 20_000 }, () => {
     expect(git(repo, 'show', 'HEAD:a.txt')).toBe('agent\n')
     expect(fs.readFileSync(path.join(wt.path, 'late.txt'), 'utf8')).toBe('late\n')
     expect(git(repo, 'branch', '--list', wt.branch).trim()).not.toBe('')
+    expect(h.onMerged).toHaveBeenCalledWith(repo, wt.id, true)
+    expect(h.onDiscarded).not.toHaveBeenCalled()
   })
 
   it('removes an untouched worktree without moving its card', async () => {

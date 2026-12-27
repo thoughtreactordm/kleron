@@ -80,7 +80,12 @@ vi.mock('../ChatDatabase', async () => {
   }
 })
 
-import { pruneStaleBindings, bindTaskWorktree, listTaskBindings } from '../TaskWorktreeService'
+import {
+  pruneStaleBindings,
+  bindTaskWorktree,
+  handleWorktreeMerged,
+  listTaskBindings
+} from '../TaskWorktreeService'
 import { closeChatDatabase } from '../ChatDatabase'
 
 const A = '/projects/a'
@@ -179,6 +184,19 @@ describe('pruneStaleBindings', () => {
 
     expect(errors).toEqual([])
     expect(diagnostics.records).toEqual([])
+    expect(listTaskBindings(A)).toEqual([])
+  })
+})
+
+describe('handleWorktreeMerged', () => {
+  it('unlinks the card, unless the worktree was kept with work still to merge', async () => {
+    closeChatDatabase(A)
+    bindTaskWorktree(A, { taskId: 'T1', worktreeId: 'wt-1', conversationId: null })
+
+    await handleWorktreeMerged(A, 'wt-1', true)
+    expect(listTaskBindings(A).map((b) => b.taskId)).toEqual(['T1'])
+
+    await handleWorktreeMerged(A, 'wt-1')
     expect(listTaskBindings(A)).toEqual([])
   })
 })
