@@ -19,18 +19,6 @@ export interface WorktreeChurn {
   deletions: number
 }
 
-/**
- * Outcome of applying a chat worktree to the checkout's index. On success the
- * changes are staged and uncommitted, and the worktree and its branch are gone.
- * A refusal leaves both the checkout and the worktree untouched:
- * - `conflict`: the worktree's changes conflict with the checkout's HEAD.
- * - `dirty-overlap`: the checkout has uncommitted changes (staged, unstaged or
- *   untracked) to paths the worktree also changes.
- */
-export type WorktreeApplyResult =
-  | { ok: true; files: AppliedFile[] }
-  | { ok: false; reason: 'conflict' | 'dirty-overlap'; files: string[]; error: string }
-
 /** Why a worktree is still there after its work was brought over. */
 export interface WorktreeKept {
   /** `new-changes`: it holds work that was not brought over. `refused`: git would not remove it. */
@@ -38,6 +26,19 @@ export interface WorktreeKept {
   /** Git's own words, for `refused`. */
   detail?: string
 }
+
+/**
+ * Outcome of applying a chat worktree to the checkout's index. On success the
+ * changes are staged and uncommitted, and the worktree and its branch are gone
+ * unless `kept` says why not.
+ * A refusal leaves both the checkout and the worktree untouched:
+ * - `conflict`: the worktree's changes conflict with the checkout's HEAD.
+ * - `dirty-overlap`: the checkout has uncommitted changes (staged, unstaged or
+ *   untracked) to paths the worktree also changes.
+ */
+export type WorktreeApplyResult =
+  | { ok: true; files: AppliedFile[]; kept?: WorktreeKept }
+  | { ok: false; reason: 'conflict' | 'dirty-overlap'; files: string[]; error: string }
 
 /** Outcome of merging a worktree's branch into the checkout, clean-up included. */
 export interface WorktreeMergeResult {

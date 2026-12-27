@@ -601,19 +601,16 @@ async function appliedFiles(
 /**
  * Refuses, touching nothing, if the checkout has uncommitted changes to a path the worktree
  * changes, or if the merge would conflict.
- * The worktree and branch are removed only after the merge result is applied to the checkout.
+ * The worktree and branch are removed only after the merge result is applied to the checkout, and
+ * stay (`kept`) if work arrived in the meantime.
  */
 export async function applyWorktreeToIndex(
   worktreeId: string,
   opts: { folderPath?: string; beforeRemove?: (wt: WorktreeInfo) => Promise<void> } = {}
 ): Promise<WorktreeApplyResult> {
   const { wt, checkout } = await resolveWorktree(worktreeId, opts.folderPath)
-  const remove = async (): Promise<void> => {
-    await opts.beforeRemove?.(wt)
-    await removeWorktree(wt.path, wt.branch, checkout)
-  }
 
-  if ((await gitOk(wt.path, ['status', '--porcelain'])).trim()) {
+  if ((await gitOk(wt.path, FULL_STATUS)).trim()) {
     await gitOk(wt.path, ['add', '-A'])
     await gitOk(wt.path, [
       '-c',
@@ -628,13 +625,17 @@ export async function applyWorktreeToIndex(
   }
 
   const tip = await checkedOutCommit(wt.path)
+  const cleanUp = async (): Promise<WorktreeKept | undefined> => {
+    await opts.beforeRemove?.(wt)
+    return removeLandedWorktree(wt.path, wt.branch, tip, checkout)
+  }
+
   const mergeBase = (await gitOk(checkout, ['merge-base', 'HEAD', tip])).trim()
   const branchFiles = splitZ(
     await gitOk(checkout, ['diff', '--name-only', '-z', '--no-renames', mergeBase, tip])
   )
   if (branchFiles.length === 0) {
-    await remove()
-    return { ok: true, files: [] }
+    return { ok: true, files: [], kept: await cleanUp() }
   }
 
   const dirty = await dirtyPaths(checkout)
@@ -692,8 +693,7 @@ export async function applyWorktreeToIndex(
 
   const files = await appliedFiles(checkout, [from, to])
   if (files.length === 0) {
-    await remove()
-    return { ok: true, files: [] }
+    return { ok: true, files: [], kept: await cleanUp() }
   }
 
   const tmp = await mkdtemp(path.join(os.tmpdir(), 'kleron-apply-'))
@@ -719,8 +719,7 @@ export async function applyWorktreeToIndex(
     await rm(tmp, { recursive: true, force: true })
   }
 
-  await remove()
-  return { ok: true, files }
+  return { ok: true, files, kept: await cleanUp() }
 }
 
 export async function discardWorktreeChanges(

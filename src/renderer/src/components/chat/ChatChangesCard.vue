@@ -237,7 +237,7 @@ async function apply(): Promise<void> {
   refusal.value = null
   try {
     const result = await worktrees.applyForConversation(props.conversationId)
-    if (result.ok) notifyStaged()
+    if (result.ok) notifyStaged(result.kept)
     else refusal.value = result
   } catch (err) {
     notifyError({ title: "Couldn't apply changes", error: err })

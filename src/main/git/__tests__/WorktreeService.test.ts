@@ -174,6 +174,50 @@ describe('applyWorktreeToIndex', { timeout: 20_000 }, () => {
     expect(removed).toEqual([wt.id])
   })
 
+  it.each([
+    ['a new file', (dir: string) => write(dir, 'late.txt', 'late\n')],
+    [
+      'a new commit',
+      (dir: string) => {
+        write(dir, 'late.txt', 'late\n')
+        git(dir, 'add', '-A')
+        git(dir, 'commit', '-qm', 'late commit')
+      }
+    ]
+  ])('keeps the worktree when %s arrives while it applies', async (_name, change) => {
+    const wt = await newWorktree()
+    write(wt.path, 'a.txt', 'agent\n')
+
+    const result = await applyWorktreeToIndex(wt.id, {
+      folderPath: repo,
+      beforeRemove: async (w) => change(w.path)
+    })
+
+    expect(result).toMatchObject({ ok: true, kept: { reason: 'new-changes' } })
+    expect(status()).toBe('M  a.txt\n')
+    expect(fs.readFileSync(path.join(wt.path, 'late.txt'), 'utf8')).toBe('late\n')
+    expect(git(repo, 'branch', '--list', wt.branch).trim()).not.toBe('')
+
+    // Once the staged changes are committed, applying again brings over the rest.
+    git(repo, 'commit', '-qm', 'applied')
+    expect(await applyWorktreeToIndex(wt.id, { folderPath: repo })).toEqual({
+      ok: true,
+      files: [{ path: 'late.txt', status: 'A', additions: 1, deletions: 0 }]
+    })
+    expect(await worktreeExists(wt.id)).toBe(false)
+  })
+
+  it('applies new files that the git config hides from status', async () => {
+    const wt = await newWorktree()
+    git(repo, 'config', 'status.showUntrackedFiles', 'no')
+    write(wt.path, 'new.txt', 'new\n')
+    expect(await applyWorktreeToIndex(wt.id, { folderPath: repo })).toMatchObject({
+      ok: true,
+      files: [{ path: 'new.txt', status: 'A' }]
+    })
+    expect(git(repo, 'show', ':new.txt')).toBe('new\n')
+  })
+
   it('rejects an unknown worktree id', async () => {
     await expect(applyWorktreeToIndex('wt-nope', { folderPath: repo })).rejects.toThrow(
       /no longer exists/

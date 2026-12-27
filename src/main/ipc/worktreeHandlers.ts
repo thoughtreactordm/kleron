@@ -94,18 +94,20 @@ export function registerWorktreeHandlers(): void {
 
   handleIpc(
     'worktree:applyToIndex',
-    async (_e, { worktreeId, folderPath }: { worktreeId: string; folderPath?: string }) =>
-      WorktreeService.applyWorktreeToIndex(worktreeId, {
+    async (_e, { worktreeId, folderPath }: { worktreeId: string; folderPath?: string }) => {
+      const result = await WorktreeService.applyWorktreeToIndex(worktreeId, {
         folderPath,
-        beforeRemove: async (wt) => {
-          await stopPreview(wt)
-          handleWorktreeDiscarded(
-            getCurrentProjectPath(),
-            wt.id,
-            'The worktree was applied as staged changes — its linked card was left unchanged.'
-          )
-        }
+        beforeRemove: stopPreview
       })
+      if (result.ok && !result.kept) {
+        handleWorktreeDiscarded(
+          getCurrentProjectPath(),
+          worktreeId,
+          'The worktree was applied as staged changes — its linked card was left unchanged.'
+        )
+      }
+      return result
+    }
   )
 
   handleIpc(

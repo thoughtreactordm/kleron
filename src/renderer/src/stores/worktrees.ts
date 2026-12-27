@@ -255,7 +255,12 @@ export const useWorktreesStore = defineStore('worktrees', {
       const wt = this.forConversation(convId)
       if (!wt) return { ok: true, files: [] }
       const result = await window.api.worktreeApplyToIndex(wt.id, worktreeOwnerFolder(wt))
-      if (result.ok) this.forgetConversationWorktree(convId, wt.id)
+      if (result.ok && result.kept) {
+        void this.refreshChanges(wt)
+        void useGitStore().refresh()
+      } else if (result.ok) {
+        this.forgetConversationWorktree(convId, wt.id)
+      }
       return result
     },
 
