@@ -26,16 +26,16 @@
       @suspend="emit('suspend')"
       @close="emit('close')"
     >
-      <template #default="{ triggerRef, tabClass }">
+      <template #default="{ triggerRef, tabClass, open: peeking, dismiss }">
         <UButton
           :ref="triggerRef"
           :aria-label="ariaLabel"
           :aria-current="current ? 'page' : undefined"
           color="neutral"
           variant="ghost"
-          class="size-11 justify-center rounded-lg p-0 text-sm"
-          :class="[tileClass, tabClass]"
-          @click="emit('select')"
+          class="size-11 justify-center rounded-lg p-0 text-sm transition-[color,background-color,border-color,border-radius,box-shadow]"
+          :class="[space.live && 'fx-raised', peeking ? '' : tileClass, tabClass]"
+          @click="onSelect(dismiss)"
         >
           <SpaceMark :space="space" />
         </UButton>
@@ -72,6 +72,11 @@ function onPeek(value: boolean): void {
   emit('peek', value)
 }
 
+function onSelect(dismiss: () => void): void {
+  dismiss()
+  emit('select')
+}
+
 const status = computed(() => spaceStatus(props.space))
 
 // The chip's colour says running or needs-you; the name says it too.
@@ -84,10 +89,13 @@ const ariaLabel = computed(
 // Open spaces are small cards, the same surface and ring as the panels, so
 // they read in light and dark modes alike. The current one carries the
 // primary colour; pinned-but-closed and suspended ones are just their dimmed letter.
+// Live tiles use an opaque hover mix rather than ghost's `hover:bg-elevated`,
+// which matches `bg-canvas` in light mode and makes the tile's fill vanish.
+const LIVE_TILE_HOVER = 'hover:bg-[color-mix(in_oklab,var(--ui-bg-elevated)_35%,var(--ui-bg))]'
 const tileClass = computed(() => {
-  if (props.current) return 'fx-raised bg-default ring ring-primary/50 text-primary'
+  if (props.current) return `bg-default ring ring-primary/50 text-primary ${LIVE_TILE_HOVER}`
   if (props.space.live)
-    return 'fx-raised bg-default ring ring-default text-toned hover:text-highlighted'
+    return `bg-default ring ring-default text-toned hover:text-highlighted ${LIVE_TILE_HOVER}`
   return 'text-dimmed hover:bg-default hover:ring hover:ring-default hover:text-toned'
 })
 </script>
