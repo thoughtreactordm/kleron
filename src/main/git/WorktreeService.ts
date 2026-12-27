@@ -469,68 +469,31 @@ async function whyKept(
   return { reason: 'refused', detail: errorMessage(err).trim() }
 }
 
+/** What Review shows. Without a folder on disk there is only the branch, so only its commits. */
 export async function getWorktreeDiff(
   branchName: string,
   worktreePath?: string
 ): Promise<{ files: string[]; patches: Record<string, string> }> {
-  const git = getGit()
-  const status = await git.status()
-  const currentBranch = status.current ?? 'HEAD'
-
-  const range = `${currentBranch}...${await checkedOutRef(branchName, worktreePath)}`
-  const namesRaw = await git.raw(['diff', '--name-only', range])
-  let files = namesRaw.trim().split('\n').filter(Boolean)
-
-  if (files.length > 0) {
-    const patches: Record<string, string> = {}
-    for (const file of files) {
-      try {
-        patches[file] = await git.raw(['diff', range, '--', file])
-      } catch {
-        patches[file] = ''
-      }
+  if (worktreePath && fs.existsSync(worktreePath)) {
+    const checkout = await owningCheckout(worktreePath)
+    const changes = await fileChanges({ wt: { path: worktreePath }, checkout })
+    return {
+      files: changes.map((f) => f.path),
+      patches: Object.fromEntries(changes.map((f) => [f.path, f.patch]))
     }
-    return { files, patches }
   }
 
-  if (!worktreePath) return { files: [], patches: {} }
-
-  const unstaged = await git.raw(['-C', worktreePath, 'diff', '--name-only', 'HEAD'])
-
-  const staged = await git.raw(['-C', worktreePath, 'diff', '--name-only', '--cached', 'HEAD'])
-
-  const untracked = await git.raw([
-    '-C',
-    worktreePath,
-    'ls-files',
-    '--others',
-    '--exclude-standard'
-  ])
-
-  const allFiles = new Set<string>()
-  for (const f of [
-    ...unstaged.trim().split('\n'),
-    ...staged.trim().split('\n'),
-    ...untracked.trim().split('\n')
-  ]) {
-    if (f.trim()) allFiles.add(f.trim())
-  }
-
-  files = [...allFiles]
-  if (files.length === 0) return { files: [], patches: {} }
-
+  const git = getGit()
+  const range = `HEAD...${branchName}`
+  const files = (await git.raw(['diff', '--name-only', range])).trim().split('\n').filter(Boolean)
   const patches: Record<string, string> = {}
   for (const file of files) {
     try {
-      patches[file] = await git.raw(['-C', worktreePath, 'diff', 'HEAD', '--', file])
-      if (!patches[file]) {
-        patches[file] = `new file: ${file}`
-      }
+      patches[file] = await git.raw(['diff', range, '--', file])
     } catch {
       patches[file] = ''
     }
   }
-
   return { files, patches }
 }
 
@@ -591,10 +554,14 @@ async function findWorktree(
 ): Promise<{ wt: WorktreeInfo; checkout: string } | null> {
   const wt = (await listAllWorktrees(folderPath)).find((w) => w.id === worktreeId)
   if (!wt || !fs.existsSync(wt.path)) return null
-  const list = await gitOk(wt.path, ['worktree', 'list', '--porcelain'])
+  return { wt, checkout: await owningCheckout(wt.path) }
+}
+
+async function owningCheckout(wtPath: string): Promise<string> {
+  const list = await gitOk(wtPath, ['worktree', 'list', '--porcelain'])
   const checkout = /^worktree (.+)$/m.exec(list)?.[1]
-  if (!checkout) throw new Error(`Could not find the checkout that owns ${wt.path}.`)
-  return { wt, checkout }
+  if (!checkout) throw new Error(`Could not find the checkout that owns ${wtPath}.`)
+  return checkout
 }
 
 async function resolveWorktree(
@@ -770,10 +737,6 @@ export async function discardWorktreeChanges(
 
 const MAX_PATCH_CHARS = 100_000
 
-/**
- * Built in a throwaway index, so the worktree's own index and files are never touched while an
- * agent works.
- */
 export async function getWorktreeChanges(
   worktreeId: string,
   folderPath?: string
@@ -786,9 +749,14 @@ export async function getWorktreeChanges(
     }
     return { files: [], missing: true }
   }
-  return withResolvedWorktreeIndex(found, async (wt, range, env) => {
+  return { files: await fileChanges(found), branch: found.wt.branch }
+}
+
+/** Committed, uncommitted and untracked files together, against where the worktree branched off. */
+async function fileChanges(resolved: ResolvedWorktree): Promise<WorktreeFileChange[]> {
+  return withResolvedWorktreeIndex(resolved, async (wt, range, env) => {
     const files = await appliedFiles(wt.path, range, env)
-    if (files.length === 0) return { files: [], branch: wt.branch }
+    if (files.length === 0) return []
     const patch = await gitOk(
       wt.path,
       ['diff', '--no-renames', '--no-color', '--no-ext-diff', '--no-textconv', ...range],
@@ -796,19 +764,16 @@ export async function getWorktreeChanges(
     )
 
     const sections = patch.split(/^(?=diff --git )/m).filter((p) => p.startsWith('diff --git '))
-    return {
-      files: files.map((file, i) => {
-        const section = sections[i] ?? ''
-        return {
-          ...file,
-          patch:
-            section.length > MAX_PATCH_CHARS
-              ? `${section.slice(0, MAX_PATCH_CHARS)}\n... (diff truncated)`
-              : section
-        }
-      }),
-      branch: wt.branch
-    }
+    return files.map((file, i) => {
+      const section = sections[i] ?? ''
+      return {
+        ...file,
+        patch:
+          section.length > MAX_PATCH_CHARS
+            ? `${section.slice(0, MAX_PATCH_CHARS)}\n... (diff truncated)`
+            : section
+      }
+    })
   })
 }
 
@@ -834,7 +799,7 @@ export async function getWorktreeChurn(
 async function withWorktreeIndex<T>(
   worktreeId: string,
   folderPath: string | undefined,
-  fn: (wt: WorktreeInfo, range: string[], env: Record<string, string>) => Promise<T>
+  fn: (wt: ResolvedWorktree['wt'], range: string[], env: Record<string, string>) => Promise<T>
 ): Promise<T> {
   return withResolvedWorktreeIndex(await resolveWorktree(worktreeId, folderPath), fn)
 }
@@ -850,9 +815,18 @@ async function checkedOutRef(branchName: string, wtPath?: string): Promise<strin
   return (await gitOk(wtPath, ['branch', '--show-current'])).trim() || checkedOutCommit(wtPath)
 }
 
+interface ResolvedWorktree {
+  wt: Pick<WorktreeInfo, 'path'>
+  checkout: string
+}
+
+/**
+ * Built in a throwaway index, so the worktree's own index and files are never touched while an
+ * agent works.
+ */
 async function withResolvedWorktreeIndex<T>(
-  resolved: { wt: WorktreeInfo; checkout: string },
-  fn: (wt: WorktreeInfo, range: string[], env: Record<string, string>) => Promise<T>
+  resolved: ResolvedWorktree,
+  fn: (wt: ResolvedWorktree['wt'], range: string[], env: Record<string, string>) => Promise<T>
 ): Promise<T> {
   const { wt, checkout } = resolved
   const tip = await checkedOutCommit(wt.path)

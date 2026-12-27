@@ -437,6 +437,41 @@ describe('getWorktreeChanges', () => {
   })
 })
 
+describe('getWorktreeDiff', () => {
+  it('lists committed, edited, staged and new files together', async () => {
+    const wt = await newWorktree()
+    write(wt.path, 'committed.txt', 'committed\n')
+    git(wt.path, 'add', '-A')
+    git(wt.path, 'commit', '-qm', 'agent commit')
+    write(wt.path, 'a.txt', 'edited\n')
+    write(wt.path, 'b.txt', 'staged\n')
+    git(wt.path, 'add', 'b.txt')
+    write(wt.path, 'src/new file.ts', 'new\n')
+
+    const { files, patches } = await getWorktreeDiff(wt.branch, wt.path)
+
+    expect(files).toEqual(['a.txt', 'b.txt', 'committed.txt', 'src/new file.ts'])
+    expect(patches['a.txt']).toContain('+edited')
+    expect(patches['src/new file.ts']).toContain('+new')
+    expect(git(wt.path, 'status', '--porcelain', '-uall')).toBe(
+      ' M a.txt\nM  b.txt\n?? "src/new file.ts"\n'
+    )
+  })
+
+  it("lists the branch's commits when the folder is gone", async () => {
+    const wt = await newWorktree()
+    write(wt.path, 'a.txt', 'agent\n')
+    git(wt.path, 'commit', '-qam', 'agent commit')
+    fs.rmSync(wt.path, { recursive: true, force: true })
+    expect((await getWorktreeDiff(wt.branch, wt.path)).files).toEqual(['a.txt'])
+  })
+
+  it('is empty for an untouched worktree', async () => {
+    const wt = await newWorktree()
+    expect(await getWorktreeDiff(wt.branch, wt.path)).toEqual({ files: [], patches: {} })
+  })
+})
+
 describe('getWorktreeChurn', () => {
   it('matches git diff --numstat against the branch point, uncommitted edits included', async () => {
     const wt = await newWorktree()
