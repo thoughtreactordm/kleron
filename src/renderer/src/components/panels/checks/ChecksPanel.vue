@@ -122,10 +122,10 @@
 
         <section
           v-if="filteredInFlight.length > 0"
-          class="space-y-1"
+          class="space-y-1.5"
           aria-label="In flight runs"
         >
-          <div class="flex items-center justify-between px-2 pb-0.5">
+          <div class="flex items-center justify-between px-1 pb-0.5">
             <span class="type-section-label text-dimmed">In Flight</span>
             <span class="text-xs tabular-nums text-dimmed">{{ filteredInFlight.length }}</span>
           </div>
@@ -147,10 +147,10 @@
 
         <section
           v-if="filteredHistory.length > 0"
-          class="space-y-1"
+          class="space-y-1.5"
           aria-label="Run history"
         >
-          <div class="flex items-center justify-between px-2 pb-0.5">
+          <div class="flex items-center justify-between px-1 pb-0.5">
             <span class="type-section-label text-dimmed">History</span>
             <span class="text-xs tabular-nums text-dimmed">{{ filteredHistory.length }}</span>
           </div>
@@ -193,10 +193,10 @@
 
           <section
             v-if="filteredInFlight.length > 0"
-            class="space-y-1"
+            class="space-y-1.5"
             aria-label="In flight runs"
           >
-            <div class="flex items-center justify-between px-2 pb-0.5">
+            <div class="flex items-center justify-between px-1 pb-0.5">
               <span class="type-section-label text-dimmed">In Flight</span>
               <span class="text-xs tabular-nums text-dimmed">{{ filteredInFlight.length }}</span>
             </div>
@@ -217,10 +217,10 @@
 
           <section
             v-if="filteredHistory.length > 0"
-            class="space-y-1"
+            class="space-y-1.5"
             aria-label="Run history"
           >
-            <div class="flex items-center justify-between px-2 pb-0.5">
+            <div class="flex items-center justify-between px-1 pb-0.5">
               <span class="type-section-label text-dimmed">History</span>
               <span class="text-xs tabular-nums text-dimmed">{{ filteredHistory.length }}</span>
             </div>
