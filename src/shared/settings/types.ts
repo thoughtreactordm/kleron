@@ -711,6 +711,8 @@ export interface SettingsSchema {
   'kanban.inspectorBodySplitSize': number
   'kanban.suggestChecks': boolean
   'kanban.checksSuggestionDismissed': string[]
+  /** Block configured `.kleron/checks.json` commands in the agent's shell while working a card (C7) */
+  'kanban.blockShellChecks': boolean
   /** Default git storage mode for newly initialized boards (spec-kanban-v2 V6) */
   'kanban.defaultBoardStorage': KanbanBoardStorage
   /** Projects whose "Keep this board local?" migration banner was dismissed */

@@ -350,13 +350,14 @@ export interface AgyChatDeps extends Omit<AcpSessionDeps<AgyProcess>, 'spawn'> {
   attachEditHook?(opts: {
     conversationId: string
     cwd: string
+    projectRoot?: string
     mode(): string | undefined
     /**
      * A Familiar's gate (WS40-10): the hook answers from it instead, `deny`
      * with the reason or `ask`, and never `force_ask`.
      */
     gate?: ToolGate
-  }): Promise<AgyEditHook>
+  }): Promise<AgyEditHook | undefined>
 }
 
 export function createAgyChatProfile(
@@ -435,6 +436,7 @@ export class AgyAcpChat extends AcpChatSession<AgyProcess> {
     const late: {
       mode?: (conversationId: string) => string | undefined
       gate?: (conversationId: string) => { gated: boolean; toolGate?: ToolGate }
+      projectRoot?: (conversationId: string) => string | undefined
     } = {}
     super(
       {
@@ -451,6 +453,7 @@ export class AgyAcpChat extends AcpChatSession<AgyProcess> {
             hook = await attachEditHook?.({
               conversationId,
               cwd,
+              projectRoot: late.projectRoot?.(conversationId),
               mode: () => late.mode?.(conversationId),
               ...(toolGate && { gate: toolGate })
             })
@@ -497,6 +500,7 @@ export class AgyAcpChat extends AcpChatSession<AgyProcess> {
     )
     late.mode = (conversationId) => this.configValue(conversationId, 'mode')
     late.gate = (conversationId) => this.gateOf(conversationId)
+    late.projectRoot = (conversationId) => this.projectRootOf(conversationId)
     this.enabled = enabled
   }
 

@@ -21,8 +21,15 @@ import { formatAgentOomMessage } from '@shared/agentMemory'
 import { settingsService } from '../../services/SettingsService'
 import type { SessionStopReason } from '@shared/sessionStop'
 import { AppServerRpc } from './appServerRpc'
-import { findKleronHook, trustOverride, verifyGateScript } from './hookTrust'
-import { codexHookOverride } from '@shared/adapters/codex'
+import {
+  findKleronHook,
+  requireTrustedKleronHook,
+  trustOverride,
+  verifyGateScript
+} from './hookTrust'
+import { codexHookCommand, codexHookOverride } from '@shared/adapters/codex'
+import { recordDiagnostic } from '../../diagnostics/record'
+import { serializeError } from '@shared/diagnostics'
 import {
   CodexExecSession,
   codexChatSandboxArgs,
@@ -95,6 +102,7 @@ export class CodexAppServerSession extends CodexExecSession {
   // Diagnostics must say which transport ran the turn.
   protected override readonly logTag = 'CodexAppServerSession'
   protected override readonly usesCliParser = false
+  protected override readonly attachChatShellHook = true
   private missing = new Set<string>()
 
   override lostResume(id: string): boolean {
@@ -153,32 +161,56 @@ export class CodexAppServerSession extends CodexExecSession {
         const policy = sandbox
           ? codexChatSandboxArgs(true) // No writable Git roots outside a guarded turn.
           : ['-c', 'sandbox_mode="danger-full-access"', '-c', 'approval_policy="never"']
-        const gate = entry.gateHook
-        const hook = gate && {
+        const failOpen = !opts.toolGate
+        let gate = entry.gateHook
+        let hook = gate && {
           args: codexHookOverride(gate.invocation),
           expected: {
-            command: gate.invocation.command('pretooluse-hook'),
+            command: codexHookCommand(gate.invocation),
             matcher: gate.invocation.scope === 'tools' ? '*' : 'Bash'
           }
         }
-        let args = ['app-server', '--listen', 'stdio://', ...policy, ...entry.mcpArgs]
-        if (hook) args.push(...hook.args)
+        const dropFailOpenHook = (phase: string, err: unknown): void => {
+          recordDiagnostic({
+            level: 'warn',
+            tag: 'gate:hook-failed',
+            msg: 'fail-open Codex hook trust failed; starting chat without it',
+            data: { brand: 'openai', phase, error: serializeError(err) }
+          })
+          const closing = entry.gateHook
+          entry.gateHook = undefined
+          entry.gateArgs = []
+          gate = undefined
+          hook = undefined
+          void closing?.close()
+        }
+        const baseArgs = ['app-server', '--listen', 'stdio://', ...policy, ...entry.mcpArgs]
+        let args = hook ? [...baseArgs, ...hook.args] : [...baseArgs]
         if (token && args.some((arg) => arg.includes(token)))
           throw new Error('Unsafe workspace configuration')
-        if (hook) {
-          await verifyGateScript(gate.scriptPath)
-          // A throwaway server reads the hook's hash; the session's own starts with it trusted.
-          const probe = this.connect(entry, args, () => {}, { role: 'codex-probe', gated: true })
+        if (hook && gate) {
           try {
-            await probe.rpc.initialize()
-            const found = findKleronHook(
-              await probe.rpc.request('hooks/list', { cwds: [entry.cwd] }),
-              hook.expected
-            )
-            if (!found) throw new Error("Codex did not load Kleron's policy hook")
-            args = [...args, ...trustOverride(found)]
-          } finally {
-            probe.rpc.close()
+            await verifyGateScript(gate.scriptPath)
+            // A throwaway server reads the hook's hash; the session's own starts with it trusted.
+            const probe = this.connect(entry, args, () => {}, {
+              role: 'codex-probe',
+              gated: !failOpen
+            })
+            try {
+              await probe.rpc.initialize()
+              const found = findKleronHook(
+                await probe.rpc.request('hooks/list', { cwds: [entry.cwd] }),
+                hook.expected
+              )
+              if (!found) throw new Error("Codex did not load Kleron's policy hook")
+              args = [...args, ...trustOverride(found)]
+            } finally {
+              probe.rpc.close()
+            }
+          } catch (err) {
+            if (!failOpen || start.signal.aborted || entry.dead) throw err
+            dropFailOpenHook('probe', err)
+            args = [...baseArgs]
           }
           if (start.signal.aborted || entry.dead) throw new Error('Codex connection cancelled')
         }
@@ -190,13 +222,22 @@ export class CodexAppServerSession extends CodexExecSession {
         await entry.rpc.initialize()
         if (entry.dead) throw new Error('Codex disconnected during initialization')
         if (hook) {
-          // Fail closed: an untrusted hook is skipped, so every tool call would run ungated.
-          const listed = findKleronHook(
-            await entry.rpc.request('hooks/list', { cwds: [entry.cwd] }),
-            hook.expected
-          )
-          if (!listed?.trusted)
-            throw new Error("Codex would not trust Kleron's policy hook, so this chat can't start.")
+          try {
+            const listed = requireTrustedKleronHook(
+              await entry.rpc.request('hooks/list', { cwds: [entry.cwd] }),
+              hook.expected,
+              { failOpen }
+            )
+            if (!listed) {
+              const closing = entry.gateHook
+              entry.gateHook = undefined
+              entry.gateArgs = []
+              void closing?.close()
+            }
+          } catch (err) {
+            if (!failOpen || start.signal.aborted || entry.dead) throw err
+            dropFailOpenHook('verify', err)
+          }
         }
         const account = watchAccount(entry.rpc, () => !!entry.dead)
         entry.rpc.onNotification = (method, params) => account(method, record(params))
@@ -315,7 +356,7 @@ export class CodexAppServerSession extends CodexExecSession {
     const wrapped = wrapAgentSpawn(target, {
       role: containment.role ?? 'codex',
       sessionKey: entry.conversationId,
-      gated: containment.gated ?? Boolean(entry.gateHook)
+      gated: containment.gated ?? entry.gated
     })
     const child = spawn(wrapped.command, wrapped.args, {
       cwd: entry.cwd,

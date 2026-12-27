@@ -5,6 +5,7 @@ import {
   type ShellHookInvocation
 } from './types'
 import { codexTransport } from '../agentImages'
+import { isWindows } from '../platform'
 
 /**
  * Codex (OpenAI) — first non-Claude brand with full parity. No native
@@ -89,12 +90,22 @@ export const CODEX_ADAPTER: KleronAgentAdapter = {
   }
 }
 
+/**
+ * Codex executes `PreToolUse` hooks via PowerShell on Windows, where a leading
+ * double-quoted executable path (`"C:\..." "..."`) fails with exit code 1 unless
+ * prefixed with the call operator `&`.
+ */
+export function codexHookCommand(hook: ShellHookInvocation): string {
+  const cmd = hook.command('pretooluse-hook')
+  return isWindows() && cmd.startsWith('"') ? `& ${cmd}` : cmd
+}
+
 /** The `-c` override that registers Kleron's gate as Codex's one session-flag `PreToolUse` hook. */
 export function codexHookOverride(hook: ShellHookInvocation): string[] {
   return [
     '-c',
     `hooks.PreToolUse=[{matcher=${JSON.stringify(hook.scope === 'tools' ? '*' : 'Bash')},` +
-      `hooks=[{type="command",command=${JSON.stringify(hook.command('pretooluse-hook'))},` +
+      `hooks=[{type="command",command=${JSON.stringify(codexHookCommand(hook))},` +
       `timeout=${GATE_HOOK_TIMEOUT_S}}]}]`
   ]
 }

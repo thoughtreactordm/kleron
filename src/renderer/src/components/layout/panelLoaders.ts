@@ -15,6 +15,7 @@ type AsyncModuleLoader = () => Promise<{ default: Component } | Component>
  */
 export const ASYNC_PANEL_LOADERS = {
   terminalPanel: () => import('../panels/TerminalPanel.vue'),
+  checksPanel: () => import('../panels/checks/ChecksPanel.vue'),
   historyPanel: () => import('../panels/HistoryPanel.vue'),
   editorPanel: () => import('../panels/EditorPanel.vue'),
   prosePanel: () => import('../panels/ProsePanel.vue'),

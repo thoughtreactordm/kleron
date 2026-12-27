@@ -127,6 +127,7 @@ export const DIRECT_GLOBAL_SHORTCUT_ACTIONS: ReadonlySet<ShortcutAction> = new S
   'panel.nextGroup',
   'panel.previousGroup',
   'terminal.toggle',
+  'checks.toggle',
   'fileExplorer.toggle',
   'fileExplorer.toggleAlt',
   'agents.toggle',
@@ -495,6 +496,7 @@ export function useAppShortcuts(): AppShortcuts {
       })
     ],
     ['fileExplorer.toggle', togglePanel('explorer')],
+    ['checks.toggle', togglePanel('checks')],
     ['fileExplorer.toggleAlt', togglePanel('explorer')],
     ['agents.toggle', togglePanel('agents')],
     ['git.toggle', togglePanel('git')],

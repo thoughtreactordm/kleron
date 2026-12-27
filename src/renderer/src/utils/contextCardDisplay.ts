@@ -15,7 +15,8 @@ export const CONTEXT_CARD_ICONS: Record<ContextCardType, string> = {
   'pasted-text': 'i-tabler-clipboard-text',
   'chat-excerpt': 'i-tabler-message-2',
   entity: 'i-tabler-table-options',
-  'bug-report': 'i-tabler-bug'
+  'bug-report': 'i-tabler-bug',
+  'check-run': 'i-tabler-shield-check'
 }
 
 export const CONTEXT_CARD_LABELS: Record<ContextCardType, string> = {
@@ -31,7 +32,8 @@ export const CONTEXT_CARD_LABELS: Record<ContextCardType, string> = {
   'pasted-text': 'Pasted Text',
   'chat-excerpt': 'Chat Excerpt',
   entity: 'Record',
-  'bug-report': 'Bug Report'
+  'bug-report': 'Bug Report',
+  'check-run': 'Check Run'
 }
 
 /** Card types whose content renders with syntax highlighting rather than plain prose. */

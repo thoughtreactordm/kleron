@@ -35,7 +35,7 @@ describe('isPanelAvailable', () => {
 
   it('never gates always-available panels or ids without metadata', () => {
     const allOff = (): boolean => false
-    for (const id of ['chat', 'explorer', 'prose', 'settings', 'timer-abc']) {
+    for (const id of ['chat', 'explorer', 'prose', 'settings', 'checks', 'timer-abc']) {
       expect(isPanelAvailable(id, allOff), id).toBe(true)
     }
   })
@@ -44,7 +44,9 @@ describe('isPanelAvailable', () => {
 describe('commandPanelId', () => {
   it('maps view and focus commands to their panel', () => {
     expect(commandPanelId('view:git')).toBe('git')
+    expect(commandPanelId('view:checks')).toBe('checks')
     expect(commandPanelId('panel:focus-kanban')).toBe('kanban')
+    expect(commandPanelId('panel:focus-checks')).toBe('checks')
   })
 
   it('ignores commands that do not open a panel', () => {

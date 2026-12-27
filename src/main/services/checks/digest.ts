@@ -65,7 +65,9 @@ export function buildDigest(run: CheckRun, maxLines = DIGEST_MAX_LINES): string 
       ? 'passed'
       : run.status === 'cancelled'
         ? 'cancelled'
-        : `failed: ${failed.length} of ${run.results.length}`
+        : run.status === 'queued'
+          ? 'queued'
+          : `failed: ${failed.length} of ${run.results.length}`
   const header = [`Checks ${verdict} (${run.stage}, ${seconds(run.durationMs) || 'running'}).`]
   if (run.sharedCheckout) header.push(`Note: this run ${SHARED_CHECKOUT_LABEL}.`)
 

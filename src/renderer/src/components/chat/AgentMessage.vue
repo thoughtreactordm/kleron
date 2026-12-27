@@ -234,6 +234,8 @@ import { agentBrandIcon } from '@shared/agentBrands'
 import { deriveLiveBusyStatus, type LiveBusyStatus } from '@shared/chat/liveActivity'
 import { useChatStore } from '@renderer/stores/chat'
 import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
+import { useChecksStore } from '@renderer/stores/checks'
+import { useTaskBindingsStore } from '@renderer/stores/taskBindings'
 import { provideChatMessage, useChatConversation } from '@renderer/composables/useChatConversation'
 import { useChatSpinOff } from '@renderer/composables/useChatSpinOff'
 import { useSettingsStore } from '@renderer/stores/settings'
@@ -296,6 +298,8 @@ const emit = defineEmits<{
 
 const chatStore = useChatStore()
 const backgroundTasksStore = useBackgroundTasksStore()
+const checksStore = useChecksStore()
+const taskBindingsStore = useTaskBindingsStore()
 const settingsStore = useSettingsStore()
 const squadStatus = useSquadStatusStore()
 const entranceClass = useMountEntrance()
@@ -393,9 +397,11 @@ const showBusyIndicator = computed(() => {
   if (!status) return false
   if (status.phase === 'waiting-permission') {
     const convId = conversationId.value
+    const boundCardIds = taskBindingsStore.taskIdsForConversation(convId)
     const waitingBarVisible =
       chatStore.getWaitingTasksFor(convId).length > 0 ||
-      backgroundTasksStore.tasksFor(convId).length > 0
+      backgroundTasksStore.tasksFor(convId).length > 0 ||
+      checksStore.inFlightRunsForConversation(convId, boundCardIds).length > 0
     const permissionPromptVisible = chatStore.getPermissionsFor(convId).length > 0
     if (waitingBarVisible || permissionPromptVisible) return false
   }

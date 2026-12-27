@@ -35,6 +35,7 @@ import {
   type ToolGate
 } from '@shared/permissions'
 import { openGateHook, type OpenGateHook } from './gateHook'
+import { openChatShellCheckHook } from './checks/shellCheckGuard'
 import { answerToolHook } from './delegate/shellGate'
 import { toolGatePermissionHandler } from './toolGate'
 import type { PermissionRequest } from '@shared/streamEvents'
@@ -240,7 +241,7 @@ export class ClaudeStreamSessionService {
       {
         role: 'claude',
         sessionKey: conversationId,
-        gated: Boolean(gateHook || permissionGate)
+        gated: Boolean(toolGate || permissionGate)
       }
     )
     const proc = spawn(wrapped.command, wrapped.args, {
@@ -305,6 +306,9 @@ export class ClaudeStreamSessionService {
     if (effort) args.push('--effort', effort)
     if (resumeSessionId) args.push(...resumeFlags(resumeSessionId, opts.forkSession))
 
+    // Familiar runs attach a fail-closed tool gate (`matcher: '*'`); interactive
+    // chats attach a fail-open PreToolUse shell hook (`Bash|PowerShell`) without
+    // setting `permissionHandler`, preserving interactive user permission cards.
     const gateHook = toolGate
       ? ((await openGateHook({
           brand: 'claude',
@@ -312,7 +316,12 @@ export class ClaudeStreamSessionService {
           answer: (wire, payload) => answerToolHook(wire, payload, toolGate),
           dirName: 'familiar-gate'
         })) ?? undefined)
-      : undefined
+      : ((await openChatShellCheckHook({
+          brand: 'claude',
+          conversationId,
+          projectRoot,
+          cwd
+        })) ?? undefined)
     if (gateHook) args.push(...gateHook.args)
 
     // Kleron MCP bridge — ephemeral per-spawn attachment (argv-only; nothing

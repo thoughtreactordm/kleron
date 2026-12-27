@@ -47,7 +47,8 @@ const CONFIG_ENTRIES = new Set([
   'preview-configs',
   'delegate',
   'delegate-gate',
-  'familiar-gate'
+  'familiar-gate',
+  'chat-shell-hook'
 ])
 
 /** `chat/<hash>/`: `hashProjectPath` is a sha256 prefix of 16 hex chars. */

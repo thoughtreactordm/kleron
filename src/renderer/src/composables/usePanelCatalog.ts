@@ -55,6 +55,7 @@ export const EDITOR_ORDER = ['chat', 'terminal', 'editor', 'wiki', 'artifact', '
  */
 const ENTRY_SHORTCUTS: Record<string, ShortcutAction> = {
   terminal: 'terminal.newPanel',
+  checks: 'checks.toggle',
   explorer: 'fileExplorer.toggle',
   agents: 'agents.toggle',
   git: 'git.toggle',

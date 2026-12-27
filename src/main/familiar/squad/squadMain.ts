@@ -577,6 +577,7 @@ function startSquad(): Running {
       return {
         jobId: job.id,
         dir: jobCheckout(job),
+        chatId: job.chatId,
         ...(job.state === 'running' ? { running: true } : {})
       }
     },

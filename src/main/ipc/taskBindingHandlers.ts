@@ -3,6 +3,7 @@ import {
   unbindTaskWorktree,
   listTaskBindings
 } from '../services/TaskWorktreeService'
+import { invalidateBoundTaskCache } from '../kleron-tools/conversation'
 import type { TaskWorktreeBindInput } from '../../shared/kanban'
 import { handleIpc } from './typedIpc'
 
@@ -19,12 +20,15 @@ export function registerTaskBindingHandlers(getProjectPath: () => string | null)
     return projectPath
   }
 
-  handleIpc('task:bindWorktree', (_event, input: TaskWorktreeBindInput) =>
-    bindTaskWorktree(requireProject(), input)
-  )
+  handleIpc('task:bindWorktree', (_event, input: TaskWorktreeBindInput) => {
+    const binding = bindTaskWorktree(requireProject(), input)
+    invalidateBoundTaskCache(input.taskId)
+    return binding
+  })
 
   handleIpc('task:unbindWorktree', (_event, taskId: string) => {
     unbindTaskWorktree(requireProject(), taskId)
+    invalidateBoundTaskCache(taskId)
   })
 
   // A read with no project has a well-defined answer (no bindings), like

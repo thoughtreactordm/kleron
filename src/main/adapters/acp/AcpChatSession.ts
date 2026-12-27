@@ -248,7 +248,16 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
         roots: () => entry.roots,
         sessionId: () => entry.sessionId,
         spawnEnv: () => this.deps.spawnEnv(),
-        log: (event, meta) => this.log(event, conversationId, meta)
+        log: (event, meta) => this.log(event, conversationId, meta),
+        ...(this.deps.checkShellCommand && {
+          checkShellCommand: (command) =>
+            this.deps.checkShellCommand!({
+              conversationId,
+              cwd: entry.cwd,
+              projectRoot: entry.projectRoot,
+              command
+            })
+        })
       }) ?? null
     const permissions = new AcpPermissions({
       conversationId,
@@ -478,6 +487,10 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
 
   protected configValue(conversationId: string, id: string): string | undefined {
     return this.sessions.get(conversationId)?.config.values.get(id)
+  }
+
+  protected projectRootOf(conversationId: string): string | undefined {
+    return this.sessions.get(conversationId)?.projectRoot
   }
 
   stopAll(): void {

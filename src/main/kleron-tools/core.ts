@@ -70,6 +70,11 @@ export interface KleronToolContext {
   hub?: boolean
   /** The session's working directory (its worktree when bound). */
   cwd?: string
+  /**
+   * Aborted if the caller drops or cancels the tool request before the response
+   * is handed over (e.g. MCP HTTP disconnect or protocol cancellation).
+   */
+  signal?: AbortSignal
   /** Emit a synthetic StreamEvent (buffered for one-shot MCP, broadcast for http). */
   emit(partial: Omit<StreamEvent, 'agentId' | 'timestamp'>): void
   /**

@@ -9,6 +9,7 @@ import { buildAgentSpawnEnv } from '../../platform/environment'
 import { bindAcpSessionMcp, releaseSessionMcp } from '../../services/sessionMcp'
 import { requestKleronDecision } from '../../services/requestKleronDecision'
 import { getAdditionalWorkspaceDirs } from '../../services/projectState'
+import { checkBlockedShellCommand } from '../../services/checks/shellCheckGuard'
 import { settingsService } from '../../services/SettingsService'
 import { broadcast, queueBroadcast } from '../../services/windowBroadcast'
 import { resolveAgentCwd } from '../../util/resolveCwd'
@@ -87,6 +88,8 @@ export const kiroAcpSession = new KiroAcpSession({
   onConfigOptions: (options) => kiroCatalog.applyLive(options),
   defaultModel: () => kiroCatalog.current()?.catalog.defaultModel,
   onSessionEnd: releaseSessionMcp,
+  checkShellCommand: ({ conversationId, cwd, projectRoot, command }) =>
+    checkBlockedShellCommand({ command, conversationId, projectRoot, cwd }),
   allowAutoPermission: () => {
     try {
       return settingsService.get('chat.allowAutoPermission') !== false

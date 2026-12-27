@@ -57,6 +57,7 @@ export type MenuOwnedActionId =
   | 'view:explorer'
   | 'view:agents'
   | 'view:terminal'
+  | 'view:checks'
   | 'view:chat'
   | 'view:prose'
   | 'view:git'
@@ -208,6 +209,7 @@ export const menuSchema: MenuSchemaGroup[] = [
         { label: 'File Explorer', action: 'view:explorer', kbds: ['ctrl', 'shift', 'e'] },
         { label: 'Agents Panel', action: 'view:agents', kbds: ['ctrl', 'shift', 't'] },
         { label: 'Terminal Panel', action: 'view:terminal', kbds: ['ctrl', '`'] },
+        { label: 'Checks Panel', action: 'view:checks', kbds: ['ctrl', 'shift', 'y'] },
         { label: 'Chat Panel', action: 'view:chat' },
         { label: 'Prose Panel', action: 'view:prose', kbds: ['ctrl', 'shift', 'm'] },
         { label: 'Git Panel', action: 'view:git', kbds: ['ctrl', 'shift', 'g'] },

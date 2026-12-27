@@ -319,6 +319,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'kanban.inspectorBodySplitSize': 66,
   'kanban.suggestChecks': true,
   'kanban.checksSuggestionDismissed': [],
+  'kanban.blockShellChecks': true,
   'kanban.defaultBoardStorage': 'exclude',
   'kanban.localBoardBannerDismissed': [],
 

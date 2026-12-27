@@ -8,7 +8,7 @@
          moved to the top-bar Project Picker in WS19-4.) -->
     <BottomBarPlanUsage />
     <div class="ml-auto" />
-    <!-- The active repo's newest check run (K27); opens its log. -->
+    <!-- The active repo's newest check run (K27, C9); opens Checks. -->
     <CheckRunChip
       v-if="checks.activeRepoRun"
       :run="checks.activeRepoRun"

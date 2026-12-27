@@ -138,6 +138,12 @@ import type { GitBranchList, GraphScope, RawGraphCommit } from '../gitGraph'
 import type { GitStatusResult } from '../gitHealth'
 import type { CatalogListResult } from '../httpAgentic'
 import type {
+  CheckCancelOptions,
+  CheckLogChunk,
+  CheckLogSnapshot,
+  CheckRunDeletedEvent,
+  CheckRunDetail,
+  CheckRunListOptions,
   CheckRunStart,
   CheckRunSummary,
   CheckRunsSnapshot,
@@ -792,7 +798,7 @@ export interface IpcInvokeMap {
   'kanban:deleteCard': (taskId: string) => boolean
   'kanban:getCardPath': (taskId: string) => string | null
   /** The `checks.json` the board banner offers; null when there is nothing to offer (WS43-3). */
-  'kanban:getChecksSuggestion': () => ChecksSuggestion | null
+  'kanban:getChecksSuggestion': (opts?: { ignoreDismissed?: boolean }) => ChecksSuggestion | null
   /** Write the suggested `checks.json`. */
   'kanban:setUpChecks': () => KanbanBoardSnapshot | null
   /** Stop offering checks for the visible project. */
@@ -809,8 +815,18 @@ export interface IpcInvokeMap {
   'checks:run': (start: CheckRunStart) => CheckRunSummary
   /** The run chips' start state: the newest run per card and in `dir`. */
   'checks:latest': (pmRoot: string, dir: string | null) => CheckRunsSnapshot
-  /** A run's log text for the read-only log tab; null for an unknown run. */
-  'checks:log': (pmRoot: string, runId: string) => string | null
+  /** Cancel an active or queued run, optionally kicking a verify card back to In Progress (C10). */
+  'checks:cancel': (pmRoot: string, runId: string, opts?: CheckCancelOptions) => boolean
+  /** Move a cancelled (or running) verify run's In Review card back to In Progress (C10). */
+  'checks:kick-back': (pmRoot: string, runId: string) => boolean
+  /** Recent check runs for a project, combining in-flight/queued with persisted history (C9). */
+  'checks:list': (pmRoot: string, opts?: CheckRunListOptions) => CheckRunSummary[]
+  /** Full structured run record and per-check output tails (C9). */
+  'checks:get': (pmRoot: string, runId: string) => CheckRunDetail | null
+  /** Delete a check run from history (cancels it first if still active or queued). */
+  'checks:delete': (pmRoot: string, runId: string) => boolean
+  /** Subscribe this window to live pushed log chunks for a run, returning the current buffer snapshot (C11). */
+  'checks:subscribe-log': (pmRoot: string, runId: string, checkName?: string) => CheckLogSnapshot
   'workstream:getSnapshot': () => WorkstreamSnapshot
 
   'workstream:list': () => Workstream[]
@@ -1217,6 +1233,8 @@ export interface IpcSendMap {
   // squad
   'squad:deliver-reply': (reply: SquadDeliverReply) => void
   'squad:mirror-reply': (reply: SquadMirrorReply) => void
+  // checks
+  'checks:unsubscribe-log': (runId: string) => void
   // system
   'app:close-ack': () => void
   'app:close-response': (proceed: boolean) => void
@@ -1283,6 +1301,10 @@ export interface IpcEventMap {
   'checks:verify-chat': (event: VerifyChatEvent) => void
   /** A run started, or one of its checks changed state (the run chips, WS43-11). */
   'checks:run-changed': (run: CheckRunSummary) => void
+  /** A check run was deleted from history. */
+  'checks:run-deleted': (payload: CheckRunDeletedEvent) => void
+  /** Live output chunk for a subscribed check run (C11). */
+  'checks:log-chunk': (payload: CheckLogChunk) => void
   'squad:deliver': (request: SquadDeliverRequest) => void
   'familiar:changed': (change: FamiliarChange) => void
   // settings
