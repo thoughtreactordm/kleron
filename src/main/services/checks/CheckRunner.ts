@@ -12,6 +12,7 @@ import type {
   CheckResult,
   CheckRun,
   CheckRunCancelReason,
+  CheckRunDeletedEvent,
   CheckRunDetail,
   CheckRunListOptions,
   CheckRunTrigger,
@@ -150,12 +151,15 @@ export interface CheckRunHandle {
 
 export type CheckRunListener = (run: CheckRun) => void
 
+export type CheckRunDeleteListener = (event: CheckRunDeletedEvent) => void
+
 export type CheckLogChunkListener = (checkName: string, chunk: string) => void
 
 interface ActiveRun {
   run: CheckRun
   done: Promise<CheckRun>
   cancelled: boolean
+  deleted?: boolean
   cancelReason?: CheckRunCancelReason
 
   stop: (() => void) | null
@@ -259,6 +263,7 @@ export class CheckRunner {
   private draining = new Set<string>()
   private outputs = new Map<string, Map<string, string>>()
   private listeners = new Set<CheckRunListener>()
+  private deleteListeners = new Set<CheckRunDeleteListener>()
   private logListeners = new Map<string, Set<CheckLogChunkListener>>()
   private shutDown = false
 
@@ -267,6 +272,11 @@ export class CheckRunner {
   subscribe(listener: CheckRunListener): () => void {
     this.listeners.add(listener)
     return () => this.listeners.delete(listener)
+  }
+
+  subscribeDeleted(listener: CheckRunDeleteListener): () => void {
+    this.deleteListeners.add(listener)
+    return () => this.deleteListeners.delete(listener)
   }
 
   current(dir: string): CheckRun | null {
@@ -507,6 +517,40 @@ export class CheckRunner {
     return false
   }
 
+  /**
+   * Remove a run from memory and persistent storage. If the run is still active or
+   * queued, cancels it first and suppresses its final persist/emit so it never reappears.
+   */
+  deleteRun(pmRoot: string, runId: string): boolean {
+    let removed = false
+    const active = this.activeById(runId)
+    if (active && active.run.pmRoot === pmRoot) {
+      active.deleted = true
+      if (!active.cancelled) this.cancelActive(active, 'user')
+      removed = true
+    }
+    for (const [dir, queue] of this.queues) {
+      const idx = queue.findIndex((q) => q.run.id === runId && q.run.pmRoot === pmRoot)
+      if (idx === -1) continue
+      const [entry] = queue.splice(idx, 1)
+      if (queue.length === 0) this.queues.delete(dir)
+      const now = this.deps.now ?? Date.now
+      entry.run.status = 'cancelled'
+      entry.run.cancelReason = 'user'
+      entry.run.finishedAt = now()
+      entry.run.durationMs = 0
+      for (const r of entry.run.results) r.status = 'cancelled'
+      entry.resolve(structuredClone(entry.run))
+      removed = true
+      break
+    }
+    if (this.outputs.delete(runId)) removed = true
+    this.logListeners.delete(runId)
+    if (this.deps.store?.(pmRoot)?.delete(runId)) removed = true
+    if (removed) this.emitDeleted({ pmRoot, runId })
+    return removed
+  }
+
   shutdown(): void {
     this.shutDown = true
     for (const active of this.active.values()) this.cancelActive(active, 'shutdown')
@@ -693,6 +737,22 @@ export class CheckRunner {
     }
   }
 
+  private emitDeleted(event: CheckRunDeletedEvent): void {
+    if (this.deleteListeners.size === 0) return
+    for (const listener of this.deleteListeners) {
+      try {
+        listener(event)
+      } catch (err) {
+        recordDiagnostic({
+          level: 'warn',
+          tag: 'checks',
+          msg: 'delete listener threw',
+          data: { runId: event.runId, error: serializeError(err) }
+        })
+      }
+    }
+  }
+
   private persist(run: CheckRun, logs: Map<string, string>): void {
     if (this.shutDown) return
     const tails: Record<string, string> = {}
@@ -739,14 +799,16 @@ export class CheckRunner {
       }
       result.status = 'running'
       result.startedAt = now()
-      this.emit(run)
+      if (!active.deleted) this.emit(run)
 
       await this.runCheck(active, check, result, logs)
 
       result.finishedAt = now()
       result.durationMs = result.finishedAt - (result.startedAt ?? result.finishedAt)
-      this.persist(run, logs)
-      this.emit(run)
+      if (!active.deleted) {
+        this.persist(run, logs)
+        this.emit(run)
+      }
       if (isFailedResult(result) && check.blocking === 'hard') stoppedBy = check.name
     }
 
@@ -759,8 +821,12 @@ export class CheckRunner {
       run.status = run.results.some(isFailedResult) ? 'failed' : 'passed'
     }
     run.digest = buildDigest(run)
-    this.persist(run, logs)
-    this.emit(run)
+    if (active.deleted) {
+      this.outputs.delete(run.id)
+    } else {
+      this.persist(run, logs)
+      this.emit(run)
+    }
     this.logListeners.delete(run.id)
     return structuredClone(run)
   }

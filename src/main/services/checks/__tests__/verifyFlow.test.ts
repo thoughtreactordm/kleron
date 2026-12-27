@@ -576,7 +576,8 @@ describe('VerifyFlow', () => {
           tail: () => null,
           latestForCard: (cardId) => (cardId === 'c1' ? [stored] : []),
           latestForDir: () => [],
-          recent: () => [stored]
+          recent: () => [stored],
+          delete: () => false
         }),
         isSharedCheckout: () => false
       })

@@ -25,6 +25,8 @@ import { useLayoutStore } from './layout'
 const REHYDRATE_DEBOUNCE_MS = 500
 /** Max historical runs retained in the panel list (matches SqliteCheckRunStore). */
 const MAX_HISTORY_RUNS = 200
+/** Small LRU cap for cached CheckRunDetail payloads used by synchronous drag-to-chat. */
+const MAX_CACHED_DETAILS = 30
 
 const cardKey = (pmRoot: string, cardId: string): string => `${pmRoot}\n${cardId}`
 
@@ -48,6 +50,7 @@ export const useChecksStore = defineStore('checks', () => {
   /** Ordered runs for the active space (in-flight + historical, up to 200). */
   const history = ref<CheckRunSummary[]>([])
   const historyLoading = ref(false)
+  const detailCache = new Map<string, CheckRunDetail>()
 
   const pmRoot = computed(() => appStore.currentProject?.path ?? null)
   const hasChecks = computed(() => !!pmRoot.value && !!withChecks.value[pmRoot.value])
@@ -55,6 +58,27 @@ export const useChecksStore = defineStore('checks', () => {
   function newer(index: Record<string, string>, key: string, run: CheckRunSummary): void {
     const current = runs.value[index[key]]
     if (!current || current.id === run.id || current.startedAt <= run.startedAt) index[key] = run.id
+  }
+
+  function cacheDetail(detail: CheckRunDetail): void {
+    detailCache.delete(detail.run.id)
+    detailCache.set(detail.run.id, detail)
+    while (detailCache.size > MAX_CACHED_DETAILS) {
+      detailCache.delete(detailCache.keys().next().value as string)
+    }
+  }
+
+  function cachedDetail(run: CheckRunSummary): CheckRunDetail | null {
+    const cached = detailCache.get(run.id)
+    if (!cached) return null
+    if (
+      isInFlightStatus(run.status) ||
+      cached.run.status !== run.status ||
+      cached.run.finishedAt !== run.finishedAt
+    ) {
+      return null
+    }
+    return cached
   }
 
   function upsertHistory(run: CheckRunSummary): void {
@@ -68,13 +92,64 @@ export const useChecksStore = defineStore('checks', () => {
   }
 
   function take(run: CheckRunSummary): void {
+    const prev = runs.value[run.id]
+    if (prev && (prev.status !== run.status || prev.finishedAt !== run.finishedAt)) {
+      detailCache.delete(run.id)
+    }
     runs.value[run.id] = run
     if (run.cardId) newer(byCard.value, cardKey(run.pmRoot, run.cardId), run)
     newer(byDir.value, run.dir, run)
     upsertHistory(run)
   }
 
+  function rebuildIndexPointer(
+    index: Record<string, string>,
+    key: string,
+    removedId: string,
+    matches: (run: CheckRunSummary) => boolean
+  ): void {
+    if (index[key] !== removedId) return
+    let best: CheckRunSummary | null = null
+    for (const candidate of Object.values(runs.value)) {
+      if (!matches(candidate)) continue
+      if (!best || candidate.startedAt > best.startedAt) best = candidate
+    }
+    if (best) index[key] = best.id
+    else delete index[key]
+  }
+
+  function forgetRun(targetPmRoot: string, runId: string): void {
+    const existing = runs.value[runId]
+    delete runs.value[runId]
+    detailCache.delete(runId)
+    history.value = history.value.filter((r) => r.id !== runId)
+    if (selectedRunId.value === runId) selectedRunId.value = null
+
+    if (existing?.cardId) {
+      const key = cardKey(existing.pmRoot, existing.cardId)
+      rebuildIndexPointer(
+        byCard.value,
+        key,
+        runId,
+        (r) => r.pmRoot === existing.pmRoot && r.cardId === existing.cardId
+      )
+    }
+    if (existing?.dir) {
+      rebuildIndexPointer(byDir.value, existing.dir, runId, (r) => r.dir === existing.dir)
+    } else {
+      for (const [k, v] of Object.entries(byCard.value)) {
+        if (v === runId && k.startsWith(`${targetPmRoot}\n`)) delete byCard.value[k]
+      }
+      for (const [k, v] of Object.entries(byDir.value)) {
+        if (v === runId) delete byDir.value[k]
+      }
+    }
+  }
+
   useIpcListener(window.api.onCheckRunChanged, take)
+  useIpcListener(window.api.onCheckRunDeleted, (payload) => {
+    forgetRun(payload.pmRoot, payload.runId)
+  })
 
   // Single window-level listener for pushed live log chunks, dispatched by runId.
   type ChunkListener = (payload: CheckLogChunk) => void
@@ -236,7 +311,9 @@ export const useChecksStore = defineStore('checks', () => {
   }
 
   async function getRunDetail(targetPmRoot: string, runId: string): Promise<CheckRunDetail | null> {
-    return window.api.checksGet(targetPmRoot, runId)
+    const loaded = await window.api.checksGet(targetPmRoot, runId)
+    if (loaded && !isInFlightStatus(loaded.run.status)) cacheDetail(loaded)
+    return loaded
   }
 
   async function cancelRun(
@@ -245,6 +322,12 @@ export const useChecksStore = defineStore('checks', () => {
     opts?: CheckCancelOptions
   ): Promise<boolean> {
     return window.api.checksCancel(targetPmRoot, runId, opts)
+  }
+
+  async function deleteRun(targetPmRoot: string, runId: string): Promise<boolean> {
+    const deleted = await window.api.checksDelete(targetPmRoot, runId)
+    if (deleted) forgetRun(targetPmRoot, runId)
+    return deleted
   }
 
   async function kickBackRun(targetPmRoot: string, runId: string): Promise<boolean> {
@@ -310,7 +393,9 @@ export const useChecksStore = defineStore('checks', () => {
     hydrate,
     loadHistory,
     getRunDetail,
+    cachedDetail,
     cancelRun,
+    deleteRun,
     kickBackRun,
     subscribeLog,
     runNow,

@@ -15,6 +15,7 @@ import type { SpaceTag } from '@shared/spaces'
 import type {
   CheckCancelOptions,
   CheckLogChunk,
+  CheckRunDeletedEvent,
   CheckRunListOptions,
   CheckRunStart,
   CheckRunSummary,
@@ -68,11 +69,14 @@ export const kanbanApi = {
   checksList: (pmRoot: string, opts?: CheckRunListOptions) =>
     invokeIpc('checks:list', pmRoot, opts),
   checksGet: (pmRoot: string, runId: string) => invokeIpc('checks:get', pmRoot, runId),
+  checksDelete: (pmRoot: string, runId: string) => invokeIpc('checks:delete', pmRoot, runId),
   checksSubscribeLog: (pmRoot: string, runId: string, checkName?: string) =>
     invokeIpc('checks:subscribe-log', pmRoot, runId, checkName),
   checksUnsubscribeLog: (runId: string) => sendIpc('checks:unsubscribe-log', runId),
   onCheckRunChanged: (callback: (run: CheckRunSummary) => void): (() => void) =>
     onIpc('checks:run-changed', callback),
+  onCheckRunDeleted: (callback: (payload: CheckRunDeletedEvent) => void): (() => void) =>
+    onIpc('checks:run-deleted', callback),
   onCheckLogChunk: (callback: (payload: CheckLogChunk) => void): (() => void) =>
     onIpc('checks:log-chunk', callback),
 

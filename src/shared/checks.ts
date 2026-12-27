@@ -274,6 +274,12 @@ export interface CheckLogChunk {
   chunk: string
 }
 
+/** Broadcast when a check run is deleted from history. */
+export interface CheckRunDeletedEvent {
+  pmRoot: string
+  runId: string
+}
+
 export type ChecksParseResult =
   { ok: true; checks: CheckDefinition[] } | { ok: false; error: string }
 

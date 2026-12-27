@@ -154,4 +154,16 @@ describe('SqliteCheckRunStore', () => {
     expect(store.get('r0')).toBeNull()
     expect(store.get(`r${CHECK_RUNS_KEPT}`)).not.toBeNull()
   })
+
+  it('deletes a stored run by id and reports whether a row was removed', () => {
+    const store = openStore()
+    store.save(run('keep', 1), { lint: 'ok' })
+    store.save(run('drop', 2), { lint: 'fail' })
+
+    expect(store.delete('drop')).toBe(true)
+    expect(store.delete('drop')).toBe(false)
+    expect(store.get('drop')).toBeNull()
+    expect(store.tail('drop', 'lint')).toBeNull()
+    expect(store.get('keep')).not.toBeNull()
+  })
 })

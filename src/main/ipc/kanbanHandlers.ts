@@ -107,6 +107,7 @@ export function registerKanbanHandlers(): void {
 
   // Run chips and the log tab (WS43-11, K27): every run's changes go to the windows.
   checkRunner.subscribe((run) => broadcast('checks:run-changed', summarizeRun(run)))
+  checkRunner.subscribeDeleted((payload) => broadcast('checks:run-deleted', payload))
 
   handleIpc('checks:run', async (_event, start: CheckRunStart) => {
     const pmRoot = start.pmRoot ?? getPmRoot()
@@ -181,6 +182,11 @@ export function registerKanbanHandlers(): void {
   handleIpc('checks:get', (_event, pmRoot: string, runId: string) =>
     checkRunner.getRunWithTails(pmRoot, runId)
   )
+
+  handleIpc('checks:delete', (_event, pmRoot: string, runId: string): boolean => {
+    verifyFlow.clearKickBackOnCancel(runId)
+    return checkRunner.deleteRun(pmRoot, runId)
+  })
 
   // Per-window pushed live log subscriptions (C11). Chunks are coalesced per window/run
   // and flushed on a short timer so noisy test runners never flood renderer IPC.

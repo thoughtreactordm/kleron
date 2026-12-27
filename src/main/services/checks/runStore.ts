@@ -25,6 +25,8 @@ export interface CheckRunStore {
   latestForDir(dir: string, limit?: number): CheckRun[]
   /** The newest runs in the project, newest first. */
   recent(limit: number): CheckRun[]
+  /** Remove a run by id; returns true if a row was deleted. */
+  delete(id: string): boolean
 }
 
 interface CheckRunRow {
@@ -110,6 +112,11 @@ export class SqliteCheckRunStore implements CheckRunStore {
       .prepare('SELECT data FROM check_runs ORDER BY started_at DESC LIMIT ?')
       .all(limit) as CheckRunRow[]
     return rows.map(rowToRun).filter((r): r is CheckRun => r !== null)
+  }
+
+  delete(id: string): boolean {
+    const info = this.db.prepare('DELETE FROM check_runs WHERE id = ?').run(id)
+    return info.changes > 0
   }
 
   private latest(column: 'card_id' | 'dir', value: string, limit: number): CheckRun[] {

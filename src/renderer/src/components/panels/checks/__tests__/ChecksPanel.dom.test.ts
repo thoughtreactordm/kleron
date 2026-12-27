@@ -4,8 +4,10 @@ import { createPinia, setActivePinia } from 'pinia'
 import type { CheckLogChunk, CheckRun, CheckRunDetail, CheckRunSummary } from '@shared/checks'
 import ChecksPanel from '@renderer/components/panels/checks/ChecksPanel.vue'
 import CheckRunChip from '@renderer/components/shared/CheckRunChip.vue'
+import { CONTEXT_CARD_MIME } from '@shared/contextCards'
 import { useAppStore } from '@renderer/stores/app'
 import { useChecksStore } from '@renderer/stores/checks'
+import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { useLayoutStore } from '@renderer/stores/layout'
 import { mountInApp, settle, stubWindowApi } from '@renderer/__tests__/mount'
 
@@ -388,5 +390,155 @@ describe('ChecksPanel & CheckRunChip (WS70-5)', () => {
 
     expect(useChecksStore().selectedRunId).toBe('run-slim-1')
     expect(expandSpy).toHaveBeenCalledWith('checks', 42 * 16)
+  })
+
+  it('drags ChecksRunRow to pin concise context in chat and hydrates detail on drop', async () => {
+    const failedRun = makeSummary({ id: 'run-drag-1', status: 'failed' })
+    const checksGet = vi.fn(async () =>
+      makeDetail(failedRun, {
+        typecheck: 'src/shared/checks.ts:42:7 error TS2322\n',
+        lint: 'passing lint noise\n'
+      })
+    )
+
+    api = stubWindowApi({
+      ...makeBoardStub([{ taskId: 'card-1', title: 'Drag checks card', status: 'in-review' }]),
+      checksLatest: vi.fn(async () => ({
+        pmRoot: PM_ROOT,
+        hasChecks: true,
+        cards: [failedRun],
+        dir: failedRun
+      })),
+      checksList: vi.fn(async () => [failedRun]),
+      checksGet
+    })
+
+    const pinia = createPinia()
+    seedProject(pinia)
+    ;({ wrapper } = mountInApp(ChecksPanel, { pinia }))
+    await settle(6)
+
+    const row = document.querySelector<HTMLElement>('[data-run-id="run-drag-1"]')
+    expect(row).toBeTruthy()
+    expect(row!.getAttribute('draggable')).toBe('true')
+
+    const transferred = new Map<string, string>()
+    const dragEvent = new Event('dragstart', { bubbles: true, cancelable: true }) as DragEvent
+    Object.defineProperty(dragEvent, 'dataTransfer', {
+      value: {
+        effectAllowed: '',
+        setData: (type: string, data: string) => transferred.set(type, data)
+      }
+    })
+    row!.dispatchEvent(dragEvent)
+
+    const rawCard = transferred.get(CONTEXT_CARD_MIME)
+    expect(rawCard).toBeTruthy()
+    const card = JSON.parse(rawCard!)
+    expect(card.type).toBe('check-run')
+    expect(card.title).toBe('Drag checks card (failed)')
+
+    // Adding an unhydrated dropped card into contextCardsStore hydrates structured failures automatically.
+    const contextStore = useContextCardsStore()
+    contextStore.add({
+      ...card,
+      id: 'check-run-unhydrated-test',
+      content: 'summary only',
+      source: { ...card.source, metadata: { ...card.source.metadata, needsDetail: true } }
+    })
+    await settle(6)
+
+    const pinned = contextStore.cards.find((c) => c.id === 'check-run-unhydrated-test')
+    expect(String(pinned?.content)).toContain('src/shared/checks.ts:42:7 [TS2322] Type mismatch')
+    expect(String(pinned?.content)).not.toContain('passing lint noise')
+  })
+
+  it('opens ChecksRunRow context menu for Pin to Chat, Copy, Cancel, and Delete', async () => {
+    const runningRun = makeSummary({
+      id: 'run-menu-live',
+      status: 'running',
+      finishedAt: undefined,
+      trigger: 'manual',
+      cardId: null,
+      checks: [{ name: 'typecheck', status: 'running', failureCount: 0 }]
+    })
+    const failedRun = makeSummary({ id: 'run-menu-hist', status: 'failed' })
+    const checksCancel = vi.fn(async () => true)
+    const checksDelete = vi.fn(async () => true)
+    const clipboardWriteText = vi.fn(async () => true)
+
+    api = stubWindowApi({
+      ...makeBoardStub([{ taskId: 'card-1', title: 'Menu card', status: 'in-review' }]),
+      checksLatest: vi.fn(async () => ({
+        pmRoot: PM_ROOT,
+        hasChecks: true,
+        cards: [runningRun, failedRun],
+        dir: runningRun
+      })),
+      checksList: vi.fn(async () => [runningRun, failedRun]),
+      checksGet: vi.fn(async (_pmRoot: string, runId: string) =>
+        runId === 'run-menu-live' ? makeDetail(runningRun) : makeDetail(failedRun)
+      ),
+      checksSubscribeLog: vi.fn(async () => ({ snapshot: '' })),
+      checksCancel,
+      checksDelete,
+      clipboardWriteText
+    })
+
+    const pinia = createPinia()
+    seedProject(pinia)
+    ;({ wrapper } = mountInApp(ChecksPanel, { pinia }))
+    await settle(6)
+
+    async function openMenuOn(runId: string): Promise<HTMLElement[]> {
+      const row = document.querySelector<HTMLElement>(`[data-run-id="${runId}"]`)
+      expect(row).toBeTruthy()
+      row!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
+      await settle(4)
+      return [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+    }
+
+    // In-flight row exposes Pin to Chat, Copy, Cancel, and Delete.
+    let items = await openMenuOn('run-menu-live')
+    const liveLabels = items.map((el) => el.textContent?.trim())
+    expect(liveLabels).toContain('Pin to Chat')
+    expect(liveLabels).toContain('Copy')
+    expect(liveLabels).toContain('Cancel')
+    expect(liveLabels).toContain('Delete')
+
+    items.find((el) => el.textContent?.trim() === 'Cancel')!.click()
+    await settle(4)
+    expect(checksCancel).toHaveBeenCalledWith(PM_ROOT, 'run-menu-live', { kickBack: false })
+
+    // Settled row omits Cancel; Pin to Chat adds a hydrated check-run card.
+    items = await openMenuOn('run-menu-hist')
+    const histLabels = items.map((el) => el.textContent?.trim())
+    expect(histLabels).toContain('Pin to Chat')
+    expect(histLabels).toContain('Copy')
+    expect(histLabels).not.toContain('Cancel')
+    expect(histLabels).toContain('Delete')
+
+    items.find((el) => el.textContent?.trim() === 'Pin to Chat')!.click()
+    await settle(4)
+    const contextStore = useContextCardsStore()
+    expect(contextStore.cards.some((c) => c.type === 'check-run')).toBe(true)
+    expect(String(contextStore.cards.find((c) => c.type === 'check-run')?.content)).toContain(
+      'src/shared/checks.ts:42:7 [TS2322] Type mismatch'
+    )
+
+    // Copy writes concise relevant info to clipboard.
+    items = await openMenuOn('run-menu-hist')
+    items.find((el) => el.textContent?.trim() === 'Copy')!.click()
+    await settle(4)
+    expect(clipboardWriteText).toHaveBeenCalledWith(
+      expect.stringContaining('src/shared/checks.ts:42:7 [TS2322] Type mismatch')
+    )
+
+    // Delete calls checksDelete and removes the row from the panel.
+    items = await openMenuOn('run-menu-hist')
+    items.find((el) => el.textContent?.trim() === 'Delete')!.click()
+    await settle(4)
+    expect(checksDelete).toHaveBeenCalledWith(PM_ROOT, 'run-menu-hist')
+    expect(document.querySelector('[data-run-id="run-menu-hist"]')).toBeNull()
   })
 })

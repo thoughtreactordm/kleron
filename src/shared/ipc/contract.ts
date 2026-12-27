@@ -141,6 +141,7 @@ import type {
   CheckCancelOptions,
   CheckLogChunk,
   CheckLogSnapshot,
+  CheckRunDeletedEvent,
   CheckRunDetail,
   CheckRunListOptions,
   CheckRunStart,
@@ -822,6 +823,8 @@ export interface IpcInvokeMap {
   'checks:list': (pmRoot: string, opts?: CheckRunListOptions) => CheckRunSummary[]
   /** Full structured run record and per-check output tails (C9). */
   'checks:get': (pmRoot: string, runId: string) => CheckRunDetail | null
+  /** Delete a check run from history (cancels it first if still active or queued). */
+  'checks:delete': (pmRoot: string, runId: string) => boolean
   /** Subscribe this window to live pushed log chunks for a run, returning the current buffer snapshot (C11). */
   'checks:subscribe-log': (pmRoot: string, runId: string, checkName?: string) => CheckLogSnapshot
   'workstream:getSnapshot': () => WorkstreamSnapshot
@@ -1298,6 +1301,8 @@ export interface IpcEventMap {
   'checks:verify-chat': (event: VerifyChatEvent) => void
   /** A run started, or one of its checks changed state (the run chips, WS43-11). */
   'checks:run-changed': (run: CheckRunSummary) => void
+  /** A check run was deleted from history. */
+  'checks:run-deleted': (payload: CheckRunDeletedEvent) => void
   /** Live output chunk for a subscribed check run (C11). */
   'checks:log-chunk': (payload: CheckLogChunk) => void
   'squad:deliver': (request: SquadDeliverRequest) => void

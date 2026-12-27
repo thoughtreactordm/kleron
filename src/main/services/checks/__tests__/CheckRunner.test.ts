@@ -62,7 +62,8 @@ function memoryStore(): CheckRunStore & {
       [...saved.values()]
         .map((s) => s.run)
         .reverse()
-        .slice(0, limit)
+        .slice(0, limit),
+    delete: (id) => saved.delete(id)
   }
 }
 
@@ -611,6 +612,55 @@ describe('CheckRunner per-dir FIFO queue & cancelById', () => {
       status: 'cancelled',
       cancelReason: 'user'
     })
+  })
+})
+
+describe('CheckRunner.deleteRun', () => {
+  it('deletes settled, queued, and active runs without re-persisting cancelled active runs', async () => {
+    const dir = workdir()
+    const procs: ChildProcess[] = []
+    const { runner, store } = makeRunner([check({ name: 'test', command: 'test' })], {
+      killGraceMs: 50,
+      spawn: () => {
+        const proc = Object.assign(new EventEmitter(), {
+          stdout: new PassThrough(),
+          stderr: new PassThrough(),
+          kill: () => {
+            queueMicrotask(() => proc.emit('close', null))
+            return true
+          }
+        }) as unknown as ChildProcess
+        procs.push(proc)
+        return proc
+      }
+    })
+
+    const deletedEvents: Array<{ pmRoot: string; runId: string }> = []
+    runner.subscribeDeleted((ev) => deletedEvents.push(ev))
+
+    // Start first run (active) and second run (queued behind it).
+    const first = runner.start({ dir, pmRoot: dir })
+    await vi.waitFor(() => expect(procs.length).toBe(1))
+    const second = runner.start({ dir, pmRoot: dir })
+
+    // Delete queued run first.
+    expect(runner.deleteRun(dir, second.runId)).toBe(true)
+    await expect(second.done).resolves.toMatchObject({ status: 'cancelled' })
+    expect(store.get(second.runId)).toBeNull()
+
+    // Delete active run while in flight; final settlement must not resurrect it in store.
+    expect(runner.deleteRun(dir, first.runId)).toBe(true)
+    await expect(first.done).resolves.toMatchObject({ status: 'cancelled' })
+    expect(store.get(first.runId)).toBeNull()
+    expect(runner.getRun(dir, first.runId)).toBeNull()
+    expect(deletedEvents).toEqual([
+      { pmRoot: dir, runId: second.runId },
+      { pmRoot: dir, runId: first.runId }
+    ])
+
+    // Deleting a non-existent run returns false and emits nothing.
+    expect(runner.deleteRun(dir, 'missing-id')).toBe(false)
+    expect(deletedEvents).toHaveLength(2)
   })
 })
 
