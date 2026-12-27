@@ -35,6 +35,7 @@ import { cachedAsyncPanel } from './panelLoaders'
 // paint synchronously without a blank frame while keeping unused heavy modules
 // out of the boot chunk (spec-codebase-hardening D6).
 const TerminalPanel = cachedAsyncPanel('terminalPanel')
+const ChecksPanel = cachedAsyncPanel('checksPanel')
 const HistoryPanel = cachedAsyncPanel('historyPanel')
 const EditorPanel = cachedAsyncPanel('editorPanel')
 const ProsePanel = cachedAsyncPanel('prosePanel')
@@ -55,6 +56,7 @@ export default {
     explorerPanel: FileExplorerPanel,
     chatPanel: ChatPanel,
     terminalPanel: TerminalPanel,
+    checksPanel: ChecksPanel,
     agentsPanel: AgentsPanel,
     gitPanel: GitPanel,
     historyPanel: HistoryPanel,

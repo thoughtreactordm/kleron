@@ -17,11 +17,13 @@ import type {
 } from '../../shared/kanban'
 import {
   summarizeRun,
+  type CheckCancelOptions,
+  type CheckRunListOptions,
   type CheckRunStart,
   type CheckRunsSnapshot,
   type VerifyStuckInput
 } from '../../shared/checks'
-import { handleIpc } from './typedIpc'
+import { handleIpc, onIpcMessage } from './typedIpc'
 
 /**
  * Initialize `root`'s board when its space opens IF the user opted into it
@@ -141,7 +143,92 @@ export function registerKanbanHandlers(): void {
     }
   })
 
-  handleIpc('checks:log', (_event, pmRoot: string, runId: string) => checkRunner.log(pmRoot, runId))
+  handleIpc(
+    'checks:cancel',
+    async (_event, pmRoot: string, runId: string, opts?: CheckCancelOptions): Promise<boolean> => {
+      if (opts?.kickBack) verifyFlow.markKickBackOnCancel(runId)
+      const cancelled = checkRunner.cancelById(runId, 'user')
+      if (!cancelled) {
+        verifyFlow.clearKickBackOnCancel(runId)
+        if (opts?.kickBack) return verifyFlow.kickBack(pmRoot, runId)
+        return false
+      }
+      if (opts?.kickBack) await verifyFlow.waitForActiveRun(runId)
+      return true
+    }
+  )
+
+  handleIpc('checks:kick-back', async (_event, pmRoot: string, runId: string): Promise<boolean> => {
+    const current = checkRunner.getRun(pmRoot, runId)
+    if (current && (current.status === 'running' || current.status === 'queued')) {
+      if (!current.cardId || (current.trigger !== 'verify' && current.stage !== 'verify')) {
+        return false
+      }
+      verifyFlow.markKickBackOnCancel(runId)
+      if (checkRunner.cancelById(runId, 'user')) {
+        const settlement = await verifyFlow.waitForActiveRun(runId)
+        return settlement?.outcome !== 'stale'
+      }
+      verifyFlow.clearKickBackOnCancel(runId)
+    }
+    return verifyFlow.kickBack(pmRoot, runId)
+  })
+
+  handleIpc('checks:list', (_event, pmRoot: string, opts?: CheckRunListOptions) =>
+    checkRunner.list(pmRoot, opts).map(summarizeRun)
+  )
+
+  handleIpc('checks:get', (_event, pmRoot: string, runId: string) =>
+    checkRunner.getRunWithTails(pmRoot, runId)
+  )
+
+  // Per-window pushed live log subscriptions (C11). Only subscribed windows receive chunks.
+  const logSubs = new Map<number, Map<string, () => void>>()
+  const unsubscribeSenderRun = (senderId: number, runId: string): void => {
+    const byRun = logSubs.get(senderId)
+    if (!byRun) return
+    const off = byRun.get(runId)
+    if (off) {
+      byRun.delete(runId)
+      off()
+    }
+    if (byRun.size === 0) logSubs.delete(senderId)
+  }
+
+  handleIpc('checks:subscribe-log', (event, pmRoot: string, runId: string, checkName?: string) => {
+    const sender = event.sender
+    const senderId = sender.id
+    unsubscribeSenderRun(senderId, runId)
+    let byRun = logSubs.get(senderId)
+    if (!byRun) {
+      byRun = new Map()
+      logSubs.set(senderId, byRun)
+      sender.once('destroyed', () => {
+        const active = logSubs.get(senderId)
+        if (!active) return
+        logSubs.delete(senderId)
+        for (const off of active.values()) off()
+      })
+    }
+    const { snapshot, unsubscribe } = checkRunner.subscribeLog(
+      pmRoot,
+      runId,
+      checkName,
+      (name, chunk) => {
+        if (sender.isDestroyed()) {
+          unsubscribeSenderRun(senderId, runId)
+          return
+        }
+        sender.send('checks:log-chunk', { runId, checkName: name, chunk })
+      }
+    )
+    byRun.set(runId, unsubscribe)
+    return { snapshot }
+  })
+
+  onIpcMessage('checks:unsubscribe-log', (event, runId: string) => {
+    unsubscribeSenderRun(event.sender.id, runId)
+  })
 
   handleIpc('kanban:deleteCard', (_event, taskId: string) =>
     kanbanService.deleteCard(taskId, { archive: settingsService.get('archive.kanban') })

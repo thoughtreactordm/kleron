@@ -531,6 +531,59 @@ describe('CheckRunner per-dir FIFO queue & cancelById', () => {
       cancelReason: 'shutdown'
     })
   })
+
+  it('subscribeLog returns initial snapshot and pushes live chunks only while subscribed (C11)', async () => {
+    const dir = workdir()
+    const fake = makeFakeSpawn()
+    const { runner } = makeRunner(
+      [check({ name: 'lint', command: 'lint' }), check({ name: 'test', command: 'test' })],
+      { spawn: fake.spawn }
+    )
+
+    const handle = runner.start({ dir, pmRoot: dir, cardId: 'card-1' })
+    await vi.waitFor(() => expect(fake.children).toHaveLength(1))
+
+    // Output emitted before subscribing is captured in the snapshot.
+    fake.children[0].proc.stdout?.emit('data', 'line 1\n')
+    const chunks: Array<{ checkName: string; chunk: string }> = []
+    const sub = runner.subscribeLog(dir, handle.runId, 'lint', (checkName, chunk) => {
+      chunks.push({ checkName, chunk })
+    })
+    expect(sub.snapshot).toBe('line 1\n')
+
+    // Subsequent chunks stream live while subscribed.
+    fake.children[0].proc.stdout?.emit('data', 'line 2\n')
+    fake.children[0].proc.stderr?.emit('data', 'err 3\n')
+    expect(chunks).toEqual([
+      { checkName: 'lint', chunk: 'line 2\n' },
+      { checkName: 'lint', chunk: 'err 3\n' }
+    ])
+
+    // Unsubscribing stops all further delivery.
+    sub.unsubscribe()
+    fake.children[0].proc.stdout?.emit('data', 'line 4\n')
+    expect(chunks).toHaveLength(2)
+
+    // Finish lint and verify test chunks do not leak to a lint-scoped listener.
+    fake.children[0].finish(0)
+    await vi.waitFor(() => expect(fake.children).toHaveLength(2))
+    const lintOnly: string[] = []
+    const subLint = runner.subscribeLog(dir, handle.runId, 'lint', (_n, c) => lintOnly.push(c))
+    expect(subLint.snapshot).toBe('line 1\nline 2\nerr 3\nline 4\n')
+    fake.children[1].proc.stdout?.emit('data', 'test ok\n')
+    expect(lintOnly).toEqual([])
+    subLint.unsubscribe()
+
+    fake.children[1].finish(0)
+    await handle.done
+
+    const detail = runner.getRunWithTails(dir, handle.runId)
+    expect(detail?.run.status).toBe('passed')
+    expect(detail?.tails).toEqual({
+      lint: 'line 1\nline 2\nerr 3\nline 4\n',
+      test: 'test ok\n'
+    })
+  })
 })
 
 describe('isMainCheckout', () => {

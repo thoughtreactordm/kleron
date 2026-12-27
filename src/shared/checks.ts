@@ -244,6 +244,36 @@ export interface CheckRunsSnapshot {
   dir: CheckRunSummary | null
 }
 
+/** Filter options for `checks:list` (WS70-5). */
+export interface CheckRunListOptions {
+  limit?: number
+  cardId?: string
+  dir?: string
+}
+
+/** Options for `checks:cancel` (WS70-5, C10). */
+export interface CheckCancelOptions {
+  kickBack?: boolean
+}
+
+/** Full run record plus per-check output tails, returned by `checks:get` (WS70-5). */
+export interface CheckRunDetail {
+  run: CheckRun
+  tails: Record<string, string>
+}
+
+/** Initial buffered output returned by `checks:subscribe-log` (WS70-5, C11). */
+export interface CheckLogSnapshot {
+  snapshot: string
+}
+
+/** Live output chunk pushed via `checks:log-chunk` while subscribed (WS70-5, C11). */
+export interface CheckLogChunk {
+  runId: string
+  checkName: string
+  chunk: string
+}
+
 export type ChecksParseResult =
   { ok: true; checks: CheckDefinition[] } | { ok: false; error: string }
 

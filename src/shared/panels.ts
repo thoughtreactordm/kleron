@@ -273,6 +273,16 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
     singleton: true,
     minWidth: 480
   },
+  checks: {
+    id: 'checks',
+    minTier: 'lite',
+    title: 'Checks',
+    icon: 'i-tabler-shield-check',
+    keywords: ['verify', 'test', 'lint', 'typecheck', 'ci', 'log'],
+    defaultSlot: 'bottom',
+    singleton: true,
+    minHeight: 160
+  },
   // Generic host kind for individual kanban cards docked as Dockview tabs
   // (`kanbanCard:<taskId>`, WS51-4). Mirrors `widget`: `internal` keeps it out
   // of the add-tab menu and focus seeds; `multiInstance` legalizes colon ids.

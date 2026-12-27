@@ -18,6 +18,8 @@ export interface CheckRunStore {
   get(id: string): CheckRun | null
   /** Output tail of one check of a run, or null. */
   tail(id: string, checkName: string): string | null
+  /** Output tails for all checks of a run. */
+  tails?(id: string): Record<string, string>
   /** Newest first. */
   latestForCard(cardId: string, limit?: number): CheckRun[]
   latestForDir(dir: string, limit?: number): CheckRun[]
@@ -78,15 +80,20 @@ export class SqliteCheckRunStore implements CheckRunStore {
   }
 
   tail(id: string, checkName: string): string | null {
+    const all = this.tails(id)
+    return checkName in all ? all[checkName] : null
+  }
+
+  tails(id: string): Record<string, string> {
     const row = this.db.prepare('SELECT output_tail FROM check_runs WHERE id = ?').get(id) as
       { output_tail: string } | undefined
-    if (!row) return null
+    if (!row) return {}
     try {
-      const tails = JSON.parse(row.output_tail) as Record<string, string>
-      return tails[checkName] ?? null
+      const parsed = JSON.parse(row.output_tail) as Record<string, string>
+      return parsed && typeof parsed === 'object' ? parsed : {}
     } catch (err) {
       console.warn('[checks] unreadable check output tail', err)
-      return null
+      return {}
     }
   }
 

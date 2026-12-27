@@ -1,0 +1,282 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { VueWrapper } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import type { CheckLogChunk, CheckRun, CheckRunDetail, CheckRunSummary } from '@shared/checks'
+import ChecksPanel from '@renderer/components/panels/checks/ChecksPanel.vue'
+import CheckRunChip from '@renderer/components/shared/CheckRunChip.vue'
+import { useAppStore } from '@renderer/stores/app'
+import { useChecksStore } from '@renderer/stores/checks'
+import { useLayoutStore } from '@renderer/stores/layout'
+import { mountInApp, settle, stubWindowApi } from '@renderer/__tests__/mount'
+
+const openFileMock = vi.fn(async () => true)
+vi.mock('@renderer/composables/useEditorPanel', () => ({
+  useEditorPanel: () => ({ openFile: openFileMock })
+}))
+
+const PM_ROOT = '/proj/kleron'
+
+function makeSummary(over: Partial<CheckRunSummary> = {}): CheckRunSummary {
+  return {
+    id: 'run-1',
+    dir: '/proj/kleron/wt-ws70',
+    pmRoot: PM_ROOT,
+    cardId: 'card-1',
+    status: 'failed',
+    sharedCheckout: false,
+    startedAt: 1_700_000_000_000,
+    finishedAt: 1_700_000_005_000,
+    trigger: 'verify',
+    checks: [
+      { name: 'typecheck', status: 'failed', durationMs: 2200, failureCount: 1 },
+      { name: 'lint', status: 'passed', durationMs: 1100, failureCount: 0 }
+    ],
+    ...over
+  }
+}
+
+function makeDetail(summary: CheckRunSummary, tails: Record<string, string> = {}): CheckRunDetail {
+  const run: CheckRun = {
+    id: summary.id,
+    dir: summary.dir,
+    pmRoot: summary.pmRoot,
+    cardId: summary.cardId,
+    stage: 'verify',
+    status: summary.status,
+    sharedCheckout: summary.sharedCheckout,
+    startedAt: summary.startedAt,
+    finishedAt: summary.finishedAt,
+    durationMs: summary.finishedAt ? summary.finishedAt - summary.startedAt : undefined,
+    trigger: summary.trigger,
+    cancelReason: summary.cancelReason,
+    results: summary.checks.map((c) => ({
+      name: c.name,
+      command: `npm run ${c.name}`,
+      parser: 'lines',
+      blocking: 'override',
+      status: c.status,
+      exitCode: c.status === 'failed' ? 1 : c.status === 'passed' ? 0 : null,
+      durationMs: c.durationMs,
+      failureCount: c.failureCount ?? 0,
+      failures:
+        c.status === 'failed'
+          ? [
+              {
+                file: 'src/shared/checks.ts',
+                line: 42,
+                column: 7,
+                code: 'TS2322',
+                message: 'Type mismatch'
+              }
+            ]
+          : []
+    }))
+  }
+  return { run, tails }
+}
+
+describe('ChecksPanel & CheckRunChip (WS70-5)', () => {
+  let wrapper: VueWrapper | undefined
+  let logChunkHandler: ((payload: CheckLogChunk) => void) | null = null
+  let api: Record<string, unknown>
+
+  beforeEach(() => {
+    openFileMock.mockClear()
+    logChunkHandler = null
+  })
+
+  afterEach(() => {
+    wrapper?.unmount()
+    wrapper = undefined
+    document.body.innerHTML = ''
+  })
+
+  function makeBoardStub(
+    cards: Array<{ taskId: string; title: string; status: string }> = []
+  ): Record<string, unknown> {
+    return {
+      kanbanGetBoard: vi.fn(async () => ({
+        board: {
+          version: 1,
+          columns: [
+            { id: 'in-progress', title: 'In Progress', order: 0 },
+            { id: 'in-review', title: 'In Review', order: 1 }
+          ]
+        },
+        cards: cards.map((c) => ({
+          taskId: c.taskId,
+          title: c.title,
+          status: c.status,
+          order: 0,
+          body: '',
+          labels: [],
+          dependsOn: []
+        })),
+        checks: { status: 'ok', checks: [] }
+      })),
+      workstreamGetSnapshot: vi.fn(async () => ({
+        workstreams: [],
+        config: { prefix: 'WS', nextNumber: 1 }
+      })),
+      trackerListSnapshots: vi.fn(async () => [])
+    }
+  }
+
+  function seedProject(pinia: ReturnType<typeof createPinia>): void {
+    setActivePinia(pinia)
+    const app = useAppStore()
+    app.currentProject = { path: PM_ROOT, name: 'kleron' } as never
+  }
+
+  it('renders In Flight and History runs, streams pushed chunks without polling, and clicks failures open in Editor', async () => {
+    const runningRun = makeSummary({
+      id: 'run-live',
+      status: 'running',
+      finishedAt: undefined,
+      checks: [{ name: 'typecheck', status: 'running', failureCount: 0 }]
+    })
+    const failedRun = makeSummary({ id: 'run-hist', status: 'failed' })
+
+    const details: Record<string, CheckRunDetail> = {
+      'run-live': makeDetail(runningRun, { typecheck: 'initial output\n' }),
+      'run-hist': makeDetail(failedRun, {
+        typecheck: 'src/shared/checks.ts:42:7 error TS2322\n',
+        lint: 'all clean\n'
+      })
+    }
+
+    const checksSubscribeLog = vi.fn(async () => ({ snapshot: 'initial output\n' }))
+    const checksUnsubscribeLog = vi.fn()
+    const checksCancel = vi.fn(async () => true)
+
+    api = stubWindowApi({
+      ...makeBoardStub([{ taskId: 'card-1', title: 'WS70-5 Checks panel', status: 'in-review' }]),
+      checksLatest: vi.fn(async () => ({
+        pmRoot: PM_ROOT,
+        hasChecks: true,
+        cards: [runningRun, failedRun],
+        dir: runningRun
+      })),
+      checksList: vi.fn(async () => [runningRun, failedRun]),
+      checksGet: vi.fn(async (_pmRoot: string, runId: string) => details[runId] ?? null),
+      checksSubscribeLog,
+      checksUnsubscribeLog,
+      checksCancel,
+      onCheckLogChunk: vi.fn((cb: (payload: CheckLogChunk) => void) => {
+        logChunkHandler = cb
+        return () => {
+          logChunkHandler = null
+        }
+      })
+    })
+
+    const pinia = createPinia()
+    seedProject(pinia)
+    ;({ wrapper } = mountInApp(ChecksPanel, { pinia }))
+    await settle(6)
+
+    // Both sections render and live log subscription receives initial snapshot + pushed chunks.
+    expect(document.body.textContent).toContain('In Flight')
+    expect(document.body.textContent).toContain('History')
+    expect(checksSubscribeLog).toHaveBeenCalledWith(PM_ROOT, 'run-live', 'typecheck')
+    expect(document.querySelector('pre')?.textContent).toContain('initial output')
+
+    logChunkHandler?.({ runId: 'run-live', checkName: 'typecheck', chunk: 'pushed chunk!\n' })
+    await settle()
+    expect(document.querySelector('pre')?.textContent).toContain('pushed chunk!')
+
+    // Cancel active run invokes checks:cancel.
+    const cancelBtn = [...document.querySelectorAll('button')].find(
+      (b) => b.textContent?.trim() === 'Cancel'
+    )
+    expect(cancelBtn).toBeTruthy()
+    cancelBtn!.click()
+    await settle()
+    expect(checksCancel).toHaveBeenCalledWith(PM_ROOT, 'run-live', { kickBack: false })
+
+    // Switching to historical failed run unsubscribes from live log and shows clickable file:line failure.
+    const histRow = document.querySelector<HTMLButtonElement>('[data-run-id="run-hist"] button')
+    expect(histRow).toBeTruthy()
+    histRow!.click()
+    await settle(6)
+    expect(checksUnsubscribeLog).toHaveBeenCalledWith('run-live')
+
+    const failureLink = [...document.querySelectorAll('button')].find((b) =>
+      b.textContent?.includes('src/shared/checks.ts:42:7')
+    )
+    expect(failureLink).toBeTruthy()
+    failureLink!.click()
+    await settle()
+    expect(openFileMock).toHaveBeenCalledWith('src/shared/checks.ts', {
+      line: 42,
+      column: 7,
+      roots: [failedRun.dir, PM_ROOT]
+    })
+  })
+
+  it('offers Kick back to In Progress on a cancelled verify run whose card is still in In Review', async () => {
+    const cancelledRun = makeSummary({
+      id: 'run-cancelled',
+      status: 'cancelled',
+      cancelReason: 'user',
+      trigger: 'verify',
+      checks: [{ name: 'lint', status: 'cancelled', failureCount: 0 }]
+    })
+    const checksKickBack = vi.fn(async () => true)
+
+    api = stubWindowApi({
+      ...makeBoardStub([{ taskId: 'card-1', title: 'Verify card', status: 'in-review' }]),
+      checksLatest: vi.fn(async () => ({
+        pmRoot: PM_ROOT,
+        hasChecks: true,
+        cards: [cancelledRun],
+        dir: cancelledRun
+      })),
+      checksList: vi.fn(async () => [cancelledRun]),
+      checksGet: vi.fn(async () => makeDetail(cancelledRun, { lint: 'cancelled' })),
+      checksKickBack
+    })
+
+    const pinia = createPinia()
+    seedProject(pinia)
+    ;({ wrapper } = mountInApp(ChecksPanel, { pinia }))
+    await settle(6)
+
+    const kickBackBtn = [...document.querySelectorAll('button')].find((b) =>
+      b.textContent?.includes('Kick back to In Progress')
+    )
+    expect(kickBackBtn).toBeTruthy()
+    kickBackBtn!.click()
+    await settle()
+    expect(checksKickBack).toHaveBeenCalledWith(PM_ROOT, 'run-cancelled')
+  })
+
+  it('clicking CheckRunChip selects the run and opens the Checks panel (never Terminal)', async () => {
+    api = stubWindowApi({
+      checksLatest: vi.fn(async () => ({
+        pmRoot: PM_ROOT,
+        hasChecks: true,
+        cards: [],
+        dir: null
+      }))
+    })
+    const run = makeSummary({ id: 'run-chip-1', status: 'passed' })
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const layout = useLayoutStore()
+    const ensurePanelSpy = vi.spyOn(layout, 'ensurePanel').mockImplementation(() => {})
+    const checksStore = useChecksStore()
+
+    ;({ wrapper } = mountInApp(CheckRunChip, { props: { run }, pinia }))
+    await settle()
+
+    const chip = document.querySelector<HTMLButtonElement>('button')
+    expect(chip).toBeTruthy()
+    chip!.click()
+    await settle()
+
+    expect(checksStore.selectedRunId).toBe('run-chip-1')
+    expect(ensurePanelSpy).toHaveBeenCalledWith('checks')
+    expect(api.checksLog).toBeUndefined()
+  })
+})

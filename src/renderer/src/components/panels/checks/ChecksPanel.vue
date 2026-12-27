@@ -1,0 +1,303 @@
+<template>
+  <DockviewProviders>
+    <div class="h-full flex flex-col overflow-hidden @container">
+      <PanelHeader>
+        <div class="flex min-w-0 flex-1 items-center gap-2">
+          <UTabs
+            v-model="filter"
+            :items="FILTER_ITEMS"
+            :content="false"
+            variant="pill"
+            size="xs"
+          />
+          <UBadge
+            v-if="checksStore.inFlightRuns.length > 0"
+            :label="inFlightBadgeLabel"
+            icon="i-tabler-loader-2"
+            color="info"
+            variant="subtle"
+            size="xs"
+            :ui="{ leadingIcon: 'animate-spin' }"
+          />
+        </div>
+        <template #actions>
+          <UButton
+            icon="i-tabler-refresh"
+            size="xs"
+            color="neutral"
+            variant="ghost"
+            aria-label="Refresh checks history"
+            :loading="checksStore.historyLoading"
+            @click="refresh"
+          />
+          <UButton
+            label="Run checks"
+            icon="i-tabler-player-play"
+            size="xs"
+            color="neutral"
+            variant="subtle"
+            :disabled="!checksStore.hasChecks || runningManual"
+            :loading="runningManual"
+            @click="handleRunChecks"
+          />
+        </template>
+      </PanelHeader>
+
+      <PanelEmpty
+        v-if="!appStore.currentProject"
+        icon="i-tabler-shield-check"
+        title="No project open"
+        description="Open a project to view and run checks"
+      />
+      <PanelEmpty
+        v-else-if="
+          !checksStore.hasChecks && allSpaceRuns.length === 0 && !checksStore.historyLoading
+        "
+        icon="i-tabler-shield-check"
+        title="No checks configured"
+        description="Add a .kleron/checks.json file to run typecheck, lint, and tests automatically"
+      />
+      <PanelEmpty
+        v-else-if="allSpaceRuns.length === 0 && !checksStore.historyLoading"
+        icon="i-tabler-shield-check"
+        title="No check runs yet"
+        description="Run checks manually or move a card into In Review"
+      >
+        <template #action>
+          <UButton
+            label="Run checks"
+            icon="i-tabler-player-play"
+            size="xs"
+            color="primary"
+            variant="subtle"
+            :loading="runningManual"
+            @click="handleRunChecks"
+          />
+        </template>
+      </PanelEmpty>
+
+      <div
+        v-else
+        class="flex flex-1 min-h-0 overflow-hidden"
+      >
+        <!-- Left column: In Flight + History run list -->
+        <aside
+          class="flex w-72 shrink-0 flex-col border-r border-default overflow-y-auto p-2 gap-3"
+          aria-label="Check runs"
+        >
+          <div
+            v-if="filteredInFlight.length === 0 && filteredHistory.length === 0"
+            class="flex flex-1 flex-col items-center justify-center gap-2 py-8 text-center text-xs text-muted"
+          >
+            <span>No runs match this filter</span>
+            <UButton
+              label="Show all"
+              size="xs"
+              color="neutral"
+              variant="subtle"
+              @click="filter = 'all'"
+            />
+          </div>
+
+          <section
+            v-if="filteredInFlight.length > 0"
+            class="space-y-1"
+            aria-label="In flight runs"
+          >
+            <div class="px-2 type-section-label text-muted">In Flight</div>
+            <ChecksRunRow
+              v-for="run in filteredInFlight"
+              :key="run.id"
+              :run="run"
+              :selected="selectedRun?.id === run.id"
+              :now-ms="nowMs"
+              :card-title="cardTitleOf(run.cardId)"
+              :can-kick-back="canKickBackRun(run)"
+              :cancelling="cancellingIds.has(run.id)"
+              @select="selectRun"
+              @cancel="handleCancelRow"
+              @open-card="openInBoard"
+            />
+          </section>
+
+          <section
+            v-if="filteredHistory.length > 0"
+            class="space-y-1"
+            aria-label="Run history"
+          >
+            <div class="px-2 type-section-label text-muted">History</div>
+            <ChecksRunRow
+              v-for="run in filteredHistory"
+              :key="run.id"
+              :run="run"
+              :selected="selectedRun?.id === run.id"
+              :now-ms="nowMs"
+              :card-title="cardTitleOf(run.cardId)"
+              @select="selectRun"
+              @open-card="openInBoard"
+            />
+          </section>
+        </aside>
+
+        <!-- Right column: selected run detail -->
+        <main class="flex-1 min-w-0 overflow-hidden">
+          <ChecksRunDetail
+            v-if="selectedRun"
+            :run-summary="selectedRun"
+            :now-ms="nowMs"
+          />
+          <PanelEmpty
+            v-else
+            icon="i-tabler-shield-check"
+            title="Select a check run"
+            description="Choose a run from the list to inspect its checks, failures, and output"
+          />
+        </main>
+      </div>
+    </div>
+  </DockviewProviders>
+</template>
+
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import type { CheckRunSummary } from '@shared/checks'
+import { useAppStore } from '@renderer/stores/app'
+import { useChecksStore } from '@renderer/stores/checks'
+import { useKanbanStore } from '@renderer/stores/kanban'
+import { useKanbanCardActions } from '@renderer/composables/useKanbanCardActions'
+import { notifyError } from '@renderer/utils/notifyError'
+import DockviewProviders from '../DockviewProviders.vue'
+import PanelEmpty from '../_shared/PanelEmpty.vue'
+import PanelHeader from '../_shared/PanelHeader.vue'
+import ChecksRunRow from './ChecksRunRow.vue'
+import ChecksRunDetail from './ChecksRunDetail.vue'
+
+type RunFilter = 'all' | 'card' | 'failed'
+
+const FILTER_ITEMS = [
+  { label: 'All', value: 'all' },
+  { label: 'Card', value: 'card' },
+  { label: 'Failed', value: 'failed' }
+]
+
+const appStore = useAppStore()
+const checksStore = useChecksStore()
+const kanbanStore = useKanbanStore()
+const { openInBoard } = useKanbanCardActions()
+
+const filter = ref<RunFilter>('all')
+const nowMs = ref(Date.now())
+const runningManual = ref(false)
+const cancellingIds = ref(new Set<string>())
+
+let clockTimer: ReturnType<typeof setInterval> | null = null
+
+function matchesFilter(run: CheckRunSummary): boolean {
+  if (filter.value === 'card') return !!run.cardId
+  if (filter.value === 'failed') return run.status === 'failed'
+  return true
+}
+
+const allSpaceRuns = computed(() => [...checksStore.inFlightRuns, ...checksStore.historyRuns])
+
+const filteredInFlight = computed(() => checksStore.inFlightRuns.filter(matchesFilter))
+const filteredHistory = computed(() => checksStore.historyRuns.filter(matchesFilter))
+
+const inFlightBadgeLabel = computed(() => {
+  const running = checksStore.inFlightRuns.filter((r) => r.status === 'running').length
+  const queued = checksStore.inFlightRuns.length - running
+  if (running > 0 && queued > 0) return `${running} running · ${queued} queued`
+  if (running > 0) return `${running} running`
+  return `${queued} queued`
+})
+
+const selectedRun = computed<CheckRunSummary | null>(() => {
+  const id = checksStore.selectedRunId
+  if (id) {
+    const direct = allSpaceRuns.value.find((r) => r.id === id)
+    if (direct) return direct
+    const fromMap = checksStore.runs[id]
+    if (fromMap && fromMap.pmRoot === checksStore.pmRoot) return fromMap
+  }
+  return filteredInFlight.value[0] ?? filteredHistory.value[0] ?? allSpaceRuns.value[0] ?? null
+})
+
+function cardTitleOf(cardId: string | null): string | null {
+  if (!cardId) return null
+  return kanbanStore.cardByTaskId(cardId)?.title ?? null
+}
+
+function canKickBackRun(run: CheckRunSummary): boolean {
+  if (!run.cardId) return false
+  if (run.trigger && run.trigger !== 'verify') return false
+  return kanbanStore.cardByTaskId(run.cardId)?.status === 'in-review'
+}
+
+function selectRun(runId: string): void {
+  checksStore.selectedRunId = runId
+}
+
+async function refresh(): Promise<void> {
+  await checksStore.loadHistory()
+}
+
+async function handleRunChecks(): Promise<void> {
+  runningManual.value = true
+  try {
+    await checksStore.runAndReport()
+  } finally {
+    runningManual.value = false
+  }
+}
+
+async function handleCancelRow(run: CheckRunSummary, kickBack = false): Promise<void> {
+  const next = new Set(cancellingIds.value)
+  next.add(run.id)
+  cancellingIds.value = next
+  try {
+    await checksStore.cancelRun(run.pmRoot, run.id, { kickBack })
+  } catch (error) {
+    notifyError({ title: "Couldn't cancel the check run", error })
+  } finally {
+    const after = new Set(cancellingIds.value)
+    after.delete(run.id)
+    cancellingIds.value = after
+  }
+}
+
+// Live UI clock ticks once per second ONLY while at least one run is in flight.
+watch(
+  () => checksStore.inFlightRuns.length > 0,
+  (active) => {
+    if (active) {
+      nowMs.value = Date.now()
+      clockTimer ??= setInterval(() => {
+        nowMs.value = Date.now()
+      }, 1000)
+    } else if (clockTimer) {
+      clearInterval(clockTimer)
+      clockTimer = null
+    }
+  },
+  { immediate: true }
+)
+
+watch(
+  () => checksStore.pmRoot,
+  (root) => {
+    if (root) void checksStore.loadHistory()
+  },
+  { immediate: true }
+)
+
+onMounted(() => {
+  void kanbanStore.ensureLoaded()
+})
+
+onBeforeUnmount(() => {
+  if (clockTimer) {
+    clearInterval(clockTimer)
+    clockTimer = null
+  }
+})
+</script>

@@ -12,11 +12,14 @@ import type {
   CheckResult,
   CheckRun,
   CheckRunCancelReason,
+  CheckRunDetail,
+  CheckRunListOptions,
   CheckRunTrigger,
   CheckStage,
   ChecksState
 } from '../../../shared/checks'
 import { isFailedResult, REPORT_DIR_TOKEN, SHARED_CHECKOUT_LABEL } from '../../../shared/checks'
+export type { CheckRunListOptions }
 import { killProcessGroup } from '../../platform/processTree'
 import { buildDigest } from './digest'
 import { errorExcerpt, parseCheckOutput } from './parsers'
@@ -142,13 +145,9 @@ export interface CheckRunHandle {
   done: Promise<CheckRun>
 }
 
-export interface CheckRunListOptions {
-  limit?: number
-  cardId?: string
-  dir?: string
-}
-
 export type CheckRunListener = (run: CheckRun) => void
+
+export type CheckLogChunkListener = (checkName: string, chunk: string) => void
 
 interface ActiveRun {
   run: CheckRun
@@ -257,6 +256,7 @@ export class CheckRunner {
   private draining = new Set<string>()
   private outputs = new Map<string, Map<string, string>>()
   private listeners = new Set<CheckRunListener>()
+  private logListeners = new Map<string, Set<CheckLogChunkListener>>()
   private shutDown = false
 
   constructor(private readonly deps: CheckRunnerDeps) {}
@@ -277,6 +277,61 @@ export class CheckRunner {
     const queued = this.queuedById(runId)
     if (queued) return structuredClone(queued.run)
     return this.deps.store?.(pmRoot)?.get(runId) ?? null
+  }
+
+  getRunWithTails(pmRoot: string, runId: string): CheckRunDetail | null {
+    const run = this.getRun(pmRoot, runId)
+    if (!run) return null
+    const store = this.deps.store?.(pmRoot)
+    const tails: Record<string, string> = store?.tails ? { ...store.tails(runId) } : {}
+    if (!store?.tails && store) {
+      for (const r of run.results) {
+        const tail = store.tail(runId, r.name)
+        if (tail !== null) tails[r.name] = tail
+      }
+    }
+    const remembered = this.outputs.get(runId)
+    if (remembered) {
+      for (const [name, text] of remembered) tails[name] = text
+    }
+    const inFlight = this.activeById(runId)?.liveLog
+    if (inFlight) tails[inFlight.name] = inFlight.log.toString()
+    return { run, tails }
+  }
+
+  /**
+   * Subscribe to pushed live output chunks for `runId` (optionally scoped to `checkName`).
+   * Registers the listener before capturing the buffer snapshot so no chunks slip in between.
+   */
+  subscribeLog(
+    pmRoot: string,
+    runId: string,
+    checkName: string | undefined,
+    listener: CheckLogChunkListener
+  ): { snapshot: string; unsubscribe: () => void } {
+    const wrapped: CheckLogChunkListener = checkName
+      ? (name, chunk) => {
+          if (name === checkName) listener(name, chunk)
+        }
+      : listener
+    let set = this.logListeners.get(runId)
+    if (!set) {
+      set = new Set()
+      this.logListeners.set(runId, set)
+    }
+    set.add(wrapped)
+    const snapshot = checkName
+      ? (this.output(pmRoot, runId, checkName) ?? '')
+      : (this.log(pmRoot, runId) ?? '')
+    return {
+      snapshot,
+      unsubscribe: () => {
+        const current = this.logListeners.get(runId)
+        if (!current) return
+        current.delete(wrapped)
+        if (current.size === 0) this.logListeners.delete(runId)
+      }
+    }
   }
 
   latestForCard(pmRoot: string, cardId: string): CheckRun | null {
@@ -509,6 +564,7 @@ export class CheckRunner {
     for (const r of entry.run.results) r.status = 'cancelled'
     if (persist) this.persist(entry.run, new Map())
     this.emit(entry.run)
+    this.logListeners.delete(entry.run.id)
     entry.resolve(structuredClone(entry.run))
   }
 
@@ -596,6 +652,23 @@ export class CheckRunner {
     return checks
   }
 
+  private emitLogChunk(runId: string, checkName: string, chunk: string): void {
+    const set = this.logListeners.get(runId)
+    if (!set || set.size === 0) return
+    for (const listener of [...set]) {
+      try {
+        listener(checkName, chunk)
+      } catch (err) {
+        recordDiagnostic({
+          level: 'warn',
+          tag: 'checks',
+          msg: 'log chunk listener threw',
+          data: { runId, check: checkName, error: serializeError(err) }
+        })
+      }
+    }
+  }
+
   private emit(run: CheckRun): void {
     if (this.listeners.size === 0) return
     const copy = structuredClone(run)
@@ -681,6 +754,7 @@ export class CheckRunner {
     run.digest = buildDigest(run)
     this.persist(run, logs)
     this.emit(run)
+    this.logListeners.delete(run.id)
     return structuredClone(run)
   }
 
@@ -790,10 +864,12 @@ export class CheckRunner {
     child.stdout?.on('data', (chunk: string) => {
       stdout.append(chunk)
       log.append(chunk)
+      this.emitLogChunk(run.id, check.name, chunk)
     })
     child.stderr?.on('data', (chunk: string) => {
       stderr.append(chunk)
       log.append(chunk)
+      this.emitLogChunk(run.id, check.name, chunk)
     })
 
     const exitCode = await new Promise<number | null>((resolve) => {

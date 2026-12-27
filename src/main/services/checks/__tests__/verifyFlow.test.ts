@@ -312,6 +312,31 @@ describe('VerifyFlow', () => {
     expect(await flow.kickBack(ROOT, 'run-u1')).toBe(false)
   })
 
+  it('route 2 (cancel with kickBack C10): moves card to In Progress and emits a single kicked-back notice', async () => {
+    let settle!: (run: CheckRun) => void
+    const runPromise = new Promise<CheckRun>((resolve) => (settle = resolve))
+    deps.start = (req) => {
+      runs.push(req)
+      return { runId: 'run-kb-1', done: runPromise }
+    }
+    const handle = flow.start(ROOT, 'c1')
+    expect(handle.kind).toBe('active')
+    if (handle.kind !== 'active') return
+
+    flow.markKickBackOnCancel(handle.runId)
+    settle(makeRun('cancelled', { id: 'run-kb-1', cancelReason: 'user' }))
+    await handle.promise
+
+    expect(cards.get('c1')!.status).toBe('in-progress')
+    expect(events).toHaveLength(1)
+    expect(events[0]).toMatchObject({
+      kind: 'kicked-back',
+      conversationId: 'conv-1',
+      cardId: 'c1',
+      runId: 'run-kb-1'
+    })
+  })
+
   it('kickBack works for a persisted cancelled verify run via deps.getRun', async () => {
     deps.getRun = (_pmRoot, runId) =>
       runId === 'run-persisted'

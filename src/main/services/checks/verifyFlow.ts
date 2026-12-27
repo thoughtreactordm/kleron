@@ -140,6 +140,8 @@ export class VerifyFlow {
   private readonly stuck = new Map<string, Stuck>()
   /** User-cancelled verify runs kept in memory so kickBack can route notices even for fallback chats. */
   private readonly cancelledRuns = new Map<string, CancelledVerifyRun>()
+  /** In-flight verify runIds flagged to kick back to In Progress on user cancel (single chat notice). */
+  private readonly pendingKickBacks = new Set<string>()
 
   constructor(private readonly deps: VerifyFlowDeps) {}
 
@@ -350,6 +352,22 @@ export class VerifyFlow {
     }
   }
 
+  /**
+   * Flag an active verify run so user cancellation immediately moves the card to
+   * In Progress and emits a single `kicked-back` notice instead of `cancelled` (C10).
+   */
+  markKickBackOnCancel(runId: string): void {
+    this.pendingKickBacks.add(runId)
+  }
+
+  clearKickBackOnCancel(runId: string): void {
+    this.pendingKickBacks.delete(runId)
+  }
+
+  waitForActiveRun(runId: string): Promise<VerifySettlement | null> {
+    return this.activeByRunId.get(runId)?.promise ?? Promise.resolve(null)
+  }
+
   private async settle(
     pmRoot: string,
     cardId: string,
@@ -358,10 +376,27 @@ export class VerifyFlow {
     claimRunId: string
   ): Promise<VerifySettlement> {
     if (run.status === 'cancelled') {
+      const shouldKickBack = this.pendingKickBacks.delete(run.id)
       if (run.cancelReason !== 'user') return { run, outcome: 'cancelled' }
       const board = this.deps.board(pmRoot)
       const card = await board.getCard(cardId)
       if (!card || card.status !== IN_REVIEW_STATUS) return { run, outcome: 'stale' }
+      if (shouldKickBack) {
+        await board.moveCard(cardId, IN_PROGRESS_STATUS)
+        if (owner.kind === 'chat') {
+          this.deps.toChat({
+            kind: 'kicked-back',
+            pmRoot,
+            cardId,
+            cardTitle: card.title,
+            conversationId: owner.conversationId,
+            digest: '',
+            failures: 0,
+            runId: run.id
+          })
+        }
+        return { run, outcome: 'cancelled' }
+      }
       // C10: user cancel leaves the card in In Review by default and notifies the owning chat.
       this.rememberCancelled(run.id, { pmRoot, cardId, cardTitle: card.title, owner })
       if (owner.kind === 'chat') {
@@ -378,6 +413,7 @@ export class VerifyFlow {
       }
       return { run, outcome: 'cancelled' }
     }
+    this.pendingKickBacks.delete(run.id)
     const board = this.deps.board(pmRoot)
     const card = await board.getCard(cardId)
     // Moved out while the checks ran (dragged back, deleted): the result is stale.

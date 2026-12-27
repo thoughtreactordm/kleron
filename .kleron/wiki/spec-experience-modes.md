@@ -41,7 +41,7 @@ The mode is the **first onboarding step** and a **hard gate**. Until a mode is p
 
 | Surface | Lite | Nimble | Advanced |
 |---|---|---|---|
-| Chat, Explorer, Markdown, Wiki, Artifacts, Kanban, Media, Wellbeing panels, Settings | ✓ | ✓ | ✓ |
+| Chat, Explorer, Markdown, Wiki, Artifacts, Kanban, Checks, Media, Wellbeing panels, Settings | ✓ | ✓ | ✓ |
 | Editor, Terminal, Git, Preview, Agents, Insights panels | – | ✓ | ✓ |
 | Editor Mode switch (`layout.allowEditorMode`) | – | ✓ | ✓ |
 | Multiple open chats (`chat.allowMultipleChats`) | – | ✓ | ✓ |
@@ -198,5 +198,6 @@ The audit on 2026-09-29 walked all 232 keys in `metadata.ts` and all 18 panels. 
 | `chat.handoff.enabled` (WS73-4, WS73-5, spec-mid-chat-agent-handoff AH12) | min lite | On by default. Seamless mid-chat agent handoff and collapsible handoff dividers keep switching models or brands predictable with no setup, so Lite gets it alongside Nimble and Advanced. |
 | `chat.handoff.mode` (WS73-4, WS73-5, spec-mid-chat-agent-handoff AH12) | `values: { lite: 'auto' }` | Defaults to `'auto'` everywhere. Lite pins `'auto'` so users do not have to choose between verbatim and summarized handoff modes; Nimble and Advanced expose `'verbatim'` and `'summary'` overrides. |
 | `chat.handoff.verbatimTokenBudget`, `chat.handoff.keepRecentTurns` (WS73-4, WS73-5) | ungated | Sub-settings of `chat.handoff.enabled` (and inert when handoff is off). |
+| `checks` panel (WS70-5, spec-checks-handback C9) | min lite (ungated) | No `panels.enabled.checks` flag. Checks run in every mode whenever `.kleron/checks.json` is present (including Lite via Kanban In Review and chat checks cards), and clicking any checks badge opens this panel instead of a Terminal tab (which is hidden in Lite). |
 
 Copy check: the WS24-4 steer derives its "features off" list from these tiers, so it matches by construction. The shared mode copy that the WS24-5 step and switch modal use now names Editor Mode and FAFO under Nimble.
