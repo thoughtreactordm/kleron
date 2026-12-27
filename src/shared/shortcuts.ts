@@ -263,9 +263,9 @@ export function getShortcutScope(action: ShortcutAction): ShortcutScope {
 }
 
 /**
- * Underscore-separated bindings (`ctrl`, `raw_ctrl`, `alt`, `shift`, then the key; chords are
- * space-separated). `ctrl` is Cmd on macOS and Ctrl elsewhere; `raw_ctrl` is physical Control on
- * macOS. User overrides in `settings.shortcuts` use this format; an empty string unbinds.
+ * Underscore-separated bindings; chords are space-separated. `ctrl` is Cmd on macOS and Ctrl
+ * elsewhere; `raw_ctrl` is physical Control, for chords whose Cmd form macOS reserves. User
+ * overrides in `settings.shortcuts` use this format; an empty string unbinds.
  */
 export const SHORTCUT_DEFAULTS: Record<ShortcutAction, PlatformShortcutDefault> = {
   // On macOS, Cmd+` switches OS windows; match VS Code with physical Control+`.

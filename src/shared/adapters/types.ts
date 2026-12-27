@@ -212,8 +212,8 @@ export interface ShellGateRecipe {
   buildFiles?(hook: ShellHookInvocation): Record<string, string>
   /**
    * Files to write under the run's working directory, keyed by relative path, for a CLI that only
-   * reads hooks from its workspace (agy). Each file's top folder is added to `.git/info/exclude`
-   * and removed when the hook closes. Pure.
+   * reads hooks from its workspace (agy). Each file's top folder is added to `.git/info/exclude`,
+   * and the files are removed when the hook closes. Pure.
    */
   buildWorkspaceFiles?(hook: ShellHookInvocation): Record<string, string>
 }

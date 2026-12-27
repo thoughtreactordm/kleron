@@ -1,7 +1,6 @@
 /**
- * The shapes widgets read Kleron's data through. Only built-in, read-only types exist: the board's
- * cards as `kleron.card` and the wiki's docs as `kleron.doc`. Cards and docs change through the
- * board, the wiki and agent tools, not through projects.
+ * The shapes widgets read Kleron's data through. Only built-in, read-only types exist; projects
+ * can't declare their own. Cards and docs change through the board, the wiki and agent tools.
  */
 import type { SpaceId, SpaceTag } from './spaces'
 

@@ -1,8 +1,7 @@
 /**
- * Error-handling buckets: validation throws; transient polls fall back via swallowTransient;
- * critical state writes go through reportCritical and the caller surfaces them; fire-and-forget
- * only where loss is immaterial. No Vue or Nuxt UI imports: toasts belong at the renderer call
- * site.
+ * Error-handling buckets: validation throws; transient polls use swallowTransient; writes the user
+ * must know were lost go through reportCritical and the caller surfaces them; fire-and-forget is
+ * only for immaterial loss. No Vue or Nuxt UI imports: toasts belong at the call site.
  */
 
 /**

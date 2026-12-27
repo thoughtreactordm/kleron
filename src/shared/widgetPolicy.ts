@@ -209,8 +209,8 @@ function tierRank(tier: unknown, fallback: WidgetDelegateMaxTier = 'cheap'): num
 }
 
 /**
- * Clamps the effective `maxTier` to the lowest of the requested, manifest and global ceilings
- * (each defaulting to `cheap`), ordered `local < cheap < standard`. `'strong'` is never reachable
+ * Clamps the effective `maxTier` to the lowest of the requested, manifest and global ceilings (the
+ * last two default to `cheap`), ordered `local < cheap < standard`. `'strong'` is never reachable
  * in v3.0. Returns null when `requested` is present but not a recognized tier.
  */
 export function clampWidgetDelegateTier(

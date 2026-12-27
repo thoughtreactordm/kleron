@@ -1,7 +1,7 @@
 /**
- * IPC contract between main and preload: IpcInvokeMap (invoke/handle), IpcSendMap (send/on),
- * IpcEventMap (main to renderer), IpcSendSyncMap (sendSync at preload init). Preview has its own
- * contract in src/shared/preview/. No electron imports, so both processes and tests can load it.
+ * IPC contract between main and preload. Each entry's args are what crosses the wire, not the
+ * `window.api` method's own params. Preview has its own contract in src/shared/preview/. No
+ * electron imports, so both processes and tests can load it.
  */
 import type { AgentBrand } from '../adapters/types'
 import type { ReasoningEffort } from '../modelCapabilities'

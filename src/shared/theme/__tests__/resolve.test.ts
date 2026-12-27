@@ -410,9 +410,9 @@ describe('editing the override map', () => {
 })
 
 /*
- * Warn rather than block, which is right for a user's own overrides. A built-in theme failing its
- * own contrast pairs is a shipped bug, so if this fails, either a built-in's mapping or the
- * checker is wrong.
+ * The contrast check only warns about a user's own overrides, but a built-in theme failing its own
+ * contrast pairs is a shipped bug. If this fails, either a built-in's mapping or the checker is
+ * wrong.
  */
 describe('every built-in theme is legible', () => {
   for (const theme of BUILT_IN_THEMES) {

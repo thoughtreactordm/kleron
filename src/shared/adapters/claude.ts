@@ -1,9 +1,9 @@
 import { GATE_HOOK_TIMEOUT_S, type KleronAgentAdapter, type KleronMcpEndpoint } from './types'
 
 /**
- * Claude Code, the reference brand. MCP attaches via `--mcp-config` pointing at the 0600 temp file
- * (`endpoint.configFilePath`), keeping the token-bearing URL off world-readable argv. Inline JSON
- * is only a fallback.
+ * Claude Code, the reference brand. Its native interaction tools flow through the control protocol,
+ * so no parity tools are registered. MCP attaches via `--mcp-config` pointing at the 0600 temp
+ * file, keeping the token off world-readable argv; inline JSON is only a fallback.
  */
 export const CLAUDE_ADAPTER: KleronAgentAdapter = {
   brand: 'claude',

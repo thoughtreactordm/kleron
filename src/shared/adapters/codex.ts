@@ -78,6 +78,10 @@ export const CODEX_ADAPTER: KleronAgentAdapter = {
   }
 }
 
+/**
+ * Codex speaks Claude's PreToolUse wire: shell calls arrive as `Bash`, writes as `apply_patch` and
+ * MCP calls as `mcp__<server>__<tool>`.
+ */
 export function codexHookOverride(hook: ShellHookInvocation): string[] {
   return [
     '-c',

@@ -133,9 +133,9 @@ export const ROUTING_POLICY: Readonly<Record<TaskClass, readonly Tier[]>> = Obje
 })
 
 /**
- * Lowest tier a class may route to, whatever the policy, prefer-local or minTier hint says (only a
- * lower maxTier beats it). `search` explores the repo with tools, where small local models return
- * confident, low-recall answers that never trip failure escalation.
+ * Lowest tier a class may route to; only a lower maxTier beats it. `search` explores the repo with
+ * tools, where small local models return confident, low-recall answers that never trip failure
+ * escalation. `read-digest` has no floor because its content is preloaded.
  */
 export const CLASS_FLOOR: Readonly<Partial<Record<TaskClass, Tier>>> = Object.freeze({
   search: 'cheap'

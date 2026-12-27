@@ -1,6 +1,6 @@
-// Calls share a `callId` across `agent:tool-use`, `agent:file-edit`, `agent:shell-cmd` and
-// `agent:tool-result`, so each call counts once. A result with no announcement still counts. Codex
-// sets no call id, so only its results count.
+// A call's events share a `callId`, so each call counts once; a result with no announcement still
+// counts. Codex sets no call id and repeats `agent:tool-use` per phase, so only its results count,
+// and its `web_search`, which has none, isn't counted.
 
 import type { StreamEvent, StreamEventType } from '../streamEvents'
 
