@@ -11,10 +11,22 @@
 
 import { lstat, readFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
+import { recordDiagnostic } from '../../diagnostics/record'
 import { shellHookScriptSource } from '../../services/delegate/shellGate'
 
-/** Codex's key for the first `PreToolUse` hook in the session flags: Kleron injects only that one. */
+/** Codex's POSIX key for the first `PreToolUse` hook in the session flags: Kleron injects only that one. */
 export const CODEX_SESSION_HOOK_KEY = '/<session-flags>/config.toml:pre_tool_use:0:0'
+
+/**
+ * On Windows, codex-cli prefixes `<session-flags>` with the cwd drive letter
+ * (e.g. `C:\<session-flags>\config.toml:pre_tool_use:0:0`, verified on 0.177.4).
+ */
+const CODEX_SESSION_HOOK_KEY_RE =
+  /^(?:\/<session-flags>\/|[A-Za-z]:\\<session-flags>\\)config\.toml:pre_tool_use:0:0$/
+
+export function isCodexSessionHookKey(key: unknown): key is string {
+  return typeof key === 'string' && CODEX_SESSION_HOOK_KEY_RE.test(key)
+}
 
 const HASH = /^sha256:[0-9a-f]{64}$/
 
@@ -22,6 +34,14 @@ export interface CodexHookState {
   key: string
   hash: string
   trusted: boolean
+}
+
+export interface CodexHookTrustOptions {
+  /**
+   * Cost-guard hooks (e.g. C7 shell check blocking) fail open: untrusted or
+   * missing hooks log a diagnostic warning and return `null` instead of throwing.
+   */
+  failOpen?: boolean
 }
 
 function record(value: unknown): Record<string, unknown> {
@@ -45,7 +65,7 @@ export function findKleronHook(
   if (flagged.length !== 1) return null
   const hook = flagged[0]
   if (
-    hook.key !== CODEX_SESSION_HOOK_KEY ||
+    !isCodexSessionHookKey(hook.key) ||
     hook.eventName !== 'preToolUse' ||
     hook.handlerType !== 'command' ||
     hook.command !== expected.command ||
@@ -59,9 +79,36 @@ export function findKleronHook(
   return { key: hook.key, hash: hook.currentHash, trusted: hook.trustStatus === 'trusted' }
 }
 
+/**
+ * Verify that `hooks/list` reports our hook as trusted. Fails closed by default
+ * (throws); with `{ failOpen: true }` logs a diagnostic warning and returns `null`.
+ */
+export function requireTrustedKleronHook(
+  reply: unknown,
+  expected: { command: string; matcher: string },
+  opts?: CodexHookTrustOptions
+): CodexHookState | null {
+  const listed = findKleronHook(reply, expected)
+  if (listed?.trusted) return listed
+  if (opts?.failOpen) {
+    recordDiagnostic({
+      level: 'warn',
+      tag: 'gate:hook-failed',
+      msg: 'fail-open Codex hook was not trusted; continuing without it',
+      data: {
+        brand: 'openai',
+        found: !!listed,
+        trusted: !!listed?.trusted
+      }
+    })
+    return null
+  }
+  throw new Error("Codex would not trust Kleron's policy hook, so this chat can't start.")
+}
+
 /** The `-c` override that trusts one hook for this spawn. Validated, so nothing else reaches the TOML. */
 export function trustOverride(state: Pick<CodexHookState, 'key' | 'hash'>): string[] {
-  if (state.key !== CODEX_SESSION_HOOK_KEY || !HASH.test(state.hash))
+  if (!isCodexSessionHookKey(state.key) || !HASH.test(state.hash))
     throw new Error('Refusing to trust an unexpected Codex hook')
   return [
     '-c',

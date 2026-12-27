@@ -21,8 +21,10 @@ import {
   shellHookCommand,
   shellHookPass,
   shellHookRefusal,
-  shellHookScriptSource
+  shellHookScriptSource,
+  windowsElectronCmdWrapper
 } from './delegate/shellGate'
+import { isWindows } from '@shared/platform'
 import type { ShellHookSpawn } from './delegate/cliRunner'
 import { recordDiagnostic } from '../diagnostics/record'
 import { serializeError } from '@shared/diagnostics'
@@ -87,15 +89,21 @@ function isGateHookWire(value: string | undefined): value is GateHookWire {
 function preflightGateHook(
   command: string,
   wire: GateHookWire,
-  env: Record<string, string>,
+  env: Record<string, string | undefined>,
   failOpen: boolean
 ): Promise<void> {
   return new Promise((resolvePromise, reject) => {
     // No gate URL, even one inherited from a gated parent: check the expected fallback output.
     const expected = failOpen ? shellHookPass(wire) : shellHookRefusal(wire)
+    const childEnv: Record<string, string | undefined> = {
+      ...process.env,
+      ...env,
+      [SHELL_GATE_URL_ENV]: ''
+    }
+    if (env.ELECTRON_RUN_AS_NODE === undefined) delete childEnv.ELECTRON_RUN_AS_NODE
     const child = spawn(command, {
       shell: true,
-      env: { ...process.env, ...env, [SHELL_GATE_URL_ENV]: '' },
+      env: childEnv,
       timeout: 15_000
     })
     let out = ''
@@ -137,6 +145,7 @@ export function registerGateRouteOpener(fn: GateRouteOpener): void {
 }
 
 const GATE_SCRIPT_NAME = 'shell-gate.cjs'
+const GATE_CMD_WRAPPER_NAME = 'shell-gate.cmd'
 
 export async function openGateHook(opts: OpenGateHookOptions): Promise<OpenGateHook | null> {
   try {
@@ -222,8 +231,20 @@ async function openGateHookNow(opts: OpenGateHookOptions): Promise<OpenGateHook 
       await fs.chmod(hookDir, 0o700)
       await fs.writeFile(scriptPath, shellHookScriptSource(), { encoding: 'utf-8', mode: 0o600 })
     }
-    const command = (wire: GateHookWire): string =>
-      shellHookCommand(process.execPath, scriptPath, wire)
+    // Cursor strips ELECTRON_RUN_AS_NODE from its hook shell; on Windows a sibling
+    // `.cmd` wrapper re-sets it so process.execPath runs as Node instead of launching
+    // a second Kleron window.
+    const useWindowsCmdWrapper = isWindows() && opts.brand === 'cursor'
+    let command: (wire: GateHookWire) => string
+    if (useWindowsCmdWrapper) {
+      const cmdPath = join(hookDir, GATE_CMD_WRAPPER_NAME)
+      const wrapper = windowsElectronCmdWrapper(process.execPath, scriptPath)
+      if (opts.sharedScript) await writeIfChanged(cmdPath, wrapper)
+      else await fs.writeFile(cmdPath, wrapper, { encoding: 'utf-8', mode: 0o600 })
+      command = (wire: GateHookWire): string => `"${cmdPath.replace(/"/g, '\\"')}" ${wire}`
+    } else {
+      command = (wire: GateHookWire): string => shellHookCommand(process.execPath, scriptPath, wire)
+    }
     const hook: ShellHookInvocation = { command, hookDir, scope: opts.scope }
     for (const [rel, content] of Object.entries(recipe.buildFiles?.(hook) ?? {})) {
       const file = join(hookDir, rel)
@@ -239,7 +260,10 @@ async function openGateHookNow(opts: OpenGateHookOptions): Promise<OpenGateHook 
       ELECTRON_RUN_AS_NODE: '1',
       ...(failOpen ? { [SHELL_GATE_FAIL_OPEN_ENV]: '1' } : {})
     }
-    await preflightGateHook(command(primary), primary, runtimeEnv, failOpen)
+    const preflightEnv: Record<string, string | undefined> = useWindowsCmdWrapper
+      ? { ...runtimeEnv, ELECTRON_RUN_AS_NODE: undefined }
+      : runtimeEnv
+    await preflightGateHook(command(primary), primary, preflightEnv, failOpen)
 
     const workspaceFiles = recipe.buildWorkspaceFiles?.(hook)
     if (workspaceFiles) {

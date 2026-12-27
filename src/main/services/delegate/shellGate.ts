@@ -144,6 +144,22 @@ export function answerShellHook(
   return codec.format(gateShellCommand(input.request, ctx))
 }
 
+/**
+ * Fail-open shell check hook answer (C7) for PreToolUse (Claude, Codex) and
+ * beforeShellExecution (Cursor). Unreadable payloads allow the call.
+ */
+export function answerShellCheckHook(
+  wire: ShellHookWire,
+  payload: unknown,
+  checkShellCommand: (command: string, cwd?: string) => string | null
+): string {
+  const codec = SHELL_HOOK_CODECS[wire]
+  const input = codec.parse(payload)
+  if (!input || input.kind === 'pass') return codec.pass
+  const refusal = checkShellCommand(input.request.command, input.request.cwd)
+  return refusal ? codec.format({ allow: false, reason: refusal }) : codec.pass
+}
+
 export type ToolHookInput = { kind: 'tool'; call: ToolGateCall } | { kind: 'pass' } | null
 
 export interface ToolHookCodec {
@@ -502,4 +518,14 @@ export function shellHookCommand(execPath: string, scriptPath: string, wire: Gat
   const invocation = `${quoteArg(execPath)} ${quoteArg(scriptPath)} ${wire}`
   if (isWindows()) return invocation
   return `/usr/bin/env ELECTRON_RUN_AS_NODE=1 ${invocation}`
+}
+
+/**
+ * Windows `.cmd` wrapper that re-sets `ELECTRON_RUN_AS_NODE=1` before running
+ * Electron as Node. Cursor strips `ELECTRON_RUN_AS_NODE` from its hook shell,
+ * which would otherwise launch a second Kleron GUI window on Windows.
+ */
+export function windowsElectronCmdWrapper(execPath: string, scriptPath: string): string {
+  const esc = (p: string): string => p.replace(/%/g, '%%')
+  return `@echo off\r\nsetlocal\r\nset "ELECTRON_RUN_AS_NODE=1"\r\n"${esc(execPath)}" "${esc(scriptPath)}" %*\r\n`
 }

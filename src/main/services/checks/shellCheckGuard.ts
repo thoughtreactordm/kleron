@@ -3,6 +3,8 @@
 // from `pmRoot` on every shell command evaluation.
 
 import { chatDbRouter } from '../chatDbRouting'
+import { answerShellCheckHook, shellHookPass } from '../delegate/shellGate'
+import { openGateHook, type OpenGateHook } from '../gateHook'
 import { getPmRoot, pmRootOfLiveRoot } from '../projectState'
 import { settingsService } from '../SettingsService'
 import { getBindingForConversation } from '../TaskWorktreeService'
@@ -59,4 +61,40 @@ export function checkBlockedShellCommand(opts: LiveShellCheckInput): string | nu
       readChecks
     }
   )
+}
+
+export type ChatShellCheckBrand = 'claude' | 'openai' | 'cursor'
+
+export interface OpenChatShellCheckHookOpts {
+  brand: ChatShellCheckBrand
+  conversationId: string
+  projectRoot?: string
+  cwd?: string
+}
+
+/**
+ * Open a fail-open shell check hook (C7) for an interactive Claude, Codex, or
+ * Cursor chat. Evaluates `kanban.blockShellChecks`, live card binding, and
+ * `.kleron/checks.json` at call time; returns `null` if hook setup fails.
+ */
+export function openChatShellCheckHook(
+  opts: OpenChatShellCheckHookOpts
+): Promise<OpenGateHook | null> {
+  return openGateHook({
+    brand: opts.brand,
+    scope: 'shell',
+    failOpen: true,
+    dirName: 'chat-shell-hook',
+    answer: (wire, payload) =>
+      wire === 'pretooluse-hook' || wire === 'before-shell-hook'
+        ? answerShellCheckHook(wire, payload, (command) =>
+            checkBlockedShellCommand({
+              command,
+              conversationId: opts.conversationId,
+              projectRoot: opts.projectRoot,
+              cwd: opts.cwd
+            })
+          )
+        : shellHookPass(wire)
+  })
 }

@@ -15,6 +15,7 @@ import { DELEGATE_BRANDS } from '../delegateId'
 import {
   adapterBrandOf,
   agyChatHookAnswer,
+  answerShellCheckHook,
   answerShellHook,
   gateShellCommand,
   SHELL_GATE_FAIL_OPEN_ENV,
@@ -23,6 +24,7 @@ import {
   shellHookPass,
   shellHookRefusal,
   shellHookScriptSource,
+  windowsElectronCmdWrapper,
   type ShellGateContext,
   type ShellHookWire
 } from '../shellGate'
@@ -149,6 +151,73 @@ describe('before-shell-hook codec (Cursor)', () => {
   })
 })
 
+describe('answerShellCheckHook (fail-open C7)', () => {
+  const check = (cmd: string): string | null =>
+    cmd === 'npm run lint' ? 'Use kleron_run_checks instead.' : null
+
+  it('denies blocked commands and allows unbound/narrowed/unreadable calls on pretooluse-hook', () => {
+    const blocked = JSON.parse(
+      answerShellCheckHook('pretooluse-hook', claudeBash('npm run lint'), check)
+    )
+    expect(blocked.hookSpecificOutput).toEqual({
+      hookEventName: 'PreToolUse',
+      permissionDecision: 'deny',
+      permissionDecisionReason: 'Use kleron_run_checks instead.'
+    })
+    expect(
+      answerShellCheckHook('pretooluse-hook', claudeBash('npx vitest run a.test.ts'), check)
+    ).toBe('')
+    expect(
+      answerShellCheckHook(
+        'pretooluse-hook',
+        { tool_name: 'PowerShell', tool_input: { command: 'npm run lint' } },
+        check
+      )
+    ).toContain('Use kleron_run_checks instead.')
+    // Unreadable or non-shell payloads fail open (silence).
+    expect(
+      answerShellCheckHook('pretooluse-hook', { tool_name: 'Bash', tool_input: {} }, check)
+    ).toBe('')
+    expect(
+      answerShellCheckHook(
+        'pretooluse-hook',
+        { tool_name: 'Read', tool_input: { path: 'a.ts' } },
+        check
+      )
+    ).toBe('')
+  })
+
+  it('denies blocked commands and fails open on unreadable payloads for before-shell-hook', () => {
+    const blocked = JSON.parse(
+      answerShellCheckHook('before-shell-hook', cursorShell('npm run lint'), check)
+    )
+    expect(blocked).toEqual({
+      permission: 'deny',
+      user_message: 'Use kleron_run_checks instead.',
+      agent_message: 'Use kleron_run_checks instead.'
+    })
+    expect(
+      JSON.parse(answerShellCheckHook('before-shell-hook', cursorShell('git status'), check))
+    ).toEqual({ permission: 'allow' })
+    expect(JSON.parse(answerShellCheckHook('before-shell-hook', { command: '' }, check))).toEqual({
+      permission: 'allow'
+    })
+  })
+})
+
+describe('windowsElectronCmdWrapper', () => {
+  it('re-sets ELECTRON_RUN_AS_NODE=1 and escapes percent signs in paths', () => {
+    const bat = windowsElectronCmdWrapper(
+      'C:\\Program Files\\Kleron\\Kleron.exe',
+      'C:\\tmp\\100%\\shell-gate.cjs'
+    )
+    expect(bat).toContain('set "ELECTRON_RUN_AS_NODE=1"')
+    expect(bat).toContain(
+      '"C:\\Program Files\\Kleron\\Kleron.exe" "C:\\tmp\\100%%\\shell-gate.cjs" %*'
+    )
+  })
+})
+
 describe('shellHookCommand', () => {
   it('sets ELECTRON_RUN_AS_NODE on the exec so a stripped shell cannot launch the GUI app', () => {
     const command = shellHookCommand(
@@ -190,8 +259,12 @@ describe('adapter recipes', () => {
   it('codex bypasses hook trust and passes the command as an escaped TOML string', () => {
     const args = getAdapter('openai').shellGate.buildArgs!(hook)
     expect(args).toContain('--dangerously-bypass-hook-trust')
+    const expectedCmd =
+      process.platform === 'win32'
+        ? `& \\"/opt/Kleron\\" \\"/tmp/g/shell-gate.cjs\\" pretooluse-hook`
+        : `\\"/opt/Kleron\\" \\"/tmp/g/shell-gate.cjs\\" pretooluse-hook`
     expect(args.at(-1)).toBe(
-      'hooks.PreToolUse=[{matcher="Bash",hooks=[{type="command",command="\\"/opt/Kleron\\" \\"/tmp/g/shell-gate.cjs\\" pretooluse-hook",timeout=30}]}]'
+      `hooks.PreToolUse=[{matcher="Bash",hooks=[{type="command",command="${expectedCmd}",timeout=30}]}]`
     )
     expect(getAdapter('openai').shellGate.buildArgs!(tools).at(-1)).toMatch(
       /^hooks\.PreToolUse=\[\{matcher="\*",/

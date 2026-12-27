@@ -152,6 +152,9 @@ export function buildAgentSpawnEnv(): Record<string, string> {
   for (const [key, value] of Object.entries(process.env)) {
     if (typeof value === 'string') env[key] = value
   }
+  // Never inherit a parent Kleron session's gate env into a child agent spawn.
+  delete env.KLERON_SHELL_GATE_URL
+  delete env.KLERON_SHELL_GATE_FAIL_OPEN
   env.TERM = 'xterm-256color'
   env.COLORTERM = env.COLORTERM || 'truecolor'
   if (!isWindows()) {
