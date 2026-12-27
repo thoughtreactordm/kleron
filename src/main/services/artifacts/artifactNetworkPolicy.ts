@@ -1,6 +1,6 @@
 // Egress control for html artifacts: deny by default, with an explicit host allowlist installed on
-// the artifact's partition session. file:// and loopback are refused whatever the allowlist says.
-// decideRequest stays pure so unit tests need no Electron session.
+// the artifact's partition session. file://, loopback and other non-web schemes are refused
+// whatever the allowlist says. decideRequest stays pure so unit tests need no Electron session.
 
 import type { Session } from 'electron'
 import { ARTIFACT_SCHEME, type ArtifactBlockedRequest } from '../../../shared/artifacts'

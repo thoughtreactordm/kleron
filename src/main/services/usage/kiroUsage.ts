@@ -1,6 +1,6 @@
-// Kiro plan credits from `kiro-cli chat --no-interactive /usage`. Kleron never holds the bearer
-// token the account API needs, so it parses the CLI's text. The run makes no model call but leaves
-// an empty session stub under `~/.kiro/sessions/cli`, so it runs from a temp directory.
+// Kiro plan credits from `kiro-cli chat --no-interactive /usage`. Kleron deliberately never holds
+// the bearer token the account API needs, so it parses the CLI's text. The run makes no model call
+// but leaves an empty session stub under `~/.kiro/sessions/cli`, so it runs from a temp directory.
 
 import { execFile } from '../../platform/process'
 import { mkdir } from 'node:fs/promises'

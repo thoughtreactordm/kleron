@@ -1,6 +1,6 @@
-// Trust in a project widget is pinned to a hash of its whole folder: any changed file asks again.
-// A symlink out of the folder, a dangling one or a symlinked folder fails the whole widget, never
-// skipped. Size caps stop a stray node_modules stalling the main process.
+// Trust in a project widget is pinned to a hash of its folder: any changed file asks again. A link
+// out, a dangling link or a linked folder fails the widget, so what was hashed is exactly what can
+// be served. Size caps stop a stray node_modules stalling the main process.
 
 import { createHash } from 'crypto'
 import * as fs from 'fs'

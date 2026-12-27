@@ -28,9 +28,9 @@ export function escapeText(text: string): string {
 const CODE = /(```[\s\S]*?```|`[^`\n]+`)/g
 
 /**
- * Text the Familiar wrote stays markdown (bold, italics, code, lists, headings, quotes) with the
- * risky parts made inert: a masked link shows its real address as `text (<url>)`, `<` can't open a
- * mention, channel or emoji tag, and every `@` gets a zero-width space.
+ * Text the Familiar wrote stays markdown with the risky parts made inert: a masked link shows its
+ * real address as `text (<url>)`, `<` can't open a mention, channel or emoji tag, and every `@`
+ * gets a zero-width space. Outside text it quotes still goes through `escapeText`.
  */
 export function formatText(text: string): string {
   return text

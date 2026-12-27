@@ -35,9 +35,9 @@ export function codexChatSandboxArgs(
 }
 
 /**
- * Codex keeps `.git` read-only even in a writable root, and a linked worktree's own git dir too,
- * so both are needed for `git add` and `git commit` (codex-cli 0.168). A squad worktree gets none:
- * its git dir holds the Familiar's pre-push hook, which a sandboxed run must not rewrite.
+ * Codex keeps `.git` read-only even in a writable root, and a linked worktree's own git dir too, so
+ * commits need both (codex-cli 0.168). That also makes `.git/hooks` and `.git/config` writable, so
+ * a squad worktree gets none: its git dir holds the Familiar's pre-push hook.
  */
 export function codexGitWritableRoots(cwd: string | undefined): string[] {
   const dirs = codexWritableGitDirs(cwd)

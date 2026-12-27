@@ -1,7 +1,6 @@
-// Tool gate for squad worktrees. Hard lines: never write under `~/.kleron/familiars/`, Kleron's
-// userData, the app or the worktree's git dir, and never push outside the Familiar's own branches.
-// Best effort: a timed-out hook lets a call through, so the pre-push hook (`squadHooks.ts`), which
-// fails closed, is what holds main.
+// Hard lines for squad worktrees: never write under `~/.kleron/familiars/`, userData, the app or
+// the worktree's git dir; never push outside the Familiar's branches, force, delete, or skip or
+// rewire the pre-push hook. A timed-out gate lets calls through, so that hook is what holds main.
 
 import path from 'path'
 import type { AgentBrand } from '../../../shared/adapters/types'

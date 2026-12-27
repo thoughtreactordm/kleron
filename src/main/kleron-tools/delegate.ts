@@ -22,9 +22,9 @@ import { gateDelegator, gateRoutePreview } from './gate'
 import { lostJobs, summarizeLost, unknownJob } from './lostJobs'
 
 /**
- * Frozen when the job is made, so a queued job or retry still reads the space it was asked from.
- * Empty only with no project at all. The home directory never counts as the folder: it is the
- * fallback when the session's folder is missing (`resolveAgentCwd`).
+ * The session's cwd confines what the delegate reads and writes. Frozen when the job is made, so a
+ * queued job or retry still reads the space it was asked from. The home directory never counts as
+ * the folder: it is the fallback when the session's folder is missing (`resolveAgentCwd`).
  */
 function delegateRoots(ctx: KleronToolContext): { cwd?: string; projectRoot?: string } {
   const root = toolRoot(ctx)

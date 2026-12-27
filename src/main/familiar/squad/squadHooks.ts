@@ -1,6 +1,6 @@
-// The pre-push hook is the load-bearing control for "never push to main": git stops a push on its
-// non-zero exit, so it fails closed, unlike per-run tool hooks. `--no-verify` skips it and a
-// config change can unset it; GitHub branch protection on main is the backstop.
+// The pre-push hook is what holds "never push to main": git stops the push on its non-zero exit, so
+// it fails closed. The tool gate refuses `--no-verify` and config changes but fails open; GitHub
+// branch protection is the backstop. Hooks are repo-wide, so worktree config gives a squad its own.
 
 import { isWindows, toPosixPath } from '@shared/platform'
 import fs from 'fs'

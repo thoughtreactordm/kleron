@@ -1,6 +1,6 @@
-// Chromium recognises only GNOME-family and KDE desktops; others fall to `basic_text`. Outside KDE
-// this forces `gnome-libsecret`, and KDE is left alone since switching off KWallet orphans
-// ciphertext. With no Secret Service the plaintext fallback applies. Must be set before app-ready.
+// `safeStorage` encrypts on Linux only with a backend Chromium picks by desktop: anything but
+// GNOME-family and KDE falls to `basic_text`. Outside KDE this forces `gnome-libsecret`; switching
+// KDE off KWallet would orphan ciphertext. Must be set before app-ready.
 
 function isKdeSession(env: NodeJS.ProcessEnv): boolean {
   const desktops = (env.XDG_CURRENT_DESKTOP ?? '').toLowerCase().split(':')

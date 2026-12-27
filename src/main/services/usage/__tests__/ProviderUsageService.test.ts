@@ -488,7 +488,7 @@ describe('ProviderUsageService with a usage.readLogin.* switch off', () => {
     expect(runs('claude')).toBe(claudeRunsWhenOff + 2)
     expect(runs('openai')).toBe(1)
     expect(published.findLast((s) => s.brand === 'claude')?.readingOff).toBeUndefined()
-    // Neither fetcher talks to a vendor itself; the vendor CLIs answer with their own login.
+    // Neither fetcher talks to a vendor itself.
     expect(fetch).not.toHaveBeenCalled()
     service.dispose()
   })

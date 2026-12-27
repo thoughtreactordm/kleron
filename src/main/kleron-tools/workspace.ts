@@ -33,9 +33,9 @@ import { gateAlways, modeSelected, preModeSettingsError, PICK_MODE_FIRST } from 
 
 const KLERON_OPEN_PROJECT_CHANNEL = 'kleron:open-project'
 
-// Exposed to every chat (gateAlways), not behind a feature toggle. Before a mode is picked only
-// change_settings (mode only), get_settings, help and workspace_info are exposed; open/create
-// project still refuse in case a stale catalog reaches them.
+// General tools, exposed to every chat (gateAlways), not behind a feature toggle. Before a mode is
+// picked only change_settings (mode only), get_settings, help and workspace_info are exposed;
+// open/create project still refuse in case a stale catalog reaches them.
 
 /** Apply one validated, write-gated setting; SettingsService.set persists and broadcasts. */
 function applySafeSetting(key: keyof SettingsSchema, value: unknown): void {

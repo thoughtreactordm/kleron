@@ -58,9 +58,9 @@ export function broadcast(channel: string, ...args: unknown[]): void {
   sendToWindows(channel, args)
 }
 
-// Items go out at most once per BATCH_WINDOW_MS per channel (per terminal for text), so a busy
-// turn does not flood the renderer. Listeners see a batch outside the emitter: an executor that
-// stops a session on `turn:end` must not re-enter the parser mid-feed.
+// Items go out at most once per BATCH_WINDOW_MS per channel (per terminal for text); the first
+// after a quiet spell leaves on the next event-loop turn, for instant keystroke echo. Listeners run
+// outside the emitter: an executor that stops a session on `turn:end` must not re-enter the parser.
 
 /** One frame: the most often a batched channel reaches a window. */
 export const BATCH_WINDOW_MS = 16

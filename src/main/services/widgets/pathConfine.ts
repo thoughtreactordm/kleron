@@ -14,10 +14,9 @@ export function confineToDir(baseDir: string, rel: string): string | null {
 }
 
 /**
- * Symlink-aware confinement of `rel` to `path.join(root, sub)`. `root` may be a link; below it, a
- * link out of `root/sub`, a `sub` that is a link, or a dangling link is rejected, since writing
- * through a dangling link would create its target wherever it points. Returns the real path, or
- * null.
+ * Symlink-aware confinement of `rel` to `path.join(root, sub)`. `root` is trusted as-is and may be
+ * a link; below it, a link out of `root/sub`, a `sub` that is a link, or a dangling link is
+ * rejected, since writing through a dangling link creates its target.
  */
 export function confineRealPath(root: string, sub: string, rel: string): string | null {
   const jail = path.join(root, sub)

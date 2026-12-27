@@ -1,6 +1,6 @@
-// Puts back git settings a sandboxed agent planted to run commands outside its sandbox: the
-// checkout's command keys and hook scripts are snapshotted before a turn and restored after.
-// Key-level, not file-level, so other changes stay. Electron-free.
+// Codex can't keep `.git/config` or hooks read-only while it commits, so git settings and hooks
+// that run commands are snapshotted before a turn and restored after. Key-level, not file-level, so
+// other changes stay; a config file the turn deleted comes back whole. Electron-free.
 
 import { execFile } from '../platform/process'
 import fs from 'fs/promises'

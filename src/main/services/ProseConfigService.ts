@@ -96,10 +96,9 @@ const lastBroadcast = new Map<string, string>()
 const reportedError = new Map<string, string>()
 
 /**
- * Reads and writes `.kleron/prose.json` in a PM root (pins, favorites, manual order; Recent is
- * local). The singleton serves the visible space; live spaces get instances bound to their roots
- * (pmWatchers.ts). Reads are fresh each call; unchanged writes touch nothing, so git sees no
- * churn.
+ * Reads and writes `.kleron/prose.json` (Recent is local). The singleton serves the visible space;
+ * live spaces get instances bound to their roots (pmWatchers.ts). No cache, so external edits can't
+ * go stale; unchanged writes touch nothing, so git sees no churn.
  */
 export class ProseConfigService {
   private watcher: FSWatcher | null = null

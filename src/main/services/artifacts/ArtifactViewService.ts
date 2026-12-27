@@ -212,9 +212,9 @@ export class ArtifactViewService {
   }
 
   /**
-   * Denies window.open and target=_blank, handing plain web links to the user's browser instead.
-   * Installed on app because PreviewSessionManager does not expose the view, and
-   * web-contents-created fires before loadURL, so console capture lives here.
+   * Denies window.open and target=_blank, which would create a window outside these guards; plain
+   * web links go to the user's browser. Installed on app because PreviewSessionManager does not
+   * expose the view, and web-contents-created fires before loadURL, so console capture lives here.
    */
   private installWebContentsGuards(): void {
     if (this.webContentsGuardsInstalled) return

@@ -1,6 +1,6 @@
-// The first action of a tier prompts; later actions reuse the grant. A grant slides a 2-minute
-// idle window (PREVIEW_GRANT_IDLE_MS), is revoked by the user, and clears on session end. Tiers
-// are not hierarchical: each is granted explicitly.
+// The first action of a tier prompts; later ones reuse the grant. MCP-brand CLIs expose no turn
+// boundaries, so a grant slides on an idle window and never outlives a gap. The user can revoke it
+// and session end clears it. Tiers are not hierarchical: each is granted explicitly.
 
 export type PreviewTier = 'observe' | 'input' | 'evaluate'
 

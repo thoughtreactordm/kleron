@@ -1,6 +1,6 @@
-// Verify flow: checks run when a card enters In Review. Pass keeps it there and releases its chat
-// checkout. Fail sends the digest to the author and moves the card to In Progress. After
-// VERIFY_MAX_FAILURES in a row the digest stops going back.
+// Verify flow: checks run when a card enters In Review, and every way in is that move, so `start`
+// is the one entry point. Pass releases its chat checkout. Fail sends the digest to the author and
+// moves the card to In Progress, until VERIFY_MAX_FAILURES in a row.
 import {
   isFailedResult,
   VERIFY_MAX_FAILURES,

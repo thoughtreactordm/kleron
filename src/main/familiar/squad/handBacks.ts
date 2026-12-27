@@ -1,6 +1,6 @@
 // Merging, posting as you, deleting and spending past the allowance are refused with a hand-back
-// filed with `kleron_squad_ask`, and the job carries on. Best effort like the hard lines: a hook
-// that times out lets a call through. Electron-free.
+// filed with `kleron_squad_ask` (a merge needs none: its PR is already in In Review), and the job
+// carries on. Best effort: a hook that times out lets a call through.
 
 import os from 'os'
 import path from 'path'

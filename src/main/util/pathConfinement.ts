@@ -24,8 +24,8 @@ const MAX_LINK_HOPS = 40
 
 /**
  * Real path of `p` with symlinks and junctions resolved. A missing path resolves through its
- * nearest existing ancestor. A dangling link is followed, so writing through it creates its
- * target. A link loop returns `null`, which callers treat as outside.
+ * nearest existing ancestor. A dangling link resolves to its target, since writing through the link
+ * creates it there. A link loop returns `null`, which callers treat as outside.
  */
 export function realpathOrAncestor(p: string): string | null {
   // With Electron's asar shim disabled, so neither `fs.realpathSync.native`

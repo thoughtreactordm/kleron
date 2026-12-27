@@ -181,9 +181,9 @@ export function agyHookAnswer(decision: AgyHookDecision, reason?: string): strin
 export const AGY_HOOK_PASS = agyHookAnswer('ask')
 
 /**
- * A gate allow answers `ask`, not `allow`, which would skip the user's deny rules. Calls use agy's
- * ACP permission request names, so a request raised after `ask` gets the hook's verdict from the
- * ledger.
+ * The hook wire is camelCase with capitalised args, and `conversationId` is the ACP `sessionId`. A
+ * gate allow answers `ask`, not `allow`, which would skip the user's deny rules. Calls use agy's
+ * ACP request names, so a request raised after `ask` gets the hook's verdict from the ledger.
  */
 const AGY_PRETOOLUSE_CODEC: ToolHookCodec = {
   parse(payload) {

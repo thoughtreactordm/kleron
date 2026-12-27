@@ -1,7 +1,7 @@
 /**
- * Muse chat over `muse acp`, one process per conversation. Muse runs its own tools and never calls
- * the client's fs methods, so those capabilities are off. Shell calls are normalized to execute.
- * Only bypassPermissions reaches allowAll. Home-dir cwd gets a scratch workspace.
+ * One `muse acp` process per conversation. Muse runs its own tools, so the client's fs capabilities
+ * are off. Plan is emulated, not a Muse mode, and only bypassPermissions reaches allowAll. A probe
+ * of 1.5.0 saw no permission request in any mode, so `onRequest` prompting is unproven.
  */
 import { homedir } from 'os'
 import { resolve as resolvePath } from 'path'

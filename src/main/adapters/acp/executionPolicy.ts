@@ -60,8 +60,8 @@ function confine(
 
 /**
  * Decide one file or shell operation against the session's roots. A shell decision covers the cwd
- * only: approving the command is the permission card's job and runs before the user has answered.
- * `agent` names the agent in refusals.
+ * only: approving the command is the permission card's job, and this runs before the user has
+ * answered it. `agent` names the agent in refusals.
  */
 export function evaluateAcpExecution(
   op: AcpExecution,

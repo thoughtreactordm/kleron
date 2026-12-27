@@ -1,7 +1,6 @@
-// A config says what to spawn and where: which binary serves which languages, what marks the
-// workspace root, and what to pass at `initialize`. A language may resolve to several servers,
-// since Volar and tsserver run together for `.vue`. `args` and `initializationOptions` may be
-// functions of the workspace root.
+// A language may resolve to several servers: Volar 3 has no standalone mode and blocks until
+// tsserver answers, so both run for `.vue`. `args` and `initializationOptions` may be functions of
+// the workspace root.
 
 import fs from 'fs'
 import path from 'path'
@@ -81,9 +80,9 @@ export interface LanguageServerConfig {
    */
   rootMarkers: string[]
   /**
-   * Returning `false` hides this server in that workspace. Used for framework servers that share a
-   * broad language id, such as `ngserver` on `typescript` and `html`, so they stay silent in
-   * unrelated projects.
+   * Checked before acquiring a session or announcing a missing binary; `false` hides this server in
+   * that workspace. Used for framework servers that share a broad language id, such as `ngserver`
+   * on `typescript` and `html`, so they stay silent in unrelated projects.
    */
   appliesToRoot?: (root: string) => boolean
   /**
@@ -393,9 +392,9 @@ export function composeLanguageServers(options: RegistryOptions): LanguageServer
 let cached: LanguageServerConfig[] | null = null
 
 /**
- * The `builtin` and `catalog` layers, kept between recomposes: probing `PATH` costs one `stat` per
- * directory per PATHEXT extension, about a thousand on Windows, all synchronous on the main
- * process. A changed `PATH` re-scans; a tool installed under an unchanged `PATH` needs `rescan`.
+ * The `builtin` and `catalog` layers. Neither depends on the open project, so recomposes reuse the
+ * scan: probing `PATH` costs about a thousand synchronous `stat`s per missing server on Windows. A
+ * changed `PATH` re-scans; a tool installed under an unchanged `PATH` needs `rescan`.
  */
 let detected: { key: string; servers: LanguageServerConfig[] } | null = null
 

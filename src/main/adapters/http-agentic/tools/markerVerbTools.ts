@@ -1,6 +1,6 @@
-// Routes marker verbs to tools. Tool-less models write `⟦KLERON:<verb> {json}⟧` directives, which
-// become a ToolCall so they share the native dispatch, gating and event path. Core verbs match
-// `coreTools.ts`; interaction and PM verbs go to Kleron tools.
+// Tool-less models write `⟦KLERON:<verb> {json}⟧` directives, which become a ToolCall so they share
+// the native dispatch, gating and event path. Core verbs match `coreTools.ts`; the rest go to
+// Kleron tools. Kept out of `session.ts` so it imports without Electron.
 
 import type { MarkerVerb } from '../../../../shared/adapters/markerGrammar'
 

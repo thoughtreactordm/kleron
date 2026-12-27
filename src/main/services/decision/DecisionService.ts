@@ -1,6 +1,6 @@
-// Electron-free core of the decision seam. decide() tries transports in configured order and the
-// first whose answers validate wins; there is no generic fallback, so when none succeed the
-// consumer runs its own. Timeouts, oversize and 4xx don't trip the circuit breaker.
+// Electron-free. The first transport whose answers validate wins; there is no generic fallback, so
+// when none succeed the consumer runs its own. Timeouts, oversize and 4xx usage errors don't trip
+// the circuit breaker: latency is bimodal, so counting timeouts would keep it open for good.
 
 import type {
   DecisionRequest,

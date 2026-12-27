@@ -1,6 +1,6 @@
-// Shared base for agent CLIs with no live process between turns (Codex, Cursor). Turn 1 spawns the
-// CLI and captures a resume id; later turns spawn again against it. The base owns the Kleron MCP
-// bridge lifecycle; subclasses supply argv and resume-id capture.
+// Shared base for agent CLIs with no live process between turns (Codex, Cursor): turn 1 captures a
+// resume id and later turns spawn against it. The parser attaches once and spans every turn, so
+// never emit a per-turn `agent:complete`. The base owns the Kleron MCP bridge lifecycle.
 
 import { LineFramer, parseJsonLine } from '../util/ndjson'
 import { spawn, type ChildProcess } from '../platform/process'

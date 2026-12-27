@@ -266,8 +266,8 @@ describe('ClaudeStreamSession interrupt fallback', () => {
 })
 
 // The renderer closes the turn's bubble at Stop, so late start and content from the interrupted
-// turn must not reach it: a late turn:start opens a phantom bubble. Its closer passes, as the
-// Agents panel and waiting chip need it, unless a newer message was sent first.
+// turn must not reach it: a late turn:start opens a phantom bubble. Its closer passes (the Agents
+// panel needs it) unless it would close a newer message's bubble.
 describe('ClaudeStreamSession interrupted turn', () => {
   it('drops the start of a message stopped before the CLI started it, and passes its closer', () => {
     service.sendUser(CONV, 'hello')

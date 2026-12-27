@@ -369,10 +369,9 @@ export function catalogLanguageServers(options: RegistryOptions): LanguageServer
     })
   }
 
-  // Godot hosts its own server in the running editor: nothing is looked up on PATH and there is no
-  // `unavailableReason`; "Godot is not running" is the `waiting` state. Default port 6005,
-  // overridable in lsp.json. `.gdshader` is left out: the GDScript server returns nothing for
-  // shader files.
+  // Godot's running editor hosts the server, so nothing is looked up on PATH and "not running" is
+  // the `waiting` state. Godot 4 is plain TCP with `Content-Length` framing, no WebSocket
+  // handshake. `.gdshader` is left out: the GDScript server returns nothing for shader files.
   servers.push({
     id: 'godot',
     source: 'catalog',

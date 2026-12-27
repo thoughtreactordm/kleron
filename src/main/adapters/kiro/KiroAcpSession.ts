@@ -1,7 +1,7 @@
 /**
- * Kiro CLI chat over ACP: one `kiro-cli acp` process per conversation, on the shared
- * AcpChatSession. Electron-free. Requires `_meta.kiro.replayMarking` at initialize; client tools
- * run through Kleron's fs and terminal handlers; initial values ride session/new as `_meta.kiro`.
+ * One `kiro-cli acp` process per conversation. Electron-free. Requires `_meta.kiro.replayMarking`.
+ * Initial values ride `session/new` as `_meta.kiro`, since V3 rejects the launch flags and ignores
+ * a plain `model`. Every `terminal/create` needs an approval from the card.
  */
 import { kiroEffortValue } from '../../../shared/kiroCatalog'
 import { AcpChatSession, AcpLinkError } from '../acp/AcpChatSession'
@@ -34,10 +34,9 @@ export type KiroMcpAttachment = AcpMcpAttachment
 export type KiroStartOpts = AcpStartOpts
 
 /**
- * Model first, then effort, since effort values are per model. An effort the model doesn't
- * advertise is dropped: Kiro would accept it and ignore it. `autopilot` is on only in Auto: `off`
- * adds Kiro's turn-level Review changes step, and neither value skips per-tool approval. Plan
- * selects Kiro's `plan` mode.
+ * Model first, since effort values are per model; an effort it doesn't advertise is dropped, as
+ * Kiro would silently ignore it. `autopilot` off adds a turn-level review step but neither value
+ * skips per-tool approval; in Auto the renderer answers allow-once, after Kleron's policy.
  */
 export function kiroConfigFor(wanted: AcpWanted, config: AcpConfig): Array<[string, string]> {
   const { mode } = wanted

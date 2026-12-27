@@ -153,9 +153,10 @@ const CLAUDE_WRITE_TOOLS = ['Write', 'Edit']
 const SHELL_TOOLS_CLI = ['Bash', 'PowerShell']
 
 /**
- * `--allowedTools` is additive, so withholding the shell or writes needs `--disallowedTools`:
- * denying only `Bash` leaves Windows' `PowerShell` usable. Scoped `Bash(...)` patterns cannot
- * subtract, so each command is gated by the PreToolUse hook (`./shellGate`) instead.
+ * Default headless permissions decline writes, so a writable call pre-approves them.
+ * `--allowedTools` is additive, so withholding needs `--disallowedTools` (denying only `Bash`
+ * leaves `PowerShell`) and commands go through the PreToolUse hook (`./shellGate`), whose deny
+ * beats any allow.
  */
 export function claudeDelegatePermissionArgs(
   allowBash: boolean,
@@ -175,9 +176,9 @@ export function claudeDelegatePermissionArgs(
 }
 
 /**
- * `--sandbox workspace-write` with `approval_policy="never"` keeps writes in `-C <cwd>`, and
- * `/tmp` and `$TMPDIR` are excluded. `allowBash: false` disables the shell tools. `toolless` or no
- * `needs: ['write']` uses `read-only`. The chat adapter's bypass flag is not reused.
+ * `workspace-write` with `approval_policy="never"` keeps writes in `-C <cwd>`; `/tmp` and `$TMPDIR`
+ * are writable by default, so both are excluded. Codex reads files through the shell, so
+ * `allowBash: false` leaves only the preloaded context. Never reuse the chat adapter's bypass flag.
  */
 export function codexDelegateArgs(
   model: string,
@@ -217,9 +218,9 @@ export function codexDelegateArgs(
 }
 
 /**
- * The prompt comes in on stdin: a 200 KB preload would exceed Linux's 128 KB single-argument
- * limit. `--sandbox enabled` confines shell writes when the shell is allowed. Cursor has no flag
- * to withhold the shell, so that lives in `cli-config.json` (see `cursorDelegateConfig`).
+ * Never reuse the chat adapter's `--force`: it runs every command. The prompt is on stdin, since
+ * 200 KB exceeds Linux's 128 KB argument limit; output streams to feed the idle timer. `--sandbox
+ * enabled` confines shell writes; `cursorDelegateConfig` is what withholds the shell.
  */
 export function cursorDelegateArgs(model: string, cwd?: string): string[] {
   const args = [

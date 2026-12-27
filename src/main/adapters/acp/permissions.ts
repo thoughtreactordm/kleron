@@ -1,7 +1,7 @@
 /**
- * Answers ACP `session/request_permission` for every ACP chat. Kleron's policy is checked before
- * the user is asked: a denial is answered `reject_once` with no way to allow it. Only once-options
- * are sent, so no persistent consent is written. A second live request is refused.
+ * Answers ACP `session/request_permission` for every ACP chat. A policy denial is answered
+ * `reject_once` before the user is asked, and only once-options are sent, so no persistent consent
+ * is written. Kleron's own MCP tools skip the card because they carry their own gates.
  */
 import type {
   JsonRpcId,

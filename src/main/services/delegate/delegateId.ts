@@ -3,9 +3,9 @@
 // `resolveDelegateModel`'s job. Electron-free: vitest has no electron stub.
 
 /**
- * Antigravity runs over `agy acp`; its ids are `excluded` when Antigravity is off or api-key is
- * selected with no key saved (`setAntigravityDelegateGate`). The provider terms (Dec 2026 Section
- * 6) permit calling it as a subagent (docs/provider-terms-audit.md §2.5).
+ * Antigravity ids are `excluded` when it is off or api-key is selected with no key saved. The
+ * provider terms (Dec 2026 Section 6) permit calling the unmodified harness as a subagent, on any
+ * configured sign-in (docs/provider-terms-audit.md §2.5).
  */
 export const DELEGATE_BRANDS = [
   'ollama',

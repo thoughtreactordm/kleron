@@ -1,6 +1,6 @@
-// Claude subscription windows from Claude Code's own `/usage`. Kleron never opens the credentials
-// file or calls Anthropic: the unmodified `claude` binary owns the login, and neither command
-// reaches a model. Unrecognised text is never read as a 0%.
+// Claude subscription windows from Claude Code's own `/usage`; neither command reaches a model. The
+// credentials file is never opened. `claude auth status` keeps the plan saved at sign-in, so
+// `.claude.json` is read too, for plan fields and organization id only. Unknown text is never a 0%.
 
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'

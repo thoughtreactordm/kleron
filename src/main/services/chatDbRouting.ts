@@ -69,9 +69,9 @@ export function createChatDbRouter(deps: ChatDbRouterDeps): ChatDbRouter {
     },
 
     /**
-     * The db for a per-conversation call, or null to drop it. Its own db while a live space in
-     * this window still owns that project, or the Hub's. Otherwise its space closed mid-flight,
-     * and the call must not land in whatever is visible now.
+     * The db for a per-conversation call, or null to drop it. Its own db while any live space of
+     * this window owns the project (hidden, or another workspace folder), or the Hub's. Otherwise
+     * its space closed mid-flight, and the call must not land in the visible one.
      */
     projectFor(conversationId: string): string | null {
       const home = homeOf.get(conversationId)

@@ -379,7 +379,8 @@ function serializeMeta(meta: ArtifactMeta): string {
 
 /**
  * Serialized record with the volatile `updated` timestamp blanked. Records with equal signatures
- * persist to identical bytes, so a write would only churn the timestamp; `addVersion` skips those.
+ * persist to identical bytes apart from the timestamp, so a write would only churn the timestamp;
+ * `addVersion` skips those.
  */
 function metaContentSignature(meta: ArtifactMeta): string {
   return serializeMeta({ ...meta, updated: '' })

@@ -604,9 +604,9 @@ export class SquadStore {
   }
 
   /**
-   * Drops finished history older than `before` (epoch ms) that nothing acts on again: done or
-   * taken-over jobs with no open PR, closed asks, closed routes whose job is gone (not your
-   * answers), orphaned hand-offs, older briefs. Chats, worktrees, branches stay.
+   * Drops finished history older than `before` (epoch ms) that nothing acts on again. Jobs go
+   * first, so the later checks see them gone. Your own route answers, the newest brief and
+   * unsettled ask refs stay, and chats, worktrees and branches are never touched.
    */
   prune(before: number): number {
     const steps = [

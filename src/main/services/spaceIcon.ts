@@ -1,7 +1,7 @@
 /**
  * A space's app icon for its strip tile: the first hit in a fixed list of conventional locations,
- * as a data URL, so only these names are ever read. Svg wins over raster, app icons over favicons,
- * and .ico comes last as it's usually low-res.
+ * as a data URL, so the renderer can't use it to read arbitrary files. Svg wins over raster, app
+ * icons over favicons, and .ico comes last as it's usually low-res.
  */
 import { promises as fs } from 'fs'
 import path from 'path'

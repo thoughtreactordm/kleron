@@ -133,9 +133,9 @@ function slog(event: string, conversationId: string, meta?: Record<string, unkno
   )
 }
 
-// Injected only with the MCP bridge, where the delegate tools exist. Claude weights system-prompt
-// steers over tool descriptions, so this scales with `agents.delegator.assertiveness`; `force`
-// also disables the native `Task` tool at spawn. Text: `delegate/delegatorGuidance.ts`.
+// Delegator guidance (`delegate/delegatorGuidance.ts`) is injected only with the delegator on and
+// the MCP bridge attached. Claude weights system-prompt steers over tool descriptions. It scales
+// with `agents.delegator.assertiveness`; `force` also disables the native `Task` tool at spawn.
 
 // Injected only when the bridge attached and agents may drive the preview. Claude ignores MCP tool
 // descriptions and otherwise edits UI without checking it, so this is a standing self-review
@@ -706,9 +706,9 @@ export class ClaudeStreamSessionService {
   }
 
   /**
-   * Halts the turn without tearing down the session: `interrupt` makes the CLI emit a `result` and
-   * keep its state. SIGINT is a fallback for a CLI that ignores it, armed only with work in
-   * flight. Its late `turn:start` is dropped, or it opens a phantom bubble.
+   * Halts the turn but keeps the session: `interrupt` makes the CLI emit a `result`. SIGINT is the
+   * fallback for a CLI that ignores it, armed only with work in flight and kept armed while that
+   * turn runs, even after a new send. A late `turn:start` is dropped, or it opens a phantom bubble.
    */
   interrupt(conversationId: string): void {
     const entry = this.sessions.get(conversationId)

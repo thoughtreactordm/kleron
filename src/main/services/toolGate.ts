@@ -21,7 +21,8 @@ export function ledgerFor(brand: AgentBrand): ToolGateLedger {
 
 /**
  * Tools a brand runs without firing any hook, so the count ledger skips them. Cursor's
- * `getMcpTools` returns an MCP tool's schema only before the model calls it.
+ * `getMcpTools` only returns an MCP tool's schema before the model calls it (checked live on
+ * 2026.10.22).
  */
 const HOOKLESS_TOOLS: Partial<Record<AgentBrand, ReadonlySet<string>>> = {
   cursor: new Set(['getMcpTools'])

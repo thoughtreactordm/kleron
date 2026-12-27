@@ -1,7 +1,7 @@
 /**
- * Kiro's dialect of ACP: what `_meta.kiro` adds to the shared event and permission code. MCP calls
- * name their server in `_meta.kiro.serverName`. Kiro owns the server namespace, so a user's own
- * server can't share the name Kleron declared.
+ * Kiro's dialect of ACP: what `_meta.kiro` adds to the shared event and permission code. A call
+ * counts as Kleron's own only when both its identity and its title name the server. Kiro owns the
+ * server namespace, so a user's own server can't share the name Kleron declared.
  */
 import type { ToolCallUpdate } from '@agentclientprotocol/sdk'
 import type { AcpEvent, AcpEventDialect, AcpToolCall } from '../acp/events'

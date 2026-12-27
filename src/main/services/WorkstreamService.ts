@@ -1,6 +1,6 @@
 // Owns `.kleron/workstreams.json` (registry and card counters). Paths resolve against the open
-// project root; writes are atomic (tmp + rename). No Electron imports, so it runs in node. Project
-// config overrides apply only when `allowProjectOverride` is true.
+// project root, never an agent's cwd; writes are atomic. No Electron imports, so it runs in node.
+// Project config overrides apply only when `allowProjectOverride` is true.
 
 import fs from 'fs'
 import path from 'path'

@@ -81,7 +81,7 @@ export interface AcpToolCall {
   awaitsUserTurn?: boolean
   /**
    * Dialect-stamped live-task identity for a background call: the dialect's `patchToolCall` sets
-   * these when it recognizes out-of-band work, and the shared layer emits the `agent:task-`
+   * these when it recognizes out-of-band work, and the shared layer emits the `agent:task-*`
    * lifecycle around the call. The label may change as progress arrives; the id is stable.
    */
   backgroundTaskId?: string
@@ -306,7 +306,7 @@ function backgroundTaskPayload(
 }
 
 /**
- * `agent:task-` lifecycle for a dialect-stamped background call, following the agy precedent:
+ * `agent:task-*` lifecycle for a dialect-stamped background call, following the agy precedent:
  * started on announcement, updated when the dialect's label changes, terminal done or failed with
  * the call. A call that settles in the same update it announces emits started then terminal.
  */

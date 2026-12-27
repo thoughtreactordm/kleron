@@ -122,9 +122,9 @@ export function claudeToolResults(line: string): CliToolResult[] {
 }
 
 /**
- * Returns real token and cost usage. Streams so the idle timer sees every token; parse reads only
- * the closing result event. Reads and write/edit are pre-approved, and Bash is denied unless
- * allowBash, because headless runs decline every write. Never throws.
+ * Never throws. `--include-partial-messages` lets the idle timer see every token; parse reads only
+ * the closing result event. Reads and write/edit are pre-approved because default headless
+ * permissions decline every write. Bash is denied unless allowBash.
  */
 export function runClaudeDelegate(params: ClaudeDelegateParams): Promise<DelegateRunResult> {
   return runOneShotCli({

@@ -56,9 +56,8 @@ export interface KleronToolContext {
   emit(partial: Omit<StreamEvent, 'agentId' | 'timestamp'>): void
   /**
    * Surfaces a blocking permission or interaction card and resolves to the user's decision. Throws
-   * InteractionBusyError when another interaction is pending (no card shown), and on timeout or
-   * cancel after broadcasting the cancel so the renderer drops the dead card. Both consumers wire
-   * it to `kleronMcpInteractionBroker`.
+   * InteractionBusyError, with no card shown, only when another interaction is pending. Timeout and
+   * cancel throw another error, after telling the renderer to drop the card.
    */
   requestDecision(req: {
     toolName: string

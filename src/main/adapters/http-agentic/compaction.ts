@@ -172,9 +172,9 @@ export interface FoldPlan {
 }
 
 /**
- * Which messages a checkpoint folds, or null when nothing is to fold. The tail kept verbatim
- * starts at a user turn (no tool exchange is split) and holds at least `minKeepTurns` user turns,
- * more while within TAIL_RATIO of the window. One user turn is always folded.
+ * Which messages a checkpoint folds, or null when nothing is to fold. The tail kept verbatim starts
+ * at a user turn (no tool exchange is split) and holds at least `minKeepTurns` user turns, more
+ * while within TAIL_RATIO of the window. At least one user turn is always folded.
  */
 export function planCheckpoint(
   messages: readonly ChatMessage[],

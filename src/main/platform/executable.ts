@@ -93,9 +93,9 @@ function buildCacheKey(
   // Only cache standard lookups or lookups with serializable simple options
   if (options?.noCache) return null
   const extra = options?.extraDirs?.join(';') ?? ''
-  // Keyed on the effective PATH and PATHEXT. A minimal GUI-launched PATH resolves to null, and
-  // keying on '' would replay that null after resolveLoginShellPATH() enriches the environment.
-  // Install or removal under an unchanged PATH needs clearExecutableCache().
+  // Keyed on the effective PATH and PATHEXT. Under a GUI launch's minimal PATH a lookup resolves to
+  // null, and keying on '' would replay that null after resolveLoginShellPATH() enriches the
+  // environment. Install or removal under an unchanged PATH needs clearExecutableCache().
   const pEnv = options?.pathEnv ?? process.env.PATH ?? ''
   const pExt = options?.pathExt ?? process.env.PATHEXT ?? ''
   const real = options?.realpath ? '1' : '0'

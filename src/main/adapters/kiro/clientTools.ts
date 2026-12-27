@@ -63,8 +63,8 @@ export function kiroTerminalEnv(env: readonly EnvVariable[] | null | undefined):
 
 /**
  * Shell commands the user approved, bound to the exact string Kiro sends in `terminal/create`.
- * `allow_once` lasts until the turn ends. `allow_always` lasts the session. Kleron doesn't widen
- * Kiro's saved patterns, so approving `ls` never approves `ls && rm -rf x`.
+ * `allow_once` approves one run, until the turn ends; `allow_always` lasts the session. Kleron
+ * doesn't widen Kiro's saved patterns, so approving `ls` never approves `ls && rm -rf x`.
  */
 export class KiroApprovals {
   private once = new Map<string, number>()

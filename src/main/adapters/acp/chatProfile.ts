@@ -253,7 +253,7 @@ export interface AcpSessionDeps<P extends AcpProcess = AcpProcess> {
   allowAutoPermission?(): boolean
   /** A conversation's child process is gone, for any reason (its terminals are already reaped). */
   onProcessExit?(conversationId: string): void
-  /** A conversation's session was stopped for good (it revokes its MCP bridge). */
+  /** A conversation's session was stopped for good; the listener revokes its MCP bridge. */
   onSessionEnd?(conversationId: string): void
   /**
    * Optional fallback for completed MCP tool calls that arrive with empty

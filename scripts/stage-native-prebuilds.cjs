@@ -1,8 +1,7 @@
 /* eslint-disable @typescript-eslint/no-require-imports, @typescript-eslint/explicit-function-return-type */
-// Puts node-pty's Node-API prebuild where its loader looks. electron-builder excludes prebuilds/
-// and sets npmRebuild: false (node-gyp fails on Windows). node-pty's loader checks build/Release
-// before prebuilds/<platform>-<arch>, and its install does not copy there, so without this step
-// the package has no terminal binding.
+// Puts node-pty's prebuild in build/Release, where its loader looks. electron-builder drops
+// prebuilds/ (per-arch copies conflict in universal macOS merges) and npmRebuild is off (node-gyp
+// fails on Windows), so without this there's no terminal binding. Linux keeps its compiled binary.
 
 const fs = require('fs')
 const path = require('path')

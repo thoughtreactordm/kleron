@@ -77,8 +77,8 @@ const api = {
 
 export type KleronApi = typeof api
 
-// Exposed as its own world key, not nested under `api`, so the preview picker, inspect and CDP
-// surface lives under `window.kleron.preview`. Only exposed when context isolation is on.
+// Its own world key, not nested under `api`, so the preview picker, inspect and CDP surface lives
+// at `window.kleron.preview`. Without context isolation both go on the DOM global instead.
 const kleron = {
   preview: previewApi
 }

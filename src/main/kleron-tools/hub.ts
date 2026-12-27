@@ -1,6 +1,6 @@
-// Hub chat cross-space tools, gated to Hub chats by `gateHub`, never Familiar. The window side
-// lives behind `setHubChatsBackend` (wired by `ipc/hubDispatchHandlers.ts`), so this file stays
-// electron-free.
+// Hub chat cross-space tools, gated to Hub chats by `gateHub` in every mode; Familiar chats never
+// get them. The window side lives behind `setHubChatsBackend` (wired by
+// `ipc/hubDispatchHandlers.ts`), so this file stays electron-free.
 
 import fs from 'fs'
 import { z } from 'zod'

@@ -110,7 +110,7 @@ function hasWhitespaceOrControlChars(value: string): boolean {
 /**
  * Fails closed on encrypted, multi-disk or unsupported archives, Unix symlinks, and paths that are
  * absolute, have a drive letter or null byte, or escape `destDir` (`confineRealPath`). Caps entry
- * count and decompressed bytes via `zlib.inflateRawSync`'s `maxOutputLength`.
+ * count, and total decompressed bytes against zip bombs (`maxOutputLength`).
  */
 export function extractZipSafe(
   zipPath: string,

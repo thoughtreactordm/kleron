@@ -1,7 +1,6 @@
-// Lets the renderer confirm before the window closes or the app quits. Never cancels
-// `before-quit`: other listeners run regardless, so a cancelled quit would half-tear the app.
-// Signal and logout quits pass through. Without a renderer answer the close proceeds after a
-// timeout.
+// Every quit Kleron starts must pass this guard first. It never cancels `before-quit`: other
+// listeners run regardless, so that would half-tear the app, and signal or logout quits go through
+// unasked. The close proceeds on a timeout, which `close-ack` stops only once a prompt shows.
 
 import { app, type BrowserWindow } from 'electron'
 import { onIpcMessage } from '../ipc/typedIpc'

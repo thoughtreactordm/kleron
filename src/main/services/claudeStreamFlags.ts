@@ -8,9 +8,9 @@ export const STREAM_INPUT_FLAGS: readonly string[] = [
   'stream-json',
   '--output-format',
   'stream-json',
-  // Permission decisions go over the stream-json control protocol: a can_use_tool control_request
-  // per gated tool, answered with control_response. Do not add --permission-mode: acceptEdits and
-  // bypassPermissions never emit system/init here (verified on claude 2.1.156).
+  // Permission decisions go over the control protocol, one can_use_tool request per gated tool.
+  // Don't add --permission-mode: acceptEdits and bypassPermissions never emit system/init here
+  // (verified on claude 2.1.156). Only resume needs an initialize handshake.
   '--permission-prompt-tool',
   'stdio',
   // Without this flag, non-interactive sessions get `display: "omitted"` thinking: blocks arrive
@@ -19,14 +19,14 @@ export const STREAM_INPUT_FLAGS: readonly string[] = [
   '--thinking-display',
   'summarized',
   // Adds stream_event lines so reply text streams token by token. The whole-block assistant line
-  // still arrives, and the parser skips text already streamed (verified on claude 2.1.319).
-  // chat.claudeStreamReplies decides whether deltas show, so it works on live sessions.
+  // still arrives, and the parser skips text already streamed (verified on claude 2.1.319). Always
+  // passed: the parser reads chat.claudeStreamReplies, so the switch works on live sessions.
   '--include-partial-messages'
 ]
 
-// Resume or fork with `--system-prompt-snapshot off`. By default the CLI pins the system prompt
-// from the first request, so changed steers never reach a resumed chat (verified on claude
-// 2.1.319). Off costs no cache when the steer is unchanged.
+// Resume or fork with `--system-prompt-snapshot off`: by default the CLI pins the first request's
+// system prompt, so changed steers never reach a resumed chat (claude 2.1.319). Off costs no cache
+// when the steer is unchanged. New sessions keep the default, so this is not in STREAM_INPUT_FLAGS.
 export function resumeFlags(sessionId: string, fork?: boolean): string[] {
   return [
     '--resume',

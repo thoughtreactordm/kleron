@@ -124,8 +124,8 @@ export function scanMarkers(chunk: string, state: MarkerScanState): MarkerScanRe
     const closes = afterJson !== -1 && buf.startsWith(closeTok, afterJson)
 
     if (!closes) {
-      // Not yet a complete directive: carry from the opener to the next chunk. Otherwise it is
-      // malformed, so keep the opener verbatim and move past it.
+      // Not a complete directive yet. If the rest of `buf` could still be the head of one, carry
+      // from the opener; otherwise it is malformed, so keep the opener verbatim and move past it.
       const incomplete = braceAt === -1 || jsonEnd === -1 || afterJson >= n
       if (incomplete) {
         carry = buf.slice(openAt)

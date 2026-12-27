@@ -1,6 +1,6 @@
-// Decides whether the page has caught up after an agent action. Settles on whichever comes first:
-// `did-finish-load`, or the current document's DOM going quiet, a frame painting and no request in
-// flight. SPA route changes never fire a load, so quiet is what settles them.
+// Settles on `did-finish-load`, or on the DOM going quiet, a frame painting and no request in
+// flight, whichever comes first: SPA route changes never fire a load. The in-page probe is internal
+// plumbing, not the gated evaluate tool.
 
 /** Events a settle listens for. `commit` = new content to probe (dom-ready or an in-page navigation). */
 export type SettleEvent = 'load' | 'fail' | 'navStart' | 'commit'

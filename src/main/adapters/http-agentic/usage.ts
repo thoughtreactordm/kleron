@@ -15,10 +15,9 @@ export interface UsageTotals {
 }
 
 /**
- * Adds `u` to `totals` and `turn` (mutating) and returns the `agent:usage` fields. The
- * turnInputTokens and turnOutputTokens fields are the turn's running totals, so the latest values
- * cover every tool round; without `turn` they cover this call alone. Cost appears only once a
- * charge is reported, so unpriced brands show no cost, not $0.00.
+ * Adds `u` to `totals` and `turn` (mutating) and returns the `agent:usage` fields. Every `turn*`
+ * field is `turn`'s running total, so the latest values cover the whole turn, not its last call.
+ * Cost appears only once a charge is reported, so unpriced brands show none, not $0.00.
  */
 export function accumulateUsage(
   totals: UsageTotals,

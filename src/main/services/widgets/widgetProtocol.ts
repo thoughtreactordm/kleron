@@ -80,9 +80,9 @@ export function resolveDevServerSdkRedirect(
 }
 
 /**
- * Fail-closed framing for localhost subframes in the renderer: main cancels them unless
- * `widgets.devMode` is on and the origin matches an active Vite dev link. Preview
- * `WebContentsView` subframes have a different top frame and are never touched.
+ * `index.html` allows any localhost port in `frame-src`, so main cancels the renderer's localhost
+ * subframes here unless `widgets.devMode` is on and the origin matches an active Vite dev link.
+ * Preview `WebContentsView` subframes have a different top frame and are never touched.
  */
 export function shouldCancelRendererSubframe(
   url: string,
@@ -222,8 +222,8 @@ export function serveWidgetRequest(url: string): Response {
 
 /**
  * An `index.html` on disk is served as-is. Otherwise the manifest's JS entry (default `index.js`)
- * is wrapped in a minimal HTML shell that loads the SDK and the UI kit (`__kleron.css`), so an
- * unstyled widget already looks like a panel. A custom `index.html` links the kit itself.
+ * is wrapped in a shell that loads the SDK and the UI kit (`__kleron.css`), so an unstyled widget
+ * looks like a panel. A custom `index.html` must include both itself.
  */
 function serveEntryDocument(id: string, csp: string): Response {
   const htmlPath = resolveWidgetAsset(id, 'index.html')

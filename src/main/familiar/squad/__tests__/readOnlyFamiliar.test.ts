@@ -5,8 +5,8 @@ import { parseFamiliarFile } from '../familiarFile'
 import { jobBrief } from '../jobBrief'
 import { readOnlyVerdict } from '../squadThreads'
 
-// A Familiar whose file says `code: false` (Sage, the Professor) reads and writes wiki docs but
-// never changes code.
+// A Familiar whose file says `code: false` (Sage, the Professor) reads anything and writes wiki
+// docs, but never changes code.
 
 const sage = (() => {
   const parsed = parseFamiliarFile('sage', builtInFile('sage')!)

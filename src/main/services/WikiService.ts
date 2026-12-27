@@ -1,6 +1,6 @@
 // Writes are atomic and queue per PM root, so two edits to one doc can't interleave. Every path is
-// confined to the vault. A wiki doc's filename is its link identity and is never renamed on a
-// title edit. Electron-free; the watcher lives in WikiWatcher.ts.
+// confined to the vault, and worktree agents never write it into their worktrees. A wiki doc's
+// filename is its link identity and is never renamed on a title edit. Electron-free.
 
 import fs from 'fs/promises'
 import type { Dirent } from 'fs'

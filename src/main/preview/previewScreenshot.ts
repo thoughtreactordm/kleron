@@ -1,6 +1,6 @@
-// Captures the live preview for agent readback in three scopes: selector, fullPage and viewport
-// (the default). Every CDP call is raced against a timeout. Viewport falls back to the last
-// retained frame, so a stalled capture never wedges the agent's turn.
+// Captures the live preview for agent readback. `Page.captureScreenshot` never resolves for a
+// hidden or occluded view, so every CDP call is raced against a timeout. Viewport (the default) and
+// fullPage then fall back to the last retained frame; selector does not.
 
 import { getPreviewSessionManager } from './PreviewSessionManager'
 import {

@@ -203,9 +203,9 @@ function agyUsage(response: PromptResponse | undefined): Partial<DelegateRunResu
 }
 
 /**
- * Never throws. An explicit Gemini API key or Vertex sign-in refuses a session that fell back to a
- * subscription. An unlisted model fails the start. A write the job may not make cancels the turn
- * and is reverted. agy gives tokens but no USD, so the cost is unknown.
+ * Never throws. An API-key or Vertex sign-in refuses a session that fell back to a subscription;
+ * the Google sign-in is allowed for the unmodified harness only. A write the job may not make is
+ * reverted. An in-band executor error fails the job. agy reports no USD, so cost is unknown.
  */
 export async function runAgyDelegate(params: AgyDelegateParams): Promise<DelegateRunResult> {
   const startedAt = Date.now()

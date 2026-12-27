@@ -48,8 +48,8 @@ export class BackgroundTaskTracker {
   private readonly endedTasks = new Map<string, BackgroundTask>()
   /**
    * The `tool_use_id` of the call that first spawned each subagent, kept after the task ends. A
-   * subagent resumed with SendMessage reuses its `task_id` under a new call id, so routing keeps
-   * the original spawning id. Capped like `endedTasks`.
+   * subagent resumed with SendMessage reuses its `task_id` under a new call id, but its messages
+   * stay tagged with the original spawning id, so routing keeps that one. Capped like `endedTasks`.
    */
   private readonly spawnToolUseIds = new Map<string, string>()
   /**
@@ -189,9 +189,9 @@ export class BackgroundTaskTracker {
   }
 
   /**
-   * Routes a subagent's text, tool_use or tool_result (tagged with `parent_tool_use_id`) onto its
-   * task as `agent:task-updated`, not the parent's round. The miss branch registers nothing: a
-   * synthetic entry never clears and wedges `hasPendingBackgroundTasks` true.
+   * Routes a subagent's block (tagged with `parent_tool_use_id`) onto its task as
+   * `agent:task-updated`, not the parent's round. The miss branch must not register it: with no
+   * `task_id` yet nothing clears it, and `hasPendingBackgroundTasks` stays true.
    */
   routeSubagentStep(
     parentToolUseId: string,
