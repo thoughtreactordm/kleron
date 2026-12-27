@@ -31,7 +31,15 @@ export type WorktreeApplyResult =
   | { ok: true; files: AppliedFile[] }
   | { ok: false; reason: 'conflict' | 'dirty-overlap'; files: string[]; error: string }
 
-/** Outcome of merging a worktree's branch into the checkout. */
+/** Why a worktree is still there after its work was brought over. */
+export interface WorktreeKept {
+  /** `new-changes`: it holds work that was not brought over. `refused`: git would not remove it. */
+  reason: 'new-changes' | 'refused'
+  /** Git's own words, for `refused`. */
+  detail?: string
+}
+
+/** Outcome of merging a worktree's branch into the checkout, clean-up included. */
 export interface WorktreeMergeResult {
   success: boolean
   /** False on success means there was nothing to bring over. */
@@ -39,4 +47,6 @@ export interface WorktreeMergeResult {
   error?: string
   /** The merge was undone because it conflicts, so the user has to resolve it. */
   conflict?: boolean
+  /** Set when the merge succeeded but the worktree and its branch were not removed. */
+  kept?: WorktreeKept
 }

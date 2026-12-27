@@ -47,7 +47,7 @@ export function registerWorktreeHandlers(): void {
       if (worktreePath) {
         await getPreviewSessionManager().stopByProjectRoot(worktreePath)
       }
-      const result = await WorktreeService.mergeWorktree(
+      const { tip, ...result } = await WorktreeService.mergeWorktree(
         branchName,
         worktreePath,
         await mergeCommitMessageFor(getCurrentProjectPath(), branchName)
@@ -61,6 +61,12 @@ export function registerWorktreeHandlers(): void {
           worktreePath ? path.basename(worktreePath) : branchName
         )
       }
+      if (!result.success || !tip || !worktreePath) return result
+
+      const kept = await WorktreeService.removeLandedWorktree(worktreePath, branchName, tip)
+      if (kept) return { ...result, kept }
+      // Unbind only; a merge has already unbound its card.
+      handleWorktreeDiscarded(getCurrentProjectPath(), path.basename(worktreePath))
       return result
     }
   )
@@ -73,8 +79,7 @@ export function registerWorktreeHandlers(): void {
       // WebContentsView points at a deleted project root.
       await getPreviewSessionManager().stopByProjectRoot(wtPath)
       // Discard: unbind only (leave card status untouched) + toast. A no-op when
-      // nothing is bound — including the merge-then-clean-up path, where the
-      // merge already unbound the card.
+      // nothing is bound.
       handleWorktreeDiscarded(getCurrentProjectPath(), path.basename(wtPath))
       return WorktreeService.removeWorktree(wtPath, branchName)
     }

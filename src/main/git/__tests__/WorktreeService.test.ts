@@ -16,6 +16,7 @@ import {
   isGitWorkTree,
   listWorktrees,
   mergeWorktree,
+  removeLandedWorktree,
   type WorktreeInfo
 } from '../WorktreeService'
 
@@ -328,6 +329,81 @@ describe('mergeWorktree', { timeout: 20_000 }, () => {
   })
 })
 
+describe('removeLandedWorktree', { timeout: 20_000 }, () => {
+  const branchKept = (branch: string): boolean =>
+    git(repo, 'branch', '--list', branch).trim() !== ''
+
+  async function mergedWorktree(): Promise<{ wt: WorktreeInfo; tip: string }> {
+    const wt = await newWorktree()
+    write(wt.path, 'a.txt', 'agent\n')
+    const { tip } = await mergeWorktree(wt.branch, wt.path)
+    return { wt, tip: tip! }
+  }
+
+  it('removes the folder and branch once everything landed', async () => {
+    const { wt, tip } = await mergedWorktree()
+    expect(await removeLandedWorktree(wt.path, wt.branch, tip)).toBeUndefined()
+    expect(fs.existsSync(wt.path)).toBe(false)
+    expect(branchKept(wt.branch)).toBe(false)
+  })
+
+  it.each([
+    ['a new file', (dir: string) => write(dir, 'late.txt', 'late\n')],
+    [
+      'a new file the git config hides',
+      (dir: string) => {
+        git(repo, 'config', 'status.showUntrackedFiles', 'no')
+        write(dir, 'late.txt', 'late\n')
+      }
+    ],
+    [
+      'a new commit',
+      (dir: string) => {
+        write(dir, 'late.txt', 'late\n')
+        git(dir, 'add', '-A')
+        git(dir, 'commit', '-qm', 'late commit')
+      }
+    ]
+  ])('keeps the folder and branch when %s came in later', async (_name, change) => {
+    const { wt, tip } = await mergedWorktree()
+    change(wt.path)
+
+    expect(await removeLandedWorktree(wt.path, wt.branch, tip)).toEqual({ reason: 'new-changes' })
+    expect(fs.readFileSync(path.join(wt.path, 'late.txt'), 'utf8')).toBe('late\n')
+    expect(branchKept(wt.branch)).toBe(true)
+
+    // Merging again brings the rest over and cleans up.
+    const again = await mergeWorktree(wt.branch, wt.path)
+    expect(again).toMatchObject({ success: true, merged: true })
+    expect(await removeLandedWorktree(wt.path, wt.branch, again.tip!)).toBeUndefined()
+    expect(git(repo, 'show', 'HEAD:late.txt')).toBe('late\n')
+  })
+
+  it("gives git's reason when it refuses a clean worktree", async () => {
+    const { wt, tip } = await mergedWorktree()
+    git(repo, 'worktree', 'lock', wt.path)
+    expect(await removeLandedWorktree(wt.path, wt.branch, tip)).toMatchObject({
+      reason: 'refused',
+      detail: expect.stringContaining('locked')
+    })
+    expect(fs.existsSync(wt.path)).toBe(true)
+    expect(branchKept(wt.branch)).toBe(true)
+  })
+
+  it('keeps a branch with commits the detached worktree did not bring over', async () => {
+    const wt = await newWorktree()
+    write(wt.path, 'a.txt', 'on the branch\n')
+    git(wt.path, 'commit', '-qam', 'left behind')
+    git(wt.path, 'checkout', '-q', '--detach', 'main')
+    write(wt.path, 'b.txt', 'detached\n')
+    const { tip } = await mergeWorktree(wt.branch, wt.path)
+
+    expect(await removeLandedWorktree(wt.path, wt.branch, tip!)).toBeUndefined()
+    expect(git(repo, 'show', 'HEAD:b.txt')).toBe('detached\n')
+    expect(git(repo, 'show', `${wt.branch}:a.txt`)).toBe('on the branch\n')
+  })
+})
+
 describe('getWorktreeChanges', () => {
   it('reports committed, uncommitted and untracked changes without touching the worktree index', async () => {
     const wt = await newWorktree()
@@ -518,7 +594,7 @@ describe('a worktree whose branch was renamed or detached', () => {
     git(wt.path, 'commit', '-qam', 'work')
     git(wt.path, 'branch', '-m', 'feat/renamed')
     expect((await getWorktreeDiff(wt.branch, wt.path)).files).toEqual(['a.txt'])
-    expect(await mergeWorktree(wt.branch, wt.path)).toEqual({ success: true, merged: true })
+    expect(await mergeWorktree(wt.branch, wt.path)).toMatchObject({ success: true, merged: true })
     expect(git(repo, 'show', 'HEAD:a.txt')).toBe('agent\n')
   })
 
@@ -529,7 +605,7 @@ describe('a worktree whose branch was renamed or detached', () => {
     write(wt.path, 'a.txt', 'agent\n')
     git(wt.path, 'commit', '-qam', 'work')
     expect((await getWorktreeDiff('', wt.path)).files).toEqual(['a.txt'])
-    expect(await mergeWorktree('', wt.path)).toEqual({ success: true, merged: true })
+    expect(await mergeWorktree('', wt.path)).toMatchObject({ success: true, merged: true })
     expect(git(repo, 'show', 'HEAD:a.txt')).toBe('agent\n')
   })
 

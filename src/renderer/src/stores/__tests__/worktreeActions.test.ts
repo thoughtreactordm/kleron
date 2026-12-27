@@ -55,9 +55,45 @@ describe('useWorktreeActions — worktree ops for run cards (C4)', () => {
     await useWorktreeActions().mergeWorktree(wt)
 
     expect(window.api.worktreeMerge).toHaveBeenCalledWith(wt.branch, wt.path)
-    // Clean merge → worktree cleaned up + dropped from the store.
-    expect(window.api.worktreeDiscard).toHaveBeenCalledWith(wt.path, wt.branch)
+    // Main cleaned it up, so it only leaves the store. Discard would force-delete it.
+    expect(window.api.worktreeDiscard).not.toHaveBeenCalled()
     expect(wts.byId(wt.id)).toBeUndefined()
+    expect(toasts).toMatchObject([{ title: 'Worktree merged and cleaned up' }])
+  })
+
+  it.each([
+    [true, 'Merged, but the worktree was kept'],
+    [false, 'Nothing merged, and the worktree was kept']
+  ])(
+    'keeps the entry and says why when new changes came in (merged: %s)',
+    async (merged, title) => {
+      const wts = useWorktreesStore()
+      ;(mock.api as Record<string, unknown>).worktreeMerge = vi.fn(async () => ({
+        success: true,
+        merged,
+        kept: { reason: 'new-changes' }
+      }))
+      const wt = worktree('conv-kept')
+      wts.add(wt)
+
+      await useWorktreeActions().mergeWorktree(wt)
+
+      expect(window.api.worktreeDiscard).not.toHaveBeenCalled()
+      expect(wts.byId(wt.id)).toBeDefined()
+      expect(toasts).toMatchObject([
+        { title, description: expect.stringContaining('new changes that are not in your checkout') }
+      ])
+    }
+  )
+
+  it("passes on git's reason when it would not remove the worktree", async () => {
+    ;(mock.api as Record<string, unknown>).worktreeMerge = vi.fn(async () => ({
+      success: true,
+      merged: true,
+      kept: { reason: 'refused', detail: 'working trees containing submodules cannot be removed' }
+    }))
+    await useWorktreeActions().mergeWorktree(worktree('conv-refused'))
+    expect(toasts[0].description).toContain('containing submodules cannot be removed')
   })
 
   it('does NOT discard on merge conflict (keeps the worktree)', async () => {

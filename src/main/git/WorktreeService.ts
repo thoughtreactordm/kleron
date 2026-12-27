@@ -13,6 +13,7 @@ import type {
   AppliedFile,
   WorktreeChurn,
   WorktreeFileChange,
+  WorktreeKept,
   WorktreeMergeResult
 } from '../../shared/worktree'
 import { worktreeDirFor } from '../../shared/familiar/squad'
@@ -280,11 +281,12 @@ async function isAncestor(git: SimpleGit, commit: string, of: string): Promise<b
   return (await git.raw(['merge-base', commit, of])).trim() === commit
 }
 
+/** On success, `tip` is the commit the checkout now contains: pass it to `removeLandedWorktree`. */
 export async function mergeWorktree(
   branchName: string,
   worktreePath?: string,
   commitMessage = `chore: agent changes from ${branchName}`
-): Promise<WorktreeMergeResult> {
+): Promise<WorktreeMergeResult & { tip?: string }> {
   const git = getGit()
 
   if (worktreePath && fs.existsSync(worktreePath)) {
@@ -305,19 +307,20 @@ export async function mergeWorktree(
     return {
       success: true,
       merged: false,
+      tip,
       error: 'No changes to merge \u2014 the worktree has no modifications.'
     }
   }
 
   try {
     await git.merge([ref])
-    if (await isAncestor(git, tip, 'HEAD')) return { success: true, merged: true }
+    if (await isAncestor(git, tip, 'HEAD')) return { success: true, merged: true, tip }
     // A silent hook, a localized conflict or `mergeoptions = --no-commit` ends here without a throw.
     await abortMerge(git)
     return {
       success: false,
       merged: false,
-      error: 'Git did not finish the merge, so it was undone. The work is still in the worktree.'
+      error: 'Git did not finish the merge. The work is still in the worktree.'
     }
   } catch (err: unknown) {
     const message = errorMessage(err)
@@ -386,9 +389,23 @@ export async function removeWorktree(
     })
   }
 
+  await deleteOwnedBranch(git, wtPath, branchName)
+}
+
+/** With `landed`, a branch holding commits outside that commit is kept too. */
+async function deleteOwnedBranch(
+  git: SimpleGit,
+  wtPath: string,
+  branchName: string,
+  landed?: string
+): Promise<void> {
   // A branch someone renamed is theirs: it may hold the only copy of the work.
   if (!ownsBranch(wtPath, branchName) || !(await keptItsName(git, branchName))) return
   try {
+    if (landed) {
+      const branchTip = (await git.revparse([`refs/heads/${branchName}`])).trim()
+      if (!(await isAncestor(git, branchTip, landed))) return
+    }
     await git.branch(['-D', branchName])
   } catch (err) {
     recordDiagnostic({
@@ -398,6 +415,58 @@ export async function removeWorktree(
       data: { error: serializeError(err) }
     })
   }
+}
+
+async function isRegistered(git: SimpleGit, wtPath: string): Promise<boolean> {
+  const key = (p: string): string =>
+    foldPathCase(fs.existsSync(p) ? fs.realpathSync.native(p) : path.resolve(p))
+  const list = await git.raw(['worktree', 'list', '--porcelain'])
+  return [...list.matchAll(/^worktree (.+)$/gm)].some((m) => key(m[1]) === key(wtPath))
+}
+
+/**
+ * Clean-up after a worktree's work landed as commit `landed`. Never forces: git refuses while a
+ * file is modified or untracked, so work that came in later survives. Returns why it was kept.
+ */
+export async function removeLandedWorktree(
+  wtPath: string,
+  branchName: string,
+  landed: string,
+  repoPath?: string
+): Promise<WorktreeKept | undefined> {
+  const git = repoPath ? createGit(repoPath) : getGit()
+  try {
+    if (fs.existsSync(wtPath) && (await checkedOutCommit(wtPath)) !== landed) {
+      return { reason: 'new-changes' }
+    }
+    await git.raw(['-c', 'status.showUntrackedFiles=all', 'worktree', 'remove', wtPath])
+  } catch (err) {
+    const kept = await whyKept(git, wtPath, err)
+    recordDiagnostic({
+      level: 'warn',
+      tag: 'worktree',
+      msg: kept ? 'worktree kept after its work landed' : 'worktree folder not fully deleted',
+      data: { path: wtPath, reason: kept?.reason, error: serializeError(err) }
+    })
+    if (kept) return kept
+  }
+  await deleteOwnedBranch(git, wtPath, branchName, landed)
+  return undefined
+}
+
+/** Undefined when git already dropped the worktree and only failed to delete some of its files. */
+async function whyKept(
+  git: SimpleGit,
+  wtPath: string,
+  err: unknown
+): Promise<WorktreeKept | undefined> {
+  try {
+    if (!(await isRegistered(git, wtPath))) return undefined
+    if ((await createGit(wtPath).raw(FULL_STATUS)).trim()) return { reason: 'new-changes' }
+  } catch (probeErr) {
+    worktreeDrop('WorktreeService.ts:whyKept', probeErr)
+  }
+  return { reason: 'refused', detail: errorMessage(err).trim() }
 }
 
 export async function getWorktreeDiff(
