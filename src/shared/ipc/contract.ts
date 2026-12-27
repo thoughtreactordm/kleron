@@ -798,7 +798,7 @@ export interface IpcInvokeMap {
   'kanban:deleteCard': (taskId: string) => boolean
   'kanban:getCardPath': (taskId: string) => string | null
   /** The `checks.json` the board banner offers; null when there is nothing to offer (WS43-3). */
-  'kanban:getChecksSuggestion': () => ChecksSuggestion | null
+  'kanban:getChecksSuggestion': (opts?: { ignoreDismissed?: boolean }) => ChecksSuggestion | null
   /** Write the suggested `checks.json`. */
   'kanban:setUpChecks': () => KanbanBoardSnapshot | null
   /** Stop offering checks for the visible project. */

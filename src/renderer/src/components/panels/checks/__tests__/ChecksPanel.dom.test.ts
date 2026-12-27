@@ -16,6 +16,11 @@ vi.mock('@renderer/composables/useEditorPanel', () => ({
   useEditorPanel: () => ({ openFile: openFileMock })
 }))
 
+const sendOrQueueMock = vi.fn(async () => {})
+vi.mock('@renderer/composables/useChatSend', () => ({
+  useChatSend: () => ({ sendOrQueue: sendOrQueueMock })
+}))
+
 let resizeCallback: ((entries: Array<{ contentRect: { width: number } }>) => void) | null = null
 vi.mock('@vueuse/core', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@vueuse/core')>()
@@ -99,6 +104,7 @@ describe('ChecksPanel & CheckRunChip (WS70-5)', () => {
 
   beforeEach(() => {
     openFileMock.mockClear()
+    sendOrQueueMock.mockClear()
     logChunkHandler = null
     resizeCallback = null
   })
@@ -540,5 +546,107 @@ describe('ChecksPanel & CheckRunChip (WS70-5)', () => {
     await settle(4)
     expect(checksDelete).toHaveBeenCalledWith(PM_ROOT, 'run-menu-hist')
     expect(document.querySelector('[data-run-id="run-menu-hist"]')).toBeNull()
+  })
+
+  it('offers Generate with agent in the unconfigured empty state when auto-detect finds nothing', async () => {
+    const kanbanGetChecksSuggestion = vi.fn(async () => null)
+    api = stubWindowApi({
+      ...makeBoardStub(),
+      checksLatest: vi.fn(async () => ({
+        pmRoot: PM_ROOT,
+        hasChecks: false,
+        cards: [],
+        dir: null
+      })),
+      checksList: vi.fn(async () => []),
+      kanbanGetChecksSuggestion,
+      chatCreateConversation: vi.fn(async () => ({})),
+      chatListConversations: vi.fn(async () => [])
+    })
+
+    const pinia = createPinia()
+    seedProject(pinia)
+    const layout = useLayoutStore()
+    const openConvSpy = vi.spyOn(layout, 'openConversationPanel').mockResolvedValue('chat')
+    const { useChatStore } = await import('@renderer/stores/chat')
+    const chat = useChatStore()
+    const createConvSpy = vi.spyOn(chat, 'createConversation').mockResolvedValue('conv-checks-1')
+    vi.spyOn(chat, 'agentConfigFor').mockReturnValue({
+      id: 'claude-sonnet',
+      label: 'Claude',
+      icon: '',
+      brand: 'claude'
+    } as never)
+
+    ;({ wrapper } = mountInApp(ChecksPanel, { pinia }))
+    await settle(6)
+
+    expect(kanbanGetChecksSuggestion).toHaveBeenCalledWith({ ignoreDismissed: true })
+    expect(document.body.textContent).toContain('No checks configured')
+
+    const buttons = [...document.querySelectorAll('button')]
+    expect(buttons.some((b) => b.textContent?.includes('Set up checks'))).toBe(false)
+    const generateBtn = buttons.find((b) => b.textContent?.includes('Generate with agent'))
+    expect(generateBtn).toBeTruthy()
+
+    generateBtn!.click()
+    await settle(4)
+
+    expect(createConvSpy).toHaveBeenCalledWith('Set up checks', { cwd: PM_ROOT })
+    expect(openConvSpy).toHaveBeenCalledWith('conv-checks-1')
+    expect(sendOrQueueMock).toHaveBeenCalledWith(
+      'conv-checks-1',
+      expect.objectContaining({
+        agentPrompt: expect.stringContaining('kleron_help({ topic: "checks" })')
+      })
+    )
+  })
+
+  it('offers both Set up checks and Generate with agent when auto-detect finds a suggestion', async () => {
+    const suggestion = {
+      file: {
+        version: 1,
+        checks: [{ name: 'lint', command: 'npm run lint', parser: 'lines' as const }]
+      },
+      text: '{\n  "version": 1,\n  "checks": []\n}\n'
+    }
+    const kanbanSetUpChecks = vi.fn(async () => ({
+      board: { version: 1, columns: [] },
+      cards: [],
+      checks: { status: 'ok', checks: [] }
+    }))
+    api = stubWindowApi({
+      ...makeBoardStub(),
+      checksLatest: vi.fn(async () => ({
+        pmRoot: PM_ROOT,
+        hasChecks: false,
+        cards: [],
+        dir: null
+      })),
+      checksList: vi.fn(async () => []),
+      kanbanGetChecksSuggestion: vi.fn(async () => suggestion),
+      kanbanSetUpChecks
+    })
+
+    const pinia = createPinia()
+    seedProject(pinia)
+    ;({ wrapper } = mountInApp(ChecksPanel, { pinia }))
+    await settle(6)
+
+    const buttons = [...document.querySelectorAll('button')]
+    const setupBtn = buttons.find((b) => b.textContent?.includes('Set up checks'))
+    const generateBtn = buttons.find((b) => b.textContent?.includes('Generate with agent'))
+    expect(setupBtn).toBeTruthy()
+    expect(generateBtn).toBeTruthy()
+
+    setupBtn!.click()
+    await settle(4)
+    const writeBtn = [...document.querySelectorAll('button')].find((b) =>
+      b.textContent?.includes('Write checks.json')
+    )
+    expect(writeBtn).toBeTruthy()
+    writeBtn!.click()
+    await settle(4)
+    expect(kanbanSetUpChecks).toHaveBeenCalledTimes(1)
   })
 })

@@ -1033,6 +1033,12 @@ const KANBAN_SEEDS: CommandSeed[] = [
     icon: 'i-tabler-shield-check'
   },
   {
+    id: 'checks:generate',
+    label: 'Generate Checks with Agent',
+    category: 'Kanban',
+    icon: 'i-tabler-sparkles'
+  },
+  {
     id: 'kanban:open-board',
     label: 'Open Kanban Board',
     category: 'Kanban',

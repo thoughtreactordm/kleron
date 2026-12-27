@@ -45,7 +45,8 @@ export const kanbanApi = {
     invokeIpc('kanban:moveCard', taskId, status, order),
   kanbanDeleteCard: (taskId: string) => invokeIpc('kanban:deleteCard', taskId),
   kanbanGetCardPath: (taskId: string) => invokeIpc('kanban:getCardPath', taskId),
-  kanbanGetChecksSuggestion: () => invokeIpc('kanban:getChecksSuggestion'),
+  kanbanGetChecksSuggestion: (opts?: { ignoreDismissed?: boolean }) =>
+    invokeIpc('kanban:getChecksSuggestion', opts),
   kanbanSetUpChecks: () => invokeIpc('kanban:setUpChecks'),
   kanbanDismissChecksSuggestion: () => invokeIpc('kanban:dismissChecksSuggestion'),
   kanbanGetStorageStatus: () => invokeIpc('kanban:getStorageStatus'),

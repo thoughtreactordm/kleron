@@ -69,8 +69,35 @@
         "
         icon="i-tabler-shield-check"
         title="No checks configured"
-        description="Add a .kleron/checks.json file to run typecheck, lint, and tests automatically"
-      />
+        :description="
+          suggestion
+            ? 'Auto-detected checks are ready, or ask an agent to generate .kleron/checks.json'
+            : 'Add a .kleron/checks.json file or have an agent inspect this project and generate one'
+        "
+      >
+        <template #action>
+          <div class="flex flex-wrap items-center justify-center gap-2">
+            <UButton
+              v-if="suggestion"
+              label="Set up checks"
+              icon="i-tabler-list-check"
+              size="xs"
+              color="primary"
+              variant="soft"
+              @click="previewOpen = true"
+            />
+            <UButton
+              label="Generate with agent"
+              icon="i-tabler-sparkles"
+              size="xs"
+              :color="suggestion ? 'neutral' : 'primary'"
+              :variant="suggestion ? 'subtle' : 'soft'"
+              :loading="generating"
+              @click="handleGenerateWithAgent"
+            />
+          </div>
+        </template>
+      </PanelEmpty>
       <PanelEmpty
         v-else-if="allSpaceRuns.length === 0 && !checksStore.historyLoading"
         icon="i-tabler-shield-check"
@@ -251,6 +278,12 @@
           />
         </main>
       </div>
+      <ChecksSetupModal
+        v-model:open="previewOpen"
+        :suggestion="suggestion"
+        :writing="writing"
+        @accept="handleAcceptSuggestion"
+      />
     </div>
   </DockviewProviders>
 </template>
@@ -258,13 +291,15 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useResizeObserver } from '@vueuse/core'
-import type { CheckRunSummary } from '@shared/checks'
+import type { CheckRunSummary, ChecksSuggestion } from '@shared/checks'
 import { useAppStore } from '@renderer/stores/app'
 import { useChecksStore } from '@renderer/stores/checks'
 import { useKanbanStore } from '@renderer/stores/kanban'
 import { useLayoutStore } from '@renderer/stores/layout'
+import { useChecksSetup } from '@renderer/composables/useChecksSetup'
 import { useKanbanCardActions } from '@renderer/composables/useKanbanCardActions'
 import { notifyError } from '@renderer/utils/notifyError'
+import ChecksSetupModal from '@renderer/components/shared/ChecksSetupModal.vue'
 import DockviewProviders from '../DockviewProviders.vue'
 import PanelEmpty from '../_shared/PanelEmpty.vue'
 import PanelHeader from '../_shared/PanelHeader.vue'
@@ -287,6 +322,12 @@ const checksStore = useChecksStore()
 const kanbanStore = useKanbanStore()
 const layoutStore = useLayoutStore()
 const { openInBoard } = useKanbanCardActions()
+const { writing, generating, loadSuggestion, acceptSuggestion, generateChecksWithAgent } =
+  useChecksSetup()
+
+const suggestion = ref<ChecksSuggestion | null>(null)
+const previewOpen = ref(false)
+let suggestionProbeSeq = 0
 
 const rootEl = ref<HTMLElement>()
 const isWide = ref(true)
@@ -377,6 +418,18 @@ async function handleRunChecks(): Promise<void> {
   }
 }
 
+async function handleAcceptSuggestion(): Promise<void> {
+  if (await acceptSuggestion()) {
+    previewOpen.value = false
+    suggestion.value = null
+  }
+}
+
+function handleGenerateWithAgent(): void {
+  // generateChecksWithAgent reports its own failures.
+  void generateChecksWithAgent()
+}
+
 async function handleCancelRow(run: CheckRunSummary, kickBack = false): Promise<void> {
   const next = new Set(cancellingIds.value)
   next.add(run.id)
@@ -413,6 +466,22 @@ watch(
   () => checksStore.pmRoot,
   (root) => {
     if (root) void checksStore.loadHistory()
+  },
+  { immediate: true }
+)
+
+watch(
+  [() => appStore.currentProject?.path, () => checksStore.hasChecks] as const,
+  ([root, hasChecks]) => {
+    const seq = ++suggestionProbeSeq
+    if (!root || hasChecks) {
+      suggestion.value = null
+      previewOpen.value = false
+      return
+    }
+    void loadSuggestion({ ignoreDismissed: true }).then((next) => {
+      if (seq === suggestionProbeSeq) suggestion.value = next
+    })
   },
   { immediate: true }
 )

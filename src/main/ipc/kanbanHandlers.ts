@@ -295,10 +295,13 @@ export function registerKanbanHandlers(): void {
   handleIpc('kanban:getCardPath', (_event, taskId: string) => kanbanService.getCardPath(taskId))
 
   // checks.json setup (WS43-3): the board banner's suggestion, accept and dismiss.
-  handleIpc('kanban:getChecksSuggestion', () => {
+  handleIpc('kanban:getChecksSuggestion', (_event, opts?: { ignoreDismissed?: boolean }) => {
     const root = getPmRoot()
-    if (!root || !settingsService.get('kanban.suggestChecks')) return null
-    if (settingsService.get('kanban.checksSuggestionDismissed').includes(root)) return null
+    if (!root) return null
+    if (!opts?.ignoreDismissed) {
+      if (!settingsService.get('kanban.suggestChecks')) return null
+      if (settingsService.get('kanban.checksSuggestionDismissed').includes(root)) return null
+    }
     return suggestChecks(root)
   })
 
