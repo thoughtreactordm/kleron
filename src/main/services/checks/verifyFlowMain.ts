@@ -27,7 +27,7 @@ function chatOf(pmRoot: string, cardId: string): string | null {
 }
 
 export const verifyFlow = new VerifyFlow({
-  run: (req) => checkRunner.run(req),
+  start: (req) => checkRunner.start(req),
   board: (pmRoot) => kanbanServiceFor(pmRoot),
   verifies: (pmRoot) => {
     const state = readChecks(pmRoot)

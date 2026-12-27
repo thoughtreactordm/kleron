@@ -13,7 +13,12 @@ import {
 import type { KanbanCard } from '../../../../shared/kanban'
 import type { ChildProcess } from '../../../platform/process'
 import { CheckRunner, composeRunLog, type CheckRunRequest } from '../CheckRunner'
-import { VerifyFlow, type VerifyFlowDeps } from '../verifyFlow'
+import {
+  VerifyFlow,
+  type VerifyFlowDeps,
+  type VerifySettlement,
+  type VerifyStartHandle
+} from '../verifyFlow'
 import { boundTaskIdCache, invalidateBoundTaskCache } from '../../../kleron-tools/conversation'
 
 const ROOT = '/proj'
@@ -76,14 +81,20 @@ describe('VerifyFlow', () => {
     flow = new VerifyFlow(deps)
   })
 
+  const awaitActive = async (handle: VerifyStartHandle | null): Promise<VerifySettlement> => {
+    expect(handle).not.toBeNull()
+    if (!handle || handle.kind !== 'active') throw new Error('expected active handle')
+    return await handle.promise
+  }
+
   const fail = async (): Promise<void> => {
     next = Promise.resolve(makeRun('failed'))
     cards.set('c1', card('in-review'))
-    await flow.start(ROOT, 'c1')
+    await awaitActive(flow.start(ROOT, 'c1'))
   }
 
   it("runs in the chat's folder, and a pass keeps the card in In Review and releases it", async () => {
-    await flow.start(ROOT, 'c1')
+    await awaitActive(flow.start(ROOT, 'c1'))
     expect(runs).toEqual([
       expect.objectContaining({
         dir: '/proj/wt',
@@ -101,7 +112,7 @@ describe('VerifyFlow', () => {
 
   it('a card without a chat or worktree verifies in the checkout', async () => {
     chat = null
-    await flow.start(ROOT, 'c1')
+    await awaitActive(flow.start(ROOT, 'c1'))
     expect(runs[0].dir).toBe(ROOT)
   })
 
@@ -126,7 +137,7 @@ describe('VerifyFlow', () => {
     await fail()
     cards.set('c1', card('in-review'))
     next = Promise.resolve(makeRun('passed'))
-    await flow.start(ROOT, 'c1')
+    await awaitActive(flow.start(ROOT, 'c1'))
     await fail()
     expect(events.at(-1)).toMatchObject({ kind: 'bounce', failures: 1 })
   })
@@ -164,7 +175,7 @@ describe('VerifyFlow', () => {
     const failed = vi.fn()
     flow.setSquad({ jobFor: () => ({ jobId: 'job-1', dir: '/wt/job' }), failed })
     next = Promise.resolve(makeRun('failed'))
-    await flow.start(ROOT, 'c1')
+    await awaitActive(flow.start(ROOT, 'c1'))
     expect(runs[0].dir).toBe('/wt/job')
     expect(failed).toHaveBeenCalledWith('job-1', expect.stringContaining('✗ lint'))
     expect(cards.get('c1')!.status).toBe('in-review')
@@ -176,7 +187,7 @@ describe('VerifyFlow', () => {
     const failed = vi.fn()
     flow.setSquad({ jobFor: () => ({ jobId: 'job-1', dir: '/wt/job' }), passed, failed })
     next = Promise.resolve(makeRun('passed'))
-    await flow.start(ROOT, 'c1')
+    await awaitActive(flow.start(ROOT, 'c1'))
     expect(runs[0].dir).toBe('/wt/job')
     expect(passed).toHaveBeenCalledWith('job-1')
     expect(failed).not.toHaveBeenCalled()
@@ -191,13 +202,13 @@ describe('VerifyFlow', () => {
       passed,
       failed: vi.fn()
     })
-    expect(flow.start(ROOT, 'c1')).toBeNull()
+    expect(flow.start(ROOT, 'c1')).toEqual({ kind: 'deferred', jobId: 'job-1' })
     expect(runs).toHaveLength(0)
     expect(flow.isDeferred(ROOT, 'c1')).toBe(true)
 
     jobRunning = false
     next = Promise.resolve(makeRun('passed'))
-    await flow.resumeDeferred('job-1')
+    await awaitActive(flow.resumeDeferred('job-1'))
     expect(flow.isDeferred(ROOT, 'c1')).toBe(false)
     expect(runs).toEqual([
       expect.objectContaining({
@@ -214,30 +225,33 @@ describe('VerifyFlow', () => {
   it('ignores a run whose card left In Review meanwhile, and a cancelled run', async () => {
     let settle!: (run: CheckRun) => void
     next = new Promise((resolve) => (settle = resolve))
-    const done = flow.start(ROOT, 'c1')
+    const handle = flow.start(ROOT, 'c1')
     cards.set('c1', card('in-progress'))
     settle(makeRun('failed'))
-    await done
+    await awaitActive(handle)
     expect(events).toEqual([])
     cards.set('c1', card('in-review'))
     next = Promise.resolve(makeRun('cancelled'))
-    await flow.start(ROOT, 'c1')
+    await awaitActive(flow.start(ROOT, 'c1'))
     expect(cards.get('c1')!.status).toBe('in-review')
   })
 
-  it('starts one run per card at a time', async () => {
+  it('starts one run per card at a time and joins an already in-flight run', async () => {
     let settle!: (run: CheckRun) => void
     next = new Promise((resolve) => (settle = resolve))
     const first = flow.start(ROOT, 'c1')
-    expect(flow.start(ROOT, 'c1')).toBeNull()
+    const second = flow.start(ROOT, 'c1')
+    expect(first.kind).toBe('active')
+    expect(second).toEqual(first)
     settle(makeRun('passed'))
-    await first
+    await awaitActive(first)
     expect(runs).toHaveLength(1)
   })
 
   it('says why when the checks cannot run, leaves the card in In Review, and notifies the owning chat', async () => {
     next = Promise.reject(new Error('checks.json is invalid.'))
-    await flow.start(ROOT, 'c1')
+    const settlement = await awaitActive(flow.start(ROOT, 'c1'))
+    expect(settlement).toMatchObject({ outcome: 'start-failed', error: 'checks.json is invalid.' })
     expect(deps.notify).toHaveBeenCalledWith(
       "Couldn't run the checks",
       expect.stringContaining('checks.json is invalid.')
@@ -257,7 +271,7 @@ describe('VerifyFlow', () => {
     chat = null
     deps.chatDir = (_pmRoot, convId) => (convId === 'conv-fallback' ? '/proj/fallback-wt' : null)
     next = Promise.resolve(makeRun('failed'))
-    await flow.start(ROOT, 'c1', { fallbackConversationId: 'conv-fallback' })
+    await awaitActive(flow.start(ROOT, 'c1', { fallbackConversationId: 'conv-fallback' }))
     expect(runs[0]).toMatchObject({
       dir: '/proj/fallback-wt',
       conversationId: 'conv-fallback',
@@ -272,7 +286,7 @@ describe('VerifyFlow', () => {
 
   it('route 2 (user cancel C10): keeps card in In Review, notifies chat, and kickBack moves to In Progress', async () => {
     next = Promise.resolve(makeRun('cancelled', { id: 'run-u1', cancelReason: 'user' }))
-    await flow.start(ROOT, 'c1')
+    await awaitActive(flow.start(ROOT, 'c1'))
 
     expect(cards.get('c1')!.status).toBe('in-review')
     expect(deps.reachedReview).not.toHaveBeenCalled()
@@ -356,15 +370,15 @@ describe('VerifyFlow', () => {
         defaultDir: () => dir
       })
 
-      const p1 = queuedFlow.start(dir, 'c1')
-      const p2 = queuedFlow.start(dir, 'c2')
+      const h1 = queuedFlow.start(dir, 'c1')
+      const h2 = queuedFlow.start(dir, 'c2')
       expect(children).toHaveLength(1)
 
       children[0].finish(1)
-      await p1
+      await awaitActive(h1)
       await vi.waitFor(() => expect(children).toHaveLength(2))
       children[1].finish(1)
-      await p2
+      await awaitActive(h2)
 
       expect(events.map((e) => [e.cardId, e.conversationId, e.kind])).toEqual([
         ['c1', 'conv-1', 'bounce'],
@@ -382,7 +396,7 @@ describe('VerifyFlow', () => {
       failed
     })
     next = Promise.resolve(makeRun('failed'))
-    await flow.start(ROOT, 'c1')
+    await awaitActive(flow.start(ROOT, 'c1'))
 
     // Bound chat is conv-1 !== conv-squad, so conv-1 wins over the finished squad job.
     expect(runs[0]).toMatchObject({ dir: '/proj/wt', conversationId: 'conv-1' })
@@ -401,7 +415,7 @@ describe('VerifyFlow', () => {
       failed
     })
     next = Promise.resolve(makeRun('failed'))
-    await flow.start(ROOT, 'c1')
+    await awaitActive(flow.start(ROOT, 'c1'))
 
     expect(runs[0]).toMatchObject({ dir: '/wt/squad', conversationId: 'conv-squad' })
     expect(failed).toHaveBeenCalledWith('job-2', expect.stringContaining('✗ lint'))
@@ -441,13 +455,126 @@ describe('VerifyFlow', () => {
         ]
       })
     )
-    await flow.start(ROOT, 'c1')
+    await awaitActive(flow.start(ROOT, 'c1'))
     expect(cards.get('c1')!.status).toBe('in-progress')
     expect(events).toEqual([])
     expect(deps.notify).toHaveBeenCalledWith(
       'Checks failed on "Card one"',
       expect.stringContaining(`test failed in ${ROOT}`)
     )
+  })
+
+  it('in-call delivery claim (C5): confirmDelivery suppresses duplicate bounce while moving card back', async () => {
+    let settle!: (run: CheckRun) => void
+    const runPromise = new Promise<CheckRun>((resolve) => (settle = resolve))
+    deps.start = (req) => {
+      runs.push(req)
+      return { runId: 'chk-fast-1', done: runPromise }
+    }
+    const handle = flow.start(ROOT, 'c1')
+    expect(handle.kind).toBe('active')
+    if (handle.kind !== 'active') return
+    expect(handle.runId).toBe('chk-fast-1')
+    expect(flow.claimDelivery(handle.runId)).toBe(true)
+
+    settle(makeRun('failed', { id: 'chk-fast-1' }))
+    const settlement = await handle.promise
+    expect(settlement.outcome).toBe('failed')
+    expect(cards.get('c1')!.status).toBe('in-progress')
+    expect(events).toEqual([])
+
+    flow.confirmDelivery(handle.runId)
+    expect(events).toEqual([])
+  })
+
+  it('in-call delivery claim (C5): releaseDelivery before settle lets settle send follow-up once', async () => {
+    let settle!: (run: CheckRun) => void
+    const runPromise = new Promise<CheckRun>((resolve) => (settle = resolve))
+    deps.start = (req) => {
+      runs.push(req)
+      return { runId: 'chk-slow-1', done: runPromise }
+    }
+    const handle = flow.start(ROOT, 'c1')
+    if (handle.kind !== 'active') throw new Error('expected active')
+    expect(flow.claimDelivery(handle.runId)).toBe(true)
+    flow.releaseDelivery(handle.runId)
+
+    settle(makeRun('failed', { id: 'chk-slow-1' }))
+    await handle.promise
+    expect(events).toHaveLength(1)
+    expect(events[0]).toMatchObject({ kind: 'bounce', runId: 'chk-slow-1' })
+  })
+
+  it('in-call delivery claim (C5): releaseDelivery after settle flushes held follow-up exactly once', async () => {
+    let settle!: (run: CheckRun) => void
+    const runPromise = new Promise<CheckRun>((resolve) => (settle = resolve))
+    deps.start = (req) => {
+      runs.push(req)
+      return { runId: 'chk-race-1', done: runPromise }
+    }
+    const handle = flow.start(ROOT, 'c1')
+    if (handle.kind !== 'active') throw new Error('expected active')
+    expect(flow.claimDelivery(handle.runId)).toBe(true)
+
+    settle(makeRun('failed', { id: 'chk-race-1' }))
+    await handle.promise
+    expect(events).toEqual([])
+
+    flow.releaseDelivery(handle.runId)
+    flow.releaseDelivery(handle.runId)
+    expect(events).toHaveLength(1)
+    expect(events[0]).toMatchObject({ kind: 'bounce', runId: 'chk-race-1' })
+  })
+
+  it('CheckRunner.latestForCard checks active and queued runs before persisted store', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'kleron-latest-card-'))
+    try {
+      const children: Array<{ finish: (code: number) => void }> = []
+      const stored = makeRun('failed', { id: 'stored-1', cardId: 'c1', dir, pmRoot: dir })
+      const runner = new CheckRunner({
+        spawn: () => {
+          const proc = Object.assign(new EventEmitter(), {
+            stdout: new PassThrough(),
+            stderr: new PassThrough(),
+            kill: () => true
+          }) as unknown as ChildProcess
+          children.push({ finish: (code) => proc.emit('close', code) })
+          return proc
+        },
+        loadChecks: () => ({
+          status: 'ok',
+          checks: [{ ...CHECK_DEFAULTS, on: ['verify'], name: 'lint', command: 'lint' }]
+        }),
+        store: () => ({
+          save: () => {},
+          get: () => null,
+          tail: () => null,
+          latestForCard: (cardId) => (cardId === 'c1' ? [stored] : []),
+          latestForDir: () => [],
+          recent: () => [stored]
+        }),
+        isSharedCheckout: () => false
+      })
+
+      // Only persisted run exists initially.
+      expect(runner.latestForCard(dir, 'c1')?.id).toBe('stored-1')
+
+      // Start an active run for c2 and a queued run for c1 in the same dir.
+      const h2 = runner.start({ dir, pmRoot: dir, cardId: 'c2' })
+      const h1 = runner.start({ dir, pmRoot: dir, cardId: 'c1' })
+      expect(runner.latestForCard(dir, 'c2')).toMatchObject({ id: h2.runId, status: 'running' })
+      expect(runner.latestForCard(dir, 'c1')).toMatchObject({ id: h1.runId, status: 'queued' })
+
+      children[0].finish(0)
+      await h2.done
+      await vi.waitFor(() => expect(children).toHaveLength(2))
+      expect(runner.latestForCard(dir, 'c1')).toMatchObject({ id: h1.runId, status: 'running' })
+
+      children[1].finish(0)
+      await h1.done
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 
   it('composeRunLog appends the run dir and digest footer on failed runs', () => {

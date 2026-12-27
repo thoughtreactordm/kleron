@@ -280,7 +280,7 @@ export class CheckRunner {
   }
 
   latestForCard(pmRoot: string, cardId: string): CheckRun | null {
-    return this.deps.store?.(pmRoot)?.latestForCard(cardId, 1)[0] ?? null
+    return this.list(pmRoot, { cardId, limit: 1 })[0] ?? null
   }
 
   output(pmRoot: string, runId: string, checkName: string): string | null {

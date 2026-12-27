@@ -10,7 +10,10 @@ import {
   listTaskBindings
 } from '../services/TaskWorktreeService'
 import { releaseCheckoutOnReview } from '../services/KanbanService'
+import { checkRunner } from '../services/checks'
+import type { VerifySettlement } from '../services/checks/verifyFlow'
 import { startVerifyOnEntry, verifyFlow } from '../services/checks/verifyFlowMain'
+import type { CheckResult, CheckRun } from '../../shared/checks'
 import { OPEN_JOB_STATES } from '../../shared/familiar/squad'
 import {
   TRIAGE_STATUS,
@@ -30,6 +33,7 @@ import {
   workstreamsFor,
   type KleronToolContext
 } from './core'
+import type { ToolResult } from './toolResult'
 import { gateKanban, gateWorkstreams } from './gate'
 import {
   resolveBoundTaskId,
@@ -701,11 +705,195 @@ export const openCard = defineTool({
 
 // ── Card-bound lifecycle tools (D1 card-awareness) ───────────────────────────
 
+/** Total time kleron_task_in_review waits (including approval) before handing off to follow-up (C3). */
+export const IN_REVIEW_WAIT_BUDGET_MS = 45_000
+/** Minimum remaining budget worth waiting for after approval; below this, hand off immediately (C3). */
+export const IN_REVIEW_MIN_WAIT_MS = 5_000
+
+export interface ToolCheckRunSummary {
+  runId: string
+  status: CheckRun['status']
+  startedAt: number
+  finishedAt?: number
+  checks: {
+    name: string
+    status: CheckResult['status']
+    durationMs?: number
+    failureCount: number
+  }[]
+  digest?: string
+}
+
+function formatCheckRun(run: CheckRun): ToolCheckRunSummary {
+  return {
+    runId: run.id,
+    status: run.status,
+    startedAt: run.startedAt,
+    ...(run.finishedAt !== undefined ? { finishedAt: run.finishedAt } : {}),
+    checks: run.results.map((r) => ({
+      name: r.name,
+      status: r.status,
+      ...(r.durationMs !== undefined ? { durationMs: r.durationMs } : {}),
+      failureCount: r.failureCount
+    })),
+    ...(run.status === 'failed' && run.digest ? { digest: run.digest } : {})
+  }
+}
+
+function safeLatestCardRun(root: string | null, cardId: string): CheckRun | null {
+  if (!root) return null
+  try {
+    return checkRunner.latestForCard(root, cardId)
+  } catch (err) {
+    console.warn('[kanban:task-status] could not read latest check run', { cardId }, err)
+    return null
+  }
+}
+
+function liveRunStatus(root: string, runId: string): 'running' | 'queued' {
+  try {
+    return checkRunner.getRun(root, runId)?.status === 'queued' ? 'queued' : 'running'
+  } catch {
+    // Best-effort status lookup; default to running when the store is unavailable.
+    return 'running'
+  }
+}
+
+type VerifyWaitOutcome =
+  { kind: 'settled'; settlement: VerifySettlement } | { kind: 'timeout' } | { kind: 'aborted' }
+
+async function waitForVerify(
+  promise: Promise<VerifySettlement>,
+  timeoutMs: number,
+  signal?: AbortSignal
+): Promise<VerifyWaitOutcome> {
+  if (signal?.aborted) return { kind: 'aborted' }
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let onAbort: (() => void) | undefined
+  try {
+    const racers: Promise<VerifyWaitOutcome>[] = [
+      promise.then((settlement): VerifyWaitOutcome => ({ kind: 'settled', settlement })),
+      new Promise<VerifyWaitOutcome>((resolve) => {
+        timer = setTimeout(() => resolve({ kind: 'timeout' }), timeoutMs)
+      })
+    ]
+    if (signal) {
+      racers.push(
+        new Promise<VerifyWaitOutcome>((resolve) => {
+          onAbort = () => resolve({ kind: 'aborted' })
+          signal.addEventListener('abort', onAbort, { once: true })
+        })
+      )
+    }
+    return await Promise.race(racers)
+  } finally {
+    clearTimeout(timer)
+    if (signal && onAbort) signal.removeEventListener('abort', onAbort)
+  }
+}
+
+function handoffInReview(
+  card: KanbanCard,
+  runId: string,
+  runStatus: 'running' | 'queued'
+): ToolResult {
+  const verb =
+    runStatus === 'queued'
+      ? 'Checks are queued behind another run in this folder'
+      : 'Checks are still running'
+  return textResult(
+    JSON.stringify({
+      ...kanbanCardSummary(card),
+      runId,
+      checkRun: { runId, status: runStatus },
+      verify:
+        `${verb}. A pass keeps the card in In Review; a fail moves it back to In Progress ` +
+        'and sends you the digest as a follow-up turn. Stop here and end your turn — do not poll.'
+    })
+  )
+}
+
+function settledInReview(
+  card: KanbanCard,
+  runId: string,
+  settlement: VerifySettlement
+): ToolResult {
+  const { run, outcome } = settlement
+  if (outcome === 'passed' && run) {
+    return textResult(
+      JSON.stringify({
+        ...kanbanCardSummary(card),
+        runId: run.id,
+        checkRun: formatCheckRun(run),
+        verify: 'All checks passed. The card stays in In Review.'
+      })
+    )
+  }
+  if (outcome === 'failed' && run) {
+    return textResult(
+      JSON.stringify({
+        ...kanbanCardSummary({ ...card, status: 'in-progress' }),
+        runId: run.id,
+        checkRun: formatCheckRun(run),
+        ...(run.digest ? { digest: run.digest } : {}),
+        verify:
+          'Checks failed and the card moved back to In Progress. Fix the failures in the digest, ' +
+          'then call kleron_task_in_review again.'
+      })
+    )
+  }
+  if (outcome === 'stuck' && run) {
+    return textResult(
+      JSON.stringify({
+        ...kanbanCardSummary({ ...card, status: 'in-progress' }),
+        runId: run.id,
+        checkRun: formatCheckRun(run),
+        ...(run.digest ? { digest: run.digest } : {}),
+        stuck: true,
+        failures: settlement.failures,
+        verify:
+          'Checks failed repeatedly and the card moved back to In Progress. The user has been ' +
+          'shown recovery options in chat — stop here and wait for their guidance.'
+      })
+    )
+  }
+  if (outcome === 'cancelled' && run) {
+    return textResult(
+      JSON.stringify({
+        ...kanbanCardSummary(card),
+        runId: run.id,
+        checkRun: formatCheckRun(run),
+        verify: 'Verification was cancelled. The card stays in In Review unless kicked back.'
+      })
+    )
+  }
+  if (outcome === 'start-failed') {
+    const reason = settlement.error ?? 'Unknown error'
+    return textResult(
+      JSON.stringify({
+        ...kanbanCardSummary(card),
+        runId,
+        checkRun: { runId, status: 'error', error: reason },
+        verify: `Could not run checks: ${reason}. Fix checks.json, then run checks again.`
+      })
+    )
+  }
+  return textResult(
+    JSON.stringify({
+      ...kanbanCardSummary(card),
+      runId: run?.id ?? runId,
+      ...(run ? { checkRun: formatCheckRun(run) } : {}),
+      verify: 'The card left In Review while checks were running.'
+    })
+  )
+}
+
 export const taskStatus = defineTool({
   name: 'kleron_task_status',
   description:
     'Read the status of the kanban card THIS chat is working — resolved from the worktree ' +
-    'binding, so no taskId is needed. Returns { bound: false } when this chat is not linked to a card.',
+    'binding, so no taskId is needed. Includes latestCheckRun when checks have run on the card. ' +
+    'Returns { bound: false } when this chat is not linked to a card.',
   inputSchema: {},
   hubScope: 'refuse',
   gate: gateKanban,
@@ -720,10 +908,12 @@ export const taskStatus = defineTool({
         })
       )
     }
+    const latestRun = safeLatestCardRun(toolRoot(ctx), card.taskId)
     return textResult(
       JSON.stringify({
         bound: true,
-        ...kanbanCardSummary(card)
+        ...kanbanCardSummary(card),
+        ...(latestRun ? { latestCheckRun: formatCheckRun(latestRun) } : {})
       })
     )
   }
@@ -734,13 +924,16 @@ export const taskInReview = defineTool({
   description:
     'Move the card THIS chat is working to In Review — call it right after you push your ' +
     'branch. When the project has checks (.kleron/checks.json) they run automatically in-place: ' +
-    'on a pass the card stays in In Review, on a fail it bounces back to In Progress and you get ' +
-    'the digest as a follow-up turn — fix it and call this again. No taskId needed (resolved from ' +
-    'the worktree binding). Never marks a card Done. Requires user approval.',
+    'fast runs (<45s) return structured pass/fail results and any failure digest right here; ' +
+    'slower runs return the runId and deliver the result as a follow-up turn after you end your ' +
+    'turn (do not poll). On a pass the card stays in In Review; on a fail it bounces back to ' +
+    'In Progress — fix it and call this again. No taskId needed (resolved from the worktree ' +
+    'binding). Never marks a card Done. Requires user approval.',
   inputSchema: {},
   hubScope: 'refuse',
   gate: gateKanban,
   async handler(_args, ctx) {
+    const startedAt = Date.now()
     const squadJob = squadJobOf(ctx)
     if (squadJob && squadJob.cardId && OPEN_JOB_STATES.includes(squadJob.state)) {
       return textResult(
@@ -768,15 +961,42 @@ export const taskInReview = defineTool({
       const card = await kanbanFor(ctx).moveCard(taskId, status)
       if (verify && root) {
         // The checkout is kept until checks pass: a fail comes back here.
-        verifyFlow.start(root, taskId, { fallbackConversationId: ctx.conversationId })
-        return textResult(
-          JSON.stringify({
-            ...kanbanCardSummary(card),
-            verify:
-              'The checks are running. A pass keeps the card in In Review; a fail moves it back ' +
-              'to In Progress and sends you the digest as a follow-up turn. Stop here and end your turn.'
-          })
-        )
+        const handle = verifyFlow.start(root, taskId, {
+          fallbackConversationId: ctx.conversationId
+        })
+        if (handle.kind === 'deferred') {
+          return textResult(
+            JSON.stringify({
+              ...kanbanCardSummary(card),
+              deferred: true,
+              jobId: handle.jobId,
+              verify:
+                'Verification is deferred until the running squad job finishes its turn. ' +
+                'Stop here and end your turn.'
+            })
+          )
+        }
+        const remainingMs = IN_REVIEW_WAIT_BUDGET_MS - (Date.now() - startedAt)
+        if (
+          remainingMs < IN_REVIEW_MIN_WAIT_MS ||
+          ctx.signal?.aborted ||
+          !verifyFlow.claimDelivery(handle.runId)
+        ) {
+          return handoffInReview(card, handle.runId, liveRunStatus(root, handle.runId))
+        }
+        let delivered = false
+        try {
+          const waited = await waitForVerify(handle.promise, remainingMs, ctx.signal)
+          if (waited.kind === 'settled' && !ctx.signal?.aborted) {
+            delivered = true
+            verifyFlow.confirmDelivery(handle.runId)
+            return settledInReview(card, handle.runId, waited.settlement)
+          }
+          verifyFlow.releaseDelivery(handle.runId)
+          return handoffInReview(card, handle.runId, liveRunStatus(root, handle.runId))
+        } finally {
+          if (!delivered) verifyFlow.releaseDelivery(handle.runId)
+        }
       }
       // Handing the card back to the user — release this chat's checkout (WS1-15).
       releaseCheckoutOnReview(card, toolRoot(ctx))

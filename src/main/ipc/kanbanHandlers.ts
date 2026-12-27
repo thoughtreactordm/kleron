@@ -112,13 +112,13 @@ export function registerKanbanHandlers(): void {
     if (start.cardId && !start.checks?.length && verifyFlow.verifies(pmRoot)) {
       const card = await kanbanServiceFor(pmRoot).getCard(start.cardId)
       if (card?.status === 'in-review') {
-        const settled = verifyFlow.start(pmRoot, start.cardId)
-        if (settled) await settled
-        const latest = checkRunner.latest(pmRoot, null).cards.find((r) => r.cardId === start.cardId)
-        if (latest) return summarizeRun(latest)
-        if (verifyFlow.isDeferred(pmRoot, start.cardId)) {
+        const handle = verifyFlow.start(pmRoot, start.cardId)
+        if (handle.kind === 'deferred') {
           throw new Error('Checks will run automatically when the Familiar finishes its turn.')
         }
+        await handle.promise
+        const latest = checkRunner.latest(pmRoot, null).cards.find((r) => r.cardId === start.cardId)
+        if (latest) return summarizeRun(latest)
       }
     }
     const run = await checkRunner.run({
