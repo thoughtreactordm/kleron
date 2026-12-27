@@ -1,9 +1,10 @@
 <template>
   <div
-    class="group relative flex flex-col gap-1 rounded-md px-2.5 py-2 transition-colors border"
-    :class="selected ? 'bg-elevated border-accented' : 'border-transparent hover:bg-elevated/60'"
+    class="group relative flex flex-col gap-1 rounded-md px-2 py-1.5 transition-colors"
+    :class="selected ? 'bg-elevated text-highlighted' : 'hover:bg-elevated/60'"
     :data-run-id="run.id"
   >
+    <!-- Primary line: status icon, folder name, duration, cancel (in flight) -->
     <div class="flex items-center gap-1.5 min-w-0">
       <button
         type="button"
@@ -21,7 +22,7 @@
         </span>
       </button>
 
-      <span class="shrink-0 text-xs tabular-nums text-muted">
+      <span class="shrink-0 text-xs tabular-nums text-dimmed">
         {{ elapsedText }}
       </span>
 
@@ -33,7 +34,7 @@
         <UButton
           icon="i-tabler-player-stop"
           size="2xs"
-          color="error"
+          color="neutral"
           variant="ghost"
           aria-label="Cancel check run"
           :loading="cancelling"
@@ -44,7 +45,7 @@
         v-else-if="inFlight"
         icon="i-tabler-player-stop"
         size="2xs"
-        color="error"
+        color="neutral"
         variant="ghost"
         aria-label="Cancel check run"
         :loading="cancelling"
@@ -52,64 +53,70 @@
       />
     </div>
 
-    <!-- In-flight live per-check indicators -->
+    <!-- In-flight live per-check progress (quiet inline text, no badges) -->
     <div
       v-if="inFlight && run.checks.length > 0"
-      class="flex flex-wrap items-center gap-1 pl-5"
+      class="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 pl-5 text-xs text-muted"
     >
-      <UTooltip
+      <span
         v-for="chk in run.checks"
         :key="chk.name"
-        :text="`${chk.name}: ${CHECK_STATUS_META[chk.status].label}`"
+        class="inline-flex items-center gap-1"
       >
-        <UBadge
-          :label="chk.name"
-          :icon="CHECK_STATUS_META[chk.status].icon"
-          :color="CHECK_STATUS_META[chk.status].color"
-          variant="subtle"
-          size="xs"
-          :ui="{ leadingIcon: CHECK_STATUS_META[chk.status].spin ? 'animate-spin' : undefined }"
+        <UIcon
+          :name="CHECK_STATUS_META[chk.status].icon"
+          class="size-3 shrink-0"
+          :class="[
+            colorClassFor(CHECK_STATUS_META[chk.status].color),
+            CHECK_STATUS_META[chk.status].spin ? 'animate-spin' : ''
+          ]"
         />
-      </UTooltip>
+        <span :class="chk.status === 'running' ? 'text-highlighted' : ''">
+          {{ chk.name }}
+        </span>
+      </span>
     </div>
 
-    <!-- Summary, card link, trigger & timestamp -->
-    <div class="flex flex-wrap items-center gap-1.5 pl-5 text-xs text-muted">
-      <UBadge
-        v-if="!inFlight"
-        :label="statusMeta.label"
-        :color="statusMeta.color"
-        variant="subtle"
-        size="xs"
-      />
-      <span>{{ summaryText }}</span>
-      <UBadge
-        :label="triggerText"
-        :icon="triggerIconName"
-        color="neutral"
-        variant="soft"
-        size="xs"
-      />
-      <UBadge
-        v-if="run.cardId"
-        as="button"
-        type="button"
-        :label="cardLabel"
-        icon="i-tabler-layout-kanban"
-        color="neutral"
-        variant="outline"
-        size="xs"
-        class="cursor-pointer max-w-36"
-        :ui="{ label: 'truncate' }"
-        :aria-label="`Open card ${cardLabel}`"
-        @click.stop="emit('open-card', run.cardId)"
-      />
+    <!-- Settled metadata line: quiet middot-separated summary, trigger, timestamp -->
+    <div
+      v-else
+      class="flex items-center gap-1.5 pl-5 text-xs text-muted min-w-0"
+    >
       <span
-        v-if="!inFlight"
-        class="ml-auto shrink-0 tabular-nums text-dimmed"
+        class="shrink-0"
+        :class="failedCount > 0 ? 'text-error' : ''"
       >
+        {{ summaryText }}
+      </span>
+      <span
+        class="text-dimmed"
+        aria-hidden="true"
+      >
+        ·
+      </span>
+      <span class="truncate text-dimmed">{{ triggerText }}</span>
+      <span class="ml-auto shrink-0 tabular-nums text-dimmed">
         {{ timestampText }}
       </span>
+    </div>
+
+    <!-- Optional clickable card link (quiet inline button, no pill) -->
+    <div
+      v-if="run.cardId"
+      class="pl-5 min-w-0"
+    >
+      <button
+        type="button"
+        class="inline-flex max-w-full items-center gap-1 text-xs text-dimmed hover:text-highlighted transition-colors cursor-pointer"
+        :aria-label="`Open card ${cardLabel}`"
+        @click.stop="emit('open-card', run.cardId)"
+      >
+        <UIcon
+          name="i-tabler-layout-kanban"
+          class="size-3 shrink-0"
+        />
+        <span class="truncate">{{ cardLabel }}</span>
+      </button>
     </div>
   </div>
 </template>
@@ -117,7 +124,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { DropdownMenuItem } from '@nuxt/ui'
-import type { CheckRunSummary } from '@shared/checks'
+import { isFailedResult, type CheckRunSummary } from '@shared/checks'
 import { isInFlightStatus } from '@renderer/stores/checks'
 import {
   CHECK_STATUS_META,
@@ -126,8 +133,8 @@ import {
   formatRunElapsed,
   formatTimestamp,
   passFailSummary,
-  triggerIcon,
-  triggerLabel
+  triggerLabel,
+  type SemanticBadgeColor
 } from './checksFormat'
 
 const props = defineProps<{
@@ -149,14 +156,14 @@ const inFlight = computed(() => isInFlightStatus(props.run.status))
 const statusMeta = computed(() => RUN_STATUS_META[props.run.status])
 const folderLabel = computed(() => folderName(props.run.dir))
 const elapsedText = computed(() => formatRunElapsed(props.run, props.nowMs))
+const failedCount = computed(() => props.run.checks.filter(isFailedResult).length)
 const summaryText = computed(() => passFailSummary(props.run.checks))
 const triggerText = computed(() => triggerLabel(props.run.trigger))
-const triggerIconName = computed(() => triggerIcon(props.run.trigger))
 const timestampText = computed(() => formatTimestamp(props.run.startedAt, props.nowMs))
 const cardLabel = computed(() => props.cardTitle || props.run.cardId || '')
 
-const iconColorClass = computed(() => {
-  switch (statusMeta.value.color) {
+function colorClassFor(color: SemanticBadgeColor): string {
+  switch (color) {
     case 'success':
       return 'text-success'
     case 'error':
@@ -166,9 +173,11 @@ const iconColorClass = computed(() => {
     case 'info':
       return 'text-info'
     default:
-      return 'text-muted'
+      return 'text-dimmed'
   }
-})
+}
+
+const iconColorClass = computed(() => colorClassFor(statusMeta.value.color))
 
 const cancelMenuItems = computed<DropdownMenuItem[][]>(() => [
   [

@@ -2,7 +2,7 @@
   <DockviewProviders>
     <div class="h-full flex flex-col overflow-hidden @container">
       <PanelHeader>
-        <div class="flex min-w-0 flex-1 items-center gap-2">
+        <div class="flex min-w-0 flex-1 items-center gap-3">
           <UTabs
             v-model="filter"
             :items="FILTER_ITEMS"
@@ -12,15 +12,16 @@
             size="xs"
             :ui="{ list: 'border-b-0' }"
           />
-          <UBadge
+          <span
             v-if="checksStore.inFlightRuns.length > 0"
-            :label="inFlightBadgeLabel"
-            icon="i-tabler-loader-2"
-            color="info"
-            variant="subtle"
-            size="xs"
-            :ui="{ leadingIcon: 'animate-spin' }"
-          />
+            class="inline-flex items-center gap-1.5 text-xs text-muted truncate"
+          >
+            <UIcon
+              name="i-tabler-loader-2"
+              class="size-3.5 shrink-0 text-info animate-spin"
+            />
+            <span class="truncate">{{ inFlightLabel }}</span>
+          </span>
         </div>
         <template #actions>
           <UButton
@@ -37,7 +38,7 @@
             icon="i-tabler-player-play"
             size="xs"
             color="neutral"
-            variant="subtle"
+            variant="ghost"
             :disabled="!checksStore.hasChecks || runningManual"
             :loading="runningManual"
             @click="handleRunChecks"
@@ -70,7 +71,7 @@
             label="Run checks"
             icon="i-tabler-player-play"
             size="xs"
-            color="primary"
+            color="neutral"
             variant="subtle"
             :loading="runningManual"
             @click="handleRunChecks"
@@ -96,17 +97,17 @@
               label="Show all"
               size="xs"
               color="neutral"
-              variant="subtle"
+              variant="ghost"
               @click="filter = 'all'"
             />
           </div>
 
           <section
             v-if="filteredInFlight.length > 0"
-            class="space-y-1"
+            class="space-y-0.5"
             aria-label="In flight runs"
           >
-            <div class="px-2 type-section-label text-muted">In Flight</div>
+            <div class="px-2 pb-1 type-section-label text-dimmed">In Flight</div>
             <ChecksRunRow
               v-for="run in filteredInFlight"
               :key="run.id"
@@ -124,10 +125,10 @@
 
           <section
             v-if="filteredHistory.length > 0"
-            class="space-y-1"
+            class="space-y-0.5"
             aria-label="Run history"
           >
-            <div class="px-2 type-section-label text-muted">History</div>
+            <div class="px-2 pb-1 type-section-label text-dimmed">History</div>
             <ChecksRunRow
               v-for="run in filteredHistory"
               :key="run.id"
@@ -205,7 +206,7 @@ const allSpaceRuns = computed(() => [...checksStore.inFlightRuns, ...checksStore
 const filteredInFlight = computed(() => checksStore.inFlightRuns.filter(matchesFilter))
 const filteredHistory = computed(() => checksStore.historyRuns.filter(matchesFilter))
 
-const inFlightBadgeLabel = computed(() => {
+const inFlightLabel = computed(() => {
   const running = checksStore.inFlightRuns.filter((r) => r.status === 'running').length
   const queued = checksStore.inFlightRuns.length - running
   if (running > 0 && queued > 0) return `${running} running · ${queued} queued`

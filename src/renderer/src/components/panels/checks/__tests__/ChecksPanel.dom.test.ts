@@ -179,11 +179,11 @@ describe('ChecksPanel & CheckRunChip (WS70-5)', () => {
     expect(document.body.textContent).toContain('In Flight')
     expect(document.body.textContent).toContain('History')
     expect(checksSubscribeLog).toHaveBeenCalledWith(PM_ROOT, 'run-live', 'typecheck')
-    expect(document.querySelector('pre')?.textContent).toContain('initial output')
+    expect(document.querySelector('[data-check-log]')?.textContent).toContain('initial output')
 
     logChunkHandler?.({ runId: 'run-live', checkName: 'typecheck', chunk: 'pushed chunk!\n' })
     await settle()
-    expect(document.querySelector('pre')?.textContent).toContain('pushed chunk!')
+    expect(document.querySelector('[data-check-log]')?.textContent).toContain('pushed chunk!')
 
     // Cancel active run invokes checks:cancel.
     const cancelBtn = [...document.querySelectorAll('button')].find(
@@ -212,6 +212,57 @@ describe('ChecksPanel & CheckRunChip (WS70-5)', () => {
       column: 7,
       roots: [failedRun.dir, PM_ROOT]
     })
+  })
+
+  it('distills test counts, folds boilerplate noise, and filters to Issues', async () => {
+    const passedRun = makeSummary({
+      id: 'run-distill',
+      status: 'passed',
+      checks: [{ name: 'test', status: 'passed', durationMs: 3200, failureCount: 0 }]
+    })
+    const noisyLog = [
+      '(node:42) ExperimentalWarning: localStorage is not available',
+      ' ✓ unit src/a.test.ts (5 tests) 10ms',
+      'WARN slow test detected',
+      ' Test Files  1 passed (1)',
+      '      Tests  5 passed (5)'
+    ].join('\n')
+
+    api = stubWindowApi({
+      ...makeBoardStub(),
+      checksLatest: vi.fn(async () => ({
+        pmRoot: PM_ROOT,
+        hasChecks: true,
+        cards: [passedRun],
+        dir: passedRun
+      })),
+      checksList: vi.fn(async () => [passedRun]),
+      checksGet: vi.fn(async () => makeDetail(passedRun, { test: noisyLog }))
+    })
+
+    const pinia = createPinia()
+    seedProject(pinia)
+    ;({ wrapper } = mountInApp(ChecksPanel, { pinia }))
+    await settle(6)
+
+    // Distilled overview shows file/test counts and folds boilerplate by default.
+    expect(document.body.textContent).toContain('1/1 files')
+    expect(document.body.textContent).toContain('5 passed')
+    expect(document.body.textContent).toContain('1 noisy line hidden')
+    expect(document.querySelector('[data-check-log]')?.textContent).not.toContain(
+      'ExperimentalWarning'
+    )
+
+    // Issues filter shows only warning/error lines.
+    const issuesBtn = [...document.querySelectorAll('button')].find((b) =>
+      b.textContent?.includes('Issues')
+    )
+    expect(issuesBtn).toBeTruthy()
+    issuesBtn!.click()
+    await settle()
+    const logText = document.querySelector('[data-check-log]')?.textContent ?? ''
+    expect(logText).toContain('WARN slow test detected')
+    expect(logText).not.toContain('src/a.test.ts')
   })
 
   it('offers Kick back to In Progress on a cancelled verify run whose card is still in In Review', async () => {
