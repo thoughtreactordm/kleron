@@ -24,6 +24,8 @@ function persistedMsg(
     terminalId: null,
     agentLabel: null,
     agentIcon: null,
+    agentBrand: null,
+    agentModel: null,
     sortOrder,
     parts: []
   }

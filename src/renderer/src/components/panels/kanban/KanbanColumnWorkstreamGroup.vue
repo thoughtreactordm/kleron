@@ -53,7 +53,7 @@
           aria-hidden="true"
         />
 
-        <span class="type-micro font-medium text-toned truncate flex-1 min-w-0">
+        <span class="text-xs font-medium text-toned truncate flex-1 min-w-0">
           {{ groupLabel }}
         </span>
 

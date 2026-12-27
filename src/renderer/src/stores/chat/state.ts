@@ -208,6 +208,7 @@ export function createChatState() {
       softStopTerminal: null,
       stopCount: 0,
       lastSubmittedPrompt: '',
+      acceptedTurn: null,
       backgroundWaitTasks: [],
       messageQueue: [],
       queuePaused: false,

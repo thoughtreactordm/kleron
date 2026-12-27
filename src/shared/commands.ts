@@ -814,6 +814,12 @@ const CHAT_SEEDS: CommandSeed[] = [
     icon: 'i-tabler-book-upload'
   },
   {
+    id: 'chat:preview-handoff',
+    label: 'Chat: Preview Next Handoff Context',
+    category: 'Chat',
+    icon: 'i-tabler-arrows-exchange'
+  },
+  {
     id: 'chat:expand-all-subagents',
     label: 'Chat: Expand All Subagents',
     category: 'Chat',

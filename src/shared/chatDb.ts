@@ -122,6 +122,8 @@ export interface CreateMessageInput {
   terminalId?: string
   agentLabel?: string
   agentIcon?: string
+  agentBrand?: string
+  agentModel?: string
   /**
    * Ids of the messages this one goes in front of, oldest first. Ones that are not saved yet are
    * skipped. Without any, the message goes at the end.
@@ -265,6 +267,10 @@ export interface PersistedChatMessage {
   terminalId: string | null
   agentLabel: string | null
   agentIcon: string | null
+  /** Brand that produced this message; null on user/system rows or legacy pre-032 rows. */
+  agentBrand: string | null
+  /** Model id that produced this message; null on user/system rows or legacy pre-032 rows. */
+  agentModel: string | null
   sortOrder: number
   /** Still being written when it was last saved. */
   unfinished?: true

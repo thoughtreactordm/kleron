@@ -35,6 +35,7 @@ import type {
 import type { CapabilityMap } from '../capabilities'
 import type { ChatCompactResult } from '../chat'
 import type { ChatDistillDraft, ChatDistillInput } from '../chatDistill'
+import type { BuildHandoffRequest, BuildHandoffResult } from '../chatHandoff'
 import type {
   ChatCreateTarget,
   ChatGroup,
@@ -880,6 +881,8 @@ export interface IpcInvokeMap {
   }) => void | null
   /** Count one compaction on the chat; returns the new total, null when its space is gone. */
   'chat:recordCompaction': (conversationId: string) => number | null
+  /** Build a structured mid-chat agent handoff prefix from persisted messages and parts (WS73-2). */
+  'chat:buildHandoffContext': (req: BuildHandoffRequest) => BuildHandoffResult
 
   'claudeStream:start': (opts: {
     conversationId: string

@@ -21,7 +21,7 @@
       <span class="min-w-0 truncate">{{ subagentTitle(task) }}</span>
       <span
         v-if="model"
-        class="min-w-0 shrink-999 truncate font-mono text-dimmed"
+        class="min-w-0 shrink-999 truncate text-muted"
         >{{ model }}</span
       >
     </span>

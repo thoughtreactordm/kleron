@@ -109,6 +109,11 @@ export interface AdapterCapabilities {
    * surfaced in the composer's `/` menu as `/review`.
    */
   nativeReview?: boolean
+  /**
+   * The brand can resume an existing session id under a different model id
+   * (e.g. Claude `--resume <id> --model <new>`). Verified per CLI before enabling.
+   */
+  resumeAcrossModels?: boolean
 }
 
 /** One Kleron-managed widget companion MCP endpoint attached to a session. */

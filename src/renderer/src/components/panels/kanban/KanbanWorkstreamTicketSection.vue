@@ -69,7 +69,7 @@
               size="xs"
               trailing-icon="i-tabler-external-link"
               :label="workstream.ticket.key"
-              class="px-0 font-mono font-medium shrink-0"
+              class="px-0 font-medium tabular-nums shrink-0"
               @click.stop="void openExternal(workstream.ticket.url)"
             />
 
@@ -235,7 +235,9 @@
                     :aria-label="statusCategoryLabel(subtask.statusCategory)"
                   />
 
-                  <span class="font-mono text-muted shrink-0">{{ subtask.key }}</span>
+                  <span class="font-medium text-toned tabular-nums shrink-0">{{
+                    subtask.key
+                  }}</span>
 
                   <button
                     v-if="subtask.url"
@@ -262,7 +264,7 @@
                     color="success"
                     icon="i-tabler-check"
                     :label="linkedCardFor(subtask)!.workstreamId || 'Linked'"
-                    class="shrink-0 font-mono"
+                    class="shrink-0 tabular-nums"
                     data-testid="subtask-linked-chip"
                     @click="sidePanel.openCard(linkedCardFor(subtask)!.taskId)"
                   />
@@ -296,7 +298,7 @@
       <template #body>
         <p class="text-sm text-default">
           Unbind
-          <span class="font-mono font-medium">{{ workstream.ticket.key }}</span>
+          <span class="font-semibold tabular-nums">{{ workstream.ticket.key }}</span>
           from <span class="font-medium">{{ workstream.name }}</span>? Your local cards and
           workstream metadata will stay intact, and the cached ticket snapshot will be removed.
         </p>

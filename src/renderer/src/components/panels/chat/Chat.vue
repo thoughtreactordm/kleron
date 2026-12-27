@@ -642,106 +642,116 @@
               @keydown="onPromptKeydown"
             >
               <template #footer>
-                <AgentSelectorBar
-                  :streaming="convIsStreaming"
-                  :conversation-id="composerKey"
-                  @agent-change="onAgentChange"
-                  @clear-chat="clearChatThread"
-                >
-                  <template #leading>
-                    <AttachPicker
-                      :conversation-id="effectiveConvId"
-                      :disabled="chatStore.isReplayingHistory || convReadOnly"
-                      @browse="openFilePicker"
-                    />
-                  </template>
-                  <template #actions>
-                    <UTooltip
-                      v-if="dictation.isEnabled()"
-                      :text="micTitle"
-                    >
+                <div class="flex w-full flex-col gap-1.5">
+                  <div
+                    v-if="pendingHandoff"
+                    class="flex items-center justify-between gap-2 border-b border-default/60 pb-1"
+                  >
+                    <UTooltip :text="pendingHandoff.tooltip">
                       <UButton
-                        :icon="
-                          dictation.state.status === 'recording'
-                            ? 'i-tabler-microphone'
-                            : dictation.state.status === 'transcribing' ||
-                                dictation.state.status === 'installing'
-                              ? 'i-tabler-loader-2'
+                        icon="i-tabler-arrows-exchange"
+                        :label="pendingHandoff.chipLabel"
+                        color="neutral"
+                        variant="ghost"
+                        size="xs"
+                        class="text-muted"
+                        @click="openHandoffPreview"
+                      />
+                    </UTooltip>
+                  </div>
+                  <AgentSelectorBar
+                    :streaming="convIsStreaming"
+                    :conversation-id="composerKey"
+                    @agent-change="onAgentChange"
+                    @clear-chat="clearChatThread"
+                  >
+                    <template #leading>
+                      <AttachPicker
+                        :conversation-id="effectiveConvId"
+                        :disabled="chatStore.isReplayingHistory || convReadOnly"
+                        @browse="openFilePicker"
+                      />
+                    </template>
+                    <template #actions>
+                      <UTooltip
+                        v-if="dictation.isEnabled()"
+                        :text="micTitle"
+                      >
+                        <UButton
+                          :icon="
+                            dictation.state.status === 'recording'
+                              ? 'i-tabler-microphone'
+                              : dictation.state.status === 'transcribing' ||
+                                  dictation.state.status === 'installing'
+                                ? 'i-tabler-loader-2'
+                                : dictation.state.status === 'error'
+                                  ? 'i-tabler-microphone-off'
+                                  : 'i-tabler-microphone'
+                          "
+                          :color="
+                            dictation.state.status === 'recording'
+                              ? 'error'
                               : dictation.state.status === 'error'
-                                ? 'i-tabler-microphone-off'
-                                : 'i-tabler-microphone'
-                        "
-                        :color="
-                          dictation.state.status === 'recording'
-                            ? 'error'
-                            : dictation.state.status === 'error'
-                              ? 'warning'
-                              : 'neutral'
-                        "
-                        :variant="dictation.state.status === 'recording' ? 'soft' : 'ghost'"
-                        :class="{
-                          'animate-pulse': dictation.state.status === 'recording',
-                          'animate-spin':
+                                ? 'warning'
+                                : 'neutral'
+                          "
+                          :variant="dictation.state.status === 'recording' ? 'soft' : 'ghost'"
+                          :class="{
+                            'animate-pulse': dictation.state.status === 'recording',
+                            'animate-spin':
+                              dictation.state.status === 'transcribing' ||
+                              dictation.state.status === 'installing'
+                          }"
+                          :disabled="
+                            convReadOnly ||
+                            convIsStreaming ||
                             dictation.state.status === 'transcribing' ||
                             dictation.state.status === 'installing'
-                        }"
-                        :disabled="
-                          convReadOnly ||
-                          convIsStreaming ||
-                          dictation.state.status === 'transcribing' ||
-                          dictation.state.status === 'installing'
-                        "
-                        size="sm"
-                        :aria-label="micTitle"
-                        @click="dictation.toggle()"
-                      />
-                    </UTooltip>
-                    <UTooltip
-                      v-if="convIsStreaming"
-                      text="Stop generation"
-                    >
-                      <UButton
-                        icon="i-tabler-square"
-                        color="error"
-                        variant="ghost"
-                        size="sm"
-                        aria-label="Stop generation"
-                        @click="onStopTurn"
-                      />
-                    </UTooltip>
-                    <!--
+                          "
+                          size="sm"
+                          :aria-label="micTitle"
+                          @click="dictation.toggle()"
+                        />
+                      </UTooltip>
+                      <UTooltip
+                        v-if="convIsStreaming"
+                        text="Stop generation"
+                      >
+                        <UButton
+                          icon="i-tabler-square"
+                          color="error"
+                          variant="ghost"
+                          size="sm"
+                          aria-label="Stop generation"
+                          @click="onStopTurn"
+                        />
+                      </UTooltip>
+                      <!--
                   Submit stays available mid-turn — it queues rather than sends.
                   Status is left at `ready` on purpose: the streaming state is
                   carried by the separate Stop button above, so this one never
                   turns into a second stop control.
                 -->
-                    <UTooltip :text="submitTooltip">
-                      <UChatPromptSubmit
-                        type="button"
-                        :icon="convIsStreaming ? 'i-tabler-playlist-add' : undefined"
-                        :color="convIsStreaming ? 'neutral' : 'primary'"
-                        :variant="convIsStreaming ? 'soft' : 'solid'"
-                        :aria-label="submitTooltip"
-                        :disabled="!canSubmit"
-                        @click="onSubmit"
-                      />
-                    </UTooltip>
-                  </template>
-                </AgentSelectorBar>
+                      <UTooltip :text="submitTooltip">
+                        <UChatPromptSubmit
+                          type="button"
+                          :icon="convIsStreaming ? 'i-tabler-playlist-add' : undefined"
+                          :color="convIsStreaming ? 'neutral' : 'primary'"
+                          :variant="convIsStreaming ? 'soft' : 'solid'"
+                          :aria-label="submitTooltip"
+                          :disabled="!canSubmit"
+                          @click="onSubmit"
+                        />
+                      </UTooltip>
+                    </template>
+                  </AgentSelectorBar>
+                </div>
               </template>
             </UChatPrompt>
           </div>
         </div>
       </template>
     </div>
-
-    <AgentSwitchWarningDialog
-      :open="agentSwitchWarningOpen"
-      :current-agent-label="composerAgent?.label ?? 'Unknown'"
-      @confirm="confirmAgentSwitch"
-      @cancel="cancelAgentSwitch"
-      @update:open="agentSwitchWarningOpen = $event"
-    />
   </div>
 </template>
 
@@ -816,7 +826,8 @@ import { createReusableTemplate } from '@vueuse/core'
 import ChatSidebar from '@renderer/components/chat/ChatSidebar.vue'
 import IconButton from '@renderer/components/shared/IconButton.vue'
 import { useAgentRunsStore } from '@renderer/stores/agentRuns'
-import AgentSwitchWarningDialog from '@renderer/components/chat/AgentSwitchWarningDialog.vue'
+import { useChatHandoff } from '@renderer/composables/useChatHandoff'
+import { detectPendingHandoff } from '@renderer/utils/handoff'
 import SkillSuggestionBar from '@renderer/components/chat/SkillSuggestionBar.vue'
 import ChatPermissionPrompt from '@renderer/components/chat/ChatPermissionPrompt.vue'
 import ChatTaskChecklist from '@renderer/components/chat/ChatTaskChecklist.vue'
@@ -1205,8 +1216,30 @@ const submitTooltip = computed(() => {
 
 const currentSessionStatus = convSessionStatus
 
-const agentSwitchWarningOpen = ref(false)
-const pendingAgentSwitch = ref<string | null>(null)
+const { previewHandoff } = useChatHandoff()
+const pendingHandoff = computed(() => {
+  if (!effectiveConvId.value || convReadOnly.value) return null
+  const agent = composerAgent.value
+  const mode = settingsStore.get('chat.handoff.mode')
+  return detectPendingHandoff({
+    messages: convMessages.value,
+    selectedAgent: agent,
+    sessionIds: convChatSession.value.sessionIds,
+    handoffEnabled: settingsStore.get('chat.handoff.enabled') !== false,
+    handoffMode: mode === 'auto' || mode === 'verbatim' || mode === 'summary' ? mode : 'auto',
+    supportsResumeAcrossModels: agent
+      ? Boolean(adapterOf(agent)?.capabilities.resumeAcrossModels)
+      : false
+  })
+})
+
+function openHandoffPreview(): void {
+  const convId = effectiveConvId.value
+  if (!convId) return
+  previewHandoff(convId).catch((err) =>
+    notifyError({ title: "Couldn't preview handoff context", error: err })
+  )
+}
 
 const dictation = useSpeechToText()
 let unregisterDictation: (() => void) | null = null
@@ -1506,17 +1539,6 @@ watch(
 )
 
 function onAgentChange(id: string): void {
-  const warnEnabled = settingsStore.get('chat.warnOnAgentSwitch') as boolean
-  const session = convChatSession.value
-  const hasResumeSession =
-    session.agentId && session.claudeSessionId && composerAgent.value?.supportsResume
-
-  if (warnEnabled && hasResumeSession && id !== session.agentId) {
-    pendingAgentSwitch.value = id
-    agentSwitchWarningOpen.value = true
-    return
-  }
-
   applyAgentSwitch(id)
 }
 
@@ -1541,19 +1563,6 @@ function applyAgentSwitch(id: string): void {
       chatStore.setComposerEffort(composerKey.value, null)
     }
   }
-}
-
-function confirmAgentSwitch(): void {
-  if (pendingAgentSwitch.value) {
-    applyAgentSwitch(pendingAgentSwitch.value)
-    pendingAgentSwitch.value = null
-  }
-  agentSwitchWarningOpen.value = false
-}
-
-function cancelAgentSwitch(): void {
-  pendingAgentSwitch.value = null
-  agentSwitchWarningOpen.value = false
 }
 
 async function submitChoice(

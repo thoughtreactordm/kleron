@@ -1,10 +1,15 @@
 // Turn control for chat: session ids, clear, rewind/retry, and stop with stop markers.
-import { forkMarkerKey } from '@renderer/composables/useAgentConfig'
+import { markRaw } from 'vue'
+import { forkMarkerKey, syncedMsgKey } from '@renderer/composables/useAgentConfig'
 import { useUsageStore } from '@renderer/stores/usage'
+import type { AgentBrand } from '@shared/adapters/types'
+import type { HandoffDividerPart } from '@shared/chat'
+import { isExecutorSessionId } from '@shared/executors'
 import { placementChangeText, samePlace, type ChatPlacement } from '@shared/chatPlacement'
 import { STOP_MARKER_TOKEN, type StopMarkKind } from '@shared/chatStopMarker'
 import type { SessionStopReason } from '@shared/sessionStop'
 import { stopMarkerKind } from '@renderer/utils/conversationHistory'
+import { handoffDividerLabel } from '@renderer/utils/handoff'
 import type { ChatMessage } from '../../types'
 import { serializeError } from '@shared/diagnostics'
 import { diagEvent } from '@renderer/diagnostics/install'
@@ -82,6 +87,66 @@ export function createTurns(c: TurnsContext) {
     state.messages.splice(at, 0, line)
     notifyScroll()
     persistMessage(convId, line).catch(reportPersistFailure('folder change line'))
+  }
+
+  /** Record that the current turn's user dispatch was accepted by `brand`. */
+  function markTurnAccepted(convId: string, brand: AgentBrand, userMsgId?: string): void {
+    if (!convId || convId === DRAFT_KEY || isExecutorSessionId(convId)) return
+    ensureConvState(convId).acceptedTurn = { brand, userMsgId }
+  }
+
+  /**
+   * Advance `sessionIds[<brand>SyncedMsgId]` to `messageId` and persist it via
+   * `chatUpdateConversation` (spec-mid-chat-agent-handoff AH4, §3.2).
+   */
+  function advanceSyncWatermark(
+    convId: string,
+    brand: AgentBrand | undefined,
+    messageId: string | undefined
+  ): void {
+    if (!convId || convId === DRAFT_KEY || isExecutorSessionId(convId)) return
+    if (!brand || !messageId) return
+    const state = ensureConvState(convId)
+    const key = syncedMsgKey(brand)
+    const prev = state.chatSession.sessionIds ?? {}
+    if (prev[key] === messageId) return
+    const ids: Record<string, string> = { ...prev, [key]: messageId }
+    state.chatSession.sessionIds = ids
+    runConvWrite(convId, 'sync watermark', () =>
+      window.api.chatUpdateConversation(convId, { sessionIds: ids })
+    ).catch(reportPersistFailure('sync watermark'))
+  }
+
+  /**
+   * Insert and persist a standalone `role: 'system'` `handoff-divider` row
+   * immediately before `beforeMessageId` (spec-mid-chat-agent-handoff AH7).
+   */
+  function recordHandoffDivider(
+    convId: string,
+    part: HandoffDividerPart,
+    beforeMessageId?: string
+  ): void {
+    if (!convId || convId === DRAFT_KEY || isExecutorSessionId(convId)) return
+    const state = ensureConvState(convId)
+    const msg: ChatMessage = markRaw({
+      id: crypto.randomUUID(),
+      role: 'system',
+      content: handoffDividerLabel(part),
+      timestamp: new Date().toISOString(),
+      parts: [part]
+    })
+    const beforeIdx = beforeMessageId
+      ? state.messages.findIndex((m) => m.id === beforeMessageId)
+      : -1
+    const at =
+      beforeIdx !== -1
+        ? beforeIdx
+        : state.messages.at(-1)?.streaming
+          ? state.messages.length - 1
+          : state.messages.length
+    state.messages.splice(at, 0, msg)
+    if (convId === keyFor(_currentConvId.value)) notifyScroll()
+    persistMessage(convId, msg).catch(reportPersistFailure('handoff divider'))
   }
 
   function setClaudeSessionId(sessionId: string, terminalId?: string): void {
@@ -259,6 +324,17 @@ export function createTurns(c: TurnsContext) {
         if (reason === 'user' && prompted?.role === 'user') {
           mark = { kind: 'cancelled', at, after: prompted.id, convKey }
         }
+        // User stopped after dispatch was accepted, before any agent output was
+        // persisted: advance the brand watermark to the accepted user message (AH4).
+        if (owner.acceptedTurn && convKey !== DRAFT_KEY) {
+          const fallbackUserId = prompted?.role === 'user' ? prompted.id : undefined
+          advanceSyncWatermark(
+            convKey,
+            owner.acceptedTurn.brand,
+            owner.acceptedTurn.userMsgId ?? fallbackUserId
+          )
+          owner.acceptedTurn = null
+        }
       } else if (at !== -1 && reason === 'user') {
         mark = { kind: 'stopped', at: at + 1, after: msg.id, convKey }
       }
@@ -327,6 +403,9 @@ export function createTurns(c: TurnsContext) {
     bindChatWorktree,
     unbindChatWorktree,
     recordPlacement,
+    markTurnAccepted,
+    advanceSyncWatermark,
+    recordHandoffDivider,
     setClaudeSessionId,
     clearChat,
     removeLastTurn,

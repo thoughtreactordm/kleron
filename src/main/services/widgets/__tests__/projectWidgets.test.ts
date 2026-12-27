@@ -160,15 +160,20 @@ describe('project-local widgets', () => {
   it('refuses a widget folder symlinked out of .kleron/widgets', () => {
     const outside = path.join(h.home, 'elsewhere')
     writeWidget(outside, 'evil')
-    fs.symlinkSync(outside, path.join(project, '.kleron', 'widgets', 'evil'))
+    fs.symlinkSync(outside, path.join(project, '.kleron', 'widgets', 'evil'), 'junction')
     const result = find(scanWidgets(), `evil--${spaceWidgetKey('shop')}`)
     expect(result.ok).toBe(false)
     expect(result.error).toMatch(/symlink/)
   })
 
-  it('refuses a widget with a file symlinked out of its folder', () => {
+  it('refuses a widget with a file symlinked out of its folder', (ctx) => {
     fs.writeFileSync(path.join(h.home, 'secret'), 'secret')
-    fs.symlinkSync(path.join(h.home, 'secret'), path.join(widget, 'leak.txt'))
+    try {
+      fs.symlinkSync(path.join(h.home, 'secret'), path.join(widget, 'leak.txt'), 'file')
+    } catch {
+      // Windows without Developer Mode cannot create file symlinks.
+      ctx.skip()
+    }
     const result = find(scanWidgets(), ID)
     expect(result.ok).toBe(false)
     expect(result.error).toMatch(/outside the widget folder/)

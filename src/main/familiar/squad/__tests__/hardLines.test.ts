@@ -66,7 +66,7 @@ describe('self-modification (R3)', () => {
   })
 
   it('follows a link in the worktree to where it really points', () => {
-    fs.symlinkSync(familiars, path.join(wt, 'sneaky'))
+    fs.symlinkSync(familiars, path.join(wt, 'sneaky'), 'junction')
     expect(decide({ tool: 'Write', input: { file_path: 'sneaky/pip.md' } })).toBe(false)
   })
 

@@ -46,7 +46,7 @@
           size="sm"
           variant="subtle"
           color="neutral"
-          class="ml-0.5 shrink-0 self-center font-mono"
+          class="ml-0.5 shrink-0 self-center tabular-nums"
         />
         <!-- Result facts sit right-justified; takes no room once the row overflows. -->
         <span
@@ -61,7 +61,7 @@
           variant="subtle"
           size="sm"
           :ui="{ leadingIcon: 'animate-spin motion-reduce:animate-none' }"
-          class="shrink-0 self-center font-mono tabular-nums"
+          class="shrink-0 self-center tabular-nums"
         />
         <UBadge
           v-else-if="terminalBadge"
@@ -70,7 +70,7 @@
           :color="terminalBadge.color"
           variant="subtle"
           size="sm"
-          class="shrink-0 self-center font-mono tabular-nums"
+          class="shrink-0 self-center tabular-nums"
         />
         <template
           v-for="(fact, i) in facts"
@@ -83,12 +83,12 @@
             :color="fact.color ?? 'neutral'"
             size="sm"
             variant="subtle"
-            class="shrink-0 self-center font-mono"
+            class="shrink-0 self-center tabular-nums"
           />
           <!-- Trailing detail (last output line, card title) gives way first. -->
           <span
             v-else
-            class="min-w-0 shrink-[4] truncate font-mono text-xs text-dimmed"
+            class="min-w-0 shrink-[4] truncate text-xs text-muted"
             :title="fact.title"
           >
             {{ fact.label }}

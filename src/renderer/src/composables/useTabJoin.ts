@@ -70,7 +70,9 @@ export function useTabJoin(
   triggerClass: ComputedRef<string | string[]>
 } {
   const join = ref<TabJoin | null>(null)
+  const closing = ref(false)
   const isOpen = computed(() => !!active())
+  const joinedOpen = computed(() => isOpen.value || closing.value)
 
   // Floating UI places the wrapper asynchronously, after mount and on each resize. Before the
   // first placement, wait two frames so an unplaced wrapper never flashes; after it, measure on
@@ -208,16 +210,77 @@ export function useTabJoin(
         }
   }
 
+  // Retain the last measured join through a sheet's CSS exit animation so the
+  // bridge, seam, flares and tab corners fade out together instead of snapping
+  // apart on the first closing frame.
+  let closingContent: HTMLElement | null = null
+  let closingTimer: ReturnType<typeof setTimeout> | null = null
+  let watchSeq = 0
+
+  function finishClosing(): void {
+    if (closingContent) {
+      closingContent.removeEventListener('animationend', onCloseAnimationDone)
+      closingContent.removeEventListener('animationcancel', onCloseAnimationDone)
+      closingContent = null
+    }
+    if (closingTimer !== null) {
+      clearTimeout(closingTimer)
+      closingTimer = null
+    }
+    if (closing.value) {
+      closing.value = false
+      if (!isOpen.value) join.value = null
+    }
+  }
+
+  function onCloseAnimationDone(e: AnimationEvent): void {
+    if (e.target !== closingContent) return
+    finishClosing()
+  }
+
+  function hasCloseAnimation(el: HTMLElement): boolean {
+    if (!el.isConnected) return false
+    const style = getComputedStyle(el)
+    return Boolean(style.animationName && style.animationName !== 'none')
+  }
+
   watch(active, async (value) => {
+    const run = ++watchSeq
     cancelScheduled()
-    join.value = null
+    const prevContent = observedContent
     observe(null, null, null)
-    if (!value) return
+    if (value) {
+      finishClosing()
+      join.value = null
+      await nextTick()
+      if (run !== watchSeq) return
+      afterPlacement()
+      return
+    }
+    if (!join.value || !prevContent) {
+      finishClosing()
+      join.value = null
+      return
+    }
+    closing.value = true
     await nextTick()
-    afterPlacement()
+    if (run !== watchSeq) return
+    if (
+      prevContent.isConnected &&
+      prevContent.dataset.state === 'closed' &&
+      hasCloseAnimation(prevContent)
+    ) {
+      closingContent = prevContent
+      prevContent.addEventListener('animationend', onCloseAnimationDone)
+      prevContent.addEventListener('animationcancel', onCloseAnimationDone)
+      closingTimer = setTimeout(finishClosing, 300)
+    } else {
+      finishClosing()
+    }
   })
   onScopeDispose(() => {
     cancelScheduled()
+    finishClosing()
     observe(null, null, null)
   })
 
@@ -250,7 +313,7 @@ export function useTabJoin(
    * joined edge can carry its tint into the tab.
    */
   const triggerClass = computed(() => {
-    if (!isOpen.value) return ''
+    if (!joinedOpen.value) return ''
     const side = join.value?.side ?? defaultSide()
     const atStart = join.value ? joinsAtStart(join.value) : side === 'left' || side === 'right'
     return [

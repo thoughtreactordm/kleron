@@ -125,7 +125,6 @@
             variant="subtle"
             color="neutral"
             size="sm"
-            class="font-mono"
           />
           <UButton
             v-if="store.hasProject"

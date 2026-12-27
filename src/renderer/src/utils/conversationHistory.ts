@@ -1,27 +1,11 @@
 import { STOP_MARKER_LABEL, STOP_MARKER_TOKEN, type StopMarkKind } from '@shared/chatStopMarker'
+import {
+  NO_OUTPUT_PLACEHOLDER,
+  TOOL_CALLS_ONLY_PLACEHOLDER,
+  agentContentForHistory
+} from '@shared/chatTranscript'
 
-/**
- * Returns the turns before the current send, dropping the trailing user message and any empty
- * agent placeholder. Without this, a new chat is handed its own first message as an interrupted
- * previous session. With no user message, the input is returned unchanged.
- */
-/** Bubble text Kleron writes when a finished turn captured no text or parts. */
-export const NO_OUTPUT_PLACEHOLDER = 'Agent completed with no text output.'
-/** Bubble text Kleron writes when a finished turn captured only tool calls. */
-export const TOOL_CALLS_ONLY_PLACEHOLDER = 'Agent completed (tool calls only — no text response).'
-
-/**
- * The placeholders are Kleron's words, not the agent's. Replayed verbatim, they would make the
- * model believe it said nothing when the client really lost the reply, so they are marked as lost
- * instead.
- */
-export function agentContentForHistory(content: string): string {
-  if (content === NO_OUTPUT_PLACEHOLDER) {
-    return '[output lost by client: Kleron did not capture this reply]'
-  }
-  if (content === TOOL_CALLS_ONLY_PLACEHOLDER) return '[tool calls only, no text reply]'
-  return content
-}
+export { NO_OUTPUT_PLACEHOLDER, TOOL_CALLS_ONLY_PLACEHOLDER, agentContentForHistory }
 
 export type { StopMarkKind }
 

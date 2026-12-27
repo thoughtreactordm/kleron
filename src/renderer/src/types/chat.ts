@@ -40,6 +40,8 @@ export interface ChatMessage {
    * `kleron_ask_user` tool instead of having intent scraped from prose.
    */
   brand?: AgentBrand
+  /** Model id that produced this agent message (e.g. 'claude-sonnet-4-6', 'gpt-5.4'). */
+  model?: string
   /** Structured message parts — used for agent messages with rich content. */
   parts?: ChatMessagePart[]
   streaming?: boolean

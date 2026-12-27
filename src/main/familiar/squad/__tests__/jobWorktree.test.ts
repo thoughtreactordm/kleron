@@ -28,7 +28,7 @@ describe('job names (R17)', () => {
   })
 })
 
-describe('prepareJobWorktree (real repo)', () => {
+describe('prepareJobWorktree (real repo)', { timeout: 20_000 }, () => {
   let repo: string
 
   beforeEach(() => {

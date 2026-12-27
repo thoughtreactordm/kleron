@@ -131,7 +131,7 @@ describe('squad worktree hooks (R3): the pre-push hook', () => {
     const before = path.join(repo, '.git', 'hooks')
     await releaseSquadHooks(wt)
     expect(squadWorktreeOf(wt)).toBeNull()
-    expect(git(wt, 'rev-parse', '--git-path', 'hooks')).toBe(before)
+    expect(path.resolve(git(wt, 'rev-parse', '--git-path', 'hooks'))).toBe(before)
     expect(push(wt, 'origin', 'HEAD:main')).toMatchObject({ ok: true })
     // Again is a no-op.
     await releaseSquadHooks(wt)

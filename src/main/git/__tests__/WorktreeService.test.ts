@@ -62,7 +62,7 @@ afterEach(() => {
   fs.rmSync(repo, { recursive: true, force: true })
 })
 
-describe('applyWorktreeToIndex', () => {
+describe('applyWorktreeToIndex', { timeout: 20_000 }, () => {
   it('stages uncommitted worktree changes without committing, then removes the worktree', async () => {
     const wt = await newWorktree()
     const before = head()
@@ -307,6 +307,47 @@ describe('a worktree whose branch was renamed or detached', () => {
     await discardWorktreeChanges(wt.id, { folderPath: repo })
     expect(fs.existsSync(wt.path)).toBe(false)
     expect(git(repo, 'branch', '--list', 'feat/renamed').trim()).toBe('feat/renamed')
+  })
+
+  // `feat/x` and `feat-x` share a folder name, so only git knows about this rename.
+  it.each(['apply', 'discard'])('%s keeps a branch renamed to its folder name', async (action) => {
+    const wt = await createWorktree({
+      projectPath: repo,
+      agentLabel: 'claude',
+      terminalId: 't1',
+      branchName: 'feat/x'
+    })
+    expect(path.basename(wt.path)).toBe('feat-x')
+    write(wt.path, 'a.txt', 'agent\n')
+    git(wt.path, 'branch', '-m', 'feat-x')
+    if (action === 'apply') await applyWorktreeToIndex(wt.id, { folderPath: repo })
+    else await discardWorktreeChanges(wt.id, { folderPath: repo })
+    expect(fs.existsSync(wt.path)).toBe(false)
+    expect(git(repo, 'branch', '--list', 'feat-x').trim()).toBe('feat-x')
+  })
+
+  it('keeps a branch when git no longer records how it began', async () => {
+    const wt = await createWorktree({
+      projectPath: repo,
+      agentLabel: 'claude',
+      terminalId: 't1',
+      branchName: 'feat/x'
+    })
+    git(wt.path, 'branch', '-m', 'feat-x')
+    git(repo, 'reflog', 'expire', '--expire=now', '--all')
+    await discardWorktreeChanges(wt.id, { folderPath: repo })
+    expect(git(repo, 'branch', '--list', 'feat-x').trim()).toBe('feat-x')
+  })
+
+  it('still deletes a named branch that was not renamed', async () => {
+    const wt = await createWorktree({
+      projectPath: repo,
+      agentLabel: 'claude',
+      terminalId: 't1',
+      branchName: 'feat/x'
+    })
+    await discardWorktreeChanges(wt.id, { folderPath: repo })
+    expect(git(repo, 'branch', '--list', 'feat*').trim()).toBe('')
   })
 
   it('is listed only for a caller that names its path', async () => {

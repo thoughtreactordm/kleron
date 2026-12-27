@@ -7,6 +7,7 @@
 
 @import 'tailwindcss';
 @import '@nuxt/ui';
+@source '../../../../scripts/nuxtUiOptions.ts';
 @import 'dockview-vue/dist/styles/dockview.css';
 
 /* Theme token layer → Tailwind / Nuxt UI variables. After every library sheet. */
@@ -51,6 +52,63 @@
 }
 :is(.fx-overlay.fx-sheet-top, .fx-overlay:has(.fx-join[data-fx-join-side='top'])) {
   --tw-shadow: var(--shadow-sheet-top);
+}
+
+/*
+ * Tab-joined peek sheets (PeekPopover): glide out along the join axis with a
+ * smooth ease-in-out opacity ramp instead of Nuxt UI's scale-in/out, which pulls
+ * TabJoinSeam's bridge and flares off the trigger edge. Unlayered so it beats
+ * Nuxt UI's layered popover animations; keyed on Reka's data-side so collision
+ * flips glide the right way.
+ */
+.peek-sheet {
+  --peek-dx: 0px;
+  --peek-dy: 0px;
+}
+.peek-sheet[data-side='right'] {
+  --peek-dx: -8px;
+}
+.peek-sheet[data-side='left'] {
+  --peek-dx: 8px;
+}
+.peek-sheet[data-side='top'] {
+  --peek-dy: 8px;
+}
+.peek-sheet[data-side='bottom'] {
+  --peek-dy: -8px;
+}
+
+@keyframes peek-sheet-in {
+  from {
+    opacity: 0;
+    transform: translate(var(--peek-dx), var(--peek-dy));
+  }
+  to {
+    opacity: 1;
+    transform: translate(0, 0);
+  }
+}
+
+@keyframes peek-sheet-out {
+  from {
+    opacity: 1;
+    transform: translate(0, 0);
+  }
+  to {
+    opacity: 0;
+    transform: translate(calc(var(--peek-dx) * 0.75), calc(var(--peek-dy) * 0.75));
+  }
+}
+
+.peek-sheet-pending {
+  opacity: 0;
+  animation: none !important;
+}
+.peek-sheet-ready[data-state='open'] {
+  animation: peek-sheet-in 200ms cubic-bezier(0.4, 0, 0.2, 1) backwards;
+}
+.peek-sheet-ready[data-state='closed'] {
+  animation: peek-sheet-out 150ms cubic-bezier(0.4, 0, 0.2, 1) both;
 }
 
 /*
@@ -623,26 +681,23 @@ html:not(.dark) {
 }
 
 :is(
-    .focus-visible\:outline-3:focus-visible,
-    .has-focus-visible\:outline-3:has(:focus-visible),
-    .has-\[textarea\:focus-visible\]\:outline-3:has(textarea:focus-visible),
-    .has-\[\[contenteditable\]\:focus-visible\]\:outline-3:has([contenteditable]:focus-visible),
-    .has-\[\>a\:focus-visible\]\:outline-3:has(> a:focus-visible)
-  ) {
+  .focus-visible\:outline-3:focus-visible,
+  .has-focus-visible\:outline-3:has(:focus-visible),
+  .has-\[textarea\:focus-visible\]\:outline-3:has(textarea:focus-visible),
+  .has-\[\[contenteditable\]\:focus-visible\]\:outline-3:has([contenteditable]:focus-visible),
+  .has-\[\>a\:focus-visible\]\:outline-3:has(> a:focus-visible)
+) {
   outline-width: 1px;
   outline-color: var(--ui-primary);
   outline-offset: -1px;
 }
 
 :is(
-    .bg-primary,
-    .fx-solid,
-    .fx-switch-track[data-state='checked'],
-    .fx-check[data-state='checked']
-  ):is(
-    .focus-visible\:outline-3:focus-visible,
-    .has-focus-visible\:outline-3:has(:focus-visible)
-  ) {
+  .bg-primary,
+  .fx-solid,
+  .fx-switch-track[data-state='checked'],
+  .fx-check[data-state='checked']
+):is(.focus-visible\:outline-3:focus-visible, .has-focus-visible\:outline-3:has(:focus-visible)) {
   outline-color: var(--ui-text-inverted);
   outline-offset: -2px;
 }

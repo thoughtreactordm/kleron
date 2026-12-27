@@ -3,15 +3,25 @@
 // (`upToMessageId`) plus its summary. Pure: the session supplies the model and store
 // (`CheckpointDeps`).
 
+import { isHttpAgenticBrand } from '../../../shared/adapters'
+import { isAgentBrand } from '../../../shared/adapters/types'
 import { plainDistill, type DistillMessage } from '../../../shared/chatDistill'
 import {
   CHARS_PER_TOKEN,
   clipTranscriptText,
+  estimateTokens,
   formatTranscript
 } from '../../../shared/chatTranscript'
 import type { ChatMessagePart, ChatMessageRole } from '../../../shared/chat'
 import type { CompactionTrigger } from '../../../shared/streamEvents'
+import {
+  findLatestPlanKey,
+  formatHandoffMessage,
+  type HandoffFormatOptions
+} from '../../services/chatHandoffFormat'
 import { TOOL_IMAGES_PREFIX, type ChatMessage } from './request'
+
+export { estimateTokens }
 
 /** Stage 1 starts once the estimated prompt reaches this share of the window. */
 export const PRUNE_RATIO = 0.6
@@ -401,6 +411,17 @@ export interface StoredChatMessage {
   role: ChatMessageRole
   content: string
   parts?: readonly ChatMessagePart[]
+  agentBrand?: string | null
+  agentLabel?: string | null
+  unfinished?: true
+}
+
+export interface HydrateHistoryOptions {
+  /**
+   * Formatter used for non-HTTP assistant turns carrying structured parts
+   * (spec-mid-chat-agent-handoff AH6). Defaults to `formatHandoffMessage`.
+   */
+  formatAssistantMessage?: (msg: StoredChatMessage, opts?: HandoffFormatOptions) => string
 }
 
 /** A hydrated user turn and the stored message it came from. */
@@ -410,29 +431,42 @@ export interface HydratedHistory {
   userTurnIds: Map<ChatMessage, string>
 }
 
+function isNonHttpAssistant(m: StoredChatMessage): boolean {
+  if (m.role !== 'agent') return false
+  if (!m.agentBrand) return true
+  return !(isAgentBrand(m.agentBrand) && isHttpAgenticBrand(m.agentBrand))
+}
+
 /**
  * Rebuilds the talk from the stored chat: the latest checkpoint's summary, then the messages after
  * the one it covers up to. A trailing unanswered user message is left off, since it is the turn
- * being sent. Same-role neighbours merge; tool exchanges aren't stored, so the replay is the talk
- * alone.
+ * being sent. Same-role neighbours merge, so roles alternate as providers expect. Turns from non-HTTP
+ * brands replay their structured parts (tools, diffs, plans, artifacts) through the handoff formatter.
  */
 export function hydrateHistory(
   stored: readonly StoredChatMessage[],
-  checkpoint?: { upToMessageId: string; summary: string } | null
+  checkpoint?: { upToMessageId: string; summary: string } | null,
+  opts?: HydrateHistoryOptions
 ): HydratedHistory {
   const at = checkpoint ? stored.findIndex((m) => m.id === checkpoint.upToMessageId) : -1
   const after = at >= 0 ? stored.slice(at + 1) : stored
   const messages: ChatMessage[] = at >= 0 ? [checkpointMessage(checkpoint!.summary)] : []
   const userTurnIds = new Map<ChatMessage, string>()
+  const formatAssistant = opts?.formatAssistantMessage ?? formatHandoffMessage
+  const latestPlanKey = findLatestPlanKey(after)
+
   for (const m of after) {
-    if (m.role === 'system' || !m.content.trim()) continue
+    if (m.role === 'system' || m.unfinished) continue
+    const usePartFormatter = Boolean(m.parts?.length && isNonHttpAssistant(m))
+    const text = usePartFormatter ? formatAssistant(m, { latestPlanKey }) : m.content
+    if (!text.trim()) continue
     const role = m.role === 'user' ? 'user' : 'assistant'
     const last = messages.at(-1)
     if (last && last.role === role) {
-      last.content = `${last.content}\n\n${m.content}`
+      last.content = `${last.content}\n\n${text}`
       continue
     }
-    const msg: ChatMessage = { role, content: m.content }
+    const msg: ChatMessage = { role, content: text }
     messages.push(msg)
     if (role === 'user') userTurnIds.set(msg, m.id)
   }

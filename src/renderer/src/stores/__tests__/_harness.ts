@@ -1,6 +1,9 @@
 import { vi } from 'vitest'
 import { createPinia, disposePinia, setActivePinia, type Pinia } from 'pinia'
 import type { StreamEvent, StreamEventType, AgentCostData } from '@shared/streamEvents'
+import type { BuildHandoffRequest, BuildHandoffResult } from '@shared/chatHandoff'
+import { stopMarkerKind } from '@renderer/utils/conversationHistory'
+import { agentContentForHistory } from '@shared/chatTranscript'
 import { atHub } from '@renderer/composables/hubState'
 import { shownSpaceId } from '@renderer/composables/spaceScope'
 import { useAppStore } from '@renderer/stores/app'
@@ -123,6 +126,65 @@ export function createApiMock(): ApiMock {
     chatSetConversationGroup: vi.fn(async () => {}),
     chatRecordCompaction: vi.fn(async () => 1),
     chatUpdateCompactionCheckpoint: vi.fn(async () => ({ ok: true })),
+    chatBuildHandoffContext: vi.fn(
+      async (req: BuildHandoffRequest): Promise<BuildHandoffResult> => {
+        const raw = (await api.chatGetMessages(req.conversationId)) as Array<{
+          id: string
+          role: string
+          content: string
+          agentLabel?: string
+          brand?: BuildHandoffResult['fromBrand']
+          unfinished?: boolean
+        }>
+        let sliced = Array.isArray(raw) ? raw : []
+        if (req.excludeFromMessageId) {
+          const cutAt = sliced.findIndex((m) => m.id === req.excludeFromMessageId)
+          if (cutAt >= 0) sliced = sliced.slice(0, cutAt)
+        }
+        const clean = sliced.filter(
+          (m) => !m.unfinished && !stopMarkerKind(m) && (m.role === 'user' || m.role === 'agent')
+        )
+        let isDelta = false
+        let working = clean
+        if (req.sinceMessageId) {
+          const sinceIdx = clean.findIndex((m) => m.id === req.sinceMessageId)
+          if (sinceIdx >= 0) {
+            isDelta = true
+            working = clean.slice(sinceIdx + 1)
+          }
+        }
+        const turns = working
+          .map((m) =>
+            m.role === 'user'
+              ? `    <user>${m.content}</user>`
+              : `    <assistant agent="${m.agentLabel ?? 'Assistant'}">\n${agentContentForHistory(m.content)}\n    </assistant>`
+          )
+          .filter((line) => line.trim())
+        if (turns.length === 0) {
+          return {
+            prefix: '',
+            mode: isDelta ? 'delta' : 'verbatim',
+            turnsIncluded: 0,
+            estimatedTokens: 0,
+            usedCheckpoint: false
+          }
+        }
+        const lastAgent = [...working].reverse().find((m) => m.role === 'agent')
+        const fromLabel = lastAgent?.agentLabel ?? 'previous agent'
+        const prefix = isDelta
+          ? `<intervening_turns agents="${fromLabel}" turns="${turns.length}">\n${turns.join('\n')}\n</intervening_turns>`
+          : `<conversation_handoff from="${fromLabel}" to="${req.targetAgentLabel}" turns="${turns.length}">\n  <transcript>\n${turns.join('\n')}\n  </transcript>\n</conversation_handoff>`
+        return {
+          prefix,
+          mode: isDelta ? 'delta' : 'verbatim',
+          turnsIncluded: turns.length,
+          estimatedTokens: Math.ceil(prefix.length / 4),
+          usedCheckpoint: false,
+          fromAgentLabel: fromLabel,
+          ...(lastAgent?.brand && { fromBrand: lastAgent.brand })
+        }
+      }
+    ),
 
     storeGet: vi.fn(async () => null as unknown),
     storeSet: vi.fn(async () => {}),

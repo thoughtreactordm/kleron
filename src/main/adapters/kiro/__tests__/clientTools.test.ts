@@ -26,7 +26,7 @@ const outside = join(base, 'outside')
 mkdirSync(ws)
 mkdirSync(outside)
 writeFileSync(join(outside, 'secret.txt'), 'nope')
-symlinkSync(outside, join(ws, 'escape'))
+symlinkSync(outside, join(ws, 'escape'), 'junction')
 
 afterAll(() => rmSync(base, { recursive: true, force: true }))
 

@@ -81,7 +81,7 @@
             :rows="16"
             :maxrows="24"
             autoresize
-            class="w-full font-mono"
+            class="w-full"
             :disabled="saving"
           />
         </UFormField>

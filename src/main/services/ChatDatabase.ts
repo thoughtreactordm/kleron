@@ -939,6 +939,8 @@ interface MessageRow {
   terminalId: string | null
   agentLabel: string | null
   agentIcon: string | null
+  agent_brand: string | null
+  agent_model: string | null
   sortOrder: number
   unfinished: number
 }
@@ -966,6 +968,8 @@ function rowToMessage(row: MessageRow, partRows: MessagePartRow[]): PersistedCha
     terminalId: row.terminalId,
     agentLabel: row.agentLabel,
     agentIcon: row.agentIcon,
+    agentBrand: row.agent_brand ?? null,
+    agentModel: row.agent_model ?? null,
     sortOrder: row.sortOrder,
     ...(row.unfinished ? { unfinished: true } : {}),
     parts: partRows.map(partRowToPart)
@@ -988,8 +992,8 @@ function insertMessageRow(
 ): void {
   stmt(
     db,
-    `INSERT INTO messages (id, conversationId, role, content, displayContent, timestamp, terminalId, agentLabel, agentIcon, sortOrder, unfinished)
-     VALUES (@id, @conversationId, @role, @content, @displayContent, @timestamp, @terminalId, @agentLabel, @agentIcon, @sortOrder, @unfinished)`
+    `INSERT INTO messages (id, conversationId, role, content, displayContent, timestamp, terminalId, agentLabel, agentIcon, agent_brand, agent_model, sortOrder, unfinished)
+     VALUES (@id, @conversationId, @role, @content, @displayContent, @timestamp, @terminalId, @agentLabel, @agentIcon, @agentBrand, @agentModel, @sortOrder, @unfinished)`
   ).run({
     id: input.id,
     conversationId,
@@ -1000,6 +1004,8 @@ function insertMessageRow(
     terminalId: input.terminalId ?? null,
     agentLabel: input.agentLabel ?? null,
     agentIcon: input.agentIcon ?? null,
+    agentBrand: input.agentBrand ?? null,
+    agentModel: input.agentModel ?? null,
     sortOrder,
     unfinished
   })
@@ -1108,6 +1114,8 @@ export function createMessage(
         terminalId: input.terminalId ?? null,
         agentLabel: input.agentLabel ?? null,
         agentIcon: input.agentIcon ?? null,
+        agentBrand: input.agentBrand ?? null,
+        agentModel: input.agentModel ?? null,
         sortOrder,
         parts: input.parts ?? []
       }
@@ -1125,6 +1133,8 @@ export function createMessage(
     terminalId: input.terminalId ?? null,
     agentLabel: input.agentLabel ?? null,
     agentIcon: input.agentIcon ?? null,
+    agentBrand: input.agentBrand ?? null,
+    agentModel: input.agentModel ?? null,
     sortOrder,
     parts: input.parts ?? []
   }

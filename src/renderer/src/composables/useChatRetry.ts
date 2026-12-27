@@ -190,7 +190,7 @@ export function useChatRetry(opts: ChatRetryOptions): ChatRetry {
     }
 
     const images = retryImages(userMsg)
-    chatStore.startAgentMessage(terminalId, agent.label, agent.icon, agent.model ?? '')
+    chatStore.startAgentMessage(terminalId, agent.label, agent.icon, agent.model ?? '', agent.brand)
     const sent = await window.api.claudeStreamSendUser(convId, retryContent, images)
     if (!sent) {
       chatStore.completeAgentMessage(terminalId, true, 'error')

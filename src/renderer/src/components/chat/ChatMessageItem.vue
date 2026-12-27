@@ -46,6 +46,13 @@
     :message-id="msg.id"
   />
 
+  <!-- A mid-chat agent handoff (spec-mid-chat-agent-handoff AH7) -->
+  <HandoffDividerRow
+    v-else-if="msg.role === 'system' && handoffPart"
+    :data-message-id="msg.id"
+    :part="handoffPart"
+  />
+
   <div
     v-else-if="msg.role === 'system'"
     :data-message-id="msg.id"
@@ -148,6 +155,7 @@ import SquadJobBrief from './squad/SquadJobBrief.vue'
 import VerifyStuckRow from './VerifyStuckRow.vue'
 import TurnCutOffRow from './TurnCutOffRow.vue'
 import CompactionDividerRow from './CompactionDividerRow.vue'
+import HandoffDividerRow from './HandoffDividerRow.vue'
 import { useUsageStore } from '@renderer/stores/usage'
 import { isJobBrief, useSquadJobChat } from '@renderer/composables/useSquadJobChat'
 
@@ -191,6 +199,13 @@ const compactionPart = computed(
     props.msg.parts?.find(
       (p): p is Extract<ChatMessagePart, { type: 'compaction-divider' }> =>
         p.type === 'compaction-divider'
+    ) ?? null
+)
+const handoffPart = computed(
+  () =>
+    props.msg.parts?.find(
+      (p): p is Extract<ChatMessagePart, { type: 'handoff-divider' }> =>
+        p.type === 'handoff-divider'
     ) ?? null
 )
 const usageStore = useUsageStore()

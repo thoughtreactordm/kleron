@@ -163,14 +163,12 @@
               color="primary"
               variant="subtle"
               size="sm"
-              class="font-mono"
             />
             <UBadge
               :label="item.mcp.serverName"
               color="neutral"
               variant="outline"
               size="sm"
-              class="font-mono"
             />
             <UBadge
               :label="mcpStatusLabel(item.mcp.state)"

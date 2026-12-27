@@ -2,6 +2,7 @@ import { invokeIpc, onIpc } from '../ipc'
 import type { AgentBrand } from '@shared/adapters/types'
 import type { AgentImageBlock } from '@shared/agentImages'
 import type { ChatDistillInput } from '@shared/chatDistill'
+import type { BuildHandoffRequest } from '@shared/chatHandoff'
 import type {
   ChatCreateTarget,
   ChatMessagesPage,
@@ -99,6 +100,7 @@ export const chatApi = {
     invokeIpc('chat:setConversationGroup', { conversationId, groupId }),
   chatRecordCompaction: (conversationId: string) =>
     invokeIpc('chat:recordCompaction', conversationId),
+  chatBuildHandoffContext: (req: BuildHandoffRequest) => invokeIpc('chat:buildHandoffContext', req),
   onChatGroupsChanged: (callback: () => void): (() => void) =>
     onIpc('chat:groups-changed', callback),
 

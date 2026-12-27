@@ -43,7 +43,7 @@
 
     <span
       v-if="showIdColumn"
-      class="type-micro w-16 shrink-0 truncate font-mono tabular-nums text-dimmed"
+      class="text-xs w-16 shrink-0 truncate font-medium tabular-nums text-toned"
       data-list-row-id
     >
       {{ card.workstreamId || '—' }}
@@ -194,7 +194,7 @@
         :class="['size-3.5 shrink-0', statusMeta.color]"
         aria-hidden="true"
       />
-      <span class="type-micro truncate text-muted">{{ statusTitle }}</span>
+      <span class="text-xs truncate text-muted">{{ statusTitle }}</span>
     </div>
 
     <div
@@ -208,11 +208,11 @@
           :style="workstreamDotStyle(workstream?.color)"
           aria-hidden="true"
         />
-        <span class="type-micro truncate font-medium text-toned">{{ card.workstream }}</span>
+        <span class="text-xs truncate font-medium text-toned">{{ card.workstream }}</span>
       </template>
       <span
         v-else
-        class="type-micro text-dimmed"
+        class="text-xs text-dimmed"
         >—</span
       >
     </div>

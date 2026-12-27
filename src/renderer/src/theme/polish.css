@@ -392,7 +392,7 @@ html:not(.dark):is([data-fx-depth='on'], [data-fx-sheen='on'])
 }
 /* Scope transition to buttons so switch/slider thumbs keep their slide transitions. */
 [data-fx-depth='on'] .fx-control.fx-raised {
-  transition-property: color, background-color, border-color, opacity, box-shadow;
+  transition-property: color, background-color, border-color, border-radius, opacity, box-shadow;
   transition-duration: var(--kleron-motion-duration, 150ms);
 }
 /* Light-mode resting neutral boundaries via --fx-edge so both ring-inset and border
@@ -453,7 +453,7 @@ html:not(.dark):is([data-fx-depth='on'], [data-fx-sheen='on'])
     .chat-card:has(.chat-card-header--clickable),
     .fx-raised:not(.fx-control, .fx-knob, .fx-tab-pill, .fx-tab-trigger)
   ) {
-  transition-property: color, background-color, border-color, opacity, box-shadow;
+  transition-property: color, background-color, border-color, border-radius, opacity, box-shadow;
   transition-duration: var(--kleron-motion-duration, 150ms);
 }
 [data-fx-depth='on']

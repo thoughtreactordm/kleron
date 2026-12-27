@@ -681,7 +681,8 @@ export function buildSegments(
       part.type === 'squad-ask-answer' ||
       part.type === 'verify-stuck' ||
       part.type === 'cut-off' ||
-      part.type === 'handoff-link'
+      part.type === 'handoff-link' ||
+      part.type === 'handoff-divider'
     ) {
       continue
     }

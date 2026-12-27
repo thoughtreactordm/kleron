@@ -21,8 +21,14 @@ const extra = join(base, 'extra')
 const outside = join(base, 'outside')
 for (const dir of [ws, extra, outside]) mkdirSync(dir)
 writeFileSync(join(outside, 'secret.txt'), 'nope')
-symlinkSync(outside, join(ws, 'escape'))
-symlinkSync(join(outside, 'secret.txt'), join(ws, 'secret-link.txt'))
+symlinkSync(outside, join(ws, 'escape'), 'junction')
+let hasFileSymlink = true
+try {
+  symlinkSync(join(outside, 'secret.txt'), join(ws, 'secret-link.txt'), 'file')
+} catch {
+  // Windows without Developer Mode cannot create file symlinks.
+  hasFileSymlink = false
+}
 
 afterAll(() => rmSync(base, { recursive: true, force: true }))
 
@@ -83,9 +89,11 @@ describe('evaluateKiroExecution', () => {
       expect(
         evaluateKiroExecution({ kind, path: join(ws, 'escape/secret.txt') }, roots).allow
       ).toBe(false)
-      expect(evaluateKiroExecution({ kind, path: join(ws, 'secret-link.txt') }, roots).allow).toBe(
-        false
-      )
+      if (hasFileSymlink) {
+        expect(
+          evaluateKiroExecution({ kind, path: join(ws, 'secret-link.txt') }, roots).allow
+        ).toBe(false)
+      }
     }
   })
 

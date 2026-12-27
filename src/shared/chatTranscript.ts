@@ -33,3 +33,21 @@ export function formatTranscript<T extends { content: string }>(
   }
   return blocks.join('\n\n')
 }
+
+/** Bubble text Kleron writes when a finished turn captured no text or parts. */
+export const NO_OUTPUT_PLACEHOLDER = 'Agent completed with no text output.'
+/** Bubble text Kleron writes when a finished turn captured only tool calls. */
+export const TOOL_CALLS_ONLY_PLACEHOLDER = 'Agent completed (tool calls only — no text response).'
+
+/**
+ * Normalize Kleron's synthetic empty-turn placeholders before replaying an
+ * assistant turn to another model, so the model does not mistake Kleron's
+ * fallback copy for its own words.
+ */
+export function agentContentForHistory(content: string): string {
+  if (content === NO_OUTPUT_PLACEHOLDER) {
+    return '[output lost by client: Kleron did not capture this reply]'
+  }
+  if (content === TOOL_CALLS_ONLY_PLACEHOLDER) return '[tool calls only, no text reply]'
+  return content
+}

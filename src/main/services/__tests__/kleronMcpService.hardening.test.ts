@@ -31,12 +31,14 @@ vi.mock(
   })
 )
 
+import { closeAllChatDatabases } from '../ChatDatabase'
 import { KleronMcpService, refuseRequest } from '../KleronMcpService'
 
 userData.dir = mkdtempSync(join(os.tmpdir(), 'kleron-mcp-hardening-'))
 const mcpDir = join(userData.dir, 'mcp')
 
 afterAll((): void => {
+  closeAllChatDatabases()
   rmSync(userData.dir, { recursive: true, force: true })
 })
 

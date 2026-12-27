@@ -133,7 +133,7 @@
                   size="xs"
                   trailing-icon="i-tabler-external-link"
                   :label="workstream.ticket.key || workstream.ticket.url"
-                  class="min-w-0 max-w-full px-0 font-mono"
+                  class="min-w-0 max-w-full px-0 font-medium tabular-nums"
                   :ui="{ label: 'truncate' }"
                   data-kanban-peek-ticket
                   @click="onOpenTicket"
@@ -155,8 +155,8 @@
                 :label="workstream.ticketKey"
                 color="neutral"
                 variant="subtle"
-                size="xs"
-                class="font-mono"
+                size="sm"
+                class="tabular-nums"
               />
             </div>
           </div>

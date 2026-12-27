@@ -35,7 +35,7 @@
       size="sm"
       variant="subtle"
       color="neutral"
-      class="ml-0.5 shrink-0 font-mono"
+      class="ml-0.5 shrink-0 tabular-nums"
     />
     <button
       v-if="cardIdFor(part)"

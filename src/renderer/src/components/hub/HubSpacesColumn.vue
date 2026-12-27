@@ -45,6 +45,7 @@
           :key="row.entry.id"
           :items="menuItems(row)"
           :content="{ onCloseAutoFocus: keepEditFocus }"
+          @update:open="onCardMenu(row.entry.id, $event)"
         >
           <div class="group relative">
             <SpacePeekPopover
@@ -52,28 +53,35 @@
               :current="row.entry.id === liveId"
               :here="false"
               hint="Click the card to switch"
-              :disabled="renamingId === row.entry.id"
+              :disabled="
+                renamingId === row.entry.id || menuId === row.entry.id || !strip.atHub.value
+              "
               @open="open(row)"
               @toggle-pin="strip.togglePin(row.entry.id)"
               @suspend="strip.suspend(row.entry.id)"
               @close="strip.close(row.entry.id)"
             >
-              <template #default="{ triggerRef, tabClass, open: peeking }">
+              <template #default="{ triggerRef, tabClass, open: peeking, dismiss }">
                 <!-- A div while renaming, since an input can't sit inside a button. The outer ring
                      holds in resting and peeking states so the card's top edge and inset Sheen rim
-                     stay pixel-aligned with the tab bridge and popover sheet. -->
+                     stay pixel-aligned with the tab bridge and popover sheet. Hover uses an opaque
+                     color-mix so the Hub backdrop never bleeds through before the peek joins. -->
                 <UButton
                   :ref="triggerRef"
                   :as="renamingId === row.entry.id ? 'div' : 'button'"
                   color="neutral"
                   variant="ghost"
-                  class="fx-card w-full flex-col items-stretch gap-1 rounded-xl ring bg-default px-3 py-2.5 pe-9 text-start transition-colors hover:bg-elevated/60"
+                  class="fx-card w-full flex-col items-stretch gap-1 rounded-xl ring bg-default px-3 py-2.5 pe-9 text-start transition-[color,background-color,border-color,border-radius,box-shadow] hover:bg-[color-mix(in_oklab,var(--ui-bg-elevated)_35%,var(--ui-bg))]"
                   :class="[
-                    peeking ? '' : row.space.attention.length ? 'ring-warning/40' : 'ring-default',
+                    peeking
+                      ? ''
+                      : row.space.attention.length
+                        ? 'ring-warning/40'
+                        : 'ring-default hover:ring-accented',
                     tabClass
                   ]"
                   :aria-current="row.entry.id === liveId ? 'true' : undefined"
-                  @click="open(row)"
+                  @click="onCardClick(row, dismiss)"
                 >
                   <span class="flex items-center gap-2">
                     <SpaceMark
@@ -165,6 +173,7 @@
               :items="menuItems(row)"
               :content="{ align: 'end', onCloseAutoFocus: keepEditFocus }"
               size="sm"
+              @update:open="onCardMenu(row.entry.id, $event)"
             >
               <UButton
                 icon="i-tabler-dots"
@@ -369,6 +378,11 @@ const filteredInactive = computed(() => {
   return q ? inactive.value.filter((r) => r.entry.name.toLowerCase().includes(q)) : inactive.value
 })
 
+function onCardClick(row: SpaceRowData, dismiss: () => void): Promise<void> {
+  dismiss()
+  return open(row)
+}
+
 async function open(row: SpaceRowData): Promise<void> {
   if (renamingId.value === row.entry.id) return
   // A live space is entered like a strip tile: shown warm, or rebuilt under the veil.
@@ -435,6 +449,12 @@ const emptyActions = computed<ButtonProps[]>(() => [
       ]
     : [])
 ])
+
+const menuId = ref<string | null>(null)
+function onCardMenu(id: string, open: boolean): void {
+  if (open) menuId.value = id
+  else if (menuId.value === id) menuId.value = null
+}
 
 function menuItems(row: SpaceRowData): ContextMenuItem[][] {
   return spaceMenu.items(row.space, {
