@@ -1,5 +1,5 @@
 /**
- * GENERATED, do not edit: written by `scripts/make-palettes.mjs` from tailwindcss 4.3.3. Change
+ * GENERATED, do not edit: written by `scripts/make-palettes.mjs` from tailwindcss 4.3.5. Change
  * the version and re-run `npm run palettes`; a hand edit becomes a second source of truth for
  * colours nobody chose.
  */

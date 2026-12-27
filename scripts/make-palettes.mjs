@@ -80,11 +80,9 @@ const ladder = (label, values) =>
   STEPS.map((step, i) => `  '${step}': ${values[i]}`).join(',\n') || label
 
 const out = `/**
- * Tailwind's colour ramps as data. GENERATED — do not edit.
- *
- * Written by \`scripts/make-palettes.mjs\` from tailwindcss ${version}. Change
- * Tailwind's version and re-run \`npm run palettes\`; editing this file by hand
- * makes it a second source of truth for colours nobody chose.
+ * GENERATED, do not edit: written by \`scripts/make-palettes.mjs\` from tailwindcss ${version}. Change
+ * the version and re-run \`npm run palettes\`; a hand edit becomes a second source of truth for
+ * colours nobody chose.
  */
 
 import type { RampStep, RampSteps } from './ramp'
@@ -106,25 +104,19 @@ ${ladder('lightness', lightness)}
 }
 
 /**
- * The same, across the ${neutrals.length} achromatic ramps — and a genuinely
- * different ladder: \`neutral-500\` sits at ${neutralLightness[5]} where the chromatic
- * mean is ${lightness[5]}.
- *
- * A grey seeded onto the chromatic ladder comes out far too light in the middle,
- * and since every surface and text weight is a step of the neutral ramp, the
- * result is body text that cannot reach 4.5:1 against its own background. Which
- * ladder a seed walks is therefore a correctness question, not a nicety.
+ * Mean lightness per step across the ${neutrals.length} achromatic ramps, a genuinely different ladder:
+ * \`neutral-500\` sits at ${neutralLightness[5]} where the chromatic mean is ${lightness[5]}. A grey seeded onto the chromatic
+ * ladder comes out far too light in the middle, so body text cannot reach 4.5:1 against its own
+ * background.
  */
 export const RAMP_NEUTRAL_LIGHTNESS: Readonly<Record<RampStep, number>> = {
 ${ladder('lightness', neutralLightness)}
 }
 
 /**
- * Mean chroma per step, expressed as a multiple of the ramp's own 500. Chroma
- * falls away towards both ends and holds nearly flat across 500–600, because
- * very light and very dark colours alike run out of gamut to be saturated in.
- * That is why the seed is pinned at 500: it is where a ramp carries the most
- * chroma, so it is where the colour the operator pasted survives intact.
+ * Mean chroma per step, as a multiple of the ramp's own 500. Chroma falls away towards both ends,
+ * so the seed is pinned at 500, where a ramp carries the most chroma and the operator's pasted
+ * colour survives intact.
  */
 export const RAMP_CHROMA_SCALE: Readonly<Record<RampStep, number>> = {
 ${ladder('chroma', chromaScale)}
