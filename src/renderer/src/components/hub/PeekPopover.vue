@@ -29,7 +29,8 @@
     <slot
       :trigger-ref="setTrigger"
       :tab-class="tabClass"
-      :open="open || pinned"
+      :open="open || pinned || joined"
+      :dismiss="dismiss"
     />
 
     <template #content>
@@ -87,12 +88,19 @@ const props = defineProps<{
 const emit = defineEmits<{ peek: [open: boolean] }>()
 const pinned = defineModel<boolean>('pinned', { default: false })
 
-// Closing the pinned sheet with the pointer still on the trigger shouldn't
-// bring the peek straight back: it waits until the pointer leaves.
+// Closing the pinned sheet or clicking through a trigger shouldn't leave the
+// peek open or bring it straight back while the pointer rests on the trigger:
+// it stays shut until the pointer leaves.
 const quiet = ref(false)
 watch(pinned, (now, was) => {
   if (was && !now) quiet.value = true
 })
+
+function dismiss(): void {
+  quiet.value = true
+  open.value = false
+}
+defineExpose({ dismiss })
 
 const held = computed(() => !!props.disabled || pinned.value || quiet.value)
 
@@ -167,6 +175,12 @@ const {
   () => (pinned.value ? pinnedBody : sheetBody).value?.parentElement
 )
 
+const joined = computed(() => Boolean(join.value))
+// Skip the exit animation when held shut by a click-through, menu, rename or
+// Hub exit so the trigger drops its flat tab edge immediately instead of holding
+// it through a view transition.
+const immediateDismiss = computed(() => !!props.disabled || quiet.value)
+
 // The shadow falls away from the tab, on whichever side the sheet landed.
 // `fx-sheet-*` pairs with main.css (flat directional `--tw-shadow`) and
 // theme/polish.css (Depth directional `--fx-drop` / `--fx-float`) before
@@ -177,8 +191,12 @@ const SHEET_SHADOW = {
   top: 'fx-sheet-top',
   bottom: ''
 } as const
+// Hold the sheet invisible for the two frames Floating UI takes to place it,
+// then glide and fade it out along the join axis (`.peek-sheet-*` in main.css).
+// The trigger starts flattening its joined corners immediately on open so they
+// meet the bridge cleanly as the sheet emerges.
 const sheetClass = computed(
   () =>
-    `relative overflow-visible ${SHEET_SHADOW[join.value?.side ?? props.side ?? 'right']} ${sheetCornerClass.value}`
+    `relative overflow-visible peek-sheet ${SHEET_SHADOW[join.value?.side ?? props.side ?? 'right']} ${sheetCornerClass.value} ${joined.value && !immediateDismiss.value ? 'peek-sheet-ready' : 'peek-sheet-pending'}`
 )
 </script>
