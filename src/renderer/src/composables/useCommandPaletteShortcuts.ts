@@ -5,8 +5,8 @@ import type { ShortcutAction } from '@shared/shortcuts'
 
 /**
  * Command-palette open shortcuts, shared so the main window and every pop-out bind the same keys.
- * Returns `handleKeydown(e)`, which opens the palette in the matching mode and reports whether it
- * consumed the event. Other shortcuts stay in App.vue.
+ * The main window calls `handleKeydown` inline, ahead of its own shortcuts, to keep the ordering;
+ * `PopoutShell` registers it as a capture listener.
  */
 export const COMMAND_PALETTE_MODES: ReadonlyArray<readonly [ShortcutAction, CommandPaletteMode]> = [
   ['commandPalette.toggle', 'command'],

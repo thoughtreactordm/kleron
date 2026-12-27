@@ -4,7 +4,7 @@ import { notifyError } from '@renderer/utils/notifyError'
 
 // Sticky-bottom has two signals: a message appended, and the thread growing after mount (Shiki
 // cards grow up to ~280px). Only a user's scroll input unsticks it, since layout shifts also fire
-// scroll events.
+// scroll events; returning within the threshold re-sticks it.
 const STICKY_THRESHOLD = 200
 /** Distance from the bottom at which the jump-to-latest button shows. */
 const JUMP_THRESHOLD = 100

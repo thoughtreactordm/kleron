@@ -25,9 +25,9 @@
 
 <script setup lang="ts">
 /**
- * Icon-only `UButton` that always has an accessible name: `label` is both the `aria-label` and the
- * tooltip text, so they cannot drift apart. `tooltip: false` skips the `UTooltip` instance rather
- * than hiding it. `hit-target` (main.css) gives compact buttons a 24x24 px hit area (WCAG 2.5.8).
+ * Icon-only `UButton` whose `label` is both the `aria-label` and the tooltip text, so they cannot
+ * drift apart. `tooltip: false` skips the `UTooltip` instance: bind it to a hover flag where the
+ * button repeats many times. `hit-target` (main.css) gives a 24x24 px hit area (WCAG 2.5.8).
  */
 import type { ButtonProps, TooltipProps } from '@nuxt/ui'
 import { computed, useTemplateRef } from 'vue'

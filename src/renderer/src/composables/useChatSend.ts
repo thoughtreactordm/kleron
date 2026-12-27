@@ -328,9 +328,9 @@ export function useChatSend() {
         const switchedAgent = isAgentSwitchFrom(prevAgent, agent) || agentChanged
         const fromAttr = fromAttributionOf(prevAgent, live?.brand)
 
-        // Claude's start() confirms a resume before it returns, so it can't wait for init here:
-        // the CLI emits init only after the first user message. That wait always timed out and
-        // replayed the whole history into a session that already had it.
+        // Claude's start() confirms a resume before it returns. Don't wait for init here: the CLI
+        // emits it only after the first user message, so that wait always timed out and replayed
+        // the whole history into a session that already had it.
         const confirmsResume = effectiveBrand === 'claude'
         // Kiro's start() reports the session id it landed on, so that event says whether the
         // resume held. Muse ACP sessions share that start()-time loadSession. Other brands resume

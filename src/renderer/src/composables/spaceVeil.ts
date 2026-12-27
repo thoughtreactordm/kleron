@@ -1,6 +1,6 @@
-// Veil for cold returns. Rebuilding a cold space's grid blocks the main thread for a few hundred
-// ms, so a veil styled like the boot splash goes up first, over a blurred backdrop of the space
-// being left, and lifts once the grid settles. Warm returns never veil.
+// Veil for cold returns: rebuilding a cold space's grid blocks the main thread for a few hundred
+// ms, so a veil goes up first and lifts once the grid settles. Warm returns never veil. Keep this
+// free of Pinia and .vue imports so node-only tests can use it.
 
 import { computed, ref, watch } from 'vue'
 import type { SpaceId } from '@shared/spaces'

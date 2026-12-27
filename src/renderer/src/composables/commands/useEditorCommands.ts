@@ -80,6 +80,10 @@ export const EDITOR_EDIT_COMMANDS = {
 
 export type EditorEditMenuId = keyof typeof EDITOR_EDIT_COMMANDS
 
+/**
+ * The palette is already seeded with these menu ids, so registering under them updates that entry
+ * instead of adding a duplicate.
+ */
 const MENU_ID_BY_COMMAND: Record<string, string> = Object.fromEntries(
   [...Object.entries(EDITOR_NAV_COMMANDS), ...Object.entries(EDITOR_EDIT_COMMANDS)].map(
     ([menuId, commandId]) => [commandId, menuId]

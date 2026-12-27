@@ -1,7 +1,7 @@
 /**
- * Sole owner of layout-snapshot storage. Keys are versioned by prefix (layout-state-v3,
- * layout-mode-v2, layout-preset-v1, layout-preset-state-v1) and may end in a project path. Legacy
- * `agent` mode tokens are read and rewritten to `editor`. No other module may touch these keys.
+ * Sole owner of layout-snapshot storage; no other module may touch these keys. The v3 snapshot is
+ * always the live layout of the active preset, and preset-state slots hold only presets switched
+ * away from. Legacy `agent` mode tokens are read and rewritten to `editor`.
  */
 
 import type { SerializedDockview } from 'dockview-core'

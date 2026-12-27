@@ -1,9 +1,9 @@
 import type { EffectScope, VNode } from 'vue'
 
 /**
- * Pauses every component effect under `roots` and returns a resume function. A hidden grid's
- * panels would otherwise re-run against another space's state. Paused, changes only mark effects
- * dirty, and resume re-runs them against the grid's own space.
+ * Pauses every component effect under `roots` and returns a resume function, so a hidden grid's
+ * panels don't re-run against another space's state. Changes only mark effects dirty until resume.
+ * A component mounted while frozen is not paused.
  */
 export function freezeVueRoots(roots: Iterable<Element>): () => void {
   const scopes: EffectScope[] = []

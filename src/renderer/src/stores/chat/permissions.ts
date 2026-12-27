@@ -496,8 +496,8 @@ export function createPermissions(c: PermissionsContext) {
 
   /**
    * Records a mid-turn plan or question decision: freezes the streaming bubble (a plan locks when
-   * `planDecision` is set), echoes the decision, opens a fresh bubble below it. Runs before the
-   * permission resolves; with no streaming turn, it only echoes.
+   * `planDecision` is set), echoes the decision, opens a fresh bubble below it. Must run before the
+   * permission resolves, while ExitPlanMode is still pending.
    */
   function recordPermissionDecision(
     convKey: string,

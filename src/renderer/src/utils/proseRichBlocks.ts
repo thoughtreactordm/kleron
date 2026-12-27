@@ -490,8 +490,8 @@ export const Callout = Node.create({
 })
 
 /**
- * `$…$`: the opening `$` is never followed by another `$`, and no digit may follow the closing
- * one. So "costs $5 and $10" stays text.
+ * `$…$`: no space just inside either `$` (checked in the tokenizer), no digit right after the
+ * closing one, and never `$$`. So "costs $5 and $10" stays text.
  */
 const INLINE_MATH = /^\$(?!\$)((?:\\[\s\S]|[^\\$])+?)\$(?!\d)/
 /** `$$…$$` on lines of their own; the TeX between them is kept verbatim. */

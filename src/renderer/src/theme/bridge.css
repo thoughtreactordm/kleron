@@ -157,9 +157,9 @@
   --radius-4xl: calc(var(--kleron-shape-radius) * 8);
 
   /*
-   * Tab corners and flares share one radius, capped at min(radius-lg, 10px) so a large base cannot
-   * round a 32px tab into a pill. Border-aligned offsets use `--kleron-hairline`, kept at one
-   * rendered 1px by useThemeSync (0.8px at 125%).
+   * Capped so a large base radius cannot round a 32px tab into a pill. On :root, not the dock, so
+   * tab joins elsewhere (top menu, portaled sheets) inherit these. Offsets that land on a border
+   * use `--kleron-hairline`, one rendered 1px (0.8px at 125%).
    */
   --kleron-hairline: 1px;
   --kleron-tab-radius: min(var(--radius-lg), 10px);
