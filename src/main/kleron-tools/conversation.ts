@@ -6,6 +6,7 @@ import { broadcastPreviewControl } from '../preview/previewAgentControl'
 import { delegateJobService } from '../services/delegate'
 import { earlierJobsLine } from '../services/delegate/jobSummary'
 import { getBindingForConversation } from '../services/TaskWorktreeService'
+import { SHELL_CHECKS_NUDGE } from '../../shared/checks'
 import type { KanbanCard } from '../../shared/kanban'
 import { boundRoot, kanbanFor, toolRoot, type KleronTool, type KleronToolContext } from './core'
 import { safeBool } from './gate'
@@ -104,7 +105,8 @@ export async function lifecycleNudge(ctx: CardCtx): Promise<string | null> {
       return (
         `You're working card ${ref} ("${card.title}"). When your branch is pushed, call ` +
         `kleron_task_in_review to move it to In Review — never set it Done yourself. ` +
-        `If you get stuck, call kleron_task_blocked with a reason.`
+        `If you get stuck, call kleron_task_blocked with a reason.\n` +
+        SHELL_CHECKS_NUDGE
       )
     case 'in-review':
       return `Card ${ref} is In Review awaiting human sign-off — no further board action needed.`
@@ -113,7 +115,8 @@ export async function lifecycleNudge(ctx: CardCtx): Promise<string | null> {
     default:
       return (
         `Heads up: you're working card ${ref} ("${card.title}") but it's still in ` +
-        `"${card.status}". Move it to In Progress with kleron_kanban_move_card while you work it.`
+        `"${card.status}". Move it to In Progress with kleron_kanban_move_card while you work it.\n` +
+        SHELL_CHECKS_NUDGE
       )
   }
 }

@@ -17,8 +17,10 @@ import {
   agyChatHookAnswer,
   answerShellHook,
   gateShellCommand,
+  SHELL_GATE_FAIL_OPEN_ENV,
   SHELL_GATE_URL_ENV,
   shellHookCommand,
+  shellHookPass,
   shellHookRefusal,
   shellHookScriptSource,
   type ShellGateContext,
@@ -249,6 +251,11 @@ describe('the generated hook script', () => {
       const chunks: Buffer[] = []
       req.on('data', (c: Buffer) => chunks.push(c))
       req.on('end', () => {
+        if (req.url === '/error-500') {
+          res.statusCode = 500
+          res.end('boom')
+          return
+        }
         const wire = req.url!.slice(1) as ShellHookWire
         res.end(answerShellHook(wire, JSON.parse(Buffer.concat(chunks).toString()), ctx))
       })
@@ -260,9 +267,14 @@ describe('the generated hook script', () => {
   afterAll(() => new Promise<void>((r) => server.close(() => r())))
 
   /** Run the hook command through a shell, as the CLIs do. */
-  function runHook(wire: ShellHookWire, payload: unknown, gateUrl?: string): Promise<string> {
+  function runHook(
+    wire: GateHookWire,
+    payload: unknown,
+    gateUrl?: string,
+    extraEnv?: Record<string, string>
+  ): Promise<string> {
     return new Promise((resolve, reject) => {
-      const env = { ...process.env }
+      const env = { ...process.env, ...extraEnv }
       // Cursor's shell drops this before the hook runs. The command has to
       // set it itself; inheriting it from the parent is not the contract.
       delete env.ELECTRON_RUN_AS_NODE
@@ -321,10 +333,27 @@ describe('the generated hook script', () => {
     const out = await runHook('pretooluse-hook', claudeBash('npm run lint'), 'http://127.0.0.1:9/x')
     expect(out).toBe(shellHookRefusal('pretooluse-hook'))
   })
+
+  it.each(['pretooluse-hook', 'before-shell-hook', 'agy-pretooluse-hook'] as const)(
+    'fails open for %s when KLERON_SHELL_GATE_FAIL_OPEN=1 and gate is unreachable, missing, or 500',
+    async (wire) => {
+      const failOpen = { [SHELL_GATE_FAIL_OPEN_ENV]: '1' }
+      const expected = shellHookPass(wire)
+      expect(await runHook(wire, claudeBash('npm run lint'), undefined, failOpen)).toBe(expected)
+      expect(
+        await runHook(wire, claudeBash('npm run lint'), 'http://127.0.0.1:9/x', failOpen)
+      ).toBe(expected)
+      expect(await runHook(wire, claudeBash('npm run lint'), `${url}/error-500`, failOpen)).toBe(
+        expected
+      )
+    }
+  )
 })
 
-describe('agyChatHookAnswer (WS40-11)', () => {
-  const call = (name: string): unknown => ({ toolCall: { id: 't1', name, args: {} } })
+describe('agyChatHookAnswer (WS40-11, C7)', () => {
+  const call = (name: string, args: Record<string, unknown> = {}): unknown => ({
+    toolCall: { id: 't1', name, args }
+  })
   const FORCE = '{"decision":"force_ask"}'
   const PASS = '{"decision":"ask"}'
 
@@ -343,5 +372,35 @@ describe('agyChatHookAnswer (WS40-11)', () => {
     for (const mode of ['accept-edits', 'auto', 'plan']) {
       expect(agyChatHookAnswer(call('write_file'), mode)).toBe(PASS)
     }
+  })
+
+  it('blocks configured checks on run_command before the mode !== default early return and tracks binding dynamically', () => {
+    let bound = false
+    const checkShell = (cmd: string): string | null =>
+      bound && cmd === 'npm run lint'
+        ? 'Refused: "lint" is a configured check. Call kleron_run_checks or kleron_task_in_review.'
+        : null
+
+    const runLint = call('run_command', { CommandLine: 'npm run lint' })
+    const runTargeted = call('run_command', { CommandLine: 'npx vitest run src/foo.test.ts' })
+
+    // Unbound → allowed across every mode
+    for (const mode of ['default', 'auto', 'accept-edits', 'plan']) {
+      expect(agyChatHookAnswer(runLint, mode, checkShell)).toBe(PASS)
+    }
+
+    // Gains a card mid-session → denied across EVERY mode (including auto/accept-edits/plan)
+    bound = true
+    for (const mode of ['default', 'auto', 'accept-edits', 'plan', undefined]) {
+      const answer = JSON.parse(agyChatHookAnswer(runLint, mode, checkShell))
+      expect(answer.decision).toBe('deny')
+      expect(answer.reason).toContain('kleron_run_checks')
+    }
+    // Narrowed command still passes
+    expect(agyChatHookAnswer(runTargeted, 'auto', checkShell)).toBe(PASS)
+
+    // Loses the card mid-session → allowed again
+    bound = false
+    expect(agyChatHookAnswer(runLint, 'auto', checkShell)).toBe(PASS)
   })
 })

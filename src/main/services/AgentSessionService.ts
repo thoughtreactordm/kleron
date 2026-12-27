@@ -205,7 +205,10 @@ export class AgentSessionService {
     // brings its own gate keeps it.
     const toolGate =
       opts.toolGate ??
-      squadToolGateFor(opts.cwd, brand) ??
+      squadToolGateFor(opts.cwd, brand, {
+        conversationId: opts.conversationId,
+        pmRoot: opts.projectRoot
+      }) ??
       squadThreadGateFor(opts.conversationId, brand)
     // Resolve first so a brand with no session impl fails before it is recorded.
     const impl = this.implFor(brand)

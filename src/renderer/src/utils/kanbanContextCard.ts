@@ -1,3 +1,4 @@
+import { SHELL_CHECKS_NUDGE } from '@shared/checks'
 import type { ContextCard } from '@shared/contextCards'
 import type { KanbanCard } from '@shared/kanban'
 import type { ChatMessagePart } from '../types/chat'
@@ -46,7 +47,8 @@ export function kanbanCardPromptText(card: ContextCard): string {
     workstreamId: typeof meta.workstreamId === 'string' ? meta.workstreamId : undefined
   })
   const body = typeof card.content === 'string' ? card.content.trim() : ''
-  return body ? `${fields.join('\n')}\n\n${body}` : fields.join('\n')
+  const text = body ? `${fields.join('\n')}\n\n${body}` : fields.join('\n')
+  return `${text}\n\n${SHELL_CHECKS_NUDGE}`
 }
 
 /**

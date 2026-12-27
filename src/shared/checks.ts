@@ -373,6 +373,13 @@ export interface ProjectSignals {
 /** Replaced in a check's `command` and `report` by a fresh temp folder per run. */
 export const REPORT_DIR_TOKEN = '{reportDir}'
 
+/**
+ * One-line reminder carried by `lifecycleNudge` and pinned kanban cards so agents
+ * use Kleron's check tools instead of running configured checks in their shell (C7).
+ */
+export const SHELL_CHECKS_NUDGE =
+  'Do not run configured project checks (from `.kleron/checks.json`) in your shell — call `kleron_run_checks` for a result now or `kleron_task_in_review` when your work is done; targeted single-file test runs are fine.'
+
 const FAST_STAGES: CheckStage[] = ['verify', 'gate']
 
 /** The JS package manager, from the lockfile: how scripts run, and how extra args reach them. */

@@ -8,6 +8,7 @@ import { app } from 'electron'
 import type { BackgroundTask } from '../../../shared/streamEvents'
 import { sessionSteer } from '../../kleron-tools/modeSteer'
 import { buildAgentSpawnEnv } from '../../platform/environment'
+import { checkBlockedShellCommand } from '../../services/checks/shellCheckGuard'
 import { AGY_HOOK_PASS, agyChatHookAnswer, answerToolHook } from '../../services/delegate/shellGate'
 import { openGateHook } from '../../services/gateHook'
 import { kleronMcpService } from '../../services/KleronMcpService'
@@ -174,21 +175,28 @@ export const agyAcpChat = new AgyAcpChat({
   // instead: `deny` with the reason, or `ask` (WS40-10). One shared script,
   // so every agy session in a checkout writes the same `.agents/hooks.json`
   // and they share it; the gate URL is per process, in its env.
-  attachEditHook: async ({ cwd, mode, gate }) => {
+  attachEditHook: async ({ conversationId, cwd, projectRoot, mode, gate }) => {
+    const failOpen = !gate
     const hook = await openGateHook({
       brand: 'antigravity',
       scope: 'tools',
+      failOpen,
       answer: (wire, payload) =>
         gate
           ? answerToolHook(wire, payload, gate)
           : wire === 'agy-pretooluse-hook'
-            ? agyChatHookAnswer(payload, mode())
+            ? agyChatHookAnswer(payload, mode(), (command) =>
+                checkBlockedShellCommand({ command, conversationId, projectRoot, cwd })
+              )
             : AGY_HOOK_PASS,
       dirName: 'agy-chat-hook',
       cwd,
       sharedScript: true
     })
-    if (!hook) throw new Error("Antigravity's recipe has no tool hook")
+    if (!hook) {
+      if (failOpen) return undefined
+      throw new Error("Antigravity's recipe has no tool hook")
+    }
     return { env: hook.env, close: hook.close }
   },
   additionalDirectories: getAdditionalWorkspaceDirs,

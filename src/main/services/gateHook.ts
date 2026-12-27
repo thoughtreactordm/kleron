@@ -15,9 +15,11 @@ import type {
 } from '../../shared/adapters/types'
 import type { GateHandler } from './KleronMcpService'
 import {
+  SHELL_GATE_FAIL_OPEN_ENV,
   SHELL_GATE_URL_ENV,
   TOOL_HOOK_CODECS,
   shellHookCommand,
+  shellHookPass,
   shellHookRefusal,
   shellHookScriptSource
 } from './delegate/shellGate'
@@ -48,6 +50,12 @@ export interface OpenGateHookOptions {
    * workspace files. The script is replaced atomically, and only when this build's differs.
    */
   sharedScript?: boolean
+
+  /**
+   * Cost-guard hooks (e.g. shell check blocking) fail open: startup failures return `null`
+   * instead of aborting the session, and an unreachable or erroring gate allows the tool call.
+   */
+  failOpen?: boolean
 }
 
 async function writeIfChanged(file: string, content: string): Promise<void> {
@@ -79,10 +87,12 @@ function isGateHookWire(value: string | undefined): value is GateHookWire {
 function preflightGateHook(
   command: string,
   wire: GateHookWire,
-  env: Record<string, string>
+  env: Record<string, string>,
+  failOpen: boolean
 ): Promise<void> {
   return new Promise((resolvePromise, reject) => {
-    // No gate URL, even one inherited from a gated parent: the hook must refuse.
+    // No gate URL, even one inherited from a gated parent: check the expected fallback output.
+    const expected = failOpen ? shellHookPass(wire) : shellHookRefusal(wire)
     const child = spawn(command, {
       shell: true,
       env: { ...process.env, ...env, [SHELL_GATE_URL_ENV]: '' },
@@ -94,7 +104,7 @@ function preflightGateHook(
     child.stderr?.on('data', (c: Buffer) => (errOut += c.toString('utf8')))
     child.on('error', reject)
     child.on('close', (code) => {
-      if (out === shellHookRefusal(wire)) resolvePromise()
+      if (out === expected) resolvePromise()
       else {
         const detail = [out.trim(), errOut.trim()].filter(Boolean).join(' | ')
         const failure = new Error(
@@ -140,13 +150,16 @@ export async function openGateHook(opts: OpenGateHookOptions): Promise<OpenGateH
     const hasPreflight =
       !!err && typeof err === 'object' && 'stdoutChars' in (err as Record<string, unknown>)
     recordDiagnostic({
-      level: 'error',
+      level: opts.failOpen ? 'warn' : 'error',
       tag: 'gate:hook-failed',
-      msg: 'gate hook could not be set up; the run is refused',
+      msg: opts.failOpen
+        ? 'fail-open gate hook could not be set up; continuing without it'
+        : 'gate hook could not be set up; the run is refused',
       data: {
         brand: opts.brand,
         scope: opts.scope,
         sharedScript: !!opts.sharedScript,
+        failOpen: !!opts.failOpen,
         error: hasPreflight
           ? {
               name: err instanceof Error ? err.name : 'Error',
@@ -158,6 +171,7 @@ export async function openGateHook(opts: OpenGateHookOptions): Promise<OpenGateH
           : serializeError(err)
       }
     })
+    if (opts.failOpen) return null
     throw err
   }
 }
@@ -167,10 +181,23 @@ async function openGateHookNow(opts: OpenGateHookOptions): Promise<OpenGateHook 
   const primary = (opts.scope === 'tools' && recipe.toolWire) || recipe.wire
   if (primary === 'in-process') return null
 
+  const failOpen = !!opts.failOpen
   if (!openGateRoute) throw new Error('gate hook: no gate route opener registered')
-  const gate = await openGateRoute((payload, wire) =>
-    opts.answer(isGateHookWire(wire) ? wire : primary, payload)
-  )
+  const gate = await openGateRoute((payload, wire) => {
+    const resolved = isGateHookWire(wire) ? wire : primary
+    if (!failOpen) return opts.answer(resolved, payload)
+    try {
+      return opts.answer(resolved, payload)
+    } catch (err) {
+      recordDiagnostic({
+        level: 'warn',
+        tag: 'gate:hook-failed',
+        msg: 'fail-open gate hook handler failed; allowing tool call',
+        data: { brand: opts.brand, wire: resolved, error: serializeError(err) }
+      })
+      return shellHookPass(resolved)
+    }
+  })
   const hookDir = join(
     app.getPath('userData'),
     opts.dirName,
@@ -208,8 +235,11 @@ async function openGateHookNow(opts: OpenGateHookOptions): Promise<OpenGateHook 
     // The hook command sets ELECTRON_RUN_AS_NODE itself because Cursor strips it. The spawn env
     // still carries it for CLIs that inherit theirs, which is harmless while the allowlist admits no
     // Electron launch.
-    const runtimeEnv = { ELECTRON_RUN_AS_NODE: '1' }
-    await preflightGateHook(command(primary), primary, runtimeEnv)
+    const runtimeEnv: Record<string, string> = {
+      ELECTRON_RUN_AS_NODE: '1',
+      ...(failOpen ? { [SHELL_GATE_FAIL_OPEN_ENV]: '1' } : {})
+    }
+    await preflightGateHook(command(primary), primary, runtimeEnv, failOpen)
 
     const workspaceFiles = recipe.buildWorkspaceFiles?.(hook)
     if (workspaceFiles) {

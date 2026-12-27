@@ -2521,6 +2521,17 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     tier: 'ungated' // sub-setting of kanban.suggestChecks
   },
   {
+    key: 'kanban.blockShellChecks',
+    label: 'Block Checks in Agent Shell',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'Block configured project checks in the agent shell while working a card; targeted runs stay allowed.',
+    group: 'kanban',
+    agentAccess: 'write-gated',
+    tier: 'ungated' // sub-setting of kanban.enabled
+  },
+  {
     key: 'kanban.defaultBoardStorage',
     label: 'Default Board Storage',
     valueType: 'string',
