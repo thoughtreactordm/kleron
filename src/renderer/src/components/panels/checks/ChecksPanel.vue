@@ -1,9 +1,23 @@
 <template>
   <DockviewProviders>
-    <div class="h-full flex flex-col overflow-hidden @container">
+    <div
+      ref="rootEl"
+      class="h-full flex flex-col overflow-hidden @container"
+      :data-checks-mode="isWide ? 'wide' : 'slim'"
+    >
       <PanelHeader>
         <div class="flex min-w-0 flex-1 items-center gap-3">
+          <UButton
+            v-if="!isWide && narrowShowDetail"
+            label="Runs"
+            icon="i-tabler-arrow-left"
+            size="xs"
+            color="neutral"
+            variant="ghost"
+            @click="narrowShowDetail = false"
+          />
           <UTabs
+            v-else
             v-model="filter"
             :items="FILTER_ITEMS"
             :content="false"
@@ -13,7 +27,7 @@
             :ui="{ list: 'border-b-0' }"
           />
           <span
-            v-if="checksStore.inFlightRuns.length > 0"
+            v-if="isWide && checksStore.inFlightRuns.length > 0"
             class="inline-flex items-center gap-1.5 text-xs text-muted truncate"
           >
             <span class="size-1.5 rounded-full bg-info animate-pulse shrink-0" />
@@ -31,11 +45,12 @@
             @click="refresh"
           />
           <UButton
-            label="Run checks"
+            :label="isWide ? 'Run checks' : undefined"
             icon="i-tabler-player-play"
             size="xs"
             color="neutral"
             variant="ghost"
+            aria-label="Run checks"
             :disabled="!checksStore.hasChecks || runningManual"
             @click="handleRunChecks"
           />
@@ -74,11 +89,90 @@
         </template>
       </PanelEmpty>
 
+      <!-- Narrow fallback when no wider panel group exists to expand into -->
+      <main
+        v-else-if="!isWide && narrowShowDetail && selectedRun"
+        class="flex-1 min-h-0 overflow-hidden"
+      >
+        <ChecksRunDetail
+          :run-summary="selectedRun"
+          :now-ms="nowMs"
+        />
+      </main>
+
+      <!-- Slim mode (< 42rem): sidebar list only with enriched per-check rows; clicking expands into a wider group -->
+      <aside
+        v-else-if="!isWide"
+        class="flex flex-1 min-h-0 flex-col overflow-y-auto p-2 gap-4"
+        aria-label="Check runs"
+      >
+        <div
+          v-if="filteredInFlight.length === 0 && filteredHistory.length === 0"
+          class="flex flex-1 flex-col items-center justify-center gap-2 py-8 text-center text-xs text-muted"
+        >
+          <span>No runs match this filter</span>
+          <UButton
+            label="Show all"
+            size="xs"
+            color="neutral"
+            variant="ghost"
+            @click="filter = 'all'"
+          />
+        </div>
+
+        <section
+          v-if="filteredInFlight.length > 0"
+          class="space-y-1"
+          aria-label="In flight runs"
+        >
+          <div class="flex items-center justify-between px-2 pb-0.5">
+            <span class="type-section-label text-dimmed">In Flight</span>
+            <span class="text-xs tabular-nums text-dimmed">{{ filteredInFlight.length }}</span>
+          </div>
+          <ChecksRunRow
+            v-for="run in filteredInFlight"
+            :key="run.id"
+            :run="run"
+            :selected="selectedRun?.id === run.id"
+            :now-ms="nowMs"
+            :slim="true"
+            :card-title="cardTitleOf(run.cardId)"
+            :can-kick-back="canKickBackRun(run)"
+            :cancelling="cancellingIds.has(run.id)"
+            @select="selectRun"
+            @cancel="handleCancelRow"
+            @open-card="openInBoard"
+          />
+        </section>
+
+        <section
+          v-if="filteredHistory.length > 0"
+          class="space-y-1"
+          aria-label="Run history"
+        >
+          <div class="flex items-center justify-between px-2 pb-0.5">
+            <span class="type-section-label text-dimmed">History</span>
+            <span class="text-xs tabular-nums text-dimmed">{{ filteredHistory.length }}</span>
+          </div>
+          <ChecksRunRow
+            v-for="run in filteredHistory"
+            :key="run.id"
+            :run="run"
+            :selected="selectedRun?.id === run.id"
+            :now-ms="nowMs"
+            :slim="true"
+            :card-title="cardTitleOf(run.cardId)"
+            @select="selectRun"
+            @open-card="openInBoard"
+          />
+        </section>
+      </aside>
+
+      <!-- Wide mode (>= 42rem): master-detail split -->
       <div
         v-else
         class="flex flex-1 min-h-0 overflow-hidden"
       >
-        <!-- Left sidebar: AgentsPanel-style sectioned run list -->
         <aside
           class="flex w-72 shrink-0 flex-col border-r border-default overflow-y-auto p-2 gap-4"
           aria-label="Check runs"
@@ -143,7 +237,6 @@
           </section>
         </aside>
 
-        <!-- Right column: selected run inspector -->
         <main class="flex-1 min-w-0 overflow-hidden">
           <ChecksRunDetail
             v-if="selectedRun"
@@ -164,10 +257,12 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useResizeObserver } from '@vueuse/core'
 import type { CheckRunSummary } from '@shared/checks'
 import { useAppStore } from '@renderer/stores/app'
 import { useChecksStore } from '@renderer/stores/checks'
 import { useKanbanStore } from '@renderer/stores/kanban'
+import { useLayoutStore } from '@renderer/stores/layout'
 import { useKanbanCardActions } from '@renderer/composables/useKanbanCardActions'
 import { notifyError } from '@renderer/utils/notifyError'
 import DockviewProviders from '../DockviewProviders.vue'
@@ -184,10 +279,34 @@ const FILTER_ITEMS = [
   { label: 'Failed', value: 'failed' }
 ]
 
+// Match AgentsPanel (D1): wide split layout from 42rem of panel width (`@2xl`).
+const WIDE_MIN_REM = 42
+
 const appStore = useAppStore()
 const checksStore = useChecksStore()
 const kanbanStore = useKanbanStore()
+const layoutStore = useLayoutStore()
 const { openInBoard } = useKanbanCardActions()
+
+const rootEl = ref<HTMLElement>()
+const isWide = ref(true)
+const narrowShowDetail = ref(false)
+
+function wideMinPx(): number {
+  const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16
+  return WIDE_MIN_REM * rem
+}
+
+useResizeObserver(rootEl, ([entry]) => {
+  const width = entry.contentRect.width
+  // Ignore detached / zero-size layout (hidden tab or test environment) so we don't flash slim.
+  if (width <= 0) return
+  isWide.value = width >= wideMinPx()
+})
+
+watch(isWide, (wide) => {
+  if (wide) narrowShowDetail.value = false
+})
 
 const filter = ref<RunFilter>('all')
 const nowMs = ref(Date.now())
@@ -239,6 +358,10 @@ function canKickBackRun(run: CheckRunSummary): boolean {
 
 function selectRun(runId: string): void {
   checksStore.selectedRunId = runId
+  if (!isWide.value) {
+    const moved = layoutStore.expandPanelToWiderGroup('checks', wideMinPx())
+    if (!moved) narrowShowDetail.value = true
+  }
 }
 
 async function refresh(): Promise<void> {

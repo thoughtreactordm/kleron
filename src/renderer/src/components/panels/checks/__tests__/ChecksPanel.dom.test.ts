@@ -14,6 +14,21 @@ vi.mock('@renderer/composables/useEditorPanel', () => ({
   useEditorPanel: () => ({ openFile: openFileMock })
 }))
 
+let resizeCallback: ((entries: Array<{ contentRect: { width: number } }>) => void) | null = null
+vi.mock('@vueuse/core', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@vueuse/core')>()
+  return {
+    ...actual,
+    useResizeObserver: (
+      _target: unknown,
+      cb: (entries: Array<{ contentRect: { width: number } }>) => void
+    ) => {
+      resizeCallback = cb
+      return { stop: () => {} }
+    }
+  }
+})
+
 const PM_ROOT = '/proj/kleron'
 
 function makeSummary(over: Partial<CheckRunSummary> = {}): CheckRunSummary {
@@ -83,6 +98,7 @@ describe('ChecksPanel & CheckRunChip (WS70-5)', () => {
   beforeEach(() => {
     openFileMock.mockClear()
     logChunkHandler = null
+    resizeCallback = null
   })
 
   afterEach(() => {
@@ -331,5 +347,46 @@ describe('ChecksPanel & CheckRunChip (WS70-5)', () => {
     expect(checksStore.selectedRunId).toBe('run-chip-1')
     expect(ensurePanelSpy).toHaveBeenCalledWith('checks')
     expect(api.checksLog).toBeUndefined()
+  })
+
+  it('switches to slim sidebar mode below 42rem and expands into a wider panel group on click', async () => {
+    const failedRun = makeSummary({ id: 'run-slim-1', status: 'failed' })
+    api = stubWindowApi({
+      ...makeBoardStub([{ taskId: 'card-1', title: 'Slim card', status: 'in-review' }]),
+      checksLatest: vi.fn(async () => ({
+        pmRoot: PM_ROOT,
+        hasChecks: true,
+        cards: [failedRun],
+        dir: failedRun
+      })),
+      checksList: vi.fn(async () => [failedRun]),
+      checksGet: vi.fn(async () => makeDetail(failedRun, { typecheck: 'err\n' }))
+    })
+
+    const pinia = createPinia()
+    seedProject(pinia)
+    const layout = useLayoutStore()
+    const expandSpy = vi.spyOn(layout, 'expandPanelToWiderGroup').mockReturnValue(true)
+
+    ;({ wrapper } = mountInApp(ChecksPanel, { pinia }))
+    await settle(6)
+
+    // Simulate docking Checks into a 280px slim rail (< 42rem = 672px).
+    resizeCallback?.([{ contentRect: { width: 280 } }])
+    await settle()
+
+    expect(document.querySelector('[data-checks-mode="slim"]')).toBeTruthy()
+    expect(document.querySelector('[data-check-log]')).toBeNull()
+    expect(document.querySelector('[data-slim-checks]')?.textContent).toContain('typecheck')
+    expect(document.querySelector('[data-slim-checks]')?.textContent).toContain('(1)')
+
+    // Clicking a run selects it and requests moving the Checks panel into a wider group.
+    const rowBtn = document.querySelector<HTMLButtonElement>('[data-run-id="run-slim-1"] button')
+    expect(rowBtn).toBeTruthy()
+    rowBtn!.click()
+    await settle()
+
+    expect(useChecksStore().selectedRunId).toBe('run-slim-1')
+    expect(expandSpy).toHaveBeenCalledWith('checks', 42 * 16)
   })
 })

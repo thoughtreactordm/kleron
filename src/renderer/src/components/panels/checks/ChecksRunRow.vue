@@ -2,7 +2,7 @@
   <div
     class="group rounded-md px-2.5 py-2 flex flex-col gap-1 transition-colors"
     :class="
-      selected
+      selected && !slim
         ? 'bg-elevated ring-1 ring-inset ring-default'
         : 'hover:bg-elevated/60 focus-within:bg-elevated/60'
     "
@@ -13,7 +13,8 @@
       <button
         type="button"
         class="flex flex-1 min-w-0 items-center gap-2 rounded-sm text-left cursor-pointer focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-primary"
-        :aria-current="selected ? 'true' : undefined"
+        :aria-current="selected && !slim ? 'true' : undefined"
+        :title="slim ? 'Open check run details' : undefined"
         @click="emit('select', run.id)"
       >
         <span
@@ -54,9 +55,15 @@
         :disabled="cancelling"
         @click.stop="emit('cancel', run)"
       />
+      <UIcon
+        v-else-if="slim"
+        name="i-tabler-arrow-up-right"
+        class="size-3.5 shrink-0 text-dimmed opacity-0 group-hover:opacity-100 transition-opacity"
+        aria-hidden="true"
+      />
     </div>
 
-    <!-- In-flight progress bar & active check label (no spinners, no badge soup) -->
+    <!-- In-flight progress bar & active check label -->
     <template v-if="inFlight">
       <div class="pl-3.5 space-y-1">
         <div class="h-1 w-full overflow-hidden rounded-full bg-default">
@@ -103,16 +110,50 @@
         {{ timestampText }}
       </span>
     </div>
+
+    <!-- Slim mode: compact per-check breakdown so each run is glanceable without expanding -->
+    <div
+      v-if="slim && run.checks.length > 0"
+      class="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 pl-3.5 pt-0.5 text-xs text-muted"
+      data-slim-checks
+    >
+      <span
+        v-for="chk in run.checks"
+        :key="chk.name"
+        class="inline-flex items-center gap-1"
+      >
+        <span
+          class="size-1.5 rounded-full shrink-0"
+          :class="checkDotClass(chk.status)"
+        />
+        <span :class="chk.status === 'running' ? 'text-highlighted' : ''">
+          {{ chk.name }}
+        </span>
+        <span
+          v-if="(chk.failureCount ?? 0) > 0"
+          class="tabular-nums text-error"
+        >
+          ({{ chk.failureCount }})
+        </span>
+        <span
+          v-else-if="chk.durationMs !== undefined && !inFlight"
+          class="tabular-nums text-dimmed"
+        >
+          {{ formatDuration(chk.durationMs) }}
+        </span>
+      </span>
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { DropdownMenuItem } from '@nuxt/ui'
-import { isFailedResult, type CheckRunSummary } from '@shared/checks'
+import { isFailedResult, type CheckResultStatus, type CheckRunSummary } from '@shared/checks'
 import { isInFlightStatus } from '@renderer/stores/checks'
 import {
   folderName,
+  formatDuration,
   formatRunElapsed,
   formatTimestamp,
   passFailSummary,
@@ -123,6 +164,7 @@ const props = defineProps<{
   run: CheckRunSummary
   selected: boolean
   nowMs: number
+  slim?: boolean
   cardTitle?: string | null
   canKickBack?: boolean
   cancelling?: boolean
@@ -179,6 +221,23 @@ const statusDotClass = computed(() => {
       return 'bg-warning'
   }
 })
+
+function checkDotClass(status: CheckResultStatus): string {
+  switch (status) {
+    case 'running':
+      return 'bg-info animate-pulse'
+    case 'passed':
+      return 'bg-success'
+    case 'failed':
+    case 'timed-out':
+    case 'error':
+      return 'bg-error'
+    case 'cancelled':
+      return 'bg-warning'
+    default:
+      return 'bg-dimmed'
+  }
+}
 
 const cancelMenuItems = computed<DropdownMenuItem[][]>(() => [
   [
