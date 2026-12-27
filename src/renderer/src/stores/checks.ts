@@ -6,6 +6,7 @@ import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import {
   isFailedResult,
+  summarizeRun,
   type CheckCancelOptions,
   type CheckLogChunk,
   type CheckRunDetail,
@@ -51,6 +52,8 @@ export const useChecksStore = defineStore('checks', () => {
   const history = ref<CheckRunSummary[]>([])
   const historyLoading = ref(false)
   const detailCache = new Map<string, CheckRunDetail>()
+  const pendingRunLoads = new Map<string, Promise<CheckRunSummary | null>>()
+  const missedRunKeys = new Set<string>()
 
   const pmRoot = computed(() => appStore.currentProject?.path ?? null)
   const hasChecks = computed(() => !!pmRoot.value && !!withChecks.value[pmRoot.value])
@@ -96,6 +99,7 @@ export const useChecksStore = defineStore('checks', () => {
     if (prev && (prev.status !== run.status || prev.finishedAt !== run.finishedAt)) {
       detailCache.delete(run.id)
     }
+    missedRunKeys.delete(`${run.pmRoot}\n${run.id}`)
     runs.value[run.id] = run
     if (run.cardId) newer(byCard.value, cardKey(run.pmRoot, run.cardId), run)
     newer(byDir.value, run.dir, run)
@@ -205,6 +209,7 @@ export const useChecksStore = defineStore('checks', () => {
     (root, prev) => {
       if (root !== prev) {
         history.value = []
+        missedRunKeys.clear()
         if (selectedRunId.value && runs.value[selectedRunId.value]?.pmRoot !== root) {
           selectedRunId.value = null
         }
@@ -299,10 +304,60 @@ export const useChecksStore = defineStore('checks', () => {
     })
   }
 
+  /** In-flight (running + queued) runs belonging to a conversation or its bound cards. */
+  function inFlightRunsForConversation(
+    conversationId: string | null,
+    boundCardIds?: ReadonlySet<string>
+  ): CheckRunSummary[] {
+    if (!conversationId && (!boundCardIds || boundCardIds.size === 0)) return []
+    return inFlightRuns.value.filter(
+      (run) =>
+        (conversationId !== null && run.conversationId === conversationId) ||
+        (run.cardId !== null && boundCardIds?.has(run.cardId) === true)
+    )
+  }
+
+  /**
+   * Hydrate a single historical or in-flight run by id into `runs` so chat cards
+   * and deep-links keep full metadata across app restarts without re-querying.
+   */
+  async function ensureRunLoaded(runId: string): Promise<CheckRunSummary | null> {
+    const existing = runs.value[runId]
+    if (existing) return existing
+    const root = pmRoot.value
+    if (!root) return null
+    const key = `${root}\n${runId}`
+    if (missedRunKeys.has(key)) return null
+    const inflight = pendingRunLoads.get(key)
+    if (inflight) return inflight
+
+    const load = (async (): Promise<CheckRunSummary | null> => {
+      try {
+        const detail = await getRunDetail(root, runId)
+        if (!detail) {
+          missedRunKeys.add(key)
+          return null
+        }
+        const summary = summarizeRun(detail.run)
+        take(summary)
+        return runs.value[runId] ?? summary
+      } catch (error) {
+        swallowTransient(null, 'check run lookup')(error)
+        return null
+      } finally {
+        pendingRunLoads.delete(key)
+      }
+    })()
+
+    pendingRunLoads.set(key, load)
+    return load
+  }
+
   /** Select a run and open/focus the dedicated Checks bottom panel (C9). */
   function openRun(runOrId: CheckRunSummary | string): void {
     if (typeof runOrId === 'string') {
       selectedRunId.value = runOrId
+      if (!runs.value[runOrId]) void ensureRunLoaded(runOrId)
     } else {
       take(runOrId)
       selectedRunId.value = runOrId.id
@@ -387,11 +442,13 @@ export const useChecksStore = defineStore('checks', () => {
     pmRoot,
     hasChecks,
     inFlightRuns,
+    inFlightRunsForConversation,
     historyRuns,
     cardRun,
     activeRepoRun,
     hydrate,
     loadHistory,
+    ensureRunLoaded,
     getRunDetail,
     cachedDetail,
     cancelRun,

@@ -15,10 +15,13 @@
   />
 
   <div
-    v-if="tasks.length"
+    v-if="tasks.length || activeCheckRuns.length"
     class="fx-card mb-2 rounded-lg border border-default bg-elevated/40"
   >
-    <div class="flex items-center gap-1 pr-2">
+    <div
+      v-if="tasks.length"
+      class="flex items-center gap-1 pr-2"
+    >
       <button
         type="button"
         class="flex min-w-0 flex-1 items-center gap-2 px-3 py-2 text-left"
@@ -64,6 +67,7 @@
       />
     </div>
     <ul
+      v-if="tasks.length"
       v-show="!collapsed"
       class="flex flex-col gap-1 px-3 pb-2.5"
     >
@@ -162,6 +166,103 @@
         />
       </li>
     </ul>
+
+    <ul
+      v-if="activeCheckRuns.length"
+      class="flex flex-col gap-1.5 px-3 py-2"
+      :class="tasks.length ? 'border-t border-default/60' : ''"
+      data-waiting-checks
+    >
+      <li
+        v-for="run in activeCheckRuns"
+        :key="run.id"
+        class="flex items-center gap-2 min-w-0"
+        :data-waiting-check-run="run.id"
+      >
+        <UTooltip text="Open in Checks panel">
+          <button
+            type="button"
+            class="inline-flex min-w-0 items-center rounded cursor-pointer hover:opacity-85 transition-opacity focus-visible:outline-1 focus-visible:outline-primary"
+            data-checks-badge
+            @click="checksStore.openRun(run)"
+          >
+            <UBadge
+              :label="formatWaitingCheckLabel(run)"
+              :color="run.status === 'queued' ? 'neutral' : 'info'"
+              :leading-icon="run.status === 'queued' ? 'i-tabler-clock' : 'i-tabler-loader-2'"
+              variant="subtle"
+              size="sm"
+              class="max-w-full"
+              :ui="{
+                label: 'truncate',
+                ...(run.status === 'running'
+                  ? { leadingIcon: 'animate-spin motion-reduce:animate-none' }
+                  : {})
+              }"
+            />
+          </button>
+        </UTooltip>
+
+        <span
+          v-if="run.status === 'running'"
+          class="ml-auto shrink-0 text-xs tabular-nums text-dimmed"
+          data-waiting-check-elapsed
+        >
+          {{ formatElapsedTimer(Math.max(0, now - run.startedAt)) }}
+        </span>
+        <span
+          v-else
+          class="ml-auto"
+          aria-hidden="true"
+        />
+
+        <div
+          v-if="canKickBackRun(run)"
+          class="inline-flex shrink-0 items-center"
+        >
+          <UButton
+            label="Cancel"
+            icon="i-tabler-player-stop"
+            size="xs"
+            color="neutral"
+            variant="ghost"
+            class="rounded-r-none"
+            :loading="cancellingRunIds.has(run.id)"
+            :disabled="cancellingRunIds.has(run.id)"
+            data-waiting-check-cancel
+            @click="handleCancelCheckRun(run, false)"
+          />
+          <UDropdownMenu
+            :items="cancelCheckMenuItems(run)"
+            :content="{ align: 'end' }"
+          >
+            <UButton
+              icon="i-tabler-chevron-down"
+              size="xs"
+              color="neutral"
+              variant="ghost"
+              class="-ml-px rounded-l-none px-1"
+              aria-label="Cancel options"
+              :disabled="cancellingRunIds.has(run.id)"
+              data-waiting-check-cancel-menu
+            />
+          </UDropdownMenu>
+        </div>
+        <UButton
+          v-else
+          label="Cancel"
+          icon="i-tabler-player-stop"
+          size="xs"
+          color="neutral"
+          variant="ghost"
+          class="shrink-0"
+          :loading="cancellingRunIds.has(run.id)"
+          :disabled="cancellingRunIds.has(run.id)"
+          data-waiting-check-cancel
+          @click="handleCancelCheckRun(run, false)"
+        />
+      </li>
+    </ul>
   </div>
 
   <!-- Now only the "Pop Out" destination: the drawer above is the default way
@@ -179,13 +280,23 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import type { CheckRunSummary } from '@shared/checks'
 import type { BackgroundTask } from '@shared/streamEvents'
 import type { DelegateRouteInfo } from '@shared/delegate/route'
 import { formatElapsedTimer } from '@shared/chat/liveActivity'
 import { backgroundTaskIcon } from '@renderer/utils/backgroundTaskIcon'
+import { notifyError } from '@renderer/utils/notifyError'
 import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
+import { useChecksStore } from '@renderer/stores/checks'
+import { useKanbanStore } from '@renderer/stores/kanban'
+import { useTaskBindingsStore } from '@renderer/stores/taskBindings'
 import { useSubagentDrawer } from '@renderer/composables/useSubagentDrawer'
-import { useSharedNow } from '@renderer/composables/useSubagentStatus'
+import { useSharedNowWhile } from '@renderer/composables/useSubagentStatus'
+import {
+  buildCancelCheckMenuItems,
+  canKickBackCheckRun,
+  formatWaitingCheckLabel
+} from './checkToolCard'
 import SubagentModal from './SubagentModal.vue'
 import ChatSubagentDrawer from './ChatSubagentDrawer.vue'
 import DelegateRouteBadge from './DelegateRouteBadge.vue'
@@ -208,7 +319,60 @@ const emit = defineEmits<{
 }>()
 
 const collapsed = ref(false)
-const now = useSharedNow()
+const cancellingRunIds = ref(new Set<string>())
+
+const backgroundTasksStore = useBackgroundTasksStore()
+const checksStore = useChecksStore()
+const kanbanStore = useKanbanStore()
+const taskBindingsStore = useTaskBindingsStore()
+
+const boundCardIds = computed(() => taskBindingsStore.taskIdsForConversation(props.conversationId))
+
+const activeCheckRuns = computed<CheckRunSummary[]>(() =>
+  checksStore.inFlightRunsForConversation(props.conversationId, boundCardIds.value)
+)
+
+const now = useSharedNowWhile(
+  () => props.tasks.length > 0 || activeCheckRuns.value.some((r) => r.status === 'running')
+)
+
+watch(
+  activeCheckRuns,
+  (runs) => {
+    if (runs.some((r) => r.cardId && !kanbanStore.cardByTaskId(r.cardId))) {
+      void kanbanStore.ensureLoaded()
+    }
+  },
+  { immediate: true }
+)
+
+function canKickBackRun(run: CheckRunSummary): boolean {
+  const cardStatus = run.cardId ? kanbanStore.cardByTaskId(run.cardId)?.status : null
+  return canKickBackCheckRun(run, cardStatus)
+}
+
+function cancelCheckMenuItems(run: CheckRunSummary): ReturnType<typeof buildCancelCheckMenuItems> {
+  return buildCancelCheckMenuItems((kickBack) => void handleCancelCheckRun(run, kickBack))
+}
+
+async function handleCancelCheckRun(run: CheckRunSummary, kickBack: boolean): Promise<void> {
+  if (cancellingRunIds.value.has(run.id)) return
+  const next = new Set(cancellingRunIds.value)
+  next.add(run.id)
+  cancellingRunIds.value = next
+  try {
+    await checksStore.cancelRun(run.pmRoot, run.id, { kickBack })
+  } catch (error) {
+    notifyError({
+      title: kickBack ? "Couldn't cancel and kick card back" : "Couldn't cancel the check run",
+      error
+    })
+  } finally {
+    const after = new Set(cancellingRunIds.value)
+    after.delete(run.id)
+    cancellingRunIds.value = after
+  }
+}
 
 const headline = computed(() => {
   const n = props.tasks.length
@@ -225,8 +389,6 @@ const headline = computed(() => {
   if (runningCount === 0) return `${queuedCount} ${pluralize(queuedCount)} queued`
   return `${runningCount} ${pluralize(runningCount)} running, ${queuedCount} queued`
 })
-
-const backgroundTasksStore = useBackgroundTasksStore()
 
 /** A row is a subagent (Claude Agent/Task, Antigravity invoke_subagent,
  *  kleron_delegate) when its snapshot already carries `subagent`, or the
