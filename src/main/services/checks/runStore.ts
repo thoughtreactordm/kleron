@@ -49,6 +49,7 @@ export class SqliteCheckRunStore implements CheckRunStore {
          VALUES (@id, @dir, @cardId, @stage, @status, @startedAt, @data, @tails)
          ON CONFLICT(id) DO UPDATE SET
            status      = excluded.status,
+           started_at  = excluded.started_at,
            data        = excluded.data,
            output_tail = excluded.output_tail`
       )

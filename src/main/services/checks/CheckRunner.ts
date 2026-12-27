@@ -1,5 +1,5 @@
-// Runs a stage's checks as child processes, one run per directory: a new request cancels the one
-// in flight. A timeout or cancel kills the whole process tree.
+// Runs a stage's checks as child processes, serialized per directory via a FIFO queue.
+// A timeout or cancel kills the whole process tree.
 import { createDropRecorder, recordDiagnostic } from '../../diagnostics/record'
 import { serializeError } from '@shared/diagnostics'
 import { randomBytes } from 'crypto'
@@ -11,6 +11,8 @@ import type {
   CheckDefinition,
   CheckResult,
   CheckRun,
+  CheckRunCancelReason,
+  CheckRunTrigger,
   CheckStage,
   ChecksState
 } from '../../../shared/checks'
@@ -123,6 +125,27 @@ export interface CheckRunRequest {
   only?: string[]
 
   sharedCheckout?: boolean
+
+  conversationId?: string | null
+
+  trigger?: CheckRunTrigger
+
+  /**
+   * Optional pre-flight check invoked right before a queued run starts executing.
+   * Returning false drops the run silently (e.g. a verify run whose card left In Review).
+   */
+  shouldRun?: () => Promise<boolean> | boolean
+}
+
+export interface CheckRunHandle {
+  runId: string
+  done: Promise<CheckRun>
+}
+
+export interface CheckRunListOptions {
+  limit?: number
+  cardId?: string
+  dir?: string
 }
 
 export type CheckRunListener = (run: CheckRun) => void
@@ -131,11 +154,21 @@ interface ActiveRun {
   run: CheckRun
   done: Promise<CheckRun>
   cancelled: boolean
+  cancelReason?: CheckRunCancelReason
 
   stop: (() => void) | null
   summaryAbort: AbortController
 
   liveLog: { name: string; log: TailBuffer } | null
+}
+
+interface QueuedRun {
+  run: CheckRun
+  checks: CheckDefinition[]
+  shouldRun?: () => Promise<boolean> | boolean
+  done: Promise<CheckRun>
+  resolve: (run: CheckRun) => void
+  reject: (err: unknown) => void
 }
 
 class TailBuffer {
@@ -220,6 +253,8 @@ function newRunId(): string {
 
 export class CheckRunner {
   private active = new Map<string, ActiveRun>()
+  private queues = new Map<string, QueuedRun[]>()
+  private draining = new Set<string>()
   private outputs = new Map<string, Map<string, string>>()
   private listeners = new Set<CheckRunListener>()
   private shutDown = false
@@ -237,7 +272,10 @@ export class CheckRunner {
   }
 
   getRun(pmRoot: string, runId: string): CheckRun | null {
-    for (const a of this.active.values()) if (a.run.id === runId) return structuredClone(a.run)
+    const active = this.activeById(runId)
+    if (active) return structuredClone(active.run)
+    const queued = this.queuedById(runId)
+    if (queued) return structuredClone(queued.run)
     return this.deps.store?.(pmRoot)?.get(runId) ?? null
   }
 
@@ -260,55 +298,92 @@ export class CheckRunner {
 
   async wait(pmRoot: string, runId: string, ms: number): Promise<CheckRun | null> {
     const active = this.activeById(runId)
-    if (!active) return this.getRun(pmRoot, runId)
+    const queued = active ? undefined : this.queuedById(runId)
+    const done = active?.done ?? queued?.done
+    if (!done) return this.getRun(pmRoot, runId)
     let timer: ReturnType<typeof setTimeout> | undefined
     const timedOut = new Promise<null>((resolve) => (timer = setTimeout(() => resolve(null), ms)))
-    const settled = await Promise.race([active.done, timedOut])
+    const settled = await Promise.race([done, timedOut])
     clearTimeout(timer)
-    return settled ?? structuredClone(active.run)
+    return settled ?? this.getRun(pmRoot, runId)
   }
 
   latest(pmRoot: string, dir?: string | null): { cards: CheckRun[]; dir: CheckRun | null } {
     const byCard = new Map<string, CheckRun>()
     const inFlight = [...this.active.values()].map((a) => a.run).filter((r) => r.pmRoot === pmRoot)
+    const queued = [...this.queues.values()]
+      .flat()
+      .map((q) => q.run)
+      .filter((r) => r.pmRoot === pmRoot)
     const stored = this.deps.store?.(pmRoot)?.recent(CARD_RUNS_SCANNED) ?? []
 
-    for (const run of [...inFlight, ...stored]) {
+    for (const run of [...inFlight, ...queued, ...stored]) {
       if (run.cardId && !byCard.has(run.cardId)) byCard.set(run.cardId, structuredClone(run))
     }
     const resolved = dir ? path.resolve(dir) : null
     const inDir = resolved
-      ? (this.current(resolved) ?? this.deps.store?.(pmRoot)?.latestForDir(resolved, 1)[0] ?? null)
+      ? (this.current(resolved) ??
+        this.queuedForDir(resolved)[0] ??
+        this.deps.store?.(pmRoot)?.latestForDir(resolved, 1)[0] ??
+        null)
       : null
     return { cards: [...byCard.values()], dir: inDir }
   }
 
-  async run(req: CheckRunRequest): Promise<CheckRun> {
+  list(pmRoot: string, opts?: CheckRunListOptions): CheckRun[] {
+    const limit = opts?.limit ?? CARD_RUNS_SCANNED
+    const resolvedDir = opts?.dir ? path.resolve(opts.dir) : null
+    const matches = (r: CheckRun): boolean =>
+      r.pmRoot === pmRoot &&
+      (!opts?.cardId || r.cardId === opts.cardId) &&
+      (!resolvedDir || r.dir === resolvedDir)
+
+    const inFlight = [...this.active.values()].map((a) => a.run).filter(matches)
+    const queued = [...this.queues.values()]
+      .flat()
+      .map((q) => q.run)
+      .filter(matches)
+
+    const store = this.deps.store?.(pmRoot)
+    const fetchLimit = opts?.cardId && resolvedDir ? CARD_RUNS_SCANNED : limit
+    const stored = store
+      ? opts?.cardId
+        ? store.latestForCard(opts.cardId, fetchLimit).filter(matches)
+        : resolvedDir
+          ? store.latestForDir(resolvedDir, fetchLimit).filter(matches)
+          : store.recent(fetchLimit)
+      : []
+
+    const seen = new Set<string>()
+    const out: CheckRun[] = []
+    for (const run of [...inFlight, ...queued, ...stored]) {
+      if (seen.has(run.id)) continue
+      seen.add(run.id)
+      out.push(structuredClone(run))
+      if (out.length >= limit) break
+    }
+    return out
+  }
+
+  start(req: CheckRunRequest): CheckRunHandle {
     if (this.shutDown) throw new Error('Checks are shutting down with the app.')
-    const dir = path.resolve(req.dir)
-    const previous = this.active.get(dir)
-    if (previous) {
-      this.cancelActive(previous)
-      await previous.done
-    }
+    // Validate before enqueuing so an invalid call never disrupts an active or queued run.
     const checks = this.selectChecks(req)
-
-    const raced = this.active.get(dir)
-    if (raced) {
-      this.cancelActive(raced)
-      await raced.done
-    }
-
+    const dir = path.resolve(req.dir)
     const now = this.deps.now ?? Date.now
+    const isBusy =
+      this.active.has(dir) || this.draining.has(dir) || (this.queues.get(dir)?.length ?? 0) > 0
     const run: CheckRun = {
       id: newRunId(),
       dir,
       pmRoot: req.pmRoot,
       cardId: req.cardId ?? null,
       stage: req.stage ?? 'verify',
-      status: 'running',
+      status: isBusy ? 'queued' : 'running',
       sharedCheckout: req.sharedCheckout ?? (this.deps.isSharedCheckout ?? isMainCheckout)(dir),
       startedAt: now(),
+      ...(req.conversationId !== undefined && { conversationId: req.conversationId }),
+      ...(req.trigger !== undefined && { trigger: req.trigger }),
       results: checks.map((c) => ({
         name: c.name,
         command: c.command,
@@ -320,6 +395,83 @@ export class CheckRunner {
         failureCount: 0
       }))
     }
+    if (!isBusy) {
+      const active = this.startActive(dir, run, checks)
+      return { runId: run.id, done: active.done }
+    }
+    let resolve!: (r: CheckRun) => void
+    let reject!: (err: unknown) => void
+    const done = new Promise<CheckRun>((res, rej) => {
+      resolve = res
+      reject = rej
+    })
+    const entry: QueuedRun = { run, checks, shouldRun: req.shouldRun, done, resolve, reject }
+    let queue = this.queues.get(dir)
+    if (!queue) {
+      queue = []
+      this.queues.set(dir, queue)
+    }
+    queue.push(entry)
+    this.emit(run)
+    return { runId: run.id, done }
+  }
+
+  async run(req: CheckRunRequest): Promise<CheckRun> {
+    return this.start(req).done
+  }
+
+  cancel(dir: string, reason: CheckRunCancelReason = 'user'): boolean {
+    const active = this.active.get(path.resolve(dir))
+    if (!active || active.cancelled) return false
+    this.cancelActive(active, reason)
+    return true
+  }
+
+  cancelById(runId: string, reason: CheckRunCancelReason = 'user'): boolean {
+    const active = this.activeById(runId)
+    if (active) {
+      if (active.cancelled) return false
+      this.cancelActive(active, reason)
+      return true
+    }
+    for (const [dir, queue] of this.queues) {
+      const idx = queue.findIndex((q) => q.run.id === runId)
+      if (idx === -1) continue
+      const [entry] = queue.splice(idx, 1)
+      if (queue.length === 0) this.queues.delete(dir)
+      this.cancelQueuedEntry(entry, reason, true)
+      return true
+    }
+    return false
+  }
+
+  shutdown(): void {
+    this.shutDown = true
+    for (const active of this.active.values()) this.cancelActive(active, 'shutdown')
+    for (const [dir, queue] of [...this.queues.entries()]) {
+      this.queues.delete(dir)
+      for (const entry of queue) this.cancelQueuedEntry(entry, 'shutdown', false)
+    }
+  }
+
+  private activeById(runId: string): ActiveRun | undefined {
+    for (const a of this.active.values()) if (a.run.id === runId) return a
+    return undefined
+  }
+
+  private queuedById(runId: string): QueuedRun | undefined {
+    for (const queue of this.queues.values()) {
+      const found = queue.find((q) => q.run.id === runId)
+      if (found) return found
+    }
+    return undefined
+  }
+
+  private queuedForDir(dir: string): CheckRun[] {
+    return (this.queues.get(dir) ?? []).map((q) => structuredClone(q.run))
+  }
+
+  private startActive(dir: string, run: CheckRun, checks: CheckDefinition[]): ActiveRun {
     const active: ActiveRun = {
       run,
       done: Promise.resolve(run),
@@ -331,29 +483,93 @@ export class CheckRunner {
     this.active.set(dir, active)
     active.done = this.execute(active, checks).finally(() => {
       if (this.active.get(dir) === active) this.active.delete(dir)
+      void this.drainQueue(dir)
     })
-    return active.done
+    return active
   }
 
-  cancel(dir: string): boolean {
-    const active = this.active.get(path.resolve(dir))
-    if (!active) return false
-    this.cancelActive(active)
-    return true
+  private removeQueued(dir: string, entry: QueuedRun): void {
+    const queue = this.queues.get(dir)
+    if (!queue) return
+    const idx = queue.indexOf(entry)
+    if (idx !== -1) queue.splice(idx, 1)
+    if (queue.length === 0) this.queues.delete(dir)
   }
 
-  shutdown(): void {
-    this.shutDown = true
-    for (const active of this.active.values()) this.cancelActive(active)
+  private cancelQueuedEntry(
+    entry: QueuedRun,
+    reason: CheckRunCancelReason,
+    persist: boolean
+  ): void {
+    const now = this.deps.now ?? Date.now
+    entry.run.status = 'cancelled'
+    entry.run.cancelReason = reason
+    entry.run.finishedAt = now()
+    entry.run.durationMs = 0
+    for (const r of entry.run.results) r.status = 'cancelled'
+    if (persist) this.persist(entry.run, new Map())
+    this.emit(entry.run)
+    entry.resolve(structuredClone(entry.run))
   }
 
-  private activeById(runId: string): ActiveRun | undefined {
-    for (const a of this.active.values()) if (a.run.id === runId) return a
-    return undefined
+  private async drainQueue(dir: string): Promise<void> {
+    if (this.draining.has(dir)) return
+    this.draining.add(dir)
+    try {
+      while (!this.active.has(dir)) {
+        const queue = this.queues.get(dir)
+        if (!queue || queue.length === 0) {
+          this.queues.delete(dir)
+          return
+        }
+        const next = queue[0]
+        if (this.shutDown) {
+          this.removeQueued(dir, next)
+          this.cancelQueuedEntry(next, 'shutdown', false)
+          continue
+        }
+        let ok = true
+        if (next.shouldRun) {
+          try {
+            ok = await next.shouldRun()
+          } catch (err) {
+            recordDiagnostic({
+              level: 'warn',
+              tag: 'checks',
+              msg: 'queued check pre-flight check failed; dropping run',
+              data: { runId: next.run.id, dir, error: serializeError(err) }
+            })
+            ok = false
+          }
+        }
+        // Cancelled or removed while awaiting shouldRun().
+        const currentQueue = this.queues.get(dir)
+        if (!currentQueue || currentQueue[0] !== next) continue
+        this.removeQueued(dir, next)
+        if (this.shutDown) {
+          this.cancelQueuedEntry(next, 'shutdown', false)
+          continue
+        }
+        if (!ok) {
+          // Stale verify run (e.g. card left In Review while queued): drop without persisting.
+          this.cancelQueuedEntry(next, 'superseded', false)
+          continue
+        }
+        const now = this.deps.now ?? Date.now
+        next.run.status = 'running'
+        next.run.startedAt = now()
+        const active = this.startActive(dir, next.run, next.checks)
+        active.done.then(next.resolve, next.reject)
+        return
+      }
+    } finally {
+      this.draining.delete(dir)
+    }
   }
 
-  private cancelActive(active: ActiveRun): void {
+  private cancelActive(active: ActiveRun, reason: CheckRunCancelReason): void {
     active.cancelled = true
+    active.cancelReason = reason
     active.summaryAbort.abort()
     active.stop?.()
   }
@@ -456,11 +672,12 @@ export class CheckRunner {
 
     run.finishedAt = now()
     run.durationMs = run.finishedAt - run.startedAt
-    run.status = active.cancelled
-      ? 'cancelled'
-      : run.results.some(isFailedResult)
-        ? 'failed'
-        : 'passed'
+    if (active.cancelled) {
+      run.status = 'cancelled'
+      run.cancelReason = active.cancelReason ?? 'user'
+    } else {
+      run.status = run.results.some(isFailedResult) ? 'failed' : 'passed'
+    }
     run.digest = buildDigest(run)
     this.persist(run, logs)
     this.emit(run)

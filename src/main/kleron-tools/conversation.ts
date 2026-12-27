@@ -21,6 +21,14 @@ type CardCtx = Pick<KleronToolContext, 'conversationId' | 'projectRoot' | 'space
  * session). kanban_assign_to_me / kanban_unassign update it directly.
  */
 export const boundTaskIdCache = new Map<string, string>()
+
+/** Drop any cached binding pointing at `taskId` (or for `conversationId`). */
+export function invalidateBoundTaskCache(taskId: string, conversationId?: string | null): void {
+  if (conversationId) boundTaskIdCache.delete(conversationId)
+  for (const [convId, boundId] of boundTaskIdCache) {
+    if (boundId === taskId) boundTaskIdCache.delete(convId)
+  }
+}
 /** Sequential task ids per conversation — mirrors "the Nth TaskCreate is id N". */
 const taskCounters = new Map<string, number>()
 

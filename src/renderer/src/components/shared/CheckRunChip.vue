@@ -36,6 +36,7 @@ const props = withDefaults(defineProps<{ run: CheckRunSummary; size?: 'xs' | 'sm
 type ChipColor = 'info' | 'success' | 'error' | 'neutral'
 
 const LOOKS: Record<CheckRunSummary['status'], { color: ChipColor; icon: string }> = {
+  queued: { color: 'neutral', icon: 'i-tabler-clock' },
   running: { color: 'info', icon: 'i-tabler-loader-2' },
   passed: { color: 'success', icon: 'i-tabler-circle-check' },
   failed: { color: 'error', icon: 'i-tabler-circle-x' },
@@ -48,6 +49,8 @@ const failedCount = computed(() => props.run.checks.filter(isFailedResult).lengt
 
 const label = computed(() => {
   switch (props.run.status) {
+    case 'queued':
+      return 'Checks queued'
     case 'running':
       return 'Checks running'
     case 'passed':

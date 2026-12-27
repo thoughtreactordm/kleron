@@ -1,5 +1,7 @@
 // @vitest-environment node
 import { spawn } from 'child_process'
+import { EventEmitter } from 'events'
+import { PassThrough } from 'stream'
 import {
   existsSync,
   mkdirSync,
@@ -14,6 +16,7 @@ import { join } from 'path'
 import { afterAll, describe, expect, it, vi } from 'vitest'
 import type { CheckDefinition, CheckRun } from '../../../../shared/checks'
 import { CHECK_DEFAULTS } from '../../../../shared/checks'
+import type { ChildProcess } from '../../../platform/process'
 import { CheckRunner, isMainCheckout, type CheckRunnerDeps } from '../CheckRunner'
 import type { CheckRunStore } from '../runStore'
 
@@ -210,18 +213,20 @@ describePosix('CheckRunner', () => {
     await vi.waitFor(() => expect(alive(pid)).toBe(false), { timeout: 2000 })
   })
 
-  it('cancels the running run when a new one starts in the same directory', async () => {
+  it('queues a second run in the same directory FIFO and cancels by id', async () => {
     const dir = workdir()
     const { runner } = makeRunner([
       check({ name: 'slow', command: node('setTimeout(() => {}, 60000)') })
     ])
-    const first = runner.run({ dir, pmRoot: dir })
+    const first = runner.start({ dir, pmRoot: dir, cardId: 'card-1' })
     await vi.waitFor(() => expect(runner.current(dir)?.results[0].status).toBe('running'))
-    const second = runner.run({ dir, pmRoot: dir, only: ['slow'] })
-    await expect(first).resolves.toMatchObject({ status: 'cancelled' })
-    await vi.waitFor(() => expect(runner.current(dir)?.results[0].status).toBe('running'))
-    expect(runner.cancel(dir)).toBe(true)
-    await expect(second).resolves.toMatchObject({ status: 'cancelled' })
+    const second = runner.start({ dir, pmRoot: dir, cardId: 'card-2', only: ['slow'] })
+    expect(runner.getRun(dir, second.runId)?.status).toBe('queued')
+    expect(runner.cancelById(first.runId, 'user')).toBe(true)
+    await expect(first.done).resolves.toMatchObject({ status: 'cancelled', cancelReason: 'user' })
+    await vi.waitFor(() => expect(runner.current(dir)?.id).toBe(second.runId))
+    expect(runner.cancelById(second.runId, 'user')).toBe(true)
+    await expect(second.done).resolves.toMatchObject({ status: 'cancelled', cancelReason: 'user' })
     expect(runner.current(dir)).toBeNull()
   })
 
@@ -312,6 +317,219 @@ describePosix('CheckRunner', () => {
     // Settled runs come back from the store.
     expect(runner.latest(dir, dir).dir?.id).toBe(id)
     expect(await runner.wait(dir, 'nope', 10)).toBeNull()
+  })
+})
+
+describe('CheckRunner per-dir FIFO queue & cancelById', () => {
+  interface FakeChild {
+    proc: ChildProcess
+    finish: (code: number) => void
+    killed: boolean
+  }
+
+  function makeFakeSpawn(): {
+    children: FakeChild[]
+    spawn: (command: string, cwd: string) => ChildProcess
+  } {
+    const children: FakeChild[] = []
+    return {
+      children,
+      spawn: () => {
+        const proc = Object.assign(new EventEmitter(), {
+          stdout: new PassThrough(),
+          stderr: new PassThrough(),
+          kill: () => true
+        }) as unknown as ChildProcess
+        let closed = false
+        const entry: FakeChild = {
+          proc,
+          killed: false,
+          finish: (code) => {
+            if (closed) return
+            closed = true
+            proc.emit('close', code)
+          }
+        }
+        proc.kill = () => {
+          entry.killed = true
+          entry.finish(1)
+          return true
+        }
+        children.push(entry)
+        return proc
+      }
+    }
+  }
+
+  it('validates requests before enqueuing so an invalid call never disrupts an active run', async () => {
+    const dir = workdir()
+    const fake = makeFakeSpawn()
+    const { runner } = makeRunner([check({ name: 'lint', command: 'lint' })], {
+      spawn: fake.spawn
+    })
+    const first = runner.start({ dir, pmRoot: dir, cardId: 'card-1' })
+    expect(runner.current(dir)?.id).toBe(first.runId)
+
+    await expect(runner.run({ dir, pmRoot: dir, only: ['nonexistent'] })).rejects.toThrow(
+      'No check named "nonexistent"'
+    )
+    expect(runner.current(dir)?.id).toBe(first.runId)
+    expect(fake.children[0].killed).toBe(false)
+
+    fake.children[0].finish(0)
+    await expect(first.done).resolves.toMatchObject({ status: 'passed' })
+  })
+
+  it('queues concurrent same-dir runs FIFO, broadcasts queued status, and includes them in latest/list', async () => {
+    const dir = workdir()
+    const fake = makeFakeSpawn()
+    const { runner } = makeRunner([check({ name: 'lint', command: 'lint' })], {
+      spawn: fake.spawn
+    })
+    const events: Array<{ id: string; status: CheckRun['status'] }> = []
+    runner.subscribe((r) => events.push({ id: r.id, status: r.status }))
+
+    const first = runner.start({
+      dir,
+      pmRoot: dir,
+      cardId: 'card-1',
+      conversationId: 'conv-1',
+      trigger: 'verify'
+    })
+    const second = runner.start({
+      dir,
+      pmRoot: dir,
+      cardId: 'card-2',
+      conversationId: 'conv-2',
+      trigger: 'tool'
+    })
+    const third = runner.start({
+      dir,
+      pmRoot: dir,
+      cardId: 'card-3',
+      conversationId: 'conv-3',
+      trigger: 'manual'
+    })
+
+    // Only the first run spawned; second and third are queued.
+    expect(fake.children).toHaveLength(1)
+    expect(events).toContainEqual({ id: second.runId, status: 'queued' })
+    expect(events).toContainEqual({ id: third.runId, status: 'queued' })
+
+    const snap = runner.latest(dir, dir)
+    expect(snap.dir?.id).toBe(first.runId)
+    expect(snap.cards.map((r) => [r.cardId, r.status])).toEqual([
+      ['card-1', 'running'],
+      ['card-2', 'queued'],
+      ['card-3', 'queued']
+    ])
+    expect(runner.list(dir).map((r) => [r.id, r.status])).toEqual([
+      [first.runId, 'running'],
+      [second.runId, 'queued'],
+      [third.runId, 'queued']
+    ])
+
+    const order: string[] = []
+    void first.done.then(() => order.push('first'))
+    void second.done.then(() => order.push('second'))
+    void third.done.then(() => order.push('third'))
+
+    fake.children[0].finish(0)
+    await first.done
+    await vi.waitFor(() => expect(fake.children).toHaveLength(2))
+    expect(runner.current(dir)?.id).toBe(second.runId)
+
+    fake.children[1].finish(0)
+    await second.done
+    await vi.waitFor(() => expect(fake.children).toHaveLength(3))
+    expect(runner.current(dir)?.id).toBe(third.runId)
+
+    fake.children[2].finish(0)
+    const thirdRun = await third.done
+    expect(thirdRun).toMatchObject({
+      status: 'passed',
+      conversationId: 'conv-3',
+      trigger: 'manual'
+    })
+    expect(order).toEqual(['first', 'second', 'third'])
+  })
+
+  it('drops stale queued runs silently when shouldRun returns false at the front of the queue', async () => {
+    const dir = workdir()
+    const fake = makeFakeSpawn()
+    const { runner, store } = makeRunner([check({ name: 'lint', command: 'lint' })], {
+      spawn: fake.spawn
+    })
+    const first = runner.start({ dir, pmRoot: dir, cardId: 'card-1' })
+    const stale = runner.start({
+      dir,
+      pmRoot: dir,
+      cardId: 'card-stale',
+      shouldRun: async () => false
+    })
+    const third = runner.start({ dir, pmRoot: dir, cardId: 'card-3' })
+
+    fake.children[0].finish(0)
+    await first.done
+    const staleResult = await stale.done
+    expect(staleResult).toMatchObject({ status: 'cancelled', cancelReason: 'superseded' })
+    expect(store.get(stale.runId)).toBeNull()
+
+    await vi.waitFor(() => expect(fake.children).toHaveLength(2))
+    expect(runner.current(dir)?.id).toBe(third.runId)
+    fake.children[1].finish(0)
+    await expect(third.done).resolves.toMatchObject({ status: 'passed' })
+  })
+
+  it('cancelById cancels an active run or removes a queued run with cancelReason', async () => {
+    const dir = workdir()
+    const fake = makeFakeSpawn()
+    const { runner, store } = makeRunner([check({ name: 'lint', command: 'lint' })], {
+      spawn: fake.spawn
+    })
+
+    const first = runner.start({ dir, pmRoot: dir, cardId: 'card-1', trigger: 'verify' })
+    const second = runner.start({ dir, pmRoot: dir, cardId: 'card-2', trigger: 'verify' })
+    const third = runner.start({ dir, pmRoot: dir, cardId: 'card-3', trigger: 'verify' })
+
+    // Cancel the queued second run without disturbing first or third.
+    expect(runner.cancelById(second.runId)).toBe(true)
+    const secondRun = await second.done
+    expect(secondRun).toMatchObject({ status: 'cancelled', cancelReason: 'user' })
+    expect(store.get(second.runId)).toMatchObject({ status: 'cancelled', cancelReason: 'user' })
+    expect(runner.current(dir)?.id).toBe(first.runId)
+
+    // Cancel the active first run; third advances and runs next.
+    expect(runner.cancelById(first.runId, 'user')).toBe(true)
+    expect(runner.cancelById(first.runId, 'user')).toBe(false)
+    await expect(first.done).resolves.toMatchObject({ status: 'cancelled', cancelReason: 'user' })
+
+    await vi.waitFor(() => expect(fake.children).toHaveLength(2))
+    expect(runner.current(dir)?.id).toBe(third.runId)
+    fake.children[1].finish(0)
+    await expect(third.done).resolves.toMatchObject({ status: 'passed' })
+    expect(runner.cancelById('missing-run')).toBe(false)
+  })
+
+  it('shutdown cancels both active and queued runs with cancelReason: shutdown', async () => {
+    const dir = workdir()
+    const fake = makeFakeSpawn()
+    const { runner } = makeRunner([check({ name: 'lint', command: 'lint' })], {
+      spawn: fake.spawn
+    })
+
+    const first = runner.start({ dir, pmRoot: dir, cardId: 'card-1' })
+    const second = runner.start({ dir, pmRoot: dir, cardId: 'card-2' })
+
+    runner.shutdown()
+    await expect(first.done).resolves.toMatchObject({
+      status: 'cancelled',
+      cancelReason: 'shutdown'
+    })
+    await expect(second.done).resolves.toMatchObject({
+      status: 'cancelled',
+      cancelReason: 'shutdown'
+    })
   })
 })
 

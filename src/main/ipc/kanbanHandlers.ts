@@ -3,11 +3,13 @@ import { settingsService } from '../services/SettingsService'
 import { getCurrentProjectPath, getPmRoot } from '../services/projectState'
 import { hasChecksFile, suggestChecks, writeSuggestedChecks } from '../services/checks/checksFile'
 import { startVerifyOnEntry, verifyFlow } from '../services/checks/verifyFlowMain'
+import { invalidateBoundTaskCache } from '../kleron-tools/conversation'
 import { checkRunner, checkoutDirOf } from '../services/checks'
 import { broadcast } from '../services/windowBroadcast'
 import { migrateBoardToLocal, probeKanbanGitStatus } from '../util/workspaceFiles'
 import { snapshotBoard } from '../services/BoardBackupService'
 import type {
+  KanbanCard,
   KanbanCardCreate,
   KanbanCardUpdate,
   KanbanInitOptions,
@@ -69,33 +71,31 @@ export function registerKanbanHandlers(): void {
   )
 
   // Moving a card into In Review runs checks in-place when checks.json exists (V11);
-  // without checks, the chat checkout releases immediately.
+  // while checks are configured, only a passing run releases the binding.
+  const finishReviewWrite = (
+    card: KanbanCard,
+    previousStatus: string | undefined,
+    root: string | null
+  ): KanbanCard => {
+    if (card.status !== 'in-review') return card
+    if (verifyFlow.verifies(root)) return startVerifyOnEntry(card, previousStatus, root)
+    releaseCheckoutOnReview(card, root)
+    invalidateBoundTaskCache(card.taskId)
+    return card
+  }
+
   handleIpc('kanban:updateCard', async (_event, taskId: string, patch: KanbanCardUpdate) => {
     const root = getCurrentProjectPath()
     const previousStatus = (await kanbanService.getCard(taskId))?.status
     const card = await kanbanService.updateCard(taskId, patch)
-    if (
-      card.status === 'in-review' &&
-      previousStatus !== 'in-review' &&
-      verifyFlow.verifies(root)
-    ) {
-      return startVerifyOnEntry(card, previousStatus, root)
-    }
-    return releaseCheckoutOnReview(card, root)
+    return finishReviewWrite(card, previousStatus, root)
   })
 
   handleIpc('kanban:moveCard', async (_event, taskId: string, status: string, order?: number) => {
     const root = getCurrentProjectPath()
     const previousStatus = (await kanbanService.getCard(taskId))?.status
     const card = await kanbanService.moveCard(taskId, status, order)
-    if (
-      card.status === 'in-review' &&
-      previousStatus !== 'in-review' &&
-      verifyFlow.verifies(root)
-    ) {
-      return startVerifyOnEntry(card, previousStatus, root)
-    }
-    return releaseCheckoutOnReview(card, root)
+    return finishReviewWrite(card, previousStatus, root)
   })
 
   // A stuck chat card's ways out (K49): hint and retry, Take over, To Do.
@@ -125,7 +125,8 @@ export function registerKanbanHandlers(): void {
       pmRoot,
       dir: start.dir ?? checkoutDirOf(pmRoot),
       ...(start.cardId ? { cardId: start.cardId } : {}),
-      only: start.checks
+      only: start.checks,
+      trigger: 'manual'
     })
     return summarizeRun(run)
   })

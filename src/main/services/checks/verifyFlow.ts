@@ -32,15 +32,24 @@ export interface VerifySquadHook {
   /**
    * The job behind `cardId`, and its worktree, or null when no squad job owns it.
    * `running: true` means the Familiar is still mid-turn; VerifyFlow defers until it settles (SH10).
+   * `chatId` is the squad job's own conversation id, used to distinguish it from a chat that took over.
    */
   jobFor(
     pmRoot: string,
     cardId: string
-  ): { jobId: string; dir: string | null; running?: boolean } | null
+  ): { jobId: string; dir: string | null; running?: boolean; chatId?: string | null } | null
   /** Checks passed: reset check-failure retry count on the squad job (SH10). */
   passed?(jobId: string): void
   /** Checks failed: the job takes the digest as its next brief, or is stuck when its tries run out. */
   failed(jobId: string, digest: string): void
+}
+
+export interface VerifyStartOptions {
+  /**
+   * Fallback conversation to receive failure/cancel/error notices when the card has no
+   * binding (e.g. an unbound chat moved it via MCP). Routes results without assigning the card.
+   */
+  fallbackConversationId?: string | null
 }
 
 export interface VerifyFlowDeps {
@@ -53,6 +62,10 @@ export interface VerifyFlowDeps {
   verifies(pmRoot: string): boolean
   /** The chat working `cardId` and the folder it works in, or null. */
   chatFor(pmRoot: string, cardId: string): { conversationId: string; dir: string | null } | null
+  /** Folder for a fallback conversation when the card has no binding. */
+  chatDir?(pmRoot: string, conversationId: string): string | null
+  /** Look up a persisted or in-memory run by id (for kicking back cancelled runs). */
+  getRun?(pmRoot: string, runId: string): CheckRun | null
   /** Where a card with no worktree or chat folder verifies (K46). */
   defaultDir(pmRoot: string): string
   /** The card reached In Review: release its chat checkout. */
@@ -73,6 +86,15 @@ interface Stuck {
   failures: number
 }
 
+interface CancelledVerifyRun {
+  pmRoot: string
+  cardId: string
+  cardTitle: string
+  owner: Owner
+}
+
+const MAX_CANCELLED_REMEMBERED = 100
+
 const keyOf = (pmRoot: string, cardId: string): string => `${pmRoot}\0${cardId}`
 
 export class VerifyFlow {
@@ -85,6 +107,8 @@ export class VerifyFlow {
   private readonly streaks = new Map<string, number>()
   /** Chat cards past VERIFY_MAX_FAILURES, waiting on one of the three ways out. */
   private readonly stuck = new Map<string, Stuck>()
+  /** User-cancelled verify runs kept in memory so kickBack can route notices even for fallback chats. */
+  private readonly cancelledRuns = new Map<string, CancelledVerifyRun>()
 
   constructor(private readonly deps: VerifyFlowDeps) {}
 
@@ -125,7 +149,7 @@ export class VerifyFlow {
    * squad job's worktree, else its chat's folder, else the checkout (K46).
    * Returns the settled run's promise, or null when one is already running.
    */
-  start(pmRoot: string, cardId: string): Promise<void> | null {
+  start(pmRoot: string, cardId: string, opts?: VerifyStartOptions): Promise<void> | null {
     const key = keyOf(pmRoot, cardId)
     if (this.running.has(key)) return null
     const squadJob = this.squad?.jobFor(pmRoot, cardId) ?? null
@@ -134,30 +158,112 @@ export class VerifyFlow {
       return null
     }
     if (squadJob) this.deferred.delete(squadJob.jobId)
-    const chat = squadJob ? null : this.deps.chatFor(pmRoot, cardId)
-    const owner: Owner = squadJob
-      ? { kind: 'squad', jobId: squadJob.jobId }
-      : chat
-        ? { kind: 'chat', conversationId: chat.conversationId }
-        : { kind: 'none' }
-    const dir = squadJob?.dir ?? chat?.dir ?? this.deps.defaultDir(pmRoot)
+
+    const boundChat = this.deps.chatFor(pmRoot, cardId)
+    const fallbackId = opts?.fallbackConversationId ?? null
+    const effectiveChat =
+      boundChat ??
+      (fallbackId
+        ? { conversationId: fallbackId, dir: this.deps.chatDir?.(pmRoot, fallbackId) ?? null }
+        : null)
+
+    // Prefer the current chat over a finished squad job when it isn't the squad job's own chat.
+    const chatOutranksSquad =
+      !!effectiveChat &&
+      !!squadJob &&
+      squadJob.chatId !== undefined &&
+      effectiveChat.conversationId !== squadJob.chatId
+
+    const owner: Owner =
+      squadJob && !chatOutranksSquad
+        ? { kind: 'squad', jobId: squadJob.jobId }
+        : effectiveChat
+          ? { kind: 'chat', conversationId: effectiveChat.conversationId }
+          : { kind: 'none' }
+
+    const dir =
+      owner.kind === 'squad'
+        ? (squadJob!.dir ?? this.deps.defaultDir(pmRoot))
+        : (effectiveChat?.dir ?? this.deps.defaultDir(pmRoot))
+
+    const conversationId =
+      owner.kind === 'chat'
+        ? owner.conversationId
+        : owner.kind === 'squad'
+          ? (squadJob?.chatId ?? null)
+          : null
+
     this.running.add(key)
     return this.deps
-      .run({ dir, pmRoot, cardId, stage: 'verify' })
+      .run({
+        dir,
+        pmRoot,
+        cardId,
+        stage: 'verify',
+        trigger: 'verify',
+        conversationId,
+        shouldRun: async () =>
+          (await this.deps.board(pmRoot).getCard(cardId))?.status === IN_REVIEW_STATUS
+      })
       .then((run) => this.settle(pmRoot, cardId, owner, run))
-      .catch((err: unknown) => {
+      .catch(async (err: unknown) => {
         const reason = err instanceof Error ? err.message : String(err)
         console.warn('[verify] checks did not run', { pmRoot, cardId, reason })
-        this.deps.notify(
-          "Couldn't run the checks",
-          `${reason} Fix checks.json, then run checks again.`
-        )
+        const detail = `${reason} Fix checks.json, then run checks again.`
+        this.deps.notify("Couldn't run the checks", detail)
+        if (owner.kind === 'chat') {
+          const card = await this.deps
+            .board(pmRoot)
+            .getCard(cardId)
+            .catch(() => {
+              // Best-effort title lookup for the error notice; fall back to cardId.
+              return null
+            })
+          this.deps.toChat({
+            kind: 'start-failed',
+            pmRoot,
+            cardId,
+            cardTitle: card?.title ?? cardId,
+            conversationId: owner.conversationId,
+            digest: detail,
+            failures: 0,
+            reason
+          })
+        }
       })
       .finally(() => this.running.delete(key))
   }
 
+  private rememberCancelled(runId: string, entry: CancelledVerifyRun): void {
+    this.cancelledRuns.delete(runId)
+    this.cancelledRuns.set(runId, entry)
+    while (this.cancelledRuns.size > MAX_CANCELLED_REMEMBERED) {
+      this.cancelledRuns.delete(this.cancelledRuns.keys().next().value as string)
+    }
+  }
+
   private async settle(pmRoot: string, cardId: string, owner: Owner, run: CheckRun): Promise<void> {
-    if (run.status === 'cancelled') return
+    if (run.status === 'cancelled') {
+      if (run.cancelReason !== 'user') return
+      const board = this.deps.board(pmRoot)
+      const card = await board.getCard(cardId)
+      if (!card || card.status !== IN_REVIEW_STATUS) return
+      // C10: user cancel leaves the card in In Review by default and notifies the owning chat.
+      this.rememberCancelled(run.id, { pmRoot, cardId, cardTitle: card.title, owner })
+      if (owner.kind === 'chat') {
+        this.deps.toChat({
+          kind: 'cancelled',
+          pmRoot,
+          cardId,
+          cardTitle: card.title,
+          conversationId: owner.conversationId,
+          digest: '',
+          failures: 0,
+          runId: run.id
+        })
+      }
+      return
+    }
     const board = this.deps.board(pmRoot)
     const card = await board.getCard(cardId)
     // Moved out while the checks ran (dragged back, deleted): the result is stale.
@@ -197,8 +303,49 @@ export class VerifyFlow {
       cardTitle: card.title,
       conversationId: owner.conversationId,
       digest,
-      failures
+      failures,
+      runId: run.id
     })
+  }
+
+  /**
+   * C10: move a user-cancelled verify run's card from In Review back to In Progress
+   * and notify the owning chat. Returns false if the run isn't a cancelled verify run
+   * or its card is no longer in In Review.
+   */
+  async kickBack(pmRoot: string, runId: string): Promise<boolean> {
+    let cardId: string | null = null
+    let conversationId: string | null = null
+    const remembered = this.cancelledRuns.get(runId)
+    if (remembered && remembered.pmRoot === pmRoot) {
+      cardId = remembered.cardId
+      conversationId = remembered.owner.kind === 'chat' ? remembered.owner.conversationId : null
+    } else {
+      const run = this.deps.getRun?.(pmRoot, runId)
+      if (!run || !run.cardId || run.status !== 'cancelled') return false
+      if (run.trigger !== 'verify' && run.stage !== 'verify') return false
+      cardId = run.cardId
+      conversationId =
+        run.conversationId ?? this.deps.chatFor(pmRoot, cardId)?.conversationId ?? null
+    }
+    const board = this.deps.board(pmRoot)
+    const card = await board.getCard(cardId)
+    if (!card || card.status !== IN_REVIEW_STATUS) return false
+    await board.moveCard(cardId, IN_PROGRESS_STATUS)
+    this.cancelledRuns.delete(runId)
+    if (conversationId) {
+      this.deps.toChat({
+        kind: 'kicked-back',
+        pmRoot,
+        cardId,
+        cardTitle: card.title,
+        conversationId,
+        digest: '',
+        failures: 0,
+        runId
+      })
+    }
+    return true
   }
 
   /**

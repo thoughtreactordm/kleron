@@ -31,7 +31,12 @@ import {
   type KleronToolContext
 } from './core'
 import { gateKanban, gateWorkstreams } from './gate'
-import { resolveBoundTaskId, boundCard, boundTaskIdCache } from './conversation'
+import {
+  resolveBoundTaskId,
+  boundCard,
+  boundTaskIdCache,
+  invalidateBoundTaskCache
+} from './conversation'
 import { squadJobOf } from './squad'
 
 // ── Shared lifecycle hints (verbatim from the former KleronMcpService) ─────────
@@ -187,6 +192,23 @@ const noCardError =
 const SQUAD_AUTO_IN_REVIEW_NOTE =
   'Kleron moves this card to In Review and runs checks automatically when your turn finishes. ' +
   'Commit/push your work and finish your reply.'
+
+/** After a card write: start Verify on In Review entry, or release checkout when checks aren't configured. */
+function handleReviewTransition(
+  card: KanbanCard,
+  previousStatus: string | undefined,
+  root: string | null,
+  conversationId: string
+): void {
+  if (card.status !== 'in-review') return
+  if (verifyFlow.verifies(root)) {
+    // While checks are configured, only a passing verify run releases the binding.
+    startVerifyOnEntry(card, previousStatus, root, { fallbackConversationId: conversationId })
+    return
+  }
+  releaseCheckoutOnReview(card, root)
+  invalidateBoundTaskCache(card.taskId)
+}
 
 /** Whether `ctx` is an active Familiar job trying to move its own card to In Review mid-turn (SH10). */
 function isActiveSquadJobCard(ctx: KleronToolContext, taskId: string): boolean {
@@ -543,16 +565,7 @@ export const kanbanUpdateCard = defineTool({
         body,
         order
       })
-      const root = toolRoot(ctx)
-      if (
-        card.status === 'in-review' &&
-        previousStatus !== 'in-review' &&
-        verifyFlow.verifies(root)
-      ) {
-        startVerifyOnEntry(card, previousStatus, root)
-      } else {
-        releaseCheckoutOnReview(card, root)
-      }
+      handleReviewTransition(card, previousStatus, toolRoot(ctx), ctx.conversationId)
       return textResult(
         JSON.stringify(
           deferReview
@@ -606,16 +619,7 @@ export const kanbanMoveCard = defineTool({
       const kanban = kanbanFor(ctx)
       const previousStatus = (await kanban.getCard(taskId))?.status
       const card = await kanban.moveCard(taskId, status, order)
-      const root = toolRoot(ctx)
-      if (
-        card.status === 'in-review' &&
-        previousStatus !== 'in-review' &&
-        verifyFlow.verifies(root)
-      ) {
-        startVerifyOnEntry(card, previousStatus, root)
-      } else {
-        releaseCheckoutOnReview(card, root)
-      }
+      handleReviewTransition(card, previousStatus, toolRoot(ctx), ctx.conversationId)
       return textResult(JSON.stringify({ ...kanbanCardSummary(card), previousStatus }))
     } catch (err) {
       // surfaced: becomes the tool's error result
@@ -764,7 +768,7 @@ export const taskInReview = defineTool({
       const card = await kanbanFor(ctx).moveCard(taskId, status)
       if (verify && root) {
         // The checkout is kept until checks pass: a fail comes back here.
-        verifyFlow.start(root, taskId)
+        verifyFlow.start(root, taskId, { fallbackConversationId: ctx.conversationId })
         return textResult(
           JSON.stringify({
             ...kanbanCardSummary(card),
@@ -776,7 +780,7 @@ export const taskInReview = defineTool({
       }
       // Handing the card back to the user — release this chat's checkout (WS1-15).
       releaseCheckoutOnReview(card, toolRoot(ctx))
-      boundTaskIdCache.delete(ctx.conversationId)
+      invalidateBoundTaskCache(card.taskId, ctx.conversationId)
       return textResult(JSON.stringify(kanbanCardSummary(card)))
     } catch (err) {
       // surfaced: becomes the tool's error result

@@ -156,7 +156,8 @@ export const useChecksStore = defineStore('checks', () => {
     let reading = false
     let again = false
     let timer: ReturnType<typeof setTimeout> | null = null
-    const running = (): boolean => runs.value[runId]?.status === 'running'
+    const running = (): boolean =>
+      runs.value[runId]?.status === 'running' || runs.value[runId]?.status === 'queued'
 
     async function pull(): Promise<void> {
       if (reading) {
