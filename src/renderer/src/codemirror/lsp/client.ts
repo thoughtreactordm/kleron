@@ -262,8 +262,8 @@ function snapshotOf(text: string, info: LspDocumentInfo): LspTextDocument {
 
 /**
  * Lays hover markdown out in three regions: the signature (highlighted, pinned to the top), the
- * prose, and a quiet provenance footer. Plain prose collapses to one body region.
- * renderMarkdownPlain escapes HTML, which matters because this text is assigned to innerHTML.
+ * prose, and a quiet provenance footer. Plain prose collapses to one body region. The text comes
+ * from project files and goes to innerHTML, so renderMarkdownPlain must escape HTML.
  */
 function renderSections(markdown: string, languageId: string | null, className: string): Node {
   const dom = document.createElement('div')

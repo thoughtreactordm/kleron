@@ -36,8 +36,8 @@
 
 <script setup lang="ts">
 // Isolates the thread from the composer: a keystroke re-renders the parent Chat.vue but leaves
-// these props unchanged, so Vue skips this child, avoiding O(messages) work per keystroke. Message
-// mutations still re-render it. It mounts newest-first, older rows in idle chunks.
+// these props unchanged, so Vue skips this child, avoiding O(messages) work per keystroke. It
+// mounts newest-first, older rows in idle chunks, so opening a thread is never one long mount.
 import { computed } from 'vue'
 import { useChatConversation } from '@renderer/composables/useChatConversation'
 import { useTranscriptBackfill } from '@renderer/composables/useTranscriptBackfill'

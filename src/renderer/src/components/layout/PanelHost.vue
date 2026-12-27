@@ -359,9 +359,9 @@ function onReady(event: DockviewReadyEvent): void {
     })
   })
 
-  // Safety net: keeps a chat-zone occupant in Chat Mode when the chat panel is removed
-  // programmatically (Editor Mode has no zone). Skipped mid-rebuild, as the store re-seeds the
-  // zone afterwards. Only the shown grid acts: a grid's teardown is not a close.
+  // Safety net: keeps a chat-zone occupant in Chat Mode when the chat panel is removed by code.
+  // Skipped mid-rebuild, where re-adding would corrupt the clear; the store re-seeds the zone
+  // after. Only the shown grid acts: a grid's teardown is not a close.
   event.api.onDidRemovePanel((removed) => {
     if (!isShownGrid()) return
     layout.forgetPanel(removed.id)
@@ -976,8 +976,8 @@ onBeforeUnmount(() => {
 
 /*
  * Equal end padding, logical so a vertical rail's tabs pad along their length. The close button is
- * out of flow on the `.dv-tab` and stays inside the tab's own edge, and it reveals on hover or
- * focus with the label mask-faded beneath it.
+ * out of flow on the `.dv-tab` and stays inside the tab's own edge, always shown on active tabs;
+ * inactive tabs reveal it on hover or focus and mask-fade the label beneath it.
  */
 .dockview-theme-kleron .dv-tabs-container > .dv-tab {
   --kleron-tab-close-fade: to right;

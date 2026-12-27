@@ -1,6 +1,6 @@
 /**
- * Replaces `codemirror-json-schema`'s markdown module. Upstream boots a shiki highlighter on every
- * start; it never worked and would throw on the first code fence, so it is dropped. Not
+ * The build swaps this in for `codemirror-json-schema`'s markdown module
+ * (`scripts/viteJsonSchemaMarkdownShim.ts`), which boots a shiki highlighter that never worked. Not
  * `@renderer/utils/markdown`: settings need plain markdown, not file pills or wikilinks.
  */
 

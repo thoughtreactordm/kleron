@@ -457,8 +457,8 @@ function ratioFromPointer(el: HTMLElement, clientX: number): number {
 }
 
 // Video fullscreen uses a CSS fixed overlay that fills the renderer viewport, because the native
-// HTML Fullscreen API is a no-op in this frameless window: requestFullscreen() resolves but the
-// element never enters fullscreen. The overlay keeps the transport controls in view.
+// HTML Fullscreen API is a no-op in this frameless window: requestFullscreen() never resolves. The
+// overlay keeps the transport controls in view.
 const isFullscreen = ref(false)
 function toggleFullscreen(): void {
   isFullscreen.value = !isFullscreen.value

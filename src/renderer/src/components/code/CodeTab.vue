@@ -123,8 +123,8 @@ function focusEditor(): void {
 }
 
 // Plain `let`, not a ref: the handle owns an EditorView, and deep Vue reactivity over an editor's
-// internal graph hung tab close. Nothing in the template reads it, and the store gets the raw view
-// via `registerEditor`.
+// internal graph hung tab close in the previous engine. Nothing in the template reads it, and the
+// store gets the raw view via `registerEditor`.
 let editorHandle: EditorHandle | null = null
 
 let autoSaveTimer: ReturnType<typeof setTimeout> | null = null

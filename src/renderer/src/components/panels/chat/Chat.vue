@@ -1755,8 +1755,8 @@ async function detachToFreshChat(): Promise<void> {
   }
 
   // Clear must give a fresh session with zero carryover. Panels bind a fixed conversation id, so
-  // blanking it in place would reuse the live CLI or resume its saved claudeSessionId. Instead,
-  // end the old process (its thread stays resumable) and move the panel to a new conversation.
+  // blanking it in place would reuse the old CLI (it counts as alive during a graceful kill) or
+  // resume its claudeSessionId. Instead, end that process and move the panel to a new conversation.
   chatStore.endSession(oldId, 'cleared')
 
   // The welcome-screen chat is not a bound panel (no `conversationId` prop), so
@@ -1914,9 +1914,9 @@ async function dispatchNow(queued: QueuedChatMessage): Promise<void> {
   await sendMessage(effectiveConvId.value, queued, { onRetry: retryReported })
 }
 
-// Submit fires `onSubmit` twice: UChatPromptSubmit renders type="submit", so the form's own submit
-// follows the click handler. Keep the click handler: the form skips an empty prompt, and a
-// pin-only send has one. The second call must not re-queue the message being sent.
+// Submit fires `onSubmit` twice: UChatPromptSubmit forces type="submit" whatever it is passed, so
+// the form's submit follows the click handler. Keep the click handler: the form skips an empty
+// prompt, and a pin-only send has one. The second call must not re-queue the message being sent.
 let composing = false
 
 async function onSubmit(): Promise<void> {
@@ -2036,9 +2036,9 @@ async function onSubmit(): Promise<void> {
     return
   }
 
-  // The composer never disables: a submit mid-turn joins the queue and drains when the turn ends.
-  // One landing mid-dispatch of a queued message also queues, since holding the claim stops an
-  // immediate send racing the drain. The welcome draft never claims: it has no queue.
+  // The composer never disables: a submit mid-turn or mid-dispatch queues, and holding the claim
+  // stops an immediate send racing the drain. The welcome draft never claims: it has no queue, and
+  // its state, claim included, moves into the conversation `ensureConversation` creates.
   if (!convKey) {
     await dispatchNow(queued)
     return

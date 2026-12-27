@@ -173,9 +173,9 @@ export function isSnippet(item: LspCompletionItem): boolean {
 }
 
 /**
- * LSP snippet syntax to CodeMirror's. CodeMirror has no bare $1, and every dollar-brace is a
- * field, so literal braces are backslash-escaped. Choices keep their first option, unresolvable
- * variables become their default or nothing, and nested fields flatten to their text.
+ * LSP snippet syntax to CodeMirror's. CodeMirror has no bare `$1`, and reads every `${…}` and
+ * `#{…}` as a field, so literal braces are backslash-escaped. Choices keep their first option,
+ * unresolvable variables become their default or nothing, and nested fields flatten to their text.
  */
 export function lspSnippetToCm(template: string): string {
   let out = ''

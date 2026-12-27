@@ -1,6 +1,6 @@
 /**
- * Modifier-click claims the click only when `goToDefinitionAt` can act, so plaintext and diff
- * panes keep stock behaviour. The underline waits for a `definition` probe to confirm a target.
+ * Returns true to claim a modifier-click, so CodeMirror doesn't move the caret, but only when
+ * `goToDefinitionAt` can act. The underline waits for a `definition` probe to confirm a target.
  * Keys are tracked at window level, so no mouse move is needed.
  */
 

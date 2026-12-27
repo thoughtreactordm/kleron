@@ -183,9 +183,9 @@ import {
 } from '@shared/theme'
 
 /**
- * Narrowing happens in script: `v-if="row.kind === 'token'"` reads better but does not survive
- * `vue-tsc` in an attribute binding. Provenance is per token, kept in one override map key, so the
- * settings machinery is not involved.
+ * Narrowing happens in script: `v-if="row.kind === 'token'"` does not survive `vue-tsc` in an
+ * attribute binding. Provenance is derived here, not stored: every override lives in one map key,
+ * so the settings machinery can't supply it.
  */
 const props = defineProps<{
   row: TokenEditorRow

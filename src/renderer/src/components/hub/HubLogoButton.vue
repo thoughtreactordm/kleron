@@ -6,10 +6,10 @@
       :text="lit ? 'Spaces · another space needs you' : 'Spaces'"
       :content="{ side: 'bottom' }"
     >
-      <!-- When another space needs you and the strip is closed, the logo nudges every 8s with two
-           faint bursts and a sheen, then rests. The logo stays one colour at rest, on hover and on
-           click. Under prefers-reduced-motion none of it runs, and the inner hexagon takes the
-           highest-contrast text colour. -->
+      <!-- The logo stays one colour at rest, on hover and on click. When another space needs you
+           and the strip is closed it nudges every 8s; `:key` restarts the cycle for a new item.
+           Under prefers-reduced-motion the inner hexagon takes the highest-contrast text colour
+           instead. -->
       <UButton
         color="neutral"
         variant="link"

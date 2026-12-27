@@ -6,9 +6,9 @@
 </template>
 
 <script setup lang="ts">
-// Borrows a running external widget's iframe while mounted and releases it in onBeforeUnmount,
-// while the element is still in the document, so the iframe returns to its hidden mount. With
-// `instanceId` it runs its own frame instead.
+// Borrows a running widget's iframe, or runs its own with `instanceId`. Released in
+// onBeforeUnmount, while still in the document, so the iframe returns to its hidden mount. Mounted
+// isn't on the page: Dockview mounts before attaching, so a ResizeObserver re-runs placement.
 import { computed, onBeforeUnmount, onMounted, ref, toRaw, watch } from 'vue'
 import type { WidgetPanelParams } from '@shared/widgets'
 import { useWidgetStore } from '@renderer/stores/widgets'

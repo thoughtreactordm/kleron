@@ -13,10 +13,10 @@
           :style="{ top: 'var(--ui-header-height)' }"
         />
 
-        <!-- The space stays mounted behind the Hub. The outer box follows the strip (150ms) and the
-             inner one runs the switch, so Dockview does not relayout mid-animation. Hidden grids use
-             content-visibility, not `invisible`: Dockview puts a `visible` class on every view, and
-             Tailwind turns that back into visibility under a hidden ancestor. -->
+        <!-- The space stays mounted behind the Hub. The outer box follows the strip and the inner
+             one runs the switch, so Dockview doesn't relayout. Hidden grids use content-visibility:
+             Dockview's own `visible` class would undo `invisible`. `overflow-y-visible` lets
+             bottom-row shadows show. -->
         <div
           v-if="warmGrids.length > 0"
           class="fixed overflow-hidden spaced:overflow-x-clip spaced:overflow-y-visible transition-[left] duration-150 ease-out motion-reduce:transition-none"

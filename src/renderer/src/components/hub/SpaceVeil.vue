@@ -1,7 +1,7 @@
 <template>
-  <!-- The veil's animations are opacity and transform only, so they keep running while the grid
-       rebuild holds the main thread. The leave's end state sits in the active class so a busy frame
-       can't hold the veil opaque. Reduced motion: opacity only. -->
+  <!-- Opacity and transform only, so the animations keep running while the grid rebuild holds the
+       main thread. They reuse the splash keyframes in index.html. The leave's end state sits in the
+       active class so a busy frame can't hold the veil opaque. -->
   <Transition
     enter-active-class="transition-opacity duration-100 ease-out"
     enter-from-class="opacity-0"

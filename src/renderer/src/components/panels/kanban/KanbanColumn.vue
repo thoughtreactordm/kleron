@@ -563,8 +563,8 @@ function startAdd(): void {
 const BUILT_IN_SCOPES = new Set(['all', 'live', 'triage', 'workstreams'])
 
 /**
- * Quick-add assigns a workstream tag: the scoped stream when the Scope Deck is narrowed to one,
- * otherwise the last-used or first stream, and only when `forceAssignment` is enabled.
+ * Quick-add always assigns the scoped workstream when the Scope Deck is narrowed to one. Otherwise
+ * it assigns the last-used or first stream, only when `forceAssignment` is enabled.
  */
 const quickAddTargetWorkstream = computed<{ tag: string; reason: 'scope' | 'forced' } | null>(
   () => {

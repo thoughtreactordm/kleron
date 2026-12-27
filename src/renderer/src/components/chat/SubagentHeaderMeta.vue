@@ -47,8 +47,8 @@ import type { SUBAGENT_STATUS_COLORS } from '@renderer/composables/useSubagentSt
 
 /**
  * Shared by SubagentModal and ChatSubagentDrawer. ChatSubagentCard doesn't use it: its header
- * splits these values around a collapse chevron. Pass `useSubagentStatus` values through unchanged
- * so the caller keeps the live clock, which ticks only while visible.
+ * splits these values around a collapse chevron. Pass the caller's `useSubagentStatus` values in;
+ * don't call it again here, so the caller keeps the live clock, which ticks only while visible.
  */
 defineProps<{
   title: string

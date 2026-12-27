@@ -1,8 +1,7 @@
 /**
- * Shared UTabs styling for in-panel sub-tabs, one level below the dock tabs: an offset shade, and
- * an active tab that opens at the bottom through concave flares. Pair with variant="link",
- * color="neutral", size="xs". Keep other controls beside the UTabs, not in its #list slots, since
- * a tablist may own only tabs.
+ * In-panel sub-tabs. Pair with variant="link", color="neutral", size="xs". The flares use the
+ * trigger's pseudo-elements: `indicator: 'hidden'` keeps the element in the DOM, freeing them. A
+ * tablist may own only tabs: put other controls beside it.
  */
 // `mb-0` drops the link variant's -mb-px, which would pull the bottom line under a positioned next
 // element (Terminal's xterm stack) that paints over it. The inline padding leaves the first and

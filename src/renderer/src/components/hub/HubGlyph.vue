@@ -1,7 +1,7 @@
 <template>
-  <!-- The Hub's icon: the Kleron mark without its K. The hexagonal frame, broken at its six corners,
-       surrounds the core, the spaces around the Hub. Drawn on a 24px grid, in currentColor, so it
-       takes its button's or menu row's text colour. -->
+  <!-- The Hub's icon: the Kleron mark without its K. The core is the Hub, and the hexagonal frame,
+       broken at its six corners, is the spaces around it. In currentColor, so it takes its button's
+       or menu row's text colour. -->
   <svg
     viewBox="0 0 24 24"
     fill="currentColor"

@@ -109,9 +109,8 @@
 import IconButton from '@renderer/components/shared/IconButton.vue'
 import { computed, h, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import type { DropdownMenuItem } from '@nuxt/ui'
-// Explicit imports, unlike the rest of the app: auto-import only rewrites identifiers a template
-// uses, and this component is mounted imperatively into a CodeMirror widget, so each component
-// needs a real binding.
+// Explicit import, unlike the rest of the app: auto-import only rewrites identifiers a template
+// uses, and UButton is mounted imperatively into a CodeMirror widget, so it needs a real binding.
 import UButton from '@nuxt/ui/components/Button.vue'
 import type { DiffTab } from '@renderer/types/code'
 import PanelHeader from '../panels/_shared/PanelHeader.vue'
@@ -153,9 +152,9 @@ const handle = shallowRef<MergeHandle | null>(null)
 const mergeControls = useDetachedMounts()
 
 /**
- * Listens on mousedown, not click: these sit inside the editor's contenteditable, and by the time
- * a click completes the caret has already moved. The span root stops the merge theme's button rule
- * from outranking UButton's variant classes.
+ * Listens on mousedown: these sit inside contenteditable, and by the time a click completes the
+ * caret has moved. The span root dodges the merge theme's button rule, which outranks UButton's
+ * classes; `role` keeps it announced, and keyboard users have the toolbar and palette.
  */
 function renderMergeControl(
   type: 'accept' | 'reject',

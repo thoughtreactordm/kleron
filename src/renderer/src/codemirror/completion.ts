@@ -51,10 +51,9 @@ export function completionExtensions(config: CompletionConfig): Extension {
   ]
 }
 
-// Ghost-text contract, not implemented (an extension point only). Hosts debounce requests
-// (provider `debounceMs`, default 300ms), keep one in-flight request per view and abort the
-// previous one, drop suggestions whose docVersion is stale, and never await `provide` on the
-// typing path.
+// Ghost-text contract (extension point, not implemented). Hosts debounce (`debounceMs`, default
+// 300ms), keep one abortable request per view, drop stale docVersions and never await `provide`
+// while typing. Its errors are logged and ignored. Text enters the document only once accepted.
 
 export interface GhostTextContext {
   /** Full document text at request time. */

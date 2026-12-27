@@ -668,10 +668,9 @@ html:not(.dark) {
 }
 
 /*
- * Global focus ring (WCAG 2.1 AA 1.4.11, 2.4.7). `--ui-primary` is audited in
- * `src/shared/theme/contrast.ts` (`CONTRAST_PAIRS`) for 3:1 non-text contrast on the surfaces.
- * Nuxt UI's 25%-alpha outer halo falls below that, so its focus selectors get the same inset 1px
- * primary border.
+ * Global focus ring (WCAG 2.1 AA 1.4.11, 2.4.7), checked for 3:1 in `src/shared/theme/contrast.ts`.
+ * In the base layer so utilities win. Nuxt UI's 25%-alpha halo falls below 3:1, so its selectors
+ * get the same border, without `outline-style`, so `outline-none` still works.
  */
 @layer base {
   :focus-visible {
