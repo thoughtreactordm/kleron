@@ -180,6 +180,28 @@ describe('applyWorktreeToIndex', { timeout: 20_000 }, () => {
   })
 })
 
+describe('mergeWorktree', { timeout: 20_000 }, () => {
+  it('brings commits, edits, staged changes and new files into the checkout', async () => {
+    const wt = await newWorktree()
+    write(wt.path, 'committed.txt', 'committed\n')
+    git(wt.path, 'add', '-A')
+    git(wt.path, 'commit', '-qm', 'agent commit')
+    write(wt.path, 'a.txt', 'one\nEDITED\nthree\n')
+    write(wt.path, 'b.txt', 'staged bee\n')
+    git(wt.path, 'add', 'b.txt')
+    write(wt.path, 'src/new.ts', 'export {}\n')
+
+    expect(await mergeWorktree(wt.branch, wt.path)).toMatchObject({ success: true, merged: true })
+
+    const landed = ['committed.txt', 'a.txt', 'b.txt', 'src/new.ts'].map((file) => {
+      const full = path.join(repo, file)
+      return fs.existsSync(full) ? fs.readFileSync(full, 'utf8') : 'missing'
+    })
+    expect(landed).toEqual(['committed\n', 'one\nEDITED\nthree\n', 'staged bee\n', 'export {}\n'])
+    expect(status()).toBe('')
+  })
+})
+
 describe('getWorktreeChanges', () => {
   it('reports committed, uncommitted and untracked changes without touching the worktree index', async () => {
     const wt = await newWorktree()
