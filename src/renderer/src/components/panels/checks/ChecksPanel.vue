@@ -7,8 +7,10 @@
             v-model="filter"
             :items="FILTER_ITEMS"
             :content="false"
-            variant="pill"
+            color="neutral"
+            variant="link"
             size="xs"
+            :ui="{ list: 'border-b-0' }"
           />
           <UBadge
             v-if="checksStore.inFlightRuns.length > 0"
