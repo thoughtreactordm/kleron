@@ -53,25 +53,22 @@
           class="-ms-2 flex-1"
           aria-hidden="true"
         />
-        <UBadge
-          v-if="running"
-          :label="runningBadgeLabel"
-          icon="i-tabler-loader-2"
-          color="primary"
-          variant="subtle"
-          size="sm"
-          :ui="{ leadingIcon: 'animate-spin motion-reduce:animate-none' }"
-          class="shrink-0 self-center tabular-nums"
-        />
-        <UBadge
-          v-else-if="terminalBadge"
-          :label="terminalBadge.label"
-          :icon="terminalBadge.icon"
-          :color="terminalBadge.color"
-          variant="subtle"
-          size="sm"
-          class="shrink-0 self-center tabular-nums"
-        />
+        <!-- Hover-only action leads the trailing cluster so its hidden slot merges
+             into the spacer; h-5 keeps the baseline row's height at 20px. -->
+        <span
+          v-if="spinOffAvailable"
+          class="inline-flex h-5 shrink-0 self-center items-center"
+        >
+          <IconButton
+            label="Spin off side chat"
+            icon="i-tabler-layout-board-split"
+            size="xs"
+            variant="ghost"
+            :color="result?.isError ? 'error' : 'neutral'"
+            class="opacity-0 transition-opacity group-hover/card:opacity-100 focus-visible:opacity-100"
+            @click.stop="spinOffResult"
+          />
+        </span>
         <template
           v-for="(fact, i) in facts"
           :key="i"
@@ -94,16 +91,11 @@
             {{ fact.label }}
           </span>
         </template>
-        <UBadge
-          v-if="result?.isError && !terminalBadge && !facts.some((f) => f.color === 'error')"
-          label="Error"
-          size="sm"
-          variant="subtle"
-          color="error"
-          class="shrink-0 self-center"
-        />
       </div>
-      <div class="flex items-center gap-1 shrink-0">
+      <div
+        v-if="hasTrailing"
+        class="flex items-center gap-1 shrink-0"
+      >
         <button
           v-if="cardId"
           class="inline-flex items-center gap-1 text-xs text-secondary hover:text-highlighted transition-colors px-1"
@@ -128,15 +120,32 @@
           />
           Open doc
         </button>
-        <IconButton
-          v-if="spinOffAvailable"
-          label="Spin off side chat"
-          icon="i-tabler-layout-board-split"
-          size="xs"
-          variant="ghost"
-          :color="result?.isError ? 'error' : 'neutral'"
-          class="opacity-0 transition-opacity group-hover/card:opacity-100 focus-visible:opacity-100"
-          @click.stop="spinOffResult"
+        <UBadge
+          v-if="running"
+          :label="runningBadgeLabel"
+          icon="i-tabler-loader-2"
+          color="primary"
+          variant="subtle"
+          size="sm"
+          :ui="{ leadingIcon: 'animate-spin motion-reduce:animate-none' }"
+          class="shrink-0 tabular-nums"
+        />
+        <UBadge
+          v-else-if="terminalBadge"
+          :label="terminalBadge.label"
+          :icon="terminalBadge.icon"
+          :color="terminalBadge.color"
+          variant="subtle"
+          size="sm"
+          class="shrink-0 tabular-nums"
+        />
+        <UBadge
+          v-else-if="showErrorBadge"
+          label="Error"
+          size="sm"
+          variant="subtle"
+          color="error"
+          class="shrink-0"
         />
         <UIcon
           v-if="toolUse.filePath && !hasBody"
@@ -470,6 +479,23 @@ function toggleExpanded(): void {
 
 const cardId = computed(() => toolCardId(props.toolUse.toolName, props.toolUse.toolInput))
 const docRef = computed(() => toolDocRef(props.toolUse.toolName, props.toolUse.toolInput))
+const showErrorBadge = computed(
+  () =>
+    !running.value &&
+    !terminalBadge.value &&
+    !!props.result?.isError &&
+    !facts.value.some((f) => f.color === 'error')
+)
+const hasTrailing = computed(
+  () =>
+    !!cardId.value ||
+    (!!docRef.value && widget.value?.kind !== 'doc') ||
+    running.value ||
+    !!terminalBadge.value ||
+    showErrorBadge.value ||
+    (!!props.toolUse.filePath && !hasBody.value) ||
+    hasBody.value
+)
 
 function openFile(filePath: string): void {
   void openChatFile(filePath, { roots: fileRoots() })
