@@ -38,6 +38,9 @@ const LOG_CAP = 2 * 1024 * 1024
 
 export const PERSISTED_TAIL_CHARS = 16 * 1024
 
+/** Max buffered output returned synchronously on `checks:subscribe-log` (C11). */
+const LOG_SNAPSHOT_CAP = 256 * 1024
+
 const RUNS_IN_MEMORY = 20
 const DEFAULT_KILL_GRACE_MS = 3000
 
@@ -320,9 +323,13 @@ export class CheckRunner {
       this.logListeners.set(runId, set)
     }
     set.add(wrapped)
-    const snapshot = checkName
+    const fullSnapshot = checkName
       ? (this.output(pmRoot, runId, checkName) ?? '')
       : (this.log(pmRoot, runId) ?? '')
+    const snapshot =
+      fullSnapshot.length > LOG_SNAPSHOT_CAP
+        ? fullSnapshot.slice(fullSnapshot.length - LOG_SNAPSHOT_CAP)
+        : fullSnapshot
     return {
       snapshot,
       unsubscribe: () => {
@@ -846,12 +853,29 @@ export class CheckRunner {
     let timedOut = false
     let spawnError: Error | null = null
     let hardKill: ReturnType<typeof setTimeout> | undefined
+    let exitSettler: ReturnType<typeof setTimeout> | undefined
+    let forceSettle: ReturnType<typeof setTimeout> | undefined
+    let settleChild!: (code: number | null) => void
+    let childSettled = false
+    const finishChild = (code: number | null): void => {
+      if (childSettled) return
+      childSettled = true
+      if (exitSettler) clearTimeout(exitSettler)
+      if (forceSettle) clearTimeout(forceSettle)
+      settleChild(code)
+    }
+
+    const graceMs = this.deps.killGraceMs ?? DEFAULT_KILL_GRACE_MS
     const kill = (): void => {
       killProcessGroup(child, 'SIGTERM')
-      hardKill ??= setTimeout(
-        () => killProcessGroup(child, 'SIGKILL'),
-        this.deps.killGraceMs ?? DEFAULT_KILL_GRACE_MS
-      )
+      hardKill ??= setTimeout(() => {
+        killProcessGroup(child, 'SIGKILL')
+        // On Windows, a lingering grandchild holding an inherited pipe can keep `close`
+        // from firing after the shell exits; close our ends and unblock cancellation.
+        child.stdout?.destroy()
+        child.stderr?.destroy()
+        forceSettle ??= setTimeout(() => finishChild(null), 500)
+      }, graceMs)
     }
     active.stop = kill
     const timeout = setTimeout(() => {
@@ -862,26 +886,39 @@ export class CheckRunner {
     child.stdout?.setEncoding('utf8')
     child.stderr?.setEncoding('utf8')
     child.stdout?.on('data', (chunk: string) => {
+      if (active.cancelled) return
       stdout.append(chunk)
       log.append(chunk)
       this.emitLogChunk(run.id, check.name, chunk)
     })
     child.stderr?.on('data', (chunk: string) => {
+      if (active.cancelled) return
       stderr.append(chunk)
       log.append(chunk)
       this.emitLogChunk(run.id, check.name, chunk)
     })
 
     const exitCode = await new Promise<number | null>((resolve) => {
+      settleChild = resolve
       child.once('error', (err) => {
         spawnError = err
-        resolve(null)
+        finishChild(null)
       })
-
-      child.once('close', (code) => resolve(code))
+      child.once('exit', (code) => {
+        if (!active.cancelled && !timedOut) return
+        // Give stdio a brief beat to flush, then destroy pipes if a grandchild holds them open.
+        exitSettler ??= setTimeout(() => {
+          child.stdout?.destroy()
+          child.stderr?.destroy()
+          finishChild(code)
+        }, 250)
+      })
+      child.once('close', (code) => finishChild(code))
     })
     clearTimeout(timeout)
     if (hardKill) clearTimeout(hardKill)
+    if (exitSettler) clearTimeout(exitSettler)
+    if (forceSettle) clearTimeout(forceSettle)
     active.stop = null
     flushLog()
     result.exitCode = exitCode

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  IncrementalLogDistiller,
   classifyLogLine,
   distillCheckLog,
   extractInlineFileRef,
@@ -106,5 +107,20 @@ describe('checkLogDistill', () => {
       { label: '1/1 files', tone: 'neutral' },
       { label: '5 passed', tone: 'success' }
     ])
+  })
+
+  it('handles incremental chunk boundaries, carriage-return rewrites, and line caps', () => {
+    const distiller = new IncrementalLogDistiller(3)
+    distiller.append('frame 1\rframe 2\rfinal line 1\npart ')
+    distiller.append('two\nline 3\nline 4\n')
+
+    const snap = distiller.snapshot()
+    expect(snap.truncatedLines).toBe(1)
+    expect(snap.lines.map((l) => [l.lineNumber, l.text])).toEqual([
+      [2, 'part two'],
+      [3, 'line 3'],
+      [4, 'line 4']
+    ])
+    expect(distiller.toPlainText()).toBe('part two\nline 3\nline 4')
   })
 })

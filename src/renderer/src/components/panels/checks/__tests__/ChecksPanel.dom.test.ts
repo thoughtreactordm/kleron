@@ -182,6 +182,7 @@ describe('ChecksPanel & CheckRunChip (WS70-5)', () => {
     expect(document.querySelector('[data-check-log]')?.textContent).toContain('initial output')
 
     logChunkHandler?.({ runId: 'run-live', checkName: 'typecheck', chunk: 'pushed chunk!\n' })
+    await new Promise((r) => setTimeout(r, 30))
     await settle()
     expect(document.querySelector('[data-check-log]')?.textContent).toContain('pushed chunk!')
 
@@ -253,11 +254,12 @@ describe('ChecksPanel & CheckRunChip (WS70-5)', () => {
       'ExperimentalWarning'
     )
 
-    // Issues filter shows only warning/error lines.
-    const issuesBtn = [...document.querySelectorAll('button')].find((b) =>
+    // Issues tab shows only warning/error lines (Reka TabsTrigger activates on mousedown).
+    const issuesBtn = [...document.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((b) =>
       b.textContent?.includes('Issues')
     )
     expect(issuesBtn).toBeTruthy()
+    issuesBtn!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }))
     issuesBtn!.click()
     await settle()
     const logText = document.querySelector('[data-check-log]')?.textContent ?? ''

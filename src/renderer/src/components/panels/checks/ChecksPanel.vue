@@ -16,10 +16,7 @@
             v-if="checksStore.inFlightRuns.length > 0"
             class="inline-flex items-center gap-1.5 text-xs text-muted truncate"
           >
-            <UIcon
-              name="i-tabler-loader-2"
-              class="size-3.5 shrink-0 text-info animate-spin"
-            />
+            <span class="size-1.5 rounded-full bg-info animate-pulse shrink-0" />
             <span class="truncate">{{ inFlightLabel }}</span>
           </span>
         </div>
@@ -40,7 +37,6 @@
             color="neutral"
             variant="ghost"
             :disabled="!checksStore.hasChecks || runningManual"
-            :loading="runningManual"
             @click="handleRunChecks"
           />
         </template>
@@ -73,7 +69,6 @@
             size="xs"
             color="neutral"
             variant="subtle"
-            :loading="runningManual"
             @click="handleRunChecks"
           />
         </template>
@@ -83,9 +78,9 @@
         v-else
         class="flex flex-1 min-h-0 overflow-hidden"
       >
-        <!-- Left column: In Flight + History run list -->
+        <!-- Left sidebar: AgentsPanel-style sectioned run list -->
         <aside
-          class="flex w-72 shrink-0 flex-col border-r border-default overflow-y-auto p-2 gap-3"
+          class="flex w-72 shrink-0 flex-col border-r border-default overflow-y-auto p-2 gap-4"
           aria-label="Check runs"
         >
           <div
@@ -104,10 +99,13 @@
 
           <section
             v-if="filteredInFlight.length > 0"
-            class="space-y-0.5"
+            class="space-y-1"
             aria-label="In flight runs"
           >
-            <div class="px-2 pb-1 type-section-label text-dimmed">In Flight</div>
+            <div class="flex items-center justify-between px-2 pb-0.5">
+              <span class="type-section-label text-dimmed">In Flight</span>
+              <span class="text-xs tabular-nums text-dimmed">{{ filteredInFlight.length }}</span>
+            </div>
             <ChecksRunRow
               v-for="run in filteredInFlight"
               :key="run.id"
@@ -125,10 +123,13 @@
 
           <section
             v-if="filteredHistory.length > 0"
-            class="space-y-0.5"
+            class="space-y-1"
             aria-label="Run history"
           >
-            <div class="px-2 pb-1 type-section-label text-dimmed">History</div>
+            <div class="flex items-center justify-between px-2 pb-0.5">
+              <span class="type-section-label text-dimmed">History</span>
+              <span class="text-xs tabular-nums text-dimmed">{{ filteredHistory.length }}</span>
+            </div>
             <ChecksRunRow
               v-for="run in filteredHistory"
               :key="run.id"
@@ -142,7 +143,7 @@
           </section>
         </aside>
 
-        <!-- Right column: selected run detail -->
+        <!-- Right column: selected run inspector -->
         <main class="flex-1 min-w-0 overflow-hidden">
           <ChecksRunDetail
             v-if="selectedRun"

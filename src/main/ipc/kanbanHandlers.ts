@@ -182,7 +182,10 @@ export function registerKanbanHandlers(): void {
     checkRunner.getRunWithTails(pmRoot, runId)
   )
 
-  // Per-window pushed live log subscriptions (C11). Only subscribed windows receive chunks.
+  // Per-window pushed live log subscriptions (C11). Chunks are coalesced per window/run
+  // and flushed on a short timer so noisy test runners never flood renderer IPC.
+  const LOG_FLUSH_MS = 80
+  const LOG_FLUSH_CAP = 64 * 1024
   const logSubs = new Map<number, Map<string, () => void>>()
   const unsubscribeSenderRun = (senderId: number, runId: string): void => {
     const byRun = logSubs.get(senderId)
@@ -210,6 +213,29 @@ export function registerKanbanHandlers(): void {
         for (const off of active.values()) off()
       })
     }
+
+    let pendingName = checkName ?? ''
+    let pendingChunks: string[] = []
+    let pendingLen = 0
+    let flushTimer: ReturnType<typeof setTimeout> | null = null
+
+    const flush = (): void => {
+      flushTimer = null
+      if (pendingChunks.length === 0) return
+      if (sender.isDestroyed()) {
+        pendingChunks = []
+        pendingLen = 0
+        unsubscribeSenderRun(senderId, runId)
+        return
+      }
+      const combined = pendingChunks.join('')
+      pendingChunks = []
+      pendingLen = 0
+      const chunk =
+        combined.length > LOG_FLUSH_CAP ? combined.slice(combined.length - LOG_FLUSH_CAP) : combined
+      sender.send('checks:log-chunk', { runId, checkName: pendingName, chunk })
+    }
+
     const { snapshot, unsubscribe } = checkRunner.subscribeLog(
       pmRoot,
       runId,
@@ -219,10 +245,35 @@ export function registerKanbanHandlers(): void {
           unsubscribeSenderRun(senderId, runId)
           return
         }
-        sender.send('checks:log-chunk', { runId, checkName: name, chunk })
+        if (pendingChunks.length > 0 && pendingName !== name) {
+          if (flushTimer) {
+            clearTimeout(flushTimer)
+            flushTimer = null
+          }
+          flush()
+        }
+        pendingName = name
+        pendingChunks.push(chunk)
+        pendingLen += chunk.length
+        if (pendingLen > LOG_FLUSH_CAP * 2) {
+          const joined = pendingChunks.join('')
+          const kept = joined.slice(joined.length - LOG_FLUSH_CAP)
+          pendingChunks = [kept]
+          pendingLen = kept.length
+        }
+        flushTimer ??= setTimeout(flush, LOG_FLUSH_MS)
       }
     )
-    byRun.set(runId, unsubscribe)
+
+    byRun.set(runId, () => {
+      if (flushTimer) {
+        clearTimeout(flushTimer)
+        flushTimer = null
+      }
+      pendingChunks = []
+      pendingLen = 0
+      unsubscribe()
+    })
     return { snapshot }
   })
 

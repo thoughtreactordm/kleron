@@ -584,6 +584,34 @@ describe('CheckRunner per-dir FIFO queue & cancelById', () => {
       test: 'test ok\n'
     })
   })
+
+  it('cancelling settles even if a child emits exit without closing inherited stdio pipes', async () => {
+    const dir = workdir()
+    let proc!: ChildProcess
+    const { runner } = makeRunner([check({ name: 'test', command: 'test' })], {
+      killGraceMs: 100,
+      spawn: () => {
+        proc = Object.assign(new EventEmitter(), {
+          stdout: new PassThrough(),
+          stderr: new PassThrough(),
+          kill: () => {
+            // Simulate Windows grandchild holding stdout open: `exit` fires, `close` never does.
+            queueMicrotask(() => proc.emit('exit', null))
+            return true
+          }
+        }) as unknown as ChildProcess
+        return proc
+      }
+    })
+
+    const handle = runner.start({ dir, pmRoot: dir })
+    await vi.waitFor(() => expect(proc).toBeDefined())
+    expect(runner.cancelById(handle.runId, 'user')).toBe(true)
+    await expect(handle.done).resolves.toMatchObject({
+      status: 'cancelled',
+      cancelReason: 'user'
+    })
+  })
 })
 
 describe('isMainCheckout', () => {
