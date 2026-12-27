@@ -33,10 +33,12 @@ const flush = (): Promise<void> => new Promise((r) => setTimeout(r, 0))
 
 describe('useWorktreeActions — worktree ops for run cards (C4)', () => {
   let mock: ApiMock
+  let toasts: Array<{ title: string; description?: string }>
 
   beforeEach(() => {
     mock = setupHarness()
-    vi.stubGlobal('useToast', () => ({ add: vi.fn() }))
+    toasts = []
+    vi.stubGlobal('useToast', () => ({ add: (t: (typeof toasts)[number]) => toasts.push(t) }))
     // The harness window.api lacks worktree merge/discard/diff — add them.
     const api = mock.api as Record<string, unknown>
     api.worktreeMerge = vi.fn(async () => ({ success: true, merged: true }))
@@ -63,6 +65,7 @@ describe('useWorktreeActions — worktree ops for run cards (C4)', () => {
     ;(mock.api as Record<string, unknown>).worktreeMerge = vi.fn(async () => ({
       success: false,
       merged: false,
+      conflict: true,
       error: 'conflict'
     }))
     const wt = worktree('conv-conflict')
@@ -72,6 +75,23 @@ describe('useWorktreeActions — worktree ops for run cards (C4)', () => {
 
     expect(window.api.worktreeDiscard).not.toHaveBeenCalled()
     expect(wts.byId(wt.id)).toBeDefined()
+  })
+
+  it('keeps the worktree and shows the reason when the merge fails for another cause', async () => {
+    const wts = useWorktreesStore()
+    ;(mock.api as Record<string, unknown>).worktreeMerge = vi.fn(async () => ({
+      success: false,
+      merged: false,
+      error: 'lint failed: a.txt'
+    }))
+    const wt = worktree('conv-hook')
+    wts.add(wt)
+
+    await useWorktreeActions().mergeWorktree(wt)
+
+    expect(window.api.worktreeDiscard).not.toHaveBeenCalled()
+    expect(wts.byId(wt.id)).toBeDefined()
+    expect(toasts).toMatchObject([{ title: 'Merge failed', description: 'lint failed: a.txt' }])
   })
 
   it('discards the correct worktree on confirm and removes it from the store', async () => {

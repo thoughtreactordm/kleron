@@ -4,16 +4,19 @@ import path from 'path'
 import os from 'os'
 import fs from 'fs'
 import { execFile } from '../platform/process'
-import { readFile, appendFile, mkdtemp, rm } from 'fs/promises'
+import { readFile, writeFile, appendFile, mkdtemp, rm } from 'fs/promises'
+import type { SimpleGit } from 'simple-git'
 import { getGit, createGit } from './gitService'
 import { getActiveRepoPath } from '../services/projectState'
 import type {
   WorktreeApplyResult,
   AppliedFile,
   WorktreeChurn,
-  WorktreeFileChange
+  WorktreeFileChange,
+  WorktreeMergeResult
 } from '../../shared/worktree'
 import { worktreeDirFor } from '../../shared/familiar/squad'
+import { errorMessage } from '../../shared/errorStrategy'
 import { foldPathCase } from '../../shared/platform'
 import { sanitizeGitBranchName } from '../../shared/kanbanGit'
 
@@ -238,55 +241,107 @@ export async function listAllWorktrees(folderPath?: string): Promise<WorktreeInf
   return results
 }
 
+// `status.showUntrackedFiles=no` in the user's git config would hide new files, and a file nobody
+// sees is one that gets deleted with the worktree.
+const FULL_STATUS = ['status', '--porcelain', '--untracked-files=all']
+
+/**
+ * Commits whatever the worktree has not committed yet. Throws the reason when git or a hook refuses,
+ * with the worktree's staged and unstaged changes put back as they were.
+ */
+async function commitLeftovers(wtPath: string, message: string): Promise<void> {
+  const git = createGit(wtPath)
+  const status = await git.raw(FULL_STATUS)
+  if (!status.trim()) return
+  if (/^(?:DD|AU|UD|UA|DU|AA|UU) /m.test(status)) {
+    throw new Error('The worktree has unresolved merge conflicts. Resolve them, then merge again.')
+  }
+
+  const before = await checkedOutCommit(wtPath)
+  const indexPath = path.resolve(wtPath, (await git.revparse(['--git-path', 'index'])).trim())
+  const index = await readFile(indexPath)
+  try {
+    await git.raw(['add', '-A'])
+    // Line endings alone can make a file look modified until it is staged.
+    if (!(await git.raw(['diff', '--cached', '--name-only'])).trim()) return
+    await git.raw(['commit', '-m', message])
+    // simple-git only throws when git also printed something, and a hook can fail silently.
+    if ((await checkedOutCommit(wtPath)) === before) {
+      throw new Error('Git made no commit and gave no reason. A commit hook may have rejected it.')
+    }
+  } catch (err) {
+    await writeFile(indexPath, index)
+    throw err
+  }
+}
+
+/** Reads the output, because simple-git doesn't throw on the silent exit 1 of `--is-ancestor`. */
+async function isAncestor(git: SimpleGit, commit: string, of: string): Promise<boolean> {
+  return (await git.raw(['merge-base', commit, of])).trim() === commit
+}
+
 export async function mergeWorktree(
   branchName: string,
   worktreePath?: string,
   commitMessage = `chore: agent changes from ${branchName}`
-): Promise<{ success: boolean; merged: boolean; error?: string }> {
+): Promise<WorktreeMergeResult> {
   const git = getGit()
-  const status = await git.status()
-  const currentBranch = status.current ?? 'HEAD'
 
-  const ref = await checkedOutRef(branchName, worktreePath)
-  const log = await git.raw(['log', `${currentBranch}..${ref}`, '--oneline'])
-  const hasCommits = log.trim().length > 0
-
-  if (!hasCommits && worktreePath) {
-    const wtStatus = await git.raw(['-C', worktreePath, 'status', '--porcelain'])
-    if (wtStatus.trim().length > 0) {
-      await git.raw(['-C', worktreePath, 'add', '-A'])
-      await git.raw(['-C', worktreePath, 'commit', '-m', commitMessage])
-    } else {
+  if (worktreePath && fs.existsSync(worktreePath)) {
+    try {
+      await commitLeftovers(worktreePath, commitMessage)
+    } catch (err) {
       return {
-        success: true,
+        success: false,
         merged: false,
-        error: 'No changes to merge \u2014 the worktree has no modifications.'
+        error: `Couldn't commit the worktree's changes, so nothing was merged. ${errorMessage(err)}`
       }
     }
   }
 
+  const ref = await checkedOutRef(branchName, worktreePath)
+  const tip = (await git.revparse([ref])).trim()
+  if (await isAncestor(git, tip, 'HEAD')) {
+    return {
+      success: true,
+      merged: false,
+      error: 'No changes to merge \u2014 the worktree has no modifications.'
+    }
+  }
+
   try {
-    const result = await git.merge([await checkedOutRef(branchName, worktreePath)])
-    const alreadyUpToDate = result.result?.includes('Already up to date') ?? false
-    return { success: true, merged: !alreadyUpToDate || hasCommits || !!worktreePath }
+    await git.merge([ref])
+    if (await isAncestor(git, tip, 'HEAD')) return { success: true, merged: true }
+    // A silent hook, a localized conflict or `mergeoptions = --no-commit` ends here without a throw.
+    await abortMerge(git)
+    return {
+      success: false,
+      merged: false,
+      error: 'Git did not finish the merge, so it was undone. The work is still in the worktree.'
+    }
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : String(err)
+    const message = errorMessage(err)
     const isConflict = /CONFLICTS|Automatic merge failed|merge conflict/i.test(message)
 
     if (isConflict) {
-      try {
-        await git.merge(['--abort'])
-      } catch (err) {
-        worktreeDrop('WorktreeService.ts:merge', err)
-      }
+      await abortMerge(git)
       return {
         success: false,
         merged: false,
+        conflict: true,
         error: 'Merge conflicts detected \u2014 resolve manually in the terminal, then merge again.'
       }
     }
 
     return { success: false, merged: false, error: message }
+  }
+}
+
+async function abortMerge(git: SimpleGit): Promise<void> {
+  try {
+    await git.merge(['--abort'])
+  } catch (err) {
+    worktreeDrop('WorktreeService.ts:merge', err)
   }
 }
 

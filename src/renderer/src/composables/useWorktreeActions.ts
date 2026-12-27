@@ -166,6 +166,8 @@ export function useWorktreeActions(): WorktreeActions {
           color: 'neutral',
           icon: 'i-tabler-info-circle'
         })
+      } else if (!result.conflict) {
+        notifyError({ title: 'Merge failed', description: result.error })
       } else {
         toast.add({
           title: 'Merge conflicts detected',

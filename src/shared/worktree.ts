@@ -30,3 +30,13 @@ export interface WorktreeChurn {
 export type WorktreeApplyResult =
   | { ok: true; files: AppliedFile[] }
   | { ok: false; reason: 'conflict' | 'dirty-overlap'; files: string[]; error: string }
+
+/** Outcome of merging a worktree's branch into the checkout. */
+export interface WorktreeMergeResult {
+  success: boolean
+  /** False on success means there was nothing to bring over. */
+  merged: boolean
+  error?: string
+  /** The merge was undone because it conflicts, so the user has to resolve it. */
+  conflict?: boolean
+}

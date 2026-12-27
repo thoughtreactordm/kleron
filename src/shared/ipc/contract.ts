@@ -312,7 +312,12 @@ import type {
   WikiSearchResult
 } from '../wiki'
 import type { ActiveRepo, AddFolderResult, RemoveFolderResult, Workspace } from '../workspace'
-import type { WorktreeApplyResult, WorktreeChurn, WorktreeFileChange } from '../worktree'
+import type {
+  WorktreeApplyResult,
+  WorktreeChurn,
+  WorktreeFileChange,
+  WorktreeMergeResult
+} from '../worktree'
 
 export interface IpcInvokeMap {
   // system
@@ -488,11 +493,10 @@ export interface IpcInvokeMap {
     terminalId: string
     createdAt: string
   }> | null
-  'worktree:merge': (payload: { branchName: string; worktreePath: string | undefined }) => {
-    success: boolean
-    merged: boolean
-    error?: string
-  }
+  'worktree:merge': (payload: {
+    branchName: string
+    worktreePath: string | undefined
+  }) => WorktreeMergeResult
   'worktree:discard': (payload: { wtPath: string; branchName: string }) => void
   'worktree:applyToIndex': (payload: {
     worktreeId: string
