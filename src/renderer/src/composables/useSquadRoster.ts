@@ -13,7 +13,6 @@ import type { StatusDotState } from './statusDot'
 export const FAMILIAR_PAGE_FIELDS = [
   'squad.familiar.look',
   'squad.familiar.model',
-  'squad.familiar.planning',
   'squad.familiar.domain'
 ] as const
 
