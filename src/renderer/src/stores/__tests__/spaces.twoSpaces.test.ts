@@ -12,6 +12,7 @@ import { initStdoutParser, destroyStdoutParser } from '../../utils/stdoutParser'
 import type { ConversationSummary } from '@shared/chatDb'
 import type { PreviewSession } from '@shared/preview/preview'
 import { usePreviewSessionsStore } from '../previewSessions'
+import { useWorktreesStore } from '../worktrees'
 import { answerUnsavedGate, unsavedGate } from '@renderer/composables/useUnsavedEditorsGate'
 import {
   countBoard,
@@ -107,6 +108,31 @@ describe('two live spaces side by side', () => {
     expect(app.projectFor(ID_A)).toEqual(A)
     // A switch is a show in main, never a close.
     expect(h.api.spaceClose).not.toHaveBeenCalled()
+  })
+
+  it("keeps A's worktrees out of B's list when git lists them after the switch", async () => {
+    const worktrees = useWorktreesStore()
+    const live = (root: string, id: string): unknown => ({
+      id,
+      branch: id,
+      path: `${root}/.claude/worktrees/${id}`
+    })
+    let listA!: (live: unknown[]) => void
+    ;(h.api.worktreeList as Mock).mockImplementation((folder: string) =>
+      folder === A.path
+        ? new Promise((resolve) => (listA = resolve))
+        : Promise.resolve([live(B.path, 'wt-b')])
+    )
+
+    const openingA = app.openProject(A)
+    await vi.waitFor(() => expect(h.api.worktreeList).toHaveBeenCalled())
+    await app.openProject(B)
+    listA([live(A.path, 'wt-a')])
+    await openingA
+    expect(worktrees.worktrees.map((w) => w.id)).toEqual(['wt-b'])
+
+    await app.openProject(A)
+    expect(worktrees.worktrees.map((w) => w.id)).toEqual(['wt-a'])
   })
 
   it("switching away and back keeps A's terminal running, with its output", async () => {
