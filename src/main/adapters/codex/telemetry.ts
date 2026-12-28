@@ -62,8 +62,7 @@ export function accountSnapshot(
             balance: record(limits.credits).balance
           }
         }
-      : null,
-    Date.now()
+      : null
   )
   return makeUsageSnapshot('openai', {
     ...parsed,

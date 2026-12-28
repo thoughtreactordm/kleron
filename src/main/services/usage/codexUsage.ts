@@ -63,7 +63,7 @@ export function resolveCodexSessionsDir(env: NodeJS.ProcessEnv, homeDir: string)
   return join(resolveCodexHome(env, homeDir), 'sessions')
 }
 
-export function parseCodexRateLimits(raw: unknown, now: number): ParsedCodexRateLimits {
+export function parseCodexRateLimits(raw: unknown): ParsedCodexRateLimits {
   const windows: ProviderUsageWindow[] = []
   const credits: ProviderUsageCredits[] = []
 
@@ -76,54 +76,26 @@ export function parseCodexRateLimits(raw: unknown, now: number): ParsedCodexRate
     typeof rawObj.plan_type === 'string' && rawObj.plan_type.trim() ? rawObj.plan_type.trim() : null
 
   const rateLimit =
-    rawObj.rate_limit && typeof rawObj.rate_limit === 'object'
-      ? (rawObj.rate_limit as Record<string, unknown>)
-      : rawObj.rate_limits && typeof rawObj.rate_limits === 'object'
-        ? (rawObj.rate_limits as Record<string, unknown>)
-        : null
+    rawObj.rate_limits && typeof rawObj.rate_limits === 'object'
+      ? (rawObj.rate_limits as Record<string, unknown>)
+      : null
 
   if (rateLimit) {
     const slots: Array<'primary' | 'secondary'> = ['primary', 'secondary']
     for (const slot of slots) {
-      const winRaw =
-        slot === 'primary'
-          ? (rateLimit.primary_window ?? rateLimit.primary)
-          : (rateLimit.secondary_window ?? rateLimit.secondary)
-
+      const winRaw = rateLimit[slot]
       if (!winRaw || typeof winRaw !== 'object') continue
       const winObj = winRaw as Record<string, unknown>
 
-      const usedPercent =
-        typeof winObj.used_percent === 'number'
-          ? winObj.used_percent
-          : typeof winObj.usedPercent === 'number'
-            ? winObj.usedPercent
-            : null
-
-      if (usedPercent == null || !Number.isFinite(usedPercent)) continue
+      const usedPercent = winObj.used_percent
+      if (typeof usedPercent !== 'number' || !Number.isFinite(usedPercent)) continue
 
       let windowMinutes: number | null = null
-      if (
-        typeof winObj.limit_window_seconds === 'number' &&
-        Number.isFinite(winObj.limit_window_seconds)
-      ) {
-        windowMinutes = winObj.limit_window_seconds / 60
-      } else if (
-        typeof winObj.window_minutes === 'number' &&
-        Number.isFinite(winObj.window_minutes)
-      ) {
+      if (typeof winObj.window_minutes === 'number' && Number.isFinite(winObj.window_minutes)) {
         windowMinutes = winObj.window_minutes
       }
 
-      let resetsAt: number | null = null
-      if (
-        typeof winObj.reset_after_seconds === 'number' &&
-        Number.isFinite(winObj.reset_after_seconds)
-      ) {
-        resetsAt = now + Math.round(winObj.reset_after_seconds * 1000)
-      } else if (winObj.resets_at != null) {
-        resetsAt = toEpochMs(winObj.resets_at)
-      }
+      const resetsAt = winObj.resets_at != null ? toEpochMs(winObj.resets_at) : null
 
       const fallback = {
         label: slot === 'secondary' ? 'Secondary usage' : 'Usage',
@@ -369,10 +341,11 @@ async function readSessionLogSnapshot(
   )
 
   if (rateLimits) {
-    const { planName, windows, credits } = parseCodexRateLimits(
-      { rate_limits: rateLimits, credits: rateLimits.credits, plan_type: rateLimits.plan_type },
-      ctx.now
-    )
+    const { planName, windows, credits } = parseCodexRateLimits({
+      rate_limits: rateLimits,
+      credits: rateLimits.credits,
+      plan_type: rateLimits.plan_type
+    })
 
     return makeUsageSnapshot('openai', {
       updatedAt: ctx.now,
