@@ -340,21 +340,6 @@ describe('WikiService', () => {
     })
   })
 
-  describe('buildLinkIndex', () => {
-    it('produces forward, reverse and broken maps', async () => {
-      const a = await svc.create({ title: 'A', body: 'go to [[b]] and [[ghost]]' })
-      const b = await svc.create({ title: 'B' })
-      svc.invalidate()
-      const index = await svc.buildLinkIndex()
-
-      const aId = `wiki:${a.name}`
-      const bId = `wiki:${b.name}`
-      expect(index.outlinks[aId]).toEqual([bId])
-      expect(index.backlinks[bId]).toEqual([aId])
-      expect(index.broken[aId]).toEqual(['ghost'])
-    })
-  })
-
   describe('incremental index update', () => {
     it('reflects a single new file via indexFile without a full rebuild', async () => {
       await svc.create({ title: 'Source', body: 'points at [[late]]' })

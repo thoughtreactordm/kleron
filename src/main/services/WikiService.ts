@@ -25,7 +25,6 @@ import {
   type WikiDocUpdate,
   type WikiIndexEntry,
   type WikiIndexNode,
-  type WikiLinkIndex,
   type WikiResolveResult,
   type WikiResolveVia,
   type WikiSearchResult
@@ -394,32 +393,6 @@ export class WikiService {
       if (hits.length) backlinks.push({ source: node, links: hits })
     }
     return backlinks.sort((a, b) => a.source.title.localeCompare(b.source.title))
-  }
-
-  /** Full forward/reverse/broken link maps across the whole graph. */
-  async buildLinkIndex(): Promise<WikiLinkIndex> {
-    const cache = await this.ensureCache()
-    const nodes = [...cache.values()].map((e) => e.node)
-    const outlinks: Record<string, string[]> = {}
-    const backlinks: Record<string, string[]> = {}
-    const broken: Record<string, string[]> = {}
-
-    for (const { node, body } of cache.values()) {
-      const out = new Set<string>()
-      for (const link of parseWikilinks(body)) {
-        const res = this.resolveTarget(link.target, nodes)
-        if (res.target) {
-          out.add(res.target.id)
-          ;(backlinks[res.target.id] ??= []).push(node.id)
-        } else {
-          ;(broken[node.id] ??= []).push(link.target)
-        }
-      }
-      if (out.size) outlinks[node.id] = [...out]
-    }
-    // Dedupe backlink sources (a node may link the same target twice).
-    for (const id of Object.keys(backlinks)) backlinks[id] = [...new Set(backlinks[id])]
-    return { outlinks, backlinks, broken }
   }
 
   /** Scored title + content search over the vault (no external dependency). */
