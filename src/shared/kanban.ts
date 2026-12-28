@@ -767,12 +767,6 @@ export interface WorkstreamRetireResult {
   reassignedTo?: string
   /** Whether the linked spec wiki doc was moved to `.kleron/wiki/.arch/`. */
   specArchived: boolean
-  /** Why the spec was not archived when `archiveSpec` was requested. */
-  specSkippedReason?: 'shared' | 'missing' | 'none'
-  /** Number of remaining workstreams whose `dependsOn` had `tag` scrubbed. */
-  scrubbedWorkstreams: number
-  /** Number of remaining board cards whose `workstreamDependsOn` had `tag` scrubbed. */
-  scrubbedCards: number
 }
 
 /** How to handle attached cards when deleting a non-empty workstream. */

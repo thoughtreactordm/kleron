@@ -212,7 +212,7 @@ describe('BoardBackupService — git-wipe protection & auto-recovery', { timeout
     expect(await kbSvc.deleteCard(c2.taskId)).toBe(true)
 
     const heal = await detectAndHealGitWipe(repoDir)
-    expect(heal.healed).toBe(false)
+    expect(heal.restoredWorkstreams).toBe(false)
 
     const snap = await kbSvc.getBoard()
     expect(snap!.cards.map((c) => c.taskId)).toEqual([c1.taskId])

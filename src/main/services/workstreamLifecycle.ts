@@ -84,34 +84,24 @@ export class WorkstreamLifecycleService {
       }
     }
 
-    let scrubbedCards = 0
     for (const card of allCards) {
       if (archivedIds.has(card.taskId)) continue
       if (!card.workstreamDependsOn?.includes(tag)) continue
       const nextDeps = card.workstreamDependsOn.filter((d) => d !== tag)
       await this.deps.kanban.updateCard(card.taskId, { workstreamDependsOn: nextDeps })
-      scrubbedCards += 1
     }
 
     let specArchived = false
-    let specSkippedReason: WorkstreamRetireResult['specSkippedReason']
-    if (options?.archiveSpec) {
-      if (!ws.spec) {
-        specSkippedReason = 'none'
-      } else {
-        const sharedByOther = this.deps.workstreams
-          .listWorkstreams()
-          .some((other) => other.tag !== tag && other.spec === ws.spec)
-        if (sharedByOther) {
-          specSkippedReason = 'shared'
-        } else {
-          specArchived = await this.deps.wiki.delete(ws.spec, { archive: true })
-          if (!specArchived) specSkippedReason = 'missing'
-        }
+    if (options?.archiveSpec && ws.spec) {
+      const sharedByOther = this.deps.workstreams
+        .listWorkstreams()
+        .some((other) => other.tag !== tag && other.spec === ws.spec)
+      if (!sharedByOther) {
+        specArchived = await this.deps.wiki.delete(ws.spec, { archive: true })
       }
     }
 
-    const { scrubbedWorkstreams } = this.deps.workstreams.removeWorkstream(tag)
+    this.deps.workstreams.removeWorkstream(tag)
     this.cleanupSideState(tag)
 
     return {
@@ -120,10 +110,7 @@ export class WorkstreamLifecycleService {
       handledOpenCards,
       ...(openCards.length > 0 && strategy ? { openCardsStrategy: strategy } : {}),
       ...(reassignTarget ? { reassignedTo: reassignTarget } : {}),
-      specArchived,
-      ...(specSkippedReason ? { specSkippedReason } : {}),
-      scrubbedWorkstreams,
-      scrubbedCards
+      specArchived
     }
   }
 

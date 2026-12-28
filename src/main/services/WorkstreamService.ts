@@ -523,10 +523,10 @@ export class WorkstreamService {
    * `tag` from remaining workstreams' `dependsOn[]`. Refuses if any board card still references
    * `tag`, so callers can never silently orphan cards.
    */
-  removeWorkstream(tag: string): { removed: boolean; scrubbedWorkstreams: number } {
+  removeWorkstream(tag: string): { removed: boolean } {
     const store = this.readStore()
     if (!store.workstreams.some((w) => w.tag === tag)) {
-      return { removed: false, scrubbedWorkstreams: 0 }
+      return { removed: false }
     }
 
     const boardTagCounts = this.collectBoardCardWorkstreamTags()
@@ -544,12 +544,10 @@ export class WorkstreamService {
       store.nextOrdinal
     )
 
-    let scrubbedWorkstreams = 0
     store.workstreams = store.workstreams
       .filter((w) => w.tag !== tag)
       .map((w) => {
         if (!w.dependsOn?.includes(tag)) return w
-        scrubbedWorkstreams += 1
         const nextDeps = w.dependsOn.filter((d) => d !== tag)
         const updated: Workstream = { ...w }
         if (nextDeps.length > 0) updated.dependsOn = nextDeps
@@ -558,7 +556,7 @@ export class WorkstreamService {
       })
 
     this.writeStore(store)
-    return { removed: true, scrubbedWorkstreams }
+    return { removed: true }
   }
 
   /**
