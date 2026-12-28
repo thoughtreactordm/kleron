@@ -169,7 +169,7 @@ export class ConnectorHub {
   pair(): Promise<ConnectorPairCode> {
     const config = this.deps.settings()
     if (!config.enabled) {
-      return Promise.reject(new Error('Turn on Chat app in Settings → Familiar first.'))
+      return Promise.reject(new Error('Turn on Chat app in Settings → Squad first.'))
     }
     const status = this.status()
     if (status.state !== 'connected') {
@@ -186,7 +186,7 @@ export class ConnectorHub {
     const config = this.deps.settings()
     const adapter = this.adapter
     const status = this.status()
-    if (!config.enabled) throw new Error('Turn on Chat app in Settings → Familiar first.')
+    if (!config.enabled) throw new Error('Turn on Chat app in Settings → Squad first.')
     if (!adapter || status.state !== 'connected') {
       throw new Error(this.notConnected(config.provider, status))
     }
@@ -296,7 +296,7 @@ export class ConnectorHub {
     const app = appName(provider)
     if (status.state === 'error' && status.message) return status.message
     if (status.state === 'connecting') return `Still connecting to ${app}. Try again in a moment.`
-    return `${app} isn't connected. Save the bot token in Settings → Familiar → Chat app.`
+    return `${app} isn't connected. Save the bot token in Settings → Squad → Chat app.`
   }
 
   private async startAdapter(provider: ConnectorProvider): Promise<void> {
