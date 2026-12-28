@@ -946,8 +946,8 @@ async function openFile(card: KanbanCard): Promise<void> {
     if (path) {
       await openFileExternally(path, 'Could not open card file')
     }
-  } catch {
-    // ignore
+  } catch (error) {
+    notifyError({ title: 'Could not open card file', error })
   }
 }
 
