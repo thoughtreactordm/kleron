@@ -301,15 +301,25 @@ export async function applyClaudeBackgroundSession(
   }
 
   try {
+    const [before] = await gitLines(opts.cwd, ['rev-parse', 'HEAD'])
     await execFileAsync('git', ['-C', opts.cwd, 'merge', '--no-edit', branch], {
       encoding: 'utf8',
       timeout: 60_000,
       windowsHide: true
     })
+    const [after] = await gitLines(opts.cwd, ['rev-parse', 'HEAD'])
+    if (before === after) {
+      return {
+        applied: false,
+        filesChanged: [],
+        worktreePath,
+        summary: 'Session worktree had no changes to merge'
+      }
+    }
     const mergedFiles =
       filesChanged.length > 0
         ? filesChanged
-        : await gitLines(opts.cwd, ['diff', '--name-only', 'HEAD~1..HEAD'])
+        : await gitLines(opts.cwd, ['diff', '--name-only', `${before}..${after}`])
     return {
       applied: true,
       filesChanged: mergedFiles,
