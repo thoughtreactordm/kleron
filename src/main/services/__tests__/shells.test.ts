@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import fs from 'fs'
 import path from 'path'
 import { execFileSync } from 'child_process'
+import { isMac } from '@shared/platform'
 import { listAvailableShells, resolveShell, getShellSpawnConfig } from '../shells'
 import { clearExecutableCache, resolveExecutable } from '../../platform'
 
@@ -135,8 +136,8 @@ describe('shells service', () => {
     if (withCmd.shell.dialect === 'powershell') {
       expect(withCmd.args).toEqual(['-NoLogo', '-Command', 'echo hello'])
     } else {
-      expect(withCmd.args).toContain('-c')
-      expect(withCmd.args).toContain('echo hello')
+      const loginShell = isMac() && ['zsh', 'bash'].includes(withCmd.shell.id)
+      expect(withCmd.args).toEqual([loginShell ? '-lc' : '-c', 'echo hello'])
     }
   })
 
