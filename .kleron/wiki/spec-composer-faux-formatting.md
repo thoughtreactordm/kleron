@@ -1,9 +1,9 @@
 ---
 title: 'Spec: Composer Faux Formatting'
 created: '2026-12-21T22:38:40.316Z'
-updated: '2026-12-21T22:38:40.316Z'
+updated: '2026-12-28T21:38:06.435Z'
 ---
-**Status:** Cut to board · **WS71** (`ws71/integration`, cut from `0-30-0/integration`) · 2026-12-21 · Source list: [[0-30-0-bugs-tweaks-part-2]] · Does not hold up 0.30.0
+**Status** · WS71-1 measured on `0-30-1/integration` · Visual review pending · Source list: [[0-30-0-bugs-tweaks-part-2]]
 
 ## Why
 
@@ -25,7 +25,7 @@ Markdown typed in the chat composer looks like raw symbols. Minor things should 
 | Markdown | Look | How, without changing width |
 |---|---|---|
 | `**bold**`, `__bold__` | Heavier | Thin text stroke in the text colour |
-| `*italic*`, `_italic_` | Slanted | Slanted version of the regular font, not the italic font file |
+| `*italic*`, `_italic_` | Plain | Slanted regular face dropped after WS71-1 exceeded the 1px limit |
 | `~~strike~~` | Struck through | Text decoration |
 | `` `code` `` and fenced blocks | Tinted background | Background only, same font, no padding |
 | `- `, `* `, `+ ` list items | `•` | Symbol made transparent, bullet drawn over it |
@@ -54,7 +54,33 @@ Everything runs in the real app, not a mock page.
 3. **Typing stays fast.** Holding a key in a 4,000-character draft is no slower than today by a noticeable amount; record both numbers. The composer already turns off autosize past 4,000 characters because of lag, so past that length the layer may turn itself off.
 4. **It looks good.** Michael signs off on screenshots, light and dark.
 
-The bold stroke and slanted font are untested, so they are the first things to try. If only one look fails (say, italics), dropping that look is a valid pass.
+Test the bold stroke and slanted font first. If only one look fails, dropping that look is a valid pass.
+
+## WS71-1 result · 2026-12-28
+
+**Technical PASS with italics dropped.** Keep text stroke (0.035em), inline code tint and overlaid hyphen bullets. Leave italic Markdown plain. Michael's visual sign-off is pending. WS71-2 stays gated.
+
+The prototype ran in Kleron 0.30.1-alpha.2 (`0-30-1/integration` at `236888ee`, Electron 45.4.1, Linux Xvfb, software rendering). Playwright attached the layer to the existing composer in a scratch project. No shipped UI changed.
+
+**Maximum caret or selection edge error in CSS pixels**
+
+| Theme font | 100% | 125% | 150% |
+| --- | ---: | ---: | ---: |
+| Nunito Sans | 0.109 | 0.025 | 0.031 |
+| Space Mono | 0.063 | 0.038 | 0.052 |
+
+Across five drafts, every non-newline character occupied the same line as in the textarea. The runner compared native collapsed and single-character value ranges with DOM ranges, including wrapped runs and the top, middle and bottom of a scrolling list. Draft text and native scroll height stayed unchanged.
+
+**Dropped look.** Synthesizing a slant from a regular-only font alias shifted Nunito Sans by up to 3.69px at 100%, 3.65px at 125% and 2.94px at 150%. Reproduce with `Choose *red*, *green*, *blue*, *white*, or *black*.` The stroke stayed within tolerance.
+
+**Typing.** Two trials per condition started with 4,000 characters in Nunito Sans at 100%. All 100 repeated keydowns per trial landed at the requested 30 keys/s, including with the layer active through character 4,100. Playwright keydown round trips took about 4.7ms longer with styling. These timings exclude paint and do not measure maximum throughput.
+
+| Condition | Median per trial (ms) | p95 per trial (ms) |
+| --- | --- | --- |
+| Plain | 5.70, 5.90 | 7.86, 6.92 |
+| Styled | 10.37, 10.68 | 12.35, 13.05 |
+
+[Light](../../docs/images/ws71-light.png) · [Dark](../../docs/images/ws71-dark.png) · [Selection in light](../../docs/images/ws71-light-selection.png) · [Selection in dark](../../docs/images/ws71-dark-selection.png) · [Reproduction steps](../../docs/pulls/ws71-1-composer-prototype.md)
 
 ## Must keep working
 
