@@ -6,6 +6,7 @@ import os from 'os'
 import path from 'path'
 import { checkWithinWorkspace } from '../services/projectState'
 import {
+  assertMovable,
   describeFsError,
   EXPLORER,
   freeSiblingName,
@@ -268,7 +269,7 @@ export function registerFilesystemHandlers(fileOps: FileOpsService): void {
       const resolved = gate(path.join(dirPath, name), 'create')
       await readable(resolved, async () => {
         await fs.promises.mkdir(path.dirname(resolved), { recursive: true })
-        await fs.promises.writeFile(resolved, '', 'utf-8')
+        await fs.promises.writeFile(resolved, '', { flag: 'wx' })
       })
       return resolved
     }
@@ -288,6 +289,7 @@ export function registerFilesystemHandlers(fileOps: FileOpsService): void {
     async (_event, { oldPath, newPath }: { oldPath: string; newPath: string }) => {
       const resolvedOld = gate(oldPath, 'rename')
       const resolvedNew = gate(newPath, 'rename')
+      await assertMovable(resolvedOld, resolvedNew, EXPLORER)
       try {
         await fs.promises.rename(resolvedOld, resolvedNew)
       } catch (err) {
