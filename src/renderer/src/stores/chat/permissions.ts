@@ -15,7 +15,7 @@ import {
   type PermissionDecision,
   type PermissionDelivery
 } from '@shared/permissions'
-import { type ChatNotificationEvent, chatNotifyRequest } from '@renderer/utils/chatNotification'
+import { type ChatNotificationEvent, chatNotifyRequest } from '@shared/chatNotification'
 import { agentBrandLabel } from '@shared/agentBrands'
 import { useAppStore } from '@renderer/stores/app'
 import type { ChatMessage } from '../../types'

@@ -27,6 +27,7 @@ import type { AgentImageBlock } from '@shared/agentImages'
 import { delegateJobService } from './delegate'
 import { onBroadcast } from './windowBroadcast'
 import { turnReplyWriter } from './turnReplyWriter'
+import type { ChatEventNotifier } from './chatEventNotifier'
 import { TurnJournal } from './TurnJournal'
 import { stopDelegatesFor } from './sessionStop'
 import { settingsService } from './SettingsService'
@@ -109,7 +110,17 @@ export class AgentSessionService {
   /** conversationId → FAFO mode the session started with (undefined = unspecified). */
   private fafoOf = new Map<string, boolean | undefined>()
   private readonly journal = new TurnJournal()
+  /**
+   * Set by the IPC layer, which can build it: it needs `notify()` and the window
+   * count, and reaching those from here would put `electron` in this module's
+   * graph (R1-3). Null in a session with no notifier wired, e.g. a unit test.
+   */
+  private chatEventNotifier: ChatEventNotifier | null = null
   private tapped = false
+
+  setChatEventNotifier(notifier: ChatEventNotifier): void {
+    this.chatEventNotifier = notifier
+  }
 
   ensureTapped(): void {
     if (this.tapped) return
@@ -119,13 +130,17 @@ export class AgentSessionService {
     // Main writes a streamed turn's reply row itself (R1-10), off the journal
     // rather than a second tap: it is already the one thing here that knows
     // where a turn starts and stops, for every brand.
-    this.journal.setOnComplete((events) => turnReplyWriter.onTurnComplete(events))
+    this.journal.setOnComplete((events) => {
+      turnReplyWriter.onTurnComplete(events)
+      this.chatEventNotifier?.onTurnComplete(events)
+    })
     onBroadcast((channel, args) => {
       if (channel !== 'parser:event') return
       const batch = args[0]
       if (!Array.isArray(batch)) return
       const events = batch as StreamEvent[]
       this.journal.record(events)
+      this.chatEventNotifier?.onEvents(events)
       // A background completion opens no turn, so the journal never carries it.
       for (const event of events) {
         if (event.type === 'agent:background-complete') {

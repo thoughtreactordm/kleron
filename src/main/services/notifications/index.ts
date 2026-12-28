@@ -41,6 +41,14 @@ const AWAY_IDLE_SECONDS = 300
  * No Kleron window has focus, so you're looking elsewhere. Unlike "hidden",
  * this holds for a window on another workspace (Hyprland reports it visible).
  */
+/**
+ * No Kleron window at all, so no renderer is up to raise an event itself. A
+ * hidden window still has a live renderer, so this is narrower than "hidden".
+ */
+export function noWindowOpen(): boolean {
+  return BrowserWindow.getAllWindows().length === 0
+}
+
 export function appUnfocused(): boolean {
   return BrowserWindow.getFocusedWindow() === null
 }
