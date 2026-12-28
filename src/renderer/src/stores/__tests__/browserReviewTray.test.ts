@@ -5,7 +5,6 @@ import { shownSpaceId } from '@renderer/composables/spaceScope'
 import {
   a11yDraftId,
   a11yFindingToReviewDraft,
-  registerBrowserReviewTrayHandler,
   useBrowserReviewTrayHook
 } from '@renderer/composables/useBrowserReviewTrayHook'
 import type { A11yFinding } from '@shared/preview/insights'
@@ -14,7 +13,6 @@ import type { BrowserAnnotationMicroRecordingItem } from '@shared/preview/annota
 describe('useBrowserReviewTrayStore', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
-    registerBrowserReviewTrayHandler(null)
     shownSpaceId.value = 'space-a'
   })
 

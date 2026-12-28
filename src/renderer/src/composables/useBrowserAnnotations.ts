@@ -1,6 +1,6 @@
 // Subscribes to `window.kleron.preview` annotation events, enriches source bindings via
 // `resolveComponentName`, mirrors active tray pins onto the live page overlay, and exposes mode
-// toggling and scroll-to-pin.
+// setting and scroll-to-pin.
 
 import { computed, onScopeDispose, toValue, watch, type MaybeRefOrGetter } from 'vue'
 import type { PreviewSession } from '@shared/preview/preview'
@@ -77,10 +77,8 @@ export interface UseBrowserAnnotationsOptions {
 
 export function useBrowserAnnotations(options: UseBrowserAnnotationsOptions): {
   setAnnotateMode: (mode: BrowserAnnotateMode) => Promise<void>
-  toggleAnnotateMode: () => Promise<void>
   scrollToAnnotation: (item: BrowserAnnotationItem) => Promise<void>
   jumpToSourceBinding: (binding: BrowserAnnotationSourceBinding) => void
-  syncPinsNow: () => Promise<void>
 } {
   initPreviewAdapters()
   const reviewTrayStore = useBrowserReviewTrayStore()
@@ -261,12 +259,6 @@ export function useBrowserAnnotations(options: UseBrowserAnnotationsOptions): {
     }
   }
 
-  async function toggleAnnotateMode(): Promise<void> {
-    const current = reviewTrayStore.annotateModeFor(spaceId.value)
-    const next: BrowserAnnotateMode = current === 'off' ? 'dom' : current === 'dom' ? 'text' : 'off'
-    await setAnnotateMode(next)
-  }
-
   async function scrollToAnnotation(item: BrowserAnnotationItem): Promise<void> {
     const session = toValue(options.activeSession)
     if (!session || session.status !== 'ready' || !session.debuggerAttached || !bridge) return
@@ -309,9 +301,7 @@ export function useBrowserAnnotations(options: UseBrowserAnnotationsOptions): {
 
   return {
     setAnnotateMode,
-    toggleAnnotateMode,
     scrollToAnnotation,
-    jumpToSourceBinding,
-    syncPinsNow
+    jumpToSourceBinding
   }
 }
