@@ -26,13 +26,10 @@ export interface CodexRateLimitWindow {
 }
 
 export interface CodexRateLimits {
-  limit_id?: string
-
   plan_type?: string | null
   primary?: CodexRateLimitWindow | null
   secondary?: CodexRateLimitWindow | null
   credits?: {
-    has_credits?: boolean
     unlimited?: boolean
     balance?: number | string | null
   } | null

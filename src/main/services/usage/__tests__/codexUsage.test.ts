@@ -128,7 +128,6 @@ function createFakeContext(overrides: Partial<UsageFetchContext> = {}): UsageFet
     now: 1_790_000_000_000,
     env: {},
     homeDir: '/home/u',
-    platform: 'linux',
     fetch: vi.fn(),
     getSecret: () => '',
     log: vi.fn(),
@@ -303,7 +302,6 @@ describe('codexUsage', () => {
 
     it('regression #120: drops an expired primary at 91% used so stale limits do not persist', () => {
       const limits: CodexRateLimits = {
-        limit_id: 'codex',
         primary: { used_percent: 91, window_minutes: 300, resets_at: 1000 },
         secondary: null
       }

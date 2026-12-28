@@ -58,7 +58,6 @@ function ctx(): UsageFetchContext {
     now: NOW,
     env: {},
     homeDir: '/home/u',
-    platform: 'linux',
     fetch: vi.fn() as unknown as typeof globalThis.fetch,
     getSecret: () => '',
     log: () => {}
@@ -243,7 +242,6 @@ describe('createClaudeUsageFetcher', () => {
     const { fetcher } = fetcherWith(ok(STATUS), ok(usageReply()))
     await fetcher.fetch(context)
     expect(context.fetch).not.toHaveBeenCalled()
-    expect(fetcher.checkSignedOut).toBeUndefined()
   })
 
   it('reports a signed-out Claude Code without running /usage', async () => {

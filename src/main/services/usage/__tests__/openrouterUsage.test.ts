@@ -8,7 +8,6 @@ function createFakeContext(overrides: Partial<UsageFetchContext> = {}): UsageFet
     now: 1_790_000_000_000,
     env: {},
     homeDir: '/home/u',
-    platform: 'linux',
     log: () => {},
     fetch: vi.fn(),
     getSecret: (k: SecretSettingKey) => (k === 'openrouter.apiKey' ? 'sk-or-test' : ''),
