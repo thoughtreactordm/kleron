@@ -87,4 +87,26 @@ describe('MediaPanel audio', () => {
     await vi.waitFor(() => expect(bars.length).toBeGreaterThan(0))
     expect(decodes).toHaveLength(1)
   })
+
+  it('removes its document listener when it closes while loading', async () => {
+    const order: string[] = []
+    const { addEventListener, removeEventListener } = document
+    vi.spyOn(document, 'addEventListener').mockImplementation(function (this: Document, ...args) {
+      if (args[0] === 'dragend') order.push('added')
+      addEventListener.apply(this, args as never)
+    })
+    vi.spyOn(document, 'removeEventListener').mockImplementation(function (
+      this: Document,
+      ...args
+    ) {
+      if (args[0] === 'dragend') order.push('removed')
+      removeEventListener.apply(this, args as never)
+    })
+    mountPanel('/a/song.mp3')
+    wrapper.unmount()
+    await settle()
+    decodes.forEach((finish) => finish(1))
+    await settle()
+    expect(order).toEqual(['added', 'removed'])
+  })
 })

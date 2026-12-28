@@ -663,6 +663,10 @@ watch(
 )
 
 onMounted(async () => {
+  // Before any await: the panel can close while its file is loading.
+  window.addEventListener('keydown', onFsKeydown)
+  document.addEventListener('dragend', resetDragState)
+
   if (entry.value) {
     await bindEntry()
   } else {
@@ -678,9 +682,6 @@ onMounted(async () => {
       }
     }
   }
-
-  window.addEventListener('keydown', onFsKeydown)
-  document.addEventListener('dragend', resetDragState)
 })
 
 onBeforeUnmount(() => {
