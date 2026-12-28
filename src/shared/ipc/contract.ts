@@ -492,7 +492,6 @@ export interface IpcInvokeMap {
   }) => void
   'worktree:getDiff': (payload: { branchName: string; worktreePath: string | undefined }) => {
     files: string[]
-    patches: Record<string, string>
   }
   'task:bindWorktree': (input: TaskWorktreeBindInput) => TaskWorktreeBinding
 
