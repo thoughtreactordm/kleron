@@ -37,6 +37,7 @@
         v-show="
           anyVis(
             'preview.captureScreenshots',
+            'browser.disableCache',
             'insights.defaultTab',
             'browser.insightsDefaultDock',
             'browser.maxWarmTabs',
@@ -53,6 +54,13 @@
             :description="desc('preview.captureScreenshots')"
           >
             <USwitch v-model="previewCaptureScreenshots" />
+          </UFormField>
+          <UFormField
+            v-show="vis('browser.disableCache')"
+            :label="label('browser.disableCache')"
+            :description="desc('browser.disableCache')"
+          >
+            <USwitch v-model="browserDisableCache" />
           </UFormField>
           <UFormField
             v-show="vis('insights.defaultTab')"
@@ -311,6 +319,7 @@ const WORKING_DIR_ITEMS = [
 
 const previewAutoStart = settingModel('preview.autoStartOnProjectOpen')
 const previewCaptureScreenshots = settingModel('preview.captureScreenshots')
+const browserDisableCache = settingModel('browser.disableCache')
 
 const ZOOM_ITEMS = PREVIEW_ZOOM_PRESETS.map((value) => ({
   label: formatPreviewZoom(value),

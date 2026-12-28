@@ -61,8 +61,7 @@ class PreviewReadbackCollector {
    * restarted session never shows a previous run's log.
    */
   private arm(sessionId: string, freshView: boolean): void {
-    // Feature-gated: enabling Network domain disables the page's disk cache, so
-    // don't pay that cost (or subscribe at all) when agents can't drive preview.
+    // Feature-gated: skip CDP event subscriptions and buffering when agents can't drive preview.
     if (!safeBool('agents.preview.control', true)) return
 
     const manager = getPreviewSessionManager()
