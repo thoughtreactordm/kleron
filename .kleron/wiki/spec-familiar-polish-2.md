@@ -51,7 +51,7 @@ Even after WS54 ([[spec-familiar-conversational-feed]]), five concrete rough edg
 
 ### 4.1 `renderAvatar.ts` & `avatar.css` Fixes
 - **Fix Chromium 3D-layer blur (the main fix):** `avatar.css:12–21` applies `perspective()` + `rotateX` / `rotateY` (driven by `--lx` / `--ly`) to every `svg.fam`, badges included. Disable the transform and the cursor gaze that sets `--lx` / `--ly` whenever `badge` is active OR `size < 44`, so Chromium paints the SVG as a flat vector layer. Verify by screenshot at 16–30px before and after; if it doesn't visibly sharpen, stop and re-diagnose before touching sizes.
-- Add a clean circular ring option (`stroke="var(--line)"` or subtle theme border + soft circular fill backdrop) for `badge` mode so circular icons read with crisp contrast on both light and dark themes (matching the circular mock icons in `avatar-prototype-familiars-v2.html`).
+- Add a clean circular ring option (`stroke="var(--line)"` or subtle theme border + soft circular fill backdrop) for `badge` mode so circular icons read with crisp contrast on both light and dark themes.
 - Raise the `badge` threshold in `src/renderer/src/components/panels/familiar/avatar/renderAvatar.ts:63` from `o.size <= 32` to `o.size <= 36`. The size-based default already exists (`badge` defaults to `true` and is gated by size), so no new prop logic is needed.
 
 ### 4.2 Call-Site Audit Matrix
