@@ -51,8 +51,6 @@ const IGNORE_FILES = ['.gitignore', path.join('.git', 'info', 'exclude')]
 export interface ProjectIgnore {
   /** True when `absPath` must not be walked or watched. */
   ignores(absPath: string): boolean
-  /** Which rule sets were actually loaded — for the startup log. */
-  readonly sources: readonly string[]
 }
 
 /**
@@ -61,7 +59,6 @@ export interface ProjectIgnore {
  */
 export function createProjectIgnore(projectPath: string): ProjectIgnore {
   const root = path.resolve(projectPath)
-  const sources: string[] = ['built-in']
   const ig: Ignore = ignore().add(ALWAYS_IGNORED as string[])
 
   for (const rel of IGNORE_FILES) {
@@ -73,11 +70,9 @@ export function createProjectIgnore(projectPath: string): ProjectIgnore {
       continue
     }
     ig.add(contents)
-    sources.push(rel.replace(/\\/g, '/'))
   }
 
   return {
-    sources,
     ignores(absPath: string): boolean {
       const rel = path.relative(root, absPath)
       // The root itself (''), and anything outside it, is not ours to exclude.
@@ -100,5 +95,3 @@ export function createProjectIgnore(projectPath: string): ProjectIgnore {
 export function hasAsarSegment(filePath: string): boolean {
   return filePath.split(/[/\\]/).some((segment) => segment.toLowerCase().endsWith('.asar'))
 }
-
-export { withoutAsar } from './pathConfinement'

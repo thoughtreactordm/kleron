@@ -90,10 +90,6 @@ export function showAndSend(channel: string, ...args: unknown[]): void {
   else send()
 }
 
-export function showAndRun(action: MenuActionId): void {
-  showAndSend('menu:execute', action)
-}
-
 function appZoomActionFromCode(code: string): MenuActionId | null {
   switch (code) {
     case 'Equal':
