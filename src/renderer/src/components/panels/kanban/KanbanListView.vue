@@ -882,20 +882,6 @@ function onKeydown(e: KeyboardEvent): void {
     }
 
     const plain = !e.altKey && !e.ctrlKey && !e.metaKey
-    if (e.key === 'Enter' && plain && !e.shiftKey) {
-      e.preventDefault()
-      kanban.selectCard(card.taskId, 'replace', orderedCardIds.value)
-      emit('edit', card)
-      return
-    }
-
-    if (e.key === ' ' && !e.altKey) {
-      e.preventDefault()
-      const mode = e.metaKey || e.ctrlKey ? 'toggle' : e.shiftKey ? 'range' : 'replace'
-      kanban.selectCard(card.taskId, mode, orderedCardIds.value)
-      return
-    }
-
     if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && plain && !e.shiftKey) {
       const ids = orderedCardIds.value
       const idx = ids.indexOf(card.taskId)
