@@ -375,4 +375,22 @@ describe('SettingsAppearance — gallery overview and drill-in Theme Studio', ()
     expect(css.element.value).toBe('a { color: red }')
     expect(useToast().toasts.value.map((t) => t.title)).toEqual(["Couldn't clear Custom CSS"])
   })
+
+  it('does not say tweaks were reverted when the revert could not save', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    useSettingsStore()._applyChanged({ 'theme.overrides': { 'shape.radius': '1rem' } })
+    wrapper = mountInApp(SettingsAppearance, { pinia }).wrapper
+    await settle()
+    useSettingsNavigationStore().requestItem({ section: 'appearance', item: 'theme-editor' })
+    await settle()
+    useToast().clear()
+    api.settingsSet = vi.fn(() => Promise.reject(new Error('disk full')))
+
+    const buttons = wrapper.find('[data-theme-bar]').findAll('button')
+    await buttons.find((btn) => btn.text().trim() === 'Revert')!.trigger('click')
+    await settle()
+    expect(useToast().toasts.value).toHaveLength(1)
+    expect(useToast().toasts.value[0].title).toMatch(/^Couldn't save/)
+  })
 })
