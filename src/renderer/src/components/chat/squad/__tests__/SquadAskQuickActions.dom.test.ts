@@ -142,6 +142,26 @@ describe('SquadJobLine inline ask quick-reply chips (WS54-5)', () => {
     ])
   })
 
+  it('spins Dismiss on a stuck job without a card while it is dismissed', async () => {
+    openAsks = [
+      {
+        ...makeDeleteAsk(),
+        ask: { kind: 'stuck', jobId: 'job-1' } as SquadAskView['ask'],
+        job: { id: 'job-1', title: 'Clean up branches', chatId: null, state: 'stuck' }
+      }
+    ]
+    let finish = (): void => {}
+    actAskSpy.mockImplementation(() => new Promise<void>((resolve) => (finish = resolve)))
+    await mountJobLine(makeLine({ note: undefined }))
+
+    const dismiss = wrapper.findAll('button').find((b) => b.text() === 'Dismiss')!
+    await dismiss.trigger('click')
+    expect(dismiss.find('.animate-spin').exists()).toBe(true)
+
+    finish()
+    await settle(4)
+  })
+
   it('hides chips when no open ask matches the asked line', async () => {
     openAsks = []
     await mountJobLine(makeLine())

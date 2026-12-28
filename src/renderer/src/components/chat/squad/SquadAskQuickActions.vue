@@ -212,7 +212,7 @@
             size="xs"
             color="neutral"
             variant="ghost"
-            :loading="busy === 'dismiss'"
+            :loading="busy === 'do'"
             :disabled="!!busy"
             @click="actSingle(single, 'do', 'Dismiss')"
           />
