@@ -340,11 +340,6 @@ export const useProseStore = defineStore('prose', () => {
   /** A doc opened from search; the panel selects the first match once its editor mounts. */
   const revealMatch = ref<{ tabId: string; terms: string[] } | null>(null)
 
-  function clearAll(): void {
-    tabs.value = []
-    activeTabId.value = null
-  }
-
   // Root ids here are session workspace folder ids; main maps them to the portable keys stored in
   // prose.json.
 
@@ -566,7 +561,6 @@ export const useProseStore = defineStore('prose', () => {
     promotePath,
     searchFocusRequested,
     revealMatch,
-    clearAll,
     config,
     recent,
     configError,

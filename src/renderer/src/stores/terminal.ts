@@ -164,21 +164,11 @@ export const useTerminalStore = defineStore('terminal', () => {
     return group.panes.find((p) => p.id === group.activePaneId) ?? null
   })
 
-  const activeTab = computed<TerminalTab | null>(() => {
-    const pane = activePane.value
-    if (!pane || !pane.activeTabId) return null
-    return pane.tabs.find((t) => t.id === pane.activeTabId) ?? null
-  })
-
   /** Compat getter — returns active pane's activeTabId */
   const activeTabId = computed<string | null>(() => activePane.value?.activeTabId ?? null)
 
   const allTabs = computed<TerminalTab[]>(() =>
     groups.value.flatMap((g) => g.panes.flatMap((p) => p.tabs))
-  )
-
-  const runningAgentCount = computed<number>(
-    () => allTabs.value.filter((t) => t.agentId && t.status === 'running').length
   )
 
   function openTab(opts: {
@@ -673,12 +663,10 @@ export const useTerminalStore = defineStore('terminal', () => {
     ensureGroup,
     activeGroup,
     activePane,
-    activeTab,
     activeTabId,
     allTabs,
     tabsFor,
     findTab,
-    runningAgentCount,
     openTab,
     startTab,
     setTabCwd,

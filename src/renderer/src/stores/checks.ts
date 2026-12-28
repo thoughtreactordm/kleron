@@ -443,7 +443,6 @@ export const useChecksStore = defineStore('checks', () => {
     deleteRun,
     kickBackRun,
     subscribeLog,
-    runNow,
     runAndReport,
     openRun
   }

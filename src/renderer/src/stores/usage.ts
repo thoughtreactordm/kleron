@@ -282,12 +282,6 @@ export const useUsageStore = defineStore('usage', () => {
     nativeCompactionSeen.delete(`stream:${convId}`)
   }
 
-  function clear(terminalId: string | null): void {
-    if (!terminalId) return
-    delete byTerminalId.value[terminalId]
-    nativeCompactionSeen.delete(terminalId)
-  }
-
   /**
    * Stops the HUD session timer for a terminal whose session ended (error, idle timeout, process
    * exit), keeping the final token and cost summary. `sessionLifetime` runs live from
@@ -449,7 +443,6 @@ export const useUsageStore = defineStore('usage', () => {
     seedCompaction,
     compactionFor,
     isCompactingTerminal,
-    clear,
     clearForConversation,
     endSessionTimer,
     ingestReplayCost,
