@@ -3,8 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 import type { VueWrapper } from '@vue/test-utils'
 import ChatPermissionPrompt from '../ChatPermissionPrompt.vue'
-import { mountInApp, stubWindowApi } from '@renderer/__tests__/mount'
+import { mountInApp, settle, stubWindowApi } from '@renderer/__tests__/mount'
+import { useChatStore } from '@renderer/stores/chat'
+import { notifyError } from '@renderer/utils/notifyError'
 import type { PermissionRequest } from '@shared/streamEvents'
+
+vi.mock('@renderer/utils/notifyError', () => ({ notifyError: vi.fn() }))
 
 describe('ChatPermissionPrompt', () => {
   let wrapper: VueWrapper
@@ -137,5 +141,58 @@ describe('ChatPermissionPrompt', () => {
     expect(fields).toHaveLength(1)
     expect(fields[0]!.text()).toContain('cwd:')
     expect(fields[0]!.text()).toContain('/workspace')
+  })
+
+  describe('when the session behind the card is gone', () => {
+    const CONV = 'conv-1'
+
+    async function answer(req: PermissionRequest, buttons: string[]): Promise<string[]> {
+      vi.useRealTimers()
+      vi.mocked(notifyError).mockClear()
+      stubWindowApi({
+        claudeStreamRespondToPermission: async () => ({ delivered: false, needsResume: false })
+      })
+      const lost: string[] = []
+      ;({ wrapper } = mountInApp(ChatPermissionPrompt, {
+        props: { requests: [req], conversationId: CONV, onLost: (text: string) => lost.push(text) }
+      }))
+      useChatStore().ingestPermissionRequest(`stream:${CONV}`, req)
+      for (const label of buttons) {
+        await wrapper
+          .findAll('button')
+          .find((b) => b.text() === label)!
+          .trigger('click')
+      }
+      await settle()
+      return lost
+    }
+
+    it('hands the answers back and reports it, without echoing them as answered', async () => {
+      const lost = await answer(
+        {
+          requestId: 'q1',
+          toolName: 'AskUserQuestion',
+          toolInput: { questions: [{ question: 'Which stack?', options: [{ label: 'Vue 3' }] }] }
+        },
+        ['Vue 3', 'Submit']
+      )
+
+      expect(lost).toEqual(['Answers to your questions:\n\n**Which stack?**\nVue 3'])
+      expect(useChatStore().getMessagesFor(CONV)).toEqual([])
+      expect(notifyError).toHaveBeenCalledTimes(1)
+    })
+
+    it('reports an allowed tool that never ran', async () => {
+      await answer({ requestId: 't1', toolName: 'Bash', toolInput: { command: 'ls' } }, ['Allow'])
+      expect(notifyError).toHaveBeenCalledWith(
+        expect.objectContaining({ title: "Couldn't allow Bash" })
+      )
+    })
+
+    it('stays quiet when a policy card is dismissed', async () => {
+      const policyDenied = { reason: 'Blocked by policy' }
+      await answer({ requestId: 'p1', toolName: 'Bash', toolInput: {}, policyDenied }, ['Dismiss'])
+      expect(notifyError).not.toHaveBeenCalled()
+    })
   })
 })
