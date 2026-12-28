@@ -61,7 +61,7 @@ const KeyedEditHost = defineComponent({
   name: 'KeyedEditHost',
   setup() {
     const wikiStore = useWikiStore()
-    const activeTab = computed(() => wikiStore.activeTab)
+    const activeTab = computed(() => wikiStore.getTab(wikiStore.activeTabId ?? ''))
     const currentPath = computed(() =>
       activeTab.value ? wikiStore.currentPath(activeTab.value) : ''
     )
@@ -127,8 +127,8 @@ describe('WikiEditView — first save & key transition', () => {
 
     const wikiStore = useWikiStore()
     const tabId = wikiStore.newDoc()
-    expect(wikiStore.tabs).toHaveLength(1)
-    expect(wikiStore.activeTab?.title).toBe('Untitled')
+    expect(wikiStore.instances.flatMap((i) => i.tabs)).toHaveLength(1)
+    expect(wikiStore.getTab(tabId)?.title).toBe('Untitled')
 
     ;({ wrapper } = mountInApp(KeyedEditHost, {
       pinia,
