@@ -20,18 +20,19 @@ const REAL_ASAR = path.join(
 )
 
 /** Load the real `util/projectIgnore` — the check must not test a copy of it. */
-function loadProjectIgnore() {
-  const { buildSync } = require('esbuild')
-  const built = buildSync({
-    entryPoints: [path.join(REPO, 'src', 'main', 'util', 'projectIgnore.ts')],
-    bundle: true,
-    platform: 'node',
-    format: 'cjs',
-    write: false,
-    logLevel: 'silent'
+async function loadProjectIgnore() {
+  const { build } = await import('vite')
+  const built = await build({
+    configFile: false,
+    logLevel: 'silent',
+    build: {
+      ssr: path.join(REPO, 'src', 'main', 'util', 'projectIgnore.ts'),
+      write: false,
+      rollupOptions: { output: { format: 'cjs' } }
+    }
   })
   const module = { exports: {} }
-  new Function('module', 'exports', 'require', built.outputFiles[0].text)(
+  new Function('module', 'exports', 'require', built.output[0].code)(
     module,
     module.exports,
     require
@@ -93,7 +94,7 @@ async function main() {
   }
 
   {
-    const { createProjectIgnore } = loadProjectIgnore()
+    const { createProjectIgnore } = await loadProjectIgnore()
     const { root, asar } = makeProject()
     const projectIgnore = createProjectIgnore(root)
     const { watch } = await import('chokidar')
