@@ -113,7 +113,7 @@ const settledCache = new WeakMap<TextPart, { theme: string; text: string; html: 
 const FENCE_OPEN = /^( {0,3})(`{3,}|~{3,})(.*)$/
 const FENCE_CLOSE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/
 /** A whole-message ```markdown wrapper, which `renderMarkdown` unwraps. */
-const WHOLE_FENCE_OPEN = /^```(?:markdown|md)?\s*\n/i
+const WHOLE_FENCE_OPEN = /^```(?:markdown|md)\s*\n/i
 /** Link reference definitions are the one construct markdown resolves across blocks. */
 const REFERENCE_DEF = /^ {0,3}\[[^\]\n]+\]:/m
 
