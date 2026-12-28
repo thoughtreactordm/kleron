@@ -117,6 +117,17 @@ describe('core tools', () => {
     expect(out).toContain('exit code 0')
   })
 
+  it('bash keeps a character whose bytes arrive in two chunks', async () => {
+    await fs.writeFile(
+      join(dir, 'split.js'),
+      `const bytes = Buffer.from('✓')
+      process.stdout.write(bytes.subarray(0, 1))
+      setTimeout(() => process.stdout.write(bytes.subarray(1)), 200)`
+    )
+    const out = await tool('bash').execute({ command: 'node split.js' }, ctx(dir))
+    expect(out).toBe('✓\n[exit code 0]')
+  })
+
   it('bash keeps the exit code when the output is truncated', async () => {
     await fs.writeFile(
       join(dir, 'fail.js'),

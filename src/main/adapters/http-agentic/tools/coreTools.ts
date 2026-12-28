@@ -6,6 +6,7 @@ import { promises as fs } from 'fs'
 import { spawn } from '../../../platform/process'
 import { killProcessGroup } from '../../../platform/processTree'
 import { join, relative, resolve, sep } from 'path'
+import { StringDecoder } from 'string_decoder'
 import {
   isReadableWithinRoot,
   isRealPathWithinRoot,
@@ -412,13 +413,15 @@ const bash: CoreTool = {
       const timer = setTimeout(kill, timeoutMs)
       let output = ''
       let outputChars = 0
-      const collect = (chunk: Buffer): void => {
-        const text = chunk.toString('utf8')
+      const collect = (text: string): void => {
         outputChars += text.length
         if (output.length < MAX_OUTPUT_BYTES) output += text
       }
-      child.stdout?.on('data', collect)
-      child.stderr?.on('data', collect)
+      for (const stream of [child.stdout, child.stderr]) {
+        const decoder = new StringDecoder('utf8')
+        stream?.on('data', (chunk: Buffer) => collect(decoder.write(chunk)))
+        stream?.on('end', () => collect(decoder.end()))
+      }
       let settled = false
       child.on('error', (err: NodeJS.ErrnoException) => {
         if (settled) return
