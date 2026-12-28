@@ -95,7 +95,6 @@ export function useWorktreeActions(): WorktreeActions {
       // Use HEAD as the original (merge-base for worktree branches). For modified
       // content: read from the worktree filesystem first (captures committed AND
       // uncommitted changes), fall back to the branch ref only if absent on disk.
-      reviewStore.markAllReviewed()
       // One file at a time: each read is decoded whole in the main process. A
       // disk read failure rejects into the "Review failed" toast below.
       const wtRoot = wt.path.replace(/\\/g, '/')

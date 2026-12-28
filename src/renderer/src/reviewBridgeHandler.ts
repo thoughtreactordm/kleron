@@ -73,7 +73,6 @@ export async function handleAgentTerminalExit(terminalId: string): Promise<void>
 
   const terminalStore = useTerminalStore()
   const appStore = useAppStore()
-  const reviewStore = useReviewStore()
   const worktreesStore = useWorktreesStore()
 
   const tab = terminalStore.allTabs.find((t) => t.id === terminalId)
@@ -90,7 +89,6 @@ export async function handleAgentTerminalExit(terminalId: string): Promise<void>
           return
         }
 
-        reviewStore.markAllReviewed()
         const wtRoot = wt.path.replace(/\\/g, '/')
         await queueFilesForReview(
           diff.files.map((filepath) => ({ filepath, absPath: wtRoot + '/' + filepath })),

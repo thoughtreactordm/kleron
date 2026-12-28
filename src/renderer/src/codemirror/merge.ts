@@ -1,7 +1,7 @@
 /**
- * Merge/diff editor behind DiffTab.vue. A decided chunk stops being highlighted in both modes, so
- * "no chunks left" is what `isReviewed` reads. Split mode has no accept or reject, so both are
- * cross-pane copies. Panes never call acquireDoc, keeping half-reviewed text out of docRegistry.
+ * Merge/diff editor behind DiffTab.vue. A decided chunk stops being highlighted in both modes.
+ * Split mode has no accept or reject, so both are cross-pane copies. Panes never call acquireDoc,
+ * keeping half-reviewed text out of docRegistry.
  */
 
 import {
