@@ -684,10 +684,6 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
       .catch((err) => console.error('[agentRuns] persist failed:', err))
   }
 
-  function flushPersist(): void {
-    for (const run of runs.value) persistRun(run)
-  }
-
   /** Runs changed since the last debounced write, latest snapshot per key. */
   const dirtyRuns = new Map<string, AgentRun>()
 
@@ -837,17 +833,6 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
     }
   }
 
-  function clear(): void {
-    if (persistTimer) {
-      clearTimeout(persistTimer)
-      persistTimer = null
-    }
-    clearChurnTimers()
-    metrics.clear()
-    toolTallies.clear()
-    openWaits.clear()
-  }
-
   return {
     runs,
     byConversationId,
@@ -860,14 +845,9 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
     deleteConversationRuns,
     clearHistory,
     dropConversation,
-    ingestEvent,
-    ingestCost,
-    ingestHandoff,
     loadPersisted,
-    flushPersist,
     init,
     destroy,
-    clear,
     clearSpace
   }
 })

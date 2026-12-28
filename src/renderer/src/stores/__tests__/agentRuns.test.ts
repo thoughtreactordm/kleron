@@ -257,16 +257,6 @@ describe('agentRuns store — metric attribution', () => {
     )
     expect(runs.byConversationId('c')!.turnCount).toBe(7)
   })
-
-  it('clear() drops all run metrics', () => {
-    const runs = useAgentRunsStore()
-    mock.emitParserEvent(
-      streamEvent('agent:started', streamTerminal('a'), { agentLabel: 'Claude' })
-    )
-    expect(runs.runs).toHaveLength(1)
-    runs.clear()
-    expect(runs.runs).toHaveLength(0)
-  })
 })
 
 // A streamed event for one run must not hand every other run card a new object, or the Agents
