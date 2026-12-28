@@ -338,4 +338,20 @@ describe('BrowserAnnotationController', () => {
     expect(h.sink.onModeChanged).toHaveBeenLastCalledWith({ sessionId: 's1', mode: 'off' })
     warnSpy.mockRestore()
   })
+
+  it('tells the page to stop annotating when it navigates', async () => {
+    const h = createHarness()
+    const evaluated = (): string[] =>
+      h.sendCommand.mock.calls
+        .filter(([, method]) => method === 'Runtime.evaluate')
+        .map(([, , params]) => (params as { expression: string }).expression)
+
+    await h.controller.setMode('s1', 'text')
+    h.controller.handleNavigated('s1')
+    expect(evaluated().at(-1)).toContain('setTextMode(false)')
+
+    await h.controller.setMode('s1', 'dom')
+    h.controller.handleNavigated('s1')
+    expect(evaluated().at(-1)).toContain('setHover(null)')
+  })
 })
