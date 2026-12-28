@@ -729,7 +729,8 @@ export const useCodeStore = defineStore('code', () => {
     const effectiveModified = buffer ?? modified
     const modifiedFromBuffer = buffer !== null
 
-    const existing = inst.diffTabs.find((t) => t.filepath === filepath)
+    // A review tab holds the only copy of its unsaved text, so it is never reused.
+    const existing = inst.diffTabs.find((t) => t.filepath === filepath && !t.review)
     if (existing) {
       existing.original = original
       existing.modified = effectiveModified
