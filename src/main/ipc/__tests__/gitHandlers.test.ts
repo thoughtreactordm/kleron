@@ -289,6 +289,23 @@ describe('registerGitHandlers review fixes', () => {
     })
   })
 
+  describe('git:getFileAtRef', () => {
+    const read = (): Promise<unknown> =>
+      invoke('git:getFileAtRef', { ref: 'HEAD', filepath: 'src/a.ts' })
+
+    it('reads a file the ref does not have as empty', async () => {
+      h.git.show.mockRejectedValue(new Error("fatal: path 'src/a.ts' does not exist in 'HEAD'"))
+      h.git.raw.mockResolvedValue('')
+      expect(await read()).toBe('')
+    })
+
+    it('fails when git cannot read a file the ref does have', async () => {
+      h.git.show.mockRejectedValue(new Error('fatal: unable to read object'))
+      h.git.raw.mockResolvedValue('src/a.ts\n')
+      await expect(read()).rejects.toThrow('unable to read object')
+    })
+  })
+
   describe('git:getFileAtRefCapped', () => {
     const read = (ref = 'HEAD'): Promise<unknown> =>
       invoke('git:getFileAtRefCapped', { ref, filepath: 'src/a.ts' })

@@ -186,6 +186,11 @@ export async function fileAtRef(ref: string, filepath: string): Promise<string> 
     return await getGit().show([`${assertSafeRef(ref)}:${filepath}`])
   } catch (err) {
     gitDrop('gitService.ts:assertSafeRef', err)
+    // Only a file the ref doesn't have reads as empty; git's own message for that is translated.
+    const listed = await getGit()
+      .raw(['ls-tree', '--full-tree', '--name-only', assertSafeRef(ref), '--', filepath])
+      .catch(() => '') // no commits yet, so no file at the ref either
+    if (listed.trim()) throw err
     return ''
   }
 }

@@ -255,7 +255,7 @@ export function useGitActions(): UseGitActions {
     let modifiedContent: string
     try {
       ;[originalContent, modifiedContent] = await Promise.all([
-        window.api.gitGetFileAtRef('HEAD', relativePath).catch(() => ''),
+        window.api.gitGetFileAtRef('HEAD', relativePath),
         readWorkingTreeSide(absolutePath)
       ])
     } catch (err) {

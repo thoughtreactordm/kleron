@@ -316,3 +316,18 @@ it('shows a git failure without the IPC wrapper text', async () => {
   await commit()
   expect(errors.value.commit).toBe('nothing to commit')
 })
+
+describe('handleFileClick', () => {
+  it('reports a file git cannot read instead of showing every line as added', async () => {
+    Object.assign(h.api, {
+      gitGetFileAtRef: vi.fn(async () => Promise.reject(new Error('git timed out'))),
+      fsReadFileIfExists: vi.fn(async () => 'disk')
+    })
+    changed([['a.ts', 'M']])
+
+    await useGitActions().handleFileClick('a.ts')
+
+    expect(vi.mocked(notifyError)).toHaveBeenCalledTimes(1)
+    expect(useReviewStore().tabs).toHaveLength(0)
+  })
+})
