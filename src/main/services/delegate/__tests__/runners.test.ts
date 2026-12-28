@@ -104,6 +104,40 @@ describe('runKraDelegate', () => {
     expect(result.text).toBe('')
   })
 
+  it('stops a running tool when the run is out of time', async () => {
+    stubFetchSequence([
+      'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","type":"function","function":{"name":"bash","arguments":"{}"}}]}}]}\n' +
+        'data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}]}\n'
+    ])
+    // The stub ignores the abort signal; the real fetch rejects on it.
+    const stubbed = fetch
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+      init.signal?.throwIfAborted()
+      return stubbed(url, init)
+    })
+    let stopped = false
+    const result = await runKraDelegate({
+      provider,
+      model: 'm',
+      prompt: 'run the suite',
+      tools: [],
+      runTool: (_call, signal) =>
+        new Promise((resolve) => {
+          const done = setTimeout(() => resolve({ content: 'done', isError: false }), 2_000)
+          signal?.addEventListener('abort', () => {
+            clearTimeout(done)
+            stopped = true
+            resolve({ content: '[command aborted]', isError: false })
+          })
+        }),
+      timeoutMs: 50
+    })
+
+    expect(stopped).toBe(true)
+    expect(result.success).toBe(false)
+    expect(result.error).toMatch(/timed out/)
+  })
+
   it('fails at the iteration cap instead of returning the limit marker as an answer', async () => {
     const toolTurn =
       'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c","type":"function","function":{"name":"grep","arguments":"{}"}}]}}]}\n' +
