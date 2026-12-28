@@ -313,6 +313,7 @@
 
 <script setup lang="ts">
 import { notifyError } from '@renderer/utils/notifyError'
+import { openFileExternally } from '@renderer/utils/openFileExternally'
 import { panelSashClass } from '../_shared/panelSash'
 import {
   ref,
@@ -943,7 +944,7 @@ async function openFile(card: KanbanCard): Promise<void> {
   try {
     const path = await window.api.kanbanGetCardPath(card.taskId)
     if (path) {
-      await window.api.editorOpenExternal(path)
+      await openFileExternally(path, 'Could not open card file')
     }
   } catch {
     // ignore
