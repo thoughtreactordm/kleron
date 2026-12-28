@@ -475,6 +475,13 @@ describe('layout — presets keep their own state', () => {
     expect(dock.ids()).toEqual(agentic)
   })
 
+  it('restores a layout that holds a wellbeing timer', async () => {
+    const saved = snapshotOf(['wiki', 'timer-3f2b-77'])
+    writeSnapshot('chat', saved, A)
+    await layout.hydrate()
+    expect(Object.keys(layout.savedState?.panels ?? {})).toEqual(['wiki', 'timer-3f2b-77'])
+  })
+
   it('never stops or starts a session', async () => {
     await layout.applyPreset('Minimal')
     await layout.applyPreset('Agentic')

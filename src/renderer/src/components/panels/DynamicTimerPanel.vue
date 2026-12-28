@@ -32,6 +32,7 @@ import { computed } from 'vue'
 import { useWellbeingStore } from '@renderer/stores/wellbeing'
 import { useSettingsStore } from '@renderer/stores/settings'
 import type { DynamicTimerConfig, AlertColor } from '@shared/wellbeing'
+import { parsePanelId } from '@shared/panelId'
 
 const props = defineProps<{
   params: {
@@ -44,7 +45,12 @@ const props = defineProps<{
 const wellbeingStore = useWellbeingStore()
 const settingsStore = useSettingsStore()
 
-const timerId = computed(() => props.params?.params?.timerId ?? '')
+const timerId = computed(
+  () =>
+    props.params?.params?.timerId ??
+    (props.params?.api ? parsePanelId(props.params.api.id).timerId : undefined) ??
+    ''
+)
 
 const timer = computed<DynamicTimerConfig | null>(() => {
   if (!timerId.value) return null
