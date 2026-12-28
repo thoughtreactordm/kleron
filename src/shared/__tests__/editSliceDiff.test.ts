@@ -74,6 +74,15 @@ describe('buildEditSliceDiff', () => {
     expect(slice!.deletions).toBe(0)
   })
 
+  it('counts changed lines that themselves start with -- or ++', () => {
+    const slice = buildEditSliceDiff('Edit', {
+      file_path: 'a.sql',
+      old_string: '-- old\nselect 1',
+      new_string: '++i'
+    })
+    expect(slice).toMatchObject({ deletions: 2, additions: 1 })
+  })
+
   it('returns null when there is no path or no usable edit payload', () => {
     expect(buildEditSliceDiff('edit_file', { old_string: 'a', new_string: 'b' })).toBeNull()
     expect(buildEditSliceDiff('Read', { path: 'x.ts' })).toBeNull()

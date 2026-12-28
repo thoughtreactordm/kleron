@@ -27,11 +27,10 @@ function extractFilePath(input: Record<string, unknown>): string | undefined {
   )
 }
 
-function countPlusMinus(patch: string): { additions: number; deletions: number } {
+function countPlusMinus(hunkLines: string[]): { additions: number; deletions: number } {
   let additions = 0
   let deletions = 0
-  for (const line of patch.split('\n')) {
-    if (line.startsWith('+++') || line.startsWith('---') || line.startsWith('@@')) continue
+  for (const line of hunkLines) {
     if (line.startsWith('+')) additions++
     else if (line.startsWith('-')) deletions++
   }
@@ -123,7 +122,7 @@ function lineDiff(before: string, after: string): string[] {
 function wrapPatch(filePath: string, hunkLines: string[]): EditSliceFile | null {
   if (hunkLines.length === 0) return null
   const patch = [`--- a/${filePath}`, `+++ b/${filePath}`, ...hunkLines].join('\n')
-  const { additions, deletions } = countPlusMinus(patch)
+  const { additions, deletions } = countPlusMinus(hunkLines)
   return { filePath, patch, additions, deletions }
 }
 
