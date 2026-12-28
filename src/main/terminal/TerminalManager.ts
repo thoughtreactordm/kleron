@@ -130,6 +130,8 @@ export function spawnTerminal(opts: TerminalSpawnOptions): string {
     })
 
     if (hasStdin && proc.stdin) {
+      // A write to a process that failed or exited early; the handlers below report it.
+      proc.stdin.on('error', () => {})
       proc.stdin.write(opts.stdinData!, 'utf-8', () => {
         proc.stdin!.end()
       })
@@ -159,14 +161,32 @@ export function spawnTerminal(opts: TerminalSpawnOptions): string {
       streamParserService.feedStderr(opts.id, data)
     })
 
-    proc.on('exit', (code, signal) => {
-      // Stop sends SIGINT and closing the tab leaves the registry first: neither is a failure.
-      const killed = !!signal && signal !== 'SIGINT' && ptyRegistry.has(opts.id)
-      const exitCode = code ?? (killed ? 1 : 0)
+    const finish = (exitCode: number): void => {
       ptyRegistry.delete(opts.id)
       streamParserService.detach(opts.id, exitCode)
       kleronMcpService.revokeByTerminal(opts.id)
       broadcast('terminal:exit', { id: opts.id, exitCode })
+    }
+
+    proc.on('error', (err) => {
+      const message = `Could not run the agent in ${cwd}: ${err.message}`
+      recordDiagnostic({
+        level: 'error',
+        tag: 'terminal:spawn',
+        msg: 'headless agent process error',
+        data: { tabId: opts.id, message }
+      })
+      // A failed kill lands here too; only a process that never started has no `exit` to come.
+      if (proc.pid !== undefined) return
+      queueBroadcastText('terminal:data', opts.id, `\x1b[31m${message}\x1b[0m\r\n`)
+      streamParserService.feedStderr(opts.id, message)
+      finish(1)
+    })
+
+    proc.on('exit', (code, signal) => {
+      // Stop sends SIGINT and closing the tab leaves the registry first: neither is a failure.
+      const killed = !!signal && signal !== 'SIGINT' && ptyRegistry.has(opts.id)
+      finish(code ?? (killed ? 1 : 0))
     })
 
     return opts.id

@@ -60,6 +60,15 @@ describe('a headless agent run', () => {
     }
   })
 
+  it('ends the tab with the reason when the process cannot start', () => {
+    h.proc.pid = undefined
+    h.proc.emit('error', new Error('spawn /bin/sh ENOENT'))
+    expect(h.parser.feedStderr).toHaveBeenCalledWith('t1', expect.stringContaining('/gone'))
+    expect(h.parser.detach).toHaveBeenCalledWith('t1', 1)
+    expect(h.revokeByTerminal).toHaveBeenCalledWith('t1')
+    expect(h.broadcast).toHaveBeenCalledWith('terminal:exit', { id: 't1', exitCode: 1 })
+  })
+
   it('reports a run killed by a signal as failed, but not one the user ended', () => {
     const exitCode = (): unknown => h.broadcast.mock.lastCall?.[1].exitCode
     const respawn = (): unknown => spawnTerminal({ id: 't1', agentId: 'claude', headless: true })
