@@ -53,10 +53,6 @@ async function listMuseModels(force: boolean): Promise<MuseModelList> {
 }
 
 export function registerMuseHandlers(): void {
-  // Filesystem-only probe (`muse` resolvable, never spawned) so pickers can
-  // reserve the Muse slot at boot while discovery itself stays lazy.
-  handleIpc('muse:isInstalled', (): boolean => museInstalled())
-
   handleIpc('muse:listModels', async (_event, force?: unknown): Promise<MuseModelList> =>
     listMuseModels(force === true)
   )

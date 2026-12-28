@@ -705,7 +705,6 @@ export interface IpcInvokeMap {
 
   'antigravity:isInstalled': () => boolean
   'muse:listModels': (payload: boolean) => MuseModelList
-  'muse:isInstalled': () => boolean
   'kiro:listModels': (payload: boolean) => KiroCatalogResult
 
   'kleronMcp:issueSession': (opts: {

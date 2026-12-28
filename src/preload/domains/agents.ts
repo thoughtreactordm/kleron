@@ -52,7 +52,6 @@ export const agentsApi = {
   antigravityIsInstalled: () => invokeIpc('antigravity:isInstalled'),
   // Muse model catalog: a short `muse acp` session on Muse's own login.
   museListModels: (force?: boolean) => invokeIpc('muse:listModels', force === true),
-  museIsInstalled: () => invokeIpc('muse:isInstalled'),
 
   // Kiro model/mode catalog — discovered through a throwaway ACP session in
   // main and kept current by live sessions (`kiro:catalogChanged`).
