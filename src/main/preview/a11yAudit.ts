@@ -14,7 +14,7 @@ import {
 } from '@shared/preview/insights'
 import { getDiagnosticsLog } from '../diagnostics/mainDiagnostics'
 import { getPreviewSessionManager } from './PreviewSessionManager'
-import { highlight as cdpHighlight, toPreviewError, type CdpSession } from './cdp-wrappers'
+import { toPreviewError, type CdpSession } from './cdp-wrappers'
 import { parseSourceBinding } from './source-binding'
 
 const AUDIT_OWNER = 'a11y-audit'
@@ -737,9 +737,6 @@ export async function highlightA11yTarget(
   if ('clear' in req) {
     await cdp.sendCommand('Overlay.hideHighlight').catch(() => {
       // Best-effort hide; debugger may already have cleared the overlay.
-    })
-    await cdpHighlight(cdp, null).catch(() => {
-      // Best-effort cleanup of any legacy CSS selection outline.
     })
     await Promise.allSettled([
       manager.disableDomain(sessionId, 'Overlay', HIGHLIGHT_OWNER),

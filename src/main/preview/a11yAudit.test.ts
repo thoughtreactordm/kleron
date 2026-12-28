@@ -364,7 +364,8 @@ describe('a11yAudit (BR5)', () => {
     mockSendCommand.mockResolvedValue({})
     await highlightA11yTarget('session-1', { clear: true })
     expect(mockSendCommand).toHaveBeenCalledWith('session-1', 'Overlay.hideHighlight', undefined)
-    expect(mockHighlight).toHaveBeenCalledWith(expect.anything(), null)
+    // The selection outline belongs to the element picker.
+    expect(mockHighlight).not.toHaveBeenCalled()
     expect(mockDisableDomain).toHaveBeenCalledWith('session-1', 'Overlay', 'a11y-highlight')
     expect(mockDisableDomain).toHaveBeenCalledWith('session-1', 'DOM', 'a11y-highlight')
     expect(mockDisableDomain).toHaveBeenCalledWith('session-1', 'Runtime', 'a11y-highlight')
