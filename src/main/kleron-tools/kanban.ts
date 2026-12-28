@@ -654,10 +654,10 @@ export const kanbanDeleteCard = defineTool({
 export const openCard = defineTool({
   name: 'kleron_open_card',
   description:
-    'Focus the Kanban panel and highlight a card in the UI. Until richer navigation lands, ' +
-    'this primarily brings the board forward. Requires user approval.',
+    "Open a card's document in the Wiki panel, for the user to read. It does not focus the " +
+    'Kanban board. Requires user approval.',
   inputSchema: {
-    taskId: z.string().describe('The ULID taskId of the card to surface in the UI')
+    taskId: z.string().describe('The ULID taskId of the card to open')
   },
   hubScope: 'refuse',
   gate: gateKanban,
