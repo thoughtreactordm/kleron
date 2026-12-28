@@ -638,7 +638,7 @@
               variant="subtle"
               class="w-full"
               :disabled="convIsReplaying || convReadOnly"
-              @submit="onSubmit"
+              @submit="onSubmit()"
               @keydown="onPromptKeydown"
             >
               <template #footer>
@@ -740,7 +740,7 @@
                           :variant="convIsStreaming ? 'soft' : 'solid'"
                           :aria-label="submitTooltip"
                           :disabled="!canSubmit"
-                          @click="onSubmit"
+                          @click="onSubmit()"
                         />
                       </UTooltip>
                     </template>
@@ -1183,12 +1183,11 @@ const convCardCount = computed(() => convPinnedCards.value.length)
 /** Empty composer is enough when pins carry the prompt. */
 const canSubmitWithoutText = computed(() => convCardCount.value > 0)
 const convReadOnly = computed(() => chatStore.isReadOnlyFor(effectiveConvId.value))
+const canSend = computed(
+  () => !convIsReplaying.value && !convReadOnly.value && !projectGit.isolationBlocked
+)
 const canSubmit = computed(
-  () =>
-    !convIsReplaying.value &&
-    !convReadOnly.value &&
-    !projectGit.isolationBlocked &&
-    (!!input.value.trim() || canSubmitWithoutText.value)
+  () => canSend.value && (!!input.value.trim() || canSubmitWithoutText.value)
 )
 const promptPlaceholder = computed(() => {
   if (convReadOnly.value) return 'This chat is read-only (project closed)...'
@@ -1572,8 +1571,7 @@ async function submitChoice(
 ): Promise<void> {
   if (convIsStreaming.value) return
   part.selectedKey = key
-  input.value = key
-  await onSubmit()
+  await onSubmit(key)
 }
 
 async function submitBinaryChoice(
@@ -1582,8 +1580,7 @@ async function submitBinaryChoice(
 ): Promise<void> {
   if (convIsStreaming.value) return
   part.selectedKey = key
-  input.value = key
-  await onSubmit()
+  await onSubmit(key)
 }
 
 /**
@@ -1592,8 +1589,7 @@ async function submitBinaryChoice(
  * reaped session, re-injects context, and queues if a turn is still running.
  */
 async function resumeAfterInteraction(text: string): Promise<void> {
-  input.value = text
-  await onSubmit()
+  await onSubmit(text)
 }
 
 async function approvePlan(part: Extract<ChatMessagePart, { type: 'plan' }>): Promise<void> {
@@ -1604,8 +1600,7 @@ async function approvePlan(part: Extract<ChatMessagePart, { type: 'plan' }>): Pr
   // execute), then send the proceed message. The store toggle keeps the permission-mode indicator
   // in sync; the control request reaches stdin before the user message onSubmit sends.
   chatStore.setPermissionModeFor(effectiveConvId.value, 'auto')
-  input.value = 'Approved — proceed with the plan.'
-  await onSubmit()
+  await onSubmit('Approved — proceed with the plan.')
 }
 
 async function rejectPlan(part: Extract<ChatMessagePart, { type: 'plan' }>): Promise<void> {
@@ -1615,8 +1610,7 @@ async function rejectPlan(part: Extract<ChatMessagePart, { type: 'plan' }>): Pro
   // Keep the session in plan mode so the agent revises and re-presents a plan
   // rather than executing.
   chatStore.setPermissionModeFor(effectiveConvId.value, 'plan')
-  input.value = 'Rejected — please revise the plan. Do not execute yet.'
-  await onSubmit()
+  await onSubmit('Rejected — please revise the plan. Do not execute yet.')
 }
 
 async function openPlanInMarkdown(part: Extract<ChatMessagePart, { type: 'plan' }>): Promise<void> {
@@ -1779,22 +1773,19 @@ async function detachToFreshChat(): Promise<void> {
 
 function onSkillSuggestionRun(command: string): void {
   chatStore.setPreserveSkillSuggestions(true)
-  input.value = command
-  onSubmit()
+  onSubmit(command)
 }
 
 function onContextCardAction(action: string, card: ContextCard): void {
   const cardContent =
     card.preview ?? (typeof card.content === 'string' ? card.content : JSON.stringify(card.content))
-  const prompt = `${action} the following:\n${cardContent}`
-  input.value = prompt
-  onSubmit()
+  onSubmit(`${action} the following:\n${cardContent}`)
 }
 
 /**
  * Resolve the composer's state into a sendable message. Pinned cards and a retry payload are baked
  * in here, at Enter, so a queued message carries what was on screen when typed, not what the tray
- * holds when the queue drains. Consumes the composer (input, cards).
+ * holds when the queue drains. Consumes the cards; the caller clears the input.
  */
 /** User-bubble / title label when sending with pins and no typed text. */
 function pinOnlyLabel(): string {
@@ -1882,7 +1873,6 @@ async function composeQueued(typedText: string): Promise<QueuedChatMessage> {
     .filter(Boolean)
     .join('\n\n')
 
-  input.value = ''
   if (settingsStore.get('contextCards.autoDismissOnSend')) {
     contextCardsStore.clearAll(convKey)
   }
@@ -1915,15 +1905,23 @@ async function dispatchNow(queued: QueuedChatMessage): Promise<void> {
   await sendMessage(effectiveConvId.value, queued, { onRetry: retryReported })
 }
 
+function addToDraft(text: string): void {
+  input.value = input.value.trim() ? `${input.value}\n\n${text}` : text
+}
+
 // Submit fires `onSubmit` twice: UChatPromptSubmit forces type="submit" whatever it is passed, so
 // the form's submit follows the click handler. Keep the click handler: the form skips an empty
 // prompt, and a pin-only send has one. The second call must not re-queue the message being sent.
 let composing = false
 
-async function onSubmit(): Promise<void> {
-  if (composing || convIsReplaying.value || !canSubmit.value) return
+/** `reply` is sent in place of the composer's text, for a card or button: the draft stays. */
+async function onSubmit(reply?: string): Promise<void> {
+  if (composing || !(reply ? canSend.value : canSubmit.value)) {
+    if (reply) addToDraft(reply)
+    return
+  }
 
-  const text = input.value.trim()
+  const text = (reply ?? input.value).trim()
 
   if (text === '/clear') {
     void clearChatThread()
@@ -2015,7 +2013,9 @@ async function onSubmit(): Promise<void> {
   let queued: QueuedChatMessage
   try {
     queued = await composeQueued(text)
+    if (!reply) input.value = ''
   } catch (err) {
+    if (reply) addToDraft(reply)
     notifyError({
       title: "Couldn't prepare your message",
       error: err,

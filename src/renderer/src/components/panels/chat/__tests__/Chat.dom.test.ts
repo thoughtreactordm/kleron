@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
 import type { VueWrapper } from '@vue/test-utils'
 import Chat from '@renderer/components/panels/chat/Chat.vue'
+import ChatPermissionPrompt from '@renderer/components/chat/ChatPermissionPrompt.vue'
 import ChatQueueBar from '@renderer/components/chat/ChatQueueBar.vue'
 import { useChatStore } from '@renderer/stores/chat'
 import { mountInApp, press, settle, stubWindowApi } from '@renderer/__tests__/mount'
@@ -132,6 +133,32 @@ describe('Chat', () => {
     await settle(5)
 
     expect(chat.beginQueueDispatch(CONV)).toBe(true)
+  })
+
+  it('sends a card answer without touching the half-typed draft', async () => {
+    const composer = await mountChat()
+    const chat = useChatStore()
+    await type(composer, 'half a mess')
+
+    wrapper.findComponent(ChatPermissionPrompt).vm.$emit('resume', 'Answers to your questions')
+    await settle(5)
+
+    const sent = chat.getMessagesFor(CONV).filter((m) => m.role === 'user')
+    expect(sent.map((m) => m.content)).toEqual(['Answers to your questions'])
+    expect(composer.value).toBe('half a mess')
+  })
+
+  it('adds a card answer that cannot be sent yet to the draft', async () => {
+    const composer = await mountChat()
+    const chat = useChatStore()
+    await type(composer, 'half a mess')
+    chat.beginReplay(`stream:${CONV}`)
+
+    wrapper.findComponent(ChatPermissionPrompt).vm.$emit('resume', 'Answers to your questions')
+    await settle()
+
+    expect(chat.getMessagesFor(CONV)).toEqual([])
+    expect(composer.value).toBe('half a mess\n\nAnswers to your questions')
   })
 
   it('announces turn starts and ends in a polite status region', async () => {
