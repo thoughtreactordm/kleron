@@ -382,8 +382,6 @@ export interface StreamEvent {
   cacheMissReason?: string
   /** Permission request payload — present only on `agent:permission-request`. */
   permission?: PermissionRequest
-  /** Number of background tasks still in flight — present on `turn:waiting`. */
-  pendingTaskCount?: number
   /** In-flight background tasks parking the turn — present on `turn:waiting`. */
   pendingTasks?: BackgroundTask[]
   /** The task this event concerns — present on `agent:task-*` events. */

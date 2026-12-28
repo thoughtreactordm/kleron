@@ -114,8 +114,6 @@ export interface McpSessionBinding {
   widgetDecision?: KleronToolContext['requestDecision']
 
   cwd?: string
-
-  boundTaskId?: string
   createdAt: number
 }
 

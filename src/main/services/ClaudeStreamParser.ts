@@ -1238,7 +1238,6 @@ export class ClaudeStreamParser {
         events.push(
           this.makeEvent('turn:waiting', label, {
             ...costPayload,
-            pendingTaskCount: pendingTasks.length,
             pendingTasks
           })
         )
