@@ -16,7 +16,10 @@ describe('KanbanImportTicketModal', () => {
       })),
       trackerBindWorkstream: vi.fn(async () => {
         throw new Error('stop here')
-      })
+      }),
+      secretsStatus: vi.fn(async () => ({ configured: { 'trackers.linear.apiKey': true } })),
+      trackerTestConnection: vi.fn(async () => ({ ok: false })),
+      trackerSearch: vi.fn(async () => ({ items: [] }))
     })
     ;({ wrapper } = mountInApp(KanbanImportTicketModal, { props: { open: true } }))
     await settle()
@@ -49,5 +52,16 @@ describe('KanbanImportTicketModal', () => {
         expect.objectContaining({ key: 'B-2' })
       )
     )
+  })
+
+  it('searches the tracker once when the Search tab opens', async () => {
+    const tab = [...document.querySelectorAll('[role="tab"]')].find((el) =>
+      el.textContent?.includes('Search')
+    )!
+    tab.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+    await vi.waitFor(() => expect(api.trackerSearch).toHaveBeenCalled())
+    await settle()
+    expect(api.trackerSearch).toHaveBeenCalledTimes(1)
+    expect(api.trackerSearch).toHaveBeenCalledWith('linear', '')
   })
 })
