@@ -249,7 +249,10 @@ const pairedSince = computed(() =>
 )
 
 function retry(): Promise<boolean> {
-  return run('retry', "Couldn't read the chat app's state", refresh)
+  return run('retry', "Couldn't reconnect the chat app", async () => {
+    await window.api.familiarConnectorRetry()
+    await refresh()
+  })
 }
 
 function pair(): Promise<boolean> {
