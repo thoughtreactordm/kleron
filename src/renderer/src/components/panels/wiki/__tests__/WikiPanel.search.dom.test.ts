@@ -36,3 +36,16 @@ it('opens one search dialog with two Wiki panels mounted', async () => {
   expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1)
   expect(wiki.activeInstanceId).toBe('wiki-2')
 })
+
+it('sizes the Back and Forward buttons like the rest of the toolbar', async () => {
+  vi.stubGlobal('localStorage', { getItem: () => null, setItem: vi.fn() })
+  stubWindowApi()
+  wrapper = mountInApp(WikiPanel, {
+    global: { stubs: { WikiEditView: true, WikiReadView: true, WikiEmptyState: true } }
+  }).wrapper
+  useWikiStore().openTab({ path: '/a.md' })
+  await settle()
+  const size = (label: string): string | undefined =>
+    [...document.querySelector(`[aria-label="${label}"]`)!.classList].find((c) => /^text-/.test(c))
+  expect(size('Back')).toBe(size('Toggle metadata'))
+})
