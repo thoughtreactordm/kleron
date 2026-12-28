@@ -40,8 +40,11 @@ async function loadProjectIgnore() {
   return module.exports
 }
 
+const projects = []
+
 function makeProject() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'kleron-asar-check-'))
+  projects.push(root)
   fs.writeFileSync(path.join(root, '.gitignore'), 'release/\n')
   fs.mkdirSync(path.join(root, 'src'), { recursive: true })
   fs.writeFileSync(path.join(root, 'src', 'index.ts'), 'export {}\n')
@@ -72,6 +75,17 @@ function isPinned(asar) {
     return true
   } finally {
     process.noAsar = previous
+  }
+}
+
+function removeProjects() {
+  process.noAsar = true
+  for (const root of projects) {
+    try {
+      fs.rmSync(root, { recursive: true, force: true })
+    } catch {
+      // The archive the first check pins stays locked until this process exits.
+    }
   }
 }
 
@@ -120,6 +134,10 @@ async function main() {
 }
 
 app.whenReady().then(async () => {
+  if (process.platform !== 'win32') {
+    console.log('asar-lock check skipped: only Windows locks an open archive')
+    return app.exit(0)
+  }
   let code = 0
   try {
     await main()
@@ -127,6 +145,8 @@ app.whenReady().then(async () => {
   } catch (error) {
     console.error(error)
     code = 1
+  } finally {
+    removeProjects()
   }
   console.log(failures.length === 0 ? '\nasar-lock check passed' : `\nFAILED: ${failures.length}`)
   app.exit(code)
