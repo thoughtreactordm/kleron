@@ -469,7 +469,9 @@ const providerSelectItems = computed(() =>
 const canSubmit = computed(() => {
   if (submitting.value) return false
   const hasTicket =
-    activeTab.value === 'url' ? parsedUrl.value !== null : selectedIssue.value !== null
+    activeTab.value === 'url'
+      ? !parsingUrl.value && parsedUrl.value !== null
+      : selectedIssue.value !== null
   if (!hasTicket) return false
   if (targetMode.value === 'bind' && !selectedWorkstreamTag.value) return false
   return true
