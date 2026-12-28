@@ -355,7 +355,12 @@ function shareSegment(prev: Segment, next: Segment): Segment {
   }
   if (next.kind === 'diff-slice') {
     const prevSlice = prev as DiffSliceSegment
-    return prevSlice.files === next.files && prevSlice.toolName === next.toolName ? prev : next
+    return prevSlice.files === next.files &&
+      prevSlice.toolName === next.toolName &&
+      prevSlice.rejected === next.rejected &&
+      prevSlice.rejectionReason === next.rejectionReason
+      ? prev
+      : next
   }
   return (prev as { part: unknown }).part === next.part ? prev : next
 }
