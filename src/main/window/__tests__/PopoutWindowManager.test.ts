@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const h = vi.hoisted(() => ({
   openExternal: vi.fn(async () => {}),
@@ -36,7 +36,12 @@ vi.mock('../appZoom', () => ({ installAppZoom: vi.fn() }))
 vi.mock('../editContextMenu', () => ({ forwardEditContextMenu: vi.fn() }))
 vi.mock('../rendererUrl', () => ({ devRendererUrl: () => null }))
 
+import { settingsService } from '../../services/SettingsService'
 import { closeAllPopoutWindows, createPopoutWindow } from '../PopoutWindowManager'
+
+afterEach(() => {
+  vi.useRealTimers()
+})
 
 beforeEach(() => {
   closeAllPopoutWindows()
@@ -52,5 +57,19 @@ describe('PopoutWindowManager', () => {
     h.openExternal.mockClear()
     h.openWindow!({ url: 'file:///etc/passwd' })
     expect(h.openExternal).not.toHaveBeenCalled()
+  })
+
+  it('saves a moved window without changing the object the settings returned', () => {
+    vi.useFakeTimers()
+    const stored = {}
+    vi.mocked(settingsService.get).mockReturnValue(stored as never)
+
+    createPopoutWindow('chat')!.emit('move')
+    vi.advanceTimersByTime(500)
+
+    expect(settingsService.set).toHaveBeenCalledWith('layout.popoutBounds', {
+      chat: { x: 1, y: 2, width: 300, height: 400 }
+    })
+    expect(stored).toEqual({})
   })
 })

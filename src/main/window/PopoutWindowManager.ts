@@ -38,10 +38,8 @@ function getSavedBounds(panelId: string): PopoutBounds | undefined {
 }
 
 function saveBounds(panelId: string, bounds: PopoutBounds): void {
-  const all =
-    (settingsService.get('layout.popoutBounds') as Record<string, PopoutBounds> | undefined) ?? {}
-  all[panelId] = bounds
-  settingsService.set('layout.popoutBounds' as never, all as never)
+  const all = settingsService.get('layout.popoutBounds')
+  settingsService.set('layout.popoutBounds', { ...all, [panelId]: bounds })
 }
 
 export function createPopoutWindow(
