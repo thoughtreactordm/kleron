@@ -66,9 +66,10 @@ let subscribed = false
 const groupIndex = new Map<string, FindFileGroup>()
 let groupOrder: FindFileGroup[] = []
 
-function currentReplaceOptions(): ReplaceOptions {
+export function currentReplaceOptions(): ReplaceOptions {
   return {
-    query: findQuery.value,
+    // Trimmed as `runFind` searches it, so a replace covers exactly the listed matches.
+    query: findQuery.value.trim(),
     isRegex: findIsRegex.value,
     caseSensitive: findCaseSensitive.value,
     wholeWord: findWholeWord.value
