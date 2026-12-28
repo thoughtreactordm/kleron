@@ -443,12 +443,27 @@
 
     <div
       v-show="
-        anyVis('chat.queue.autoSend', 'contextCards.maxPinned', 'contextCards.autoDismissOnSend')
+        anyVis(
+          'chat.composerFormatting',
+          'chat.queue.autoSend',
+          'contextCards.maxPinned',
+          'contextCards.autoDismissOnSend'
+        )
       "
       class="mt-8"
     >
       <p class="type-section-label text-muted mb-4">Composer</p>
       <div class="space-y-6">
+        <UFormField
+          v-show="vis('chat.composerFormatting')"
+          :label="label('chat.composerFormatting')"
+          :description="desc('chat.composerFormatting')"
+        >
+          <template #hint>
+            <SettingTierBadge setting-key="chat.composerFormatting" />
+          </template>
+          <USwitch v-model="composerFormatting" />
+        </UFormField>
         <UFormField
           v-show="vis('chat.queue.autoSend')"
           :label="label('chat.queue.autoSend')"
@@ -630,6 +645,7 @@ const verbosityModeDescription = computed(
   () => VERBOSITY_DESCRIPTIONS[chatVerbosityMode.value] ?? VERBOSITY_DESCRIPTIONS.default
 )
 
+const composerFormatting = settingModel('chat.composerFormatting')
 const chatQueueAutoSend = settingModel('chat.queue.autoSend')
 const chatSubagentsExpandByDefault = settingModel('chat.subagents.expandByDefault')
 

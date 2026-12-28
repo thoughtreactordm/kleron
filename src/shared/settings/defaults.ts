@@ -216,6 +216,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'chat.rolodex.marks.diff': 'small',
   'chat.rolodex.marks.artifact': 'small',
   'chat.rolodex.marks.image': 'off',
+  'chat.composerFormatting': true,
   'chat.allowMultipleChats': true,
   'chat.showGroupIconOnTabs': true,
   'chat.showSpinOffActions': true,

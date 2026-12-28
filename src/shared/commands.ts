@@ -764,6 +764,12 @@ const CHAT_SEEDS: CommandSeed[] = [
     icon: 'i-tabler-chevron-up'
   },
   {
+    id: 'chat:toggle-composer-formatting',
+    label: 'Chat: Toggle Composer Markdown Formatting',
+    category: 'Chat',
+    icon: 'i-tabler-markdown'
+  },
+  {
     id: 'chat:rolodex-toggle',
     label: 'Chat: Toggle Rolodex',
     category: 'Chat',
@@ -1827,6 +1833,7 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   'chat:spin-off': 'chat.spinOff',
   'chat:effort-increase': 'chat.effort.increase',
   'chat:effort-decrease': 'chat.effort.decrease',
+  'chat:toggle-composer-formatting': 'chat.composerFormatting.toggle',
   'chat:toggle-fafo': 'chat.fafo.toggle',
   'chat:speak-last': 'chat.speech.speakMessage',
   'chat:stop-speech': 'chat.speech.stop',

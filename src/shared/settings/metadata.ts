@@ -1690,6 +1690,17 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   rolodexMark('artifact', 'Artifacts', 'small', 'Mark artifact cards.'),
   rolodexMark('image', 'Images', 'off', 'Mark screenshots and images the agent shows.'),
   {
+    key: 'chat.composerFormatting',
+    label: 'Format Markdown in the Composer',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'Preview Markdown as you type. Formatting symbols stay visible and the original text is sent.',
+    group: 'chat',
+    agentAccess: 'write-gated',
+    tier: { min: 'lite' }
+  },
+  {
     key: 'chat.allowMultipleChats',
     label: 'Allow Multiple Open Chats',
     valueType: 'boolean',

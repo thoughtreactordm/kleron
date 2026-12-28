@@ -217,6 +217,16 @@ export function useAgentCommands(): void {
     chatStore.requestShowEarlier(convId)
   })
 
+  registerAction('chat:toggle-composer-formatting', async () => {
+    const on = !settingsStore.get('chat.composerFormatting')
+    if (await settingsStore.set('chat.composerFormatting', on)) {
+      toast.add({
+        title: on ? 'Composer formatting on' : 'Composer formatting off',
+        icon: 'i-tabler-markdown'
+      })
+    }
+  })
+
   registerAction('chat:rolodex-toggle', () => {
     const on = settingsStore.get('chat.rolodex.enabled') === false
     void settingsStore.set('chat.rolodex.enabled', on)

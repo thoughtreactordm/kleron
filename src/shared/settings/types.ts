@@ -476,6 +476,7 @@ export interface SettingsSchema {
   'chat.rolodex.marks.diff': ChatRolodexSize
   'chat.rolodex.marks.artifact': ChatRolodexSize
   'chat.rolodex.marks.image': ChatRolodexSize
+  'chat.composerFormatting': boolean
   /** Allow more than one open chat; off swaps the chat zone's conversation instead. */
   'chat.allowMultipleChats': boolean
   /** Display a chat group's icon and subtle color tint on open chat tabs from that group */

@@ -118,6 +118,7 @@ export type ShortcutAction =
   | 'chat.spinOff'
   | 'chat.effort.increase'
   | 'chat.effort.decrease'
+  | 'chat.composerFormatting.toggle'
   | 'chat.fafo.toggle'
   | 'chat.speech.speakMessage'
   | 'chat.speech.stop'
@@ -412,6 +413,7 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, PlatformShortcutDefault> 
   'chat.spinOff': { default: '' },
   'chat.effort.increase': { default: 'ctrl_alt_arrowup' },
   'chat.effort.decrease': { default: 'ctrl_alt_arrowdown' },
+  'chat.composerFormatting.toggle': { default: '' },
   'chat.fafo.toggle': { default: 'ctrl_alt_f' },
   'chat.speech.speakMessage': { default: 'ctrl_alt_s' },
   'chat.speech.stop': { default: 'ctrl_alt_shift_s' },

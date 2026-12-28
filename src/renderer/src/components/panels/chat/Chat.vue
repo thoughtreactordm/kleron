@@ -640,7 +640,16 @@
               :disabled="chatStore.isReplayingHistory || convReadOnly"
               @submit="onSubmit"
               @keydown="onPromptKeydown"
+              @compositionstart="imeActive = true"
+              @compositionend="imeActive = false"
             >
+              <template #default>
+                <ComposerMarkdown
+                  v-if="formatDraft && promptRef?.textareaRef"
+                  :textarea="promptRef.textareaRef"
+                  :draft="input"
+                />
+              </template>
               <template #footer>
                 <div class="flex w-full flex-col gap-1.5">
                   <div
@@ -817,6 +826,7 @@ import { storeToRefs } from 'pinia'
 import { traceChatZone } from '@renderer/diagnostics/chatZoneTrace'
 import { startStartupSpan } from '@renderer/diagnostics/install'
 import ChatMessageList from '@renderer/components/chat/ChatMessageList.vue'
+import ComposerMarkdown from '@renderer/components/chat/ComposerMarkdown.vue'
 import ChatRolodex from '@renderer/components/chat/ChatRolodex.vue'
 import ChatUsageHUD from '@renderer/components/chat/ChatUsageHUD.vue'
 import ContextCardStrip from '@renderer/components/chat/ContextCardStrip.vue'
@@ -1028,6 +1038,7 @@ const { agents } = useAgentConfig()
 const { sendMessage, drainQueue, compactConversation } = useChatSend()
 const squadThreads = useSquadThreads()
 const { resolve: resolveShortcut } = useShortcuts()
+const imeActive = ref(false)
 const promptHistory = usePromptHistory(() => effectiveConvId.value)
 
 const input = computed({
@@ -1049,6 +1060,15 @@ const { retryPayload, retryLastMessage } = useChatRetry({
 const COMPOSER_MAX_ROWS = 12
 const COMPOSER_AUTORESIZE_MAX_CHARS = 4000
 const composerAutoresize = computed(() => input.value.length < COMPOSER_AUTORESIZE_MAX_CHARS)
+const formatDraft = computed(
+  () =>
+    settingsStore.get('chat.composerFormatting') &&
+    input.value.length > 0 &&
+    input.value.length <= COMPOSER_AUTORESIZE_MAX_CHARS &&
+    !imeActive.value &&
+    !chatStore.isReplayingHistory &&
+    !convReadOnly.value
+)
 const projectFiles = ref<string[]>([])
 
 const [DefineSidebarTrigger, ReuseSidebarTrigger] = createReusableTemplate<{
@@ -1922,7 +1942,8 @@ let composing = false
 async function onSubmit(): Promise<void> {
   if (composing || chatStore.isReplayingHistory || !canSubmit.value) return
 
-  const text = input.value.trim()
+  const draft = input.value
+  const text = draft.trim()
 
   if (text === '/clear') {
     void clearChatThread()
@@ -2013,7 +2034,7 @@ async function onSubmit(): Promise<void> {
   composing = true
   let queued: QueuedChatMessage
   try {
-    queued = await composeQueued(text)
+    queued = await composeQueued(text ? draft : '')
   } catch (err) {
     notifyError({
       title: "Couldn't prepare your message",
