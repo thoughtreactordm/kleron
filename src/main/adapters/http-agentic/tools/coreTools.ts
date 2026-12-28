@@ -281,7 +281,10 @@ const grep: CoreTool = {
 
     const searchFile = async (abs: string): Promise<void> => {
       if (nameFilter && !nameFilter.test(abs.slice(abs.lastIndexOf(sep) + 1))) return
-      if (filesScanned >= GREP_MAX_FILES) return
+      if (filesScanned >= GREP_MAX_FILES) {
+        truncated = true
+        return
+      }
       let stat: Awaited<ReturnType<typeof fs.stat>>
       try {
         stat = await fs.stat(abs)
@@ -315,7 +318,10 @@ const grep: CoreTool = {
     }
 
     const walk = async (dir: string): Promise<void> => {
-      if (matches.length >= GREP_MAX_MATCHES || filesScanned >= GREP_MAX_FILES) return
+      if (matches.length >= GREP_MAX_MATCHES || filesScanned >= GREP_MAX_FILES) {
+        truncated = true
+        return
+      }
       let entries: import('fs').Dirent[]
       try {
         entries = await fs.readdir(dir, { withFileTypes: true })
@@ -324,7 +330,10 @@ const grep: CoreTool = {
         return
       }
       for (const entry of entries) {
-        if (matches.length >= GREP_MAX_MATCHES) return
+        if (matches.length >= GREP_MAX_MATCHES) {
+          truncated = true
+          return
+        }
         const abs = join(dir, entry.name)
         if (entry.isDirectory()) {
           if (GREP_SKIP_DIRS.has(entry.name) || entry.name.startsWith('.git')) continue
@@ -340,9 +349,12 @@ const grep: CoreTool = {
     if (rootStat.isFile()) await searchFile(root)
     else await walk(root)
 
-    if (matches.length === 0) return '(no matches)'
-    const header = truncated ? `(showing first ${GREP_MAX_MATCHES} matches)\n` : ''
-    return header + matches.join('\n')
+    const fileLimit = `only the first ${GREP_MAX_FILES} files were searched; narrow path or glob`
+    if (matches.length === 0) return truncated ? `(no matches; ${fileLimit})` : '(no matches)'
+    if (!truncated) return matches.join('\n')
+    const limit =
+      matches.length >= GREP_MAX_MATCHES ? `showing first ${GREP_MAX_MATCHES} matches` : fileLimit
+    return `(${limit})\n${matches.join('\n')}`
   }
 }
 
