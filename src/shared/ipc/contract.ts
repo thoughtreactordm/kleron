@@ -348,7 +348,6 @@ export interface IpcInvokeMap {
   'fs:readFileCapped': (filePath: string) => CappedRead
   'fs:readFileBytes': (filePath: string) => Uint8Array | null
   'fs:writeFile': (filePath: string, content: string) => void
-  'fs:ensureDir': (dirPath: string) => void
   'fs:exists': (filePath: string) => FsExistsResult
   'fs:createFile': (payload: { dirPath: string; name: string }) => string
   'fs:createDir': (payload: { dirPath: string; name: string }) => string

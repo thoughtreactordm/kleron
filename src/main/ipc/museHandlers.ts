@@ -5,11 +5,6 @@ import { MuseStartError } from '../adapters/muse/museAcp'
 import { cachedMuseCatalog, loadMuseCatalog, museInstalled } from '../adapters/muse/museCatalog'
 import { handleIpc } from './typedIpc'
 
-export interface MuseModelInfo {
-  key: string
-  displayName: string
-}
-
 /**
  * The chat models `muse acp` offers, from a short session (no prompt, so
  * nothing is billed) or the cache a live chat or delegate keeps. Degraded
