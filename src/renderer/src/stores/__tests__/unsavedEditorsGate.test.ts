@@ -90,4 +90,30 @@ describe('unsaved-editors gate', () => {
       expect.objectContaining({ title: "Couldn't save a file" })
     )
   })
+
+  describe('unsaved text held by a review diff', () => {
+    /** An agent wrote the file while the tab was dirty: the edits live only in the review. */
+    function dirtyReview(): string {
+      return code.reviewInPlace(dirtyTab(), 'theirs', 'after', 'theirs')!
+    }
+
+    it('is listed, and written to disk on Save all', async () => {
+      const fsWriteFile = vi.fn(async () => undefined)
+      window.api.fsWriteFile = fsWriteFile
+      const id = dirtyReview()
+      const result = confirmLeaveDirtyEditors()
+      await nextTick()
+      expect(unsavedGate.files).toEqual(['src/a.ts'])
+      await answerWhenOpen('save')
+      await expect(result).resolves.toBe(true)
+      expect(fsWriteFile).toHaveBeenCalledWith('/proj/src/a.ts', 'after')
+      expect(code.getDiffTab(id)!.review!.savedContent).toBe('after')
+    })
+
+    it('does not ask about a review of an outside change alone', async () => {
+      const tab = code.openFile('/proj/src/a.ts', 'before', 'typescript')
+      code.reviewInPlace(tab, 'before', 'theirs', 'theirs')
+      await expect(confirmLeaveDirtyEditors()).resolves.toBe(true)
+    })
+  })
 })
