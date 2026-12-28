@@ -251,7 +251,7 @@ function gitVerdict(
 export function isReader(program: string, args: readonly string[]): boolean {
   if (program === 'sed') return !args.some((a) => /^(-[a-zA-Z]*i|--in-place)/.test(a))
   if (program === 'find') {
-    return !args.some((a) => /^-(exec|execdir|ok|okdir|delete|fprint|fls)$/.test(a))
+    return !args.some((a) => /^-(exec|execdir|ok|okdir|delete|fprint0?|fprintf|fls)$/.test(a))
   }
   return READ_PROGRAMS.has(program)
 }
