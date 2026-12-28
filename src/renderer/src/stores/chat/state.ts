@@ -403,24 +403,6 @@ export function createChatState() {
       readState(_currentConvId.value).chatSession = v
     }
   })
-  const activeTerminalId = computed<string | null>({
-    get: () => readState(_currentConvId.value).activeTerminalId,
-    set: (v) => {
-      readState(_currentConvId.value).activeTerminalId = v
-    }
-  })
-  const streamingTurnTerminalId = computed<string | null>({
-    get: () => readState(_currentConvId.value).streamingTurnTerminalId,
-    set: (v) => {
-      readState(_currentConvId.value).streamingTurnTerminalId = v
-    }
-  })
-  const lastSubmittedPrompt = computed<string>({
-    get: () => readState(_currentConvId.value).lastSubmittedPrompt,
-    set: (v) => {
-      readState(_currentConvId.value).lastSubmittedPrompt = v
-    }
-  })
 
   /**
    * Bumped whenever message content changes in a way that affects scroll height. The Chat view
@@ -767,9 +749,6 @@ export function createChatState() {
     setCurrentConversation,
     messages,
     chatSession,
-    activeTerminalId,
-    streamingTurnTerminalId,
-    lastSubmittedPrompt,
     scrollGeneration,
     notifyScroll,
     isStreaming,

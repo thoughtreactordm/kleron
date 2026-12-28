@@ -46,7 +46,7 @@ describe('chat store — conversation switching', () => {
     // conv-2 had no persisted history → empty transcript.
     expect(chat.messages).toEqual([])
     // The foreground turn pointer was parked while backgrounding.
-    expect(chat.streamingTurnTerminalId).toBeNull()
+    expect(chat.ensureViewState(chat.currentConversationId).streamingTurnTerminalId).toBeNull()
 
     await chat.switchConversation(c1)
     expect(chat.currentConversationId).toBe(c1)
@@ -161,7 +161,9 @@ describe('chat store — conversation switching', () => {
     await flushFrame()
 
     expect(chat.hasPersistentStream('live')).toBe(true)
-    expect(chat.streamingTurnTerminalId).toBe('stream:live')
+    expect(chat.ensureViewState(chat.currentConversationId).streamingTurnTerminalId).toBe(
+      'stream:live'
+    )
     const tail = chat.messages.at(-1)
     expect(tail).toBeDefined()
     expect(tail?.streaming).toBe(true)
@@ -194,7 +196,7 @@ describe('chat store — conversation switching', () => {
     await flushFrame()
 
     expect(chat.hasPersistentStream('live-noturn')).toBe(true)
-    expect(chat.streamingTurnTerminalId).toBeNull()
+    expect(chat.ensureViewState(chat.currentConversationId).streamingTurnTerminalId).toBeNull()
     const streaming = chat.messages.find((m) => m.streaming)
     expect(streaming).toBeUndefined()
   })
@@ -224,7 +226,9 @@ describe('chat store — conversation switching', () => {
     await chat.switchConversation('live-nosession')
     await flushFrame()
 
-    expect(chat.streamingTurnTerminalId).toBe('stream:live-nosession')
+    expect(chat.ensureViewState(chat.currentConversationId).streamingTurnTerminalId).toBe(
+      'stream:live-nosession'
+    )
     const tail = chat.messages.at(-1)
     expect(tail?.streaming).toBe(true)
     expect(tail?.agentLabel).toBe('Gemini')
@@ -258,7 +262,7 @@ describe('chat store — Fresh (start new chat)', () => {
     expect(chat.currentConversationId).toBeNull()
     expect(chat.messages).toEqual([])
     expect(chat.chatSession).toEqual({})
-    expect(chat.streamingTurnTerminalId).toBeNull()
+    expect(chat.ensureViewState(chat.currentConversationId).streamingTurnTerminalId).toBeNull()
     expect(h.api.storeSet).toHaveBeenCalledWith('chat.lastConversationId', null)
   })
 
@@ -393,29 +397,29 @@ describe('chat store — stop semantics', () => {
     const c1 = 'conv-stop'
     chat.currentConversationId = c1
     chat.startAgentMessage(streamTerminal(c1), 'Claude')
-    chat.lastSubmittedPrompt = 'do the thing'
+    chat.setLastSubmittedPromptFor(chat.currentConversationId, 'do the thing')
 
     const prompt = chat.stopCurrentTurn()
 
     // Interrupt, never kill (STOP = interrupt semantics, per project policy).
     expect(h.api.claudeStreamInterrupt).toHaveBeenCalledWith(c1, { endCommands: true })
     expect(h.api.claudeStreamEnd).not.toHaveBeenCalled()
-    expect(chat.streamingTurnTerminalId).toBeNull()
-    expect(chat.lastSubmittedPrompt).toBe('')
+    expect(chat.ensureViewState(chat.currentConversationId).streamingTurnTerminalId).toBeNull()
+    expect(chat.ensureViewState(chat.currentConversationId).lastSubmittedPrompt).toBe('')
     // stopCurrentTurn captures lastSubmittedPrompt before the inner completeAgentMessage clears
     // it, so the prompt is reinstated into the input box.
     expect(prompt).toBe('do the thing')
   })
 
   it('stopping a one-shot turn interrupts the terminal and reinstates the prompt', () => {
-    chat.activeTerminalId = 'term-oneshot'
+    chat.ensureViewState(chat.currentConversationId).activeTerminalId = 'term-oneshot'
     chat.startAgentMessage('term-oneshot', 'Cursor')
-    chat.lastSubmittedPrompt = 'one shot prompt'
+    chat.setLastSubmittedPromptFor(chat.currentConversationId, 'one shot prompt')
 
     const prompt = chat.stopCurrentTurn()
 
     expect(h.api.terminalInterrupt).toHaveBeenCalledWith({ id: 'term-oneshot' })
-    expect(chat.activeTerminalId).toBeNull()
+    expect(chat.ensureViewState(chat.currentConversationId).activeTerminalId).toBeNull()
     expect(prompt).toBe('one shot prompt')
   })
 
@@ -431,11 +435,11 @@ describe('chat store — stop semantics', () => {
     // longer the focused conversation.
     chat.currentConversationId = bg
     chat.startAgentMessage(streamTerminal(bg), 'Claude')
-    chat.lastSubmittedPrompt = 'background prompt'
+    chat.setLastSubmittedPromptFor(chat.currentConversationId, 'background prompt')
 
     chat.currentConversationId = fg
     chat.startAgentMessage(streamTerminal(fg), 'Claude')
-    chat.lastSubmittedPrompt = 'foreground prompt'
+    chat.setLastSubmittedPromptFor(chat.currentConversationId, 'foreground prompt')
 
     // Stop the background conversation by id while fg is focused.
     const prompt = chat.stopCurrentTurn(bg)
@@ -445,8 +449,12 @@ describe('chat store — stop semantics', () => {
     expect(h.api.claudeStreamInterrupt).not.toHaveBeenCalledWith(fg, expect.anything())
     expect(prompt).toBe('background prompt')
     // Foreground turn is untouched and still streaming.
-    expect(chat.streamingTurnTerminalId).toBe(streamTerminal(fg))
-    expect(chat.lastSubmittedPrompt).toBe('foreground prompt')
+    expect(chat.ensureViewState(chat.currentConversationId).streamingTurnTerminalId).toBe(
+      streamTerminal(fg)
+    )
+    expect(chat.ensureViewState(chat.currentConversationId).lastSubmittedPrompt).toBe(
+      'foreground prompt'
+    )
     expect(chat.getSessionStatus(bg)).not.toBe('streaming')
   })
 

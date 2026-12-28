@@ -32,7 +32,6 @@ export const useChatStore = defineStore('chat', () => {
   Object.assign(c, createChatLifecycle(c))
 
   const {
-    activeTerminalId,
     beginReplay,
     clearPersistentStream,
     endReplay,
@@ -145,7 +144,6 @@ export const useChatStore = defineStore('chat', () => {
     isReplayingFor,
     isStreaming,
     isStreamingFor,
-    lastSubmittedPrompt,
     loadConversations,
     loadOlderMessages,
     loadSlashCommands,
@@ -212,7 +210,6 @@ export const useChatStore = defineStore('chat', () => {
     stopCurrentTurn,
     cutOffFor,
     stopParkedTurn,
-    streamingTurnTerminalId,
     summaryOf,
     switchConversation,
     syncPermissionMode,
@@ -249,8 +246,6 @@ export const useChatStore = defineStore('chat', () => {
     hydrateConversation,
     settleWritesFor,
     reloadMessagesFor,
-    activeTerminalId,
-    streamingTurnTerminalId,
     isStreaming,
     isReplayingFor,
     hasPersistentStream,
@@ -259,7 +254,6 @@ export const useChatStore = defineStore('chat', () => {
     beginReplay,
     endReplay,
     isReplayTerminal,
-    lastSubmittedPrompt,
     chatSession,
     slashCommands,
     agentCommandsFor,

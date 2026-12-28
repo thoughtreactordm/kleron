@@ -50,7 +50,7 @@ describe('stopping a turn: cancelled and stopped markers', () => {
   function startTurn(prompt = 'do the thing'): string {
     chat.currentConversationId = CONV
     chat.addMessageTo(CONV, user('u1', prompt))
-    chat.lastSubmittedPrompt = prompt
+    chat.setLastSubmittedPromptFor(chat.currentConversationId, prompt)
     return chat.startAgentMessage(TERM, 'Claude')
   }
 
@@ -286,7 +286,7 @@ describe('stopping a turn: cancelled and stopped markers', () => {
       chat.addMessageTo(CONV, prompt)
       const release = holdNextWrite()
       void chat.persistMessage(CONV, prompt) // the send-time write, still in flight
-      chat.lastSubmittedPrompt = 'do the thing'
+      chat.setLastSubmittedPromptFor(chat.currentConversationId, 'do the thing')
       chat.startAgentMessage(TERM, 'Claude')
 
       chat.stopCurrentTurn(CONV, { reason: 'user' })
@@ -305,7 +305,7 @@ describe('stopping a turn: cancelled and stopped markers', () => {
       chat.currentConversationId = CONV
       const prompt = user('u1', 'do the thing')
       chat.addMessageTo(CONV, prompt)
-      chat.lastSubmittedPrompt = 'do the thing'
+      chat.setLastSubmittedPromptFor(chat.currentConversationId, 'do the thing')
       chat.startAgentMessage(TERM, 'Claude')
       h.emitParserEvent(streamEvent('agent:reasoning', TERM, { content: 'partial' }))
       await flushFrame()
@@ -358,7 +358,7 @@ describe('stopping a turn: cancelled and stopped markers', () => {
     it('Stop with no turn running marks nothing and restores nothing', () => {
       chat.currentConversationId = CONV
       chat.addMessageTo(CONV, user('u1', 'old prompt'))
-      chat.lastSubmittedPrompt = 'old prompt'
+      chat.setLastSubmittedPromptFor(chat.currentConversationId, 'old prompt')
 
       expect(chat.stopCurrentTurn(CONV, { reason: 'user' })).toBe('')
 
@@ -370,12 +370,12 @@ describe('stopping a turn: cancelled and stopped markers', () => {
       const BG = 'conv-bg'
       chat.currentConversationId = BG
       chat.addMessageTo(BG, user('b1', 'background prompt'))
-      chat.lastSubmittedPrompt = 'background prompt'
+      chat.setLastSubmittedPromptFor(chat.currentConversationId, 'background prompt')
       chat.startAgentMessage(streamTerminal(BG), 'Claude')
 
       chat.currentConversationId = CONV
       chat.addMessageTo(CONV, user('f1', 'focused prompt'))
-      chat.lastSubmittedPrompt = 'focused prompt'
+      chat.setLastSubmittedPromptFor(chat.currentConversationId, 'focused prompt')
       chat.startAgentMessage(TERM, 'Claude')
       chat.setDraftFor(CONV, 'typing here')
 
@@ -386,7 +386,9 @@ describe('stopping a turn: cancelled and stopped markers', () => {
       // The focused conversation is untouched and still running.
       expect(chat.messages.map((m) => m.role)).toEqual(['user', 'agent'])
       expect(chat.draftFor(CONV)).toBe('typing here')
-      expect(chat.lastSubmittedPrompt).toBe('focused prompt')
+      expect(chat.ensureViewState(chat.currentConversationId).lastSubmittedPrompt).toBe(
+        'focused prompt'
+      )
       expect(chat.isStreamingFor(CONV)).toBe(true)
     })
   })
@@ -562,7 +564,7 @@ describe('stopping a turn: cancelled and stopped markers', () => {
     startTurn('first prompt')
     chat.stopCurrentTurn(CONV, { reason: 'user' })
     chat.addMessageTo(CONV, user('u2', 'second prompt'))
-    chat.lastSubmittedPrompt = 'second prompt'
+    chat.setLastSubmittedPromptFor(chat.currentConversationId, 'second prompt')
     chat.startAgentMessage(TERM, 'Claude')
     h.emitParserEvent(streamEvent('agent:reasoning', TERM, { content: 'some output' }))
     await flushFrame()

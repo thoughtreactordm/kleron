@@ -198,6 +198,6 @@ describe('chat-lock — per-conversation HUD and composer chrome', () => {
     h.emitParserEvent(streamEvent('agent:complete', term))
 
     expect(chat.stopCurrentTurn(CLAUDE)).toBe('')
-    expect(chat.lastSubmittedPrompt).toBe('gpt prompt')
+    expect(chat.ensureViewState(chat.currentConversationId).lastSubmittedPrompt).toBe('gpt prompt')
   })
 })
