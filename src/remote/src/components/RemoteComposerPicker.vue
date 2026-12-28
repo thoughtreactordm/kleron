@@ -79,7 +79,8 @@ const agentItems = computed(() => {
 
 /**
  * The same options the desktop picker offers: brand-filtered and held under
- * `chat.effortCeiling`, so a phone cannot ask for more than this desk allows.
+ * `chat.effortCeiling`. This is the client being honest, not the bound itself —
+ * `argGuards['claudeStream:start']` clamps what actually reaches the CLI.
  */
 const effortItems = computed(() => {
   if (settingsStore.get('chat.showEffortPicker') === false) return []

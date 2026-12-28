@@ -33,6 +33,7 @@ function ctx(overrides: Partial<RemoteGuardContext> = {}): RemoteGuardContext {
     knownSpacePaths: [PROJECT],
     knownSessionIds: [],
     conversationWorktree: null,
+    effortCeiling: 'unlimited',
     pendingRequest: () => undefined,
     ...overrides
   }
@@ -68,6 +69,41 @@ describe('claudeStream:start', () => {
     ) as [Record<string, unknown>]
     expect(opts.cwd).toBe(WORKTREE)
     expect(opts.model).toBe('opus')
+  })
+
+  it('holds an effort to the desk\u2019s ceiling, whatever the device asks for', () => {
+    // The renderer bounds a pick before it sends it, but `effort` reaches the
+    // CLI as `--effort <value>`: a device calling the gateway directly skips
+    // that, so the bound has to exist here too.
+    const [opts] = guard(
+      [{ conversationId: 'c1', effort: 'max', brand: 'claude' }],
+      ctx({ conversationWorktree: WORKTREE, effortCeiling: 'medium' })
+    ) as [Record<string, unknown>]
+    expect(opts.effort).toBe('medium')
+  })
+
+  it('leaves an effort the ceiling allows alone', () => {
+    const [opts] = guard(
+      [{ conversationId: 'c1', effort: 'low', brand: 'claude' }],
+      ctx({ conversationWorktree: WORKTREE, effortCeiling: 'medium' })
+    ) as [Record<string, unknown>]
+    expect(opts.effort).toBe('low')
+  })
+
+  it('refuses a value that is not an effort level at all', () => {
+    expect(() =>
+      guard([{ conversationId: 'c1', effort: 'bogus' }], ctx({ conversationWorktree: WORKTREE }))
+    ).toThrow(RemoteGuardError)
+  })
+
+  it('drops an effort the brand does not have', () => {
+    // `ultracode` is Claude's alone; another brand would be handed a flag it does
+    // not know, so the brand's own set bounds it before the ceiling does.
+    const [opts] = guard(
+      [{ conversationId: 'c1', effort: 'ultracode', brand: 'cursor' }],
+      ctx({ conversationWorktree: WORKTREE })
+    ) as [Record<string, unknown>]
+    expect(opts.effort).not.toBe('ultracode')
   })
 
   it('runs in the conversation worktree, whatever cwd the device asked for', () => {

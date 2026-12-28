@@ -36,6 +36,7 @@ import type {
 import type { IpcEventChannel, IpcInvokeChannel, IpcSendChannel } from '@shared/ipc/contract'
 import { STREAM_TERMINAL_PREFIX, type StreamEvent } from '@shared/streamEvents'
 import { SETTINGS_METADATA } from '@shared/settings/metadata'
+import type { ChatEffortCeiling } from '@shared/settings'
 import { isAgentBrand } from '@shared/adapters/types'
 import { isForSpace } from '@shared/spaces'
 import { RemoteDeviceStore, toSummary } from './devices'
@@ -170,6 +171,12 @@ export interface RemoteHost {
    * business starting a session in space B's folders, and before R1-5 it could.
    */
   roots(spaceId: string): string[]
+  /**
+   * `chat.effortCeiling` as the desk has it, so the start guard can hold a
+   * device's `effort` to it. Read through the host, like every other desk
+   * value: there is no `settingsService` in the gateway's scope.
+   */
+  effortCeiling(): ChatEffortCeiling
   /** Is this space live in main? A request naming any other is refused. */
   isSpaceLive(spaceId: string): boolean
   /**
@@ -579,6 +586,7 @@ export class RemoteGateway {
       // outside them is refused, which is the conservative direction. §3.8
       // narrows this further to the roots of the space the request names.
       allowedRoots: this.host.roots(space),
+      effortCeiling: this.host.effortCeiling(),
       // R1-7: `space:open` takes a path, so the guard needs the set of spaces
       // the person has already opened on this machine to bound it.
       knownSpacePaths: this.host.knownSpacePaths(),

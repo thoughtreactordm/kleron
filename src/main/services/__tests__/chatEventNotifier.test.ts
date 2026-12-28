@@ -97,6 +97,18 @@ describe('chatEventNotifier', () => {
     expect(sent).toEqual([])
   })
 
+  it('calls a turn that died an error, not a finish', () => {
+    // `agent:error` closes a turn as surely as `turn:end` does, and the
+    // renderer raises "Agent error" for it rather than "Turn finished".
+    notifier().onTurnComplete([
+      event('turn:start'),
+      event('agent:error', { message: 'the CLI exited 1' })
+    ])
+
+    expect(sent[0]!.type).toBe('turnError')
+    expect(sent[0]!.body).toContain('the CLI exited 1')
+  })
+
   it('ignores a stream that is not a chat, and a space that has gone', () => {
     const quiet = notifier()
     quiet.onEvents([event('agent:permission-request', { agentId: 'terminal-7', toolName: 'Bash' })])

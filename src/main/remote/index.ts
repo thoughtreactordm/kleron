@@ -254,6 +254,10 @@ const host: RemoteHost = {
   // refused, which is the conservative direction. §3.8 narrows it to the one
   // space the request names, so a phone in space A cannot reach B's folders.
   roots: (spaceId) => getSpaceRoots(spaceId),
+  // Read here rather than in the gateway, which has no service in scope. Not
+  // through `settings:getAll`, which blanks secrets for a device: this value is
+  // the desk's own bound and the guard needs it as the desk holds it.
+  effortCeiling: () => settingsService.get('chat.effortCeiling'),
   isSpaceLive: (spaceId) => isSpaceLive(spaceId),
   // Every space in the registry, live or not — `space:open`'s whole job is to
   // make one live. `localPath` is null for an ssh entry, which has no local

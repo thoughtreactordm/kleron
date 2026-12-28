@@ -81,6 +81,7 @@ function makeHost(): RemoteHost {
     worktreeFor: (conversationId) => worktrees.get(conversationId) ?? null,
     ensureWorktreeFor: (spaceId, conversationId, agentLabel) =>
       ensureWorktree ? ensureWorktree(spaceId, conversationId, agentLabel) : Promise.resolve(null),
+    effortCeiling: () => 'unlimited' as const,
     describe: () => ({
       desktopName: 'Kleron',
       appVersion: '0.0.0-test',

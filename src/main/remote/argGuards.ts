@@ -30,6 +30,9 @@ import { isAbsolute, relative, resolve } from 'path'
 import { hasLocalPath } from '@shared/platform'
 import { REMOTE_CONTROL_INVOKE } from '@shared/remote/allowlist'
 import { isAgentBrand } from '@shared/adapters/types'
+import { clampEffortForBrand, EFFORT_ORDER, withinCeiling } from '@shared/agents/chatBounds'
+import type { ChatEffortCeiling } from '@shared/settings'
+import type { ReasoningEffort } from '@shared/modelCapabilities'
 import type { PermissionDecision } from '@shared/permissions'
 
 /** A guard refused the call. The message reaches the device as the RPC error. */
@@ -91,6 +94,35 @@ export interface RemoteGuardContext {
    * empty (`worktree:` is denied).
    */
   conversationWorktree: string | null
+  /**
+   * `chat.effortCeiling` as the desk has it. The renderer bounds a pick before
+   * it sends, but that is the honest client's own courtesy: `effort` reaches
+   * the CLI as `--effort <value>`, so without this a device could ask for more
+   * than the desk allows, or for a level that is not one (review).
+   */
+  effortCeiling: ChatEffortCeiling
+}
+
+/**
+ * An effort a device asked for, held to what this desk allows: refused when it
+ * is not a level at all, and otherwise clamped to the brand's own set and to
+ * `chat.effortCeiling`. The same two bounds the composer applies, applied where
+ * a device cannot skip them by calling the gateway directly (B1's lesson).
+ */
+function boundedEffort(
+  value: string | undefined,
+  brand: string | undefined,
+  ctx: RemoteGuardContext
+): ReasoningEffort | undefined {
+  if (value === undefined) return undefined
+  if (!(EFFORT_ORDER as readonly string[]).includes(value)) {
+    throw new RemoteGuardError(`"${value}" is not an effort level.`)
+  }
+  const forBrand = clampEffortForBrand(value as ReasoningEffort, brand)
+  if (!forBrand) return undefined
+  if (withinCeiling(forBrand, ctx.effortCeiling)) return forBrand
+  const allowed = EFFORT_ORDER.filter((e) => e !== 'none' && withinCeiling(e, ctx.effortCeiling))
+  return allowed[allowed.length - 1]
 }
 
 export type RemoteArgGuard = (args: unknown[], ctx: RemoteGuardContext) => unknown[]
@@ -435,7 +467,9 @@ export const REMOTE_ARG_GUARDS: {
         ? {}
         : { forkSession: optBool(o.forkSession, 'opts.forkSession') }),
       ...(o.model === undefined ? {} : { model: optStr(o.model, 'opts.model') }),
-      ...(o.effort === undefined ? {} : { effort: optStr(o.effort, 'opts.effort') }),
+      ...(o.effort === undefined
+        ? {}
+        : { effort: boundedEffort(optStr(o.effort, 'opts.effort'), brand, ctx) }),
       ...(brand === undefined ? {} : { brand }),
       ...(o.agentLabel === undefined ? {} : { agentLabel: optStr(o.agentLabel, 'opts.agentLabel') })
     }

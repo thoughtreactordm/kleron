@@ -96,12 +96,20 @@ export function createChatEventNotifier(deps: ChatEventNotifierDeps): ChatEventN
     const start = events[0]
     if (!start) return
     const convId = conversationIdOf(start.agentId)
+    const last = events.at(-1)
     // A turn that a permission prompt paused ends as `turn:waiting`, and the
     // renderer does not call it finished either — the prompt's own "needs you"
     // is the event that matters there, and a "finished" beside it would be two
     // pushes for one pause.
-    if (!convId || events.at(-1)?.type === 'turn:waiting') return
-    fire(convId, { type: 'turnComplete' }, start.agentLabel ?? events.at(-1)?.agentLabel)
+    if (!convId || last?.type === 'turn:waiting') return
+    // `agent:error` closes a turn too (`TurnJournal`'s TURN_TERMINAL), and a
+    // turn that died did not finish: the renderer raises "Agent error" for it,
+    // so main raises the same rather than "Turn finished" (review).
+    const event: ChatNotificationEvent =
+      last?.type === 'agent:error'
+        ? { type: 'turnError', message: last.message }
+        : { type: 'turnComplete' }
+    fire(convId, event, start.agentLabel ?? last?.agentLabel)
   }
 
   return { onEvents, onTurnComplete }
