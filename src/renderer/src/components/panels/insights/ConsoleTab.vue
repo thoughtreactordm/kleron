@@ -385,14 +385,12 @@ const feedEl = ref<HTMLDivElement | null>(null)
 watch(
   () => coalescedEvents.value.length,
   async () => {
+    // Only auto-scroll if already near the bottom (within 80px), measured before the new rows
+    // render: one batch can be taller than that.
+    const el = feedEl.value
+    const following = !el || el.scrollHeight - el.scrollTop - el.clientHeight < 80
     await nextTick()
-    if (feedEl.value) {
-      const el = feedEl.value
-      // Only auto-scroll if already near the bottom (within 80px)
-      if (el.scrollHeight - el.scrollTop - el.clientHeight < 80) {
-        el.scrollTop = el.scrollHeight
-      }
-    }
+    if (following && feedEl.value) feedEl.value.scrollTop = feedEl.value.scrollHeight
   }
 )
 
