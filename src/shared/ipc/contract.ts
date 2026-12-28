@@ -75,16 +75,13 @@ import type { LadderStatus, TierLadder } from '../delegate/route'
 import type { DiffPatchResult } from '../diffCard'
 import type { ConnectorPairCode, FamiliarConnectorStatus } from '../familiar/connectors'
 import type {
-  FamiliarLibraryClaimInput,
   FamiliarLibraryItem,
   FamiliarLibraryListFilter,
   FamiliarLibraryPinInput,
   FamiliarLibraryPromoteInput,
   FamiliarLibraryReadResult,
   FamiliarLibraryRemoveInput,
-  FamiliarLibraryRemoveResult,
-  FamiliarLibrarySaveInput,
-  FamiliarLibrarySaveResult
+  FamiliarLibraryRemoveResult
 } from '../familiar/library'
 import type {
   FamiliarChange,
@@ -637,8 +634,6 @@ export interface IpcInvokeMap {
   'squad:about-you-file': () => string
   'squad:library-list': (filter: FamiliarLibraryListFilter) => FamiliarLibraryItem[]
   'squad:library-read': (id: string) => FamiliarLibraryReadResult | null
-  'squad:library-save': (input: FamiliarLibrarySaveInput) => FamiliarLibrarySaveResult
-  'squad:library-claim': (input: FamiliarLibraryClaimInput) => FamiliarLibraryItem
   'squad:library-pin': (input: FamiliarLibraryPinInput) => FamiliarLibraryItem
   'squad:library-promote': (input: FamiliarLibraryPromoteInput) => FamiliarLibraryItem
   'squad:library-remove': (input: FamiliarLibraryRemoveInput) => FamiliarLibraryRemoveResult
