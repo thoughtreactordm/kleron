@@ -81,13 +81,3 @@ export const vuePreviewAdapter: PreviewFrameworkAdapter = {
     return deriveComponentNameFromPath(source.file)
   }
 }
-
-// Test-only exports, not part of the public adapter contract. The pure path-parsing helpers are
-// exposed so tests can run without a full SelectedElement fixture.
-
-export const _internal = {
-  splitPath,
-  stripVueExtension,
-  toPascalCase,
-  deriveComponentNameFromPath
-}

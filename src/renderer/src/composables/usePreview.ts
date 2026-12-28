@@ -2,15 +2,7 @@
 // is checked against the store's current session epoch first, so stale events from before a
 // navigation or crash are dropped.
 
-import {
-  computed,
-  onScopeDispose,
-  watch,
-  type ComputedRef,
-  type MaybeRefOrGetter,
-  toValue
-} from 'vue'
-import { storeToRefs } from 'pinia'
+import { onScopeDispose, watch, type MaybeRefOrGetter, toValue } from 'vue'
 
 import { usePreviewStore, type PreviewStoreBridge } from '@renderer/stores/preview'
 import { useSettingsStore } from '@renderer/stores/settings'
@@ -18,7 +10,6 @@ import { usePreviewSessionsStore } from '@renderer/stores/previewSessions'
 import { useSpaceGrid } from '@renderer/composables/spaceGrids'
 import { enrichSelectedElement, initPreviewAdapters } from '@renderer/services/preview-adapters'
 import type {
-  PreviewSelection,
   PickerHoverEvent,
   PickerPickEvent,
   SessionCrashedEvent,
@@ -105,12 +96,7 @@ function buildStoreBridge(raw: PreviewBridgeRaw): PreviewStoreBridge {
 }
 
 export interface UsePreviewReturn {
-  selection: ComputedRef<PreviewSelection | null>
-  pickerActive: ComputedRef<boolean>
-  enterPicker: () => Promise<void>
-  exitPicker: () => Promise<void>
   captureScreenshot: (backendNodeId: number) => Promise<string | null>
-  dispose: () => void
 }
 
 /**
@@ -254,14 +240,7 @@ export function usePreview(options: UsePreviewOptions = {}): UsePreviewReturn {
 
   onScopeDispose(dispose)
 
-  const { selection, pickerActive } = storeToRefs(store)
-
   return {
-    selection: computed(() => selection.value),
-    pickerActive: computed(() => pickerActive.value),
-    enterPicker: () => store.enterPickerMode(),
-    exitPicker: () => store.exitPickerMode(),
-    captureScreenshot,
-    dispose
+    captureScreenshot
   }
 }
