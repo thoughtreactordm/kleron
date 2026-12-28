@@ -25,6 +25,7 @@ import {
   declined,
   gateOr,
   defineTool,
+  boundRoot,
   toolRoot,
   kanbanFor,
   workstreamsFor,
@@ -680,14 +681,16 @@ export const openCard = defineTool({
     if ('error' in gate) return gate.error
     if (!gate.allowed) return declined('open the card', gate.message)
 
-    broadcast(KLERON_OPEN_CARD_CHANNEL, { taskId })
-    slog('open-card-broadcast', { conversationId: ctx.conversationId, taskId })
+    // The window resolves the card in the visible space, where a bound session's card isn't.
+    const highlightRequested = !boundRoot(ctx)
+    if (highlightRequested) broadcast(KLERON_OPEN_CARD_CHANNEL, { taskId })
+    slog('open-card-broadcast', { conversationId: ctx.conversationId, taskId, highlightRequested })
     return textResult(
       JSON.stringify({
         taskId,
         title: card.title,
         channel: KLERON_OPEN_CARD_CHANNEL,
-        highlightRequested: true
+        highlightRequested
       })
     )
   }
