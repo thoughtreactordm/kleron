@@ -233,7 +233,7 @@ export async function runAgyDelegate(params: AgyDelegateParams): Promise<Delegat
   let window: number | undefined
   let toolCalls = 0
   const writtenFiles: string[] = []
-  let escape: AgyEscape | null = null
+  const escapes = new Map<string, AgyEscape>()
   let stopTurn: () => void = () => {}
   const turnStopped = new Promise<'stopped'>((resolve) => (stopTurn = () => resolve('stopped')))
   deadline.signal.addEventListener('abort', () => stopTurn(), { once: true })
@@ -246,14 +246,15 @@ export async function runAgyDelegate(params: AgyDelegateParams): Promise<Delegat
         if (!writtenFiles.includes(path)) writtenFiles.push(path)
         continue
       }
-      if (escape) continue
-      escape = { path, kind: writable ? 'outside' : 'readonly', before: readFileState(path) }
-      dlog('escape', { path, kind: escape.kind })
+      if (escapes.has(path)) continue
+      const kind = writable ? 'outside' : 'readonly'
+      escapes.set(path, { path, kind, before: readFileState(path) })
+      dlog('escape', { path, kind })
       stopTurn()
     }
-    if (!escape) return
     for (const c of (update.content as Array<Record<string, unknown>> | undefined) ?? []) {
-      if (c.type === 'diff' && typeof c.path === 'string' && resolve(cwd, c.path) === escape.path) {
+      const escape = typeof c.path === 'string' ? escapes.get(resolve(cwd, c.path)) : undefined
+      if (c.type === 'diff' && escape) {
         escape.diff = {
           oldText: c.oldText as string | null | undefined,
           newText: String(c.newText ?? '')
@@ -459,19 +460,24 @@ export async function runAgyDelegate(params: AgyDelegateParams): Promise<Delegat
       }
     }
 
-    const escaped = escape as AgyEscape | null
-    if (escaped) {
-      const outcome = await revertAgyWrite(escaped)
-      console.warn(
-        `[delegate-policy] refuse-write brand=antigravity ${JSON.stringify(escaped.path)} — ` +
-          `${escaped.kind === 'readonly' ? 'file write by a read-only delegate' : 'file write outside the project root'}; ` +
-          `the delegate was stopped. ${outcome}`
-      )
+    // Newest first, so a file written twice through different paths ends at its oldest state.
+    const escaped = [...escapes.values()].reverse()
+    if (escaped.length) {
+      const outcomes: string[] = []
+      for (const escape of escaped) {
+        const outcome = await revertAgyWrite(escape)
+        outcomes.unshift(`${escape.path}: ${outcome}`)
+        console.warn(
+          `[delegate-policy] refuse-write brand=antigravity ${JSON.stringify(escape.path)} — ` +
+            `${escape.kind === 'readonly' ? 'file write by a read-only delegate' : 'file write outside the project root'}; ` +
+            `the delegate was stopped. ${outcome}`
+        )
+      }
       return finish(
-        escaped.kind === 'readonly'
-          ? `Refused: this delegate is read-only, so the write to ${escaped.path} was stopped. ` +
-              `The caller must pass needs: ['write'] to author files. ${outcome}`
-          : `Refused: the delegate wrote outside the project root (${escaped.path}), so it was stopped. ${outcome}`
+        escaped[0].kind === 'readonly'
+          ? `Refused: this delegate is read-only, so its writes were stopped. ` +
+              `The caller must pass needs: ['write'] to author files. ${outcomes.join(' ')}`
+          : `Refused: the delegate wrote outside the project root, so it was stopped. ${outcomes.join(' ')}`
       )
     }
     if (deadline.timedOut()) return finish(deadline.timeoutMessage())
