@@ -14,11 +14,6 @@ export default defineConfig(
   includeIgnoreFile(fileURLToPath(new URL('.gitignore', import.meta.url))),
   {
     ignores: [
-      '**/node_modules',
-      '**/dist',
-      '**/out',
-      // Gitignored local Claude Code config and scratch files (worktrees included).
-      '**/.claude',
       // Throwaway spike/verification scripts — experimental, not shipped or built.
       '**/spike/**',
       'scripts/spike-*'
