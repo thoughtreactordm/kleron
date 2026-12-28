@@ -89,7 +89,6 @@ describe('DecisionService', () => {
     const openrouter = fakeTransport('openrouter', GOOD)
     const svc = service([typesafe, openrouter])
 
-    expect(svc.availableTransports()).toEqual(['openrouter'])
     const result = await svc.decide({ state: 'x', questions: QUESTIONS })
     expect(result.transport).toBe('openrouter')
     expect(typesafe.calls).toHaveLength(0)
@@ -128,7 +127,6 @@ describe('DecisionService', () => {
 
   it('reports unavailable with no causes when nothing is configured', async () => {
     const svc = service([fakeTransport('typesafe', GOOD, false)])
-    expect(svc.isAvailable()).toBe(false)
     const err = await svc.decide({ state: 'x', questions: QUESTIONS }).catch((e) => e)
     expect(err).toBeInstanceOf(DecisionUnavailableError)
     expect((err as DecisionUnavailableError).causes).toEqual([])

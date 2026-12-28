@@ -81,10 +81,6 @@ export function getWorkspaceRoots(): string[] {
   return ws ? ownedRoots(ws) : []
 }
 
-export function isPmRootAvailable(): boolean {
-  return folderById(getWorkspace()?.pmRootId ?? '')?.available ?? false
-}
-
 export function getCurrentProjectPath(): string | null {
   return getPmRoot()
 }

@@ -122,10 +122,6 @@ export class LanguageServerSession {
     }
   }
 
-  get openDocumentCount(): number {
-    return this.documents.size
-  }
-
   get requestTimeout(): number {
     return this.config.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS
   }
