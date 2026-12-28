@@ -61,9 +61,7 @@ export const useCustomThemesStore = defineStore('customThemes', () => {
 
   const themes = ref<KleronThemeFile[]>([])
   const loaded = ref(false)
-  const loading = ref(false)
 
-  let unsubs: (() => void)[] = []
   let listenersAttached = false
 
   function currentLiveSnapshot(): ThemeLiveSnapshot {
@@ -100,54 +98,45 @@ export const useCustomThemesStore = defineStore('customThemes', () => {
   function attachListeners(): void {
     if (listenersAttached) return
     listenersAttached = true
-    unsubs = [
-      window.api.onThemesChanged(() => {
-        void refresh()
-      }),
-      window.api.onThemesCssUpdated((payload) => {
-        if (payload.error) {
-          notifyError({
-            title: 'Custom CSS not applied',
-            description: payload.error
-          })
-          return
-        }
-        if (
-          payload.css !== null &&
-          payload.css.trim().length > 0 &&
-          !settingsStore.get('theme.customCssEnabled')
-        ) {
-          useToast().add({
-            title: 'Custom CSS saved',
-            description: 'Custom CSS is currently disabled. Enable it to apply your stylesheet.',
-            icon: 'i-tabler-info-circle',
-            color: 'info',
-            actions: [
-              {
-                label: 'Enable',
-                color: 'primary',
-                variant: 'soft',
-                onClick: () => {
-                  void settingsStore.set('theme.customCssEnabled', true).catch((error) => {
-                    notifyError({ title: "Couldn't enable Custom CSS", error })
-                  })
-                }
+    window.api.onThemesChanged(() => {
+      void refresh()
+    })
+    window.api.onThemesCssUpdated((payload) => {
+      if (payload.error) {
+        notifyError({
+          title: 'Custom CSS not applied',
+          description: payload.error
+        })
+        return
+      }
+      if (
+        payload.css !== null &&
+        payload.css.trim().length > 0 &&
+        !settingsStore.get('theme.customCssEnabled')
+      ) {
+        useToast().add({
+          title: 'Custom CSS saved',
+          description: 'Custom CSS is currently disabled. Enable it to apply your stylesheet.',
+          icon: 'i-tabler-info-circle',
+          color: 'info',
+          actions: [
+            {
+              label: 'Enable',
+              color: 'primary',
+              variant: 'soft',
+              onClick: () => {
+                void settingsStore.set('theme.customCssEnabled', true).catch((error) => {
+                  notifyError({ title: "Couldn't enable Custom CSS", error })
+                })
               }
-            ]
-          })
-        }
-      })
-    ]
-  }
-
-  function dispose(): void {
-    for (const unsub of unsubs) unsub()
-    unsubs = []
-    listenersAttached = false
+            }
+          ]
+        })
+      }
+    })
   }
 
   async function refresh(): Promise<void> {
-    loading.value = true
     try {
       const list = await window.api.themesList()
       themes.value = list
@@ -163,8 +152,6 @@ export const useCustomThemesStore = defineStore('customThemes', () => {
         description: errorMessage(err),
         error: err
       })
-    } finally {
-      loading.value = false
     }
   }
 
@@ -610,14 +597,12 @@ export const useCustomThemesStore = defineStore('customThemes', () => {
   return {
     themes,
     loaded,
-    loading,
     activeCustomId,
     activeTheme,
     hasLegacyTweaks,
     isDirty,
     hydrate,
     refresh,
-    dispose,
     activateTheme,
     selectBuiltInTheme,
     saveActiveTheme,
