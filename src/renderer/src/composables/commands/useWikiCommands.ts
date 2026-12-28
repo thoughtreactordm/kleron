@@ -13,7 +13,7 @@ import { useCommandPaletteStore } from '@renderer/stores/commandPalette'
 export function useWikiCommands(): void {
   const appStore = useAppStore()
   const wikiStore = useWikiStore()
-  const { ensureVisible } = useWikiPanel()
+  const { ensureVisible, historyRequest } = useWikiPanel()
   const { openSearch } = useWikiSearch()
   const palette = useCommandPaletteStore()
   const toast = useToast()
@@ -54,13 +54,17 @@ export function useWikiCommands(): void {
     palette.open('wiki')
   })
 
-  registerAction('wiki:back', () => {
+  function step(direction: 'back' | 'forward'): void {
     const id = wikiStore.activeTabId
-    if (id) wikiStore.back(id)
-  })
+    if (!id) return
+    if (wikiStore.getTab(id)?.isDirty) {
+      ensureVisible()
+      historyRequest.value = direction
+    } else {
+      wikiStore[direction](id)
+    }
+  }
 
-  registerAction('wiki:forward', () => {
-    const id = wikiStore.activeTabId
-    if (id) wikiStore.forward(id)
-  })
+  registerAction('wiki:back', () => step('back'))
+  registerAction('wiki:forward', () => step('forward'))
 }
