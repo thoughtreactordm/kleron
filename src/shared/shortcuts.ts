@@ -311,6 +311,8 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, PlatformShortcutDefault> 
   'editor.findReferences': { default: 'ctrl_alt_shift_g' },
   // CodeMirror editor commands — active while an editor view has focus,
   // reconfigured live via `keymapCompartment` in `createEditor.ts`.
+  // Not CodeMirror's `Mod-Alt-g`, which collides with `editor.goToDefinition`: App.vue's
+  // capture-phase handler swallows that key before the view sees it.
   'editor.gotoLine': { default: 'ctrl_g' },
   'editor.find': { default: 'ctrl_f' },
   'editor.replace': { default: 'ctrl_h' },
