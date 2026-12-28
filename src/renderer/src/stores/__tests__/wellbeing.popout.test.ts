@@ -51,4 +51,15 @@ describe('wellbeing in a second window', () => {
     expect(api.storeSet).not.toHaveBeenCalled()
     expect(api.storeSetSync).not.toHaveBeenCalled()
   })
+
+  it('keeps the active timer count in step as timers start and stop', async () => {
+    const wellbeing = useWellbeingStore()
+    expect(wellbeing.activeTimerCount).toBe(0)
+    await wellbeing.hydrate()
+    const started = Object.keys(wellbeing.activeTimerTicks).length
+    expect(started).toBeGreaterThan(0)
+    expect(wellbeing.activeTimerCount).toBe(started)
+    wellbeing.stopTimer('hydration')
+    expect(wellbeing.activeTimerCount).toBe(started - 1)
+  })
 })

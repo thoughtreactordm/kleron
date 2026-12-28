@@ -39,7 +39,7 @@ export const useWellbeingStore = defineStore('wellbeing', () => {
     return settings.get('wellbeing.enabled')
   })
 
-  const activeTimerCount = computed<number>(() => timerHandles.size)
+  const activeTimerCount = computed<number>(() => Object.keys(activeTimerTicks.value).length)
 
   async function hydrate(): Promise<void> {
     const raw = await window.api.storeGet(STORE_KEY)
