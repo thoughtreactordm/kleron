@@ -9,6 +9,7 @@ const h = vi.hoisted(() => ({
 }))
 
 vi.mock('electron', () => ({
+  app: { getVersion: () => '9.9.9' },
   ipcMain: {
     handle: (channel: string, fn: (...args: unknown[]) => unknown) => h.handlers.set(channel, fn)
   }
@@ -51,6 +52,7 @@ describe('registerMuseHandlers', () => {
     ])
     expect(res.health.state).toBe('ok')
     expect(res.modes).toEqual(['onRequest', 'allowAll'])
+    expect(h.loadMuseCatalog).toHaveBeenCalledWith(expect.any(String), '9.9.9')
     expect(h.handlers.get('muse:isInstalled')!()).toBe(true)
   })
 

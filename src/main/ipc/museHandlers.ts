@@ -1,4 +1,5 @@
 import { tmpdir } from 'os'
+import { app } from 'electron'
 import type { MuseCatalogHealth, MuseModelList } from '../../shared/museCatalog'
 import { MuseStartError } from '../adapters/muse/museAcp'
 import { cachedMuseCatalog, loadMuseCatalog, museInstalled } from '../adapters/muse/museCatalog'
@@ -31,7 +32,8 @@ async function listMuseModels(force: boolean): Promise<MuseModelList> {
     )
   }
   try {
-    const catalog = (!force && cachedMuseCatalog()) || (await loadMuseCatalog(tmpdir()))
+    const catalog =
+      (!force && cachedMuseCatalog()) || (await loadMuseCatalog(tmpdir(), app.getVersion()))
     return {
       models: catalog.models.map((m) => ({ key: m.id, displayName: m.name })),
       health: catalog.models.length

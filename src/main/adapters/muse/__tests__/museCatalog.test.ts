@@ -150,8 +150,8 @@ describe('muse catalog', () => {
   it('reads models, modes and window from one session, closes it, and shares concurrent reads', async () => {
     const spawn = spawnFor(session())
     const [a, b] = await Promise.all([
-      loadMuseCatalog('/tmp', spawn),
-      loadMuseCatalog('/tmp', spawn)
+      loadMuseCatalog('/tmp', '0.0.0-test', spawn),
+      loadMuseCatalog('/tmp', '0.0.0-test', spawn)
     ])
     expect(a).toBe(b)
     expect(spawns).toBe(1)
