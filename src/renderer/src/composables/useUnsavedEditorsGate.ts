@@ -1,4 +1,4 @@
-// Unsaved-editors gate: closing a space or quitting drops its editors and wiki docs, so the user first picks
+// Unsaved-editors gate: closing a space or quitting drops its editors, wiki docs and Prose docs, so the user first picks
 // Save all, Discard or Cancel. Switching between live spaces never asks. Suspending or closing
 // also stops its turns and dev servers, which the same prompt lists.
 
@@ -7,9 +7,11 @@ import { useCodeStore } from '@renderer/stores/code'
 import { useAppStore } from '@renderer/stores/app'
 import { useChatStore } from '@renderer/stores/chat'
 import { usePreviewSessionsStore } from '@renderer/stores/previewSessions'
+import { useProseStore } from '@renderer/stores/prose'
 import { useWikiStore } from '@renderer/stores/wiki'
 import { useWorkspaceStore } from '@renderer/stores/workspace'
 import { notifyError } from '@renderer/utils/notifyError'
+import { useProseFiles } from './useProseFiles'
 import type { SpaceId } from '@shared/spaces'
 
 /** `discard` also confirms a prompt with nothing unsaved: there is nothing to drop. */
@@ -87,7 +89,10 @@ function dirtyFilepaths(spaceId?: SpaceId): string[] {
   return [
     ...new Set([
       ...[...code.dirtyTabsIn(scope), ...code.unsavedReviewsIn(scope)].map((tab) => tab.filepath),
-      ...wiki.dirtyTabsIn(scope).map((tab) => wiki.currentPath(tab) || tab.title)
+      ...wiki.dirtyTabsIn(scope).map((tab) => wiki.currentPath(tab) || tab.title),
+      ...useProseStore()
+        .dirtyTabsIn(scope)
+        .map((tab) => tab.filepath || tab.title)
     ])
   ]
 }
@@ -186,6 +191,7 @@ async function ask(options: {
     await code.saveAllDirty(scope)
     await code.saveUnsavedReviews(scope)
     await useWikiStore().saveAllDirty(scope)
+    await useProseFiles().saveAllDirty(scope)
   } catch (err) {
     close()
     notifyError({ title: "Couldn't save your changes", error: err })
