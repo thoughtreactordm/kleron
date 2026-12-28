@@ -1173,7 +1173,7 @@ export const workstreamCreate = defineTool({
       .string()
       .optional()
       .describe(
-        'The local branch this workstream\'s cards land on (e.g. "ws37/integration"): squad jobs branch from it and fast-forward it when done. Empty clears it'
+        'The local branch this workstream\'s cards start from (e.g. "ws37/integration"): squad jobs branch from it and stop in In Review with their commits on their own branch; nothing is merged into it automatically. Empty clears it'
       ),
     spec: specField,
     ticketKey: ticketKeyField,
@@ -1246,7 +1246,7 @@ export const workstreamUpdate = defineTool({
       .string()
       .optional()
       .describe(
-        'The local branch this workstream\'s cards land on (e.g. "ws37/integration"): squad jobs branch from it and fast-forward it when done. Empty clears it'
+        'The local branch this workstream\'s cards start from (e.g. "ws37/integration"): squad jobs branch from it and stop in In Review with their commits on their own branch; nothing is merged into it automatically. Empty clears it'
       ),
     spec: specField.describe('Wiki doc name of this workstream\'s spec; "" clears it'),
     ticketKey: ticketKeyField.describe(
