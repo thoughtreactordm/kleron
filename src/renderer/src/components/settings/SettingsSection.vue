@@ -38,11 +38,10 @@ const subtitle = computed(() => props.description ?? def.value?.description)
 }
 
 /*
-  Settings rows are UFormFields. UCheckbox, USwitch, URadioGroup and UAlert reuse the
-  root/wrapper slot names, so every row rule keys on the one shape only UFormField has:
-  a labelWrapper inside its first-child wrapper. Anything else nested in a card or list
-  keeps its own layout.
-*/
+ * Settings rows are UFormFields. `UCheckbox`, `USwitch`, `URadioGroup` and `UAlert` reuse the root
+ * and wrapper slot names, so row rules key on the one shape only UFormField has: a `labelWrapper`
+ * inside its first-child wrapper. Other nested controls keep their own layout.
+ */
 
 .settings-section
   :deep([data-slot='root']:has(> [data-slot='wrapper']:first-child > [data-slot='labelWrapper'])) {

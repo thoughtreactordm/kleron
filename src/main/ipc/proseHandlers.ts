@@ -17,11 +17,9 @@ import { handleIpc } from './typedIpc'
 const PROSE_AI_TIMEOUT_SECONDS = 180
 
 /**
- * Start an inline AI action (WS27-14) on the delegate job service, smart-routed
- * as writing work. The editor applies the returned text itself, so the job stays
- * read-only — it does not pass `needs: ['write']`. The jobs belong to no chat,
- * so they are filed under `PROSE_AI_OWNER` and their task events go out under
- * it for the Agents panel.
+ * Smart-routed as writing work, on the delegate job service. The editor applies the returned text,
+ * so the job stays read-only: no `needs: ['write']`. Jobs belong to no chat, so they file under
+ * `PROSE_AI_OWNER`, which also tags their task events for the Agents panel.
  */
 async function startProseAi(prompt: string): Promise<ProseAiStart> {
   // The space the editor is in, frozen now: the job may run after a switch.
@@ -74,7 +72,7 @@ async function awaitProseAi(jobId: string): Promise<ProseAiResult> {
   }
 }
 
-/** Register the Prose navigator channels backed by `.kleron/prose.json` (WS27-2). */
+/** Registers the Prose navigator channels, backed by `.kleron/prose.json`. */
 export function registerProseHandlers(): void {
   handleIpc('prose:get-config', () => proseConfigService.getState())
 
@@ -96,7 +94,6 @@ export function registerProseHandlers(): void {
     proseConfigService.setOrder(folder, names)
   )
 
-  // Navigator file operations (WS27-6)
   handleIpc('prose:create-doc', (_event, folder: ProseRef, input: string) =>
     proseConfigService.createDoc(folder, input)
   )
@@ -115,29 +112,25 @@ export function registerProseHandlers(): void {
 
   handleIpc('prose:touch-recent', (_event, ref: ProseRef) => proseConfigService.touchRecent(ref))
 
-  // Search across pins (WS27-7); each window's newest query cancels its older ones.
+  // Search across pins; each window's newest query cancels its older ones.
   handleIpc('prose:search', (event, query: string) =>
     proseConfigService.search(query, event.sender.id)
   )
 
-  // Doc or folder as chat context (WS27-9)
   handleIpc('prose:list-docs', (_event, folder: ProseRef) =>
     proseConfigService.listDocs(folder, PROSE_CONTEXT_DOC_LIMIT)
   )
 
-  // Paste or drop images into a doc (WS27-13)
   handleIpc('prose:save-image', (_event, doc: ProseRef, source: ProseImageSource) =>
     proseConfigService.saveImage(doc, source)
   )
 
-  // Promote to Wiki (WS27-15)
   handleIpc('prose:promote-plan', (_event, ref: ProseRef) => proseConfigService.promotePlan(ref))
 
   handleIpc('prose:promote', (_event, ref: ProseRef, name: string) =>
     proseConfigService.promote(ref, name)
   )
 
-  // Inline AI actions (WS27-14)
   handleIpc('prose:ai-start', (_event, prompt: string) => startProseAi(prompt))
 
   handleIpc('prose:ai-await', (_event, jobId: string) => awaitProseAi(jobId))

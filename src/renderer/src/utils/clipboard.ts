@@ -1,4 +1,3 @@
-// Clipboard access for the renderer, with fallbacks.
 import { serializeError } from '@shared/diagnostics'
 import { diagEvent } from '@renderer/diagnostics/install'
 

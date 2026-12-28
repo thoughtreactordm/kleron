@@ -1,7 +1,7 @@
 <template>
   <DockviewProviders>
     <div class="flex h-full min-h-0 flex-col">
-      <!-- A mode reset to unset while a project is open still gates Settings (WS24-5). -->
+      <!-- A mode reset to unset while a project is open still gates Settings. -->
       <PanelEmpty
         v-if="settingsStore.mode === 'unset'"
         icon="i-tabler-sparkles"

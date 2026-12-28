@@ -1,15 +1,7 @@
-// compaction.ts — two-stage context compaction for the HTTP-agentic loop
-// (Ollama, OpenRouter, Vercel AI Gateway; spec-chat-compaction CC2, CC5, CC6, §5).
-//
-// Stage 1 (tool-result pruning) is a VIEW: each provider request goes out with
-// old tool output stubbed, while the session's history keeps it in full.
-// Stage 2 (rolling checkpoint) folds the turns before a recency tail into one
-// summary message, in place. Neither touches the stored chat: a checkpoint is
-// a pointer (`upToMessageId`) plus its summary, and resume hydration rebuilds
-// the history from the latest one.
-//
-// Pure: the session supplies the model call and the store (`CheckpointDeps`),
-// so everything here runs under test without Electron.
+// Stage 1 prunes tool output in a request view only; history keeps it in full. Stage 2 folds older
+// turns into one checkpoint message in place. A checkpoint is stored as a pointer
+// (`upToMessageId`) plus its summary. Pure: the session supplies the model and store
+// (`CheckpointDeps`).
 
 import { isHttpAgenticBrand } from '../../../shared/adapters'
 import { isAgentBrand } from '../../../shared/adapters/types'
@@ -61,8 +53,6 @@ export interface TokenBudget {
   overheadChars: number
 }
 
-// ── Estimates ────────────────────────────────────────────────────────────────
-
 /** The characters one message adds to a request (images apart). */
 export function messageChars(m: ChatMessage): number {
   let n = m.content.length + (m.thinking?.length ?? 0)
@@ -77,7 +67,6 @@ export function requestChars(messages: readonly ChatMessage[], overheadChars = 0
   return messages.reduce((n, m) => n + messageChars(m), overheadChars)
 }
 
-/** Estimated prompt tokens for `messages`. */
 export function estimateHistoryTokens(
   messages: readonly ChatMessage[],
   budget: Pick<TokenBudget, 'charsPerToken' | 'overheadChars'>
@@ -88,18 +77,16 @@ export function estimateHistoryTokens(
 }
 
 /**
- * Characters per token from one request's size and the prompt tokens the
- * provider reported for it. Null outside sane bounds (code runs ~3, prose ~4):
- * a count that low or high means the report covers something else (a cached
- * prefix left out, images counted in), so the estimate keeps what it had.
+ * Characters per token from one request's size and the provider's reported prompt tokens. Null
+ * outside sane bounds (code runs ~3, prose ~4): a count that far off means the report covers
+ * something else, such as a cached prefix left out or images counted in, so the estimate keeps
+ * what it had.
  */
 export function calibrateCharsPerToken(sentChars: number, promptTokens: number): number | null {
   if (sentChars <= 0 || promptTokens <= 0) return null
   const cpt = sentChars / promptTokens
   return cpt >= 2 && cpt <= 6 ? cpt : null
 }
-
-// ── Stage 1: tool-result pruning (a view) ────────────────────────────────────
 
 /** The stub that replaces a pruned tool output. */
 export function prunedToolStub(toolName: string, chars: number): string {
@@ -111,10 +98,9 @@ function isPrunedStub(content: string): boolean {
 }
 
 /**
- * A copy of `messages` with tool output older than the last `keepToolTurns`
- * tool rounds stubbed (only outputs over PRUNE_MIN_CHARS), and older tool
- * image turns reduced to their note. User turns, assistant prose and the
- * newest tool rounds are untouched; messages that don't change are shared.
+ * Copies `messages` with tool output older than the last `keepToolTurns` tool rounds stubbed (only
+ * outputs over PRUNE_MIN_CHARS), and older tool image turns cut to their note. User turns,
+ * assistant prose and the newest rounds stay; unchanged messages are shared.
  */
 export function pruneToolResults(
   messages: readonly ChatMessage[],
@@ -152,8 +138,6 @@ export function replayView(
   return pruneToolResults(messages, keepToolTurns)
 }
 
-// ── Stage 2: rolling checkpoint ──────────────────────────────────────────────
-
 export function isCheckpointMessage(m: ChatMessage): boolean {
   return m.role === 'system' && m.content.startsWith(CHECKPOINT_SENTINEL)
 }
@@ -166,7 +150,6 @@ export function checkpointMessage(summary: string): ChatMessage {
   }
 }
 
-/** A checkpoint message's summary. */
 export function checkpointSummaryOf(m: ChatMessage): string {
   const body = m.content.slice(CHECKPOINT_SENTINEL.length).trimStart()
   return (
@@ -189,10 +172,9 @@ export interface FoldPlan {
 }
 
 /**
- * Which messages a checkpoint folds, or null when there is nothing to fold.
- * The tail kept verbatim starts at a user turn (so no tool exchange is split)
- * and holds at least `minKeepTurns` user turns, more while it stays within
- * TAIL_RATIO of the window. At least one user turn is always folded.
+ * Which messages a checkpoint folds, or null when nothing is to fold. The tail kept verbatim starts
+ * at a user turn (no tool exchange is split) and holds at least `minKeepTurns` user turns, more
+ * while within TAIL_RATIO of the window. At least one user turn is always folded.
  */
 export function planCheckpoint(
   messages: readonly ChatMessage[],
@@ -263,7 +245,6 @@ function clipTranscriptHead(transcript: string, maxChars: number): string {
   return `[…older turns omitted…]\n\n${transcript.slice(cut < 0 ? transcript.length - maxChars : cut + 2)}`
 }
 
-/** The prompt that turns folded turns into a checkpoint summary. */
 export function checkpointPrompt(input: {
   transcript: string
   previousSummary?: string
@@ -424,8 +405,6 @@ export async function runCheckpoint(
   }
 }
 
-// ── Resume hydration ─────────────────────────────────────────────────────────
-
 /** What hydration reads of a stored chat message. */
 export interface StoredChatMessage {
   id: string
@@ -459,13 +438,10 @@ function isNonHttpAssistant(m: StoredChatMessage): boolean {
 }
 
 /**
- * Rebuild a session's talk from the stored chat (CC6, AH6): the latest
- * checkpoint's summary, then the user and agent messages after the one it
- * covers up to. A trailing unanswered user message is left off: it is the turn
- * being sent now. Neighbouring messages of one role merge, so roles alternate
- * as providers expect. Assistant turns produced by non-HTTP brands replay their
- * structured parts (tools, diffs, plans, artifacts) through the shared handoff
- * part formatter so CLI → HTTP → CLI switches keep full workspace awareness.
+ * Rebuilds the talk from the stored chat: the latest checkpoint's summary, then the messages after
+ * the one it covers up to. A trailing unanswered user message is left off, since it is the turn
+ * being sent. Same-role neighbours merge, so roles alternate as providers expect. Turns from non-HTTP
+ * brands replay their structured parts (tools, diffs, plans, artifacts) through the handoff formatter.
  */
 export function hydrateHistory(
   stored: readonly StoredChatMessage[],

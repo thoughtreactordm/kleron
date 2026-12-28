@@ -25,18 +25,9 @@
 
 <script setup lang="ts">
 /**
- * An icon-only `UButton` that always has an accessible name. `label` is both the
- * `aria-label` and the tooltip text, so the two can never drift apart and a new
- * icon button can't ship nameless (a tooltip alone names nothing).
- *
- * Every other attr, listener and slot goes to the `UButton`, so an `IconButton`
- * can sit straight inside a `UDropdownMenu`/`UPopover` as their as-child trigger.
- * `tooltip: false` skips the `UTooltip` instance (not just hides it) — bind it to
- * a hover flag on surfaces that repeat the button many times, as `LazyTooltip`.
- *
- * `hit-target` (main.css) gives compact buttons (`size="xs"` with trimmed
- * padding, `size-5` triggers) a 24×24 px hit area (WCAG 2.5.8) without changing
- * how they look; on anything already that big it is a no-op.
+ * Icon-only `UButton` whose `label` is both the `aria-label` and the tooltip text, so they cannot
+ * drift apart. `tooltip: false` skips the `UTooltip` instance: bind it to a hover flag where the
+ * button repeats many times. `hit-target` (main.css) gives a 24x24 px hit area (WCAG 2.5.8).
  */
 import type { ButtonProps, TooltipProps } from '@nuxt/ui'
 import { computed, useTemplateRef } from 'vue'
@@ -45,10 +36,9 @@ import LazyTooltip from '@renderer/components/shared/LazyTooltip.vue'
 defineOptions({ inheritAttrs: false })
 
 /**
- * Strip index signatures (e.g. `PropertyKey` from `@nuxt/ui`'s `LinkProps` when
- * `vue-router` isn't installed) so `IsKeyValues<IconButtonProps>` holds in
- * Vue's `defineComponent` and `vue-tsc` 3.4+ doesn't fall back to only the
- * `withDefaults` keys.
+ * Strips index signatures (e.g. `PropertyKey` from `@nuxt/ui`'s `LinkProps` when `vue-router`
+ * isn't installed) so `IsKeyValues<IconButtonProps>` holds in `defineComponent`; without it,
+ * `vue-tsc` 3.4+ falls back to only the `withDefaults` keys.
  */
 type StripIndex<T> = {
   [

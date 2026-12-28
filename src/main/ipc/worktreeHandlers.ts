@@ -74,20 +74,17 @@ export function registerWorktreeHandlers(): void {
     async (_e, { wtPath, branchName }: { wtPath: string; branchName: string }) =>
       WorktreeService.removeWorktree(wtPath, branchName, {
         beforeRemove: async () => {
-          // Stop any preview session running against this worktree BEFORE
-          // removing it. Without this, the dev-server PTY is orphaned and the
-          // WebContentsView points at a deleted project root.
+          // Else the dev-server PTY is orphaned and the WebContentsView points at a deleted root.
           await getPreviewSessionManager().stopByProjectRoot(wtPath)
-          // Discard: unbind only (leave card status untouched) + toast. A no-op when
-          // nothing is bound.
+          // Unbinds only: the card's status stays.
           handleWorktreeDiscarded(getCurrentProjectPath(), path.basename(wtPath))
         }
       })
   )
 
-  // Chat worktrees (WS24-11): Apply stages the changes in the checkout without
-  // committing; Discard drops them. Previews stop only once the worktree is
-  // actually going away, so a refused Apply leaves a running preview alone.
+  // Apply stages the changes in the checkout without committing; Discard drops them. Previews stop
+  // only once the worktree is actually going away, so a refused Apply leaves a running preview
+  // alone.
   const stopPreview = async (wt: WorktreeService.WorktreeInfo): Promise<void> => {
     await getPreviewSessionManager().stopByProjectRoot(wt.path)
   }

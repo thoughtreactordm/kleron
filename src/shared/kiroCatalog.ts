@@ -1,11 +1,6 @@
-// ---------------------------------------------------------------------------
-// Kiro catalog — what the installed Kiro account advertises (WS28-9)
-// ---------------------------------------------------------------------------
-//
-// Kiro has no list command: models and modes arrive only as ACP
-// `configOptions`, so main discovers them through one throwaway session
-// (`src/main/adapters/kiro/catalog.ts`) and live sessions keep the cache
-// current. Model, mode and effort ids are Kiro's own and stay opaque.
+// Kiro has no list command: models and modes arrive only as ACP `configOptions`, so main discovers
+// them through one throwaway session and live sessions keep the cache current. Model, mode and
+// effort ids are Kiro's own and stay opaque.
 
 import { EFFORT_ORDER } from './agents/chatBounds'
 import type { ReasoningEffort } from './modelCapabilities'
@@ -69,9 +64,9 @@ export function kiroHasPlanMode(catalog: Pick<KiroCatalog, 'modes'>): boolean {
 }
 
 /**
- * The Kleron effort levels a Kiro model accepts: its advertised values that
- * name a Kleron level (case-insensitive), leanest first. Anything else Kiro
- * advertises has no Kleron picker entry and is left alone.
+ * The Kleron effort levels a Kiro model accepts: its advertised values that name a Kleron level
+ * (case-insensitive), leanest first. Other values Kiro advertises have no picker entry and are
+ * left alone.
  */
 export function kiroEfforts(effortLevels: readonly string[]): ReasoningEffort[] {
   const advertised = new Set(effortLevels.map((v) => v.toLowerCase()))

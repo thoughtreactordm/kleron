@@ -1,9 +1,6 @@
-// Covers the roster's runnable status, the explicit-id pre-flight
-// `delegateAvailability`, the cache-only `knownDelegateIds` behind the tool
-// description, and Antigravity: without a Gemini API key or Vertex sign-in
-// no `antigravity:*` id is ever runnable or advertised (WS40-1); with one, ids
-// come from the key session's catalog (WS40-3).
-// Electron-bound neighbours are mocked.
+// Roster runnable status, `delegateAvailability`, and cache-only `knownDelegateIds`. With no
+// Gemini API key or Vertex sign-in no `antigravity:*` id is runnable or advertised; with one, ids
+// come from the key session's catalog. Electron-bound neighbours are mocked.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ANTIGRAVITY_DELEGATE_NOTE } from '../delegateId'
 import { AgyStartError, type AgyApiSignIn } from '../../../adapters/antigravity/agyAcp'

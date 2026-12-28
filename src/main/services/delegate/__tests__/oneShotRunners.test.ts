@@ -76,8 +76,6 @@ beforeEach(() => {
   procs = []
 })
 
-// ── Arg builders ────────────────────────────────────────────────────────────
-
 describe('codexDelegateArgs', () => {
   it('runs sandboxed workspace-write when writable, with approvals off and /tmp excluded, never the bypass flag', () => {
     const args = codexDelegateArgs('gpt-5.3-codex', true, '/proj', [], false, true)
@@ -160,8 +158,6 @@ describe('cursorDelegateArgs / cursorDelegateConfig', () => {
     })
   })
 })
-
-// ── Output parsers (captured CLI output) ────────────────────────────────────
 
 describe('parseCodexOutput', () => {
   it('takes the LAST agent_message as the answer and turn usage, flagging cost unknown', () => {
@@ -275,8 +271,6 @@ describe('parseClaudeOutput', () => {
     })
   })
 })
-
-// ── Runners (spawn mocked) ──────────────────────────────────────────────────
 
 describe('one-shot runners', () => {
   let configRoot: string

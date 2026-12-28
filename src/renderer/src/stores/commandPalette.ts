@@ -2,12 +2,8 @@ import { defineStore } from 'pinia'
 import { ref, watch } from 'vue'
 import type { KanbanCard } from '@shared/kanban'
 
-// ---------------------------------------------------------------------------
-// Command palette store
-// ---------------------------------------------------------------------------
-// Open state + mode for the command palette. Lifted out of App.vue's local refs
-// so other surfaces (e.g. the feature tour) can open it programmatically.
-// ---------------------------------------------------------------------------
+// Open state and mode for the command palette. Kept in the store rather than App.vue so other
+// surfaces, such as the feature tour, can open it programmatically.
 
 export type CommandPaletteMode =
   'file' | 'command' | 'terminal' | 'chat' | 'wiki' | 'kanban' | 'artifact'
@@ -39,7 +35,6 @@ export const useCommandPaletteStore = defineStore('commandPalette', () => {
     isOpen.value = true
   }
 
-  /** Open kanban mode to choose a card for `pick.onPick`. */
   function pickCard(pick: CardPick): void {
     cardPick.value = pick
     open('kanban')

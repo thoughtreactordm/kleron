@@ -1,7 +1,3 @@
-// The read-only built-in types kleron.card and kleron.doc through
-// ProjectModelService: listed in the state, queried with filter and search,
-// and refreshed from the board's and wiki's change events.
-
 import { describe, expect, it } from 'vitest'
 import type { KanbanCard } from '../../../../shared/kanban'
 import { BODY_FIELD, type ModelChange, type RecordRef } from '../../../../shared/projectModel'
@@ -78,7 +74,7 @@ describe('built-in types', () => {
       data: { title: 'Fix the parser', status: 'todo', dependsOn: ['B'], estimate: 3 }
     })
     expect(a!.data[BODY_FIELD]).toBe('Body of A')
-    expect(a!.data).not.toHaveProperty('workstream') // unset fields stay out
+    expect(a!.data).not.toHaveProperty('workstream')
 
     const done = await service.query({ typeId: 'kleron.card', filter: { status: 'done' } }, 's1')
     expect(done.records.map((r) => r.title)).toEqual(['Ship it'])

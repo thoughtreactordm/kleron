@@ -1,10 +1,5 @@
-// =============================================================================
-// Artifacts — shared types for the `.kleron/artifacts/` store (WS14).
-// =============================================================================
-// An artifact is a self-contained agent output (HTML, SVG, Markdown, Mermaid)
-// versioned on disk and served to sandboxed views over the privileged
-// `kleron-artifact://` scheme. See [[spec-artifacts]] §4 and §6.
-// =============================================================================
+// An artifact is a self-contained agent output (HTML, SVG, Markdown, Mermaid) versioned on disk
+// and served to sandboxed views over the privileged kleron-artifact scheme.
 
 import { KLERON_DIR } from './kanban'
 
@@ -29,13 +24,9 @@ export const ARTIFACT_TYPE_INFO: Record<ArtifactType, { ext: string; mime: strin
 }
 
 /**
- * Rejection message for a type Kleron has no renderer for.
- *
- * `react` is the one agents reach for unprompted, so it is named rather than
- * left to a bare "unknown type": rendering it needs an in-page Babel/esbuild
- * and a React runtime, which v1 deliberately does not ship (spec §6). The
- * workaround — a standalone HTML page pulling React off the CDN allowlist —
- * gets stated at the point of refusal instead of in the docs.
+ * Rejection for a type with no renderer. `react` is named because agents reach for it unprompted:
+ * rendering it needs an in-page Babel or esbuild and a React runtime, which v1 does not ship.
+ * Suggest a standalone HTML page loading React from the CDN allowlist.
  */
 export function unsupportedArtifactTypeMessage(type: string): string {
   const hint =
@@ -50,13 +41,9 @@ export function unsupportedArtifactTypeMessage(type: string): string {
 }
 
 /**
- * Hosts an HTML artifact may reach over the network out of the box (WS14-5).
- *
- * Artifacts are agent-authored markup running inside the desktop app, so the
- * default is deny-all with a narrow CDN carve-out — enough for the Tailwind /
- * React / D3 idioms artifacts are actually written in, without granting
- * unrestricted egress. Users extend this via `artifacts.networkAllowlist`, and
- * a single artifact can widen it further via its own `meta.network`.
+ * Default network hosts for HTML artifacts: deny-all with a narrow CDN carve-out for Tailwind,
+ * React and D3 idioms, without unrestricted egress. Users extend via `artifacts.networkAllowlist`;
+ * one artifact can widen it via `meta.network`.
  */
 export const DEFAULT_ARTIFACT_NETWORK_ALLOWLIST = [
   'unpkg.com',
@@ -84,10 +71,9 @@ export interface ArtifactExportResult {
 }
 
 /**
- * Artifact ids are `<ulid>-<slug>` — lowercase, mirroring the kanban card id
- * convention. Lowercase matters: the id is the *host* of a
- * `kleron-artifact://<id>/<version>` URL and Chromium normalizes standard-scheme
- * hosts to lowercase, so an uppercase ULID would not round-trip.
+ * Artifact ids are `<ulid>-<slug>`, lowercase. Lowercase matters: the id becomes the host of a
+ * kleron-artifact URL, Chromium lowercases standard-scheme hosts, so an uppercase ULID would not
+ * round-trip.
  */
 export const ARTIFACT_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,127}$/
 
@@ -109,9 +95,9 @@ export interface ArtifactMeta {
   created: string
   updated: string
   versions: ArtifactVersion[]
-  /** Extra origins allowed past the default network allowlist (WS14-5). */
+  /** Extra origins allowed past the default network allowlist. */
   network?: string[]
-  /** Familiar id managing this artifact in its Library (FP4). */
+  /** Familiar id managing this artifact in its Library. */
   managedBy?: string
 }
 
@@ -124,7 +110,7 @@ export interface ArtifactIngestInput {
   /** Source file to copy in — absolute, or relative to the project root. */
   path: string
   network?: string[]
-  /** Familiar id managing this artifact in its Library (FP4). */
+  /** Familiar id managing this artifact in its Library. */
   managedBy?: string
 }
 
@@ -170,10 +156,9 @@ export const ARTIFACT_OPEN_CHANNEL = 'kleron:open-artifact'
 export const ARTIFACT_REFINE_CHANNEL = 'artifacts:refine-state'
 
 /**
- * Where a "Refine with…" run is dispatched (WS14-11). `executorId` names an
- * ExecutorRegistry registration (`EXECUTOR_IDS`) and `agentId` is that
- * executor's own model id — a catalog agent for `local-agent`, a
- * `<brand>:<model>` delegate id for `delegate`, blank for its default.
+ * Where a "Refine with..." run is dispatched. `executorId` names an ExecutorRegistry registration
+ * (`EXECUTOR_IDS`); `agentId` is that executor's own model id: a catalog agent for `local-agent`,
+ * a `<brand>:<model>` delegate id for `delegate`, blank for its default.
  */
 export interface ArtifactRefineTarget {
   executorId: string
@@ -222,14 +207,9 @@ export interface ArtifactPathRef {
 }
 
 /**
- * Resolve a filesystem path to the artifact it belongs to (WS14-10).
- *
- * `.kleron/` is an ordinary directory to the file explorer, so an artifact
- * shows up there as a folder of opaque `vN` files. Recognising those paths is
- * what lets a click open the ArtifactPanel instead of dumping raw markup into
- * the editor. Matches the artifact directory itself, its `meta.json` and any
- * version file; anything nested deeper — or a malformed id — is not an
- * artifact and routes normally.
+ * Resolves a path to its artifact, so a click on an opaque `vN` file opens the ArtifactPanel
+ * instead of the editor. The artifact directory, its `meta.json` and version files match; anything
+ * nested deeper, or with a malformed id, routes as a plain file.
  */
 export function parseArtifactPath(filepath: string): ArtifactPathRef | null {
   const segments = filepath.replace(/\\/g, '/').split('/')

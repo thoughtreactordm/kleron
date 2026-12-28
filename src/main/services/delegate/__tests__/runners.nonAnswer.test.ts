@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { nonAnswerKind, requireAnswer } from '../runners'
 
-// WS2-24: replies the HTTP delegate runner must not report as a successful answer.
+// Replies the HTTP delegate runner must not report as a successful answer.
 
 describe('nonAnswerKind', () => {
   it.each([

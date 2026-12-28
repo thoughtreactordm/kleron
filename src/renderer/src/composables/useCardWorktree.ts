@@ -1,11 +1,6 @@
-// ---------------------------------------------------------------------------
-// Card ↔ worktree join (D3)
-// ---------------------------------------------------------------------------
-// Resolves a kanban card to its live worktree work by joining three stores: the
-// D1 binding (taskId → worktreeId), the worktree record, and the agent run. Both
-// the card's worktree badge and the popover's status line + bound-card actions
-// read from here, so the "what state is this card's work in" logic lives once.
-// ---------------------------------------------------------------------------
+// Resolves a kanban card to its live worktree work by joining three stores: the binding (taskId →
+// worktreeId), the worktree record and the agent run. The card's badge and popover both read from
+// here, so the state logic lives in one place.
 
 import { computed, unref, type ComputedRef, type Ref } from 'vue'
 import { isActiveRunStatus } from '@shared/agents/run'
@@ -19,7 +14,6 @@ import { useAgentRunsStore } from '../stores/agentRuns'
 /** Lifecycle state of a card's worktree work (the board filter's "Work" facet). */
 export type CardWorktreeState = KanbanCardWorkState
 
-/** Presentation metadata for a card's binding badge. */
 export interface CardBadge {
   label: string
   icon: string
@@ -44,7 +38,7 @@ export interface CardWorktree {
   isRunning: ComputedRef<boolean>
   isMergeReady: ComputedRef<boolean>
   state: ComputedRef<CardWorktreeState>
-  /** True when the card is a chat-only checkout (WS1-15), not a worktree bind. */
+  /** True when the card is a chat-only checkout, not a worktree bind. */
   isChatOnly: ComputedRef<boolean>
   /** The badge to render for the current binding, or null when unbound. */
   badge: ComputedRef<CardBadge | null>

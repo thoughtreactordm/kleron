@@ -1,10 +1,6 @@
-// ---------------------------------------------------------------------------
-// Settings sections — the tabs of the Settings screen
-// ---------------------------------------------------------------------------
-// Every setting's metadata `group` names one of these sections, so the sidebar,
-// the page headings and settings search all derive from this list plus
-// SETTINGS_METADATA instead of being maintained by hand in the renderer.
-// ---------------------------------------------------------------------------
+// Every setting's metadata `group` names one of these sections. The sidebar, page headings and
+// settings search derive from this list plus `SETTINGS_METADATA`, not from hand-maintained
+// renderer lists.
 
 export const SETTINGS_SECTION_CATEGORIES = [
   'App',
@@ -28,7 +24,6 @@ export interface SettingsSectionDef {
 }
 
 export const SETTINGS_SECTIONS = [
-  // ── App ──────────────────────────────────────────────────────────────────
   {
     id: 'general',
     label: 'General',
@@ -95,7 +90,6 @@ export const SETTINGS_SECTIONS = [
     keywords: 'extensions plugins'
   },
 
-  // ── Chat ─────────────────────────────────────────────────────────────────
   {
     id: 'chat',
     label: 'Chat',
@@ -120,7 +114,6 @@ export const SETTINGS_SECTIONS = [
     description: 'Documents agents publish into the git-tracked artifact store.'
   },
 
-  // ── Agents ───────────────────────────────────────────────────────────────
   {
     id: 'bridge',
     label: 'Agent Bridge (MCP)',
@@ -146,8 +139,8 @@ export const SETTINGS_SECTIONS = [
     category: 'Agents',
     description:
       'Pick a delegate model sized to each task, from routing profiles you define: one tier ladder and its tuning per profile, plus the decision transports that answer routing questions.',
-    // Profile fields are search entries of their own (RS14): naming them here would match
-    // every Routing entry and put a note on every profile for every field.
+    // Profile fields are search entries of their own: naming them here would match every Routing
+    // entry and put a note on every profile for every field.
     keywords: 'router routing delegate profiles jev decisions'
   },
   {
@@ -161,7 +154,6 @@ export const SETTINGS_SECTIONS = [
       'familiar familiars squad autonomous background agent domain domains pip orin nora maren sage cap caps allowance quota jobs built in'
   },
 
-  // ── Models & Providers ───────────────────────────────────────────────────
   {
     id: 'providers',
     label: 'Providers',
@@ -182,7 +174,6 @@ export const SETTINGS_SECTIONS = [
     keywords: 'ollama local models'
   },
 
-  // ── Workspace ────────────────────────────────────────────────────────────
   {
     id: 'editor',
     label: 'Editor',
@@ -233,7 +224,6 @@ export const SETTINGS_SECTIONS = [
     keywords: 'preview insights dev server browser'
   },
 
-  // ── Projects ─────────────────────────────────────────────────────────────
   {
     id: 'kanban',
     label: 'Kanban & Workstreams',

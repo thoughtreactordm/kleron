@@ -1,34 +1,9 @@
 #!/usr/bin/env node
 /* eslint-disable @typescript-eslint/explicit-function-return-type -- plain-JS dev script, same as seed-jumbo-chat.mjs */
 /**
- * Seed a throwaway Kleron test project, so features can be tried without
- * touching a real repo.
- *
- * Usage:
- *   npm run test-project                 # (re)creates ~/kleron-test-project
- *   npm run test-project -- <dir>        # somewhere else
- *
- * Re-running wipes and rebuilds the project. It only ever deletes a directory
- * that carries the `.kleron-test-project` marker this script writes, so it
- * cannot clobber a real repo. Open the result in Kleron as a space.
- *
- * The board, workstream and wiki are written through the app's own services
- * (KanbanService, WorkstreamService, WikiService), so the files always match
- * the current on-disk format. Run under vite-node, which loads the TS sources.
- *
- * What's in it:
- *   - a git repo with a little code and passing `typecheck`/`lint`/`test`
- *     scripts, plus `.kleron/checks.json` (the Verify column, WS43-3)
- *   - `spec-demo`: a spec with a decision table, headings with and without
- *     block ids, and a paragraph block id (anchors, WS43-2; chips, WS43-4)
- *   - workstream WS1 bound to that spec, and cards in every column whose
- *     specRefs cover each case: several cards on one decision, a case variant,
- *     a heading block, a paragraph block, an anchor written by ensureAnchor,
- *     a stale anchor (Missing anchors footer), a planning card citing its plan
- *     section (the plan excerpt in a planned card's agent context, WS43-5)
- *   - `notes`: a second doc linking into the spec (backlinks)
- *   - the card-status example widget (docs/widgets/examples) as a project
- *     widget, reading the board through the built-in `kleron.card` type
+ * Re-running wipes the target, but only a directory carrying the .kleron-test-project marker, so a
+ * real repo cannot be clobbered. Board, workstream and wiki are written through the app's own
+ * services so the on-disk format matches; it runs under vite-node to load the TS sources.
  */
 
 import fs from 'node:fs'
@@ -44,7 +19,6 @@ const MARKER = '.kleron-test-project'
 const target = path.resolve(process.argv[2] ?? path.join(os.homedir(), 'kleron-test-project'))
 const repo = path.resolve(import.meta.dirname, '..')
 
-// ── Safety: only ever replace our own project ────────────────────────────────
 if (fs.existsSync(target)) {
   if (!fs.existsSync(path.join(target, MARKER))) {
     console.error(
@@ -63,7 +37,6 @@ const write = (rel, content) => {
   fs.writeFileSync(file, content)
 }
 
-// ── Code ─────────────────────────────────────────────────────────────────────
 write(MARKER, 'Created by `npm run test-project` in the Kleron repo. Safe to delete.\n')
 write('.gitignore', 'node_modules/\n.kleron/local/\n')
 write(
@@ -153,13 +126,11 @@ process.exit(failed ? 1 : 0)
 `
 )
 
-// ── Widget: the card-status example, as a project widget ─────────────────────
 const example = path.join(repo, 'docs/widgets/examples/card-status')
 for (const file of fs.readdirSync(example)) {
   write(`.kleron/widgets/card-status/${file}`, fs.readFileSync(path.join(example, file)))
 }
 
-// ── .kleron ──────────────────────────────────────────────────────────────────
 const root = () => target
 const workstreams = new WorkstreamService(root)
 const kanban = new KanbanService(root, workstreams)
@@ -167,7 +138,7 @@ const wiki = new WikiService(root)
 
 await kanban.init()
 
-// What the setup banner would suggest for these scripts (WS43-3).
+// What the setup banner would suggest for these scripts.
 write(
   `.kleron/${CHECKS_FILE}`,
   serializeChecksFile(suggestChecksFile({ scripts, files: ['package.json'] }))
@@ -271,7 +242,6 @@ await card({
 })
 await card({ title: 'Tidy README', status: 'todo', priority: 'low', workstream: undefined })
 
-// ── Git ──────────────────────────────────────────────────────────────────────
 const git = (...args) => execFileSync('git', args, { cwd: target, stdio: 'pipe' })
 git('init', '-q', '-b', 'main')
 git('add', '-A')

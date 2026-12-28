@@ -1,7 +1,5 @@
-// routeLogDb.ts — electron-bound: the global route-log DB (WS23-9) at
-// userData/delegate/routes.db, with its own migrations. Global, not per-project
-// chat.db, because the daily budget spans projects. The store itself
-// (`./routeLog`) is electron-free.
+// Electron-bound: the global route-log DB at userData/delegate/routes.db, not per-project chat.db,
+// because the daily budget spans projects. The store (`./routeLog`) stays electron-free.
 
 import { app } from 'electron'
 import { createRequire } from 'module'
@@ -23,7 +21,6 @@ const routeLogSqlModules = import.meta.glob('./sql/*.sql', {
 let db: Database.Database | null = null
 let store: RouteLogStore | null = null
 
-/** The route log, opened (and migrated) on first use. */
 export function routeLogStore(): RouteLogStore {
   if (store) return store
   const file = path.join(app.getPath('userData'), 'delegate', 'routes.db')

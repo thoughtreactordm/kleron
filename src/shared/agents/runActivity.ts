@@ -1,17 +1,6 @@
-// ---------------------------------------------------------------------------
-// Tool-call counting for the Agents panel (WS9-27), shared so the parser
-// fixture tests in main count exactly the way the renderer store does.
-// ---------------------------------------------------------------------------
-//
-// Every brand announces a call as `agent:tool-use`, `agent:file-edit` or
-// `agent:shell-cmd`, and finishes it with `agent:tool-result` carrying
-// `isError`. Both share a `callId`, so a call counts once however many events
-// it produces. A result can arrive with no announcement (HTTP's rejected
-// arguments, Kiro's turn-end settle), so a result alone also counts as a call.
-//
-// Codex sets no call id, and repeats `agent:tool-use` across an item's phases,
-// so without an id only results count. Codex `web_search` has no result and is
-// therefore not counted.
+// A call's events share a `callId`, so each call counts once; a result with no announcement still
+// counts. Codex sets no call id and repeats `agent:tool-use` per phase, so only its results count,
+// and its `web_search`, which has none, isn't counted.
 
 import type { StreamEvent, StreamEventType } from '../streamEvents'
 

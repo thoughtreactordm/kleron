@@ -1,11 +1,6 @@
-// JS leave transition for a keyed card list (`<TransitionGroup :css="false">`).
-// Delete tints red, then collapses; a move or an intent-less leave (filter,
-// external refresh) fades and collapses. No enter or FLIP move — the animated
-// element must not carry a CSS transform transition, or Vue's TransitionGroup
-// will FLIP on reorder.
-//
-// A virtualized list should not use this: recycled row nodes are not the cards
-// that left. Board columns are the caller.
+// JS leave transition for a keyed card list. Deletes tint red then collapse; moves and intent-less
+// leaves fade and collapse. The animated element must not carry a CSS transform transition, or
+// TransitionGroup FLIPs on reorder. Not for virtualized lists.
 
 import { useKanbanStore, type KanbanCardExitIntent } from '@renderer/stores/kanban'
 

@@ -1,13 +1,12 @@
-// shared/familiar/connectors.ts — the chat app as Settings sees it
-// (spec-familiar-connectors §3.5, §5): the pairing code and the connection.
+// The chat app as Settings sees it: the pairing code and the connection.
 
-/** A `/pair` code waiting to be typed in the chat app (spec-familiar-connectors §3.5). */
+/** A `/pair` code waiting to be typed in the chat app. */
 export interface ConnectorPairCode {
   code: string
   expiresAt: number
 }
 
-/** Settings → Familiar → Chat app: the connection, the bot and the pairing (spec-familiar-connectors §5). */
+/** Settings → Familiar → Chat app: the connection, the bot and the pairing. */
 export interface FamiliarConnectorStatus {
   provider: 'discord' | 'telegram'
   state: 'off' | 'connecting' | 'connected' | 'error'

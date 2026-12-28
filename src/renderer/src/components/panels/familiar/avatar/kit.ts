@@ -1,7 +1,6 @@
 /**
- * Familiar avatar data (spec-familiar-avatar). Fourteen sculpted animals built
- * on depth layers (`ears`, `head`, `detail`) with shared kawaii cartoon eyes,
- * mouths, brows, fur ramps, and expressions.
+ * Familiar avatar data: fourteen sculpted animals built on depth layers (`ears`, `head`, `detail`)
+ * with shared kawaii cartoon eyes, mouths, brows, fur ramps, and expressions.
  */
 
 import type {
@@ -73,7 +72,6 @@ export type FamiliarAccentPart = 'eyes' | 'ears' | 'nose' | 'face' | 'spots' | '
  */
 export interface FamiliarAccentSpec {
   part: FamiliarAccentPart
-  /** The picker's name for the part. */
   label: string
   /** The fur-ramp stop the accent is painted at. Eyes use their iris colour instead. */
   stop?: FamiliarPaletteStop
@@ -81,7 +79,6 @@ export interface FamiliarAccentSpec {
   svg?: string
 }
 
-/** One animal: depth-layered geometry (`ears`, `head`, `detail`), face anchors, defaults, and accent. */
 export interface FamiliarSpecies {
   label: string
   accent: FamiliarAccentSpec
@@ -233,7 +230,6 @@ export const PAL: Readonly<Record<FamiliarFurColor, FamiliarPalette>> = {
   }
 }
 
-/** How a fur ramp maps to fur, shade, and outline stops. */
 export const TONES: Readonly<Record<FamiliarTone, FamiliarToneSpec>> = {
   pastel: { label: 'Pastel', fur: 300, shade: 400, line: 700 },
   soft: { label: 'Soft', fur: 400, shade: 500, line: 800 },

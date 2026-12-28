@@ -28,10 +28,9 @@ export function seedActivityFromMessages(
 }
 
 /**
- * Tracks a deterministic, first-person live one-liner for a Familiar's
- * currently running job chat. Seeds from already-hydrated `tool-use` parts in
- * `chatStore` on activation, updates in real time from `parser:event`, and
- * clears automatically when the job finishes or is no longer active.
+ * Tracks a deterministic, first-person live one-liner for a Familiar's running job chat. Seeds
+ * from already-hydrated `tool-use` parts in `chatStore` on activation, updates from
+ * `parser:event`, and clears when the job finishes or is no longer active.
  */
 export function useFamiliarLiveActivity(
   chatId: MaybeRefOrGetter<string | undefined>,

@@ -1,13 +1,9 @@
 import { useCommandRegistry } from '../useCommandRegistry'
 import { useOnboardingStore } from '@renderer/stores/onboarding'
 
-// ---------------------------------------------------------------------------
-// Onboarding commands
-// ---------------------------------------------------------------------------
 // Wires the palette commands `onboarding:start` (re-open the config wizard) and
-// `onboarding:feature-tour` (re-run the spotlight tour). Both work in any app
-// state (welcome or project open).
-// ---------------------------------------------------------------------------
+// `onboarding:feature-tour` (re-run the spotlight tour). Both work in any app state (welcome or
+// project open).
 
 export function useOnboardingCommands(): void {
   const onboarding = useOnboardingStore()

@@ -7,7 +7,6 @@ import { isProjectWidgetId } from '@shared/widgets'
 import type { WidgetScaffoldResult, WidgetScaffoldScope } from '@shared/widgetScaffold'
 
 export interface WidgetCreationOptions {
-  /** The HTML artifact to make a widget (§4.6 item 1). */
   artifact: { id: string; title: string; version?: number }
   name?: string
   scope?: WidgetScaffoldScope
@@ -18,8 +17,8 @@ export interface WidgetCreationOptions {
 }
 
 /**
- * "Make this a widget" (WS3-22): the modal drafts and creates the widget,
- * then this turns it on, opens its panel and offers its source for editing.
+ * Make this a widget: the modal drafts and creates the widget, then this turns it on, opens its
+ * panel and offers its source for editing.
  */
 export function useWidgetCreation(): {
   startWidgetCreation: (options: WidgetCreationOptions) => Promise<void>

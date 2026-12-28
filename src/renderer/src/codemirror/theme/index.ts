@@ -1,9 +1,6 @@
 /**
- * Native theme engine — chrome derived from the resolved theme tokens, syntax
- * from the curated palettes in `roles.ts`.
- *
- * `buildEditorTheme` is the one call that turns the resolved theme into the
- * extension held by every view's theme compartment.
+ * Barrel for the theme engine. `buildEditorTheme` is the one call that turns the resolved theme
+ * into the extension held by every view's theme compartment.
  */
 
 export { buildChromeTheme, type ChromeOptions } from './chrome'

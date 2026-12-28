@@ -1,13 +1,11 @@
-// Distill a chat (or one of its compaction checkpoints) into a wiki doc draft
-// (spec-chat-compaction CC8). Pure: main runs the model call, the renderer
-// shows the preview. The deterministic digest is the fallback when no model
-// answers, so the action always gives the user something to edit.
+// Distills a chat, or one of its compaction checkpoints, into a wiki doc draft. Pure: main runs
+// the model call and the renderer shows the preview. The deterministic digest is the fallback when
+// no model answers.
 
 import { normalizeWikiKey } from './wiki'
 import { clipTranscriptText } from './chatTranscript'
 import type { ChatMessagePart, ChatMessageRole } from './chat'
 
-/** What `chat:distillToWiki` takes. */
 export interface ChatDistillInput {
   conversationId: string
   /** A stored (HTTP/Ollama) checkpoint: distill the chat up to it, with its summary. */
@@ -33,7 +31,6 @@ export interface ChatDistillDraft {
   fallback?: boolean
 }
 
-/** The message fields a distill reads. */
 export interface DistillMessage {
   id: string
   role: ChatMessageRole
@@ -94,7 +91,6 @@ export function distillTranscript(messages: readonly DistillMessage[]): string {
       `${m.role === 'user' ? 'User' : 'Agent'}: ${clipTranscriptText(m.content, MESSAGE_CHARS)}`
     )
   }
-  // Keep the newest lines that fit.
   const kept: string[] = []
   let total = 0
   for (let i = lines.length - 1; i >= 0; i--) {
@@ -105,7 +101,6 @@ export function distillTranscript(messages: readonly DistillMessage[]): string {
   return kept.join('\n\n')
 }
 
-/** The prompt that turns a transcript into a wiki doc. */
 export function distillPrompt(input: {
   transcript: string
   chatTitle: string
@@ -141,13 +136,11 @@ export function distillPrompt(input: {
   return parts.join('\n\n')
 }
 
-/** Strip a fence the model wrapped the whole page in. */
 function unfence(text: string): string {
   const m = /^```(?:markdown|md)?\s*\n([\s\S]*?)\n```\s*$/.exec(text.trim())
   return m ? m[1] : text.trim()
 }
 
-/** Split a model's page into its `# Title` and the body below it. */
 export function parseDistillDraft(
   text: string,
   fallbackTitle: string

@@ -1,22 +1,7 @@
 /**
- * Go to definition, find all references, go to symbol.
- *
- * `clickToDefinition.ts` drives the first of those from the mouse; everything
- * it needs — resolving at an offset rather than the caret, and asking without
- * announcing the answer — is exported from here.
- *
- * These are the three commands the registry declared as `unavailable` when
- * WS15-4 landed; this module fills in their `run`. All three are asynchronous
- * and CodeMirror commands are not, so each returns `true` the moment it decides
- * it can handle the keystroke and finishes the work in the background.
- *
- * **Why cross-file navigation is installed rather than imported.** Opening a
- * file means `useEditorPanel`, which reaches `stores/code`, which imports
- * `commandRegistry`, which imports this module — a cycle. The previous engine
- * had the same problem and solved it by patching one of its services at startup;
- * the same shape works here without the private API: `useEditorCommands`
- * installs a host once at app init, and this module never learns what an editor
- * panel is.
+ * Go to definition, find references and go to symbol. Each command returns true as soon as it
+ * accepts the keystroke and finishes asynchronously. Cross-file opening goes through a host
+ * installed by useEditorCommands, since importing the editor panel here would be a cycle.
  */
 
 import { EditorView } from '@codemirror/view'
@@ -35,10 +20,6 @@ import {
   type FlatSymbol
 } from './protocol'
 
-// ---------------------------------------------------------------------------
-// The host
-// ---------------------------------------------------------------------------
-
 export interface NavigationHost {
   /** Open (or focus) `path` and reveal a 1-based line/column. */
   openLocation: (path: string, line: number, column: number) => void | Promise<void>
@@ -52,12 +33,8 @@ export function setNavigationHost(next: NavigationHost): void {
 }
 
 /**
- * Open the file a URI names, at its top.
- *
- * The hover tooltip's "Defined in …" footer uses this. It deliberately does not
- * take a position: the server gave a file, not a range, and guessing a line
- * would land the caret somewhere arbitrary. Go-to-definition remains the
- * precise route; this is the "just show me that file" one.
+ * Opens the file a URI names, at its top. No position on purpose: the server gave a file, not a
+ * range, and guessing a line would land the caret somewhere arbitrary.
  */
 export async function openUri(uri: string): Promise<void> {
   if (!host) {
@@ -67,10 +44,6 @@ export async function openUri(uri: string): Promise<void> {
   await host.openLocation(uriToPath(uri), 1, 1)
 }
 
-// ---------------------------------------------------------------------------
-// Shared plumbing
-// ---------------------------------------------------------------------------
-
 /** The document context a navigation command needs, or null when it cannot run. */
 function context(view: EditorView): LspDocumentInfo | null {
   const info = view.state.facet(lspDocument)
@@ -79,10 +52,8 @@ function context(view: EditorView): LspDocumentInfo | null {
 }
 
 /**
- * Where to ask about. Defaults to the caret because that is what a keyboard
- * command means by "here"; the mouse passes an offset instead, since a
- * modifier-click must resolve what is *under the pointer* without first
- * dragging the selection there.
+ * Position to ask about. Keyboard commands use the caret, but the mouse passes an offset so a
+ * modifier-click resolves what is under the pointer without first dragging the selection there.
  */
 function requestParams(
   view: EditorView,
@@ -118,7 +89,6 @@ function pick(view: EditorView, request: QuickPickRequest): boolean {
   return true
 }
 
-/** Move the caret to `range` in this view, or open the file that owns it. */
 async function reveal(
   view: EditorView,
   info: LspDocumentInfo,
@@ -144,13 +114,9 @@ async function reveal(
 }
 
 /**
- * One line of source per location, for the quick pick's second row.
- *
- * The current file comes from the view, so it reflects unsaved edits; other
- * files are read from disk, deduplicated by path and capped — "find all
- * references" on a widely-used symbol can name a hundred files, and a hundred
- * reads to decorate a list nobody will scroll to the bottom of is not a trade
- * worth making. Uncapped files simply show no preview.
+ * One line of source per location, for the quick pick's second row. The current file comes from
+ * the view, so unsaved edits show. Other files are read from disk, deduplicated and capped at 30,
+ * since a reference search can name a hundred files. Uncapped files show no preview.
  */
 const PREVIEW_FILE_LIMIT = 30
 
@@ -186,31 +152,23 @@ function fileLabel(path: string): string {
   return path.replace(/\\/g, '/').split('/').pop() ?? path
 }
 
-// ---------------------------------------------------------------------------
-// Go to definition
-// ---------------------------------------------------------------------------
-
 export function goToDefinition(view: EditorView): boolean {
   return definitionCommand(view)
 }
 
 /**
- * The same command, resolved at a document offset — what `clickToDefinition`
- * runs on a modifier-click. Returns false when there is no server behind this
- * view, which is how the click falls through to CodeMirror's own handling
- * (Ctrl-click adds a cursor) instead of appearing to do nothing.
+ * Resolves at a document offset, for a modifier-click. Returns false when no server backs this
+ * view, so the click falls through to CodeMirror's own handling (Ctrl-click adds a cursor) instead
+ * of appearing to do nothing.
  */
 export function goToDefinitionAt(view: EditorView, pos: number): boolean {
   return definitionCommand(view, pos)
 }
 
 /**
- * The locations at `pos`, or null when there is nothing to ask or nothing came
- * back.
- *
- * Silent by design: this is the probe behind the modifier-hover underline, and
- * a pointer crossing a comment must not raise the messages an invoked command
- * rightly does.
+ * Returns the locations at pos, or null when there is nothing to ask or nothing came back. Silent
+ * on purpose: this probes the modifier-hover underline, and a pointer crossing a comment must not
+ * raise messages an invoked command would.
  */
 export async function definitionsAt(view: EditorView, pos: number): Promise<LspLocation[] | null> {
   const info = context(view)
@@ -244,9 +202,8 @@ function definitionCommand(view: EditorView, pos?: number): boolean {
       say(view, 'No definition found')
       return
     }
-    // A single answer is the overwhelmingly common case and jumping straight
-    // there is the whole point of the command; several (a trait and its impls,
-    // an overload set) is a choice the user has to make.
+    // One answer jumps straight there, which is the point of the command. Several (a trait and its
+    // impls, an overload set) need a choice from the user.
     if (result.result.length === 1) {
       await reveal(view, info, result.result[0])
       return
@@ -260,10 +217,6 @@ function definitionCommand(view: EditorView, pos?: number): boolean {
 
   return true
 }
-
-// ---------------------------------------------------------------------------
-// Find all references
-// ---------------------------------------------------------------------------
 
 export function goToReferences(view: EditorView): boolean {
   const info = context(view)
@@ -328,10 +281,6 @@ async function showLocations(
     }
   })
 }
-
-// ---------------------------------------------------------------------------
-// Go to symbol in file
-// ---------------------------------------------------------------------------
 
 export function goToSymbol(view: EditorView): boolean {
   const info = context(view)

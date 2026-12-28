@@ -12,11 +12,9 @@ import {
 } from '@shared/ollamaRuntime'
 
 /**
- * The runtime for one request to `model` on `surface`. The caller passes the
- * global values it already reads for that surface; a profile entry overrides
- * them. Never rejects: unreadable settings mean no profile, and a failed probe
- * means nothing model-specific is clamped or sent. A per-job `override` beats
- * the profile.
+ * Resolves the runtime for one request to `model` on `surface`: a profile entry overrides the
+ * caller's fallbacks. Never rejects: unreadable settings mean no profile, and a failed probe means
+ * nothing model-specific is clamped or sent. A per-job `override` beats the profile.
  */
 export async function ollamaRuntimeFor(
   model: string,

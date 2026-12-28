@@ -13,10 +13,9 @@ vi.mock('@renderer/composables/useChatSend', async (importOriginal) => ({
   compactUnsupportedReason: () => (canCompact.value ? null : 'unsupported')
 }))
 
-// The chat panel's own a11y surface (WS49-3/5): a named composer, named
-// buttons, a polite live region that speaks turn boundaries, and a slash-command
-// typeahead driven from the composer's keyboard. The thread, sidebar and agent
-// bar are stubbed: they have their own tests and their own IPC.
+// The chat panel's own a11y surface: a named composer, named buttons, a polite live region that
+// speaks turn boundaries, and a slash-command typeahead driven from the composer's keyboard. The
+// thread, sidebar and agent bar are stubbed: they have their own tests.
 
 const CONV = 'conv-1'
 const SLASH = [
@@ -189,14 +188,12 @@ describe('Chat', () => {
     expect(chat.agentPickerRequest).toEqual({ key: CONV, nonce: beforeNonce + 1 })
     expect(composer.value).toBe('')
 
-    // `/effort high` updates composer effort directly.
     await type(composer, '/effort high')
     send().click()
     await settle()
     expect(chat.effortFor(CONV)).toBe('high')
     expect(composer.value).toBe('')
 
-    // `/rename` calls renameConversation with the new title.
     const renameSpy = vi.spyOn(chat, 'renameConversation').mockResolvedValue()
     await type(composer, '/rename Fix slash menu')
     send().click()

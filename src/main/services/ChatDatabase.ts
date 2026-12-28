@@ -62,7 +62,7 @@ function dbPathForProject(projectPath: string): string {
 
 const openDatabases = new Map<string, Database.Database>()
 
-/** The connection this process holds on `chat/<hash>/chat.db`, if it is open (WS20-13). */
+/** The connection this process holds on `chat/<hash>/chat.db`, if it is open. */
 export function openChatDbByHash(hash: string): Database.Database | undefined {
   return openDatabases.get(path.join(chatDbDir(hash), 'chat.db'))
 }
@@ -120,20 +120,17 @@ export function closeAllChatDatabases(): void {
   }
 }
 
-/** A cached statement for static SQL (WS48-5); dynamic SQL stays a plain `prepare`. */
+/** A cached statement for static SQL; dynamic SQL stays a plain `prepare`. */
 const stmt = (db: Database.Database, sql: string): Database.Statement =>
   cachedStatement<Database.Statement>(db, sql)
 
-// --- Moving conversations between project dbs ---
-
 /**
- * Every table holding a conversation's rows, parent first, with the filter that
- * selects them (`?` is a JSON array of conversation ids). message_parts drops
- * its AUTOINCREMENT `id`, which would collide with the target's own rows.
+ * Every table holding a conversation's rows, parent first, with the filter selecting them (`?` is
+ * a JSON array of ids). message_parts drops its AUTOINCREMENT `id` to avoid collisions.
  * task_worktrees is not moved: bindings need a project, so scratch has none.
  */
 const CONVERSATION_TABLES: Array<{ table: string; where: string; omit?: string[] }> = [
-  // Drop per-project group_id and handoff_from_id on cross-DB move so target FKs never fail (WS57-1, WS65-1).
+  // Drop per-project group_id and handoff_from_id on cross-DB move so target FKs never fail.
   {
     table: 'conversations',
     where: 'id IN (SELECT value FROM json_each(?))',
@@ -170,10 +167,9 @@ function columnsOf(db: SqlConnection, schema: string, table: string): string[] {
 }
 
 /**
- * Move conversations (row, messages, parts, runs) from the db file at
- * `sourceFile` into `target`, in one transaction: either all of them move or
- * none do. Ids missing from the source, or already in the target, are skipped.
- * Returns the ids moved.
+ * Move conversations (row, messages, parts, runs) from the db file at `sourceFile` into `target`
+ * in one transaction, so all move or none do. Ids missing from the source or already in the target
+ * are skipped. Returns the ids moved.
  */
 export function moveConversationRows(
   target: SqlConnection,
@@ -226,9 +222,8 @@ export function moveConversationRows(
 }
 
 /**
- * Move conversations from one project's chat.db into another's. Nothing calls
- * it since the Hub stopped adopting its chats into the space opened next
- * (spec-hub, open question 2); kept for the explicit "Move to space".
+ * Move conversations from one project's chat.db into another's. Nothing calls it now; it is kept
+ * for the explicit "Move to space" action.
  */
 export function adoptConversations(
   fromProject: string,
@@ -242,8 +237,6 @@ export function adoptConversations(
   getChatDatabase(fromProject)
   return moveConversationRows(getChatDatabase(toProject), sourceFile, ids)
 }
-
-// --- Conversations CRUD ---
 
 interface ConversationRow {
   id: string
@@ -260,14 +253,10 @@ interface ConversationRow {
   // Denormalized summary fields (012) — maintained by createMessage/deleteMessage.
   lastMessagePreview: string | null
   messageCount: number
-  // Chat group membership (025).
   group_id: string | null
-  // Spin-off provenance (026, WS65-1).
   handoff_from_id: string | null
   spin_off_source: string | null
-  // Compactions recorded (027, WS62).
   compaction_count?: number
-  // Where the agent last ran (029).
   placement?: string | null
 }
 
@@ -494,8 +483,8 @@ export function getAllConversations(projectPath: string): Conversation[] {
 
 export function getConversationSummaries(projectPath: string): ConversationSummary[] {
   const db = getChatDatabase(projectPath)
-  // Flat scan (WS20-4): messageCount/lastMessagePreview are denormalized columns
-  // maintained by createMessage/deleteMessage — no per-conversation aggregate.
+  // Flat scan: messageCount and lastMessagePreview are denormalized columns maintained by
+  // createMessage/deleteMessage, so there is no per-conversation aggregate.
   const rows = stmt(
     db,
     'SELECT * FROM conversations ORDER BY pinned DESC, updatedAt DESC'
@@ -598,8 +587,6 @@ export function pruneConversations(projectPath: string, maxCount: number): numbe
   return result.changes
 }
 
-// --- Chat Groups CRUD (WS57-1) ---
-
 interface ChatGroupRow {
   id: string
   name: string
@@ -677,7 +664,7 @@ export function getGroup(projectPath: string, id: string): ChatGroup | null {
   return row ? rowToChatGroup(row) : null
 }
 
-/** Case-insensitive lookup by name (used by MCP self-grouping reuse, WS57-3). */
+/** Case-insensitive lookup by name, used by MCP self-grouping reuse. */
 export function findGroupByName(projectPath: string, name: string): ChatGroup | null {
   const trimmed = name.trim()
   if (!trimmed) return null
@@ -688,7 +675,7 @@ export function findGroupByName(projectPath: string, name: string): ChatGroup | 
   return row ? rowToChatGroup(row) : null
 }
 
-/** Per-group conversation counts (used by MCP list tool, WS57-3). */
+/** Per-group conversation counts, used by the MCP list tool. */
 export function countGroupConversations(projectPath: string): Record<string, number> {
   const db = getChatDatabase(projectPath)
   const rows = stmt(
@@ -814,9 +801,8 @@ export function setConversationGroup(
 }
 
 /**
- * How a conversation is related to the one peeking at it (WS65-1/WS65-3):
- * `parent` is the chat it was spun off from, `spin-off` a chat spun off from it,
- * `group` another chat in the same Chat Group.
+ * How a conversation relates to the one peeking at it: `parent` is the chat it was spun off from,
+ * `spin-off` a chat spun off from it, `group` another chat in the same Chat Group.
  */
 export type PeekRelation = 'parent' | 'spin-off' | 'group'
 
@@ -943,8 +929,6 @@ export function hasPeekableConversations(projectPath: string, conversationId: st
   return row !== undefined
 }
 
-// --- Messages CRUD ---
-
 interface MessageRow {
   id: string
   conversationId: string
@@ -1027,7 +1011,6 @@ function insertMessageRow(
   })
 }
 
-/** Add `parts` to a message, numbered from `from`. */
 function insertParts(
   db: Database.Database,
   messageId: string,
@@ -1295,11 +1278,9 @@ export function getMessagesByConversation(
 }
 
 /**
- * Cursor-paged read (WS20-2). Selects the newest page first — walks
- * `(conversationId, sortOrder)` descending with `beforeSortOrder` as an
- * EXCLUSIVE upper bound — then reverses to ascending before returning.
- * Fetches limit+1 rows so `hasMore` costs no second query, and bounds the
- * parts load to just the page's message ids.
+ * Cursor-paged read: walks `(conversationId, sortOrder)` descending from the newest, with
+ * `beforeSortOrder` as an EXCLUSIVE upper bound, then reverses to ascending. Fetches limit+1 rows
+ * so `hasMore` needs no second query, and bounds the parts load to the page's message ids.
  */
 function getMessagesPage(
   db: Database.Database,
@@ -1381,11 +1362,9 @@ export function deleteMessage(projectPath: string, messageId: string): void {
 }
 
 /**
- * Fold a conversation's older messages into one summary (a Familiar's thread,
- * spec-familiar-squad R25): the folded messages go, and the summary takes the
- * first one's place. One transaction
- * (WS48-5): a crash part-way leaves the thread as it was, never with messages
- * folded and no summary, and the writes commit once instead of per message.
+ * Fold a conversation's older messages into one summary, which takes the first folded message's
+ * place. One transaction: a crash part-way leaves the thread as it was, never with messages folded
+ * and no summary, and the writes commit once.
  */
 export function compactConversationMessages(
   projectPath: string,
@@ -1403,9 +1382,8 @@ export function compactConversationMessages(
   })()
 }
 
-// --- Compaction checkpoints (spec-chat-compaction CC2, CC6) ---
-// Non-destructive, unlike compactConversationMessages above: a checkpoint
-// points at the last message it stands in for, and every message stays.
+// Non-destructive, unlike compactConversationMessages: a checkpoint points at the last message it
+// stands in for, and every message stays.
 
 interface CompactionCheckpointRow {
   id: string
@@ -1524,18 +1502,10 @@ export function incrementCompactionCount(projectPath: string, conversationId: st
   return row?.compaction_count ?? 0
 }
 
-// --- Full-text search ---
-
 /**
- * Turn arbitrary user/agent text into a valid FTS5 MATCH expression.
- *
- * Raw input cannot go straight to MATCH: `-` means NOT, `:` is a column filter
- * and `'` / `"` are string delimiters, so everyday queries (an apostrophe, a
- * branch name, a file path) raise `fts5: syntax error`. Quoting each
- * whitespace-separated token as a phrase makes every character literal while
- * keeping the implicit AND between tokens that callers expect. A path like
- * `src/main/platform/executable.ts` becomes one phrase whose tokens must appear
- * adjacently — exactly the match we want.
+ * Turn raw text into a valid FTS5 MATCH expression: `-`, `:` and quotes are FTS syntax, so
+ * everyday queries raise `fts5: syntax error`. Quoting each whitespace-separated token as a phrase
+ * keeps characters literal and the implicit AND between tokens.
  */
 function toFtsMatchQuery(raw: string): string {
   return raw
@@ -1591,8 +1561,6 @@ export function searchMessages(
 
   return rows
 }
-
-// --- Agent runs (C2) ---
 
 interface AgentRunRow {
   conversation_id: string
@@ -1655,12 +1623,8 @@ function rowToAgentRun(row: AgentRunRow): PersistedAgentRun {
 }
 
 /**
- * Insert or update a run aggregate. Keyed by (conversation_id, model) — one run
- * per conversation + model, so switching model mid-conversation upserts a
- * distinct run rather than overwriting the previous model's. The FK guards
- * against runs for conversations that aren't persisted yet — the renderer always
- * persists the conversation row before its run, but we ignore the rare FK miss
- * rather than throw so a transient ordering race never surfaces.
+ * Insert or update a run aggregate keyed by (conversation_id, model), so a model switch upserts a
+ * distinct run rather than overwriting the previous model's.
  */
 export function upsertAgentRun(projectPath: string, input: UpsertAgentRunInput): void {
   const db = getChatDatabase(projectPath)
@@ -1769,8 +1733,6 @@ export function getAllAgentRuns(projectPath: string): PersistedAgentRun[] {
   return rows.map(rowToAgentRun)
 }
 
-// --- Subagent runs ---
-
 interface SubagentRunRow {
   conversationId: string
   taskId: string
@@ -1778,10 +1740,11 @@ interface SubagentRunRow {
   updatedAt: number
 }
 
-/** Parses `data` back into `{ task, steps }`. Returns null on corrupt JSON —
- *  should never happen since `data` is only ever written by
- *  `upsertSubagentRun`, but a bad row is dropped rather than thrown, matching
- *  `parseComposerSelection`'s posture elsewhere in this file. */
+/**
+ * Parses `data` back into `{ task, steps }`, or returns null on corrupt JSON. That should never
+ * happen, since only `upsertSubagentRun` writes `data`; a bad row is dropped rather than thrown,
+ * as `parseComposerSelection` does in this file.
+ */
 function rowToSubagentRun(row: SubagentRunRow): PersistedSubagentRun | null {
   try {
     const parsed = JSON.parse(row.data) as {
@@ -1802,11 +1765,9 @@ function rowToSubagentRun(row: SubagentRunRow): PersistedSubagentRun | null {
 }
 
 /**
- * Insert or update a subagent's retained `{ task, steps }` snapshot. Keyed by
- * (conversationId, taskId) — mirrors upsertAgentRun's FK posture: the renderer
- * fires this from live parser events that don't gate on the conversation row
- * existing (e.g. a synthetic executor `exec-*` session has none), so a FK miss is
- * swallowed rather than thrown.
+ * Insert or update a subagent's `{ task, steps }` snapshot, keyed by (conversationId, taskId). The
+ * renderer fires this from live parser events that don't wait for the conversation row (an
+ * executor session never has one), so a FK miss is swallowed rather than thrown.
  */
 export function upsertSubagentRun(projectPath: string, input: UpsertSubagentRunInput): void {
   const db = getChatDatabase(projectPath)

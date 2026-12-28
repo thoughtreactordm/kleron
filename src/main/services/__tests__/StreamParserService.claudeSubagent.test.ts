@@ -1,16 +1,14 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { StreamEvent, TransportMode } from '../../../shared/streamEvents'
 
-// The parser module's only Electron-bound import is `broadcast` (used by the
-// manager class, not AgentParser). Stub it so importing the module stays
-// Electron-free ([[vitest-no-electron-stub]]).
+// The parser module's only Electron-bound import is `broadcast` (used by the manager class, not
+// AgentParser). Stub it so importing the module stays Electron-free.
 vi.mock('../windowBroadcast', () => ({ broadcast: () => {}, onBroadcast: () => () => {} }))
 
 const { ClaudeStreamParser: AgentParser } = await import('../ClaudeStreamParser')
 type AgentParserInstance = InstanceType<typeof AgentParser>
 
-/** Drive an AgentParser with raw NDJSON frames and collect every StreamEvent.
- *  Returns the parser too so tests can assert on `hasPendingBackgroundTasks()`. */
+/** Returns the parser too so tests can assert on `hasPendingBackgroundTasks()`. */
 function run(
   frames: object[],
   transportMode: TransportMode = 'stream-session'
@@ -28,17 +26,9 @@ function run(
   return { events, parser }
 }
 
-// ---------------------------------------------------------------------------
-// Frames trimmed and redacted from
-// docs/logs/claude-subagent-stream-capture-2026-09-17.ndjson (Claude Code CLI
-// 2.1.270, haiku, one backgrounded `Agent` subagent that computes 17*23).
-// Long signatures/uuids/usage noise stripped; structural fields (parent_tool_
-// use_id, subagent_type, task_description, task_type, prompt) kept verbatim.
-// Confirmed ordering from the real capture: task_started (line 8) precedes
-// the first tagged child message (line 13) — the child's own tool_use /
-// tool_result frames below are synthesized (the real subagent never called a
-// tool) using the same shape as the captured child text message.
-// ---------------------------------------------------------------------------
+// Frames trimmed from docs/logs/claude-subagent-stream-capture-2026-09-17.ndjson (Claude Code CLI
+// 2.1.270). task_started (line 8) precedes the first tagged child message (line 13). The child's
+// tool_use and tool_result frames are synthesized: the real subagent never called a tool.
 
 const PARENT_TOOL_USE = {
   type: 'assistant',
@@ -190,10 +180,9 @@ const RESULT = {
   result: "I've launched a subagent to calculate 17*23. Waiting for it to complete..."
 }
 
-// A plain `run_in_background` Bash task — shape adapted from
-// docs/bg-tasks/SPEC.md Appendix B (real capture of the earlier, non-subagent
-// spike). No `prompt` / `subagent_type` / `task_type: 'local_agent'` — must
-// stay byte-identical to pre-existing behavior.
+// A plain `run_in_background` Bash task, shape adapted from docs/bg-tasks/SPEC.md Appendix B. It
+// has no `prompt`, `subagent_type` or `task_type: 'local_agent'`, and must stay byte-identical to
+// pre-existing behavior.
 const BASH_TASK_STARTED = {
   type: 'system',
   subtype: 'task_started',
@@ -240,10 +229,9 @@ describe('AgentParser — Claude native subagent (Agent/Task) events', () => {
   })
 
   it('task-done keeps the label, toolUseId and prompt through the task_updated → task_notification ordering', () => {
-    // task_updated's terminal patch removes the task before task_notification
-    // arrives. The notification used to rebuild a stub whose LABEL was the
-    // result summary — persisted subagent rows carried the whole report as
-    // their label (observed 2026-09-22).
+    // task_updated's terminal patch removes the task before task_notification arrives. The
+    // notification must not rebuild a stub whose label is the result summary, or persisted
+    // subagent rows carry the whole report as their label.
     const { events } = run([TASK_STARTED, TASK_UPDATED, TASK_NOTIFICATION])
     const done = events.find((e) => e.type === 'agent:task-done')
     expect(done).toBeDefined()
@@ -325,13 +313,9 @@ describe('AgentParser — Claude native subagent (Agent/Task) events', () => {
   })
 
   it('does not register a synthesized task when a child message misses task_started (defensive, unverified path)', () => {
-    // No TASK_STARTED fed — CHILD_TEXT's parent_tool_use_id has no matching
-    // registry entry. Must still emit a step (best-effort visibility) without
-    // wedging the background-task registry: a permanently-registered
-    // synthetic entry would leave hasPendingBackgroundTasks() stuck true and
-    // every later `result` would wrongly emit turn:waiting instead of
-    // turn:end forever, since nothing keyed by the real CLI task_id would
-    // ever clear it.
+    // No TASK_STARTED is fed, so CHILD_TEXT matches no registry entry. It must still emit a step
+    // without a permanent synthetic entry: that would keep hasPendingBackgroundTasks() true, so
+    // every later result would emit turn:waiting instead of turn:end.
     const { events, parser } = run([CHILD_TEXT, RESULT])
     const update = events.find((e) => e.type === 'agent:task-updated')
     expect(update).toBeDefined()
@@ -390,10 +374,9 @@ describe('AgentParser — hasOpenTurn', () => {
 
 describe('AgentParser — turn:waiting / hasPendingBackgroundTasks with a backgrounded subagent', () => {
   it('parks the turn (turn:waiting) while the subagent is still running, then resolves on notification', () => {
-    // Result fires while the subagent has not yet completed (task_started
-    // only) — the real capture's subagent resolved before its parent's
-    // `result` line, so this ordering is synthesized to exercise the
-    // genuinely-long-running case the feature exists for.
+    // Result fires while the subagent has not yet completed (task_started only). The real capture
+    // resolved before its parent's `result` line, so this ordering is synthesized to exercise the
+    // long-running case.
     const { events, parser } = run([TASK_STARTED, RESULT])
     expect(parser.hasPendingBackgroundTasks()).toBe(true)
 
@@ -433,10 +416,9 @@ describe('AgentParser — turn:waiting / hasPendingBackgroundTasks with a backgr
   })
 })
 
-// A subagent the main agent resumes with `SendMessage`: the CLI reuses the
-// task_id, but the second `task_started` carries the SendMessage call's
-// tool_use_id while the resumed subagent's own messages stay tagged with the
-// ORIGINAL Agent call's id (shape from a Claude Code 2.1.319 recording).
+// A subagent the main agent resumes with `SendMessage`: the CLI reuses the task_id, but the second
+// `task_started` carries the SendMessage call's tool_use_id, while the resumed subagent's messages
+// stay tagged with the original Agent call's id.
 const RESUME_TASK_STARTED = {
   ...TASK_STARTED,
   tool_use_id: 'toolu_sendmsg1',
@@ -472,7 +454,6 @@ describe('AgentParser — a subagent resumed with SendMessage', () => {
     )
     expect(running.every((e) => e.backgroundTask?.id === 'task1')).toBe(true)
 
-    // The second finish clears the task.
     expect(events.filter((e) => e.type === 'agent:task-done')).toHaveLength(2)
     expect(parser.hasPendingBackgroundTasks()).toBe(false)
   })
@@ -495,10 +476,9 @@ describe('AgentParser — a subagent resumed with SendMessage', () => {
   })
 })
 
-// After an app restart the new parser never saw the subagent's first
-// `task_started`, so the resumed subagent's messages (tagged with the original
-// Agent call id) match no registered task and surface as an unregistered row.
-// The CLI's `background_tasks_changed` snapshot is what ends that row.
+// After an app restart the new parser never saw the first `task_started`, so the resumed
+// subagent's messages match no registered task and surface as an unregistered row. The CLI's
+// `background_tasks_changed` snapshot is what ends that row.
 describe('AgentParser — unregistered subagent rows and background_tasks_changed', () => {
   const snapshot = (...ids: string[]): object => ({
     type: 'system',
@@ -528,7 +508,6 @@ describe('AgentParser — unregistered subagent rows and background_tasks_change
     expect(closing.backgroundTask?.finishedAt).toBeTypeOf('number')
     expect(parser.hasPendingBackgroundTasks()).toBe(false)
 
-    // Closed once only: a later empty snapshot adds nothing.
     parser.feed(JSON.stringify(snapshot()) + '\n')
     expect(rowEvents()).toHaveLength(2)
   })

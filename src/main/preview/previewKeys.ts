@@ -1,19 +1,11 @@
-// ---------------------------------------------------------------------------
-// previewKeys — key names → CDP key events for the preview input tools (WS18-13).
-// ---------------------------------------------------------------------------
-//
-// `Input.dispatchKeyEvent` needs `key`, `code` and a Windows virtual key code
-// for the browser to treat a key as real: without the key code, Tab doesn't
-// move focus and Enter doesn't submit. This is the table `kleron_preview_press`
-// and `kleron_preview_type` resolve through.
-//
-// Electron-free so the table and the parsing are unit tested (previewKeys.test.ts).
+// `Input.dispatchKeyEvent` needs `key`, `code` and a Windows virtual key code for the browser to
+// treat a key as real: without the key code, Tab doesn't move focus and Enter doesn't submit. The
+// table is what `kleron_preview_press` and `kleron_preview_type` resolve through.
 
 export type KeyModifier = 'Alt' | 'Control' | 'Meta' | 'Shift'
 
 export const KEY_MODIFIERS: readonly KeyModifier[] = ['Alt', 'Control', 'Meta', 'Shift']
 
-/** CDP `modifiers` bitmask. */
 const MODIFIER_BITS: Record<KeyModifier, number> = { Alt: 1, Control: 2, Meta: 4, Shift: 8 }
 
 const MODIFIER_ALIASES: Record<string, KeyModifier> = {
@@ -32,7 +24,6 @@ export interface KeyDefinition {
   key: string
   code: string
   keyCode: number
-  /** The character the key commits, when it commits one. */
   text?: string
 }
 
@@ -110,9 +101,7 @@ export function resolveKey(name: string, shift = false): KeyDefinition | null {
 export interface ParsedKeyPress {
   definition: KeyDefinition
   modifiers: KeyModifier[]
-  /** CDP `modifiers` bitmask. */
   mask: number
-  /** Normalized label, e.g. "Shift+Tab". */
   label: string
 }
 

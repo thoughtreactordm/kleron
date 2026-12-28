@@ -15,8 +15,7 @@ import { chatPanelId } from '@shared/panelId'
 import type { ConversationSummary } from '@shared/chatDb'
 import type { SpaceEntry, SpaceId } from '@shared/spaces'
 
-// Regression tests for WS53-3 (Bug 1: cross-space chat bleed via openJobChat &
-// rapid space switching).
+// Regression tests for cross-space chat bleed via openJobChat and rapid space switching.
 
 const A = { path: '/projects/space-a', name: 'space-a' }
 const B = { path: '/projects/space-b', name: 'space-b' }
@@ -213,7 +212,6 @@ describe('openJobChat & cross-space chat guards (WS53-3)', () => {
 
   it('switches to the target space and waits for its grid to restore before opening the job chat', async () => {
     const { strip, squad } = mountStripAndSquad()
-    // Wait for registry mirror to load
     await settle()
 
     await app.openProject(A)
@@ -286,11 +284,9 @@ describe('openJobChat & cross-space chat guards (WS53-3)', () => {
     await chat.loadConversations()
     await settle()
 
-    // Explicit spaceId mismatch guard
     expect(await layout.openConversationPanel('conv-b-job', { spaceId: ID_B })).toBe('')
     // Implicit ownership guard via chat.spaceOfConversation
     expect(await layout.openConversationPanel('conv-b-job')).toBe('')
-    // Hub conversation guard
     expect(await layout.openConversationPanel('hub-thread-1')).toBe('')
     expect(a.panelIds()).not.toContain(chatPanelId('conv-b-job'))
     expect(a.panelIds()).not.toContain(chatPanelId('hub-thread-1'))

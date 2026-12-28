@@ -1,15 +1,8 @@
 /**
- * Length tokens, and the panel spacing derived from them.
- *
- * Dockview's `theme.gap` takes a px number, and main needs the mode for the
- * window chrome without reading CSS, so the tokens are parsed here, once, for
- * both processes (spec-spaced-panels S10).
- *
- * The override validator does not check a token's kind, so `lengthPx` is the
- * gate, applied when the theme resolves. It is strict: a non-negative number
- * with `px` or `rem`, or a bare zero, and nothing else. `banana`, `calc(...)`,
- * `em` and unitless non-zero numbers are reported unresolved and the theme's
- * own value is used instead, rather than some guessed length.
+ * Length tokens and the panel spacing derived from them, for both processes. `lengthPx` is the
+ * strict gate: a non-negative px or rem number, or a bare zero. Anything else, such as
+ * `calc(...)`, `em` or a unitless non-zero number, is unresolved and the theme's own value is
+ * used.
  */
 
 import type { ResolvedTokens } from './tokens'
@@ -26,10 +19,9 @@ const LENGTH = /^\s*(\d+(?:\.\d+)?|\.\d+)(px|rem)\s*$/i
 const BARE_ZERO = /^\s*(0+(?:\.0*)?|\.0+)\s*$/
 
 /**
- * A `length` token value in px, or null when it is not one: a non-negative
- * number with `px` or `rem`, or a bare zero. This is the one grammar every
- * length token is held to, at resolve time (`resolveTheme`) and by every
- * reader, so CSS and code never disagree about what a value means.
+ * A `length` token value in px, or null when it is not one: a non-negative number in px or rem, or
+ * a bare zero. This one grammar applies at resolve time and to every reader, so CSS and code agree
+ * on what a value means.
  */
 export function lengthPx(value: string | undefined): number | null {
   if (value === undefined) return null
@@ -40,12 +32,9 @@ export function lengthPx(value: string | undefined): number | null {
 }
 
 /**
- * The CSS a valid length token emits, or null when it is invalid.
- *
- * Length tokens are consumed through `calc()` (`--radius-xl:
- * calc(var(--kleron-shape-radius) * 3)`), where a bare `0` is a number rather
- * than a length and takes the whole ladder invalid with it. So zero is written
- * `0px`, and everything else valid is passed through trimmed.
+ * Length tokens are consumed through `calc()`, where a bare `0` is a number rather than a length
+ * and invalidates the whole ladder. So zero is written `0px`, and any other valid value is passed
+ * through trimmed.
  */
 export function normalizeLength(value: string): string | null {
   const px = lengthPx(value)
@@ -74,16 +63,15 @@ export function panelRadiusPx(tokens: ResolvedTokens): number {
   return (lengthPx(tokens.get('shape.radius')) ?? 0) * PANEL_RADIUS_STEPS
 }
 
-/** Spaced mode is derived from the gap, never stored beside it (S2). */
+/** Spaced mode is derived from the gap, never stored beside it. */
 export function isSpaced(tokens: ResolvedTokens): boolean {
   return panelGapPx(tokens) > 0
 }
 
 /**
- * The Panel spacing presets (spec §5.9): the Appearance control and the
- * `Panel Spacing: …` palette commands. Each writes its gap as the
- * `shape.panelGap` override; any other gap is a custom value, set in the
- * token editor.
+ * The Panel spacing presets: the Appearance control and the `Panel Spacing: …` palette commands.
+ * Each writes its gap as the `shape.panelGap` override; any other gap is a custom value, set in
+ * the token editor.
  */
 export const PANEL_SPACINGS = [
   { id: 'flush', label: 'Flush', px: 0 },

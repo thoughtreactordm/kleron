@@ -1,7 +1,6 @@
-// familiar/policy/connectors.ts — claude.ai connector tools by exact name
-// (spec-familiar §14.2). Connectors add tools without notice, so anything not
-// listed here is `unknown`, including Gmail's mailbox upkeep tools, which
-// §14.2 leaves without a class for now.
+// claude.ai connector tools, matched by exact name. Connectors add tools without notice, so
+// anything not listed is `unknown`, including Gmail's mailbox upkeep tools, which have no class
+// yet.
 
 import type { ActionClass } from './types'
 
@@ -51,7 +50,6 @@ const CONNECTOR_TOOLS: ConnectorTable = {
       'notion-show-advanced-analysis-next-steps'
     ],
     send: [
-      // comments and calendar
       'notion-create-comment',
       'notion-update-comment',
       'notion-delete-comment',
@@ -60,11 +58,9 @@ const CONNECTOR_TOOLS: ConnectorTable = {
       'notion-calendar-create-events',
       'notion-calendar-update-events',
       'notion-calendar-cancel-events',
-      // agent sessions
       'notion-spawn-session',
       'notion-send-message-to-session',
       'notion-stop-session',
-      // pages and databases (§6: "write to Notion")
       'notion-create-pages',
       'notion-update-page',
       'notion-move-pages',
@@ -76,7 +72,6 @@ const CONNECTOR_TOOLS: ConnectorTable = {
       'notion-delete-databases',
       'notion-create-view',
       'notion-update-view',
-      // files, folders and skills
       'notion-create-folder',
       'notion-update-folder',
       'notion-create-attachment',

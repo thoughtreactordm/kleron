@@ -1,11 +1,6 @@
-// familiar/squad/builtIns.ts — the Familiars Kleron ships (spec-familiar-squad §2,
-// R18, R29, U8, R35, R36; spec-squad-hardening SH1, SH2): Pip for Development
-// and Orin for Project management, on; Nora for App QA and design, Maren for
-// Docs and releases, and Sage, the Professor, who never changes code
-// (`code: false`), off.
-// These are their P1 files: P1 triggers are `agent-todo`, `schedule` and
-// messages, plus `agent-planning` on Orin (spec-spec-to-ship K8). The event triggers (`ci-failed`, `pr-activity`, …) come in P3. A
-// schedule's `section` is the playbook section its slot's job works (WS37-18).
+// Pip (Development) and Orin (Project management) are on; Nora, Maren and Sage are off, and Sage
+// never changes code (`code: false`). P1 triggers: `agent-todo`, `schedule` and messages, plus
+// `agent-planning` on Orin. A schedule's `section` is the playbook section its slot works.
 
 import type { FamiliarId } from '../../../shared/familiar/squad'
 
@@ -49,7 +44,7 @@ Once a week:
 - The work would touch something outside the card.
 `
 
-/** Orin's morning pass: the old Familiar's brief, whose schedule moves here (spec-familiar-squad §10.1). */
+/** Orin's morning pass: the brief's playbook section name. */
 export const ORIN_BRIEF_SECTION = 'Morning pass'
 
 const ORIN = `---

@@ -323,7 +323,7 @@ describe('ACP background task lifecycle (WS31-11)', () => {
       status: 'running'
     })
 
-    // Turn ends: preserved (WS31-13), task still live.
+    // Turn ends: preserved, task still live.
     expect(settleAcpTurn(state, taskCtx)).toEqual([])
     expect(state.backgroundTasks.get('run-1')?.label).toBe('Workflow a · 1/2 running')
 

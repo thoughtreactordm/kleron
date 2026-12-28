@@ -1,12 +1,6 @@
-// familiar/squad/squadSchedules.ts — schedule triggers (spec-familiar-squad §2,
-// §4, WS37-18). Each Familiar's `schedule:` is a source on the ported scheduler
-// (`../scheduler.ts`), whose state lives in squad.db. The scheduler fires each
-// slot once, across restarts and sleep. A slot queues one job per live space
-// that takes them (not one switched off, nor a plain folder with no git repo)
-// through `SquadHost.startJob`, which then goes through the usual caps, pause,
-// quota and allowance. Orin's morning pass is the exception (WS37-26, U34): it
-// queues one Hub job, the cross-space brief. Electron-free: the OS wake events
-// come in from squadMain.
+// Each slot fires once, across restarts and sleep, and queues one job per live space that takes it
+// (not one switched off or without a git repo) via `SquadHost.startJob`. Orin's morning pass is
+// the exception: one Hub job. Electron-free: OS wake events come from squadMain.
 
 import {
   HUB_JOB_SPACE,
@@ -34,7 +28,7 @@ export interface SquadSchedulesDeps {
    */
   canRunJobs?(spaceId: string): Promise<boolean>
   startJob(input: StartJobInput): Promise<Job>
-  /** Whether the squad or `familiar` is paused and should not fire schedules (SH3). */
+  /** Whether the squad or `familiar` is paused and should not fire schedules. */
   isPaused?(familiar: FamiliarId): boolean
   /** The zone slots are read in: the system's, as the Squad box's "Next" reads them. */
   timezone?: () => string
@@ -60,9 +54,8 @@ export class SquadSchedules {
   }
 
   /**
-   * Register the switched-on Familiars' schedules and drop the rest. A
-   * Familiar switched off keeps its source, inactive, so the slots it misses
-   * while off are skipped rather than caught up when it's back on.
+   * A Familiar switched off keeps its source, inactive, so the slots it misses while off are
+   * skipped rather than caught up when it's back on.
    */
   sync(): void {
     const want = new Map<string, { familiar: FamiliarId; schedule: string }>()

@@ -3,8 +3,8 @@ import { resolve } from 'path'
 import type { Plugin } from 'vite'
 
 /**
- * Packages that must stay out of the boot path (spec-codebase-hardening C1):
- * the Hub paints before any editor, terminal or maths surface opens.
+ * Packages that must stay out of the boot path: the Hub paints before any editor, terminal or
+ * maths surface opens.
  */
 const WATCHED = ['@xterm/', '@codemirror/', 'katex', '@iconify-json/', 'shiki', 'mermaid']
 
@@ -25,11 +25,9 @@ function packageOf(id: string): string | null {
 }
 
 /**
- * Opt-in bundle analysis for the renderer (`KLERON_BUNDLE_REPORT=1 npx
- * electron-vite build`). Writes `out/renderer-bundle-report.json` and prints
- * the boot closure: the entry chunk plus `App.vue`'s chunk (main.ts imports it
- * dynamically but at once), each followed through its static imports. That
- * closure is what loads before the Hub paints.
+ * Opt-in via KLERON_BUNDLE_REPORT=1 with npx electron-vite build. Writes
+ * out/renderer-bundle-report.json and prints the boot closure: the entry chunk plus App.vue's
+ * chunk (main.ts imports it dynamically but at once), each followed through static imports.
  */
 export function bundleReport(): Plugin {
   return {

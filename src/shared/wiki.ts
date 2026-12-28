@@ -1,15 +1,6 @@
-// ---------------------------------------------------------------------------
-// Wiki store — shared types
-// ---------------------------------------------------------------------------
-// The `.kleron/wiki/` vault: a git-tracked, Obsidian-compatible knowledge base
-// whose wikilinks resolve across BOTH wiki docs (`wiki/**/*.md`) and kanban
-// cards (`board/*.md`). These types are the contract shared by the main process
-// (WikiService, WikiWatcher, IPC, MCP tools) and the renderer (WikiPanel + the
-// markdown-it wikilink plugin).
-//
-// This module is intentionally free of Electron/Node imports so the wikilink
-// regex and types can be reused by the renderer.
-// ---------------------------------------------------------------------------
+// Shared wiki types and the wikilink regex for main and renderer. Wikilinks resolve across wiki
+// docs and kanban cards. Keep it free of Electron and Node imports so the renderer can reuse the
+// regex.
 
 /** Vault directory, relative to the project root. */
 export const WIKI_DIR = '.kleron/wiki'
@@ -24,17 +15,9 @@ export const PERSONAL_WIKI_FOLDER = 'personal'
 /** Renderer ⇆ main broadcast channel fired when the on-disk vault changes. */
 export const WIKI_CHANGED_CHANNEL = 'wiki:changed'
 
-// ── Wikilink regex (single source of truth) ─────────────────────────────────
-//
-// Matches `[[target]]`, `[[target|alias]]`, `[[target#heading]]` and
-// `[[target#heading|alias]]`. Capture groups:
-//   1 — target  (filename / card title / ULID; never contains `[`, `]`, `|`, `#`)
-//   2 — heading (optional, without the leading `#`)
-//   3 — alias   (optional display text, without the leading `|`)
-//
-// Reused verbatim by the watcher, MCP tools, and the renderer plugin (B2).
-// Because a global regex carries `lastIndex`, callers should mint a fresh one
-// via `createWikilinkRegex()` rather than sharing a single stateful instance.
+// Matches `[[target]]`, `[[target|alias]]`, `[[target#heading]]` and `[[target#heading|alias]]`;
+// target never contains `[`, `]`, `|` or `#`. Use a fresh `createWikilinkRegex()` per loop because
+// a global regex carries `lastIndex`.
 export const WIKILINK_PATTERN = String.raw`\[\[([^[\]|#]+?)(?:#([^[\]|]+))?(?:\|([^[\]]+))?\]\]`
 
 /** A fresh global wikilink regex (own `lastIndex`) for `matchAll`/`exec` loops. */
@@ -42,7 +25,6 @@ export function createWikilinkRegex(): RegExp {
   return new RegExp(WIKILINK_PATTERN, 'g')
 }
 
-/** A single `[[...]]` occurrence parsed out of markdown. */
 export interface WikiLink {
   /** Link target before any `#`/`|` (filename, card filename, card title, ULID). */
   target: string
@@ -50,11 +32,9 @@ export interface WikiLink {
   heading?: string
   /** Optional alias / display text (without the leading `|`). */
   alias?: string
-  /** The full matched `[[...]]` source text. */
   raw: string
 }
 
-/** Parse every wikilink occurrence out of a block of markdown, in document order. */
 export function parseWikilinks(text: string): WikiLink[] {
   const links: WikiLink[] = []
   const re = createWikilinkRegex()
@@ -72,19 +52,13 @@ export function parseWikilinks(text: string): WikiLink[] {
   return links
 }
 
-// ── Link resolution primitives (single source of truth) ─────────────────────
-//
-// Both the authoritative resolver (main: `WikiService.resolveTarget`) AND the
-// renderer's best-effort styling mirror (`useWikiIndex`) MUST share these — a
-// `[[Page Title]]` link is "resolved" iff its normalized key equals a node's
-// normalized filename/title key. When the two sides normalize differently they
-// disagree on broken-vs-resolved, which renders a valid link red ("Create").
+// Main's `WikiService.resolveTarget` and the renderer's `useWikiIndex` must both use these. A link
+// counts as resolved only when its normalized key equals a node's key; normalizing differently
+// renders valid links red as broken.
 
 /**
- * Normalize a link target / filename / title to a comparable slug key: lowercase
- * and collapse every run of non-alphanumerics to a single `-`, trimming edges.
- * So `[[Kleron Overview]]`, `kleron-overview`, and `Kleron  Overview!` all map to
- * the one key `kleron-overview`.
+ * Lowercases and collapses each run of non-alphanumerics to one `-`, trimming edges. So `[[Kleron
+ * Overview]]`, `kleron-overview` and `Kleron Overview!` all map to `kleron-overview`.
  */
 export function normalizeWikiKey(value: string): string {
   return value
@@ -108,14 +82,10 @@ export function isUlidPrefixMatch(target: string, taskId?: string): boolean {
   return taskId.toUpperCase().startsWith(t)
 }
 
-// ── Documents ───────────────────────────────────────────────────────────────
-
 /**
- * A wiki document. `name` is the vault-relative path WITHOUT the `.md`
- * extension (posix separators) — the stable identity a `[[name]]` link targets;
- * unlike a kanban card, a wiki doc's filename never changes on a title edit, so
- * links stay valid. `extra` preserves foreign frontmatter keys (Obsidian users
- * add their own) verbatim on round-trip.
+ * A wiki doc. `name` is the vault-relative path without the `.md` extension, with posix
+ * separators; it never changes on a title edit, so `[[name]]` links stay valid. `extra` keeps
+ * foreign frontmatter keys verbatim on round-trip.
  */
 export interface WikiDoc {
   name: string
@@ -149,9 +119,6 @@ export interface WikiDocUpdate {
   extra?: Record<string, unknown>
 }
 
-// ── Link index ──────────────────────────────────────────────────────────────
-
-/** Whether an index node is a wiki doc or a kanban card. */
 export type WikiNodeKind = 'wiki' | 'card'
 
 /**
@@ -167,7 +134,6 @@ export interface WikiIndexNode {
   title: string
   /** Cards only — the ULID. */
   taskId?: string
-  /** Absolute path on disk. */
   path: string
   /** ISO timestamp; the newest-wins tie-breaker in collision handling. */
   updated: string
@@ -183,7 +149,6 @@ export interface WikiIndexEntry {
 /** Which precedence tier a link resolved through. */
 export type WikiResolveVia = 'wiki-filename' | 'card-filename' | 'card-title' | 'ulid-prefix'
 
-/** The outcome of resolving a single link target. */
 export interface WikiResolveResult {
   /** `'broken'` when nothing matched; otherwise the matched node's kind. */
   status: WikiNodeKind | 'broken'
@@ -195,7 +160,6 @@ export interface WikiResolveResult {
   ambiguous?: WikiIndexNode[]
 }
 
-/** Forward (outlink) + reverse (backlink) maps plus unresolved targets. */
 export interface WikiLinkIndex {
   /** node id → resolved outbound target ids (deduped). */
   outlinks: Record<string, string[]>
@@ -205,15 +169,11 @@ export interface WikiLinkIndex {
   broken: Record<string, string[]>
 }
 
-/** One source node that links to a queried target, with the link occurrences. */
 export interface WikiBacklink {
   source: WikiIndexNode
   links: WikiLink[]
 }
 
-// ── Search ──────────────────────────────────────────────────────────────────
-
-/** A scored search hit over the vault. */
 export interface WikiSearchResult {
   name: string
   title: string

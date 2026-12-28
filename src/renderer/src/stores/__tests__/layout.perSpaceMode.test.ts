@@ -13,8 +13,8 @@ import {
 } from '../layoutStorage'
 import type { SerializedDockview } from 'dockview-core'
 
-// Per-space workspace mode persistence (WS56-4, spec-0-29-0-qol-and-fixes §3.7).
-// Kept in its own file because `useProjectLifecycle` callbacks are module-level.
+// Per-space workspace mode persistence. Kept in its own file because `useProjectLifecycle`
+// callbacks are module-level.
 
 const A = { path: '/projects/space-a', name: 'space-a' }
 const B = { path: '/projects/space-b', name: 'space-b' }

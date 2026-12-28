@@ -1,12 +1,6 @@
-// ---------------------------------------------------------------------------
-// Estimated run cost from catalog pricing (WS9-26).
-// ---------------------------------------------------------------------------
-//
-// Only Claude reports real USD. Every other token-reporting brand gets an
-// API-equivalent estimate: its tokens × the OpenRouter / Vercel Gateway catalog
-// rates for the same model. Main maps a run's model id to a catalog entry
-// (`catalogIdCandidates`); the renderer does the maths (`estimateRunCost`), so
-// nothing derived is persisted and prices refresh with the catalogs.
+// Estimated run cost from catalog pricing. Only Claude reports real USD. Other token-reporting
+// brands get an estimate from their model's OpenRouter or Vercel Gateway catalog rate. Main maps
+// the model to a catalog entry; the renderer computes the cost, so nothing derived is persisted.
 
 import type { CatalogModelInfo, CatalogModelPricing } from '../httpAgentic'
 import type { UsageSource } from '../streamEvents'
@@ -60,11 +54,9 @@ const CONTEXT_SUFFIX = /\[[^\]]*\]$/
 const DASHED_VERSION = /-(\d+)-(\d+)$/
 
 /**
- * Catalog ids that price a CLI model id, most exact first. Vendor-qualified ids
- * (`openai/gpt-5.4`) are tried as-is. Bare ids get their vendor from a known
- * prefix, then lose only suffixes that don't change the rate (effort tier,
- * snapshot date, context marker). An unknown vendor gives no candidates:
- * callers must match a candidate exactly, never fuzzily.
+ * Catalog ids that price a CLI model id, most exact first. Vendor-qualified ids are tried as-is;
+ * bare ids get a vendor from a known prefix, then lose only suffixes that don't change the rate.
+ * Unknown vendors yield no candidates, and callers must match exactly, never fuzzily.
  */
 export function catalogIdCandidates(model: string): string[] {
   const id = model.trim().toLowerCase()
@@ -122,10 +114,9 @@ interface EstimateLine {
 }
 
 /**
- * A run's tokens × its catalog rates, in USD; undefined when it can't be
- * estimated confidently: an unpriced source, no tokens, or cache tokens the
- * catalog has no rate for (cache reads are never billed at the input rate
- * unless the catalog says so, and no catalog does).
+ * A run's tokens × its catalog rates in USD, or undefined when it can't be estimated confidently:
+ * an unpriced source, no tokens, or cache tokens the catalog has no rate for. Cache reads are
+ * never billed at the input rate unless the catalog says so, and no catalog does.
  */
 export function estimateRunCost(
   tokens: RunTokens,

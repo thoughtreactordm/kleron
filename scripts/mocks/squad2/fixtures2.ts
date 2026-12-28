@@ -18,7 +18,7 @@ export const CECIL: MockFamiliar = {
   look: { species: 'cat', color: 'stone', eye: 'ink', tone: 'pastel' } as FamiliarLook
 }
 
-/** Professor's Familiar (R35): name and look are proposals. */
+/** Professor's Familiar. Name and look are proposals. */
 export const RYDIA: MockFamiliar = {
   id: 'rydia',
   name: 'Rydia',
@@ -27,7 +27,7 @@ export const RYDIA: MockFamiliar = {
   look: { species: 'fox', color: 'emerald', eye: 'amber', tone: 'soft' } as FamiliarLook
 }
 
-/** A custom Familiar drafted from a sentence (round A example). */
+/** A custom Familiar drafted from a sentence, as an example. */
 export const BRAM: MockFamiliar = {
   id: 'bram',
   name: 'Bram',

@@ -27,7 +27,6 @@ export interface GitRepoFailure {
 export type GitStatusResult =
   { ok: true; branch: string; isDirty: boolean } | { ok: false; failure: GitRepoFailure }
 
-/** The line of git's output that says what went wrong. */
 function headline(message: string): string {
   const lines = message
     .split(/\r?\n/)

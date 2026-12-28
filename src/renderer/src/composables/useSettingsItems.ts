@@ -56,10 +56,9 @@ export function itemsMatching(
 }
 
 /**
- * Wires a settings tab's `InventoryList` to item navigation (WS45-3): an
- * `openSettingsAt({ section, item, key })` request opens that row and scrolls `key`
- * (or the row's panel) into view. Search mode renders every matching tab at once, so
- * requests wait for the normal, single-tab view.
+ * Wires a settings tab's `InventoryList` to item navigation: an `openSettingsAt({ section, item,
+ * key })` request opens that row and scrolls `key` (or the row's panel) into view. Search mode
+ * renders every matching tab at once, so requests wait for the normal, single-tab view.
  */
 export function useSettingsItemTarget(
   section: SettingsSectionId,

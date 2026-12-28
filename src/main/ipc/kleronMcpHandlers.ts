@@ -7,11 +7,9 @@ import { handleIpc } from './typedIpc'
 
 export function registerKleronMcpHandlers(): void {
   /**
-   * True when the card is live but its tool call has already been released, so
-   * the decision will have to be replayed as a user turn. Asked BEFORE
-   * resolving, by callers whose transcript echo has to run pre-resolve (plan
-   * approval) — after the fact is too late to choose between echoing and
-   * resuming without double-posting.
+   * True when the card is live but its tool call was already released, so the decision must be
+   * replayed as a user turn. Ask BEFORE resolving, since callers that echo the transcript
+   * pre-resolve (plan approval) must choose between echoing and resuming without double-posting.
    */
   handleIpc('kleronMcp:isInteractionDetached', (_event, requestId: string) => {
     if (!requestId || !KleronMcpInteractionBroker.owns(requestId)) return false

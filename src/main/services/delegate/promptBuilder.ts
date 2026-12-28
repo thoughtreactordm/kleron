@@ -1,5 +1,5 @@
-// promptBuilder.ts — a delegate's system prompt and first message: the
-// preload laid out inside its byte budget, then the prompt. Electron-free.
+// A delegate's system prompt and first message: the preload laid out inside its byte budget, then
+// the prompt. Electron-free.
 import { DEFAULT_DELEGATE_COMMAND_ALLOWLIST, governedShellSummary } from './commandPolicy'
 import { DELEGATE_DEFAULTS, type PreloadDoc, type PreloadReport } from './runnerCore'
 
@@ -11,10 +11,9 @@ interface PreloadLayout {
 import { coreMarkerGrammarLines } from '../../adapters/http-agentic/tools/markerVerbTools'
 
 /**
- * Tokens of a fixed context window held back from the preload for the system
- * prompt, tool catalog, a few tool turns and the answer itself. 4096 leaves
- * roughly 1,600 for the system prompt and tool catalog and the rest for tool
- * turns and the answer; those figures are estimates, not measurements.
+ * Tokens of a fixed context window held back from the preload for the system prompt, tool catalog,
+ * tool turns and the answer. 4096 leaves roughly 1,600 for the system prompt and tool catalog;
+ * those figures are estimates, not measurements.
  */
 const PRELOAD_RESERVE_TOKENS = 4096
 
@@ -29,10 +28,9 @@ const PRELOAD_BYTES_PER_TOKEN = 3
 const PRELOAD_WRAPPER_MARGIN_BYTES = 1024
 
 /**
- * The preload byte budget for a run. With a fixed context window (Ollama
- * `num_ctx`) an over-budget prompt isn't rejected — Ollama silently drops its
- * FRONT, which is exactly where the system prompt and preload sit. So the budget
- * shrinks to what fits; `formatPreload` then truncates and names what it dropped.
+ * The preload byte budget for a run. With a fixed context window (Ollama `num_ctx`), an
+ * over-budget prompt is not rejected: Ollama silently drops its front, where the system prompt and
+ * preload sit. So the budget shrinks to fit, and `formatPreload` names what it dropped.
  */
 export function preloadBudgetBytes(numCtx?: number): number {
   if (typeof numCtx !== 'number' || numCtx <= 0) return DELEGATE_DEFAULTS.maxPreloadBytes
@@ -41,11 +39,10 @@ export function preloadBudgetBytes(numCtx?: number): number {
 }
 
 /**
- * The delegate's system prompt. File writes ride `writable` (off unless the call
- * passed `needs: ['write']`); shell access rides `allowBash` (off by default).
- * The prompt says so explicitly rather than letting the model burn iterations on
- * a refused tool. Tool-less models (`useMarkers`) are also taught the core marker
- * grammar — the only way they can act — with the write verbs omitted when read-only.
+ * File writes ride `writable` (off unless the call passed `needs: ['write']`) and shell access
+ * rides `allowBash`. The prompt states both so the model does not burn iterations on a refused
+ * tool. Tool-less models (`useMarkers`) get the core marker grammar, with write verbs omitted when
+ * read-only.
  */
 export function delegateSystemPrompt(
   allowBash: boolean,
@@ -84,11 +81,10 @@ export const TOOLLESS_SYSTEM_PROMPT =
   'tools: answer from the text in the request alone, as a single concise reply.'
 
 /**
- * Format preloaded docs into one leading context block, capped at
- * `maxPreloadBytes` total (later docs are dropped / truncated once the budget is
- * spent). Dropped docs are named so the delegate can read them with its tools
- * instead of silently working without them. Returns '' when there is nothing to
- * preload. Pure — shared by both runners.
+ * Formats preloaded docs into one leading context block capped at `maxPreloadBytes`; later docs
+ * are dropped or truncated once the budget is spent. Dropped docs are named so the delegate can
+ * read them with its tools. Returns '' when there is nothing to preload. Pure, shared by both
+ * runners.
  */
 export function formatPreload(
   docs: PreloadDoc[] | undefined,
@@ -132,10 +128,9 @@ function layoutPreload(docs: PreloadDoc[] | undefined, maxBytes: number): Preloa
 }
 
 /**
- * Compose a delegate's user message from optional preloaded docs and the task
- * prompt under a single total byte cap. The prompt is reserved first (plus a
- * small fixed margin for `formatPreload`'s headers and truncation notice) so a
- * large preload never pushes the task itself past the transport's limit.
+ * Composes a delegate's user message from optional preloaded docs and the task prompt under one
+ * total byte cap. The prompt is reserved first, plus a small margin for `formatPreload`'s headers
+ * and truncation notice, so a large preload never pushes the task past the transport's limit.
  */
 export function composeDelegateMessage(
   docs: PreloadDoc[] | undefined,

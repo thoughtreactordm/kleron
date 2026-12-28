@@ -21,15 +21,14 @@ function open(): JsonFileStore<AppStore> {
   if (is.dev) seedDevFromPackaged(filePath)
   instance = new JsonFileStore(filePath, defaults, appStoreFields)
 
-  // WS29-1: the Explorer's AI filter was removed; drop the views it saved.
+  // The Explorer's AI filter was removed, so drop the views it saved.
   instance.delete('insights.savedViews')
   return instance
 }
 
 /**
- * Until WS16-23 dev builds read and wrote the packaged profile's file. The
- * first dev launch after that fix starts from a copy of it, so recent
- * projects and saved workspaces don't vanish; from then on the two diverge.
+ * The first dev launch copies the packaged profile's file, so recent projects and saved workspaces
+ * carry over. After that the dev and packaged files diverge.
  */
 function seedDevFromPackaged(devPath: string): void {
   const userData = path.dirname(devPath)

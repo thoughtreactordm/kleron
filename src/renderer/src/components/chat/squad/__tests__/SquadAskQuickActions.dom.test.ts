@@ -125,11 +125,9 @@ describe('SquadJobLine inline ask quick-reply chips (WS54-5)', () => {
 
     expect(actAskSpy).toHaveBeenCalledWith({ id: 'ask-1', action: 'do' })
 
-    // Chips disappear once the ask is resolved and refreshed
     expect(buttons()).not.toContain('Delete')
     expect(buttons()).not.toContain('Keep')
 
-    // User's choice is reflected in the thread flow with squad-ask-answer context
     const messages = useChatStore().getMessagesFor(CONV_ID)
     expect(messages).toHaveLength(1)
     expect(messages[0].role).toBe('user')
@@ -203,7 +201,6 @@ describe('SquadJobLine inline ask quick-reply chips (WS54-5)', () => {
     expect(actAskSpy).toHaveBeenCalledWith({ id: 'ask-pb', action: 'do' })
     wrapper.unmount()
 
-    // Batched doc-edit asks render Apply all (2) and Dismiss all
     const actManySpy = vi.fn(async () => ({ succeeded: ['ask-1', 'ask-2'], failed: [] }))
     stubWindowApi({
       spacesList: async () => [],

@@ -1,18 +1,6 @@
-// =============================================================================
-// Verify flow (spec-kanban-v2 V11)
-// =============================================================================
-// A card that enters In Review on a project with checks runs its project's
-// checks in-place (no separate Verify column). Pass: stays in In Review and
-// releases its chat checkout. Fail: back to the author with the digest — a
-// squad job gets it as its next brief, a chat as a follow-up turn — and the
-// card returns to In Progress. After VERIFY_MAX_FAILURES in a row the digest
-// stops going back: a squad job is stuck (its tries run out), and a chat gets
-// the same three ways out.
-//
-// Every way in — `kleron_task_in_review`, a drag into In Review, a squad job's
-// finish — is a move into the column, so `start` is the one entry point.
-// Electron-free: main wires the deps in `./index.ts`.
-// =============================================================================
+// Verify flow: checks run when a card enters In Review, and every way in is that move, so `start`
+// is the one entry point. Pass releases its chat checkout. Fail sends the digest to the author and
+// moves the card to In Progress, until VERIFY_MAX_FAILURES in a row.
 import {
   isFailedResult,
   VERIFY_MAX_FAILURES,
@@ -30,25 +18,22 @@ export const TODO_STATUS = 'todo'
 /** The squad's side of a card it is working (registered while the squad runs). */
 export interface VerifySquadHook {
   /**
-   * The job behind `cardId`, and its worktree, or null when no squad job owns it.
-   * `running: true` means the Familiar is still mid-turn; VerifyFlow defers until it settles (SH10).
-   * `chatId` is the squad job's own conversation id, used to distinguish it from a chat that took over.
+   * The job behind `cardId` and its worktree, or null when no squad job owns it. `running: true`
+   * means the Familiar is still mid-turn, so VerifyFlow defers. `chatId` is the job's own
+   * conversation, to tell it from a chat that took over.
    */
   jobFor(
     pmRoot: string,
     cardId: string
   ): { jobId: string; dir: string | null; running?: boolean; chatId?: string | null } | null
-  /** Checks passed: reset check-failure retry count on the squad job (SH10). */
+  /** Checks passed: reset check-failure retry count on the squad job. */
   passed?(jobId: string): void
   /** Checks failed: the job takes the digest as its next brief, or is stuck when its tries run out. */
   failed(jobId: string, digest: string): void
 }
 
 export interface VerifyStartOptions {
-  /**
-   * Fallback conversation to receive failure/cancel/error notices when the card has no
-   * binding (e.g. an unbound chat moved it via MCP). Routes results without assigning the card.
-   */
+  /** Gets the notices when the card has no binding (an unbound chat moved it), without assigning it. */
   fallbackConversationId?: string | null
 }
 
@@ -64,9 +49,9 @@ export type VerifyStartHandle =
   | { kind: 'deferred'; jobId: string }
 
 export interface VerifyFlowDeps {
-  /** Start a check run and return its runId immediately (preferred over `run`). */
+  /** Preferred over `run`: returns the runId before the run settles. */
   start?(req: CheckRunRequest): CheckRunHandle
-  /** Fallback for callers/tests that only supply a settled CheckRun promise. */
+  /** For callers and tests that only have a settled run's promise. */
   run?(req: CheckRunRequest): Promise<CheckRun>
   board(pmRoot: string): {
     getCard(id: string): Promise<KanbanCard | null>
@@ -76,18 +61,16 @@ export interface VerifyFlowDeps {
   verifies(pmRoot: string): boolean
   /** The chat working `cardId` and the folder it works in, or null. */
   chatFor(pmRoot: string, cardId: string): { conversationId: string; dir: string | null } | null
-  /** Folder for a fallback conversation when the card has no binding. */
   chatDir?(pmRoot: string, conversationId: string): string | null
-  /** Look up a persisted or in-memory run by id (for kicking back cancelled runs). */
   getRun?(pmRoot: string, runId: string): CheckRun | null
-  /** Where a card with no worktree or chat folder verifies (K46). */
+  /** Where a card with no worktree or chat folder verifies. */
   defaultDir(pmRoot: string): string
   /** The card reached In Review: release its chat checkout. */
   reachedReview(card: KanbanCard, pmRoot: string): void
   /** Hand a chat's card back to the user: no more bounces into that chat. */
   releaseChat(pmRoot: string, cardId: string, conversationId: string): void
   toChat(event: VerifyChatEvent): void
-  /** A run that could not start: say why (the card stays in Verify). */
+  /** A run that could not start: say why (the card stays in In Review). */
   notify(title: string, description: string): void
 }
 
@@ -114,7 +97,7 @@ interface ActiveVerifyEntry {
 }
 
 interface DeliveryClaim {
-  /** Follow-up bounce held back while claimed; flushed once if the claim is released after settle. */
+  /** Held back while claimed; sent once if the claim is released after the run settles. */
   pendingEvent: VerifyChatEvent | null
 }
 
@@ -126,21 +109,20 @@ export class VerifyFlow {
   private squad: VerifySquadHook | null = null
   /** Cards whose run is in flight: a second move in joins the same handle. */
   private readonly activeRuns = new Map<string, ActiveVerifyEntry>()
-  /** In-flight entries indexed by handle runId for claim coordination. */
   private readonly activeByRunId = new Map<string, ActiveVerifyEntry>()
-  /** In-call delivery claims keyed by handle runId (C5 exactly-once delivery). */
+  /** By runId: a waiting tool call delivers the result, so the chat doesn't get it twice. */
   private readonly claims = new Map<string, DeliveryClaim>()
-  /** Synthetic runId counter when deps.start is absent or throws synchronously. */
+  /** For made-up runIds when `deps.start` is absent or throws. */
   private fallbackRunSeq = 0
-  /** Cards whose verify run was deferred while a squad job was still running (SH10). */
+  /** Cards whose verify run was deferred while a squad job was still running. */
   private readonly deferred = new Map<string, { pmRoot: string; cardId: string }>()
   /** Chat cards' failures in a row (squad jobs count theirs as tries). */
   private readonly streaks = new Map<string, number>()
   /** Chat cards past VERIFY_MAX_FAILURES, waiting on one of the three ways out. */
   private readonly stuck = new Map<string, Stuck>()
-  /** User-cancelled verify runs kept in memory so kickBack can route notices even for fallback chats. */
+  /** Kept so `kickBack` can still notify a fallback chat, which has no binding to look up. */
   private readonly cancelledRuns = new Map<string, CancelledVerifyRun>()
-  /** In-flight verify runIds flagged to kick back to In Progress on user cancel (single chat notice). */
+  /** Runs to kick back on cancel, so the chat gets one notice instead of two. */
   private readonly pendingKickBacks = new Set<string>()
 
   constructor(private readonly deps: VerifyFlowDeps) {}
@@ -160,7 +142,7 @@ export class VerifyFlow {
 
   /**
    * Claim in-call delivery for `runId` so `settle()` holds back the follow-up chat message
-   * while the tool call waits (C5). Returns false if already claimed or already delivered.
+   * while the tool call waits. Returns false if already claimed or already delivered.
    */
   claimDelivery(runId: string): boolean {
     if (this.claims.has(runId)) return false
@@ -169,14 +151,13 @@ export class VerifyFlow {
     return true
   }
 
-  /** Confirm the caller delivered the settled result in-call, dropping any held follow-up. */
+  /** The caller delivered the result itself: drops any held follow-up. */
   confirmDelivery(runId: string): void {
     this.claims.delete(runId)
   }
 
   /**
-   * Release an in-call delivery claim on timeout or request abort. If the run already settled
-   * with a held-back follow-up message before release, emit that follow-up message once now.
+   * The tool call timed out or was aborted: sends the held follow-up if the run already settled.
    */
   releaseDelivery(runId: string): void {
     const claim = this.claims.get(runId)
@@ -189,7 +170,7 @@ export class VerifyFlow {
     }
   }
 
-  /** Run a verification that was deferred while `jobId` was still running (SH10). */
+  /** Run a verification that was deferred while `jobId` was still running. */
   resumeDeferred(jobId: string): VerifyStartHandle | null {
     const pending = this.deferred.get(jobId)
     if (!pending) return null
@@ -197,7 +178,7 @@ export class VerifyFlow {
     return this.start(pending.pmRoot, pending.cardId)
   }
 
-  /** Whether finishing a card in `pmRoot` goes through Verify (K42: only with checks.json). */
+  /** Whether finishing a card in `pmRoot` goes through Verify: only with checks.json. */
   verifies(pmRoot: string | null | undefined): boolean {
     if (!pmRoot) return false
     try {
@@ -209,10 +190,9 @@ export class VerifyFlow {
   }
 
   /**
-   * A card moved into Verify: run its checks in its owner's folder — the
-   * squad job's worktree, else its chat's folder, else the checkout (K46).
-   * Returns an active handle (newly started, queued, or joined) or a deferred handle
-   * when waiting on a running squad job.
+   * A card moved into In Review runs its checks in its owner's folder: the squad job's worktree,
+   * else its chat's folder, else the checkout. Returns an active handle (new, queued or joined), or
+   * a deferred one while a squad job is still running.
    */
   start(pmRoot: string, cardId: string, opts?: VerifyStartOptions): VerifyStartHandle {
     const key = keyOf(pmRoot, cardId)
@@ -352,10 +332,7 @@ export class VerifyFlow {
     }
   }
 
-  /**
-   * Flag an active verify run so user cancellation immediately moves the card to
-   * In Progress and emits a single `kicked-back` notice instead of `cancelled` (C10).
-   */
+  /** Makes a cancel move the card to In Progress, with one `kicked-back` notice, not `cancelled`. */
   markKickBackOnCancel(runId: string): void {
     this.pendingKickBacks.add(runId)
   }
@@ -397,7 +374,7 @@ export class VerifyFlow {
         }
         return { run, outcome: 'cancelled' }
       }
-      // C10: user cancel leaves the card in In Review by default and notifies the owning chat.
+      // A user cancel leaves the card in In Review by default and notifies the owning chat.
       this.rememberCancelled(run.id, { pmRoot, cardId, cardTitle: card.title, owner })
       if (owner.kind === 'chat') {
         this.deps.toChat({
@@ -474,9 +451,8 @@ export class VerifyFlow {
   }
 
   /**
-   * C10: move a user-cancelled verify run's card from In Review back to In Progress
-   * and notify the owning chat. Returns false if the run isn't a cancelled verify run
-   * or its card is no longer in In Review.
+   * Moves a user-cancelled run's card back to In Progress and notifies its chat. False if the run
+   * isn't a cancelled verify run or the card has left In Review.
    */
   async kickBack(pmRoot: string, runId: string): Promise<boolean> {
     let cardId: string | null = null
@@ -514,10 +490,9 @@ export class VerifyFlow {
   }
 
   /**
-   * One of a stuck chat card's ways out (K49, U17): a hint and retry sends the
-   * digest again with your hint and a fresh run of tries; Take over hands the
-   * card to you in In Progress; To Do moves it there. Both of those release the
-   * chat, so later runs don't bounce into it.
+   * One of a stuck chat card's three ways out: a hint and retry sends the digest again with your
+   * hint and a fresh run of tries; Take over hands the card to you in In Progress; To Do moves it
+   * there. Both release the chat, so later runs don't bounce into it.
    */
   async resolveStuck(input: VerifyStuckInput): Promise<void> {
     const key = keyOf(input.pmRoot, input.cardId)

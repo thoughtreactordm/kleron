@@ -1,7 +1,6 @@
 <template>
   <div class="wiki-read-view flex h-full min-h-0 flex-col overflow-hidden">
     <div class="flex min-h-0 flex-1 overflow-hidden">
-      <!-- Left-rail frontmatter metadata -->
       <Transition name="wiki-aside-l">
         <WikiFrontmatter
           v-if="showMeta"
@@ -9,7 +8,6 @@
         />
       </Transition>
 
-      <!-- Rendered document -->
       <MarkdownViewer
         ref="viewerRef"
         :content="docBody"
@@ -18,7 +16,6 @@
         @wikilink-click="onWikilinkClick"
       />
 
-      <!-- Right-rail TOC -->
       <Transition name="wiki-aside-r">
         <div
           v-if="showToc"
@@ -136,12 +133,9 @@ useIpcListener(
   onlyShown(() => void loadDoc())
 )
 
-// ── Scroll position memory ──────────────────────────────────────────────────
-// The reader is remounted per doc (keyed in WikiPanel), so this instance owns a
-// single doc's scroll. We persist the offset per project + doc and restore it
-// once the body has laid out — restoring before layout lands at 0 or the wrong
-// spot. autoResetScroll is disabled on the viewer so its scroll-to-top doesn't
-// clobber the restored offset.
+// The reader remounts per doc (keyed in WikiPanel), so each instance owns one doc's scroll.
+// Offsets are saved per project and doc, restored after layout (earlier restores land at 0 or the
+// wrong spot). autoResetScroll is disabled on the viewer so its scroll-to-top can't clobber it.
 const scrollContainer = computed<HTMLElement | null>(() => viewerRef.value?.scrollEl ?? null)
 let scrollRestored = false
 let saveTimer: ReturnType<typeof setTimeout> | null = null
@@ -189,10 +183,9 @@ watch(scrollContainer, (el, prev) => {
   el?.addEventListener('scroll', onScroll, { passive: true })
 })
 
-// A Dockview tab switch keeps this component mounted but detaches/re-attaches the
-// panel DOM, which resets the scroll container to 0 without any remount or content
-// re-render. Capture the offset as the panel goes inactive (still attached here)
-// and re-apply it once it becomes active again.
+// A Dockview tab switch keeps this component mounted but detaches and re-attaches the panel DOM,
+// resetting the scroll container to 0 with no remount. Capture the offset as the panel goes
+// inactive (still attached here) and re-apply it once it is active again.
 watch(
   () => props.panelActive,
   (active) => {
@@ -209,7 +202,6 @@ onBeforeUnmount(() => {
   if (scrollRestored) persistScroll()
 })
 
-// ── Wikilink click delegation ──────────────────────────────────────────────
 function buildWikiPath(name: string): string {
   const root = appStore.currentProject?.path ?? ''
   return `${root}/${WIKI_DIR}/${name}.md`
@@ -245,8 +237,8 @@ async function onWikilinkClick(target: string, meta: WikilinkClickMeta): Promise
 
 function fire(path: string, title: string | undefined, meta: WikilinkClickMeta): void {
   if (!path) return
-  // Middle-click (Q5) leaves this tab where it is: focus or open the doc in a
-  // tab of its own, or in a new Wiki panel with Shift.
+  // Middle-click leaves this tab where it is: focus or open the doc in a tab of its own, or in a
+  // new Wiki panel with Shift.
   if (meta.aux) openWiki(path, { newPanel: meta.aux.newPanel })
   else if (meta.ctrlKey) emit('navigate-new-tab', path, title)
   else emit('navigate', path, title)
@@ -254,12 +246,11 @@ function fire(path: string, title: string | undefined, meta: WikilinkClickMeta):
 </script>
 
 <style>
-/* ---------------------------------------------------------------------------
- * Aside open/close transitions — the frontmatter rail (left) and TOC rail
- * (right) slide + fade from their docked edge while their width collapses, so
- * the central MarkdownViewer reflows smoothly instead of snapping. Global (not
- * scoped) so the <Transition> classes reach the aside components' root nodes.
- * ------------------------------------------------------------------------- */
+/*
+ * Aside transitions: the frontmatter rail (left) and TOC rail (right) slide and fade from their
+ * docked edge while width collapses, so the central MarkdownViewer reflows smoothly. Global (not
+ * scoped) so the <Transition> classes reach the aside roots.
+ */
 .wiki-aside-l-enter-active,
 .wiki-aside-l-leave-active,
 .wiki-aside-r-enter-active,

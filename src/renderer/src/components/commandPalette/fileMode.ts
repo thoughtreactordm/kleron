@@ -54,8 +54,8 @@ export function useFileMode(ctx: PaletteContext): FileMode {
 
     const absolutePath = join(projectPath, relPath)
     try {
-      // The palette is a keyboard flow end to end; landing in the editor unable
-      // to type is the one step that broke it.
+      // The palette is a keyboard flow end to end, so the file must open with focus; otherwise the
+      // user lands in the editor unable to type.
       await openFile(absolutePath, { focus: true })
     } catch (err) {
       // Usually an unreadable file; log it rather than swallow — a silent failure
@@ -77,7 +77,6 @@ export function useFileMode(ctx: PaletteContext): FileMode {
     const query = rawQuery.toLowerCase()
     const result: PaletteGroup[] = []
 
-    // Show recent files when query is empty
     if (!query) {
       const fileSet = new Set(allFiles.value)
       const validRecents = getRecents(ctx.projectPath(), 'file').filter((p) => fileSet.has(p))

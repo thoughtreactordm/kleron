@@ -1,11 +1,8 @@
 /**
- * WS31-2: repeated agent stderr lines collapse through
- * `createRepeatCollapser` at the `spawnLink` callback — one diag record for
- * a flood, the held count surfacing as `repeats` on the next report after
- * the window. Brand-agnostic (driven here through the Muse profile, whose
- * host bridge repeats one complaint per tool batch); the retained stderr
- * tail behind exit diagnostics is captured upstream in acpProcess and is
- * untouched (existing crash/exit suites cover it).
+ * Repeated agent stderr lines collapse through createRepeatCollapser at the spawnLink callback:
+ * one diagnostic record per flood, with the held count reported as repeats after the window. The
+ * retained stderr tail behind exit diagnostics is captured upstream in acpProcess and is
+ * untouched.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { MuseAcpSession, type MuseSessionDeps } from '../../muse/museChat'
@@ -170,12 +167,9 @@ describe('ACP stderr repeat collapse (WS31-2)', () => {
   })
 
   it('keys collapse on the first 200 chars: same-prefix lines hold, differing-prefix lines report', async () => {
-    // Pinning the deliberate trade-off: the key is the line's first 200
-    // chars (`line.slice(0, 200)` at the spawnLink callback), so a flood
-    // template that varies only past char 200 — ids, counts, paths at the
-    // tail — collapses as one cause, while any difference inside the prefix
-    // is a distinct line. Full-line keys would keep long unique lines as
-    // map keys; the prefix bounds key memory.
+    // The collapse key is the line's first 200 chars (line.slice(0, 200) at the spawnLink
+    // callback), so a flood varying only past char 200 collapses as one cause. Full-line keys
+    // would hold long unique lines as map keys; the prefix bounds key memory.
     const now = 2_000_000
     vi.spyOn(Date, 'now').mockImplementation(() => now)
     const h = (current = harness())

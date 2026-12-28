@@ -1,6 +1,5 @@
-// A Familiar's status badge and its header actions, shared by the strip peek
-// (WS37-9, spec-familiar-squad U1) and the thread popover (WS37-10, U13); the
-// domain file opener is the squad list's too (U7).
+// A Familiar's status badge and its header actions, shared by the strip peek and the thread
+// popover; the domain file opener is shared with the squad list too.
 import { computed, type ComputedRef } from 'vue'
 import type { SquadFamiliarStatus, SquadRosterEntry } from '@shared/familiar/squadThread'
 import { useEditorPanel } from './useEditorPanel'
@@ -26,14 +25,14 @@ export interface FamiliarControls {
   pause: ComputedRef<FamiliarAction | null>
   domainFile: ComputedRef<FamiliarAction>
   switchOnOff: ComputedRef<FamiliarAction>
-  /** Its page in Settings → Squad (spec-settings-squad SQ9). */
+  /** Its page in Settings → Squad. */
   settings: ComputedRef<FamiliarAction>
 }
 
 /**
- * Open one of the squad's files (outside every repo, R21) in Kleron's editor:
- * a domain file or a memory entry. The editor is a space's panel, so from the
- * Hub this enters the space behind it first. Throws with why.
+ * Open one of the squad's files (outside every repo) in Kleron's editor: a domain file or a memory
+ * entry. The editor is a space's panel, so from the Hub this enters the space behind it first.
+ * Throws with why.
  */
 export function useOpenSquadFile(): (file: string) => Promise<void> {
   const editor = useEditorPanel()

@@ -5,8 +5,8 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { applyMigrations } from '../../../services/migrations/MigrationRunner'
 import { SquadStore, type FamiliarDb } from '../SquadStore'
 
-// squad.db keeps `storage.historyRetentionDays` of finished history (WS48-5): what nothing acts on
-// again goes, and anything that still waits on you or feeds routing stays.
+// squad.db keeps `storage.historyRetentionDays` of finished history: what nothing acts on again
+// goes, and anything that still waits on you or feeds routing stays.
 
 const squadSql = import.meta.glob('../sql/*.sql', {
   query: '?raw',

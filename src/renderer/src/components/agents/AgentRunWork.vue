@@ -1,6 +1,6 @@
 <template>
-  <!-- D10: subagents and background tasks one level deep, with no surrounding box.
-       Mounted only while its row is expanded, which is when it loads (D11). -->
+  <!-- Subagents and background tasks one level deep, with no surrounding box. Mounted only while its
+       row is expanded, which is when it loads. -->
   <div class="flex flex-col gap-0.5">
     <div
       v-if="isLoading && !hasWork"

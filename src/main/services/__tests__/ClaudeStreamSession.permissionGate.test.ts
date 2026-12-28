@@ -2,8 +2,8 @@ import { EventEmitter } from 'node:events'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { PermissionHandler, PermissionHandlerRequest } from '../../../shared/permissions'
 
-// A gated Claude session (WS31-8): `can_use_tool` goes to the start-time
-// handler, never to the renderer, and its decision is written to stdin.
+// A gated Claude session: `can_use_tool` goes to the start-time handler, never to the renderer,
+// and its decision is written to stdin.
 
 interface FakeProc extends EventEmitter {
   stdout: EventEmitter

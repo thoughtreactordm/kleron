@@ -80,7 +80,6 @@ import WorkspaceRootPicker from '../shared/WorkspaceRootPicker.vue'
 const props = defineProps<{
   /** The conversation this cluster drives — scopes every selection to its thread. */
   conversationId?: string | null
-  /** Whether this panel's conversation is currently streaming. */
   streaming?: boolean
   /** Welcome-embed chat hides the FAFO toggle. */
   embedded?: boolean
@@ -106,9 +105,8 @@ const fafoTooltip = computed(() =>
     : 'FAFO — run without a worktree on the current branch.'
 )
 
-// ── Where the chat runs now ──────────────────────────────────────────────
-// The FAFO switch is what the user asked for next; this is where the agent last
-// ran. They differ until the next message, which is when a chat moves.
+// The FAFO switch is what the user asked for next; this is where the agent last ran. They differ
+// until the next message, which is when a chat moves.
 const placement = computed(() => chatStore.placementFor(convId.value))
 const placementMoves = computed(() => {
   const p = placement.value
@@ -135,11 +133,9 @@ const placementTooltip = computed(() => {
   return `${where}${placementMoves.value ? ` Your next message moves it to ${next}.` : ''}\n${p.cwd}`
 })
 
-// ── Working directory picker (WS19-14) ───────────────────────────────────
-// The conversation pins a working directory at creation (default: the active
-// repo). This chip shows it and lets the user retarget it among the workspace
-// roots per conversation. A Picker switch never moves a running agent — this
-// only changes where the next turn (or an unsent draft) runs.
+// The conversation pins a working directory at creation (default: the active repo); this chip
+// retargets it among the workspace roots. It changes where the next turn or an unsent draft runs,
+// never a running agent.
 const convCwd = computed(() => chatStore.cwdFor(convId.value))
 const cwdRoots = computed(() => workspaceStore.displayRoots)
 const showCwdPicker = computed(() => cwdRoots.value.length > 0 && !!convCwd.value)

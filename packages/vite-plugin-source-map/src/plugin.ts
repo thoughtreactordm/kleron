@@ -4,15 +4,9 @@ import picomatch from 'picomatch'
 import type { SourceMapAdapter, InjectionSite } from './adapter'
 
 /**
- * Source-binding format version. Bumped in lockstep with the renderer-side
- * parser in `src/main/builder/source-binding.ts` — see
- * `BUILDER_SOURCE_BINDING_VERSION` in `src/shared/builder/types.ts`. The two
- * MUST stay equal; mismatched versions cause the parser to treat every
- * attribute as unbindable.
- *
- * Hand-inlined here rather than imported so the plugin package stays
- * standalone (it's a vendored `@kleron/*` package with no imports from
- * the Electron app tree).
+ * MUST equal `PREVIEW_SOURCE_BINDING_VERSION` in `src/shared/preview/types.ts`: on a mismatch
+ * `src/main/preview/source-binding.ts` treats every attribute as unbindable. Copied rather than
+ * imported so this vendored package has no imports from the app.
  */
 const BUILDER_SOURCE_BINDING_VERSION = 1
 
@@ -25,9 +19,6 @@ export interface SourceMapPluginOptions {
    * Default: [] (everything under node_modules is skipped).
    */
   includePackages?: string[]
-  /**
-   * Override the attribute name. Default: 'data-kleron-source'.
-   */
   attrName?: string
 }
 
@@ -43,7 +34,6 @@ export function isExcluded(
   cleanId: string,
   includePackagesMatcher: picomatch.Matcher | null
 ): boolean {
-  // Normalize to forward slashes for consistent matching
   const normalized = cleanId.replace(/\\/g, '/')
   if (!normalized.includes('node_modules')) return false
 
@@ -56,7 +46,6 @@ export function kleronSourceMapPlugin(opts: SourceMapPluginOptions): Plugin {
   const attrName = opts.attrName ?? 'data-kleron-source'
   const includePackages = opts.includePackages ?? []
 
-  // Pre-compile picomatch matcher if patterns are provided
   const includePackagesMatcher = includePackages.length > 0 ? picomatch(includePackages) : null
 
   let rootDir = process.cwd()
@@ -72,7 +61,6 @@ export function kleronSourceMapPlugin(opts: SourceMapPluginOptions): Plugin {
       const cleanId = id.split('?')[0]
       if (isExcluded(cleanId, includePackagesMatcher)) return null
 
-      // Composable dispatch: all matching adapters run, sites are merged
       const sites: InjectionSite[] = []
       for (const adapter of opts.adapters) {
         if (!adapter.test(cleanId)) continue
@@ -85,11 +73,9 @@ export function kleronSourceMapPlugin(opts: SourceMapPluginOptions): Plugin {
       }
       if (sites.length === 0) return null
 
-      // Normalise the absolute id to forward slashes so the renderer parser
-      // (which splits on the LAST two `:`s for line/col) behaves the same
-      // on Windows and POSIX. Windows drive letters (`C:\foo\bar.vue`) still
-      // carry a colon in the drive segment; the parser peels version first
-      // and segments right-to-left, so `C:` survives intact.
+      // Forward slashes keep the renderer parser, which splits on the last two colons, identical
+      // on Windows and POSIX; a drive colon such as `C:` survives because the parser peels the
+      // version first and segments right to left.
       const absPath = cleanId.replace(/\\/g, '/')
       const s = new MagicString(code)
       for (const site of sites) {

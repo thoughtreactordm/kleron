@@ -1,29 +1,13 @@
 /* eslint-disable @typescript-eslint/no-require-imports, @typescript-eslint/explicit-function-return-type */
-// =============================================================================
-// The runtime dependency closure of the bundled language servers
-// =============================================================================
-// The servers are spawned as child processes, so every module they `require`
-// has to exist as a real file on disk — `app.asar` is readable only by
-// Electron's own patched `fs`, which a child process does not have.
-//
-// `electron-builder.yml` unpacks the server packages themselves, but a package
-// is useless without its dependencies, and enumerating ~80 transitive globs by
-// hand rots on the next `npm update`. So the list is computed instead: walk
-// `dependencies` + non-optional `peerDependencies` from the server roots,
-// against the same `node_modules` the build is packing from.
-//
-// Consumed by `electron-builder-after-pack.cjs` (copies what the asar kept) and
-// by the packaged-tree smoke test.
-// =============================================================================
+// Computes the runtime dependency closure of the bundled language servers. They run as child
+// processes, which cannot read app.asar, so every module they require must exist as a real file.
+// Shared by the after-pack check and the packaged-tree smoke test.
 const fs = require('fs')
 const path = require('path')
 
 /**
- * The packages Kleron spawns directly. Everything else in the closure is here
- * because one of these reaches it.
- *
- * `typescript` is an entry in its own right: both servers load it from a
- * `--tsdk`/`tsserver.path` directory rather than by `require`, so nothing in
+ * Packages Kleron spawns directly; the rest of the closure is reached through these. `typescript`
+ * is listed because both servers load it from a `--tsdk`/`tsserver.path` directory, so nothing in
  * the graph points at it.
  */
 const SERVER_ROOTS = [
@@ -59,11 +43,9 @@ function readManifest(dir) {
 }
 
 /**
- * The dependency names a package needs at runtime.
- *
- * `optionalDependencies` are excluded — they are guarded by a try/catch at
- * every real call site and may not be installed at all. Optional
- * `peerDependencies` likewise; a non-optional peer is a hard require.
+ * Names a package needs at runtime: `dependencies` plus non-optional peers. `optionalDependencies`
+ * and optional peers are left out because every real call site guards them with try/catch and they
+ * may not be installed.
  */
 function runtimeDependencyNames(manifest) {
   const names = new Set(Object.keys(manifest.dependencies ?? {}))
@@ -79,14 +61,9 @@ function runtimeDependencyNames(manifest) {
 }
 
 /**
- * Every package the servers can reach, as `{ name, dir, relative }` where
- * `relative` is the path under `projectDir` — the same layout the packaged app
- * has, so a copy into `app.asar.unpacked` lands where `require` will look.
- *
- * Unresolvable names are reported rather than thrown on: a dependency that is
- * genuinely absent from `node_modules` is one the servers never load on this
- * platform, and failing the build over it would be worse than shipping without
- * it. The caller decides how loud to be.
+ * Returns each reachable package as `{ name, dir, relative }`, with `relative` under projectDir,
+ * the layout the packaged app uses. Unresolvable names are reported, not thrown, since the servers
+ * never load a dependency that is absent on this platform.
  */
 function lspDependencyClosure(projectDir, roots = SERVER_ROOTS) {
   const packages = new Map()

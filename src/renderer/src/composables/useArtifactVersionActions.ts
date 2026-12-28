@@ -2,15 +2,9 @@ import { useEditorPanel } from '@renderer/composables/useEditorPanel'
 import { ARTIFACT_TYPE_INFO, type ArtifactType } from '@shared/artifacts'
 
 /**
- * Version-history actions for the artifact panel header (WS14-8).
- *
- * Both actions hand off to EditorPanel rather than growing a second viewer
- * inside ArtifactPanel: artifacts are real files under `.kleron/artifacts/`, so
- * "compare" is the editor's existing diff mode and "open source" is an ordinary
- * editor tab that saves straight back to disk.
- *
- * Failures come back as a message instead of a thrown error — the caller owns
- * the toast, since the panel is the only thing that knows the artifact's name.
+ * Both actions hand off to EditorPanel: artifacts are real files under `.kleron/artifacts/`, so
+ * compare is the editor's diff mode and open source an ordinary editor tab. Failures return as a
+ * message, not a throw, since the caller owns the toast.
  */
 export function useArtifactVersionActions(): {
   compareVersions: (artifactId: string, a: number, b: number) => Promise<string | null>
@@ -34,10 +28,9 @@ export function useArtifactVersionActions(): {
     if (!original) return `Version ${older} is missing from the store.`
     if (!modified) return `Version ${newer} is missing from the store.`
 
-    // A synthetic sibling of the real `vN` files: it keeps the extension (so the
-    // editor picks the language) and lives in the artifact's own directory (so
-    // the editor's filepath-keyed tab reuse is per artifact, per version pair)
-    // without pretending to be a file anyone could save — hence `applyPath: null`.
+    // A synthetic sibling of the real `vN` files: it keeps the extension so the editor picks the
+    // language, and sits in the artifact's directory so tab reuse is per artifact and version
+    // pair. It is not a savable file, hence `applyPath: null`.
     const ext = ARTIFACT_TYPE_INFO[modified.type as ArtifactType]?.ext ?? 'txt'
     const dir = newerPath?.replace(/[/\\][^/\\]*$/, '') ?? artifactId
     const label = `v${older}..v${newer}.${ext}`

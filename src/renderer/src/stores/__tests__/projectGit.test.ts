@@ -5,7 +5,7 @@ import { useAppStore } from '../app'
 import { ALLOWED_STORE_KEYS } from '@shared/storeKeys'
 import type { Project } from '../../types'
 
-// WS24-12: git init offer for non-git projects under forced isolation.
+// Git init offer for non-git projects under forced isolation.
 
 vi.mock('../git', () => ({ useGitStore: () => ({ refresh: vi.fn(async () => {}) }) }))
 

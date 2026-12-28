@@ -268,11 +268,9 @@ describe('ClaudeStreamSession interrupt fallback', () => {
   })
 })
 
-// The renderer closes the turn's bubble at Stop. The interrupted turn's late
-// start and content (the CLI may not even have started it yet) must not reach
-// it: a late turn:start opens a phantom bubble. Its closer passes (it finds no
-// bubble, and the Agents panel and the waiting chip need it) unless a newer
-// message was sent first, whose bubble it would close.
+// The renderer closes the turn's bubble at Stop, so late start and content from the interrupted
+// turn must not reach it: a late turn:start opens a phantom bubble. Its closer passes (the Agents
+// panel needs it) unless it would close a newer message's bubble.
 describe('ClaudeStreamSession interrupted turn', () => {
   it('drops the start of a message stopped before the CLI started it, and passes its closer', () => {
     service.sendUser(CONV, 'hello')
@@ -435,9 +433,8 @@ describe('ClaudeStreamSession interrupted turn', () => {
   })
 })
 
-// WS37-17: a CLI that dies with work unfinished (killed, crashed) must read as
-// a failed turn, not a clean session end, or a squad job whose CLI died is
-// taken as done with its half-written reply.
+// A CLI that dies with work unfinished (killed, crashed) must read as a failed turn, not a clean
+// session end, or a squad job whose CLI died is taken as done with its half-written reply.
 describe('ClaudeStreamSession process death', () => {
   const errorText = (): string | undefined =>
     parserEvents().find((e) => e.type === 'agent:error')?.message

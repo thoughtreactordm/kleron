@@ -1,14 +1,7 @@
 /**
- * Named Tailwind palette steps as literal colours.
- *
- * For the deliberately fixed colours that are not theme tokens — the curated
- * syntax palettes, categorical lane colours — in the forms CodeMirror, xterm
- * and Electron take. Theme-driven colours come from `themeHex` over the
- * resolved tokens instead; reaching for a palette name there is how a theme
- * fails to reach the editor.
- *
- * Reads the generated palette data in `@shared/theme`, so there is no canvas
- * and no DOM: the same values run in vitest and in the main process.
+ * Literal Tailwind palette steps for fixed colours that aren't theme tokens. Theme-driven colours
+ * must use `themeHex` over the resolved tokens, or the theme never reaches the editor. Reads
+ * generated palette data, so it needs no DOM.
  */
 
 import { hexToRgba, paletteHex, withAlpha } from '@shared/theme'

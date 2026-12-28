@@ -1,11 +1,6 @@
-// =============================================================================
-// CloudCliExecutor — the shared half of the vendor-CLI remote executors
-// (`ClaudeCloudExecutor` for `claude --bg`, `CodexCloudExecutor` for
-// `codex cloud`). It owns the job table, the handle lifecycle (dispatch →
-// poll → apply-once → settle, cancel, abort signal) and the CLI runner. Each
-// subclass supplies its vendor verbs only: how to submit, how to read the
-// remote state back, and how (or whether) to stop it.
-// =============================================================================
+// Shared base for the vendor-CLI remote executors (`ClaudeCloudExecutor`, `CodexCloudExecutor`).
+// It owns the job table, the handle lifecycle (dispatch, poll, apply once, settle, cancel) and the
+// CLI runner; subclasses supply only vendor verbs.
 
 import { execFile } from '../../platform/process'
 import { promisify } from 'util'
@@ -88,7 +83,6 @@ function defaultResolveCwd(): string {
   return getCurrentProjectPath() ?? process.cwd()
 }
 
-/** The first non-blank line of CLI output, or `fallback`. */
 export function firstLine(output: string, fallback: string): string {
   return (
     output
@@ -98,7 +92,6 @@ export function firstLine(output: string, fallback: string): string {
   )
 }
 
-/** One dispatched run, as every cloud executor tracks it. */
 export interface CloudJob {
   handle: ExecHandle
   cwd: string
@@ -130,7 +123,6 @@ export abstract class CloudCliExecutor<Job extends CloudJob> implements Executor
     this.mintId = deps.mintId ?? (() => ulid())
   }
 
-  /** Extend the base job with the vendor's own fields. */
   protected abstract createJob(base: CloudJob, execution: ExecutionRequest): Job
   /**
    * Submit the run. Returns its remote id, or null after settling the job as
@@ -197,7 +189,6 @@ export abstract class CloudCliExecutor<Job extends CloudJob> implements Executor
     await this.stopRemote(job, job.handle.remoteId ?? handle.remoteId)
   }
 
-  /** The job's status, with a copy of its file list. */
   protected snapshot(job: Job): ExecStatus {
     return { ...job.status, filesChanged: job.status.filesChanged?.slice() }
   }

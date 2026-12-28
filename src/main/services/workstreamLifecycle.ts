@@ -1,10 +1,6 @@
-// =============================================================================
-// WorkstreamLifecycleService — coordinated Retire (.arch/ cascade) & guarded Delete
-// =============================================================================
-// Composes WorkstreamService, KanbanService, WikiService, tracker snapshots,
-// and UI collapse state without introducing module cycles between those services.
-// Electron-free so it is fully unit-testable in node against temp directories.
-// =============================================================================
+// Coordinates retiring and deleting a workstream across the workstream, kanban, wiki, tracker and
+// collapse state. Kept free of module cycles and Electron, so it runs in node tests against temp
+// directories.
 
 import {
   DONE_STATUS,
@@ -30,16 +26,9 @@ export class WorkstreamLifecycleService {
   constructor(private readonly deps: WorkstreamLifecycleDeps) {}
 
   /**
-   * Retire a workstream:
-   *  - Archives all `done` cards into `.kleron/board/.arch/`.
-   *  - Requires an explicit strategy (`reassign` | `unassign` | `archive`) when
-   *    open (non-`done`) cards still belong to the stream.
-   *  - Optionally archives an unshared linked `spec` wiki doc into `.kleron/wiki/.arch/`.
-   *  - Removes the stream from active `workstreams[]` while preserving the
-   *    monotonic `nextOrdinal` high-water mark so its tag is never reused.
-   *  - Scrubs `tag` from remaining workstreams' `dependsOn[]` and remaining cards'
-   *    `workstreamDependsOn[]`, deletes its tracker snapshot, and prunes it from
-   *    `workstreams.streamsCollapsed`.
+   * Archives `done` cards to `.kleron/board/.arch/`; open cards need a `reassign`, `unassign` or
+   * `archive` strategy. Keeps `nextOrdinal` so the tag is never reused. Scrubs the tag from
+   * `dependsOn[]` and `workstreamDependsOn[]`.
    */
   async retireWorkstream(
     tag: string,
@@ -139,12 +128,9 @@ export class WorkstreamLifecycleService {
   }
 
   /**
-   * Guarded hard delete for empty or abandoned workstreams:
-   *  - Streams with 0 cards delete cleanly, scrubbing `dependsOn`,
-   *    `workstreamDependsOn`, tracker snapshots, and `streamsCollapsed`, while
-   *    preserving the monotonic high-water mark so `tag` isn't recycled.
-   *  - Streams with cards refuse silent orphaning unless `options.cards` specifies
-   *    how to handle attached cards (`unassign`, `reassign`, `archive`, or `delete`).
+   * Streams with no cards delete cleanly and keep `nextOrdinal`, so the tag is never reused.
+   * Streams with cards need `options.cards` (`unassign`, `reassign`, `archive` or `delete`) and
+   * are refused rather than silently orphaned.
    */
   async deleteWorkstream(tag: string, options?: WorkstreamDeleteOptions): Promise<boolean> {
     if (!this.deps.workstreams.hasWorkstream(tag)) return false

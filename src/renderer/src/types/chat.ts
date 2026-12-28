@@ -5,11 +5,10 @@ export type { ChatMessagePart, ChatMessageRole } from '@shared/chat'
 export type { DiffCardFile } from '@shared/diffCard'
 
 /**
- * A single item from the agent's task-tracking tools (Claude `TaskCreate` /
- * `TaskUpdate`, verified on claude 2.1.156). Unlike a snapshot tool, these are
- * incremental: `TaskCreate` adds one task and `TaskUpdate` mutates one by id.
- * The CLI assigns ids sequentially in creation order (#1, #2, …), so the Nth
- * `TaskCreate` we observe is task id "N".
+ * One item from the agent's task-tracking tools (Claude `TaskCreate` / `TaskUpdate`, verified on
+ * claude 2.1.156). These are incremental, not a snapshot: `TaskCreate` adds one task and
+ * `TaskUpdate` mutates one by id. The CLI numbers tasks sequentially, so the Nth `TaskCreate`
+ * observed is task id "N".
  */
 export interface AgentTask {
   id: string
@@ -24,10 +23,9 @@ export interface ChatMessage {
   role: ChatMessageRole
   content: string
   /**
-   * Optional display text rendered in place of `content` in the chat transcript.
-   * Populated when a user submits a `/command` whose skill defines `display-text`
-   * in its frontmatter — the raw command still goes to the agent via `content`,
-   * but the UI shows this friendlier label instead.
+   * Display text shown in place of `content` in the transcript, set when a user `/command` defines
+   * `display-text` in its skill frontmatter. The raw command still goes to the agent via
+   * `content`.
    */
   displayContent?: string
   timestamp: string
@@ -46,7 +44,6 @@ export interface ChatMessage {
   model?: string
   /** Structured message parts — used for agent messages with rich content. */
   parts?: ChatMessagePart[]
-  /** True while the agent is still streaming output. */
   streaming?: boolean
   /** Git HEAD SHA at the moment this user message was submitted — scopes diff cards to this turn. */
   baselineSha?: string

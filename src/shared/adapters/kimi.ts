@@ -2,12 +2,9 @@ import { IN_PROCESS_SHELL_GATE, NO_MCP_INJECTION, type KleronAgentAdapter } from
 import { KLERON_MARKER_GRAMMAR } from './markerGrammar'
 
 /**
- * Kimi (Moonshot) — HTTP-agentic brand served by the in-process runtime
- * (`src/main/adapters/http-agentic/`), reachable directly via Moonshot's
- * OpenAI-compat API or routed through OpenRouter. No CLI spawn, so MCP
- * attachment doesn't apply. Descriptor-only floor; the full provider adapter
- * (direct + via-OpenRouter routing) lands in a later WS2 card (see
- * [[kra-runtime-design]] card 10).
+ * Kimi (Moonshot), served by the in-process HTTP-agentic runtime, directly via Moonshot's
+ * OpenAI-compat API or routed through OpenRouter. No CLI spawn, so MCP attachment doesn't apply.
+ * Descriptor-only floor until the full provider adapter lands.
  */
 export const KIMI_ADAPTER: KleronAgentAdapter = {
   brand: 'kimi',

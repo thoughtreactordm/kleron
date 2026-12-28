@@ -43,7 +43,6 @@
     <UCollapsible v-model:open="expanded">
       <template #content>
         <div class="grid grid-cols-1 gap-2.5 p-2.5 sm:grid-cols-2">
-          <!-- Left pane: compact controls + mini chat turn -->
           <div
             class="fx-panel flex flex-col justify-between gap-2 rounded-md border border-accented bg-default p-2.5"
             data-preview-tile="controls"
@@ -107,7 +106,6 @@
             </div>
           </div>
 
-          <!-- Right pane: 4-line syntax snippet + Glass overlay + border pair -->
           <div
             class="fx-panel flex flex-col justify-between gap-2 rounded-md border border-default bg-default p-2.5"
             data-preview-tile="code"

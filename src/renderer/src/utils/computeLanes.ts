@@ -4,14 +4,9 @@ import { laneColor as defaultColorResolver } from './laneColor'
 export type ColorResolver = (refs: GitRef[], tipHash: string) => string
 
 /**
- * Assign each commit to a lane and emit edge info. Commits must be in topo
- * order, newest-first (i.e. the order returned by `git log --topo-order`).
- *
- * The output is row-local, like `git log --graph`: `parentLanes[i]` is the
- * lane parent `i` occupies in the NEXT row, not the parent's own row, and
- * `passThroughLanes` are the lines crossing this row top-to-bottom. A renderer
- * draws each row's edges into the next row only; a parent further down is
- * reached by its lane's pass-throughs, never by one long edge.
+ * Assigns each commit a lane and emits edge info; commits must be topo-ordered, newest first, as
+ * `git log --topo-order` returns them. Edges are row-local: `parentLanes` are lanes in the NEXT
+ * row, and a far parent is reached through pass-through lanes, never one long edge.
  */
 export function computeLanes(
   commits: RawGraphCommit[],
@@ -131,14 +126,9 @@ export interface GraphSegment {
 }
 
 /**
- * The strokes a renderer draws for `rows` — every one spans exactly one row, so
- * no line can cut across the rows between a commit and a distant parent. The
- * last row's strokes run off the bottom toward parents outside the window.
- *
- * Colour follows the branch a line belongs to: a first-parent edge is the
- * child's branch, a merge edge is the merged branch, and a pass-through keeps
- * the colour of the edge that opened its lane — which is the colour of the dot
- * the lane ends at.
+ * Strokes a renderer draws for `rows`; each spans one row, so no line cuts across rows to a
+ * distant parent. The last row's strokes run off toward parents outside the window. A line keeps
+ * the colour of the dot its lane ends at.
  */
 export function graphSegments(rows: LaidOutCommit[]): GraphSegment[] {
   const colorOf = new Map(rows.map((c) => [c.hash, c.color]))

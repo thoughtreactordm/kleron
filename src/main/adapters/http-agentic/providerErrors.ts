@@ -1,9 +1,6 @@
-// providerErrors.ts — typed HTTP failures from a provider's chat endpoint, and
-// detection of one recoverable class: an upstream refusing native tool calling
-// for a model whose catalog advertised it (e.g. a Vercel AI Gateway upstream
-// returning 405 "Tool calling is not supported for model: …"). Callers recover
-// by rerouting (provider hook) or by dropping the session to the marker grammar.
-// Also the shared user-facing mapping for "not configured" / "key rejected".
+// Typed provider HTTP failures, and detection of one recoverable case: an upstream refusing native
+// tool calling for a model whose catalog advertised it. Callers recover by rerouting or by
+// dropping to the marker grammar. Also maps "not configured" and 401 to user-facing messages.
 
 import { agentBrandLabel } from '../../../shared/agentBrands'
 

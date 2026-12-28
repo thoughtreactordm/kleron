@@ -18,7 +18,6 @@ import type { PaletteContext, PaletteGroup } from './types'
 export type GitPhase = 'none' | 'branch' | 'text' | 'confirm'
 export type GitOp = 'checkout' | 'merge' | 'rebase' | 'create-branch' | 'commit' | 'discard-all'
 
-/** Git command ids that need input/confirmation — intercepted into the sub-phase. */
 const GIT_INPUT_OPS: Record<string, GitOp> = {
   'git:checkout-branch': 'checkout',
   'git:merge': 'merge',
@@ -55,7 +54,6 @@ export interface GitMode {
   groups: (query: string) => PaletteGroup[]
 }
 
-/** The git sub-phase under command mode: branch pick, text entry or confirm. */
 export function useGitMode(ctx: PaletteContext): GitMode {
   const gitStore = useGitStore()
   const phase = ref<GitPhase>('none')

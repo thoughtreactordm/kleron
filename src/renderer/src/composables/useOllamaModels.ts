@@ -1,16 +1,6 @@
-// ---------------------------------------------------------------------------
-// useOllamaModels — the single renderer seam for the Ollama model marketplace
-// ---------------------------------------------------------------------------
-//
-// Browse/search hits the third-party ollamadb.dev API (via the main process);
-// pull/delete/list talk to the local Ollama daemon. Pull progress is streamed
-// over IPC and routed into a module-level reactive store keyed by the pulled
-// model identifier, so the marketplace UI and any other consumer stay in sync
-// regardless of which component is mounted (mirrors useSpeechToText).
-//
-// After any successful pull or delete we refresh the canonical installed list,
-// so the AgentSelectorBar brand menu (which synthesizes an AgentConfig per
-// installed model) and the Settings dropdowns reflect the change immediately.
+// Marketplace seam: browse uses the ollamadb.dev API via the main process; pull, delete and list
+// talk to the local Ollama daemon. Pull progress streams over IPC into a module-level store keyed
+// by model id. A successful pull or delete refreshes the installed list so menus update at once.
 
 import { reactive, ref } from 'vue'
 import type { OllamaInstallCommand, OllamaPullProgress, OllamaStatus } from '@shared/ollamaRegistry'
@@ -41,7 +31,6 @@ const status = ref<OllamaStatus | null>(null)
 // composer can gate the agentic Plan mode + selector on it without re-probing.
 const toolSupport = reactive<Record<string, boolean>>({})
 
-/** Probe + cache a model's tool support (no-op if already known). Returns it. */
 async function ensureToolSupport(model: string): Promise<boolean> {
   if (model in toolSupport) return toolSupport[model]
   try {

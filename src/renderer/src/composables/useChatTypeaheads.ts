@@ -4,18 +4,16 @@ import type { SlashCommand } from '@renderer/stores/chat'
 import { useTypeaheadMenu, type TypeaheadMenuReturn } from '@renderer/composables/useTypeaheadMenu'
 import type { SquadRosterEntry } from '@shared/familiar/squadThread'
 
-/** A row of the mention menu: a Familiar to address (`!`, Hub chats, WS37-8), or a file (`@`). */
+/** A row of the mention menu: a Familiar to address (`!`, Hub chats), or a file (`@`). */
 export type MentionItem =
   { kind: 'familiar'; familiar: SquadRosterEntry } | { kind: 'file'; path: string }
 
 export interface UseChatTypeaheadsOptions {
-  /** The chat prompt input model. */
   input: Ref<string>
-  /** Project file paths used to populate the `@` file-mention menu. */
   projectFiles: Ref<string[]> | ComputedRef<string[]>
   /**
-   * Familiars `!name` can address here, at the start of a message: switched-on
-   * ones in a Hub chat, none elsewhere (spec-familiar-squad R12).
+   * Familiars `!name` can address here, at the start of a message: switched-on ones in a Hub chat,
+   * none elsewhere.
    */
   familiars?: ComputedRef<SquadRosterEntry[]>
   /** Agent-advertised commands for the active conversation (agent:commands), as menu rows. */
@@ -34,7 +32,6 @@ export interface UseChatTypeaheadsOptions {
 }
 
 export interface UseChatTypeaheadsReturn {
-  /** `/` slash-command typeahead menu. */
   slashMenu: TypeaheadMenuReturn<SlashCommand>
   /** The mention menu: `@` lists files, `!` at the start of a message lists Familiars. */
   mentionMenu: TypeaheadMenuReturn<MentionItem>
@@ -42,9 +39,7 @@ export interface UseChatTypeaheadsReturn {
   isAnyMenuOpen: ComputedRef<boolean>
   /** Resolve the `displayText` override for a `/command` submission, if any. */
   resolveDisplayContent: (text: string) => string | undefined
-  /** Icon for a slash command row. */
   commandIcon: (cmd: SlashCommand) => string
-  /** File basename for a file-mention row. */
   fileDisplayName: (filePath: string) => string
   /** File directory (everything before the basename) for a file-mention row. */
   fileDisplayDir: (filePath: string) => string
@@ -57,10 +52,9 @@ export interface UseChatTypeaheadsReturn {
 }
 
 /**
- * Wires the chat prompt's two typeahead menus (`/` slash commands and `@`
- * mentions: Familiars in a Hub chat, then files) on top of the shared `useTypeaheadMenu` primitive, plus the small
- * display/icon helpers their rows need. Extracted from Chat.vue verbatim so
- * behavior — filtering, selection text rewrite, Escape handling — is identical.
+ * Wires the prompt's two typeahead menus (`/` slash commands and `@` mentions: Familiars in a Hub
+ * chat, then files) on the shared `useTypeaheadMenu` primitive. Extracted from Chat.vue verbatim,
+ * so filtering, selection text and Escape handling stay identical.
  */
 export function useChatTypeaheads(options: UseChatTypeaheadsOptions): UseChatTypeaheadsReturn {
   const { input, projectFiles, familiars, agentCommands, builtinCommands, brand } = options
@@ -203,10 +197,9 @@ export function useChatTypeaheads(options: UseChatTypeaheadsOptions): UseChatTyp
 
   const isAnyMenuOpen = computed(() => slashMenu.isOpen.value || mentionMenu.isOpen.value)
 
-  // A key a menu handles stops *immediately*: the composer's own UChatPrompt
-  // keydown sits on the same textarea and would otherwise still run after this
-  // one, submitting on Enter (the picked `/cmd ` went straight out) and blurring
-  // on Escape (focus fell to <body>). Pinned in Chat.dom.test.ts.
+  // A key a menu handles stops immediately: the composer's own UChatPrompt keydown sits on the
+  // same textarea and would otherwise still run, submitting on Enter and blurring on Escape.
+  // Pinned in Chat.dom.test.ts.
   function onTypeaheadKeydown(e: KeyboardEvent): boolean {
     if (e.key === 'Escape' && mentionMenu.isOpen.value) {
       e.preventDefault()

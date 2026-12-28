@@ -1,13 +1,7 @@
 <template>
-  <!-- The wide table's ways into a row's subagents, all toggling the same
-       shared expand state:
-       - expander: the leading chevron. Rows with nothing to show keep its
-         width so icons and titles stay aligned.
-       - inline: the plain-words summary on the row's second line.
-       - column: the summary in the Subagents column, when it has one.
-       Clicks stop here: toggling swaps the chevron before the row's handler
-       runs, so the row would see a detached target, miss that it came from a
-       button, and open the chat. -->
+  <!-- Three ways into a row's subagents share one expand state: the leading chevron, the second-line
+       summary and the Subagents column. Clicks stop here, because toggling swaps the chevron before
+       the row's handler runs; the row would see a detached target and open the chat. -->
   <UButton
     v-if="variant === 'expander' && available"
     color="neutral"
@@ -55,7 +49,7 @@ const props = defineProps<{
 
 const { summary, mayHaveWork, isLoaded, expanded } = useRunGroupWork(() => props.conversationId)
 
-// Persisted counts mark a history row that had subagents before they load (D11).
+// Persisted counts mark a history row that had subagents before they load.
 const available = computed(() => mayHaveWork.value || expanded.value)
 
 const chevron = computed(() =>

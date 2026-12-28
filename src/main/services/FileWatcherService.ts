@@ -7,24 +7,18 @@ import { createProjectIgnore } from '../util/projectIgnore'
 import { getVisibleSpaceId, spacesOwningRoot } from './projectState'
 import type { SpaceId } from '../../shared/spaces'
 
-// `.git/index` is deliberately NOT matched. The renderer's gitStore.refresh runs
-// `git status` on every git:changed, and `git status` rewrites the index stat-
-// cache for racy-clean entries — which would re-fire this watcher and refresh
-// again, an unbounded loop that froze the app on save (save → fs:changed → status
-// refresh → index rewrite → git:changed → refresh → …). Working-tree/index status
-// is already delivered by the fs watcher (emitGitChanged({status:true})), and
-// stage/unstage/commit actions refresh the panel themselves (useGitActions.ts),
-// so dropping index here costs no real signal.
+// `.git/index` is deliberately not matched: `git status` rewrites the index stat cache, which
+// would re-fire this watcher and loop the refresh (the save freeze). Status changes already arrive
+// through the fs watcher.
 const GIT_RELEVANT_PATTERN = /^\.git[\\/](HEAD|FETCH_HEAD|MERGE_HEAD|REBASE_HEAD|refs[\\/])/
 // Commit-graph–affecting changes: branch tip moves (HEAD) and any ref update
 // (local/remote branches, tags). MERGE_HEAD/etc. change working-tree status but
 // not the set or ordering of commits, so they are status-only.
 const GIT_REFS_PATTERN = /^\.git[\\/](HEAD|refs[\\/])/
 
-// One native recursive watch per tree avoids Chokidar's per-file registration
-// during Windows startup (including every loose Git object). On macOS it also
-// avoids exhausting descriptors and starving PTY and Git spawns. Linux keeps
-// Chokidar's inotify backend.
+// One native recursive watch per tree avoids Chokidar's per-file registration on Windows startup
+// (every loose Git object). On macOS it also avoids exhausting descriptors and starving PTY and
+// Git spawns. Linux keeps Chokidar.
 const USE_NATIVE_RECURSIVE_WATCH = isMac() || isWindows()
 
 const GIT_POLL_INTERVAL_MS = 30_000
@@ -43,7 +37,6 @@ interface WatchTreeOptions {
   pollInterval: number
 }
 
-/** Watch `dir` recursively, reporting each changed absolute path. */
 function watchTree(
   dir: string,
   opts: WatchTreeOptions,
@@ -66,10 +59,8 @@ function watchTree(
     return watcher
   }
 
-  // Native recursive watches report deep paths directly, so the
-  // ignore predicate filters events instead of pruning the walk. No depth limit
-  // is needed: one stream covers the tree at no per-file cost. The callers'
-  // 150ms debounce stands in for chokidar's awaitWriteFinish.
+  // Native recursive watches report deep paths, so the ignore predicate filters events rather than
+  // pruning the walk. The 150ms debounce stands in for chokidar's awaitWriteFinish.
   try {
     const watcher = fs.watch(dir, { recursive: true, persistent: true }, (_event, filename) => {
       if (!filename) {
@@ -92,23 +83,21 @@ function watchTree(
   }
 }
 
-/** What a `git:changed` event invalidates. */
 export interface GitChangedPayload {
   /** The commit graph (set/order of commits or ref pointers) changed. */
   refs: boolean
   /** Working-tree / index status changed. */
   status: boolean
-  /** The workspace root the change belongs to (WS19-10 multi-root). */
+  /** The workspace root the change belongs to, for multi-root workspaces. */
   root: string
-  /** The live spaces that own `root` (WS35-10). */
+  /** The live spaces that own `root`. */
   spaceIds: SpaceId[]
 }
 
 /**
- * Per-root watch state. Each workspace root gets its own file + `.git` watchers
- * and its own debounce bookkeeping so events from one folder never coalesce with
- * another's — the payloads are root-tagged (WS19-10). The backup git poll is
- * the one thing kept shared across roots (see `gitPollTimer`).
+ * Per-root watch state. Each root has its own watchers and debounce bookkeeping, so one folder's
+ * events never coalesce with another's. The backup git poll is the one thing shared across roots
+ * (see `gitPollTimer`).
  */
 interface RootWatch {
   root: string
@@ -126,9 +115,8 @@ interface RootWatch {
 
 export interface FileWatcherOptions {
   /**
-   * Whether a Kleron window has focus. The backup git poll only ticks while
-   * one does (WS48-5): nobody reads a git panel behind another app, and each
-   * tick costs every window a `git status` per root. Defaults to always.
+   * Whether a Kleron window has focus. The backup git poll only ticks while one does, since each
+   * tick costs every window a git status per root. Defaults to always.
    */
   appFocused?: () => boolean
 }
@@ -153,10 +141,9 @@ export class FileWatcherService {
   }
 
   /**
-   * Reconcile the watched set to exactly `roots`, which is every live space's
-   * roots (`getLiveRoots()`, WS35-10), never the visible space's alone. New
-   * roots start watching, dropped roots stop, and unchanged roots keep their
-   * watchers, so opening a space or adding a folder never restarts the others.
+   * Reconcile the watched set to exactly `roots`, which are every live space's roots
+   * (`getLiveRoots()`), not only the visible space's. New roots start watching, dropped roots
+   * stop, and unchanged roots keep their watchers.
    */
   start(roots: string[]): void {
     const desired = new Map<string, string>()
@@ -220,14 +207,9 @@ export class FileWatcherService {
   }
 
   private startFileWatcher(entry: RootWatch): void {
-    // Route through the shared ignore predicate rather than a private regex list.
-    // The old hardcoded array had `dist`/`build`/`out` but not `release`/`*.asar`,
-    // so the walker descended into `release/` and the readdir that discovered a
-    // vendored `default_app.asar` stat'd it — pinning the archive for the process
-    // lifetime and making the watched project's own electron-builder run fail with
-    // EBUSY. ALWAYS_IGNORED is a strict superset, so this can no longer drift.
-    // chokidar hands the function absolute paths (we watch an absolute path), which
-    // is exactly what `ignores` expects. The predicate is per-root (WS19-10).
+    // Use the shared ignore predicate, not a private regex list: the old list lacked `release` and
+    // asar files, so a vendored default_app.asar got stat'd and pinned, and electron-builder
+    // failed with EBUSY.
     const projectIgnore = createProjectIgnore(entry.root)
     entry.watcher = watchTree(
       entry.root,
@@ -240,8 +222,8 @@ export class FileWatcherService {
         entry.fsPendingDirs.add(path.dirname(filePath))
         if (entry.fsDebounceTimer) clearTimeout(entry.fsDebounceTimer)
         entry.fsDebounceTimer = setTimeout(() => {
-          // One message per debounce window: an agent's write burst across a
-          // hundred folders is one IPC send, not a hundred (WS48-5).
+          // One message per debounce window: an agent's write burst across a hundred folders is
+          // one IPC send, not a hundred.
           const { spaceIds } = spacesOwningRoot(entry.root)
           broadcast('fs:changed', { dirs: [...entry.fsPendingDirs], root: entry.root, spaceIds })
           entry.fsPendingDirs.clear()
@@ -273,14 +255,9 @@ export class FileWatcherService {
 
   private startGitPolling(): void {
     if (this.gitPollTimer) return
-    // Safety net for any event the watchers miss, such as a commit in a worktree,
-    // whose `.git` is a file the git watcher cannot watch. One timer fans a tick
-    // out to every root. Each tick makes every window run `git status` per root
-    // plus the git panel's commands, which is heavy in a multi-folder workspace
-    // of large repos. So the interval is long: the watchers carry live updates.
-    // A tick only reaches the visible space's roots while a Kleron window has
-    // focus; every root it skips is caught up by `catchUpGitPoll` when the app
-    // regains focus or the space is shown (WS48-5).
+    // Covers events the watchers miss, such as a commit in a worktree whose `.git` is a file. Each
+    // tick runs git status per root in every window, so the interval is long. Ticks reach only the
+    // visible space's roots while a Kleron window has focus; `catchUpGitPoll` covers the rest.
     this.gitPollTimer = setInterval(() => {
       for (const entry of this.roots.values()) {
         if (this.pollWanted(entry)) this.emitGitChanged(entry, { refs: true, status: true })

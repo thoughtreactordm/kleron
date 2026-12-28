@@ -1,8 +1,5 @@
-// =============================================================================
-// Storage layout (WS20-13) — which userData entries belong to which Storage
-// row, and how big each is. Electron-free so vitest can drive it: the caller
-// passes the userData root, the known spaces and the chat-db hash.
-// =============================================================================
+// Which userData entries belong to which Storage row, and how big each is. Electron-free so vitest
+// can drive it: the caller passes the userData root, the known spaces and the chat-db hash.
 
 import fs from 'fs/promises'
 import path from 'path'
@@ -38,7 +35,6 @@ export const LOGS_DIR = 'logs'
 /** The log the running session writes (`mainDiagnostics.ts`); rotated ones are `diagnostics.N.jsonl`. */
 export const CURRENT_LOG = 'diagnostics.jsonl'
 
-/** Kleron's own settings and small app data. */
 const CONFIG_ENTRIES = new Set([
   'settings.json',
   'kleron-config.json',
@@ -90,7 +86,6 @@ export async function pathSize(p: string): Promise<number> {
   try {
     stat = await fs.lstat(p)
   } catch {
-    // missing path counts as 0 bytes
     return 0
   }
   if (!stat.isDirectory()) return stat.isFile() ? stat.size : 0
@@ -110,12 +105,10 @@ export async function listDir(p: string): Promise<string[]> {
   try {
     return await fs.readdir(p)
   } catch {
-    // documented above: a missing folder has no entries
     return []
   }
 }
 
-/** A space as the Storage tab names its chat db. */
 export interface KnownSpace {
   id: string
   name: string
@@ -188,7 +181,6 @@ export interface MeasureDeps {
   openHashes?: ReadonlySet<string>
 }
 
-/** Measure every Storage row under `root` in one walk of its top-level entries. */
 export async function measureUserData(root: string, deps: MeasureDeps): Promise<StorageUsage> {
   const bytes = Object.fromEntries(STORAGE_CATEGORIES.map((c) => [c, 0])) as Record<
     StorageCategoryId,

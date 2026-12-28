@@ -13,24 +13,10 @@ import {
 } from '@shared/widgets'
 
 /**
- * Command-palette entries for widgets.
- *
- * 1. One "Open … Widget" entry per enabled, panel-capable widget (WS3-5), seeded
- *    per widget rather than from the generic `PANEL_METADATA.widget` kind (a
- *    single "Focus Widget Panel" would be meaningless — see
- *    panel-widgets-api-design Q2).
- * 2. One `<Widget Name>: <title>` entry per command declared in an enabled,
- *    approved `apiVersion: 3` widget's `manifest.commands` (WS55-2). Invoking
- *    focuses/opens the widget's panel if it has one and dispatches
- *    `host:command` to its `kleron.onCommand(id, cb)` handler.
- *
- * Both lists follow the registry: a widget that is turned off, revoked,
- * uninstalled, reloaded away, or belongs to a hidden space loses its entries.
- * `commandPanelId` maps these ids to the `widget` panel kind, so they hide
- * while widget panels are turned off.
- *
- * Also wires the static `widgets:reload`, `widgets:open-folder` and
- * `widgets:toggle-dev-mode` commands.
+ * One entry per enabled, panel-capable widget, seeded per widget (a generic Focus Widget Panel
+ * entry would mean nothing), and one per command in an approved apiVersion 3 manifest. Turned-off,
+ * revoked, uninstalled or hidden-space widgets lose theirs. commandPanelId hides them with widget
+ * panels.
  */
 export function useWidgetCommands(): void {
   const { registerAction, registerCommand, unregisterCommand } = useCommandRegistry()
@@ -48,7 +34,7 @@ export function useWidgetCommands(): void {
   })
   registerAction('widgets:restart-backend', () => void openRestartBackendModal())
 
-  // WS55-4: dev-mode-only palette commands for linking / unlinking live dev widgets.
+  // Dev-mode-only palette commands for linking / unlinking live dev widgets.
   watch(
     () => settings.get('widgets.devMode') === true,
     (devModeOn) => {

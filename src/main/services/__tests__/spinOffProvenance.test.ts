@@ -5,7 +5,7 @@ import { join } from 'path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 
-// Migration 026: spin-off provenance (WS65-1).
+// Migration 026: spin-off provenance.
 
 const dir = mkdtempSync(join(tmpdir(), 'kleron-spin-off-provenance-'))
 vi.mock('electron', () => ({ app: { getPath: () => dir } }))
@@ -122,7 +122,7 @@ describe('migration 026: spin-off provenance (WS65-1)', () => {
       title: 'Investigate SQLITE_BUSY',
       spinOffSource
     })
-    // Auto-populated from spinOffSource.sourceConversationId via WS62's handoff_from_id FK.
+    // Auto-populated from spinOffSource.sourceConversationId via the handoff_from_id FK.
     expect(child.handoffFromId).toBe(parent.id)
     expect(child.spinOffSource).toEqual(spinOffSource)
 
@@ -215,7 +215,6 @@ describe('migration 026: spin-off provenance (WS65-1)', () => {
     updateConversation(PROJECT, 'clearable', { spinOffSource: null })
     expect(getConversation(PROJECT, 'clearable')?.spinOffSource).toBeNull()
 
-    // 'burst' was removed from the valid element kinds with the Fresh feature.
     const invalid = { ...source, elementKind: 'burst' } as unknown as ChatSpinOffSource
     expect(() =>
       createConversation(PROJECT, { id: 'bad-1', title: 'Bad', spinOffSource: invalid })

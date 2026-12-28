@@ -16,10 +16,9 @@ import { diagEvent, startStartupSpan } from '@renderer/diagnostics/install'
 import { serializeError } from '@shared/diagnostics'
 
 /**
- * Git can rebuild a worktree's id, branch and path, so only the renderer-owned fields are
- * persisted.
- * One store key per folder, because main caps a store value at 64 KB and full records for 257
- * worktrees reach 82 KB.
+ * Git can rebuild a worktree's id, branch and path, so only renderer-owned fields are persisted.
+ * One store key per folder: main caps a store value at 64 KB, and full records for 257 worktrees
+ * reach 82 KB.
  */
 const WT_STORE_KEY_PREFIX = 'worktrees.records.'
 

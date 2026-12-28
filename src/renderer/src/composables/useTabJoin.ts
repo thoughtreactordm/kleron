@@ -54,22 +54,10 @@ export const joinsAtEnd = (j: TabJoin): boolean =>
 const isHorizontal = (side: TabJoinSide): boolean => side === 'left' || side === 'right'
 
 /**
- * Joins an open menu trigger to its sheet so the two read as one tab-and-sheet
- * shape, the way panel tabs sit on their card. The trigger becomes a tab and
- * the sheet hangs a small gap off it (callers pass `sideOffset: TAB_JOIN_GAP`);
- * `TabJoinSeam`, rendered inside the sheet, bridges the gap with the tab's
- * surface, erases the ring between them and adds the tab flare. Collision handling can flip or shift the sheet, so the join is
- * measured after Floating UI places it rather than assumed.
- *
- * - `active` is truthy while a sheet is open. A menu bar passes the open
- *   menu's key, so moving to another menu re-measures.
- * - `trigger` returns the open sheet's trigger. Reka sets `aria-controls` on
- *   popover and dropdown triggers while open, which names the sheet.
- * - `defaultSide` is the side the sheet is asked to open on, used to shape
- *   the trigger before the first measurement lands.
- * - `sheet` returns the sheet's content element directly, for triggers that
- *   don't name it: Reka's hover-card trigger (`UPopover mode="hover"`) sets no
- *   `aria-controls`.
+ * Joins an open menu trigger to its sheet so the two read as one tab-and-sheet shape. Callers pass
+ * `sideOffset: TAB_JOIN_GAP`. The join is measured after Floating UI places the sheet, since
+ * collision handling can flip or shift it. `active` is truthy while open; `trigger` returns the
+ * open sheet's trigger; `sheet` covers triggers that set no `aria-controls`.
  */
 export function useTabJoin(
   active: () => unknown,
@@ -86,11 +74,9 @@ export function useTabJoin(
   const isOpen = computed(() => !!active())
   const joinedOpen = computed(() => isOpen.value || closing.value)
 
-  // Floating UI places the wrapper asynchronously after mount and after each
-  // resize. Before the first placement lands, wait two frames so an unplaced
-  // `translate(0, 0)` wrapper never flashes; once placed, measure on the very
-  // next frame (so trigger width changes track immediately) and again a frame
-  // later once any Floating UI reposition settles.
+  // Floating UI places the wrapper asynchronously, after mount and on each resize. Before the
+  // first placement, wait two frames so an unplaced wrapper never flashes; after it, measure on
+  // the next frame and again a frame later once repositioning settles.
   let raf1 = 0
   let raf2 = 0
   function cancelScheduled(): void {
@@ -111,12 +97,9 @@ export function useTabJoin(
     })
   }
 
-  // Watch both the open trigger (a model name or effort/mode badge change
-  // widens the button while a fixed-size sheet stays put) and the sheet's
-  // content + children (an end-aligned sheet that grows moves its start, and
-  // rounded `min-*` holds content's own size when children shrink). Also watch
-  // the Floating UI wrapper's `style` for sibling/wrap shifts and `window`
-  // `resize` for live UI Scale (Chromium page zoom) steps.
+  // Watches the open trigger, since a badge change widens it while the sheet stays fixed, and the
+  // sheet's content and children, since an end-aligned sheet that grows moves its start. Also
+  // watches the wrapper's style and window resize, for sibling shifts and UI Scale zoom steps.
   let observedButton: HTMLElement | null = null
   let observedContent: HTMLElement | null = null
   let observedWrapper: HTMLElement | null = null
@@ -155,11 +138,10 @@ export function useTabJoin(
   }
 
   /**
-   * Floating UI rounds the sheet's position to device pixels (`roundByDPR`) but
-   * not its size, so an end-aligned sheet of fractional device-pixel size would
-   * land up to a pixel off its trigger. Round the joined edge's length up to a
-   * whole device pixel instead. Returns whether it changed, in which case the
-   * resize re-measures once Floating UI re-places.
+   * Floating UI rounds the sheet's position to device pixels but not its size, so a
+   * fractional-size end-aligned sheet can land a pixel off its trigger. Round the joined edge up
+   * to a whole device pixel. Returns whether it changed; the resize then re-measures once Floating
+   * UI re-places.
    */
   function roundExtent(content: HTMLElement, horizontal: boolean, dpr: number): boolean {
     const prop = horizontal ? 'minHeight' : 'minWidth'
@@ -326,10 +308,9 @@ export function useTabJoin(
   })
 
   /**
-   * For the open trigger only; a menu bar applies it to the one whose sheet is open.
-   * The tab takes `--kleron-tab-surface` (the sheet's default background unless a
-   * caller sets it), so a sheet whose joined edge is tinted can carry that tint
-   * into its tab, as the attach picker's rail does.
+   * For the open trigger only; a menu bar applies it to the one whose sheet is open. The tab takes
+   * `--kleron-tab-surface` (the sheet's default background unless a caller sets it), so a tinted
+   * joined edge can carry its tint into the tab.
    */
   const triggerClass = computed(() => {
     if (!joinedOpen.value) return ''

@@ -1,9 +1,5 @@
-// =============================================================================
-// Browser Review Tray & Annotation Types (WS66-4, BR6 & BR7)
-// =============================================================================
-// Shared across main, preload, and renderer. Implements `spec-browser-panel`
-// §3.5 including forward-compatible `micro-recording` union arm for WS66-5.
-// =============================================================================
+// Shared across main, preload and renderer. Includes the forward-compatible micro-recording union
+// arm.
 
 import type { A11yImpact } from './insights'
 
@@ -101,10 +97,6 @@ export type BrowserAnnotationItem =
   | BrowserAnnotationTextHighlightItem
   | BrowserAnnotationMicroRecordingItem
 
-// -----------------------------------------------------------------------------
-// On-page overlay pins
-// -----------------------------------------------------------------------------
-
 export interface AnnotationOverlayTarget {
   label: string
   selector: string
@@ -119,10 +111,6 @@ export interface AnnotationOverlayPin {
   active?: boolean
 }
 
-// -----------------------------------------------------------------------------
-// Captured text highlight payload
-// -----------------------------------------------------------------------------
-
 export interface CapturedTextHighlight {
   quote: string
   selector: string
@@ -130,10 +118,6 @@ export interface CapturedTextHighlight {
   sourceBinding?: BrowserAnnotationSourceBinding
   pageUrl?: string
 }
-
-// -----------------------------------------------------------------------------
-// Overlay theme payload (synced from Kleron's resolved theme tokens)
-// -----------------------------------------------------------------------------
 
 export interface AnnotationRgb {
   r: number
@@ -162,10 +146,6 @@ export interface AnnotationOverlayTheme {
   fontMono: string
   radius: string
 }
-
-// -----------------------------------------------------------------------------
-// IPC channels & payloads
-// -----------------------------------------------------------------------------
 
 export const ANNOTATION_CHANNELS = {
   SET_MODE: 'preview:annotate:setMode',

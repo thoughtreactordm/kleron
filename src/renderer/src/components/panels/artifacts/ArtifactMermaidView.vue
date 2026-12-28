@@ -38,8 +38,8 @@ import { themeEpoch } from '@renderer/utils/shiki'
 import { renderMermaid } from '@renderer/utils/mermaid'
 
 /**
- * `mermaid` artifacts: source → SVG in the renderer, then through the same
- * sanitizer the `svg` type uses (WS14-6).
+ * `mermaid` artifacts: source → SVG in the renderer, then through the same sanitizer the `svg`
+ * type uses.
  */
 
 const props = defineProps<{ source: string }>()

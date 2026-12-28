@@ -24,7 +24,6 @@
         class="w-72 p-2 flex flex-col gap-2"
         @click.stop
       >
-        <!-- Bound status line (worktree or chat-only checkout) -->
         <div
           v-if="badge"
           class="flex flex-col gap-1.5 rounded-lg bg-elevated/50 px-2 py-1.5"
@@ -62,7 +61,6 @@
           </div>
         </div>
 
-        <!-- Chat-only checkout (WS1-15) -->
         <UButton
           v-if="cw.isChatOnly.value"
           block
@@ -74,7 +72,6 @@
           @click="onUnassign"
         />
 
-        <!-- Bound-card worktree actions (worktree binds only) -->
         <div
           v-if="cw.binding.value?.worktreeId && !cw.isChatOnly.value"
           class="flex flex-col gap-1.5"
@@ -123,7 +120,6 @@
 
         <USeparator v-if="cw.state.value !== 'unbound'" />
 
-        <!-- Standard card actions -->
         <div class="flex flex-col">
           <UButton
             block
@@ -166,7 +162,6 @@
             class="justify-start"
             @click="onAssignToChat"
           />
-          <!-- Quick-set submenus -->
           <UDropdownMenu
             :items="setStatusMenuItems"
             :modal="false"
@@ -342,10 +337,9 @@ const emit = defineEmits<{
 const chatStore = useChatStore()
 
 const popoverOpen = ref(false)
-// Antigravity and Kiro discovery is lazy (each spawns a process) and only
-// fires when a picker opens — mirrors AgentSelector.vue's own trigger, needed
-// here because this popover builds its own agent menu instead of using
-// <AgentSelector>.
+// Antigravity and Kiro discovery spawns a process each, so it runs lazily when a picker opens.
+// This popover builds its own agent menu instead of using AgentSelector, so it must trigger the
+// same lazy load as AgentSelector.vue.
 watch(popoverOpen, (isOpen) => {
   emit('update:open', isOpen)
   if (isOpen) ensureLazyCatalogsLoaded()
@@ -355,9 +349,9 @@ const badge = computed(() => cw.badge.value)
 const workstreamsEnabled = computed(() => props.actions.workstreamsEnabled.value)
 const kicking = computed(() => props.actions.kicking.value)
 
-// A card's persisted `agent`/`effort` wins over the chat-bar selection so an
-// assignment on the card pre-fills the kickoff picker. The picker stays local
-// to this popover; the context menu resolves the same defaults at open time.
+// A card's persisted `agent` and `effort` win over the chat-bar selection, so an assignment
+// pre-fills the kickoff picker. The picker stays local to this popover; the context menu resolves
+// the same defaults at open time.
 const selectedAgentId = ref<string | null>(props.card.agent ?? chatStore.selectedAgent?.id ?? null)
 const selectedEffort = ref<EffortLevel | null>(
   props.card.effort ?? chatStore.selectedEffort ?? null

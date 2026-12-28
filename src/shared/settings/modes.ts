@@ -1,11 +1,6 @@
-// ---------------------------------------------------------------------------
-// Experience modes (WS24) — Lite / Nimble / Advanced as default layers
-// ---------------------------------------------------------------------------
-//
-// A mode is a default layer, never a write: the effective value of a key is
-// user override ?? mode default ?? base default. Each key declares its tier
-// next to its metadata; this file derives the per-mode layer from those tiers.
-// Advanced adds no layer — it is exactly SETTINGS_DEFAULTS.
+// A mode is a default layer, never a write: a key's effective value is the user override, else the
+// mode default, else the base default. Each key declares its tier beside its metadata. Advanced
+// adds no layer; it is exactly `SETTINGS_DEFAULTS`.
 
 import { SETTINGS_DEFAULTS } from './defaults'
 import { SETTINGS_METADATA } from './metadata'
@@ -20,10 +15,10 @@ export type StoredExperienceMode = ExperienceMode | 'unset'
 export const MODE_ORDER: readonly ExperienceMode[] = ['lite', 'nimble', 'advanced']
 
 /**
- * How a setting behaves across modes.
- * - `{ min }` — booleans only: `false` in modes below `min`, the base default at and above it.
- * - `{ values }` — explicit per-mode defaults; modes without an entry keep the base default.
- * - `'ungated'` — the same in every mode (a sub-setting of a gated feature, or not a feature).
+ * How a setting behaves across modes. `{ min }` is for booleans only: false below `min`, the base
+ * default at and above it. `{ values }` gives explicit per-mode defaults; modes without an entry
+ * keep the base default. `'ungated'` is the same in every mode (a sub-setting of a gated feature,
+ * or not a feature).
  */
 export type SettingTier<V = SettingsSchema[keyof SettingsSchema]> =
   { min: ExperienceMode } | { values: Partial<Record<ExperienceMode, V>> } | 'ungated'
@@ -72,7 +67,6 @@ export function isExperienceMode(value: unknown): value is ExperienceMode {
   return typeof value === 'string' && (MODE_ORDER as readonly string[]).includes(value)
 }
 
-/** True when `mode` is at or above `min` in MODE_ORDER. */
 export function modeAtLeast(mode: ExperienceMode, min: ExperienceMode): boolean {
   return MODE_ORDER.indexOf(mode) >= MODE_ORDER.indexOf(min)
 }
@@ -102,7 +96,6 @@ export function resolveModeDefaults(mode: StoredExperienceMode): Partial<Setting
   return layer as Partial<SettingsSchema>
 }
 
-/** The value `key` falls back to in `mode` when the user has no override. */
 export function resolveDefault<K extends keyof SettingsSchema>(
   key: K,
   mode: StoredExperienceMode
@@ -112,16 +105,14 @@ export function resolveDefault<K extends keyof SettingsSchema>(
 }
 
 /**
- * Keys a mode governs and the Settings UI shows (WS24-6): a tier other than
- * `'ungated'`, not `hidden`. A user override on one of these is a
- * *customization* — badged in Settings, counted in the switch summary, and
- * cleared by a switch that resets customizations.
+ * Keys a mode governs and the Settings UI shows: a tier other than `'ungated'`, and not `hidden`.
+ * A user override on one of these is a customization: badged in Settings, counted in the switch
+ * summary, and cleared by a switch that resets customizations.
  */
 export const MODE_SETTING_KEYS: ReadonlySet<keyof SettingsSchema> = new Set(
   SETTINGS_METADATA.filter((m) => m.tier && m.tier !== 'ungated' && !m.hidden).map((m) => m.key)
 )
 
-/** One effective value a mode switch changes. */
 export interface ModeSwitchChange {
   key: keyof SettingsSchema
   from: SettingsSchema[keyof SettingsSchema]

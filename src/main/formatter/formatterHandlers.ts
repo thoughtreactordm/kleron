@@ -1,17 +1,6 @@
-// =============================================================================
-// Formatter IPC — formatter:prettier-format (the file's own project Prettier,
-// see prettierProject.ts), formatter:resolveConfig (reads the project's Biome
-// config), formatter:biome-format (delegates to the Biome worker thread) and
-// rust:format (shells out to rustfmt).
-// =============================================================================
-// The first two were extracted verbatim from src/main/index.ts; channel strings,
-// argument shapes and return shapes are unchanged.
-//
-// `rust:format` moved here in WS15-8, when the rest of `rustLanguageHandlers`
-// was deleted: it was always a one-shot `rustfmt` call and never went through a
-// language server, so it belongs beside the other formatters rather than being
-// the last survivor of a Rust-specific IPC surface.
-// =============================================================================
+// Formatter IPC: `formatter:prettier-format` (the file's own project Prettier),
+// `formatter:resolveConfig` (the project's Biome config), `formatter:biome-format` (Biome worker
+// thread) and `rust:format` (one-shot rustfmt, no language server).
 
 import fs from 'fs'
 import path from 'path'
@@ -34,13 +23,11 @@ export function registerFormatterHandlers(): void {
 
     const result: { biome: Record<string, unknown> | null } = { biome: null }
 
-    // Try reading Biome config (biome.json, biome.jsonc)
     const biomeNames = ['biome.json', 'biome.jsonc']
     for (const name of biomeNames) {
       const configPath = path.join(currentProjectPath, name)
       try {
         const raw = fs.readFileSync(configPath, 'utf-8')
-        // Strip single-line comments for .jsonc
         const cleaned = raw.replace(/\/\/.*$/gm, '')
         result.biome = JSON.parse(cleaned)
         break

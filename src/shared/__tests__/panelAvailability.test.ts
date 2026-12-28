@@ -2,9 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { isPanelAvailable } from '../panels'
 import { commandPanelId } from '../commands'
 
-// ---------------------------------------------------------------------------
-// WS24-2: a panel's feature flag gates it; the kind resolves from any id form.
-// ---------------------------------------------------------------------------
+// A panel's feature flag gates it; the kind resolves from any id form.
 
 const off =
   (...keys: string[]) =>

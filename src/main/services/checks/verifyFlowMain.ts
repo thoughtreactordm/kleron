@@ -1,10 +1,5 @@
-// =============================================================================
-// Verify flow — production wiring (WS43-9)
-// =============================================================================
-// Binds the Electron-free `VerifyFlow` to the app-wide check runner, the
-// card's board and chat binding, and the main window (a bounce is a follow-up
-// turn the window sends, K48).
-// =============================================================================
+// Production wiring for the Electron-free VerifyFlow: binds the app-wide check runner, the card's
+// board and chat binding, and the main window, which sends a bounce as a follow-up turn.
 
 import { NOTIFICATIONS_IPC } from '../../../shared/notifications'
 import type { VerifyChatEvent } from '../../../shared/checks'
@@ -36,7 +31,7 @@ export const verifyFlow = new VerifyFlow({
   chatFor: (pmRoot, cardId) => {
     const conversationId = chatOf(pmRoot, cardId)
     if (!conversationId) return null
-    // The chat's own folder: its worktree, or the checkout it was started in (WS19-14).
+    // The chat's own folder: its worktree, or the checkout it was started in.
     return { conversationId, dir: getConversation(pmRoot, conversationId)?.cwd ?? null }
   },
   chatDir: (pmRoot, conversationId) => getConversation(pmRoot, conversationId)?.cwd ?? null,
@@ -73,9 +68,8 @@ export const verifyFlow = new VerifyFlow({
 })
 
 /**
- * V11: a card moved into In Review from another column on a project with checks
- * runs its checks in-place. Edits to a card already in In Review don't.
- * Returns `card` so write paths can chain it.
+ * A card moved into In Review from another column on a project with checks runs its checks in
+ * place. Edits to a card already in In Review don't. Returns `card` so write paths can chain it.
  */
 export function startVerifyOnEntry(
   card: KanbanCard,

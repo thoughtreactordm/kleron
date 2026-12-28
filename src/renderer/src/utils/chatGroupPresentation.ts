@@ -40,11 +40,10 @@ export interface ChatGroupColorOption {
 export const DEFAULT_CHAT_GROUP_ICON = 'i-tabler-folder'
 
 /**
- * Curated 80-icon Tabler grid for `ChatGroupIconPicker` (spec-agents-panel-3 §6.1, AP3).
- * Every icon is verified against the bundled `@iconify-json/tabler` set.
+ * Curated 80-icon Tabler grid for `ChatGroupIconPicker`. Every icon is verified against the
+ * bundled `@iconify-json/tabler` set.
  */
 export const CHAT_GROUP_ICONS: readonly ChatGroupIconOption[] = [
-  // Organization & workspace
   { name: 'i-tabler-folder', label: 'Folder', keywords: ['group', 'directory', 'default'] },
   { name: 'i-tabler-folder-open', label: 'Open folder', keywords: ['group', 'active'] },
   {
@@ -60,7 +59,6 @@ export const CHAT_GROUP_ICONS: readonly ChatGroupIconOption[] = [
   { name: 'i-tabler-hash', label: 'Channel', keywords: ['topic', 'tag', 'number'] },
   { name: 'i-tabler-pin', label: 'Pin', keywords: ['sticky', 'important', 'top'] },
 
-  // Engineering & code
   { name: 'i-tabler-code', label: 'Code', keywords: ['dev', 'programming', 'engineering'] },
   { name: 'i-tabler-terminal-2', label: 'Terminal', keywords: ['cli', 'shell', 'ops'] },
   { name: 'i-tabler-braces', label: 'JSON / Code', keywords: ['syntax', 'schema', 'dev'] },
@@ -72,7 +70,6 @@ export const CHAT_GROUP_ICONS: readonly ChatGroupIconOption[] = [
   { name: 'i-tabler-git-merge', label: 'Merge', keywords: ['git', 'ship', 'integrate'] },
   { name: 'i-tabler-git-commit', label: 'Commit', keywords: ['git', 'change', 'log'] },
 
-  // Systems, infra & data
   { name: 'i-tabler-database', label: 'Database', keywords: ['sql', 'schema', 'data'] },
   { name: 'i-tabler-server', label: 'Server', keywords: ['backend', 'infra', 'host'] },
   { name: 'i-tabler-cloud', label: 'Cloud', keywords: ['deploy', 'aws', 'sync'] },
@@ -88,7 +85,6 @@ export const CHAT_GROUP_ICONS: readonly ChatGroupIconOption[] = [
     keywords: ['docker', 'sandbox', 'deploy']
   },
 
-  // Security & quality
   { name: 'i-tabler-shield', label: 'Shield', keywords: ['security', 'auth', 'guard'] },
   { name: 'i-tabler-lock', label: 'Lock', keywords: ['private', 'auth', 'secret'] },
   { name: 'i-tabler-key', label: 'Key', keywords: ['token', 'credentials', 'auth'] },
@@ -104,7 +100,6 @@ export const CHAT_GROUP_ICONS: readonly ChatGroupIconOption[] = [
   { name: 'i-tabler-gauge', label: 'Performance', keywords: ['speed', 'benchmark', 'perf'] },
   { name: 'i-tabler-radar', label: 'Monitor', keywords: ['scan', 'watch', 'telemetry'] },
 
-  // AI, agents & automation
   { name: 'i-tabler-robot', label: 'Bot', keywords: ['agent', 'automation', 'llm'] },
   { name: 'i-tabler-brain', label: 'Brain', keywords: ['ai', 'reasoning', 'think'] },
   { name: 'i-tabler-sparkles', label: 'Sparkles', keywords: ['ai', 'feature', 'magic'] },
@@ -120,7 +115,6 @@ export const CHAT_GROUP_ICONS: readonly ChatGroupIconOption[] = [
   { name: 'i-tabler-package', label: 'Package', keywords: ['build', 'deps', 'bundle'] },
   { name: 'i-tabler-box', label: 'Box', keywords: ['module', 'component', 'artifact'] },
 
-  // Design, UI & media
   { name: 'i-tabler-palette', label: 'Palette', keywords: ['design', 'theme', 'style'] },
   { name: 'i-tabler-stack-2', label: 'Layers', keywords: ['architecture', 'stack', 'ui'] },
   {
@@ -144,7 +138,6 @@ export const CHAT_GROUP_ICONS: readonly ChatGroupIconOption[] = [
   { name: 'i-tabler-photo', label: 'Image', keywords: ['media', 'asset', 'photo'] },
   { name: 'i-tabler-eye', label: 'Preview', keywords: ['view', 'review', 'visual'] },
 
-  // Docs, planning & communication
   { name: 'i-tabler-book', label: 'Book', keywords: ['docs', 'wiki', 'research'] },
   { name: 'i-tabler-file-text', label: 'Document', keywords: ['spec', 'notes', 'writing'] },
   { name: 'i-tabler-notebook', label: 'Notes', keywords: ['journal', 'scratch', 'draft'] },
@@ -164,7 +157,6 @@ export const CHAT_GROUP_ICONS: readonly ChatGroupIconOption[] = [
   { name: 'i-tabler-search', label: 'Search', keywords: ['find', 'audit', 'investigate'] },
   { name: 'i-tabler-bulb', label: 'Idea', keywords: ['brainstorm', 'concept', 'plan'] },
 
-  // Goals, time & favorites
   { name: 'i-tabler-target', label: 'Target', keywords: ['goal', 'focus', 'okr'] },
   { name: 'i-tabler-flag', label: 'Flag', keywords: ['milestone', 'review', 'triage'] },
   { name: 'i-tabler-compass', label: 'Compass', keywords: ['explore', 'plan', 'roadmap'] },
@@ -181,7 +173,6 @@ export const CHAT_GROUP_ICONS: readonly ChatGroupIconOption[] = [
  * Curated 200-emoji set for `ChatGroupIconPicker` (searchable + complemented by free-input).
  */
 export const CHAT_GROUP_EMOJIS: readonly ChatGroupEmojiOption[] = [
-  // Work, dev & shipping (30)
   { emoji: '📁', label: 'Folder', keywords: ['group', 'files', 'directory'] },
   { emoji: '📂', label: 'Open folder', keywords: ['files', 'active'] },
   { emoji: '🚀', label: 'Rocket', keywords: ['ship', 'launch', 'release'] },
@@ -213,7 +204,6 @@ export const CHAT_GROUP_EMOJIS: readonly ChatGroupEmojiOption[] = [
   { emoji: '🏗️', label: 'Construction', keywords: ['wip', 'infra', 'build'] },
   { emoji: '🚧', label: 'Barrier', keywords: ['wip', 'blocked', 'caution'] },
 
-  // Docs, planning & productivity (30)
   { emoji: '📚', label: 'Books', keywords: ['docs', 'research', 'wiki'] },
   { emoji: '📖', label: 'Open book', keywords: ['read', 'guide', 'spec'] },
   { emoji: '📝', label: 'Memo', keywords: ['notes', 'spec', 'writing'] },
@@ -245,7 +235,6 @@ export const CHAT_GROUP_EMOJIS: readonly ChatGroupEmojiOption[] = [
   { emoji: '📐', label: 'Triangle ruler', keywords: ['design', 'grid', 'align'] },
   { emoji: '🧮', label: 'Abacus', keywords: ['math', 'pricing', 'tokens'] },
 
-  // Security, status & flags (25)
   { emoji: '🔒', label: 'Lock', keywords: ['security', 'auth', 'private'] },
   { emoji: '🔓', label: 'Unlock', keywords: ['open', 'access', 'auth'] },
   { emoji: '🔑', label: 'Key', keywords: ['token', 'secret', 'auth'] },
@@ -272,7 +261,6 @@ export const CHAT_GROUP_EMOJIS: readonly ChatGroupEmojiOption[] = [
   { emoji: '🟡', label: 'Yellow circle', keywords: ['pending', 'warn', 'idle'] },
   { emoji: '🔴', label: 'Red circle', keywords: ['error', 'live', 'urgent'] },
 
-  // Design, art & media (25)
   { emoji: '🎨', label: 'Palette', keywords: ['design', 'ui', 'theme'] },
   { emoji: '🖌️', label: 'Paintbrush', keywords: ['style', 'css', 'visual'] },
   { emoji: '🖍️', label: 'Crayon', keywords: ['sketch', 'color', 'draw'] },
@@ -299,7 +287,6 @@ export const CHAT_GROUP_EMOJIS: readonly ChatGroupEmojiOption[] = [
   { emoji: '🔮', label: 'Crystal ball', keywords: ['predict', 'future', 'roadmap'] },
   { emoji: '🧲', label: 'Magnet', keywords: ['dock', 'snap', 'attract'] },
 
-  // Nature, space & animals (30)
   { emoji: '🌱', label: 'Seedling', keywords: ['new', 'start', 'grow'] },
   { emoji: '🌿', label: 'Herb', keywords: ['green', 'fresh', 'clean'] },
   { emoji: '🌲', label: 'Evergreen', keywords: ['tree', 'core', 'stable'] },
@@ -331,7 +318,6 @@ export const CHAT_GROUP_EMOJIS: readonly ChatGroupEmojiOption[] = [
   { emoji: '🐸', label: 'Frog', keywords: ['leap', 'fun', 'green'] },
   { emoji: '🦈', label: 'Shark', keywords: ['fast', 'sharp', 'ocean'] },
 
-  // Food, drink & lifestyle (20)
   { emoji: '☕', label: 'Coffee', keywords: ['morning', 'energy', 'break'] },
   { emoji: '🍵', label: 'Tea', keywords: ['calm', 'focus', 'zen'] },
   { emoji: '🧋', label: 'Bubble tea', keywords: ['drink', 'treat', 'fun'] },
@@ -353,7 +339,6 @@ export const CHAT_GROUP_EMOJIS: readonly ChatGroupEmojiOption[] = [
   { emoji: '✈️', label: 'Airplane', keywords: ['travel', 'flight', 'deploy'] },
   { emoji: '⚓', label: 'Anchor', keywords: ['stable', 'dock', 'pin'] },
 
-  // Faces, hands & hearts (20)
   { emoji: '😀', label: 'Grinning', keywords: ['happy', 'smile', 'good'] },
   { emoji: '😎', label: 'Sunglasses', keywords: ['cool', 'smooth', 'chill'] },
   { emoji: '🤓', label: 'Nerd', keywords: ['dev', 'study', 'geek'] },
@@ -375,7 +360,6 @@ export const CHAT_GROUP_EMOJIS: readonly ChatGroupEmojiOption[] = [
   { emoji: '💙', label: 'Blue heart', keywords: ['love', 'sky', 'care'] },
   { emoji: '💚', label: 'Green heart', keywords: ['love', 'health', 'care'] },
 
-  // Symbols & color shapes (20)
   { emoji: '🔵', label: 'Blue circle', keywords: ['info', 'dot', 'color'] },
   { emoji: '🟣', label: 'Purple circle', keywords: ['violet', 'dot', 'color'] },
   { emoji: '🟠', label: 'Orange circle', keywords: ['amber', 'dot', 'color'] },
@@ -487,7 +471,6 @@ export function chatGroupColorMeta(color?: string | null): ChatGroupColorOption 
   return COLOR_BY_VALUE.get(color) ?? null
 }
 
-/** Filter curated Tabler icons by label, icon name, or keywords. */
 export function filterChatGroupIcons(query: string): readonly ChatGroupIconOption[] {
   const q = query.trim().toLowerCase()
   if (!q) return CHAT_GROUP_ICONS
@@ -499,7 +482,6 @@ export function filterChatGroupIcons(query: string): readonly ChatGroupIconOptio
   )
 }
 
-/** Filter curated emojis by emoji glyph, label, or keywords. */
 export function filterChatGroupEmojis(query: string): readonly ChatGroupEmojiOption[] {
   const q = query.trim().toLowerCase()
   if (!q) return CHAT_GROUP_EMOJIS

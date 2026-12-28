@@ -11,12 +11,9 @@ import {
 } from '../../utils/conversationHistory'
 import type { ChatMessage } from '../../types'
 
-// ---------------------------------------------------------------------------
-// A user Stop: an agent bubble that never produced anything (thinking aside)
-// is removed and the prompt marked "Cancelled"; a reply cut off after real
-// output is kept and marked "Stopped by you". A queue push over a turn is not a
-// cancel. Both markers are persisted `system` rows folded into badges.
-// ---------------------------------------------------------------------------
+// A user Stop removes an agent bubble with no output (thinking aside) and marks the prompt
+// Cancelled; a reply cut off after real output is kept and marked Stopped by you. A queue push is
+// not a cancel. Both markers are persisted system rows folded into badges.
 
 const CONV = 'conv-stop'
 const TERM = streamTerminal(CONV)
@@ -543,7 +540,7 @@ describe('stopping a turn: cancelled and stopped markers', () => {
 
       chat.removeLastTurn(CONV)
 
-      // Synchronously, as before: nothing to wait for.
+      // Deletes happen synchronously, since there is no write to wait for.
       expect(del()).toHaveBeenCalledWith(CONV, agentId)
       expect(del()).toHaveBeenCalledWith(CONV, 'u1')
     })

@@ -28,14 +28,9 @@
                 @open="openFromDeck"
               />
             </div>
-            <!--
-              `activation-mode="manual"`: Reka activates a tab on focus by default, so
-              anything that lands focus on the strip silently switches the open file —
-              and its roving-focus entry falls through to the trigger at index 0 when it
-              cannot resolve the active one. Selection stays on click and enter/space,
-              neither of which ever consulted the activation mode. The panel renders
-              the tab content itself (`:content="false"`), below the strip.
-            -->
+            <!-- `activation-mode="manual"`: Reka activates a tab on focus by default, so focus
+                 landing on the strip silently switches the open file. Selection stays on click and
+                 enter/space, and the panel renders tab content itself (`:content="false"`). -->
             <UTabs
               :items="tabItems"
               :model-value="instance?.activeTabId ?? undefined"
@@ -56,7 +51,7 @@
           </div>
 
           <div class="relative min-h-0 flex-1">
-            <!-- Regular editor tabs; inactive ones stay mounted, as before. -->
+            <!-- Regular editor tabs; inactive ones stay mounted. -->
             <div
               v-for="tab in instance?.tabs ?? []"
               v-show="tab.id === instance?.activeTabId"
@@ -66,7 +61,6 @@
               <CodeTab :tab="tab" />
             </div>
 
-            <!-- Diff tabs -->
             <div
               v-for="tab in instance?.diffTabs ?? []"
               v-show="tab.id === instance?.activeTabId"
@@ -170,10 +164,9 @@ onMounted(() => {
       if (e.isActive) codeStore.setActiveInstance(instanceId.value)
     })
   } else {
-    // No dockview api (a pop-out window): this is the only editor in its window,
-    // so it must own the active instance. Otherwise a file opened here targets
-    // the default `activeInstanceId` and lands in an instance nothing renders —
-    // which for a popped-out split editor means the file silently never shows.
+    // With no dockview api (a pop-out window), this is the only editor in its window, so it must
+    // own the active instance. Otherwise a file opened here targets the default
+    // `activeInstanceId`, lands in an instance nothing renders, and never shows.
     codeStore.setActiveInstance(instanceId.value)
   }
 })
@@ -239,11 +232,9 @@ function onTabSelect(value: string | number): void {
   if (tab?.preview) {
     codeStore.pinTab(id)
   }
-  // Selecting a tab leaves the caret on the trigger button, so the file you just
-  // switched to cannot be typed into until you click it. This fires only for a
-  // deliberate selection — a click, or enter/space under manual activation — so
-  // programmatic activation (an agent surfacing a file, a diff landing in the
-  // background) still keeps its hands off the user's focus.
+  // Selecting a tab leaves the caret on the trigger button, so the file can't be typed into until
+  // you click it. This fires only for deliberate selection (a click, or enter/space under manual
+  // activation), so programmatic activation keeps its hands off the user's focus.
   codeStore.focusIn(id)
 }
 

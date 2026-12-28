@@ -247,12 +247,10 @@ describe('local board git exclude & migration helpers', () => {
       '.kleron/workstreams.json'
     ])
 
-    // Files remain intact on disk
     expect(existsSync(join(dir, '.kleron/board.json'))).toBe(true)
     expect(existsSync(join(dir, '.kleron/board/01CARD-sample.md'))).toBe(true)
     expect(existsSync(join(dir, '.kleron/workstreams.json'))).toBe(true)
 
-    // Board files are no longer tracked; checks.json and wiki remain tracked
     const trackedAfter = execFileSync('git', ['ls-files'], { cwd: dir })
       .toString()
       .trim()
@@ -267,7 +265,6 @@ describe('local board git exclude & migration helpers', () => {
       excludedBy: 'exclude'
     })
 
-    // Committing the index removals leaves a completely clean working tree
     execFileSync(
       'git',
       ['-c', 'user.email=test@kleron.dev', '-c', 'user.name=Test', 'commit', '-q', '-m', 'untrack'],

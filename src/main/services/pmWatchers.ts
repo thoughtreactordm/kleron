@@ -1,13 +1,6 @@
-// =============================================================================
-// PM watchers — one set per live space's PM root (WS35-10, spec-hub H2)
-// =============================================================================
-// A hidden space keeps watching its board, workstreams, wiki and prose config,
-// so each PM root a live space owns gets its own KanbanWatcher,
-// WorkstreamWatcher, WikiWatcher, prose watcher and project model (WS3-15).
-// Every event they send is tagged with the spaces whose PM root it is. `syncPmWatchers` reconciles the
-// set to `getLivePmRoots()` like FileWatcherService.start does for folders:
-// new roots start, dropped roots stop, the rest are left alone.
-// =============================================================================
+// Each PM root a live space owns gets its own kanban, workstream, wiki and prose watchers and
+// project model; events are tagged with the spaces whose PM root they are. `syncPmWatchers` starts
+// new roots, stops dropped ones and leaves the rest alone.
 
 import { canonicalLocalPath } from '@shared/platform'
 import { KanbanWatcher } from './KanbanWatcher'

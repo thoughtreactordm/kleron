@@ -67,7 +67,6 @@
       class="m-2 w-auto shrink-0"
     />
 
-    <!-- Add entry -->
     <div
       v-if="showAddForm"
       class="shrink-0 space-y-2 border-b border-default p-4"
@@ -165,7 +164,6 @@
       </template>
     </UTable>
 
-    <!-- Edit the selected entry -->
     <InsightsDetailPane
       v-if="selectedEntry"
       @close="selectedKey = null"
@@ -440,7 +438,6 @@ onScopeDispose(() => {
   if (clearTimer) clearTimeout(clearTimer)
 })
 
-// Auto-refresh on navigation
 const api = window.kleron?.preview
 if (api) {
   const unsub = api.onSessionNavigated((event) => {

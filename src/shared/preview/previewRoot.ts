@@ -1,15 +1,6 @@
-// =============================================================================
-// Preview target root — the one rule every preview entry point uses (WS18-6, D4)
-// =============================================================================
-// The preview dev server follows the active repo (a workspace folder or the
-// active worktree) by default, mirroring the terminal (WS19-14). Setting
-// `preview.defaultCwd` to `pmRoot` pins it to the PM root instead. Both scopes
-// fall back to each other, then to null.
-//
-// Pure so main (projectState + SettingsService) and the renderer (its stores)
-// resolve the same folder: the panel, the palette, the Kanban start and the
-// agent tools must never disagree about which dev server they mean.
-// =============================================================================
+// Pure so main and the renderer resolve the same folder. `preview.defaultCwd` picks the scope:
+// `pmRoot` pins the PM root, otherwise the active repo. Each scope falls back to the other, then
+// to null.
 
 import type { WorkingDirScope } from '../settings/types'
 

@@ -54,12 +54,10 @@ describe('shortcutMatch — macOS recording, matching, raw_ctrl, and Option dead
   it('handles macOS Option dead keys and Shift-shifted punctuation in both recorder and matcher', () => {
     setPlatform('darwin')
 
-    // Cmd+Option+E -> e.key is 'Dead', e.code is 'KeyE'
     const cmdOptE = makeKeyEvent({ key: 'Dead', code: 'KeyE', metaKey: true, altKey: true })
     expect(keyboardEventToBinding(cmdOptE)).toBe('ctrl_alt_e')
     expect(matchesNuxtShortcut(cmdOptE, 'ctrl_alt_e')).toBe(true)
 
-    // Cmd+Option+[ -> e.key is '“', e.code is 'BracketLeft'
     const cmdOptBracket = makeKeyEvent({
       key: '“',
       code: 'BracketLeft',
@@ -69,7 +67,6 @@ describe('shortcutMatch — macOS recording, matching, raw_ctrl, and Option dead
     expect(keyboardEventToBinding(cmdOptBracket)).toBe('ctrl_alt_[')
     expect(matchesNuxtShortcut(cmdOptBracket, 'ctrl_alt_[')).toBe(true)
 
-    // Cmd+Shift+[ -> e.key is '{', e.code is 'BracketLeft'
     const cmdShiftBracket = makeKeyEvent({
       key: '{',
       code: 'BracketLeft',
@@ -79,7 +76,6 @@ describe('shortcutMatch — macOS recording, matching, raw_ctrl, and Option dead
     expect(keyboardEventToBinding(cmdShiftBracket)).toBe('ctrl_shift_[')
     expect(matchesNuxtShortcut(cmdShiftBracket, 'ctrl_shift_[')).toBe(true)
 
-    // Cmd+Option+Shift+D -> e.key is 'Î', e.code is 'KeyD'
     const cmdOptShiftD = makeKeyEvent({
       key: 'Î',
       code: 'KeyD',

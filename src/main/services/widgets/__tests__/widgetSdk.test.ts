@@ -134,9 +134,8 @@ describe('widgetSdkSource theming', () => {
   })
 })
 
-// WS3-23: the built app loads the renderer from file://, so the host's
-// messages reach the widget with origin "null". Sandboxed frames report "null"
-// too, so only the parent window itself may get in.
+// The built app loads the renderer from a file: URL, so the host's messages reach the widget with
+// origin "null". Sandboxed frames report "null" too, so only the parent window itself may get in.
 describe('widgetSdkSource with a file:// parent', () => {
   it('posts to the parent with the file:// target origin', () => {
     const { posted } = bootSdk('dark', 1, 'file://')
@@ -500,7 +499,6 @@ describe('widgetSdkSource v3 members (WS55-2)', () => {
     await expect(callPromise).resolves.toEqual({ ok: 3 })
     await expect(statusPromise).resolves.toEqual({ state: 'running' })
 
-    // Server-initiated notification + unsubscribe
     const received: unknown[] = []
     const off = k.backend!.onEvent('tick', (payload) => received.push(payload))
     deliver({ type: 'host:backend-event', widgetId: 'todo', event: 'tick', payload: { n: 1 } })

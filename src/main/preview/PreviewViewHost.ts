@@ -1,5 +1,5 @@
-// PreviewViewHost: owns each preview session's embedded WebContentsViews. Teardown must detach,
-// removeChildView, then close.
+// Owns each preview session's embedded WebContentsViews. Teardown must detach, call
+// removeChildView, then close, in that order.
 import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import { createDropRecorder, recordDiagnostic } from '../diagnostics/record'
@@ -37,10 +37,9 @@ export interface MountTabOptions {
 
 export interface DisposeTabOptions {
   /**
-   * True when tearing down the session's active surface (clears `record.view`,
-   * resets `debuggerAttached`, emits `session:view-disposed`). False for
-   * inactive/background hibernation or closing a non-active tab so active-tab
-   * consumers (InsightsBridge, PickerController) are not disrupted.
+   * True when tearing down the active surface (clears `record.view`, resets `debuggerAttached`,
+   * emits `session:view-disposed`). False for inactive or background hibernation and for closing a
+   * non-active tab, so InsightsBridge and PickerController are not disrupted.
    */
   emitViewDisposed: boolean
 }
@@ -85,22 +84,19 @@ function isAbortedLoad(err: unknown): boolean {
   return e?.errno === ERR_ABORTED || e?.code === 'ERR_ABORTED'
 }
 
-/** True when `raw` is a syntactically valid http:// or https:// URL. */
 export function isHttpUrl(raw: string): boolean {
   try {
     const parsed = new URL(raw)
     return parsed.protocol === 'http:' || parsed.protocol === 'https:'
   } catch {
-    // Non-URL or malformed string is not an openable http(s) link.
     return false
   }
 }
 
 /**
- * After an aborted first load, wait for the navigation that replaced it.
- * Resolves when it finishes, or after `timeoutMs` (a slow page is still a
- * page). Rejects, in `loadURL`'s wording, if it fails on the main frame or if
- * the webContents is destroyed mid-load.
+ * After an aborted first load, wait for the navigation that replaced it. Resolves when it finishes
+ * or after `timeoutMs` (a slow page is still a page). Rejects, in `loadURL`'s wording, on a
+ * main-frame failure or if the webContents is destroyed mid-load.
  */
 function waitForReplacementLoad(
   wc: WebContentsView['webContents'],
@@ -232,7 +228,6 @@ export class PreviewViewHost {
     this.parentWindow = window
   }
 
-  /** Push the renderer's latest rect onto the record's active mounted view, if any. */
   applyBounds(record: InternalPreviewSessionRecord, bounds: Bounds): void {
     const view = record.view
     if (!view || view.webContents.isDestroyed()) return
@@ -245,7 +240,6 @@ export class PreviewViewHost {
     }
   }
 
-  /** Show / hide the record's active mounted view, if any. */
   applyVisible(record: InternalPreviewSessionRecord, visible: boolean): void {
     const view = record.view
     if (!view || view.webContents.isDestroyed()) return
@@ -256,7 +250,6 @@ export class PreviewViewHost {
     }
   }
 
-  /** Show a tab view and synchronize its bounds, visibility, and zoom with the session. */
   showTab(record: InternalPreviewSessionRecord, tab: InternalBrowserTab): void {
     const view = tab.view
     if (!view || view.webContents.isDestroyed()) return
@@ -281,7 +274,6 @@ export class PreviewViewHost {
     }
   }
 
-  /** Clamp and store the record's zoom, push it onto the active view, and announce a change. */
   setZoom(record: InternalPreviewSessionRecord, factor: number): void {
     const next = clampPreviewZoom(factor)
     const changed = Math.abs(next - record.session.zoomFactor) > 0.001
@@ -359,7 +351,6 @@ export class PreviewViewHost {
     }
   }
 
-  /** Push the record's zoom factor onto a specific tab's mounted view, if any. */
   applyZoomToTab(record: InternalPreviewSessionRecord, tab: InternalBrowserTab): void {
     const view = tab.view
     if (!view || view.webContents.isDestroyed()) return
@@ -453,12 +444,9 @@ export class PreviewViewHost {
   }
 
   /**
-   * Create a `WebContentsView` for a specific `InternalBrowserTab`, attach it
-   * to the parent window's contentView tree, wire listeners, and load `url`.
-   *
-   * Security boundary: `sandbox: true`, `contextIsolation: true`. Non-static
-   * sessions attach the isolated `browserTab.js` preload strictly for
-   * middle-click `auxclick` interception — it exposes NOTHING to `window`.
+   * Security boundary: `sandbox: true` and `contextIsolation: true`. Non-static sessions attach
+   * the isolated `browserTab.js` preload only for middle-click `auxclick` interception; it exposes
+   * nothing to `window`.
    */
   async mountTab(
     record: InternalPreviewSessionRecord,
@@ -519,10 +507,6 @@ export class PreviewViewHost {
     }
   }
 
-  /**
-   * Wire listeners, optional debugger arm, first load, and page-health monitors
-   * onto a tab's `WebContentsView`.
-   */
   private async wireTabView(
     record: InternalPreviewSessionRecord,
     tab: InternalBrowserTab,
@@ -630,7 +614,6 @@ export class PreviewViewHost {
     })
   }
 
-  /** Keep tab title and favicon updated as the embedded document loads. */
   private trackTabMetadata(
     record: InternalPreviewSessionRecord,
     tab: InternalBrowserTab,
@@ -751,7 +734,6 @@ export class PreviewViewHost {
       }
     }
 
-    // Restore saved scroll position when reviving a hibernated tab.
     if (
       opts.restoreScrollY &&
       opts.restoreScrollY > 0 &&
@@ -978,10 +960,9 @@ export class PreviewViewHost {
   }
 
   /**
-   * Attach the CDP debugger to the active tab's view, install tracked
-   * `'message'` / `'detach'` listeners (removing any prior ones first so tab
-   * switches never leak listeners), re-enable claimed domains, apply the tab's
-   * `viewportOverride`, and emit `session:debugger-attached`.
+   * Removes any prior tracked `'message'` and `'detach'` listeners before installing new ones, so
+   * tab switches never leak listeners. Then re-enables claimed domains and applies the tab's
+   * `viewportOverride`.
    */
   async armTabDebugger(
     record: InternalPreviewSessionRecord,
@@ -1194,7 +1175,6 @@ export class PreviewViewHost {
     }
   }
 
-  /** Tear down every live tab view owned by the session (active + warm). */
   disposeAll(record: InternalPreviewSessionRecord): void {
     let hadActiveView = record.view !== null
     for (const tab of record.tabs) {

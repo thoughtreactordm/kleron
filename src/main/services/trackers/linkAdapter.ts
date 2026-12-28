@@ -1,10 +1,5 @@
-// =============================================================================
-// Link-only Tracker Adapter — Zero-config URL fallback
-// =============================================================================
-// Implements TrackerAdapter (spec-kanban-v2 §5.2, V15) for any http(s) URL
-// (Asana, Azure DevOps, Shortcut, Notion, Trello, etc.) with zero credentials
-// and zero network calls.
-// =============================================================================
+// Link-only tracker adapter: the zero-config fallback for any http(s) URL (Asana, Azure DevOps,
+// Shortcut, Notion, Trello and others). No credentials and no network calls.
 
 import type { NormalizedTicket, TrackerRef } from '../../../shared/trackers'
 import { TrackerError, type TrackerAdapter } from './types'
@@ -66,7 +61,6 @@ function deriveKeyFromUrl(parsed: URL): string {
 function deriveTitleFromUrl(parsed: URL, fallbackKey: string): string {
   const slug = extractSlug(parsed)
   if (!slug) return fallbackKey
-  // Convert hyphen/underscore slugs into readable words when they contain letters.
   if (/[a-zA-Z]/.test(slug) && /[-_]/.test(slug)) {
     return slug.replace(/[-_]+/g, ' ').trim()
   }

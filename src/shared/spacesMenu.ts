@@ -1,14 +1,12 @@
 /**
- * The Spaces menu (spec-hub, Spaces menu; H20). The renderer builds one model
- * from the registry and the attention feed: it renders it as the menu bar's
- * Spaces menu on Windows and Linux, and sends it to main on macOS, which builds
- * the native Spaces menu after Go. Either way a pick comes back as one of these
- * actions, so both menus share one set of handlers (`menu:execute` on macOS).
+ * The renderer builds the Spaces menu model and draws it on Windows and Linux; on macOS it sends
+ * the model to main, which builds the native menu after Go. Either way a pick returns as one of
+ * these actions, so both menus share one set of handlers (`menu:execute` on macOS).
  */
 
 /**
- * Go to the Hub, go back to the last space, show or hide the strip (or fold
- * the column), suspend or close the space you are in (H24), or enter a space.
+ * Go to the Hub, go back to the last space, show or hide the strip (or fold the column), suspend
+ * or close the space you are in, or enter a space.
  */
 export type SpacesMenuAction =
   | 'spaces:hub'
@@ -84,11 +82,9 @@ export function spacesMenuTitle(count: number): string {
 }
 
 /**
- * The palette's Spaces commands, read off the same model so they match the
- * menu: Go to Hub, Back to <space>, the strip toggle with the menu's label,
- * Suspend Space and Close Space, and Switch to Space: <name> for every live,
- * pinned or suspended space but the current one. Ids are the menu actions;
- * Back's is `spaces:back` whichever space it returns to, so its shortcut shows.
+ * Built from the same model as the menu: Go to Hub, Back to <space>, the strip toggle, Suspend
+ * Space, Close Space, and Switch to Space: <name> for each other live, pinned or suspended space.
+ * Ids are the menu actions; Back's is always `spaces:back`, so its shortcut shows.
  */
 export interface SpacesPaletteCommand {
   id: string

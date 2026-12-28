@@ -1,44 +1,11 @@
-// =============================================================================
-// Hover presentation — giving a server's markdown a shape
-// =============================================================================
-// Every language server answers `textDocument/hover` with one markdown blob,
-// but they all build it the same way, because the LSP examples do:
-//
-//     <a code block holding the signature>
-//     <prose documentation>
-//     <sometimes, a trailing link to where it is defined>
-//
-// rust-analyzer, tsserver, gopls and Godot all produce that shape. Rendering it
-// as one undifferentiated markdown dump is why a hover reads as a wall — the
-// signature is the thing the eye wants first and it is styled like body text.
-//
-// So this splits the blob back into its three parts, which lets the tooltip
-// give each one its own treatment: the signature as a highlighted code block,
-// the prose as prose, the origin link as a quiet footer.
-//
-// Two normalisations earn their keep here:
-//
-//   - **An untagged code block gets the document's language.** Servers are
-//     inconsistent: rust-analyzer fences with ```rust, while Godot indents the
-//     signature with a tab (a markdown indented code block, which by definition
-//     carries no language). Tagging an untagged block with the language of the
-//     file being hovered is what every editor does, and it is the difference
-//     between a grey signature and a coloured one.
-//   - **The footer is separated rather than styled in place.** "Defined in
-//     res://…" is provenance, not documentation, and it is the longest line in
-//     most Godot hovers.
-//
-// Pure string work — no DOM, no CodeMirror — so it unit-tests directly.
-// =============================================================================
+// Splits a language server's hover markdown into signature, prose and provenance, so the tooltip
+// can style each. Untagged code blocks take the document's language. Pure string work with no DOM,
+// so it unit-tests directly.
 
 /**
- * Where a symbol comes from, taken apart rather than left as markdown.
- *
- * It has to be taken apart because markdown-it refuses to linkify a `file:`
- * URL — its default `validateLink` blocks that protocol alongside `javascript:`
- * and `data:` — so Godot's "Defined in [res://…](file:///…)" renders as its own
- * raw source. Splitting it lets the tooltip show the readable `res://` label
- * and wire the click to the editor's own opener instead of to a dead href.
+ * Taken apart rather than left as markdown. markdown-it's default validateLink refuses file: URLs,
+ * so Godot's Defined-in link would render as raw source. Split out, the tooltip shows the readable
+ * label and opens the target through the editor's own opener.
  */
 export interface HoverOrigin {
   /** Words before the link — "Defined in". Empty when the line is just a link. */
@@ -55,13 +22,11 @@ export interface HoverPresentation {
    * could be determined. Null when the hover opens with prose instead.
    */
   signature: string | null
-  /** Documentation prose, with the signature and origin removed. */
   body: string
   /** A trailing provenance link, taken apart; null when there was none. */
   origin: HoverOrigin | null
 }
 
-/** A leading fenced block: ```lang\n…\n``` */
 const LEADING_FENCE = /^```([A-Za-z0-9+#_-]*)[^\n]*\n([\s\S]*?)\r?\n?```[ \t]*(?:\n|$)/
 
 /**
@@ -77,7 +42,6 @@ const LEADING_INDENTED = /^(?:(?:\t| {4})[^\n]*(?:\n|$))+/
  */
 const PROVENANCE = /^([^\n[\]]{0,24})\[([^\]\n]+)\]\(([^)\s]+)\)[.\s]*$/
 
-/** Strip one level of code-block indentation from every line. */
 function dedent(block: string): string {
   return block
     .split('\n')
@@ -87,11 +51,9 @@ function dedent(block: string): string {
 }
 
 /**
- * Re-emit `code` as a fenced block, tagged with `lang` when there is one.
- *
- * The fence outgrows its content when it has to. Only a *line-initial* backtick
- * run can close a fence — inline backticks (Godot quotes engine identifiers
- * that way in some `detail` strings) are harmless and need no widening.
+ * Re-emits `code` as a fenced block, tagged with `lang` when there is one. The fence grows past
+ * the longest line-initial backtick run, since only those can close it. Inline backticks are
+ * harmless.
  */
 function fence(code: string, lang: string | null): string {
   const longestRun = [...code.matchAll(/^`+/gm)].reduce((max, m) => Math.max(max, m[0].length), 0)
@@ -100,11 +62,9 @@ function fence(code: string, lang: string | null): string {
 }
 
 /**
- * Split a server's hover markdown into signature, prose and provenance.
- *
- * `language` is the document's own language id, used only to tag a code block
- * the server left untagged — an explicit tag from the server always wins, since
- * it may legitimately differ (a Vue hover quoting TypeScript).
+ * Splits a server's hover markdown into signature, prose and provenance. `language` only tags a
+ * code block the server left untagged. An explicit server tag always wins, since it may differ, as
+ * with a Vue hover quoting TypeScript.
  */
 export function presentHover(markdown: string, language?: string | null): HoverPresentation {
   // Trailing whitespace and leading *blank lines* go, but not leading
@@ -133,9 +93,8 @@ export function presentHover(markdown: string, language?: string | null): HoverP
 
   rest = rest.trim()
 
-  // A horizontal rule between signature and docs is rust-analyzer's separator.
-  // It was a divider between two things that are now separate regions, so it
-  // would render as a stray line above the prose.
+  // The rule between signature and docs, rust-analyzer's separator, is removed. The two are
+  // separate regions now, and the rule would show as a stray line above the prose.
   rest = rest.replace(/^(?:-{3,}|\*{3,}|_{3,})[ \t]*(?:\n|$)/, '').trim()
 
   let origin: HoverOrigin | null = null

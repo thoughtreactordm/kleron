@@ -1,7 +1,6 @@
 /**
- * The look a Familiar's avatar wears (spec-familiar-avatar). Each squad
- * Familiar keeps its own in its domain file; the face it shows is derived
- * from its state by the caller (`squadLook`, the squad's tiles).
+ * The look a Familiar's avatar wears. Each squad Familiar keeps its own in its domain file; the
+ * face it shows is derived from its state by the caller (`squadLook`, the squad's tiles).
  */
 import type { FamiliarAvatar } from '@shared/familiar/avatar'
 

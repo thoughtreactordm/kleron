@@ -8,10 +8,9 @@ import {
 type AsyncModuleLoader = () => Promise<{ default: Component } | Component>
 
 /**
- * Single source of truth for lazy panel loaders (PanelHost + panelBody + boot pre-warm).
- * Keeping loaders here lets `useAppBootstrap` pre-warm every async panel that is
- * visibly active in the restored Dockview snapshot before the splash lifts, so
- * restored panels paint synchronously on frame 1 instead of flashing blank.
+ * Lazy panel loaders, shared by PanelHost, panelBody and the boot pre-warm. `useAppBootstrap`
+ * pre-warms every async panel visibly active in the restored Dockview snapshot before the splash
+ * lifts, so those panels paint on frame 1 instead of flashing blank.
  */
 export const ASYNC_PANEL_LOADERS = {
   terminalPanel: () => import('../panels/TerminalPanel.vue'),
@@ -66,9 +65,9 @@ function loadPanel(name: AsyncPanelComponentName): Promise<Component> {
 
 export interface CachedAsyncPanelOptions {
   /**
-   * Defer loading and mounting the async panel until Dockview first shows it
-   * (WS25-22). Keeps hidden tabs from fetching their chunk or mounting their
-   * Vue tree at boot; once shown, the panel stays mounted across tab switches.
+   * Defer loading and mounting the async panel until Dockview first shows it. Keeps hidden tabs
+   * from fetching their chunk or mounting their Vue tree at boot; once shown, the panel stays
+   * mounted across tab switches.
    */
   deferUntilShown?: boolean
 }

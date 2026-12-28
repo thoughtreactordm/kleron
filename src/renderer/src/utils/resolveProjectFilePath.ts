@@ -1,7 +1,7 @@
 const ABSOLUTE_PATH_RE = /^(?:[a-zA-Z]:[\\/]|[\\/]{2}|\/)/
 const WINDOWS_ABSOLUTE_RE = /^(?:[a-zA-Z]:[\\/]|[\\/]{2})/
 
-/** The user's own directories, as main hands them over (WS31-9). */
+/** The user's own directories, as main hands them over. */
 export interface UserDirs {
   home: string
   appData: string
@@ -11,7 +11,6 @@ export interface UserDirs {
 const HOME_RELATIVE_RE =
   /^(?:~(?:[\\/]|$)|%(?:APPDATA|LOCALAPPDATA|USERPROFILE|HOME)%|\$HOME(?:[\\/]|$)|AppData[\\/])/i
 
-/** True for `~/…`, `%APPDATA%\…`, `$HOME/…`, and a bare `AppData\…` path. */
 export function isHomeRelativePath(filePath: string): boolean {
   return HOME_RELATIVE_RE.test(filePath)
 }
@@ -26,9 +25,9 @@ function joinUserDir(root: string, rest: string): string {
 }
 
 /**
- * Expand a home-relative path against the user's directories (WS31-9).
- * Expansion only resolves the anchor; whether the file may open is still
- * main's outside-workspace decision. Non-home-relative paths pass through.
+ * Expand a home-relative path against the user's directories. Expansion only resolves the anchor;
+ * whether the file may open is still main's outside-workspace decision. Non-home-relative paths
+ * pass through.
  */
 export function expandUserPath(filePath: string, dirs: UserDirs): string {
   const env = /^%(APPDATA|LOCALAPPDATA|USERPROFILE|HOME)%[\\/]?(.*)$/i.exec(filePath)
@@ -87,7 +86,10 @@ export function normalizeFileIdentity(filePath: string): string {
     : backslashed
 }
 
-/** Resolve chat- and navigation-provided paths to a stable absolute file identity. */
+/**
+ * Resolve chat- and navigation-provided paths to a stable file identity. Without a project root, a
+ * relative path comes back unchanged.
+ */
 export function resolveProjectFilePath(filePath: string, projectRoot?: string): string {
   if (ABSOLUTE_PATH_RE.test(filePath)) return normalizeFileIdentity(filePath)
   if (!projectRoot) return filePath
@@ -123,24 +125,17 @@ async function probe(candidate: string): Promise<'found' | 'missing' | 'outside-
 }
 
 /**
- * Find `filePath`, trying it against each root in order. Absolute paths are
- * checked as-is first. Roots that are null/undefined/empty or duplicates are
- * skipped. Used so a chat running in an agent worktree can still open files
- * that only exist in the main checkout (gitignored plans, delegate output).
- *
- * A POSIX-rooted path that does not exist (`/src/app.ts`) is retried against
- * the roots: agents often write repo paths with a leading slash.
+ * Find `filePath` by trying each root in order; absolute paths are checked as-is first, and null,
+ * empty or duplicate roots are skipped. Lets a worktree chat open files that exist only in the
+ * main checkout. A POSIX-rooted miss like `/src/app.ts` is retried against the roots.
  */
 export async function lookupProjectFile(
   filePath: string,
   roots: ReadonlyArray<string | null | undefined>
 ): Promise<ProjectFileLookup> {
-  // WS31-9: expand `~/…`, `%APPDATA%\…`, `$HOME/…` against the user's
-  // directories first, so the probe judges the real location (and reports it
-  // outside the workspace) instead of missing under the project. A bare
-  // `AppData\…` is ambiguous — the project may genuinely hold an `AppData`
-  // folder — so it is deferred: the root candidates below get first claim,
-  // and only a miss there falls back to the home expansion (see the end).
+  // Expand `~/…`, `%APPDATA%\…` and `$HOME/…` against the user's directories first, so the probe
+  // judges the real location. A bare `AppData\…` is ambiguous (the project may hold an `AppData`
+  // folder), so the roots get first claim and only a miss falls back to home.
   const bareAppData = /^AppData[\\/]/i.test(filePath)
   if (!bareAppData && isHomeRelativePath(filePath)) {
     const dirs = await getUserDirs()
@@ -180,9 +175,9 @@ export async function lookupProjectFile(
     if (result === 'outside-workspace') refused = true
   }
 
-  // Bare `AppData\…` missed under every root: retry against the user's home,
-  // which is the incident spelling WS31-9 exists for (an agent quoting
-  // `AppData\Roaming\Kleron-dev\settings.json` from the user profile).
+  // Bare `AppData\…` missed under every root: retry against the user's home, the incident spelling
+  // this exists for (an agent quoting `AppData\Roaming\Kleron-dev\settings.json` from the user
+  // profile).
   if (bareAppData) {
     const dirs = await getUserDirs()
     if (dirs) {
@@ -196,7 +191,6 @@ export async function lookupProjectFile(
   return { path: null, reason: refused ? 'outside-workspace' : 'missing', searchedRoots }
 }
 
-/** {@link lookupProjectFile}, reduced to the found path or null. */
 export async function findExistingProjectFile(
   filePath: string,
   roots: ReadonlyArray<string | null | undefined>

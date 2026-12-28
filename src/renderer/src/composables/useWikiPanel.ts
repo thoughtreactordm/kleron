@@ -14,13 +14,13 @@ export interface WikiOpenOptions {
   mode?: WikiMode
   /** A new tab in the target panel, never reusing one (Ctrl+click on a wikilink). */
   newTab?: boolean
-  /** A new Wiki panel beside the current one (Shift+middle-click, Q5). */
+  /** A new Wiki panel beside the current one (Shift+middle-click). */
   newPanel?: boolean
 }
 
 /**
- * Open `filePath` in a new Wiki panel beside the current one (Shift+middle-
- * click, Q5). False when no panel could be added (Dockview not ready, Wiki off).
+ * Open `filePath` in a new Wiki panel beside the current one (Shift+middle-click). False when no
+ * panel could be added (Dockview not ready, Wiki off).
  */
 export function openWikiInNewPanel(
   filePath: string,
@@ -49,7 +49,7 @@ export function useWikiPanel(): {
   }
 
   function openWiki(filePath: string, opts?: WikiOpenOptions): void {
-    // Wiki turned off (WS24-2): the doc is still markdown, so show it there.
+    // Wiki turned off: the doc is still markdown, so show it there.
     if (!layout.isPanelAvailable('wiki')) {
       openProse(filePath).catch((error) =>
         notifyError({ title: `Couldn't open ${filePath}`, error, icon: 'i-tabler-file-x' })

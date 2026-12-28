@@ -82,9 +82,8 @@
 
 <script setup lang="ts">
 /**
- * The top of a Familiar's thread in the Hub (WS37-8, WS60-6): mirrors
- * FamiliarThreadPopover's top tab/action bar and compact identity strip,
- * integrating the Hub Chats trigger into the leading edge of the tab bar.
+ * The top of a Familiar's thread in the Hub: mirrors `FamiliarThreadPopover`'s top tab/action bar
+ * and compact identity strip, with the Hub Chats trigger on the leading edge of the tab bar.
  */
 import { computed } from 'vue'
 import type { TabsItem } from '@nuxt/ui'

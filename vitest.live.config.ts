@@ -1,10 +1,9 @@
 import { resolve } from 'path'
 import { defineConfig } from 'vitest/config'
 
-// Live probes against real agent CLIs. Kept out of the default config on
-// purpose: these spend real model quota, so they only run when invoked
-// explicitly via `npm run probe:claude`. The default include
-// (`src/**/*.{test,spec}.ts`) never matches `*.live.ts`.
+// Live probes against real agent CLIs spend real model quota, so they run only through `npm run
+// probe:claude`. The default include never matches files ending in .live.ts, which keeps them out
+// of the default config.
 export default defineConfig({
   resolve: {
     alias: {

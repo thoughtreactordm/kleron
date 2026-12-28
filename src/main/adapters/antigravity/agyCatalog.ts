@@ -1,17 +1,8 @@
 /**
- * The models an `agy acp` session offers on one sign-in: for the chat's model
- * picker (any sign-in) and the delegate roster and router (a key or Vertex).
- * Read from a real session's `models.availableModels`, because the key and
- * the subscription sign-ins list different models (25 Gemini-only ids on a
- * key in the probe), and nothing is hard-coded. A catalog belongs to one
- * sign-in: a new key or a switch to Vertex or Google reads it again. It also
- * keeps the plan (`_meta.antigravity.tier`) the session said it was on, and
- * the `mode` values it offers, so the composer offers Plan only where agy has
- * a `plan` mode.
- *
- * agy reports one context window per session (`usage_update.size`, 1,048,576
- * in the probe), not one per model, so `contextLength` is that window. agy
- * reports no prices, so the roster carries none. Electron-free.
+ * The models an `agy acp` session offers on one sign-in, read from a real session's
+ * `models.availableModels`: a key and a subscription list different models, so nothing is
+ * hard-coded. A catalog belongs to one sign-in. agy reports one context window per session and no
+ * prices.
  */
 import { createHash } from 'crypto'
 import {
@@ -83,10 +74,9 @@ export function agyWindowOf(update: unknown): number | undefined {
 }
 
 /**
- * Open a short session on this sign-in, keep its model list, and close it.
- * No prompt is sent, so nothing is billed. Concurrent reads share one
- * session. Throws `AgyStartError` (not installed, refused key, subscription
- * fallback) for the caller to report or swallow.
+ * Open a short session on this sign-in, keep its model list, and close it. No prompt is sent, so
+ * nothing is billed. Concurrent reads share one session. Throws `AgyStartError` (not installed,
+ * refused key, subscription fallback) for the caller to report or swallow.
  */
 export function loadAgyCatalog(
   signIn: AgySignIn,

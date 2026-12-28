@@ -1,15 +1,9 @@
 import { ref, watch, type Ref } from 'vue'
 
 /**
- * Read an artifact version's text into the renderer (WS14-6).
- *
- * The `html` type never comes through here — it is served to a WebContentsView
- * over the `kleron-artifact://` scheme and the renderer never sees its bytes.
- * Every inline type (`svg`, `markdown`, `mermaid`) does: it needs the source in
- * hand to sanitize / parse / draw it.
- *
- * Passing `null` for either input parks the composable — that is the state
- * while the panel's entry is still hydrating.
+ * `html` never comes through here: it is served to a WebContentsView over `kleron-artifact://`, so
+ * the renderer never sees its bytes. Inline types (svg, markdown, mermaid) need the source.
+ * Passing `null` for either input parks the composable.
  */
 export function useArtifactContent(
   artifactId: Ref<string | null>,
@@ -24,8 +18,7 @@ export function useArtifactContent(
   const loading = ref(false)
   const error = ref<string | null>(null)
 
-  // A version switch (WS14-8) can outrun an in-flight read; only the newest
-  // one is allowed to write.
+  // A version switch can outrun an in-flight read; only the newest one is allowed to write.
   let seq = 0
 
   async function reload(): Promise<void> {

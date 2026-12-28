@@ -52,9 +52,9 @@
 
 <script setup lang="ts">
 /**
- * Manual-first branch creation modal for a Kanban card (spec-kanban-v2 V5).
- * Opened via `useOverlay` from `useKanbanCardActions` so the card popover,
- * detail view, context menu, and command palette share one dialog.
+ * Manual-first branch creation modal for a Kanban card. Opened via `useOverlay` from
+ * `useKanbanCardActions` so the card popover, detail view, context menu, and command palette share
+ * one dialog.
  */
 import { ref } from 'vue'
 

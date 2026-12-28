@@ -9,14 +9,11 @@ import { realpathOrAncestor } from '../util/pathConfinement'
 import { handleIpc } from './typedIpc'
 
 /**
- * Resolve the arg template for the external editor command.
- *
- * Replaces {file} with the file path and {line} with the line number.
- * When line is undefined, tokens that contain {line} are omitted from the
- * final arg list rather than emitting a literal "undefined".
+ * Replaces {file} with the file path and {line} with the line number. When line is undefined,
+ * {line} becomes empty and any token left empty is dropped from the final arg list rather than
+ * emitting a literal "undefined".
  */
 function resolveArgs(template: string, filePath: string, line?: number): string[] {
-  // Split on whitespace (simple but sufficient for editor arg templates)
   const tokens = template.trim().split(/\s+/).filter(Boolean)
 
   return tokens
@@ -27,21 +24,17 @@ function resolveArgs(template: string, filePath: string, line?: number): string[
       return resolved
     })
     .filter((token) => {
-      // Drop tokens that collapsed to empty or just a trailing colon/separator
-      // because {line} was omitted — e.g. "-g /path/to/file:" → keep,
-      // but "" → drop.
+      // Drop tokens left empty because {line} was omitted. Tokens that still have text, such as a
+      // trailing colon, are kept.
       return token.length > 0
     })
 }
 
 export function registerEditorOpenExternalHandlers(): void {
   /**
-   * editor:openExternal — open a file in the user's configured external editor.
-   *
-   * - If `editor.externalCommand` is set: spawn the command with resolved args.
-   * - If empty: fall back to `shell.openPath` (OS default app).
-   *
-   * Returns `{ ok: true }` on success or `{ ok: false, error: string }` on failure.
+   * Opens a file in the user's configured external editor. When `editor.externalCommand` is set,
+   * it spawns that command with the resolved args; when empty, it falls back to `shell.openPath`
+   * (the OS default app). Returns `{ ok: true }` or `{ ok: false, error: string }`.
    */
   handleIpc(
     'editor:openExternal',
@@ -78,7 +71,6 @@ export function registerEditorOpenExternalHandlers(): void {
 
       const command = settingsService.get('editor.externalCommand').trim()
 
-      // ── OS default ────────────────────────────────────────────────────────
       if (!command) {
         try {
           const result = await shell.openPath(resolvedPath)
@@ -93,7 +85,6 @@ export function registerEditorOpenExternalHandlers(): void {
         }
       }
 
-      // ── Custom editor command ─────────────────────────────────────────────
       const argsTemplate = settingsService.get('editor.externalArgs')
       const args = resolveArgs(argsTemplate, resolvedPath, line)
 

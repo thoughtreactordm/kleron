@@ -1,7 +1,5 @@
-// aboutYou.test.ts — WS60-7 (FP5 §7.1): shared `~/.kleron/familiars/you.md`,
-// lazy starter creation, 4k prompt truncation, one-time non-destructive migration
-// from `memory/you/*.md`, atomic `applyEdit`, and `SquadRoster.editPlaybook`
-// frontmatter protection.
+// Covers the shared `~/.kleron/familiars/you.md`, including its one-time, non-destructive
+// migration from `memory/you/*.md`.
 
 import fs from 'fs/promises'
 import os from 'os'
@@ -149,7 +147,6 @@ describe('SquadAboutYou (you.md)', () => {
     })
     expect(about.readCached()).toContain('- Prefer concise, direct replies')
 
-    // Empty content with replace deletes the matched line cleanly.
     await about.applyEdit({
       op: 'replace',
       find: '- Use TypeScript strict mode',
@@ -209,19 +206,16 @@ describe('SquadRoster.editPlaybook & you.md coexistence', () => {
     const onChanged = vi.fn()
     roster.onChanged(onChanged)
 
-    // Append into an existing section.
     await roster.editPlaybook('pip', {
       op: 'append',
       section: 'Rules',
       content: '- Check lint before commit.'
     })
-    // Append into a brand-new section.
     await roster.editPlaybook('pip', {
       op: 'append',
       section: 'Deploy',
       content: '- Never push to main directly.'
     })
-    // Replace inside body.
     await roster.editPlaybook('pip', {
       op: 'replace',
       find: '- Be brief.',

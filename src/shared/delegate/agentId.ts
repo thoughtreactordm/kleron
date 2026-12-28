@@ -1,11 +1,6 @@
-// shared/delegate/agentId.ts — map a Smart Routing delegate id (`<brand>:<model>`)
-// to a runnable full-chat `AgentConfig.id` (WS52-4, spec-squad-hardening §3.3).
-//
-// Electron-free and shared so main's Squad model router and renderer tests use
-// the exact same translation rules. Unmappable delegate ids (including
-// `antigravity:*`, which runs delegates only on a key/Vertex session rather than
-// the subscription chat agent) return null so callers fall through cleanly to
-// Familiar / Squad defaults.
+// Maps a delegate id (`<brand>:<model>`) to a runnable full-chat `AgentConfig.id`. Electron-free
+// so main and renderer share the rules. Unmappable ids, including `antigravity:` ids (key or
+// Vertex sessions only), return null so callers fall back to Familiar or Squad defaults.
 
 export interface AgentCatalogEntry {
   id: string
@@ -18,7 +13,6 @@ const COLON_CHAT_BRANDS = new Set(['openrouter', 'vercel-gateway', 'ollama'])
 
 /** Built-in CLI chat catalog entries (mirrors `PHASE1_AGENTS` in `useAgentConfig.ts`). */
 const BUILTIN_CLI_CATALOG: readonly AgentCatalogEntry[] = [
-  // Claude Code (`claude` CLI)
   { id: 'claude-opus-5.6', brand: 'claude', model: 'claude-opus-5-6' },
   { id: 'claude-opus-5.5', brand: 'claude', model: 'claude-opus-5-5' },
   { id: 'claude-opus-5', brand: 'claude', model: 'claude-opus-5' },
@@ -32,7 +26,6 @@ const BUILTIN_CLI_CATALOG: readonly AgentCatalogEntry[] = [
   { id: 'claude-sonnet', brand: 'claude', model: 'claude-sonnet-4-6' },
   { id: 'claude-haiku', brand: 'claude', model: 'haiku' },
   { id: 'claude-fable-5.2', brand: 'claude', model: 'claude-fable-5-2' },
-  // Codex (`codex` CLI — chat brand is `openai`)
   { id: 'codex-gpt-6.3-astra', brand: 'openai', model: 'gpt-6.3-astra' },
   { id: 'codex-gpt-6.2-astra', brand: 'openai', model: 'gpt-6.2-astra' },
   { id: 'codex-gpt-6-astra', brand: 'openai', model: 'gpt-6-astra' },
@@ -51,7 +44,6 @@ const BUILTIN_CLI_CATALOG: readonly AgentCatalogEntry[] = [
   { id: 'codex-gpt-5.4-mini', brand: 'openai', model: 'gpt-5.4-mini' },
   { id: 'codex-gpt-5.3-codex', brand: 'openai', model: 'gpt-5.3-codex' },
   { id: 'codex-gpt-5.2', brand: 'openai', model: 'gpt-5.2' },
-  // Cursor (`agent` CLI)
   { id: 'cursor-composer-2.5', brand: 'cursor', model: 'composer-2.5' },
   { id: 'cursor-composer-2', brand: 'cursor', model: 'composer-2' },
   { id: 'cursor-composer-1.5', brand: 'cursor', model: 'composer-1.5' },
@@ -190,13 +182,9 @@ function matchPool(
 }
 
 /**
- * Translate a Smart Routing delegate id (`<brand>:<model>`, e.g. `claude:haiku`,
- * `codex:gpt-5.4`, `openrouter:anthropic/claude-sonnet-5.5`, `ollama:gemma4:latest`)
- * into a runnable full-chat `AgentConfig.id`.
- *
- * Returns `null` when the id is malformed, belongs to a brand without a safe
- * full-chat mapping (such as `antigravity:*`), or does not match a known/available
- * chat agent — allowing callers to fall through to Familiar / Squad defaults.
+ * Returns `null` when the id is malformed, belongs to a brand with no safe full-chat mapping (such
+ * as `antigravity:` ids), or matches no known or available chat agent, so callers fall through to
+ * Familiar or Squad defaults.
  */
 export function delegateIdToAgentId(
   delegateId: string | null | undefined,

@@ -1,5 +1,5 @@
 <template>
-  <!-- A spin-off says where it came from, and links back to that message (WS65-3). -->
+  <!-- A spin-off says where it came from, and links back to that message. -->
   <div class="flex min-w-0 items-center gap-1.5 px-4 py-1.5">
     <UIcon
       name="i-tabler-layout-board-split"

@@ -13,10 +13,9 @@ import { loadReviewSides, notifyLeftOutOfReview } from './utils/readWorkingTreeS
 const handledIds = new Set<string>()
 
 /**
- * Both sides of `filepath`, 'too-large' when either is binary or over the review cap, or
- * null after reporting a read that failed for another reason (WS26-4). Either
- * non-result leaves the file out of the review rather than diffing it against a
- * blank.
+ * Both sides of `filepath`: 'too-large' when either is binary or over the review cap, or null
+ * after reporting a read that failed for another reason. Either non-result leaves the file out of
+ * the review rather than diffing it against a blank.
  */
 async function loadSides(
   opts: Parameters<typeof loadReviewSides>[0]
@@ -108,7 +107,6 @@ export async function handleAgentTerminalExit(terminalId: string): Promise<void>
     }
   }
 
-  // Main repo diff path (non-worktree agents)
   const ref = tab?.baselineSha ?? 'HEAD'
   const baselineFiles = new Set(tab?.untrackedBaseline ?? [])
 

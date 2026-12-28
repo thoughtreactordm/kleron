@@ -19,14 +19,9 @@ import {
 import { buildSegments, roundSummary, type Segment } from './useMessageSegments'
 
 /**
- * Chat Rolodex: the quick-jump strip on a chat's right edge. Each notable item
- * in the loaded thread (your messages, agent replies, tool rounds, errors,
- * plans, questions, changes, artifacts, images) becomes a mark that the strip
- * draws as a dot and can scroll back to.
- *
- * Marks anchor to a message (`data-message-id`) and, for in-reply content, to
- * the segment index `MessageParts` stamps as `data-chat-seg`. They come from
- * the same `buildSegments` the transcript renders with, so the indices match.
+ * Chat Rolodex: the quick-jump strip on a chat's right edge, with one mark per notable item in the
+ * loaded thread. Marks anchor to a message (`data-message-id`) and, for in-reply content, to the
+ * `data-chat-seg` index from the same `buildSegments` the transcript renders.
  */
 
 export type RolodexDotSize = Exclude<ChatRolodexSize, 'off'>
@@ -35,7 +30,6 @@ export interface RolodexMark {
   /** Stable per thread: `<messageId>:<seg | msg>`. */
   key: string
   messageId: string
-  /** Index of the message in the loaded thread. */
   messageIndex: number
   /** Segment inside the message to land on; absent = the message itself. */
   seg?: number
@@ -195,10 +189,9 @@ export function rolodexMarksForMessage(
 }
 
 /**
- * Finished messages are frozen (WS20-10), so their marks are cached by
- * identity. The parts count and verbosity join the key because a turn's
- * closing diff card can land after `streaming` clears, and verbosity changes
- * which segments render.
+ * Finished messages are frozen, so their marks are cached by identity. The parts count and
+ * verbosity join the key because a turn's closing diff card can land after `streaming` clears, and
+ * verbosity changes which segments render.
  */
 const markCache = new WeakMap<object, { sig: string; marks: RawMark[] }>()
 
@@ -264,10 +257,8 @@ export function useChatRolodex(opts: {
     return out
   })
 
-  // ── What's on screen ────────────────────────────────────────────────────
-  // Two hit tests (top and bottom edge) per frame instead of observing every
-  // row: rows mount lazily and the window pages, so a fixed observer set would
-  // keep going stale.
+  // Two hit tests (top and bottom edge) per frame instead of observing every row: rows mount
+  // lazily and the window pages, so a fixed observer set would keep going stale.
   const inView = shallowRef<RolodexViewRange | null>(null)
   let frame: number | null = null
 
@@ -339,7 +330,6 @@ export function useChatRolodex(opts: {
     if (frame !== null) cancelAnimationFrame(frame)
   })
 
-  // ── Stepping (Alt+↑ / Alt+↓ and the palette) ────────────────────────────
   function noteJump(mark: RolodexMark): void {
     current.value = { key: mark.key, scrollTop: Number.NaN }
   }

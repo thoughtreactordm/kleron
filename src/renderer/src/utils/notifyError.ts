@@ -53,9 +53,9 @@ export interface NotifyErrorOptions {
   icon?: string
   actions?: NotifyErrorAction[]
   /**
-   * Rate limit across different errors (e.g. `createReportBudget`), asked only
-   * once the dedupe has let the toast through, so identical repeats don't use
-   * it up. A false return drops the toast. The console log still happens.
+   * Rate limit across different errors (e.g. createReportBudget). It is asked only after the
+   * dedupe lets the toast through, so identical repeats don't use it up. A false return drops the
+   * toast; the console log still happens.
    */
   budget?: (now: number) => boolean
   /**
@@ -71,11 +71,9 @@ const DEDUPE_WINDOW_MS = 3000
 const recentToasts = new Map<string, number>()
 
 /**
- * Renderer boundary for bucket-1 (user-facing) failures from errorStrategy.ts.
- * Copy should say what failed, why, and what to do next.
- *
- * Logs the error to console for diagnostics, dedupes identical errors within
- * a 3000 ms window, and surfaces a Nuxt UI error toast.
+ * Renderer boundary for user-facing failures from errorStrategy.ts. Copy should say what failed,
+ * why, and what to do next. Logs to the console, dedupes identical errors within a 3000 ms window,
+ * and shows a Nuxt UI error toast.
  */
 export function notifyError(options: NotifyErrorOptions): void {
   const description =

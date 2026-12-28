@@ -27,7 +27,6 @@ function artifactSuffix(a: ArtifactMeta): string {
   return `${a.type} · ${dateStr}`
 }
 
-/** `~` — artifacts. */
 export function useArtifactMode(ctx: PaletteContext): AsyncPaletteMode {
   const { openArtifact } = useArtifactPanel()
 

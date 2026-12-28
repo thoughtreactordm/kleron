@@ -39,13 +39,8 @@ export function readCapabilities(result: unknown): LspServerCapabilities {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Result normalisation
-// ---------------------------------------------------------------------------
-//
-// Servers are allowed to answer the same question in several shapes, and the
-// renderer should only ever see one. Ported from `RustLanguageService`, where
-// they were already engine-neutral.
+// Servers may answer the same question in several shapes, and the renderer should only ever see
+// one, so each answer is reduced to a single shape here.
 
 export function normalizeCompletion(result: unknown): LspCompletionList {
   if (Array.isArray(result)) {
@@ -87,15 +82,9 @@ export function normalizeLocations(result: unknown): LspLocation[] {
   return raw.map(normalizeLocation).filter((loc): loc is LspLocation => loc !== null)
 }
 
-// ---------------------------------------------------------------------------
-// Merging answers from more than one server
-// ---------------------------------------------------------------------------
-//
-// A `.vue` file is open against Volar and typescript-language-server at once
-// (see the hybrid-mode note on the manager), so every request has up to two
-// answers and the renderer must be handed one. Overlap between the two is real
-// — both can see the same symbol through the same virtual code — so identical
-// entries are collapsed rather than shown twice.
+// A `.vue` file is open against Volar and typescript-language-server at once (see the hybrid-mode
+// note on the manager), so a request can get two answers and the renderer is handed one. Identical
+// entries from the overlap are collapsed rather than shown twice.
 
 function dedupeBy<T>(items: readonly T[], key: (item: T) => string): T[] {
   const seen = new Set<string>()
@@ -133,10 +122,9 @@ function mergeLocations(results: readonly LspLocation[][]): LspLocation[] {
 }
 
 /**
- * Symbol trees are merged at the top level only. Collapsing recursively would
- * mean reconciling two servers' idea of a symbol's children, and the picker
- * this feeds flattens the tree anyway — a duplicated root is what shows up as a
- * duplicate entry, and that is what this removes.
+ * Symbol trees are merged at the top level only: collapsing recursively would mean reconciling two
+ * servers' views of a symbol's children, and the picker flattens the tree anyway, so a duplicated
+ * root is what shows as a duplicate entry.
  */
 function mergeSymbols(results: readonly LspSymbolInformation[][]): LspSymbolInformation[] {
   return dedupeBy(results.flat(), (symbol) => {
@@ -145,19 +133,12 @@ function mergeSymbols(results: readonly LspSymbolInformation[][]): LspSymbolInfo
   })
 }
 
-// ---------------------------------------------------------------------------
-// Session
-// ---------------------------------------------------------------------------
-
-/** One server's answer to one request. */
 export type Answer = { ok: true; value: unknown } | { ok: false; error: string }
 
 /**
- * Fold every server's answer into the single one the renderer expects.
- *
- * Hover is first-wins rather than merged: the client renders one tooltip, and
- * registry order already states the preference (Volar before tsserver for Vue,
- * because it understands which block the cursor is in).
+ * Folds every server's answer into the one the renderer expects. Hover is first-wins, not merged:
+ * the client renders one tooltip, and registry order sets the preference (Volar before tsserver
+ * for Vue, since it knows which block the cursor is in).
  */
 export function mergeAnswers(kind: LspRequestKind, answers: readonly unknown[]): unknown {
   switch (kind) {

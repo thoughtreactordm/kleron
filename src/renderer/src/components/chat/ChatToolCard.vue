@@ -310,7 +310,6 @@ const facts = computed(() => {
 /** Still waiting on its result while the turn streams or backgrounded. */
 const running = computed(() => (!!props.streaming && !props.result) || isPendingBackground.value)
 
-// ── Spin-off (WS65-3) ────────────────────────────────────────────────────────
 const { conversationId, messageId } = useChatConversation()
 const { canSpinOff, spinOff } = useChatSpinOff()
 const spinOffAllowed = canSpinOff(conversationId)
@@ -402,13 +401,9 @@ const hasBody = computed(
 const opensFile = computed(() => !!props.toolUse.filePath && !hasBody.value)
 
 /**
- * Governed by `chat.tools.autoExpandMode`:
- * - 'always' (or keepExpanded): keep body open.
- * - 'never': keep body collapsed by default; user can still manually toggle.
- * - 'active-only' (default): open while this card is actively running (no result yet),
- *   auto-collapsing the moment its result arrives so the chat stream stays compact.
- * A manual user toggle (`userManualState`) is sticky for the rest of the stream.
- * With a widget the body is only the raw result, so it stays shut until asked.
+ * Governed by `chat.tools.autoExpandMode`: 'always' (or keepExpanded) keeps the body open, 'never'
+ * keeps it closed, 'active-only' (default) opens while running and collapses on result. A manual
+ * toggle sticks for the stream. A widget's raw-result body stays shut until asked.
  */
 const expanded = ref(false)
 const userManualState = ref<'expanded' | 'collapsed' | null>(null)
@@ -444,8 +439,6 @@ watch(
       expanded.value = false
       return
     }
-    // 'active-only' (default):
-    // Expand while streaming and waiting for result; auto-collapse once finished.
     if (streaming && !hasResult) {
       expanded.value = true
       return
@@ -460,13 +453,9 @@ watch(
 const rootRef = ref<HTMLElement | null>(null)
 
 /**
- * Toggle the body from a user gesture (header/chevron). On expand, pull the
- * newly revealed content into view so a card expanded up-thread doesn't leave
- * the reader looking at the wrong place. `block: 'nearest'` is a no-op when the
- * card is already visible, so a card near the bottom or fully on-screen never
- * yanks — and collapse never scrolls at all. When the chat is pinned to the
- * bottom, Chat.vue's ResizeObserver re-pins after us, so mid-stream expands
- * still follow the stream.
+ * On expand, scroll the card into view with `block: 'nearest'`, which does nothing when it is
+ * already visible; collapse never scrolls. A bottom-pinned chat is re-pinned by Chat.vue's
+ * ResizeObserver, so mid-stream expands still follow.
  */
 function toggleExpanded(): void {
   if (!hasBody.value) return

@@ -53,7 +53,6 @@ function runCheckFidelity(raw: string): FidelityReport {
   return { kind: 'identical', lost: [], serializedBody: splitFrontmatter(raw).body }
 }
 
-/** Run the fidelity guard over `content` and record the result on `tab`. */
 function guard(tab: ProseTab): void {
   tab.fidelity = runCheckFidelity(tab.content)
   tab.wysiwygFrom = tab.content
@@ -87,8 +86,8 @@ function toProseTab(doc: MarkdownDoc): ProseTab {
 }
 
 export const useProseStore = defineStore('prose', () => {
-  // Each live space keeps its own open docs, unsaved edits included (WS35-11).
-  // `tabs` / `activeTabId` are the shown space's.
+  // Each live space keeps its own open docs, unsaved edits included. `tabs` / `activeTabId` are
+  // the shown space's.
   const slots = spaceSlots(() => ({
     tabs: [] as ProseTab[],
     activeTabId: null as string | null
@@ -154,11 +153,9 @@ export const useProseStore = defineStore('prose', () => {
   }
 
   /**
-   * Body markdown from WYSIWYG. TipTap emits on load-time normalization too
-   * (e.g. a trailing paragraph), so output that still serializes to the loaded
-   * body is not an edit: the tab keeps its exact text and the file is never
-   * rewritten just for being opened. Frontmatter always comes from the
-   * current text, which the properties block may have edited since.
+   * Body markdown from WYSIWYG. TipTap emits on load-time normalization too, so output that still
+   * serializes to the loaded body is not an edit: the tab keeps its exact text and the file is not
+   * rewritten just for being opened. Frontmatter always comes from the current text.
    */
   function updateFromWysiwyg(id: string, body: string): void {
     const tab = getTab(id)
@@ -171,7 +168,7 @@ export const useProseStore = defineStore('prose', () => {
     )
   }
 
-  /** Properties block edit (WS27-10): only the frontmatter changes; the body stays as is. */
+  /** Properties block edit: only the frontmatter changes; the body stays as is. */
   function updateFrontmatter(id: string, entries: FrontmatterEntry[]): void {
     const tab = getTab(id)
     if (tab) updateContent(id, writeFrontmatter(tab.content, entries))
@@ -231,9 +228,9 @@ export const useProseStore = defineStore('prose', () => {
   }
 
   /**
-   * Reconcile a tab with what is on disk now (WS27-11). Text equal to the last
-   * read or write is our own echo; a clean tab reloads; unsaved edits turn an
-   * outside change into a conflict, so nothing is overwritten silently.
+   * Reconcile a tab with what is on disk now. Text equal to the last read or write is our own
+   * echo; a clean tab reloads; unsaved edits turn an outside change into a conflict, so nothing is
+   * overwritten silently.
    */
   function applyDiskContent(id: string, disk: string): 'unchanged' | 'reloaded' | 'conflict' {
     const tab = getTab(id)
@@ -305,7 +302,6 @@ export const useProseStore = defineStore('prose', () => {
     }
   }
 
-  /** Open tabs at or under `path` with unsaved edits. */
   function dirtyTabsUnder(path: string): ProseTab[] {
     return tabs.value.filter((t) => t.isDirty && t.filepath && isPathWithin(t.filepath, path))
   }
@@ -320,10 +316,10 @@ export const useProseStore = defineStore('prose', () => {
     createRequest.value = { kind, nonce: (createRequest.value?.nonce ?? 0) + 1 }
   }
 
-  /** The tab the panel's Save to… dialog is open for (WS27-8). */
+  /** The tab the panel's Save to… dialog is open for. */
   const saveToTabId = ref<string | null>(null)
 
-  /** The doc the panel's Promote to Wiki dialog is open for (WS27-15). Absolute. */
+  /** The doc the panel's Promote to Wiki dialog is open for. Absolute. */
   const promotePath = ref<string | null>(null)
 
   /** Set by the search shortcut and palette entry; the navigator focuses its search box and clears it. */
@@ -337,9 +333,8 @@ export const useProseStore = defineStore('prose', () => {
     activeTabId.value = null
   }
 
-  // ── Navigator state: `.kleron/prose.json` + local Recent (WS27-2) ──────────
-  // Root ids here are session workspace folder ids; main maps them to the
-  // portable keys stored in prose.json.
+  // Root ids here are session workspace folder ids; main maps them to the portable keys stored in
+  // prose.json.
 
   const config = ref<ProseConfig>(emptyProseConfig())
   const recent = ref<ProseRef[]>([])
@@ -431,7 +426,6 @@ export const useProseStore = defineStore('prose', () => {
     )
   }
 
-  // ── File operations (WS27-6) ───────────────────────────────────────────────
   // Each returns the affected absolute path, or null after reporting a failure.
 
   async function runFileOp<T extends ProseEntryResult>(

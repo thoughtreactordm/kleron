@@ -1,22 +1,14 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { StreamEvent, TransportMode } from '../../../shared/streamEvents'
 
-// Electron-free import, as in the other parser tests ([[vitest-no-electron-stub]]).
+// Electron-free import, as in the other parser tests.
 vi.mock('../windowBroadcast', () => ({ broadcast: () => {}, onBroadcast: () => () => {} }))
 
 const { ClaudeStreamParser: AgentParser } = await import('../ClaudeStreamParser')
 
-// ---------------------------------------------------------------------------
-// Regression: one large stream event must never silence the rest of the stream.
-//
-// A Claude Read of a PNG arrives as ONE `user` line carrying the base64 twice
-// (the tool_result block and `tool_use_result.file`), so a ~250 KB screenshot
-// is a ~1 MB line. The old brace-counting parser capped an object at 512 KB,
-// reset mid-object, drove its depth negative on the tail's closing braces, and
-// never emitted another event for the life of the process: no tool result, no
-// permission request, no text, no `result`. Frame shapes below mirror a real
-// `claude --output-format stream-json --verbose` capture (CLI 2.1.283).
-// ---------------------------------------------------------------------------
+// Regression: one large stream event must never silence the rest of the stream. A Read of a PNG
+// arrives as one `user` line carrying the base64 twice (a ~250 KB screenshot is a ~1 MB line). The
+// old brace-counting parser capped objects at 512 KB and then never emitted again.
 
 const SESSION = '617d1b33-ea33-4ff4-872a-732856559315'
 
@@ -169,9 +161,7 @@ describe('AgentParser — large stream events (stream-session pipe)', () => {
     const texts = events.filter((e) => e.type === 'agent:reasoning').map((e) => e.content)
     expect(texts).toEqual(['Nothing is stuck', 'Second turn reply'])
 
-    // Both turns end.
     expect(types.filter((t) => t === 'turn:end')).toHaveLength(2)
-    // The synthetic downscale notice doesn't surface as anything chat-visible.
     expect(events.some((e) => String(e.content ?? '').includes('displayed at'))).toBe(false)
   })
 

@@ -444,14 +444,12 @@ describe('Widget companion MCP bridge (WS55-7)', () => {
       { timeout: 5000, interval: 50 }
     )
 
-    // Disabling the widget withdraws its MCP server immediately.
     setSetting('widgets.enabled', { 'live-mcp': false })
     await new Promise((r) => setTimeout(r, 150))
     expect(manager.listMcpLaunchSpecs()).toEqual([])
     expect(manager.mcpStatus('live-mcp').state).toBe('stopped')
     await expect(manager.callMcpTool('live-mcp', 'inspect_env', {})).rejects.toThrow()
 
-    // Re-enabling works, then toggling the global kill switch withdraws everything.
     setSetting('widgets.enabled', {})
     expect(manager.listMcpLaunchSpecs().map((s) => s.widgetId)).toEqual(['live-mcp'])
     await manager.listMcpTools('live-mcp')
@@ -484,7 +482,6 @@ describe('Widget companion MCP bridge (WS55-7)', () => {
     fs.writeFileSync(path.join(proj.dir, 'mcp.js'), `${FAKE_MCP_SERVER_JS}\n// tampered\n`, 'utf8')
     const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 2000)
     try {
-      // Verification detects hash mismatch, fires revoked listeners, kills MCP process, and refuses calls.
       expect(widgetRegistry.verify(proj.id)).toBe(false)
     } finally {
       nowSpy.mockRestore()
@@ -504,7 +501,6 @@ describe('Widget companion MCP bridge (WS55-7)', () => {
     )
     widgetRegistry.setManifests([manifest])
 
-    // Session attaches widget-<id> alongside kleron.
     const endpoint = await kleronMcpService.issueSession({
       conversationId: 'conv-bridge',
       brand: 'claude',
@@ -515,7 +511,6 @@ describe('Widget companion MCP bridge (WS55-7)', () => {
     expect(ws.serverName).toBe('widget-bridge-mcp')
     expect(ws.attribution).toBe('widget:bridge-mcp')
 
-    // Claude config file includes both kleron and widget-bridge-mcp.
     expect(endpoint.configFilePath).toBeTruthy()
     const writtenConfig = JSON.parse(fs.readFileSync(endpoint.configFilePath!, 'utf8')) as {
       mcpServers: Record<string, { type: string; url: string }>
@@ -531,14 +526,12 @@ describe('Widget companion MCP bridge (WS55-7)', () => {
     )
     expect(codexArgs.join(' ')).not.toContain(endpoint.sessionToken)
 
-    // Claude inline fallback also includes widget servers.
     const inlineClaudeArgs = CLAUDE_ADAPTER.mcpInjection.buildArgs({
       ...endpoint,
       configFilePath: undefined
     })
     expect(inlineClaudeArgs[1]).toContain('"widget-bridge-mcp"')
 
-    // HTTP tools/list through KleronMcpService succeeds.
     const listRes = await postMcp(ws.url, { jsonrpc: '2.0', id: 1, method: 'tools/list' })
     expect(listRes.status).toBe(200)
     const listedTools = (listRes.json.result as { tools: Array<{ name: string }> }).tools
@@ -558,7 +551,6 @@ describe('Widget companion MCP bridge (WS55-7)', () => {
     })
     expect(delSession).not.toBeNull()
 
-    // Core Kleron MCP route is refused (403) for delegate widget-only sessions.
     const coreAttempt = await postMcp(delSession!.endpoint.url, {
       jsonrpc: '2.0',
       id: 2,
@@ -578,7 +570,6 @@ describe('Widget companion MCP bridge (WS55-7)', () => {
     expect((deniedCall.json.result as { isError?: boolean }).isError).toBe(true)
     expect(decisionMock).toHaveBeenCalledTimes(1)
 
-    // Approved tool call invokes companion tool and returns its output.
     const allowedCall = await postMcp(delWs.url, {
       jsonrpc: '2.0',
       id: 4,
@@ -594,7 +585,6 @@ describe('Widget companion MCP bridge (WS55-7)', () => {
     expect(JSON.parse(callRes.content[0].text)).toMatchObject({ tag: 'approved', mode: 'mcp' })
     expect(decisionMock).toHaveBeenCalledTimes(2)
 
-    // Disabling the widget immediately causes the active HTTP bridge route to return 403.
     setSetting('widgets.enabled', { 'bridge-mcp': false })
     await new Promise((r) => setTimeout(r, 100))
     const afterDisable = await postMcp(ws.url, { jsonrpc: '2.0', id: 5, method: 'tools/list' })
@@ -638,7 +628,6 @@ describe('Widget companion MCP bridge (WS55-7)', () => {
     expect(AGY_DIALECT.isOwnMcpCall(widgetCall, widgetMeta, 'kleron')).toBe(false)
     expect(KIRO_PERMISSION_DIALECT.isOwnMcpCall(widgetCall, widgetMeta, 'kleron')).toBe(false)
 
-    // Attribution helpers & tool message formatting.
     expect(widgetMcpServerName('lib-widget')).toBe('widget-lib-widget')
     expect(widgetMcpAttribution('lib-widget')).toBe('widget:lib-widget')
     expect(widgetIdFromMcpServerName('widget-lib-widget')).toBe('lib-widget')

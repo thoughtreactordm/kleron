@@ -1,14 +1,6 @@
-// =============================================================================
-// Leave-chat gate (WS24-13)
-// =============================================================================
-// An agent's changes accumulate in the chat's worktree across turns. The user
-// can't clear, close or switch away from a chat with unapplied changes, or quit,
-// without choosing Apply, Discard or Keep for later. Every turn is NOT gated
-// (user decision, 2026-09-23).
-//
-// One prompt at a time. The modal (LeaveChatModal.vue, mounted once in App.vue)
-// renders `gateState`, and `confirmLeaveChat` awaits the user's choice.
-// =============================================================================
+// The user can't clear, close, switch away from, or quit a chat with unapplied worktree changes
+// without choosing Apply, Discard or Keep for later. Individual turns are not gated. One prompt at
+// a time: LeaveChatModal.vue, mounted once in App.vue, renders `gateState`.
 
 import { reactive } from 'vue'
 import { useWorktreesStore } from '@renderer/stores/worktrees'
@@ -62,13 +54,9 @@ function close(): void {
 }
 
 /**
- * Resolve to whether the user may leave `conversationId`. True right away when
- * its worktree has no unapplied changes. Otherwise `onPrompt` fires and the
- * user picks:
- * - Apply: stage the changes in the checkout. A conflict keeps them in chat.
- * - Discard: drop them.
- * - Keep for later: leave the worktree bound; the chat's card comes back on reopen.
- * - Cancel: stay.
+ * Resolves true at once when the chat's worktree has no unapplied changes. Otherwise `onPrompt`
+ * fires and the user picks: Apply stages them in the checkout (a conflict keeps them in chat),
+ * Discard drops them, Keep for later leaves the worktree bound, Cancel stays.
  */
 export async function confirmLeaveChat(
   conversationId: string | null,
@@ -79,7 +67,8 @@ export async function confirmLeaveChat(
   // Most chats have no worktree at all; skip the card-binding lookup for them.
   if (worktrees.byConversationId(conversationId).length === 0) return true
   if (!worktrees.forConversation(conversationId)) return true
-  // A prompt is already up (a second leave raced it): the second waits it out.
+  // A prompt is already up (a second leave raced it): this call returns false and opens no second
+  // prompt.
   if (gateState.open) return false
 
   const files = await worktrees.refreshConversationChanges(conversationId)

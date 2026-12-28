@@ -1,7 +1,7 @@
 import { getOpenAIModelCapability } from './modelCapabilities'
 
-// The one switch for interactive Codex chat, shared by main and renderer (WS61-10).
-// Rollback: return 'exec' to go back to `codex exec resume` (spec-codex-app-server).
+// The one switch for interactive Codex chat, shared by main and renderer. Rollback: return 'exec'
+// to go back to `codex exec resume`.
 export function codexTransport(): 'exec' | 'app-server' {
   return 'app-server'
 }

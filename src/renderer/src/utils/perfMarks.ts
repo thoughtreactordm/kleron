@@ -1,23 +1,7 @@
 /**
- * WS20-1 — dev-only chat perf instrumentation.
- *
- * Thin wrapper over performance.mark/measure so hot call sites stay one-liners:
- *
- *   const end = perfSpan('chat:appendPart')
- *   ...work...
- *   end()
- *
- * Gating: compiled out of production entirely (`import.meta.env.DEV` guards
- * every entry point, so the bodies are dead code in prod builds) and OFF by
- * default in dev. Enable from the devtools console with
- *
- *   __kleronPerfMarks.enable()      // persists via localStorage
- *   __kleronPerfMarks.disable()
- *
- * When enabled, every span emits a `kleron:<name>` PerformanceMeasure (visible
- * in the DevTools Performance panel) and feeds an aggregate that is flushed as
- * a compact console.table ~1s after the last measurement — so a streaming
- * burst of appendPart calls logs one summary row, not thousands of lines.
+ * Dev-only perf spans over performance.mark and measure. Dead code in production and off by
+ * default: enable in devtools with __kleronPerfMarks.enable() (persists via localStorage). Spans
+ * flush as one console.table about 1s after the last measurement.
  */
 
 interface SpanStats {

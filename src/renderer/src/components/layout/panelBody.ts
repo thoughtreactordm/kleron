@@ -4,10 +4,9 @@ import FileExplorer from '../FileExplorer.vue'
 import { cachedAsyncPanel } from './panelLoaders'
 
 /**
- * Wraps a view that has no panel chrome of its own (Explorer, Agents, Git) as a
- * Dockview panel: reka-ui providers (Dockview mounts panels outside the app's
- * tree) around a full-size `data-panel-body` box. One wrapper for every such
- * panel instead of a near-identical SFC per view.
+ * Wraps a view with no panel chrome of its own as a Dockview panel. Dockview mounts panels outside
+ * the app's tree, so the reka-ui providers are supplied here around a full-size `data-panel-body`
+ * box.
  */
 function panelBody(name: string, view: Component): Component {
   return defineComponent({

@@ -1,4 +1,3 @@
-// KleronMcpService — Kleron's internal MCP server (the agent bridge).
 import { recordDiagnostic } from '../diagnostics/record'
 import {
   createServer,

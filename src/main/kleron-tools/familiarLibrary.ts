@@ -1,11 +1,5 @@
-// familiarLibrary.ts — Hybrid Familiar Library MCP tools
-// (spec-familiar-polish-2 §6.3, FP4):
-//   - kleron_familiar_library_list
-//   - kleron_familiar_library_save
-//   - kleron_familiar_library_claim
-//   - kleron_familiar_library_remove
-//
-// Electron-free: `squadMain.ts` wires the backend while the squad runs.
+// Familiar Library MCP tools (list, save, claim, remove). Electron-free: `squadMain.ts` wires the
+// backend while the squad runs.
 
 import { z } from 'zod'
 import { ARTIFACT_TYPES, artifactUrl } from '../../shared/artifacts'

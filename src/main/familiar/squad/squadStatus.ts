@@ -1,6 +1,4 @@
-// familiar/squad/squadStatus.ts — what each Familiar's strip tile and peek
-// show (spec-familiar-squad §7: R24, U1, U6), read from the host's jobs, asks
-// and pauses. Pure, so it is tested without electron.
+// Pure, read from the host's jobs, asks and pauses, so it is tested without electron.
 
 import type { AgentBrand } from '../../../shared/adapters/types'
 import {
@@ -33,7 +31,6 @@ export interface SquadStatusInput {
   now: number
 }
 
-/** How many next-up titles a peek lists. */
 const NEXT_UP_SHOWN = 2
 
 /** An open ask as one line of a peek. */
@@ -112,9 +109,8 @@ export function familiarStatuses(input: SquadStatusInput): SquadFamiliarStatus[]
 }
 
 /**
- * The open asks as Needs you lists them (R23, U2), oldest first. Each is
- * credited to its job's space, or a route ask to its card's. These are the
- * same records the tiles count, so the two agree.
+ * The open asks as Needs you lists them, oldest first. Each is credited to its job's space, or a
+ * route ask to its card's. These are the same records the tiles count, so the two agree.
  */
 export function askViews(input: {
   familiars: readonly Familiar[]
@@ -170,15 +166,14 @@ export interface SquadSummaryInput {
   usage: ReadonlyMap<string, ProviderUsageSnapshot | null>
   timezone: string
   now: number
-  /** The newest morning brief: the summary pins it while it is today's (U36). */
+  /** The newest morning brief: the summary pins it while it is today's. */
   brief?: SquadBrief | null
 }
 
 /**
- * Last-resort brand when a Familiar, the Squad default (`familiar.squad.defaultAgent`),
- * and `chat.defaultModel` all leave the brand unset (e.g. in isolated summary calls).
- * At runtime `SquadAllowance.brandFor()` resolves Familiar → Squad default → `chat.defaultModel`
- * before reaching this fallback, and `subscriptionBrands()` uses it only to pick a quota meter.
+ * Last-resort brand when the Familiar, the Squad default and `chat.defaultModel` all leave the
+ * brand unset, e.g. in isolated summary calls. At runtime `SquadAllowance.brandFor()` resolves
+ * them first. `subscriptionBrands()` uses it only to pick a quota meter.
  */
 export const DEFAULT_JOB_BRAND = 'claude'
 
@@ -214,7 +209,7 @@ export function nextSchedule(
   return next
 }
 
-/** The Hub's Squad box (U3, U18): the pause, the allowance, the busiest window, the next schedule. */
+/** The Hub's Squad box: the pause, the allowance, the busiest window, the next schedule. */
 export function squadSummary(input: SquadSummaryInput): SquadSummary {
   const on = input.familiars.filter((f) => f.on)
   const brandOf = (f: Familiar): string => input.brandOf(f) ?? DEFAULT_JOB_BRAND

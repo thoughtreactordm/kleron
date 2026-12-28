@@ -1,10 +1,6 @@
-// transports/openrouter.ts — Jev via OpenRouter. WS23-1 found Jev is NOT served
-// on `/chat/completions` (400 naming the real route): it's `POST
-// /api/alpha/decisions` with the TypeSafe-native body and answers. Errors
-// arrive as `{ error: { message, code } }`; an upstream size error is
-// stringified inside `message`. Cost comes back as `usage.cost` (USD) without
-// asking, so no `usage: { include: true }` is sent — the native route wasn't
-// probed with extra body fields.
+// Jev via OpenRouter, served at `POST /api/alpha/decisions` (not `/chat/completions`) with the
+// TypeSafe-native body. Errors arrive as `{ error: { message, code } }`, with any upstream size
+// error stringified inside `message`. Cost comes back as `usage.cost` without asking.
 
 import {
   openRouterAuthHeaders,

@@ -1,20 +1,7 @@
-// ---------------------------------------------------------------------------
-// Tailwind palette colors registered as Nuxt UI theme colors
-// ---------------------------------------------------------------------------
-// Nuxt UI components (UBadge, UButton, …) only accept `color` prop values that
-// are registered in the theme — by default just the semantic aliases (primary,
-// secondary, success, info, warning, error, neutral). To let features like
-// workstream badges pick any Tailwind hue, we register the full chromatic
-// palette below as theme colors in `electron.vite.config.ts`. Each name maps to
-// the Tailwind palette of the same name and gets `--ui-<name>` /
-// `--ui-color-<name>-<shade>` CSS variables plus `bg-/text-/ring-<name>`
-// compound variants across every color-aware component.
-//
-// This is the single source of truth — the build config and the renderer
-// (see `utils/workstreamColor.ts`) both import it so the two never drift.
-// ---------------------------------------------------------------------------
+// Registers Tailwind palettes as Nuxt UI theme colors in `electron.vite.config.ts`, since
+// components only accept registered `color` values. This file is the single source that both the
+// build config and `utils/workstreamColor.ts` import, so they never drift.
 
-/** Chromatic Tailwind palettes exposed as Nuxt UI component colors. */
 export const TAILWIND_PALETTE_COLORS = [
   'red',
   'orange',

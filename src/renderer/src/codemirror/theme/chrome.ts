@@ -1,16 +1,7 @@
 /**
- * Editor chrome derived from the resolved theme tokens.
- *
- * This is the "stop looking like VS Code" half of the theme engine: background,
- * gutter, selection, cursor, panels and tooltips all come from the same tokens
- * the rest of the UI renders against, so the editor reads as part of Kleron
- * rather than an embedded foreign app — and a theme, a dark-surface choice or a
- * `surface.base` override repaints it along with everything else.
- *
- * Where a role has a semantic token (`surface.base`, `text.base`,
- * `border.accented`) it uses it; the tints — selection, matches, the active
- * line — read steps of the theme's own ramps, since no single token means
- * "primary at 30% over the editor".
+ * Editor chrome (background, gutter, selection, cursor, panels, tooltips) derived from the
+ * resolved theme tokens, so a theme or dark-surface choice repaints the editor with the rest of
+ * the UI. Roles with a semantic token use it; tints read steps of the theme's own ramps.
  */
 
 import { EditorView } from '@codemirror/view'
@@ -93,7 +84,6 @@ function indentLevelBands(colors: string[]): string {
   return `repeating-linear-gradient(to right, ${stops.join(', ')})`
 }
 
-/** Build the `EditorView.theme` extension for the current appearance settings. */
 export function buildChromeTheme(options: ChromeOptions): Extension {
   const c = buildChromeColors(options)
   const isDark = options.variant !== 'light'
@@ -135,7 +125,6 @@ export function buildChromeTheme(options: ChromeOptions): Extension {
         backgroundColor: c.lineHighlight
       },
 
-      // Gutters
       '.cm-gutters': {
         backgroundColor: c.bg,
         color: c.gutterFg,
@@ -151,7 +140,6 @@ export function buildChromeTheme(options: ChromeOptions): Extension {
         color: c.muted
       },
 
-      // Brackets and matches
       '.cm-matchingBracket, &.cm-focused .cm-matchingBracket': {
         backgroundColor: c.matchingBracket,
         outline: `1px solid ${c.accent}`
@@ -169,7 +157,6 @@ export function buildChromeTheme(options: ChromeOptions): Extension {
         backgroundColor: c.inactiveSelection
       },
 
-      // Panels (search, and whatever later cards add)
       '.cm-panels': {
         backgroundColor: c.subtle,
         color: c.fg,
@@ -184,7 +171,6 @@ export function buildChromeTheme(options: ChromeOptions): Extension {
         borderRadius: 'var(--ui-radius, 0.25rem)'
       },
 
-      // Tooltips and completion
       '.cm-tooltip': {
         backgroundColor: c.subtle,
         border: `1px solid ${c.border}`,
@@ -205,24 +191,18 @@ export function buildChromeTheme(options: ChromeOptions): Extension {
         textDecoration: 'none'
       },
 
-      // Indentation markers (@replit/codemirror-indentation-markers).
-      //
-      // Only the colour variables are set: the package draws each line's
-      // markers from a per-line `--indent-markers` gradient stack (sized to the
-      // indent depth, with the current block's guide in the active colour), so
-      // overriding the `::before` background would discard that layout. They go
-      // on the marked line itself so they beat the package's `&light`/`&dark`
-      // base-theme values without a specificity contest.
+      // Set only the colour variables, not the `::before` background: that holds the package's
+      // per-line marker gradient, and overriding it would discard the layout. The variables sit on
+      // the marked line to beat the package's `&light`/`&dark` base-theme values.
       '& .cm-indent-markers': {
         '--indent-marker-bg-color': hex.stepAlpha('neutral', isDark ? 700 : 300, 0.6),
         '--indent-marker-active-bg-color': hex.stepAlpha('neutral', isDark ? 500 : 400, 0.9)
       },
 
-      // Colourised guides (`editor.guides.indentationColors`). The plugin's
-      // per-line gradients become a mask over repeating colour bands, one band
-      // per indent level, so each level gets its own colour while keeping the
-      // plugin's depth and active-block logic. Only the mask's alpha matters:
-      // inactive guides show faintly, the active block's guide at full colour.
+      // Colourised guides (`editor.guides.indentationColors`): the plugin's gradients become a
+      // mask over repeating colour bands, one per indent level, keeping its depth and active-block
+      // logic. Only the mask's alpha matters, so inactive guides stay faint and the active block's
+      // guide shows at full colour.
       '&.cm-indent-colors .cm-indent-markers': {
         '--indent-marker-bg-color': 'rgb(0 0 0 / 0.45)', // raw-colour-ok: mask alpha only
         '--indent-marker-active-bg-color': 'rgb(0 0 0)' // raw-colour-ok: mask alpha only
@@ -234,14 +214,9 @@ export function buildChromeTheme(options: ChromeOptions): Extension {
         mask: 'var(--indent-markers)'
       },
 
-      // Merge / diff chunks (@codemirror/merge).
-      //
-      // The package's base theme hardcodes its own reds and greens; these
-      // override them with the same green/red the git panel and the chat diff
-      // cards use, so "added" reads as one colour across the whole app. Line
-      // fills stay low-alpha because a chunk can be hundreds of lines tall —
-      // the saturated colour goes on the changed *characters* and the gutter
-      // stripe, which are the parts the eye actually needs to land on.
+      // The package's base theme hardcodes its own reds and greens, so these use the git panel's
+      // and chat diff cards' colours. Line fills stay low-alpha because a chunk can be hundreds of
+      // lines tall; the saturated colour goes on changed characters and the gutter stripe.
       '&.cm-merge-a .cm-changedLine': {
         backgroundColor: statusAlpha('error', 500, 400, isDark ? 0.11 : 0.13)
       },
@@ -255,18 +230,10 @@ export function buildChromeTheme(options: ChromeOptions): Extension {
         background: statusAlpha('success', 400, 500, 0.3)
       },
       /*
-       * The deleted-chunk container carries no fill of its own, and this is not
-       * a style preference — the package renders one of these for *every* chunk,
-       * including a chunk that only adds lines, where it holds nothing but the
-       * Accept/Reject buttons. Tinting the container would paint a red strip
-       * across an insertion. The red goes on the deleted lines themselves.
-       *
-       * `position: relative` and the height floor exist for that same empty
-       * case: the package puts `.cm-chunkButtons` at `position: absolute` and
-       * never positions its parent, so with nothing else in the box the chunk
-       * collapses to zero height and the buttons escape to the editor's edge,
-       * overlapping the following line and each other. Anchoring them to their
-       * own chunk and reserving a row keeps them where they belong and hittable.
+       * The deleted-chunk container gets no fill (the package renders one for every chunk, even
+       * pure insertions); the red goes on the deleted lines. `position: relative` and the height
+       * floor stop an empty chunk collapsing, which would send its absolute buttons to the
+       * editor's edge.
        */
       '.cm-deletedChunk': {
         position: 'relative',
@@ -290,11 +257,9 @@ export function buildChromeTheme(options: ChromeOptions): Extension {
         background: status('success', 400, 500)
       },
       '.cm-inlineChangedLineGutter': { background: c.accent },
-      // The chunk controls are `UButton`s mounted by `DiffTab` (see
-      // `renderMergeControl`), which style themselves — deliberately not
-      // `<button>` elements, so the package's own `.cm-deletedChunk button`
-      // rule cannot outrank their utility classes. All that is left here is the
-      // row holding them, which the package leaves as bare absolute positioning.
+      // The chunk controls are `UButton`s from `DiffTab` (see `renderMergeControl`), deliberately
+      // not `<button>` elements, so the package's `.cm-deletedChunk button` rule cannot outrank
+      // their utility classes. This rule styles only the row holding them.
       '.cm-chunkButtons': {
         display: 'flex',
         gap: '4px',
@@ -308,13 +273,9 @@ export function buildChromeTheme(options: ChromeOptions): Extension {
       },
       '.cm-collapsedLines:hover': { color: c.accent },
 
-      // Diagnostics (@codemirror/lint, driven by the LSP client).
-      //
-      // The package draws its squiggles as a repeating background image in
-      // fixed reds and yellows, which reads as a foreign app's warning colour
-      // sitting inside ours — and paints over the line highlight besides. A
-      // wavy underline in the app's own severity colours is both cheaper and
-      // correct in every theme variant, so the image is switched off outright.
+      // The package draws squiggles as a repeating background image in fixed reds and yellows,
+      // which paints over the line highlight. Switching it off and using a wavy underline in the
+      // app's severity colours is cheaper and correct in every variant.
       '.cm-lintRange': { backgroundImage: 'none' },
       '.cm-lintRange-error': {
         textDecoration: `underline wavy ${status('error', 400, 500)}`,

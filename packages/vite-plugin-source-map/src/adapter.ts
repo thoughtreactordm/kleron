@@ -1,9 +1,7 @@
 /**
- * Framework-agnostic adapter contract for the source-mapping plugin.
- *
- * The plugin owns file routing, node_modules exclusion, magic-string editing,
- * and sourcemap generation. The adapter owns parsing and identifying native
- * HTML elements in a given framework's file format.
+ * Framework-agnostic adapter contract. The plugin owns file routing, node_modules exclusion,
+ * magic-string edits and sourcemap generation; the adapter only parses and identifies native HTML
+ * elements in its framework's file format.
  */
 
 export interface SourceMapAdapter {
@@ -18,11 +16,9 @@ export interface SourceMapAdapter {
   test(cleanId: string): boolean
 
   /**
-   * Parse `code` and return the list of injection sites. Return null to skip
-   * the file (parse error, no taggable elements, etc.).
-   *
-   * Offsets are into the ORIGINAL `code` string. The plugin applies them via
-   * magic-string, so adapters never mutate source directly.
+   * Return null to skip the file (parse error, no taggable elements). Offsets are into the
+   * ORIGINAL `code` string; the plugin applies them via magic-string, so adapters never mutate
+   * source directly.
    */
   collectInjectionSites(code: string, ctx: AdapterContext): InjectionSite[] | null
 }
@@ -30,7 +26,7 @@ export interface SourceMapAdapter {
 export interface AdapterContext {
   /** Absolute path to the file (query-string stripped). */
   readonly absId: string
-  /** Repo-root-relative path, forward-slashed. Used in the emitted attr value. */
+  /** Set to the same Vite id as absId, not a repo-root-relative path. */
   readonly relPath: string
   /** The plugin root (typically Vite's `config.root`). */
   readonly rootDir: string

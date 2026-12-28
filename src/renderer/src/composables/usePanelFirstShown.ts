@@ -23,19 +23,9 @@ function isPanelActuallyVisible(api: PanelVisibilityApi): boolean {
 }
 
 /**
- * Latching visibility flag for a Dockview panel (WS25-22).
- *
- * Dockview's `fromJSON` mounts every panel synchronously before
- * `updateParentGroup` marks inactive tabs hidden — so `api.isVisible` reads
- * `true` during `setup()` even for background tabs. Starting at `false`,
- * subscribing to visibility and collapse events immediately, and checking in a
- * `queueMicrotask` settles right after `fromJSON` returns:
- *
- * - Active tab in an open group: flips to `true` before first paint.
- * - Hidden tab or collapsed edge rail: stays `false` until first shown, then
- *   latches `true` permanently (never resets on subsequent hides, so switching
- *   tabs keeps the body mounted with scroll position and local state intact).
- * - Standalone mount without a Dockview `api` (tests, popouts): starts `true`.
+ * Latching visibility flag for a Dockview panel. `api.isVisible` reads true during setup even for
+ * background tabs, as `fromJSON` mounts before hiding them. It starts false and latches true on
+ * first show. Without a Dockview api it starts true.
  */
 export function usePanelFirstShown(api?: PanelVisibilityApi | null): Readonly<Ref<boolean>> {
   if (!api) {

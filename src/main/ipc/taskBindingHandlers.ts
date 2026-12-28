@@ -8,10 +8,9 @@ import type { TaskWorktreeBindInput } from '../../shared/kanban'
 import { handleIpc } from './typedIpc'
 
 /**
- * Task↔worktree binding IPC (D1) — thin pass-through to TaskWorktreeService.
- * Bindings live in the per-project `chat.db`, so a project must be open; unlike
- * chat (which has a welcome-scratch fallback) there is no meaningful binding
- * without a project + board.
+ * Thin pass-through to TaskWorktreeService. Bindings live in the per-project `chat.db`, so a
+ * project must be open; unlike chat, which has a welcome-scratch fallback, there is no binding
+ * without a project and board.
  */
 export function registerTaskBindingHandlers(getProjectPath: () => string | null): void {
   function requireProject(): string {

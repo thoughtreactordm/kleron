@@ -1,7 +1,6 @@
 <template>
   <PanelHeader>
     <div class="flex min-w-0 flex-1 items-center gap-2">
-      <!-- Left: Scope Deck + Board/List tabs + ambient jumps -->
       <div class="flex items-center gap-1.5 shrink-0">
         <KanbanScopeDeck :workstreams-enabled="workstreamsEnabled" />
 
@@ -20,7 +19,6 @@
           @update:model-value="(v) => emit('update:view-mode', v as KanbanViewMode)"
         />
 
-        <!-- Quiet ambient jump pills when viewing All Work -->
         <template v-if="kanban.activeScope === 'all'">
           <UButton
             v-if="kanban.liveCards.length > 0"
@@ -47,7 +45,6 @@
         </template>
       </div>
 
-      <!-- Center: Search + compact multi-facet Filter popover -->
       <div
         v-if="!isDedicatedView"
         class="flex min-w-0 flex-1 items-center justify-center gap-1.5"
@@ -203,7 +200,6 @@ const viewTabItems: TabsItem[] = [
   { label: 'List', value: 'list', icon: 'i-tabler-list' }
 ]
 
-// ── Board filter text ─────────────────────────────────────────────────────
 const TEXT_DEBOUNCE_MS = 120
 const text = ref(kanban.boardFilter.text)
 const filterInput = useTemplateRef<{ inputRef?: HTMLInputElement }>('filterInput')

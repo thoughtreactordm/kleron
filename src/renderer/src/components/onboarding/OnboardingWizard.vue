@@ -150,7 +150,6 @@ import StepperModal, {
 
 interface OnboardingStep extends StepperModalStep {
   body: string
-  /** Whether this step offers a Skip affordance (advance without configuring). */
   skippable?: boolean
   /** Next-button tooltip while the step blocks proceeding. */
   blockedHint?: string
@@ -159,9 +158,8 @@ interface OnboardingStep extends StepperModalStep {
   skipLabel?: string
 }
 
-// Scaffold steps. The model/CLI (WS4-4), appearance (WS4-5), skip-to-defaults
-// (WS4-6), and feature tour (WS4-7) cards extend this list and fill the matching
-// `#step-<key>` slots; this shell only owns the wrapper, progress, and lifecycle.
+// Other steps extend this list and fill the matching `#step-<key>` slots; this shell only owns the
+// wrapper, progress, and lifecycle.
 const ALL_STEPS: OnboardingStep[] = [
   {
     key: 'mode',
@@ -182,8 +180,7 @@ const ALL_STEPS: OnboardingStep[] = [
     blockedHint: 'Connect at least one agent to continue'
   },
   {
-    // Replaces the old Familiar step (spec-familiar-squad U10). "Not now" leaves
-    // the Familiars off, with Activate Familiars in the Hub's Squad box (U12).
+    // "Not now" leaves the Familiars off, with Activate Familiars in the Hub's Squad box.
     key: 'squad',
     label: 'Squad',
     title: 'Meet your squad',
@@ -226,7 +223,7 @@ const onboarding = useOnboardingStore()
 const settingsStore = useSettingsStore()
 const squadDraft = useSquadDraft()
 
-/** The steps for the mode being picked: the squad is Advanced's (WS24 tier of `familiar.enabled`). */
+/** The steps for the mode being picked: the squad is Advanced's (tier of `familiar.enabled`). */
 const steps = computed(() => {
   const mode = onboarding.pendingMode ?? settingsStore.mode
   const advanced = mode !== 'unset' && modeAtLeast(mode, 'advanced')
@@ -250,17 +247,12 @@ const isLastStep = computed(() => stepIndex.value === steps.value.length - 1)
 /** Whether the active step allows advancing (steps gate via the onboarding store). */
 const canProceed = computed(() => onboarding.isStepValid(currentStep.value.key))
 
-/**
- * Whether the sidebar may jump to `index`: any earlier step, or a step already
- * reached as long as every step in between still passes its gate.
- */
 function isReachable(index: number): boolean {
   if (index <= stepIndex.value) return true
   if (index > maxReached.value) return false
   return steps.value.slice(stepIndex.value, index).every((s) => onboarding.isStepValid(s.key))
 }
 
-/** Steps already passed (checked off), other than the one being shown. */
 function isChecked(index: number): boolean {
   return index < maxReached.value && index !== stepIndex.value
 }
@@ -269,7 +261,6 @@ function stepState(index: number): StepperModalStepState {
   return { disabled: !isReachable(index), completed: isChecked(index) }
 }
 
-// Reset to the first step each time the wizard is (re)opened.
 watch(
   () => onboarding.isOpen,
   (open) => {
@@ -349,7 +340,7 @@ function skip(): void {
 
 /** Mark onboarding done and close. Used by Finish, Skip, and dismissal. */
 function finish(): void {
-  // Persist a model chosen in the model/CLI step (WS4-4) on completion.
+  // Persist a model chosen in the model/CLI step on completion.
   if (onboarding.pendingDefaultModel) {
     void settingsStore.set('chat.defaultModel', onboarding.pendingDefaultModel)
   }

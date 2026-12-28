@@ -1,25 +1,7 @@
 /**
- * The typed IPC contract between main and preload (WS47-1, spec-codebase-hardening D3).
- *
- * Every renderer ⇄ main channel the preload bridge uses is declared once here:
- * - `IpcInvokeMap`: `ipcRenderer.invoke` → `ipcMain.handle` request/response channels.
- * - `IpcSendMap`: fire-and-forget `ipcRenderer.send` → `ipcMain.on` channels.
- * - `IpcEventMap`: main → renderer pushes (`webContents.send`) the preload subscribes to.
- * - `IpcSendSyncMap`: the few `ipcRenderer.sendSync` channels read at preload init.
- *
- * Each entry is written as a function type, `(…wire args) => result`, where the
- * args are what crosses the wire (not the `window.api` method's own params).
- * The `window.api` surface is derived from the preload domain modules
- * (`src/preload/domains/*`), which call the wrappers below, so a channel's types
- * live here and nowhere else. One family stays outside this map on purpose:
- * preview (`window.kleron.preview`) keeps its own envelope contract in
- * `src/shared/preview/`.
- *
- * src/preload/__tests__/contract.test.ts checks that main registers every
- * channel here exactly once and that `window.api` reaches each of them.
- *
- * This module stays free of `electron` imports so both processes (and tests)
- * can load it: the wrappers take the Electron object structurally.
+ * IPC contract between main and preload. Each entry's args are what crosses the wire, not the
+ * `window.api` method's own params. Preview has its own contract in src/shared/preview/. No
+ * electron imports, so both processes and tests can load it.
  */
 import type { AgentBrand } from '../adapters/types'
 import type { ReasoningEffort } from '../modelCapabilities'
@@ -320,7 +302,6 @@ import type {
 } from '../worktree'
 
 export interface IpcInvokeMap {
-  // system
   'platform:userDirs': () => UserDirs
   'dialog:openFolder': (opts?: { title?: string; defaultPath?: string }) => string | null
   'shell:openExternal': (url: string) => void
@@ -352,14 +333,12 @@ export interface IpcInvokeMap {
   'diag:dump': (limit?: number) => DiagDump
   'diag:logPath': () => string
   'diag:captureBugReport': (input?: BugReportCaptureInput) => BugReportBundle
-  // bugReport diagnosis (WS56-10)
   'bugReport:inspectEnv': (input?: DiagnosisEnvInspectInput) => DiagnosisRepoDetection
   'bugReport:checkGhAuth': () => DiagnosisGhAuthStatus
   'bugReport:prepareWorkspace': (input: DiagnosisWorkspacePrepareInput) => DiagnosisWorkspaceHandle
   'bugReport:getDiff': (workspacePath: string) => DiagnosisDiffSummary
   'bugReport:createDraftPr': (input: DiagnosisDraftPrInput) => DiagnosisDraftPrResult
   'bugReport:removeWorkspace': (input: DiagnosisWorkspaceRemoveInput) => void
-  // fs
   'fs:readDirectory': (dirPath: string) => Array<{
     name: string
     path: string
@@ -397,7 +376,6 @@ export interface IpcInvokeMap {
   'fs:listAllFiles': (rootDir: string) => string[]
   'fs:recentFiles': (rootDir: string, limit?: number) => { path: string; modified: number }[]
 
-  // terminal
   'terminal:spawn': (opts: {
     id: string
     shell?: string
@@ -412,7 +390,6 @@ export interface IpcInvokeMap {
   'terminal:listShells': () => TerminalShellInfo[]
   'terminal:interrupt': (payload: { id: string }) => void
   'terminal:kill': (payload: { id: string }) => void
-  // git
   'git:status': () => GitStatusResult
   'git:getFileAtRef': (payload: { ref: string; filepath: string }) => string
   'git:getFileAtRefCapped': (payload: { ref: string; filepath: string }) => CappedRead
@@ -526,7 +503,6 @@ export interface IpcInvokeMap {
   'task:unbindWorktree': (taskId: string) => void
   'task:listBindings': () => TaskWorktreeBinding[]
 
-  // settings
   'store:get': (payload: { key: string }) => unknown
   'store:set': (payload: { key: string; value: unknown }) => void
   'settings:get': (key: keyof SettingsSchema) => unknown
@@ -554,7 +530,6 @@ export interface IpcInvokeMap {
 
   'storage:compact': (hash: string) => StorageActionResult
 
-  // workspace
   'project:getStartupProject': () => string | null
   'project:spaceIcon': (dir: string) => string | null
   'spaces:list': () => SpaceEntry[]
@@ -599,7 +574,6 @@ export interface IpcInvokeMap {
   'workspace:setActiveRepo': (activeRepo: ActiveRepo) => void
   'workspace:setPmRoot': (folderId: string) => { ok: boolean }
   'workspace:saveAs': (filePath: string) => { ok: boolean }
-  // squad
   'squad:dev-start-job': (input: {
     familiar: string
     space: string
@@ -683,7 +657,6 @@ export interface IpcInvokeMap {
 
   'familiar:connectorUnpair': () => void
   'familiar:connectorTest': () => void
-  // agents
   'delegator:ladderStatus': (ladder: TierLadder) => LadderStatus
 
   'delegator:suggestLadder': () => TierLadder
@@ -782,7 +755,6 @@ export interface IpcInvokeMap {
     sessions: { conversationId: string; brand: string; bound: boolean }[]
   }
   'kleronMcp:restart': () => void
-  // kanban
   'decision:test': (transport?: DecisionTransportId) => DecisionTestOutcome
 
   'kanban:isInitialized': () => boolean
@@ -801,35 +773,32 @@ export interface IpcInvokeMap {
 
   'kanban:deleteCard': (taskId: string) => boolean
   'kanban:getCardPath': (taskId: string) => string | null
-  /** The `checks.json` the board banner offers; null when there is nothing to offer (WS43-3). */
+  /** The `checks.json` the board banner offers; null when there is nothing to offer. */
   'kanban:getChecksSuggestion': (opts?: { ignoreDismissed?: boolean }) => ChecksSuggestion | null
-  /** Write the suggested `checks.json`. */
   'kanban:setUpChecks': () => KanbanBoardSnapshot | null
   /** Stop offering checks for the visible project. */
   'kanban:dismissChecksSuggestion': () => void
-  /** Git tracking / exclude status for the visible project's board (spec-kanban-v2 V6). */
+  /** Git tracking and exclude status for the visible project's board. */
   'kanban:getStorageStatus': () => KanbanLocalBoardStatus
   /** Opt-in migration: `git rm --cached` tracked board files + add exclude rule. */
   'kanban:migrateToLocal': (input: KanbanMigrateToLocalInput) => KanbanMigrateToLocalResult
   /** Stop offering the "Keep this board local?" migration banner for the visible project. */
   'kanban:dismissLocalBoardBanner': () => void
-  /** A stuck Verify chat card's way out (WS43-9). */
+  /** A stuck Verify chat card's way out. */
   'checks:verify-stuck': (input: VerifyStuckInput) => void
-  /** Run the checks now (the palette, WS43-11); resolves when the run settles. */
+  /** Run the checks now (the palette); resolves when the run settles. */
   'checks:run': (start: CheckRunStart) => CheckRunSummary
   /** The run chips' start state: the newest run per card and in `dir`. */
   'checks:latest': (pmRoot: string, dir: string | null) => CheckRunsSnapshot
-  /** Cancel an active or queued run, optionally kicking a verify card back to In Progress (C10). */
   'checks:cancel': (pmRoot: string, runId: string, opts?: CheckCancelOptions) => boolean
-  /** Move a cancelled (or running) verify run's In Review card back to In Progress (C10). */
+  /** Moves the card of a cancelled or running verify run back to In Progress. */
   'checks:kick-back': (pmRoot: string, runId: string) => boolean
-  /** Recent check runs for a project, combining in-flight/queued with persisted history (C9). */
+  /** In-flight and queued runs together with the saved history. */
   'checks:list': (pmRoot: string, opts?: CheckRunListOptions) => CheckRunSummary[]
-  /** Full structured run record and per-check output tails (C9). */
   'checks:get': (pmRoot: string, runId: string) => CheckRunDetail | null
-  /** Delete a check run from history (cancels it first if still active or queued). */
+  /** Cancels the run first if it is still active or queued. */
   'checks:delete': (pmRoot: string, runId: string) => boolean
-  /** Subscribe this window to live pushed log chunks for a run, returning the current buffer snapshot (C11). */
+  /** Returns the output so far; later chunks are pushed to this window. */
   'checks:subscribe-log': (pmRoot: string, runId: string, checkName?: string) => CheckLogSnapshot
   'workstream:getSnapshot': () => WorkstreamSnapshot
 
@@ -845,7 +814,7 @@ export interface IpcInvokeMap {
   'workstream:delete': (tag: string, options?: WorkstreamDeleteOptions) => boolean
   'workstream:retire': (tag: string, options?: WorkstreamRetireOptions) => WorkstreamRetireResult
   'workstream:setProjectConfig': (config: Partial<WorkstreamConfig> | null) => void
-  // external trackers (WS50-8 — pull-only Jira / GitHub / Linear / Link-only)
+  // External trackers (pull-only Jira / GitHub / Linear / Link-only).
   'tracker:parseUrl': (url: string) => TrackerParsedUrl | null
   'tracker:search': (provider: TrackerProvider, query: string) => TrackerSearchResult
   'tracker:testConnection': (provider: TrackerProvider) => TrackerConnectionTestResult
@@ -857,7 +826,6 @@ export interface IpcInvokeMap {
   'tracker:listSnapshots': () => TicketSnapshotView[]
   'tracker:refreshWorkstream': (tag: string, opts?: TrackerRefreshOptions) => TrackerRefreshResult
   'tracker:markDriftReviewed': (tag: string) => TicketSnapshotView | null
-  // chat
   'slashCommands:list': (projectPath?: string) => Array<{
     name: string
     description: string
@@ -916,7 +884,6 @@ export interface IpcInvokeMap {
 
   'chat:countSubagentRuns': () => Record<string, SubagentRunCounts>
 
-  // chat groups (WS57-1)
   'chat:listGroups': (scope?: ChatScope) => ChatGroup[]
   'chat:createGroup': (input: CreateChatGroupInput, scope?: ChatScope) => ChatGroup
   'chat:updateGroup': (payload: {
@@ -930,9 +897,9 @@ export interface IpcInvokeMap {
     conversationId: string
     groupId: string | null
   }) => void | null
-  /** Count one compaction on the chat; returns the new total, null when its space is gone (spec-chat-compaction CC3). */
+  /** Count one compaction on the chat; returns the new total, null when its space is gone. */
   'chat:recordCompaction': (conversationId: string) => number | null
-  /** Build a structured mid-chat agent handoff prefix from persisted messages and parts (WS73-2). */
+  /** Build a structured mid-chat agent handoff prefix from persisted messages and parts. */
   'chat:buildHandoffContext': (req: BuildHandoffRequest) => BuildHandoffResult
 
   'claudeStream:start': (opts: {
@@ -983,14 +950,13 @@ export interface IpcInvokeMap {
   'claudeStream:lostResume': (conversationId: string) => boolean
   'claudeStream:getActiveTurn': (conversationId: string) => ActiveTurnSnapshot | null
   /**
-   * Compact a chat's live agent session now, with an optional focus for the
-   * summary (spec-chat-compaction CC4, §3.4). Sessions are keyed by
-   * conversation, so it takes no project path.
+   * Compact a chat's live agent session now, with an optional focus for the summary. Sessions are
+   * keyed by conversation, so it takes no project path.
    */
   'chat:compact': (payload: { conversationId: string; focus?: string }) => ChatCompactResult
   /**
-   * Edit an HTTP/Ollama checkpoint's summary (spec-chat-compaction CC6, §3.4):
-   * stored, and swapped into the chat's live session when it stands on it.
+   * Edit an HTTP/Ollama checkpoint's summary: stored, and swapped into the chat's live session
+   * when it stands on it.
    */
   'chat:updateCompactionCheckpoint': (payload: {
     conversationId: string
@@ -998,7 +964,6 @@ export interface IpcInvokeMap {
     summary: string
   }) => { ok: boolean; error?: string }
   'chat:distillToWiki': (input: ChatDistillInput) => ChatDistillDraft
-  // speech
   'speech:synthesize': (payload: {
     id: string
     provider: SpeechTtsProvider
@@ -1024,7 +989,6 @@ export interface IpcInvokeMap {
     opts: EnsureSttOptions
   }) => { ok: true } | { ok: false; error: { type: string; message: string } }
 
-  // editor
   'formatter:resolveConfig': () => {
     biome: Record<string, unknown> | null
   }
@@ -1062,7 +1026,6 @@ export interface IpcInvokeMap {
     input: LspUserServerInput
   ) => LspAddServerResult
   'lsp:removeUserServer': (scope: LspUserServerScope, id: string) => LspRemoveServerResult
-  // preview
   'preview:detectSupport': (projectRoot: string) => ProjectSupport
 
   'preview:create': (opts: CreatePreviewSessionOptions) => PreviewSession
@@ -1106,32 +1069,30 @@ export interface IpcInvokeMap {
 
   'preview-config:setConfigs': (configs: PreviewBuildConfig[], projectPath?: string) => void
   'preview-config:setActive': (id: string, projectPath?: string) => void
-  // widgets
   'widgets:discover': () => WidgetDiscoveryResult[]
   'widgets:reload': () => WidgetDiscoveryResult[]
   'widgets:openExternal': (url: string) => void
   'widgets:openFolder': (id?: string) => void
-  // `hash`: a project widget's (W4) folder hash the trust prompt showed.
+  // `hash`: a project widget's folder hash the trust prompt showed.
   'widgets:approve': (id: string, permissions: string[], hash?: string) => WidgetDiscoveryResult[]
   'widgets:call': (req: WidgetCallRequest) => WidgetCallResult
-  // WS3-22: what a new widget would write and ask for, then write it.
+  // What a new widget would write and ask for, then write it.
   'widgets:draft': (req: WidgetScaffoldRequest) => WidgetScaffoldDraft
   // `permissions`: the grants the consent step showed.
   'widgets:create': (req: WidgetScaffoldRequest, permissions: string[]) => WidgetScaffoldResult
-  // WS55-4: dev-mode-only live widget links (watched dist/ folder or Vite HMR).
+  // Dev-mode-only live widget links (watched dist/ folder or Vite HMR).
   'widgets:linkDev': (req: WidgetDevLinkRequest) => WidgetDevLink
   'widgets:unlinkDev': (id: string) => boolean
   'widgets:listDevLinks': () => WidgetDevLink[]
-  // WS55-5: one-click staged widget install (local folder, .zip, or git URL).
+  // One-click staged widget install (local folder, .zip, or git URL).
   'widgets:install': (req: WidgetInstallRequest) => WidgetInstallResult
   'widgets:pickZip': () => string | null
-  // WS55-6: companion backend lifecycle control & status query.
+  // Companion backend lifecycle control and status query.
   'widgets:restartBackend': (widgetId: string) => WidgetBackendStatus
   'widgets:backendStatus': (widgetId: string) => WidgetBackendStatus
-  // WS55-7: companion MCP server lifecycle status query.
+  // Companion MCP server lifecycle status query.
   'widgets:mcpStatus': (widgetId: string) => WidgetMcpStatus
 
-  // wiki
   'wiki:list': () => WikiDoc[]
   'wiki:read': (name: string) => WikiDoc | null
   'wiki:create': (input: WikiDocCreate) => WikiDoc
@@ -1179,7 +1140,6 @@ export interface IpcInvokeMap {
   'prose:ai-start': (prompt: string) => ProseAiStart
   'prose:ai-await': (jobId: string) => ProseAiResult
   'prose:ai-cancel': (jobId: string) => boolean
-  // artifacts
   'artifacts:list': () => ArtifactMeta[]
   'artifacts:get': (id: string) => ArtifactMeta | null
 
@@ -1203,7 +1163,6 @@ export interface IpcInvokeMap {
   'artifacts:refineCancel': (runId: string) => boolean
   'artifacts:refineActive': (artifactId: string) => ArtifactRefineRun | null
 
-  // popout
   'popout:create': (
     panelId: string,
     bounds?: Partial<{ x: number; y: number; width: number; height: number }>,
@@ -1218,7 +1177,6 @@ export interface IpcInvokeMap {
   'popout:closeAll': () => void
   'popout:dispatch': (payload: PopoutDispatch) => void
 
-  // themes
   'themes:list': () => KleronThemeFile[]
   'themes:save': (req: ThemeSaveRequest) => ThemeSaveResult
   'themes:delete': (req: ThemeDeleteRequest) => ThemeDeleteResult
@@ -1228,32 +1186,23 @@ export interface IpcInvokeMap {
 }
 
 export interface IpcSendMap {
-  // terminal
   'terminal:input': (payload: { id: string; data: string }) => void
   'terminal:resize': (payload: { id: string; cols: number; rows: number }) => void
-  // workspace
   'spaces:set-status': (reports: SpaceStatusReport[]) => void
   'hub:dispatch-reply': (reply: HubDispatchReply) => void
-  // squad
   'squad:deliver-reply': (reply: SquadDeliverReply) => void
   'squad:mirror-reply': (reply: SquadMirrorReply) => void
-  // checks
   'checks:unsubscribe-log': (runId: string) => void
-  // system
   'app:close-ack': () => void
   'app:close-response': (proceed: boolean) => void
   'menu:set-spaces': (model: SpacesMenuModel) => void
   'notifications:notify': (req: NotifyRequest) => void
   'diag:report': (report: DiagReport) => void
-  // agents
   'ollama:chatAbort': (payload: { sessionId: string }) => void
   'ollama:pullAbort': (payload: { model: string }) => void
-  // speech
   'speech:synthesizeAbort': (payload: { id: string; provider: SpeechTtsProvider }) => void
   'speech:transcribeAbort': (payload: { id: string; provider: SpeechSttProvider }) => void
-  // editor
   'lsp:notify': (notification: LspNotification) => void
-  // preview
   'preview:setBounds': (payload: {
     sessionId: string
     bounds: { x: number; y: number; width: number; height: number }
@@ -1264,7 +1213,6 @@ export interface IpcSendMap {
 }
 
 export interface IpcEventMap {
-  // system
   'contextMenu:show': (params: EditContextMenuParams) => void
   'app:request-close': () => void
   'shortcut:close-tab': () => void
@@ -1276,20 +1224,16 @@ export interface IpcEventMap {
   'kleron:open-card': (payload: { taskId: string }) => void
   'kleron:open-artifact': (payload: ArtifactOpenPayload) => void
   'kleron:open-project': (payload: { path: string; name: string }) => void
-  // terminal
   'terminal:data': (payload: { id: string; data: string }) => void
   'terminal:exit': (payload: { id: string; exitCode: number }) => void
   'terminal:remote-control-url': (payload: { id: string; url: string }) => void
-  // fs
   'fs:changed': (payload: { dirs: string[]; root?: string } & Partial<SpaceTag>) => void
   'search:results': (event: SearchResultsEvent) => void
   'search:done': (event: SearchDoneEvent) => void
-  // git
   'git:changed': (
     payload?: { refs: boolean; status: boolean; root?: string } & Partial<SpaceTag>
   ) => void
   'task:bindings-changed': (payload: TaskBindingsChangedPayload) => void
-  // workspace
   'hub:dispatch': (request: HubDispatchRequest) => void
   'hub:dispatch-hub': (request: HubJobDispatchRequest) => void
   'spaces:changed': () => void
@@ -1297,21 +1241,17 @@ export interface IpcEventMap {
   'project:claims-changed': () => void
   'project:reopen': (path: string) => void
   'workspace:changed': () => void
-  // squad
   'squad:changed': () => void
   'squad:thread-line': (line: SquadJobLine) => void
-  // checks
-  /** A chat-run card failed Verify: send the digest, or post the stuck choices (K48, K49). */
+  /** A chat-run card failed Verify: send the digest, or post the stuck choices. */
   'checks:verify-chat': (event: VerifyChatEvent) => void
-  /** A run started, or one of its checks changed state (the run chips, WS43-11). */
+  /** A run started, or one of its checks changed state (the run chips). */
   'checks:run-changed': (run: CheckRunSummary) => void
-  /** A check run was deleted from history. */
   'checks:run-deleted': (payload: CheckRunDeletedEvent) => void
-  /** Live output chunk for a subscribed check run (C11). */
+  /** Only sent to windows subscribed to the run. */
   'checks:log-chunk': (payload: CheckLogChunk) => void
   'squad:deliver': (request: SquadDeliverRequest) => void
   'familiar:changed': (change: FamiliarChange) => void
-  // settings
   'settings:changed': (settings: Record<string, unknown>, overrideKeys: string[]) => void
   'settings:openFile': (filePath: string, content: string) => void
   'secrets:changed': (status: SecretsStatus) => void
@@ -1319,14 +1259,12 @@ export interface IpcEventMap {
   'theme:systemAccentChanged': (accent: string | null) => void
   'themes:changed': () => void
   'themes:css-updated': (payload: ThemeCssUpdatedEvent) => void
-  // chat
   /** One event, or a batch flushed together. */
   'parser:event': (data: StreamEvent | StreamEvent[]) => void
   'parser:cost': (data: AgentCostData) => void
   'parser:handoff': (data: HandoffData) => void
   'stream:idle-end': (payload: { conversationId: string; terminalId: string }) => void
   'chat:groups-changed': () => void
-  // agents
   'ollama:chatToken': (payload: { sessionId: string; token: string; done?: boolean }) => void
   'ollama:pullProgress': (payload: OllamaPullProgress) => void
   'usage:update': (snapshot: ProviderUsageSnapshot) => void
@@ -1335,14 +1273,11 @@ export interface IpcEventMap {
     conversationId: string
     requestId: string
   }) => void
-  // speech
   'speech:whisperInstallProgress': (payload: WhisperInstallProgress) => void
-  // editor
   'lsp:registryChanged': () => void
   'lsp:diagnostics': (payload: LspDiagnosticsPayload) => void
   'lsp:serverStatus': (status: LspServerStatus) => void
   'lsp:released': (payload: LspReleasedPayload) => void
-  // preview
   'preview:event': (event: { type: string; payload: unknown }) => void
   'preview:agent-control': (payload: {
     conversationId: string
@@ -1350,36 +1285,31 @@ export interface IpcEventMap {
     tiers: string[]
   }) => void
   'preview-config:changed': (payload: { projectPath: string; config: ProjectPreviewConfig }) => void
-  // kanban
   'kanban:changed': (tag?: SpaceTag) => void
   'workstreams:changed': (tag?: SpaceTag) => void
   // widgets: a live space's `.kleron/widgets/` changed, or a project widget was revoked
   'widgets:changed': () => void
-  // project model
   'model:changed': (event: ModelChangedEvent) => void
   // widgets: kleron_widget_reload saw a changed manifest, so re-register custom widgets
   'widgets:rediscover': () => void
-  /** A watched dev-linked widget build folder changed on disk (WS55-4). */
+  /** A watched dev-linked widget build folder changed on disk. */
   'widgets:devReload': (widgetId: string) => void
-  /** A companion backend emitted a JSON-RPC notification (WS55-6). */
+  /** A companion backend emitted a JSON-RPC notification. */
   'widgets:backendEvent': (payload: WidgetBackendEvent) => void
-  /** A companion backend changed lifecycle state (WS55-6). */
+  /** A companion backend changed lifecycle state. */
   'widgets:backendStatus': (payload: WidgetBackendStatusEvent) => void
-  /** A companion MCP server changed lifecycle state (WS55-7). */
+  /** A companion MCP server changed lifecycle state. */
   'widgets:mcpStatus': (payload: WidgetMcpStatusEvent) => void
-  // wiki
   'wiki:changed': (tag?: SpaceTag) => void
   'prose:config-changed': (state: ProseState, tag?: SpaceTag) => void
-  // artifacts
   'artifacts:refine-state': (run: ArtifactRefineRun) => void
   'artifacts:blocked-request': (blocked: ArtifactBlockedRequest) => void
-  // popout
   'popout:closed': (panelId: string) => void
   'popout:dockBack': (panelId: string, params?: Record<string, unknown>) => void
   'popout:dispatch': (payload: PopoutDispatch) => void
 }
 
-/** The user's own directories, for expanding home-relative paths (WS31-9). */
+/** The user's own directories, for expanding home-relative paths. */
 export interface UserDirs {
   home: string
   appData: string
@@ -1394,14 +1324,11 @@ export interface WindowGlassBackingState {
 }
 
 export interface IpcSendSyncMap {
-  // core
   'platform:windowsBuild': () => number
   'diagnostics:enabled': () => boolean
   'window:glassBacking': () => WindowGlassBackingState
   'diag:reportSync': (report: DiagReport) => boolean
-  // settings
   'store:setSync': (payload: { key: string; value: unknown }) => { ok: boolean; error?: string }
-  // preview
   'preview:setVisibleSync': (payload: { sessionId: string; visible: boolean }) => boolean
 }
 
@@ -1413,9 +1340,7 @@ export type IpcSendSyncChannel = keyof IpcSendSyncMap
 type ArgsOf<F> = F extends (...args: infer A) => unknown ? A : never
 type ResultOf<F> = F extends (...args: never[]) => infer R ? R : never
 
-/** The wire args of an invoke channel. */
 export type IpcInvokeArgs<C extends IpcInvokeChannel> = ArgsOf<IpcInvokeMap[C]>
-/** What an invoke channel's main handler resolves with. */
 export type IpcInvokeResult<C extends IpcInvokeChannel> = ResultOf<IpcInvokeMap[C]>
 export type IpcSendArgs<C extends IpcSendChannel> = ArgsOf<IpcSendMap[C]>
 export type IpcEventArgs<C extends IpcEventChannel> = ArgsOf<IpcEventMap[C]>
@@ -1439,7 +1364,6 @@ export interface IpcMainLike<InvokeEvent, MessageEvent> {
 }
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
-/** Typed renderer-side wrappers over an `ipcRenderer`. */
 export function createIpcClient(ipc: IpcRendererLike): {
   invokeIpc<C extends IpcInvokeChannel>(
     channel: C,
@@ -1450,7 +1374,6 @@ export function createIpcClient(ipc: IpcRendererLike): {
     channel: C,
     ...args: IpcSendSyncArgs<C>
   ): IpcSendSyncResult<C>
-  /** Subscribe to a main → renderer push; returns the unsubscribe. */
   onIpc<C extends IpcEventChannel>(
     channel: C,
     callback: (...args: IpcEventArgs<C>) => void
@@ -1479,7 +1402,6 @@ export function createIpcClient(ipc: IpcRendererLike): {
 export function createIpcHost<InvokeEvent, MessageEvent>(
   ipc: IpcMainLike<InvokeEvent, MessageEvent>
 ): {
-  /** `ipcMain.handle` checked against `IpcInvokeMap`. */
   handleIpc<C extends IpcInvokeChannel>(
     channel: C,
     handler: NoInfer<
@@ -1489,7 +1411,6 @@ export function createIpcHost<InvokeEvent, MessageEvent>(
       ) => IpcInvokeResult<C> | Promise<IpcInvokeResult<C>>
     >
   ): void
-  /** `ipcMain.on` checked against `IpcSendMap`. */
   onIpc<C extends IpcSendChannel>(
     channel: C,
     listener: NoInfer<(event: MessageEvent, ...args: IpcSendArgs<C>) => void>

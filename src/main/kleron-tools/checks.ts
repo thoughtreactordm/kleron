@@ -1,9 +1,6 @@
-// checks.ts — kleron_run_checks (spec-spec-to-ship §v1 F, K26, WS43-11).
-//
-// Runs the project's checks (.kleron/checks.json) in the caller's worktree, or
-// the checkout, and hands back the digest and a pass or fail per check, never
-// raw output. Agent CLIs drop a tool call after ~60s, so a long run returns its
-// runId while it goes on, and the caller waits on it with a second call.
+// Runs the project's checks (.kleron/checks.json) in the caller's worktree or the checkout;
+// returns a pass or fail per check and the digest, never raw output. Agent CLIs drop a tool call
+// after ~60s, so a long run returns its runId to wait on with a second call.
 
 import { z } from 'zod'
 import { SHARED_CHECKOUT_LABEL, type CheckRun } from '../../shared/checks'
@@ -23,7 +20,6 @@ const QUEUED_WAITING =
   'Queued behind another check run in this folder. Call kleron_run_checks again with this runId to ' +
   'keep waiting. Do not run the checks in your shell.'
 
-/** What the caller sees of a run: the status per check, and the digest on a fail. */
 function runResult(run: CheckRun): string {
   return JSON.stringify({
     runId: run.id,

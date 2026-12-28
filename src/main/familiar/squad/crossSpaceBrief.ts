@@ -1,21 +1,18 @@
-// familiar/squad/crossSpaceBrief.ts — Orin's cross-space morning brief
-// (spec-familiar-squad R22, U34–U36, WS37-26). Orin's morning `schedule:` slot
-// queues one Hub job, tied to no space, instead of a job per live space. At
-// launch the host adds what the squad itself saw across every space (its open
-// asks, the chats waiting on you, and its jobs' overnight results), so the brief
-// covers cold spaces without waking them. Pure, so it is tested without electron.
+// Orin's morning `schedule:` slot queues one Hub job tied to no space, not one per live space. At
+// launch the host adds what the squad saw across every space, so the brief covers cold spaces
+// without waking them. Pure: tested without electron.
 
 import type { FamiliarId, Job, SquadScheduleTrigger } from '../../../shared/familiar/squad'
 import type { SquadAskView } from '../../../shared/familiar/squadThread'
 import { ORIN_BRIEF_SECTION } from './builtIns'
 
-/** The Familiar whose morning pass is the brief (R22). */
+/** The Familiar whose morning pass is the brief. */
 export const BRIEF_FAMILIAR: FamiliarId = 'orin'
 
 /** How far back "overnight" reaches when there is no earlier brief. */
 export const BRIEF_LOOKBACK_MS = 24 * 60 * 60_000
 
-/** Whether a slot is the brief's: Orin's morning pass, which runs once in the Hub (U34). */
+/** Whether a slot is the brief's: Orin's morning pass, which runs once in the Hub. */
 export function isBriefSlot(familiar: FamiliarId, trigger: SquadScheduleTrigger): boolean {
   return familiar === BRIEF_FAMILIAR && trigger.section === ORIN_BRIEF_SECTION
 }
@@ -58,8 +55,8 @@ const ago = (since: number, now: number): string => {
 }
 
 /**
- * Needs you across every space (U35), blocking first, then oldest first: the
- * squad's open asks, and the live spaces' chats waiting on a prompt.
+ * Needs you across every space, blocking first, then oldest first: the squad's open asks, and the
+ * live spaces' chats waiting on a prompt.
  */
 export function needsYouFacts(input: BriefFactsInput): string[] {
   const where = (spaceId: string | null): string =>
@@ -85,7 +82,7 @@ export function needsYouFacts(input: BriefFactsInput): string[] {
   )
 }
 
-/** What the squad's jobs did since `since` (U35): PRs opened, cards done, jobs stuck. */
+/** What the squad's jobs did since `since`: PRs opened, cards done, jobs stuck. */
 export function overnightFacts(input: BriefFactsInput): string[] {
   const out: string[] = []
   for (const j of input.jobs) {

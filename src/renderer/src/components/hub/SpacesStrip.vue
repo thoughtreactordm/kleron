@@ -120,7 +120,7 @@ const emit = defineEmits<{
   select: [id: string]
   'toggle-pin': [id: string]
   suspend: [id: string]
-  /** End the space (H24); `close` already means closing the strip. */
+  /** End the space; `close` already means closing the strip. */
   'close-space': [id: string]
 }>()
 

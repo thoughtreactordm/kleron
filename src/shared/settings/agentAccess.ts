@@ -1,10 +1,6 @@
-// ---------------------------------------------------------------------------
-// Agent settings access & shared validation helpers (WS64-4 / Q8–Q9)
-// ---------------------------------------------------------------------------
-// Single source of truth for metadata lookup, agent visibility/writability,
-// Settings tab breadcrumbs, and runtime value validation shared between
-// SettingsService and the Kleron MCP settings tools.
-// ---------------------------------------------------------------------------
+// Single source of truth for setting metadata lookup, agent visibility and writability, Settings
+// breadcrumbs, and runtime value validation shared by SettingsService and the Kleron MCP settings
+// tools.
 
 import { validateThemeCss, validateThemeOverrides } from '../theme/themeFile'
 import { SETTINGS_METADATA } from './metadata'

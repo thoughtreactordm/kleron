@@ -1,11 +1,7 @@
 /**
- * Compact relative time — "just now", "5m ago", "3h ago", "2d ago".
- *
- * The panel empty states all label their recents with this, so it lives here
- * rather than being copied per panel. Accepts either an ISO timestamp (what the
- * wiki and artifact stores hand back) or epoch milliseconds (what `fs.stat`
- * does); an unparseable value renders as nothing rather than "NaNd ago".
- * Pass `now` from a reactive clock to keep a rendered label ticking.
+ * Compact relative time: "just now", "5m ago", "3h ago", "2d ago". Accepts an ISO timestamp or
+ * epoch milliseconds; an unparseable value renders as nothing rather than "NaNd ago". Pass `now`
+ * from a reactive clock to keep a rendered label ticking.
  */
 export function timeAgo(when: string | number, now = Date.now()): string {
   const then = typeof when === 'number' ? when : new Date(when).getTime()

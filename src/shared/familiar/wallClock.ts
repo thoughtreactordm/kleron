@@ -1,7 +1,6 @@
-// shared/familiar/wallClock.ts — wall-clock schedule math (spec-familiar §5.4,
-// §14.3). Slots are local wall times plus an IANA zone, worked out with Intl:
-// no date library. A wall time a spring-forward gap skips fires at the next
-// valid minute; one a fall-back repeats fires once, at its first occurrence.
+// Wall-clock schedule math: slots are local wall times plus an IANA zone, worked out with Intl and
+// no date library. A wall time a spring-forward gap skips fires at the next valid minute; one a
+// fall-back repeats fires once, at its first occurrence.
 
 /** A local wall-clock window, `HH:MM` 24h, in the schedule's zone. */
 export interface WallTimeWindow {
@@ -15,13 +14,12 @@ export type Weekday = 0 | 1 | 2 | 3 | 4 | 5 | 6
 const MINUTE = 60_000
 const DAY = 24 * 60 * MINUTE
 
-/** Which wall-clock slots a schedule fires at. */
 export interface WallSlotRule {
   timezone: string
   weekdays: readonly Weekday[]
   /** `HH:MM`, 24h. */
   times: readonly string[]
-  /** Slots outside these hours are dropped (Krew D51). */
+  /** Slots outside these hours are dropped. */
   workingHours?: WallTimeWindow | null
   /** Slots inside any of these are dropped. */
   quietPeriods?: readonly WallTimeWindow[]
@@ -178,11 +176,9 @@ export interface SpanFormat {
 }
 
 /**
- * The span a brief covers, read from its end (spec-familiar §5.10): time-only
- * on one calendar day (`9:00 AM – 3:00 PM`), `yesterday 9:00 AM – today 7:00
- * AM` across one midnight, and a day on both ends past that (`Tue 28 Oct, 9:00
- * AM – Thu 30 Oct, 7:00 AM`). Days are counted on the zone's wall clock, so a
- * DST change never shifts one.
+ * A brief's span, read from its end: time only within one day (`9:00 AM – 3:00 PM`), `yesterday
+ * 9:00 AM – today 7:00 AM` across one midnight, and a day on both ends beyond that. Days count on
+ * the zone's wall clock, so DST never shifts one.
  */
 export function describeSpan(since: number, until: number, format: SpanFormat = {}): string {
   const timeZone = format.timeZone ?? systemTimeZone()
@@ -214,9 +210,8 @@ export function describeSpan(since: number, until: number, format: SpanFormat = 
 const WALL_DATE_TIME = /^(\d{4})-(\d{2})-(\d{2})[T ]([01]\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?$/
 
 /**
- * A local date and time, `YYYY-MM-DDTHH:MM`, on the zone's clock, as an
- * instant: how a deferred request's "tonight at 11" is given (P3). Null when
- * it isn't one, or the zone is unknown.
+ * A local date and time, `YYYY-MM-DDTHH:MM`, on the zone's clock, as an instant: how a deferred
+ * request's "tonight at 11" is given. Null when it isn't one, or the zone is unknown.
  */
 export function wallDateTimeToInstant(text: string, zone: string): number | null {
   const m = WALL_DATE_TIME.exec(text.trim())

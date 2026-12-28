@@ -6,8 +6,6 @@ import { isSecretSettingKey, redactSecrets, type SettingsSchema } from '@shared/
 import { handleIpc } from './typedIpc'
 
 export function registerSettingsHandlers(getWindow: () => BrowserWindow | null): void {
-  // ── Request/response handlers ────────────────────────────────────────────
-
   handleIpc('settings:get', (_event, key: keyof SettingsSchema) => {
     if (typeof key === 'string' && isSecretSettingKey(key)) return ''
     return settingsService.get(key)
@@ -37,8 +35,6 @@ export function registerSettingsHandlers(getWindow: () => BrowserWindow | null):
     settingsService.switchMode(mode, resetCustomizations === true)
   })
 
-  // ── Push events → renderer ───────────────────────────────────────────────
-
   settingsService.on('changed', (settings: SettingsSchema) => {
     // Override keys ride along so the renderer can tell customised values from mode defaults.
     broadcast(
@@ -58,19 +54,16 @@ export function registerSettingsHandlers(getWindow: () => BrowserWindow | null):
     }
   })
 
-  // ── settings:openFile invoke (renderer can trigger editor open) ──────────
-
   handleIpc('settings:openFile', () => {
     settingsService.openInEditor()
   })
 
-  // ── settings:getFilePath (renderer keys JSON-schema validation off it) ───
+  // The renderer keys JSON-schema validation off `settings:getFilePath`.
 
   handleIpc('settings:getFilePath', () => {
     return settingsService.getFilePath()
   })
 
-  // ── settings:writeFile invoke (save from the editor) ─────────────────────
   // Blank secrets keep their stored values; changing one throws (see writeFileContent).
 
   handleIpc('settings:writeFile', (_event, content: string) => {

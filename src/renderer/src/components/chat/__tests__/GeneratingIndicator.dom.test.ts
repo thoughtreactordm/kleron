@@ -77,7 +77,6 @@ describe('GeneratingIndicator', () => {
     await nextTick()
     expect(liveRegion.text()).toBe('Connecting…')
 
-    // Phase transition connecting -> tool updates the live region.
     status.value = {
       phase: 'tool',
       icon: 'i-tabler-file-text',
@@ -98,7 +97,6 @@ describe('GeneratingIndicator', () => {
     expect(wrapper.find('.busy-shimmer').text()).toBe('Editing WikiEditView.vue…')
     expect(liveRegion.text()).toBe('Reading layout.ts…')
 
-    // Next phase transition tool -> writing announces again.
     status.value = {
       phase: 'writing',
       icon: 'i-tabler-pencil',

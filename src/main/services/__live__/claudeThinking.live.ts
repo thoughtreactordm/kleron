@@ -1,12 +1,6 @@
-// Live probe: does Claude's reasoning reach the chat before a tool call?
-//
-// Spawns the real `claude` CLI with the exact base flags ClaudeStreamSession
-// uses (STREAM_INPUT_FLAGS), sends one turn that must think and then run a
-// tool, and feeds stdout through the real ClaudeStreamParser. A control run drops
-// `--thinking-display` to prove the probe can tell the two apart: without it
-// the CLI omits thinking text in non-interactive mode and no `agent:thinking`
-// event is emitted. Spends real (Haiku) quota, so it only runs via
-// `npm run probe:claude`. Override the model with KLERON_PROBE_CLAUDE_MODEL.
+// Live probe: does Claude's reasoning reach the chat before a tool call? The control run drops
+// `--thinking-display`, since without it the CLI omits thinking text in non-interactive mode.
+// Spends real Haiku quota: run only via `npm run probe:claude`.
 
 import { spawn } from 'child_process'
 import { mkdtempSync, rmSync } from 'fs'

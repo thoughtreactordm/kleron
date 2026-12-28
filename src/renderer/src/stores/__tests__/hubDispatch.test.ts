@@ -8,10 +8,9 @@ import { pickDispatchAgent, useHubDispatch } from '@renderer/composables/useHubD
 import type { AgentConfig } from '@renderer/types'
 import type { HubDispatchReply, HubDispatchRequest } from '@shared/spaces'
 
-// WS35-24 (spec-hub H33–H35): main wakes a space and asks the window to start a
-// dispatched chat in it. The window adopts the space without showing it,
-// creates the chat in that space's db marked as from the Hub, answers with its
-// id, and sends the prompt from the space's own folder.
+// Main wakes a space and asks the window to start a dispatched chat in it. The window adopts the
+// space without showing it, creates the chat in that space's db marked as from the Hub, answers
+// with its id, and sends the prompt from the space's own folder.
 
 const A = { path: '/projects/a', name: 'a' }
 const ID_A = `space:${A.path}`

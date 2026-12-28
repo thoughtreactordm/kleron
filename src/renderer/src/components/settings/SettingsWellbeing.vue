@@ -1,7 +1,7 @@
 <template>
   <SettingsSection section="wellbeing">
     <div class="space-y-8">
-      <!-- Master switch (WB7): stays on top; the list below stays editable while it's off. -->
+      <!-- Master switch: stays on top; the list below stays editable while it's off. -->
       <div
         v-show="vis('wellbeing.enabled')"
         class="space-y-3"
@@ -101,7 +101,6 @@
         </template>
 
         <template #panel="{ item }">
-          <!-- Built-in panel (WB3) -->
           <div
             v-if="presetOf(item.id)"
             class="space-y-1"
@@ -126,7 +125,6 @@
             </UFormField>
           </div>
 
-          <!-- Custom panel (WB4) -->
           <div
             v-else-if="timers[item.id]"
             class="space-y-1"
@@ -261,7 +259,7 @@ const settingsStore = useSettingsStore()
 const wellbeing = useWellbeingStore()
 const toast = useToast()
 
-/** The built-in timers (WB3). Storage stays `wellbeing.<preset>.*` (WB8). */
+/** The built-in timers. Storage stays `wellbeing.<preset>.*`. */
 interface Preset {
   id: PresetTimerId
   about: string
@@ -347,7 +345,7 @@ const timers = computed(
 )
 const atLimit = computed(() => Object.keys(timers.value).length >= MAX_DYNAMIC_TIMERS)
 
-// Search (WS45-3): a match on a preset key lists that row; custom timers share one key.
+// Search: a match on a preset key lists that row; custom timers share one key.
 const matchedPresets = computed(() => itemsMatching(props.filter, 'wellbeing'))
 
 const rows = computed<TimerRow[]>(() => {
@@ -406,7 +404,7 @@ function updateTimer(id: string, patch: Partial<DynamicTimerConfig>): void {
   })
 }
 
-// Add (SC5): append and expand, so the new timer is edited straight away.
+// Add: append and expand, so the new timer is edited straight away.
 async function addTimer(): Promise<void> {
   if (atLimit.value) return
   const id = crypto.randomUUID()
@@ -426,7 +424,7 @@ async function addTimer(): Promise<void> {
   listRef.value?.open(id)
 }
 
-// Delete (SC4): straight away, with Undo restoring the timer at the same position.
+// Delete: straight away, with Undo restoring the timer at the same position.
 function deleteTimer(id: string): void {
   const timer = timers.value[id]
   if (!timer) return

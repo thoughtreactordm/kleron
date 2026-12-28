@@ -12,7 +12,7 @@
 
 /* Theme token layer → Tailwind / Nuxt UI variables. After every library sheet. */
 @import '../theme/bridge.css';
-/* Polish (spec-themes-2 TH5 / spec-ui-effects): depth, sheen and glass over the flat look. */
+/* Polish: depth, sheen and glass over the flat look. */
 @import '../theme/polish.css';
 
 /*
@@ -40,10 +40,9 @@
 }
 
 /*
- * Tab-joined sheets (TabJoinSeam) cast their flat/Tailwind shadow away from the
- * attached trigger so Nuxt UI's `shadow-lg` never bleeds across the tab. Unlayered
- * so it overrides Tailwind's layered `shadow-lg`; `[data-fx-depth='on']` in
- * `polish.css` outranks it by specificity and replaces `--tw-shadow` with `--fx-drop`.
+ * Tab-joined sheets cast their flat shadow away from the attached trigger, so Nuxt UI's
+ * `shadow-lg` never bleeds across the tab. Unlayered, so it beats Tailwind's layered `shadow-lg`;
+ * `[data-fx-depth='on']` in `polish.css` outranks it.
  */
 :is(.fx-overlay.fx-sheet-end, .fx-overlay:has(.fx-join[data-fx-join-side='right'])) {
   --tw-shadow: var(--shadow-sheet-end);
@@ -113,12 +112,9 @@
 }
 
 /*
- * Logo attention (spec-hub, Navigation). One 8s cycle: in its first second
- * the mark nudges (the main beat, apex at 3% = 240ms); at the apex it glows
- * briefly and sends out faint hexagon bursts; a sheen sweeps across it; then
- * it rests. All share the 8s duration so they stay in step (the second burst
- * is staggered with animation-delay). Motion, and the logo's own colour
- * (currentColor), carry the signal, so it reads under any theme.
+ * One 8s cycle: the mark nudges in its first second (apex at 3%, 240ms); at the apex it glows and
+ * sends out hexagon bursts, and a sheen sweeps across. All share the 8s duration so they stay in
+ * step. Motion and currentColor carry the signal, so it reads under any theme.
  */
 @theme {
   --animate-logo-nudge: logo-nudge 8s ease-in-out infinite;
@@ -233,12 +229,9 @@ html:not(.dark) {
 }
 
 /*
- * Keep header content clear of the native window controls. On Windows and
- * Linux the titleBarOverlay reports the free strip through the Window Controls
- * Overlay env vars, and Electron 45 follows the desktop's button layout on
- * Linux, so the controls may sit on either side. macOS sets
- * `titleBarOverlay: true` only to get these vars, and they drop to zero in
- * fullscreen, when the traffic lights hide.
+ * Keeps header content clear of the window controls. On Windows and Linux the titleBarOverlay vars
+ * report the free strip; Linux may put the controls on either side. macOS sets `titleBarOverlay:
+ * true` only for these vars, and they drop to zero in fullscreen.
  */
 .titlebar-inset {
   padding-left: env(titlebar-area-x, 0px);
@@ -317,10 +310,9 @@ html:not(.dark) {
 }
 
 /*
- * A 24×24 px minimum pointer target (WCAG 2.5.8) for compact controls, without
- * changing how they look: a transparent box centred on the control, never
- * smaller than it. The control needs a position (`relative`, or `absolute`
- * where it already has one). IconButton applies it to every icon button.
+ * A 24×24 px minimum pointer target (WCAG 2.5.8): a transparent box centred on the control, never
+ * smaller than it. The control needs a position (relative, or absolute where it already has one).
+ * IconButton applies it to every icon button.
  */
 @utility hit-target {
   &::after {
@@ -460,11 +452,9 @@ html:not(.dark) {
   }
 
   /*
-   * In-panel resize sashes (Browser docked Insights, Kanban card splits).
-   * Mirrors Kleron's Dockview panel sashes in PanelHost.vue across flush
-   * mode (1px hairline -> secondary on hover/drag over a delayed 4px
-   * border-accented track) and spaced mode (rounded inset secondary bar
-   * sized from --kleron-panel-gap-px and --kleron-panel-radius).
+   * Mirrors the Dockview sashes in PanelHost.vue. Flush mode: a 1px hairline turns secondary on
+   * hover or drag over a delayed 4px border-accented track. Spaced mode: a rounded inset bar sized
+   * from --kleron-panel-gap-px and --kleron-panel-radius.
    */
   .kleron-sash {
     --kleron-sash-radius: var(--kleron-panel-radius, var(--radius-xl));
@@ -607,7 +597,6 @@ html:not(.dark) {
   }
 }
 
-/* Custom scrollbars — themed via Nuxt UI CSS variables */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -663,13 +652,10 @@ html:not(.dark) {
 }
 
 /*
- * Reduced motion (WCAG 2.3.3). Every CSS animation (Tailwind's
- * spin/ping/pulse, Nuxt UI's popover and modal keyframes, the chat entrance
- * keyframes, CodeMirror's cursor blink) runs once, near-instantly, and rests
- * on its last frame: a spinner holds still, a ping halo ends transparent, a
- * pulse ends opaque. Transitions are left to each site, which already guards
- * movement with `motion-reduce:` and keeps opacity fades on purpose.
- * The Familiar avatar sets its own resting pose in avatar.css.
+ * Reduced motion (WCAG 2.3.3): every CSS animation runs once, near-instantly, and rests on its
+ * last frame, so a spinner holds still and a pulse ends opaque. Transitions stay with each site,
+ * which guards movement with `motion-reduce:` and keeps opacity fades. The Familiar avatar sets
+ * its own resting pose in avatar.css.
  */
 @media (prefers-reduced-motion: reduce) {
   *,
@@ -682,29 +668,9 @@ html:not(.dark) {
 }
 
 /*
- * Global keyboard focus ring (WCAG 2.1 AA 1.4.11 / 2.4.7).
- *
- * `accent.primary` (`--ui-primary`) is audited in `src/shared/theme/contrast.ts`
- * (`CONTRAST_PAIRS`) to clear 3:1 non-text contrast against `surface.base` and
- * `surface.elevated` across every built-in theme, mode, and dark surface.
- *
- * 1. `@layer base` styles plain native controls (`<button>`, `<a>`, `<input>`,
- *    etc.) across the whole app with a single inset 1px `--ui-primary` border
- *    (`outline-offset: -1px`). Keeping the ring on the control edge avoids a
- *    second outer stroke that would cut through Depth drop shadows, while still
- *    letting Tailwind utilities (`focus:outline-none`, custom rings) win in
- *    `@layer utilities`.
- * 2. Nuxt UI v4's `focus-visible:outline-3` / `has-focus-visible:outline-3`
- *    renders a 3px outer halo in 25%-alpha colour (`outline-<color>/25`), which
- *    falls below 3:1 on light and elevated dark surfaces. Retargeting those
- *    selectors — without setting `outline-style`, so `outline-none` still works —
- *    puts every Nuxt UI control on the same single inset 1px primary border.
- * 3. Solid-fill controls (`.bg-primary`, `.fx-solid`, checked switches and
- *    checkboxes) draw a contrasting 1px `--ui-text-inverted` inner ring
- *    (`outline-offset: -2px`) so focus stays crisp against solid primary fills
- *    without adding an outer stroke.
- * 4. Tree rows (`UTree` / `[role='treeitem']`) suppress Nuxt UI's faint 25%
- *    `::before` halo and draw the same inset 1px primary border on the row.
+ * Global focus ring (WCAG 2.1 AA 1.4.11, 2.4.7), checked for 3:1 in `src/shared/theme/contrast.ts`.
+ * In the base layer so utilities win. Nuxt UI's 25%-alpha halo falls below 3:1, so its selectors
+ * get the same border, without `outline-style`, so `outline-none` still works.
  */
 @layer base {
   :focus-visible {
@@ -746,11 +712,9 @@ html:not(.dark) {
 }
 
 /*
- * Forced colours (Windows High Contrast). The OS replaces every colour with
- * its system palette and drops box-shadows, so Tailwind `ring-*` focus
- * indicators and selection washes vanish. Put back an outline in system
- * colours for focus and for selected or current items. Colour-only status dots
- * opt out with `forced-color-adjust-none` and also carry a text label.
+ * Forced colours (Windows High Contrast) drop box-shadows and replace colours, so `ring-*` focus
+ * and selection washes vanish. Put back a system-colour outline for focus and selected items.
+ * Colour-only status dots opt out with forced-color-adjust-none and carry a text label.
  */
 @media (forced-colors: active) {
   :focus-visible {

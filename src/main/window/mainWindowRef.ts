@@ -1,9 +1,8 @@
 import type { BrowserWindow } from 'electron'
 
-// The main window handle, held below WindowManager so PopoutWindowManager can
-// read it without importing WindowManager, which imports PopoutWindowManager
-// to close popouts with the main window (WS47-2). WindowManager re-exports
-// `getMainWindow`, so callers keep importing it from there.
+// Held here, below WindowManager, so PopoutWindowManager can read it without importing
+// WindowManager, which imports PopoutWindowManager to close popouts with the main window.
+// WindowManager re-exports `getMainWindow`, so callers keep importing it from there.
 
 let mainWindow: BrowserWindow | null = null
 

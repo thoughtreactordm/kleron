@@ -1,34 +1,9 @@
 #!/usr/bin/env node
 /* eslint-disable @typescript-eslint/explicit-function-return-type -- plain-JS dev script, same as audit-typography.mjs */
 /**
- * WS20-1 — Jumbo chat fixture seeder (dev-only perf harness).
- *
- * Populates a Kleron chat.db with one synthetic ~1,000-message conversation
- * (markdown + fenced code blocks, thinking parts, multi-part tool rounds, diff
- * cards) plus ~50 small sibling conversations, so hydration / streaming /
- * summaries perf work has a realistic worst-case to measure against.
- *
- * IMPORTANT: this script deliberately does NOT import src/main/services/
- * ChatDatabase.ts — that module is electron-bound (app.getPath) and its
- * better-sqlite3 binary is rebuilt against Electron's ABI, so neither loads in
- * plain Node. Instead it uses node:sqlite (Node >= 22.5) and applies the exact
- * same .sql migrations from src/main/services/migrations/sql/, tracked in the
- * same _migrations table, so the produced schema is identical to the app's.
- * Row shapes are copied verbatim from createConversation / createMessage in
- * ChatDatabase.ts — keep them in sync if that code changes.
- *
- * Usage:
- *   npm run seed:jumbo -- --project /path/to/project        # resolve db like the app does
- *   npm run seed:jumbo -- --db /path/to/chat.db             # explicit db file
- * Options:
- *   --user-data <dir>   userData dir for --project resolution
- *                       (default: ~/.config/Kleron-dev — the `npm run dev` app)
- *   --messages <n>      jumbo conversation size (default 1000)
- *   --siblings <n>      sibling conversation count (default 50)
- *   --keep              do not delete previously seeded fixture conversations
- *
- * Previously seeded fixtures (titles prefixed "[perf-fixture]") are deleted
- * before seeding, so re-runs are idempotent.
+ * Avoids importing ChatDatabase.ts: it is electron-bound and its better-sqlite3 binary targets
+ * Electron's ABI. Uses node:sqlite (Node >= 22.5) and the same migrations. Row shapes mirror
+ * ChatDatabase.ts, so keep them in sync. Re-runs delete old [perf-fixture] conversations.
  */
 import crypto from 'node:crypto'
 import fs from 'node:fs'
@@ -40,8 +15,6 @@ import { DatabaseSync } from 'node:sqlite'
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const MIGRATIONS_DIR = path.join(__dirname, '..', 'src', 'main', 'services', 'migrations', 'sql')
 const FIXTURE_PREFIX = '[perf-fixture]'
-
-// ── CLI args ────────────────────────────────────────────────────────────────
 
 function parseArgs(argv) {
   const args = { messages: 1000, siblings: 50, keep: false }
@@ -70,8 +43,6 @@ function dbPathForProject(userDataDir, projectPath) {
   const hash = crypto.createHash('sha256').update(projectPath).digest('hex').slice(0, 16)
   return path.join(userDataDir, 'chat', hash, 'chat.db')
 }
-
-// ── Migrations (same files, same tracking table as the app) ────────────────
 
 function applyMigrations(db) {
   db.exec(`
@@ -106,8 +77,6 @@ function applyMigrations(db) {
     console.log(`[migrations] Applied ${name}`)
   }
 }
-
-// ── Deterministic-ish content generation ───────────────────────────────────
 
 /** mulberry32 PRNG — deterministic content across runs. */
 function makeRng(seed) {
@@ -316,12 +285,10 @@ function makeMarkdownText(topic) {
   ].join('\n')
 }
 
-/** Build the parts array for one synthetic agent message. */
 function makeAgentParts(index) {
   const topic = pick(TOPICS)
   const parts = []
 
-  // Thinking on ~40% of messages
   if (rng() < 0.4) {
     parts.push({
       type: 'thinking',
@@ -329,7 +296,6 @@ function makeAgentParts(index) {
     })
   }
 
-  // Multi-part tool rounds on ~50% of messages (2–4 use/result pairs)
   if (rng() < 0.5) {
     const rounds = randInt(2, 4)
     for (let r = 0; r < rounds; r++) {
@@ -347,10 +313,8 @@ function makeAgentParts(index) {
     }
   }
 
-  // Main markdown body (always)
   parts.push({ type: 'text', text: makeMarkdownText(topic) })
 
-  // Diff card on ~15% of messages
   if (rng() < 0.15) {
     parts.push(makeDiffCardPart())
   }
@@ -372,8 +336,6 @@ function flatContent(parts) {
     .filter(Boolean)
     .join('\n\n')
 }
-
-// ── Row insertion (shapes copied from ChatDatabase.ts) ─────────────────────
 
 function insertConversation(db, { id, title, createdAt, updatedAt }) {
   db.prepare(
@@ -450,8 +412,8 @@ function seedConversation(db, { title, messageCount, baseTime, richAgentParts })
       })
     }
   }
-  // WS20-4: the app maintains these denormalized columns in createMessage, and
-  // the 012 backfill ran before these inserts — so seeded rows must set them.
+  // The app maintains these denormalized columns in createMessage, and the 012 backfill ran before
+  // these inserts, so seeded rows must set them.
   db.prepare('UPDATE conversations SET messageCount = ?, lastMessagePreview = ? WHERE id = ?').run(
     messageCount,
     lastContent,
@@ -460,8 +422,6 @@ function seedConversation(db, { title, messageCount, baseTime, richAgentParts })
 
   return { convId, partsTotal }
 }
-
-// ── Main ───────────────────────────────────────────────────────────────────
 
 function main() {
   const args = parseArgs(process.argv.slice(2))

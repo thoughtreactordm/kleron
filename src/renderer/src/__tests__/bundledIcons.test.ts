@@ -13,12 +13,9 @@ import {
 } from '../../../../scripts/viteIconSubset'
 import { NUXT_UI_ICONS } from '../../../../scripts/nuxtUiOptions'
 
-// An icon outside the bundled collections makes Iconify fetch it from
-// api.iconify.design, which the prod CSP blocks (the heroicons menu icons did
-// exactly that). Every static icon name in renderer + shared source must
-// resolve to an icon in a bundled collection. The production build also cuts
-// simple-icons and devicon-plain down to the names this same scanner finds
-// (scripts/viteIconSubset.ts), so a name it misses would draw blank in prod.
+// Every static icon name in renderer and shared source must resolve to a bundled icon: Iconify
+// fetches others from api.iconify.design, which the prod CSP blocks. The prod build also subsets
+// simple-icons and devicon-plain to the names this scanner finds, so one it misses draws blank.
 
 vi.mock('@iconify/vue', () => ({ _api: { setFetch: () => {} }, addCollection: () => {} }))
 import { BUNDLED_ICON_COLLECTIONS } from '../icons'

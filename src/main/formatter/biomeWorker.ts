@@ -1,18 +1,11 @@
-// =============================================================================
-// Biome worker — runs the @biomejs/wasm-nodejs WASM formatter in a worker
-// thread so heavy formatting never blocks the Electron main thread.
-// =============================================================================
-// Extracted verbatim from src/main/index.ts. The worker source string
-// (BIOME_WORKER_CODE), the request/timeout plumbing, and the crash-recovery
-// reset are preserved byte-for-byte — the embedded `\\/\\/` comment-stripping
-// regex MUST stay exactly as written.
-// =============================================================================
+// Runs the Biome WASM formatter in a worker thread so heavy formatting never blocks the Electron
+// main thread. The embedded comment-stripping regex in BIOME_WORKER_CODE must stay exactly as
+// written.
 
 import { createRequire } from 'module'
 
 const nodeRequire = createRequire(__filename)
 
-// Biome formatting IPC — runs WASM in a worker thread to avoid blocking main
 const { Worker: NodeWorker } = nodeRequire('worker_threads') as typeof import('worker_threads')
 
 let biomeWorker: import('worker_threads').Worker | null = null

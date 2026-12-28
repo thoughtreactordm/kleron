@@ -62,16 +62,9 @@ function runItems(run: RunPart[]): StepRenderItem[] {
 }
 
 /**
- * Returns a function that maps a subagent's steps to Activity items. Text steps
- * split the list into runs of tool steps, and each run is grouped the way
- * `groupRoundParts` groups a round (a tool-use paired with its result).
- *
- * The function keeps what it built and, on the next call with the same array,
- * only processes the steps appended since. It starts over when the array is
- * replaced or its front was trimmed (the store drops the oldest steps in a
- * batch, which shifts the `step-<index>` keys). A run containing delegate
- * spawn/await cards is regrouped whole on each step, because folding an await
- * onto its spawn rewrites earlier items.
+ * Returns a builder mapping a subagent's steps to Activity items. Each call handles only new steps
+ * and restarts when the array is replaced or its front trimmed. Runs with delegate spawn/await
+ * cards are regrouped whole, since folding an await rewrites earlier items.
  */
 export function createStepItemsBuilder(
   html: (step: SubagentStep) => string

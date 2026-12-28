@@ -615,8 +615,8 @@ export function useKickoff() {
       mcpFlags
     )
 
-    // Assemble the final shell command. In auto mode the exit suffix forces the shell to terminate —
-    // ConPTY on Windows doesn't always propagate child exit to the PTY cleanly.
+    // In auto mode the exit suffix forces the shell to terminate, because ConPTY on Windows
+    // doesn't always propagate child exit to the PTY cleanly.
     let command: string | undefined
     if (parts) {
       const base = parts.agent

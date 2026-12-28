@@ -1,14 +1,7 @@
 /**
- * Kleron Runtime Adapter — per-brand capability descriptors.
- *
- * A `KleronAgentAdapter` declares what an agent brand can do (interaction
- * tools, MCP attachment, plan flow, multi-turn strategy) and how Kleron's
- * internal MCP server is injected into its CLI spawn. Descriptors are pure
- * data + pure functions: importable from main and renderer alike.
- *
- * This is the template for new agent integrations — adding a brand means
- * writing one descriptor here plus (when it needs runtime behavior) a session
- * implementation under `src/main/adapters/<brand>/`.
+ * Per-brand capability descriptors: pure data and pure functions, importable from main and
+ * renderer alike. Adding a brand means one descriptor here plus, when it needs runtime behavior, a
+ * session implementation under src/main/adapters/<brand>/.
  */
 
 import type { CapabilityId } from '../capabilities'
@@ -36,12 +29,9 @@ export function isAgentBrand(value: unknown): value is AgentBrand {
 }
 
 /**
- * Parser dispatch key consumed by StreamParserService.attach().
- *
- * `'none'`: the brand has no text stream to parse. The HTTP-agentic brands
- * (ollama/openrouter/kimi/vercel-gateway) and Antigravity synthesize
- * StreamEvents directly (see `kra-runtime-design` Q6); `attach()` is never
- * called for them.
+ * Parser dispatch key for StreamParserService.attach(). 'none' brands have no text stream to
+ * parse: HTTP-agentic brands and Antigravity synthesize StreamEvents directly, and attach() is
+ * never called for them.
  */
 export type ParserKind = 'claude' | 'codex' | 'cursor' | 'none'
 
@@ -64,24 +54,20 @@ export interface AdapterCapabilities {
   /** 'native' = CLI-enforced plan mode (Claude); 'emulated' = prompt discipline + kleron_propose_plan. */
   planFlow: 'native' | 'emulated' | 'none'
   /**
-   * Multi-turn strategy:
-   * - 'stream-session'  — persistent bidirectional process (Claude NDJSON)
-   * - 'resume-exec'     — re-spawn per turn with a resume id (Codex)
-   * - 'prompt-replay'   — replay prior turns into a fresh prompt
-   * - 'none'            — one-shot only
+   * Multi-turn strategy: 'stream-session' is a persistent bidirectional process (Claude NDJSON),
+   * 'resume-exec' re-spawns per turn with a resume id (Codex), 'prompt-replay' replays prior turns
+   * into a fresh prompt, 'none' is one-shot only.
    */
   multiTurn: 'stream-session' | 'resume-exec' | 'prompt-replay' | 'none'
   /** Permission modes the selector should offer for this brand. Empty = hide selector. */
   permissionModes: PermissionMode[]
   /**
-   * Where task-checklist updates come from:
-   * - 'native-task-tools' — TaskCreate/TaskUpdate tool calls (Claude)
-   * - 'todo-list'         — native plan/todo stream items mapped by the parser (Codex)
-   * - 'mcp'               — kleron_task_* MCP tools
-   * - 'none'
+   * Where task-checklist updates come from: 'native-task-tools' is TaskCreate/TaskUpdate calls
+   * (Claude), 'todo-list' is native plan/todo stream items the parser maps (Codex), 'mcp' is the
+   * Kleron task MCP tools, 'none' has no source.
    */
   taskSource: 'native-task-tools' | 'todo-list' | 'mcp' | 'none'
-  /** Text-marker fallback grammar for tool-less models. Spec'd in v1; implementation deferred. */
+  /** Text-marker fallback grammar for tool-less models. */
   usesMarkerFallback: boolean
   /**
    * The brand can start a new session from another session's history without
@@ -90,19 +76,15 @@ export interface AdapterCapabilities {
    */
   sessionFork?: boolean
   /**
-   * A new process can continue a finished session by its id, so a reply to a
-   * Familiar request resumes the supervisor's session: Claude `--resume <id>`,
-   * Kiro ACP `session/load`, the HTTP loop's kept history (in memory, so not
-   * across an app restart).
+   * A new process can continue a finished session by its id, so a reply to a Familiar request
+   * resumes the supervisor's session: Claude `--resume <id>`, Kiro ACP `session/load`, and the
+   * HTTP loop's kept history, which is in memory and so does not survive an app restart.
    */
   sessionResume?: boolean
   /**
-   * A live session takes another user turn in the same process, including
-   * right after an interrupt, so an owner instruction can steer a running
-   * Familiar run (spec-familiar-summary §4.5). Unless the brand also has
-   * `steerBetweenTools`, the instruction is the next turn, and `interrupt`
-   * ends the live one first. Claude's stream-json session, Kiro's ACP session,
-   * Cursor's resumed turns, the HTTP loop.
+   * A live session takes another user turn in the same process, even right after an interrupt, so
+   * an owner can steer a running Familiar run. Unless the brand has `steerBetweenTools`, the steer
+   * is the next turn and `interrupt` ends the live one first.
    */
   liveSteer?: boolean
   /**
@@ -117,12 +99,9 @@ export interface AdapterCapabilities {
    */
   visionInput?: boolean
   /**
-   * How a live session compacts its context on request (spec-chat-compaction
-   * CC4): `'slash'` sends `/compact [focus]` as a turn (Claude, Antigravity);
-   * `'native'` is a transport request that takes no focus (Codex App Server
-   * `thread/compact/start`); `'kleron'` is Kleron's own checkpoint compactor,
-   * which takes a focus (the HTTP brands, CC5). Unset: no manual compaction
-   * (Cursor, Kiro, Muse).
+   * 'slash' sends `/compact [focus]` as a turn (Claude, Antigravity); 'native' is a transport
+   * request that takes no focus (Codex `thread/compact/start`); 'kleron' is Kleron's own
+   * checkpoint compactor, which takes a focus. Unset: no manual compaction (Cursor, Kiro, Muse).
    */
   manualCompact?: 'slash' | 'native' | 'kleron'
   /**
@@ -137,7 +116,7 @@ export interface AdapterCapabilities {
   resumeAcrossModels?: boolean
 }
 
-/** One Kleron-managed widget companion MCP endpoint attached to a session (WS55-7). */
+/** One Kleron-managed widget companion MCP endpoint attached to a session. */
 export interface WidgetMcpEndpoint {
   widgetId: string
   /** Managed MCP server name (`widget-<id>`). */
@@ -160,17 +139,17 @@ export interface KleronMcpEndpoint {
   /** Same token, honored as `Authorization: Bearer` (Codex `bearer_token_env_var` path). */
   bearerToken: string
   /**
-   * Token-free URL, e.g. `http://127.0.0.1:<port>/mcp`. The bridge resolves the
-   * session from `Authorization: Bearer <bearerToken>` alone, so a brand that
-   * can send the header (Codex, via env) keeps the token off its argv (WS38-4).
+   * Token-free URL on 127.0.0.1 at `/mcp`. The bridge resolves the session from `Authorization:
+   * Bearer <bearerToken>` alone, so a brand that can send the header (Codex, via env) keeps the
+   * token off its argv.
    */
   headerAuthUrl: string
   /**
-   * Path to a `--mcp-config` JSON file (mode 0600) under `<userData>/mcp`.
-   * Always set for Claude, so the token never rides on its argv (WS38-4).
+   * Path to a `--mcp-config` JSON file (mode 0600) under `<userData>/mcp`. Always set for Claude,
+   * so the token never rides on its argv.
    */
   configFilePath?: string
-  /** Active Kleron-managed widget companion MCP servers scoped to this session (WS55-7). */
+  /** Active Kleron-managed widget companion MCP servers scoped to this session. */
   widgetServers?: WidgetMcpEndpoint[]
 }
 
@@ -183,25 +162,18 @@ export interface McpInjectionRecipe {
 }
 
 /**
- * How a brand's shell commands reach Kleron's command gate before they run —
- * the shell-policy analogue of `McpInjectionRecipe`. Every wire reduces to the
- * same request (`command`, `cwd`) and the same allow/deny decision; only the
- * transport differs:
- * - 'in-process'        — Kleron runs or brokers the shell itself (the
- *                         HTTP-agentic `bash` tool, Antigravity's interaction
- *                         handler), so it gates in the same process.
- * - 'pretooluse-hook'   — Claude-compatible `PreToolUse` hook (Claude, Codex).
- * - 'before-shell-hook' — Cursor's `beforeShellExecution` hook.
+ * Every wire carries the same request (`command`, `cwd`) and the same allow/deny decision; only
+ * the transport differs. 'in-process' is run or brokered by Kleron itself; 'pretooluse-hook' is
+ * Claude-compatible `PreToolUse` (Claude, Codex); 'before-shell-hook' is Cursor's
+ * `beforeShellExecution`.
  */
 export type ShellGateWire = 'in-process' | 'pretooluse-hook' | 'before-shell-hook'
 
 /**
- * Every hook dialect the gate script relays. A Familiar run's Cursor plugin
- * adds two to Cursor's shell hook (spec-familiar §14.1):
- * - 'cursor-pre-tool-hook' — Cursor's `preToolUse`, which sees every tool.
- * - 'before-mcp-hook'      — Cursor's `beforeMCPExecution`, which names the MCP server.
- * - 'agy-pretooluse-hook'  — agy's `PreToolUse` (`.agents/hooks.json`), which
- *                            sees every tool under `agy acp` (WS40-8).
+ * Every hook dialect the gate script relays. A Familiar run's Cursor plugin adds
+ * `cursor-pre-tool-hook` (every tool) and `before-mcp-hook` (names the MCP server).
+ * `agy-pretooluse-hook` is agy's `PreToolUse` in `.agents/hooks.json`, seeing every tool under
+ * `agy acp`.
  */
 export type GateHookWire =
   | Exclude<ShellGateWire, 'in-process'>
@@ -239,10 +211,9 @@ export interface ShellGateRecipe {
   /** Files to write under `hook.hookDir` before the spawn, keyed by relative path. Pure. */
   buildFiles?(hook: ShellHookInvocation): Record<string, string>
   /**
-   * Files to write under the run's working directory, keyed by relative path,
-   * for a CLI that only reads hooks from its workspace (agy). Each file's top
-   * folder is added to `.git/info/exclude`, and the files are removed when the
-   * hook closes. Pure.
+   * Files to write under the run's working directory, keyed by relative path, for a CLI that only
+   * reads hooks from its workspace (agy). Each file's top folder is added to `.git/info/exclude`,
+   * and the files are removed when the hook closes. Pure.
    */
   buildWorkspaceFiles?(hook: ShellHookInvocation): Record<string, string>
 }
@@ -257,7 +228,6 @@ export interface KleronAgentAdapter {
   parser: ParserKind
   capabilities: AdapterCapabilities
   mcpInjection: McpInjectionRecipe
-  /** How this brand's shell commands are put through Kleron's command gate. */
   shellGate: ShellGateRecipe
   /**
    * Prompt block prepended to the outgoing user turn when the conversation is

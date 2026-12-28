@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { composeDelegate } from '../runners'
 
-// WS2-26: what the preload budget did to each doc is reported, not hidden.
+// What the preload budget did to each doc is reported, not hidden.
 
 const big = { label: 'big.md', content: 'x'.repeat(5000) }
 const late = { label: 'late.md', content: 'y'.repeat(5000) }

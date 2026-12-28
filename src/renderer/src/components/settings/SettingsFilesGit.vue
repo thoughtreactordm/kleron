@@ -116,12 +116,8 @@ const props = defineProps<{
 
 const { vis, anyVis, label, desc } = useSettingsFields(props)
 
-// ── Explorer ──────────────────────────────────────────────────────────────────
-
 const hideIgnoredFiles = settingModel('explorer.hideIgnoredFiles')
 const skipDeleteConfirm = settingModel('general.skipDeleteConfirm')
-
-// ── Git ───────────────────────────────────────────────────────────────────────
 
 const confirmBeforeCheckout = settingModel('general.confirmBeforeCheckout')
 

@@ -1,15 +1,6 @@
-// =============================================================================
-// Phase X — WS-E — useInsightsFeed composable (ref-counted for BR2)
-// =============================================================================
-// Subscribes to `preview:insights:*` push events from the preload bridge and
-// routes them into `useInsightsFeedStore`. Manages CDP domain enable/disable
-// lifecycle tied to the active preview session.
-//
-// Ref-counted with a zero-delay release grace timer so swapping Insights
-// between docked inside Browser and standalone panel mode (or flipping dock
-// edge bottom <-> right) on the same session never disables CDP, never
-// duplicates batch listeners, and never wipes the feed.
-// =============================================================================
+// Routes `preview:insights:*` push events into `useInsightsFeedStore` and manages the CDP domain
+// lifecycle. Ref-counted with a zero-delay release timer, so moving Insights between docked and
+// standalone never disables CDP, duplicates listeners or wipes the feed.
 
 import { watch, onScopeDispose, type Ref } from 'vue'
 import { useInsightsFeedStore } from '@renderer/stores/insightsFeed'

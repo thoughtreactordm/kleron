@@ -77,8 +77,8 @@ describe('presentHover', () => {
   })
 
   it('drops rust-analyzer’s rule between signature and docs', () => {
-    // The rule divided two things that are now separate regions; left in, it
-    // renders as a stray line floating above the prose.
+    // The horizontal rule is dropped: it separated two things that are now separate regions, and
+    // left in, it would render as a stray line above the prose.
     const { signature, body } = presentHover(
       '```rust\nfn push(&mut self, value: T)\n```\n\n---\n\nAppends an element.',
       'rust'

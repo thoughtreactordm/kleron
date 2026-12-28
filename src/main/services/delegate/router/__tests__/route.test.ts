@@ -31,8 +31,6 @@ import {
 import { RouteError, qualifies, routeDelegate } from '../route'
 import type { ModelCapabilities, PreloadManifest, RouteInput } from '../types'
 
-// ── Fixtures ────────────────────────────────────────────────────────────────
-
 const LADDER: TierLadder = {
   local: ['ollama:qwen3:8b', 'ollama:llava:13b'],
   cheap: ['openrouter:google/gemini-flash', 'claude:haiku'],
@@ -114,8 +112,6 @@ function deps(
   }
 }
 
-// ── Policy table ────────────────────────────────────────────────────────────
-
 describe('routing policy', () => {
   const EXPECTED: Record<TaskClass, Tier[]> = {
     'read-digest': ['local', 'local', 'cheap', 'cheap', 'standard'],
@@ -155,8 +151,6 @@ describe('routing policy', () => {
   })
 })
 
-// ── Confidence bump ─────────────────────────────────────────────────────────
-
 describe('confidence bump', () => {
   it('bumps +1 tier just below the threshold', async () => {
     const d = await routeDelegate(
@@ -183,8 +177,6 @@ describe('confidence bump', () => {
     expect(profileFromAnswers(a)?.confidence).toBe(0.4)
   })
 })
-
-// ── Peer cap / maxTier / minTier ────────────────────────────────────────────
 
 describe('peer cap', () => {
   const cases: Array<[string, Tier, Tier]> = [
@@ -246,8 +238,6 @@ describe('resolveOrchestratorTier', () => {
     expect(resolveOrchestratorTier(undefined, LADDER)).toBe('strong')
   })
 })
-
-// ── Budget + prefer-local ───────────────────────────────────────────────────
 
 describe('budget clamp and prefer-local', () => {
   it('clamps to cheap when the budget is exhausted, even over minTier', async () => {
@@ -311,8 +301,6 @@ describe('budget clamp and prefer-local', () => {
   })
 })
 
-// ── Class floor ─────────────────────────────────────────────────────────────
-
 describe('class floor (search)', () => {
   it('keeps search off local even with prefer-local on', async () => {
     const d = await routeDelegate(
@@ -350,8 +338,6 @@ describe('class floor (search)', () => {
     expect(d.reasons).not.toContain('search floor → cheap')
   })
 })
-
-// ── Capability filtering ────────────────────────────────────────────────────
 
 describe('capability filtering', () => {
   it('treats unknown contextLength as not qualified for long context', () => {
@@ -407,8 +393,6 @@ describe('capability filtering', () => {
   })
 })
 
-// ── Short-circuit ───────────────────────────────────────────────────────────
-
 describe('short-circuit', () => {
   it('skips the decision call when one candidate is left', async () => {
     const decisions = jev(answers('reasoning', 5))
@@ -441,8 +425,6 @@ describe('short-circuit', () => {
     expect(decisions.decide).not.toHaveBeenCalled()
   })
 })
-
-// ── Heuristic fallback ──────────────────────────────────────────────────────
 
 describe('heuristic fallback', () => {
   const errors: Array<[string, Error, string]> = [
@@ -520,8 +502,6 @@ describe('heuristic fallback', () => {
   })
 })
 
-// ── Deterministic facts ─────────────────────────────────────────────────────
-
 describe('deterministic facts', () => {
   it('overrides contradictory Jev flag answers', async () => {
     const big: PreloadManifest = {
@@ -570,8 +550,6 @@ describe('deterministic facts', () => {
   })
 })
 
-// ── Escalation path + reasons ───────────────────────────────────────────────
-
 describe('escalation path and reasons', () => {
   it('lists qualifying models in higher tiers, in ladder order, up to the ceiling', async () => {
     const d = await routeDelegate(input(), deps(jev(answers('writing', 1))))
@@ -613,8 +591,6 @@ describe('escalation path and reasons', () => {
     expect(d.source).toBe('jev')
   })
 })
-
-// ── Questions, state, ladder ────────────────────────────────────────────────
 
 describe('profile questions and state', () => {
   it('asks all five questions, skipping taskClass when hinted', () => {

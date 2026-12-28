@@ -7,8 +7,8 @@ import { getTrackerService } from '../services/trackers'
 import { handleIpc } from './typedIpc'
 
 /**
- * External tracker IPC — pull-only Jira / GitHub / Linear / Link-only adapters
- * and per-project SQLite ticket snapshots (spec-kanban-v2 §5.2, WS50-8).
+ * External tracker IPC: pull-only Jira / GitHub / Linear / Link-only adapters and per-project
+ * SQLite ticket snapshots.
  */
 export function registerTrackerHandlers(): void {
   handleIpc('tracker:parseUrl', (_event, url: string) => getTrackerService().parseUrl(url))

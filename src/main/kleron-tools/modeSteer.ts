@@ -1,7 +1,6 @@
-// modeSteer.ts — the experience-mode steer every brand's system prompt carries
-// (WS24-4, spec § 4.4). Before a mode is picked it teaches the agent to help
-// the user choose one; after, it names the features the mode (or the user)
-// switched off so the agent doesn't suggest them.
+// The experience-mode steer every brand's system prompt carries. Before a mode is picked it
+// teaches the agent to help the user choose one; after, it names the features the mode (or the
+// user) switched off so the agent doesn't suggest them.
 
 import {
   EXPERIENCE_MODE_COPY,
@@ -61,9 +60,8 @@ export function experienceModeSteer(
 }
 
 /**
- * Set when a chat runs in a Kleron isolation worktree (WS24-13): its edits land
- * in the project only when the user applies them, so the agent must not claim
- * they're already there.
+ * Set when a chat runs in a Kleron isolation worktree: its edits land in the project only when the
+ * user applies them, so the agent must not claim they're already there.
  */
 export function worktreeIsolationSteer(cwd: string | undefined): string | null {
   if (!isIsolationWorktree(cwd)) return null
@@ -110,9 +108,8 @@ export function workspaceBoundarySteer(roots: readonly string[]): string {
 }
 
 /**
- * What a session's system prompt carries from Kleron's own state: the mode
- * steer above, plus the squad's for a Hub chat (a Familiar's thread, or a Hub
- * chat that can pass messages to the squad; spec-familiar-squad §7).
+ * What a session's system prompt carries from Kleron's own state: the mode steer above, plus the
+ * squad's for a Hub chat (a Familiar's thread, or a Hub chat that can pass messages to the squad).
  */
 export function sessionSteer(
   cwd?: string,

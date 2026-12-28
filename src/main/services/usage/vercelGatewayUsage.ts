@@ -1,8 +1,5 @@
-// vercelGatewayUsage.ts — Vercel AI Gateway credit balance from the credits endpoint.
-//
-// Source: GET ${baseUrl}/credits authenticated with the user's API key.
-// Returns { balance: string | number, total_used: string | number } where the
-// gateway reports balances and usage as decimal strings.
+// Reads the Vercel AI Gateway credit balance from the `/credits` endpoint under its base URL, with
+// the user's API key. The gateway reports balances and usage as decimal strings.
 
 import { makeUsageSnapshot, type ProviderUsageCredits } from '@shared/providerUsage'
 import { createApiKeyUsageFetcher, fetchJson, type ProviderUsageFetcher } from './types'
@@ -10,10 +7,8 @@ import { createApiKeyUsageFetcher, fetchJson, type ProviderUsageFetcher } from '
 export const DEFAULT_VERCEL_GATEWAY_BASE_URL = 'https://ai-gateway.vercel.sh/v1'
 
 /**
- * Parse the credits endpoint response into a normalized credit entry.
- *
- * Expected payload: `{ balance: string | number, total_used: string | number }`.
- * When the shape is unrecognised, returns an empty array.
+ * Expected payload `{ balance: string | number, total_used: string | number }`. An unrecognised
+ * shape returns an empty array.
  */
 export function parseVercelGatewayCredits(raw: unknown): ProviderUsageCredits[] {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {

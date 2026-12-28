@@ -1,5 +1,4 @@
-// composables/useSquadCard.ts — a board card's squad chip (spec-familiar-squad
-// U4): "Pip · next up" with the routing reason as its tooltip, "Routing…",
+// A board card's squad chip: "Pip · next up" with the routing reason as its tooltip, "Routing…",
 // or "Asked you: Orin or Pip". It reuses KanbanCard's Familiar assignee chip.
 
 import { computed, unref, type ComputedRef, type Ref } from 'vue'
@@ -25,7 +24,7 @@ export interface SquadChip {
 
 const looks = new Map<string, FamiliarLook>()
 
-/** A Familiar's face for its state: its strip tile and its Squad box line (U6). */
+/** A Familiar's face for its state: its strip tile and its Squad box line. */
 export function squadExpression(state: SquadFamiliarState, done = false): FamiliarExpression {
   if (state === 'needs-you') return 'needs'
   if (done) return 'done'
@@ -34,10 +33,9 @@ export function squadExpression(state: SquadFamiliarState, done = false): Famili
 }
 
 /**
- * The avatar look a Familiar file names. The squad's tone is soft (R29) unless
- * the file names another (U20).
- * One object per look: the avatar rebuilds its SVG on a new one, and a rebuild
- * under the pointer between pointerdown and pointerup eats the click.
+ * The avatar look a Familiar file names. The squad's tone is soft unless the file names another.
+ * One object per look: the avatar rebuilds its SVG on a new one, and a rebuild under the pointer
+ * between pointerdown and pointerup eats the click.
  */
 export function squadLook(f: SquadFamiliarRef): FamiliarLook {
   const eye = f.avatar.accent ?? 'ink'
@@ -122,13 +120,13 @@ export function squadChip(view: SquadCardView | undefined): SquadChip | null {
   if (!f) return null
 
   const job = view.job
-  // Taken over (U14): the card is yours now, checked out to the chat.
+  // Taken over: the card is yours now, checked out to the chat.
   if (job?.state === 'taken-over') return null
   const meta = JOB_CHIP[job?.state ?? 'queued']
   let label = meta.label
   const pr = job?.prUrl ? PR_NUMBER.exec(job.prUrl)?.[1] : undefined
   if (job?.state === 'in-review' && pr) label = `PR #${pr}, waiting for your merge`
-  // Finished with no PR (R27 gap): the card sits in In Review until you check it.
+  // Finished with no PR: the card sits in In Review until you check it.
   const noPr = job?.state === 'done' && !job.prUrl
   if (noPr) label = 'finished, no PR'
   return {

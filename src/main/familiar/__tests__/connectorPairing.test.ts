@@ -143,7 +143,7 @@ const flush = (): Promise<void> => new Promise((r) => setTimeout(r, 0))
 
 describe('Discord invite link', () => {
   it('asks for exactly the seven permissions, as a server install with both scopes', () => {
-    // Embed Links (14) and Manage Webhooks (29) are the squad's identity (WS37-21).
+    // Embed Links (14) and Manage Webhooks (29) are the squad's identity.
     const bits = [10, 11, 14, 16, 29, 35, 38].reduce((sum, b) => sum + 2 ** b, 0)
     expect(DISCORD_INVITE_PERMISSIONS).toBe(String(bits))
     const url = new URL(discordInviteUrl('123'))

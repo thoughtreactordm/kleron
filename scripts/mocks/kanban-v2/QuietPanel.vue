@@ -36,7 +36,6 @@
         {{ card.title }}
       </h2>
 
-      <!-- Where it is, and the one thing to do next -->
       <div class="flex flex-col gap-2.5">
         <p
           class="type-supporting flex items-start gap-2"

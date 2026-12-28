@@ -1,6 +1,6 @@
-// One writing-model call that summarizes a chat for the host (distill to wiki,
-// HTTP/Ollama checkpoints; spec-chat-compaction CC5, CC8). It owns the model
-// ladder so every chat summary picks models the same way, and works offline.
+// One writing-model call that summarizes a chat for the host (distill to wiki, HTTP/Ollama
+// checkpoints). It owns the model ladder so every chat summary picks models the same way, and
+// works offline.
 
 import fs from 'fs'
 import path from 'path'
@@ -14,7 +14,6 @@ const WRITING_LOCAL: RouteHints = { taskClass: 'writing', maxTier: 'local' }
 const TIMEOUT_SECONDS = 120
 
 export interface ChatSummaryRequest {
-  /** Names the detached owner (`detached:<job>`) and the scratch folder. */
   job: string
   prompt: string
   /**

@@ -2,8 +2,8 @@ import type { SpaceUpsert } from '@shared/spaces'
 import { notifyError } from './notifyError'
 
 /**
- * Record an open in the space registry (WS35-1). The open itself already
- * succeeded, so a failure here is reported, never thrown.
+ * Record an open in the space registry. The open itself already succeeded, so a failure here is
+ * reported, never thrown.
  */
 export async function recordSpace(input: SpaceUpsert): Promise<void> {
   try {

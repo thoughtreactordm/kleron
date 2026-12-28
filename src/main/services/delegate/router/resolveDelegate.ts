@@ -1,14 +1,6 @@
-// resolveDelegate.ts — which delegate runs a `kleron_delegate` call (WS23-8).
-// Pipeline step 1 of the jev-decision-model-integration spec, plus the
-// fallbacks around the router:
-//
-//   explicit id          → that id, untouched              (source 'explicit')
-//   router off           → agents.delegator.defaultDelegate (source 'default')
-//   router on            → routeDelegate(...)              (source 'router')
-//   router finds nothing → defaultDelegate, else null (the caller's "not configured" error)
-//
-// Electron-free: settings, eligibility and the preload manifest are injected
-// by `delegate/index.ts`, so every branch is unit-testable.
+// Picks the delegate for a `kleron_delegate` call: an explicit id runs untouched; router off uses
+// agents.delegator.defaultDelegate; router on runs routeDelegate, falling back to the default,
+// else null ("not configured"). Electron-free: delegate/index.ts injects its inputs.
 
 import type { RouteDecision, RouteHints, Tier } from '../../../../shared/delegate/route'
 import { belowFloor, ladderTierOf } from '../../../../shared/delegate/route'
@@ -24,7 +16,6 @@ export interface DelegateEscalation {
 }
 
 export interface DelegateResolution {
-  /** Brand-qualified delegate id. */
   id: string
   source: 'explicit' | 'default' | 'router'
   /** Router picks only. */
@@ -55,12 +46,9 @@ export interface ResolveDelegateEnv {
   /** Routing yielded nothing; `reasons` is the router's trail. */
   onRouteFailed?: (reasons: string[]) => void
   /**
-   * Pre-flight for an explicit or default id against the brand's live list
-   * (installed Ollama models, a loaded catalog, Antigravity's model list).
-   * A miss turns into `DelegateIdError('unavailable')` naming what the brand
-   * can run, so the caller retries with a real id instead of starting a job
-   * that runs on something else or dies at start. Router picks skip this:
-   * the ladder is already roster-checked.
+   * Pre-flight for an explicit or default id against the brand's live list. A miss throws
+   * `DelegateIdError('unavailable')` naming what the brand can run, so no job starts on something
+   * else or dies at start. Router picks skip this: the ladder is already roster-checked.
    */
   available?: (id: string) => Promise<DelegateIdAvailability>
 }
@@ -70,8 +58,8 @@ function tierOf(id: string, config: RouterConfig): Tier | undefined {
 }
 
 /**
- * The router found nothing, and the profile's floor (SK8) rules out the
- * default delegate: one off the ladder, or on it below the floor.
+ * The router found nothing, and the profile's floor rules out the default delegate: one off the
+ * ladder, or on it below the floor.
  */
 export class DelegateFloorError extends Error {
   constructor(profile: string | undefined, floor: Tier) {
@@ -92,10 +80,9 @@ async function checked(id: string, env: ResolveDelegateEnv): Promise<string> {
 }
 
 /**
- * Resolve the delegate for one call. Throws `DelegateIdError` for a malformed
- * explicit or default id, or one the brand cannot run right now (when the
- * env supplies `available`), and rethrows when `signal` aborts mid-route; any
- * other routing failure falls back to the default delegate.
+ * Resolves the delegate for one call. Throws `DelegateIdError` for a malformed explicit or default
+ * id, or one the brand cannot run now (when `available` is supplied). Rethrows when `signal`
+ * aborts mid-route; any other routing failure falls back to the default delegate.
  */
 export async function resolveDelegate(
   req: ResolveDelegateRequest,
@@ -145,15 +132,14 @@ export async function resolveDelegate(
 }
 
 /**
- * What `kleron_delegate` without `model` would pick (WS23-12). Runs the exact
- * `resolveDelegate` path — including the real Jev call — but starts no job, so
- * nothing reaches the route log or the budgets (both are job-finish hooks).
+ * What `kleron_delegate` without `model` would pick. Runs the exact `resolveDelegate` path,
+ * including the real Jev call, but starts no job, so nothing reaches the route log or the budgets
+ * (both are job-finish hooks).
  */
 export type RoutePreview =
   | ({ routed: true; confidence?: number } & RouteDecision)
   | {
       routed: false
-      /** Why the router picked nothing. */
       reasons: string[]
       /** The default delegate the call would fall back to; null → "not configured". */
       fallback: string | null

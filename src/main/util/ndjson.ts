@@ -28,7 +28,6 @@ export class LineFramer {
     return lines
   }
 
-  /** The unterminated tail, if any, and reset. */
   flush(): string {
     const tail = this.pending
     this.pending = ''

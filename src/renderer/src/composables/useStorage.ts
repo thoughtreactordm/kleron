@@ -1,7 +1,5 @@
-// =============================================================================
-// useStorage (WS20-13) — the Settings Storage tab's state, shared with the
-// palette's "Clear caches" command so it can open the tab on its confirm step.
-// =============================================================================
+// The Settings Storage tab's state, shared with the palette's "Clear caches" command so it can
+// open the tab on its confirm step.
 
 import { reactive, ref } from 'vue'
 import type {
@@ -154,7 +152,6 @@ function report(title: string, result: StorageActionResult): void {
   })
 }
 
-/** Run the confirmed step, report it, and re-measure. */
 async function runConfirmed(): Promise<void> {
   const step = confirm.value
   confirm.value = null

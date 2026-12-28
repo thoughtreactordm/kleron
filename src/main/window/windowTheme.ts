@@ -1,12 +1,7 @@
 /**
- * The colours a window paints before its renderer has drawn anything.
- *
- * Resolved from the same settings and the same resolver the renderer uses, so
- * the first frame, the titlebar overlay and the app header cannot drift apart —
- * the constants this replaced were a stone-900 guess that every other theme,
- * light mode and OLED contradicted.
- *
- * Reduced motion is irrelevant to colour and is not read here.
+ * The colours a window paints before its renderer draws. Resolved from the same settings and
+ * resolver the renderer uses, so the first frame, titlebar overlay and app header cannot drift
+ * apart. Reduced motion is not read here.
  */
 
 import os from 'os'
@@ -77,9 +72,9 @@ const TILING_DESKTOPS = new Set([
 ])
 
 /**
- * True on Linux tiling compositors / window managers (Hyprland, Sway, Niri,
- * River, i3, …) where window management is keybind-driven and Electron's
- * client-side minimize/maximize/close overlay buttons are unwanted chrome.
+ * True on Linux tiling compositors (Hyprland, Sway, Niri, River, i3 and similar), where window
+ * management is keybind-driven and Electron's client-side minimize, maximize and close buttons are
+ * unwanted.
  */
 export function isLinuxTilingCompositor(
   env: NodeJS.ProcessEnv = process.env,
@@ -106,8 +101,8 @@ export function supportsDynamicTitleBarOverlay(
 export const WINDOWS_ACRYLIC_MIN_BUILD = 22621
 
 /**
- * Determine whether the current platform/session can render native translucent
- * window backing for Glass polish (spec-themes-2 TH5).
+ * Whether the current platform and session can render native translucent window backing for Glass
+ * polish.
  */
 export function detectGlassBackingSupport(
   platform: NodeJS.Platform = process.platform,
@@ -131,10 +126,9 @@ export function detectGlassBackingSupport(
 const seeThrough = new WeakSet<BrowserWindow>()
 
 /**
- * Glass polish (spec-themes-2 TH5 / spec-ui-effects): constructor options that
- * make a window see-through so the renderer's translucent canvas reveals the
- * desktop behind it. Returns `{}` when Glass is off or unsupported so the
- * window keeps its opaque theme background.
+ * Constructor options that make a window see-through, so the renderer's translucent canvas shows
+ * the desktop. Returns an empty object when Glass is off or unsupported, so the window keeps its
+ * opaque theme background.
  */
 export function seeThroughWindowOptions(
   glassEnabled: boolean = settingsService.get('appearance.polish.glass') &&
@@ -165,19 +159,14 @@ export function markSeeThrough(
   if (options.backgroundColor === '#00000000') seeThrough.add(win)
 }
 
-/** True when `win` was created with translucent Glass window backing. */
 export function isWindowSeeThrough(win: BrowserWindow): boolean {
   return seeThrough.has(win)
 }
 
 /**
- * `titleBarOverlay` for a new window, from the current theme.
- * - macOS draws its own traffic lights and ignores colours, but `true` still
- *   turns on the Window Controls Overlay env vars that `.titlebar-inset` pads by.
- * - Linux tiling compositors omit the overlay (`false`) so Electron draws no
- *   redundant minimize/maximize/close buttons and leaves the full top bar free.
- * - Windows and floating Linux desktops (KDE, GNOME, …) get themed overlay buttons
- *   sized to the window's own header (`MAIN_TITLEBAR_OVERLAY_HEIGHT` or popout).
+ * Overlay for a new window. macOS ignores colours, but `true` still sets the Window Controls
+ * Overlay env vars that `.titlebar-inset` pads by. Tiling Linux compositors get `false`, so no
+ * redundant buttons. Windows and floating Linux desktops get themed buttons.
  */
 export function titleBarOverlayOptions(
   chrome: WindowChrome,
@@ -196,10 +185,9 @@ export function titleBarOverlayOptions(
 }
 
 /**
- * Keep every open window's background on the current theme. The background
- * shows through on resize and while a reload repaints, so a stale one flashes
- * the previous theme. The titlebar overlay is the renderer's to push — it knows
- * the moment its own header repaints.
+ * Keeps every open window's background on the current theme. It shows through on resize and during
+ * reload, so a stale one flashes the old theme. The renderer pushes the titlebar overlay itself,
+ * since it knows when its header repaints.
  */
 export function installWindowThemeSync(): void {
   let last = ''

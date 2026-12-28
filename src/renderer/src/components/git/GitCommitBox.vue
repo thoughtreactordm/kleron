@@ -1,6 +1,5 @@
 <template>
   <div class="shrink-0 border-b border-default px-3 py-2 space-y-2">
-    <!-- Message: full width, nothing overlaying it -->
     <UTextarea
       v-model="model"
       aria-label="Commit message"
@@ -9,7 +8,6 @@
       :ui="{ root: 'w-full', base: 'text-sm' }"
     />
 
-    <!-- Control row: Draft (left) · commit control (right) -->
     <div class="flex items-center gap-2">
       <UTooltip :text="draftButtonTitle">
         <UButton

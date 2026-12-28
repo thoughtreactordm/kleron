@@ -180,7 +180,6 @@ describe('a11yAudit (BR5)', () => {
       backendNodeId: 99
     })
 
-    // Ensure domains were claimed and released
     expect(mockEnableDomain).toHaveBeenCalledWith('session-1', 'Accessibility', 'a11y-audit')
     expect(mockEnableDomain).toHaveBeenCalledWith('session-1', 'DOM', 'a11y-audit')
     expect(mockEnableDomain).toHaveBeenCalledWith('session-1', 'Runtime', 'a11y-audit')
@@ -188,7 +187,6 @@ describe('a11yAudit (BR5)', () => {
     expect(mockDisableDomain).toHaveBeenCalledWith('session-1', 'DOM', 'a11y-audit')
     expect(mockDisableDomain).toHaveBeenCalledWith('session-1', 'Runtime', 'a11y-audit')
 
-    // Diagnostic record emitted
     expect(mockRecord).toHaveBeenCalledWith(
       expect.objectContaining({
         tag: 'browser:a11y-audit',
@@ -357,7 +355,6 @@ describe('a11yAudit (BR5)', () => {
       })
     ).rejects.toMatchObject({ previewError: { code: 'node_gone' } })
 
-    // Clear hides overlay, cleans up legacy outline, and releases a11y-highlight domain claims
     vi.clearAllMocks()
     mockSendCommand.mockResolvedValue({})
     await highlightA11yTarget('session-1', { clear: true })

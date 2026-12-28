@@ -228,7 +228,6 @@ describe('Preview navigation & history sync (WS56-3)', () => {
     manager.on('session:navigated', (e: SessionNavigatedEvent) => navEvents.push(e))
     manager.on('session:changed', (s: unknown) => changedEvents.push(s))
 
-    // SPA pushState navigations
     view.webContents.navigationHistory.push('http://localhost:5173/about', true)
     view.webContents.navigationHistory.push('http://localhost:5173/settings', true)
 
@@ -327,7 +326,6 @@ describe('Preview navigation & history sync (WS56-3)', () => {
     manager.on('session:navigated', (e: SessionNavigatedEvent) => navEvents.push(e))
     manager.on('session:changed', (s: unknown) => changedEvents.push(s))
 
-    // Cross-origin full-document navigation
     view.webContents.navigationHistory.push('https://example.com/docs', false)
     expect(manager.get(session.id)?.url).toBe('https://example.com/docs')
     expect(view.webContents.setZoomFactor).toHaveBeenLastCalledWith(1.25)
@@ -339,7 +337,6 @@ describe('Preview navigation & history sync (WS56-3)', () => {
       canGoForward: false
     })
 
-    // Navigate back across origins using native navigationHistory
     manager.goBack(session.id)
     expect(manager.get(session.id)?.url).toBe('http://localhost:5173/')
     expect(view.webContents.setZoomFactor).toHaveBeenLastCalledWith(1.25)
@@ -351,7 +348,6 @@ describe('Preview navigation & history sync (WS56-3)', () => {
       canGoForward: true
     })
 
-    // Navigate forward back to the external origin
     manager.goForward(session.id)
     expect(manager.get(session.id)?.url).toBe('https://example.com/docs')
     expect(navEvents.at(-1)).toEqual({

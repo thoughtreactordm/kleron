@@ -1,7 +1,5 @@
-// familiar/policy/git.ts — classify `git` and `gh` invocations (spec-familiar
-// §6, D13). Remote-changing commands carry a `GitAction` (action, branch or PR
-// number, remote, and any force flag), so the squad's hard lines and hand-backs
-// read what a command does, not its exact string.
+// Remote-changing commands carry a GitAction (action, branch or PR number, remote, force flag), so
+// hard lines and hand-backs judge what a command does, not its exact text.
 
 import type { ActionClass, GitAction } from './types'
 
@@ -80,7 +78,7 @@ const GIT_LOCAL_WRITE = new Set([
  */
 const GIT_GLOBAL_VALUE = new Set(['--namespace', '--exec-path', '--super-prefix', '--config-env'])
 
-/** `git push` flags that force or delete (D13). */
+/** `git push` flags that force or delete. */
 const PUSH_FORBIDDEN = new Set([
   '-f',
   '--force',
@@ -128,7 +126,6 @@ export function gitSubcommand(args: readonly string[]): {
       configOverride = true
       i++
     } else if (a.startsWith('--git-dir') || a.startsWith('--work-tree')) {
-      // The command no longer acts on the directory it runs in.
       relocated = true
       if (!a.includes('=')) i++
     } else if (GIT_GLOBAL_VALUE.has(a)) i++
@@ -248,14 +245,10 @@ function parsePush(args: readonly string[], ctx: GitContext): GitAction {
   return { action: 'push', target, remote, forbidden }
 }
 
-/** `refs/heads/x` → `x`; `HEAD` → the worktree branch. */
 function branchName(ref: string, ctx: GitContext): string | undefined {
   if (ref === 'HEAD' || ref === '@') return ctx.worktreeBranch
   return ref.replace(/^refs\/heads\//, '')
 }
-
-// ---------------------------------------------------------------------------
-// gh
 
 /** gh flags that take a separate value (across the subcommands classified here). */
 const GH_VALUE = new Set([
@@ -341,7 +334,6 @@ function flagValue(flags: Map<string, string | true>, ...names: string[]): strin
   return undefined
 }
 
-/** `42`, `#42` or a PR URL → `42`; a branch name stays as it is. */
 function prNumber(ref: string | undefined): string | undefined {
   if (ref === undefined) return undefined
   const url = /\/(?:pull|issues)\/(\d+)/.exec(ref)

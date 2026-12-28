@@ -1,20 +1,6 @@
-// =============================================================================
-// Prettier, the project's own — formats a file exactly as its CLI would.
-// =============================================================================
-// The project's installed Prettier is resolved from the file's own folder, so
-// a file in another root, a worktree or a space formats by that project's
-// rules: its version, config (overrides included), plugins, .editorconfig and
-// .prettierignore. It runs in a worker thread, like Biome, so a slow or hung
-// format never blocks the main thread; a hung one is terminated.
-//
-// A project with no Prettier installed falls back to the renderer's bundled
-// standalone build, handed the nearest plain config file found walking up
-// from the file (`nearestPrettierConfig`): JSON, YAML or package.json's
-// `prettier` key. A JS config or a shared-config package name needs Prettier
-// itself to load, so it's left out and Prettier's defaults apply.
-//
-// Node only (no `electron` import), so it's unit-testable.
-// =============================================================================
+// Formats a file with the project's own Prettier, resolved from its folder, so its version and
+// config apply. With none installed, the bundled build gets the nearest plain config. Runs in a
+// worker thread so a hung format never blocks the main thread.
 
 import fs from 'fs'
 import { createRequire } from 'module'
@@ -124,8 +110,6 @@ function plainConfig(value: unknown): Record<string, unknown> | null {
   delete rest.plugins
   return rest
 }
-
-// ── The worker ───────────────────────────────────────────────────────────────
 
 interface FormatRequest {
   prettierPath: string

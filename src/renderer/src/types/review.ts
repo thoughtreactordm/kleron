@@ -7,12 +7,9 @@ export interface ReviewTab {
   modifiedContent: string // current on-disk content (from fs:readFile)
   isReviewed: boolean // true once the user navigates to this tab
   /**
-   * Unresolved diff chunks the last time this file was open in a DiffTab, or
-   * null when it has never been opened.
-   *
-   * Zero is the strong signal: it means every change in the file was explicitly
-   * accepted or reverted, not merely looked at. `unresolvedCount` reads this;
-   * `isReviewed` stays the weaker "you have seen it" flag.
+   * Unresolved diff chunks the last time this file was open in a DiffTab, or null if it never was.
+   * Zero means every change was explicitly accepted or reverted, not merely looked at.
+   * `unresolvedCount` reads this; `isReviewed` stays the weaker flag.
    */
   pendingChunks?: number | null
 }

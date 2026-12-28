@@ -7,7 +7,6 @@
       :key="col.id"
       class="flex max-h-full min-w-66 flex-1 flex-col"
     >
-      <!-- KanbanColumn's header -->
       <div class="group mb-1 flex shrink-0 items-center gap-1.5 rounded-md p-1">
         <UButton
           icon="i-tabler-chevron-down"

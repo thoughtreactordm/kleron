@@ -114,7 +114,6 @@ const selectedKey = ref<string | null>(null)
 const name = ref('')
 const saving = ref(false)
 
-// Fresh state each time it opens: the doc's suggested name, the first pin.
 watch(tab, (t, prev) => {
   if (!t || t.id === prev?.id) return
   name.value = suggestProseFilename(t)

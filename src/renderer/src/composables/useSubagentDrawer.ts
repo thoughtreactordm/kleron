@@ -28,10 +28,9 @@ export interface SubagentDrawerState {
 }
 
 /**
- * `availableTasks` must be the RETAINED subagent list, not the running-only
- * one: the drawer deliberately stays open after its subagent finishes, and
- * tabs sourced from the running list would vanish out from under the user
- * mid-read (and could strand them on a tab that no longer exists).
+ * `availableTasks` must be the RETAINED subagent list, not the running-only one: the drawer stays
+ * open after its subagent finishes, and tabs from the running list would vanish mid-read and could
+ * strand the user on a missing tab.
  */
 export function useSubagentDrawer(availableTasks: () => BackgroundTask[]): SubagentDrawerState {
   const selectedTaskId = ref<string | null>(null)

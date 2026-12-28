@@ -18,7 +18,7 @@ import { useOnboardingStore } from './onboarding'
 import { confirmEndSpace, type SpaceEnding } from '../composables/useUnsavedEditorsGate'
 import { notifyError } from '../utils/notifyError'
 
-/** `openProject`'s outcome: refused while another instance holds the project (H28). */
+/** `openProject`'s outcome: refused while another instance holds the project. */
 export type OpenProjectResult = { ok: true } | { ok: false; holder: ClaimHolder | null }
 
 /** A live space as this window opened it: what `space:open` took. */
@@ -29,19 +29,18 @@ export interface OpenSpace {
 }
 
 export const useAppStore = defineStore('app', () => {
-  // Each live space's project: its PM root (WS35-11). `currentProject` is the
-  // shown space's.
+  // Each live space's project, its PM root. `currentProject` is the shown space's.
   const slots = spaceSlots(() => ({ project: null as Project | null }))
   const currentProject = slots.field('project')
   /** The spaces this window has open, by id, in the order they opened. */
   const openSpaces = shallowReactive(new Map<SpaceId, OpenSpace>())
   const liveSpaceIds = computed(() => [...openSpaces.keys()])
   /**
-   * Live spaces a relaunch brought back that haven't been shown yet (H26).
-   * Their stores open on first show, since a space opens as the shown one.
+   * Live spaces a relaunch brought back that haven't been shown yet. Their stores open on first
+   * show, since a space opens as the shown one.
    */
   const unopened = new Set<SpaceId>()
-  /** The spaces `restoreLiveSpaces` brought back at boot, for the Hub chat's greeting (H37). */
+  /** The spaces `restoreLiveSpaces` brought back at boot, for the Hub chat's greeting. */
   const restoredSpaceIds = ref<SpaceId[]>([])
 
   const isFileExplorerOpen = ref(false)
@@ -52,11 +51,9 @@ export const useAppStore = defineStore('app', () => {
   const fileExplorerWidth = ref(260)
   const agentsPanelWidth = ref(320)
 
-  // The open project is the PM root: when it moves to another folder of the
-  // workspace, follow it, or everything reading `currentProject.path` (default
-  // chat/terminal cwd, slash commands, window title, git) keeps using the old
-  // folder. Not a project switch: nothing is torn down. Main already moved the
-  // boot pointer. A name taken from the old folder becomes the new folder's.
+  // The open project is the PM root. When it moves to another folder of the workspace, follow it,
+  // or everything reading `currentProject.path` (chat and terminal cwd, slash commands, window
+  // title, git) keeps the old folder. Not a project switch: nothing is torn down.
   useWorkspaceStore().onPmRootChange((next, prev) => {
     const project = currentProject.value
     if (!project) return
@@ -94,12 +91,9 @@ export const useAppStore = defineStore('app', () => {
     | { status: 'unknown' }
 
   /**
-   * Make `id` the shown space: show it in main, leave the one shown, re-sync
-   * `id`'s workspace mirror (main's `workspace:get` answers for the visible
-   * space), then flip the stores and tell them. `project` resolves once the
-   * mirror is current. The flip comes right before the show callbacks, whose
-   * first job is swapping the grid, so the outgoing grid never renders the
-   * incoming space's state.
+   * Makes `id` the shown space. Re-syncs `id`'s workspace mirror first, since main's
+   * `workspace:get` answers for the visible space, then flips the stores before the show
+   * callbacks, so the outgoing grid never renders the incoming state.
    */
   function present(id: SpaceId, project: () => Project | null): Promise<PresentResult> {
     const seq = ++presentSeq
@@ -156,9 +150,9 @@ export const useAppStore = defineStore('app', () => {
   }
 
   /**
-   * Show a space this window already has open. The space left keeps running
-   * (H2): its terminals, chats and editor tabs are there when it comes back.
-   * Resolves true only when `id` actually became (or already was) the shown space.
+   * Show a space this window already has open. The space left keeps running: its terminals, chats
+   * and editor tabs are there when it comes back. Resolves true only when `id` actually became (or
+   * already was) the shown space.
    */
   async function showSpace(id: SpaceId): Promise<boolean> {
     const open = openSpaces.get(id)
@@ -187,7 +181,6 @@ export const useAppStore = defineStore('app', () => {
     return false
   }
 
-  /** Open a space main hasn't given this window yet, and show it. */
   async function adopt(id: SpaceId, open: OpenSpace, project: () => Project | null): Promise<void> {
     openSpaces.set(id, open)
     const result = await present(id, project)
@@ -202,10 +195,9 @@ export const useAppStore = defineStore('app', () => {
   }
 
   /**
-   * Take a space main made live without showing it: a relaunch's hidden spaces
-   * (H26), or one a Hub dispatch woke (H33). It becomes a live tile whose stores
-   * open on its first show, through the cold return. A space this window
-   * already has open is left as it is.
+   * Take a space main made live without showing it: a relaunch's hidden spaces, or one a Hub
+   * dispatch woke. It becomes a live tile whose stores open on its first show, through the cold
+   * return. A space this window already has open is left as it is.
    */
   function adoptHidden(id: SpaceId, open: OpenSpace, project: Project): void {
     if (openSpaces.has(id)) return
@@ -215,15 +207,13 @@ export const useAppStore = defineStore('app', () => {
   }
 
   /**
-   * Take over the spaces main has live at boot (H26): the ones it brought back
-   * from the last quit, or after a reload every live one. The visible space
-   * opens as the shown one, so only its grid mounts. The others become live
-   * tiles whose stores open on their first show, through the cold return. The
-   * spaces main couldn't bring back get one notice.
+   * Takes over the spaces main has live at boot. The visible space opens as the shown one, so only
+   * its grid mounts; the others become live tiles whose stores open on first show. Spaces main
+   * couldn't bring back get one notice.
    */
   async function restoreLiveSpaces(): Promise<void> {
     const [live, entries] = await Promise.all([window.api.spaceList(), window.api.spacesList()])
-    // Same experience-mode gate as openProject (WS24-5).
+    // Same experience-mode gate as openProject.
     if (live.length > 0 && useOnboardingStore().requireMode()) {
       let visible: { id: SpaceId; open: OpenSpace; project: Project } | null = null
       for (const space of live) {
@@ -249,15 +239,9 @@ export const useAppStore = defineStore('app', () => {
   }
 
   /**
-   * Open (or switch to) a project. A project already live in this window is
-   * shown; the space left keeps running. Refuses without touching the shown
-   * space when it's open in another Kleron instance, and names that instance
-   * (`notifyClaimRefused`) — no two instances may share a project's
-   * watchers/SQLite/board writes.
-   *
-   * Until an experience mode is picked (WS24-5) it opens the onboarding wizard
-   * instead and returns ok: the request was handled, and callers must not
-   * report it as "already open".
+   * Refuses when another instance holds the project and names it (`notifyClaimRefused`): two
+   * instances may never share watchers, SQLite or board writes. Before an experience mode is
+   * picked it opens onboarding and returns ok, so callers must not report 'already open'.
    */
   async function openProject(project: Project): Promise<OpenProjectResult> {
     if (!useOnboardingStore().requireMode()) return { ok: true }
@@ -281,9 +265,8 @@ export const useAppStore = defineStore('app', () => {
   }
 
   /**
-   * Open a `.kleron-workspace.json` (WS19-16) as a space, or show it when it is
-   * live already. Main loads the multi-folder workspace; its PM root becomes
-   * the space's project.
+   * Open a `.kleron-workspace.json` as a space, or show it when it is live already. Main loads the
+   * multi-folder workspace; its PM root becomes the space's project.
    */
   async function openWorkspaceFile(filePath: string): Promise<OpenWorkspaceResult> {
     // Same experience-mode gate as openProject.
@@ -304,13 +287,10 @@ export const useAppStore = defineStore('app', () => {
   }
 
   /**
-   * Suspend or Close a space (H24), the shown one by default. Both stop what
-   * main runs for it (agent sessions, dev servers, watchers, language servers,
-   * the claim) and drop its state here, terminals included. Suspend keeps its
-   * tile in the strip, dimmed; Close drops it to the Hub's Inactive list. A
-   * busy space, or one with unsaved editors, asks first, and a cancel keeps it
-   * open (H25). Ending the shown space lands in the Hub. Closing a suspended
-   * space, which isn't live, just unparks it.
+   * Suspend or Close a space. Both stop what main runs for it (agent sessions, dev servers,
+   * watchers, language servers, the claim) and drop its state here, terminals included. A busy
+   * space or one with unsaved editors asks first, and cancel keeps it open. Closing a suspended
+   * space only unparks it.
    */
   async function endSpace(
     how: SpaceEnding,
@@ -361,12 +341,10 @@ export const useAppStore = defineStore('app', () => {
     }
   }
 
-  /** Close a space, the shown one by default. */
   function closeSpace(id: SpaceId | null = shownSpaceId.value): Promise<void> {
     return endSpace('close', id)
   }
 
-  /** Suspend a space, the shown one by default. */
   function suspendSpace(id: SpaceId | null = shownSpaceId.value): Promise<void> {
     return endSpace('suspend', id)
   }

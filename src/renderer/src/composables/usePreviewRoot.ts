@@ -1,11 +1,6 @@
-// =============================================================================
-// usePreviewRoot — resolve which folder the Preview panel targets
-// =============================================================================
-// Renderer wrapper over the shared rule (`resolvePreviewRootFrom`, WS18-6 D4):
-// active repo by default, `preview.defaultCwd: 'pmRoot'` pins the PM root. Main
-// resolves the agent tools' target with the same helper, so the panel and the
-// agent always bind the same session.
-// =============================================================================
+// Renderer side of the shared rule in `resolvePreviewRootFrom`: the active repo by default, or the
+// PM root when `preview.defaultCwd` is 'pmRoot'. Main resolves the agent tools' target with the
+// same helper, so the panel and the agent bind the same session.
 
 import { computed, type ComputedRef } from 'vue'
 import { resolvePreviewRootFrom } from '@shared/preview/previewRoot'
@@ -40,11 +35,9 @@ export function resolvePreviewRoot(spaceId?: SpaceId | null): string | null {
 }
 
 /**
- * Reactive preview target root for use in component/computed contexts.
- *
- * Inside a warm space's grid (`SpaceGrid`), pins to that grid's own space so
- * switching spaces never makes a hidden PreviewPanel rebind to the incoming
- * space's session and fight over its native view visibility.
+ * Reactive preview root for component code. Inside a warm space's grid it pins to that grid's own
+ * space, so a hidden PreviewPanel never rebinds to the incoming space's session and fights over
+ * its native view.
  */
 export function usePreviewRoot(): { previewRoot: ComputedRef<string | null> } {
   const grid = useSpaceGrid()

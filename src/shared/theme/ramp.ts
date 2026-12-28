@@ -1,16 +1,7 @@
 /**
- * Colour ramps, and the three ways one can be authored.
- *
- * A colour role — primary, error, neutral — is an eleven-step ramp, because
- * that is what Nuxt UI's semantic variables consume. Asking a user to
- * choose eleven colours to change the accent would be absurd, so the default
- * authoring mode is one seed and a derived ramp; the other two modes exist for
- * the user who wants Tailwind's exact `violet`, or who wants to place all
- * eleven steps by hand.
- *
- * Whichever mode, the output is the same shape. Nothing downstream — the
- * bridge, the contrast checker, the editor's swatches — knows or cares which
- * mode produced the ramp it is looking at.
+ * Colour ramps and the three ways one can be authored: a seed with a derived ramp (the default), a
+ * named Tailwind palette, or all eleven steps by hand. Whichever mode, the output has the same
+ * shape, so nothing downstream knows which produced it.
  */
 
 import { clampToGamut, formatOklch, oklch, parseColor } from './color'
@@ -52,35 +43,15 @@ export type RampSpec =
   | { readonly mode: 'custom'; readonly steps: RampSteps }
 
 /**
- * The chroma below which a seed is treated as a grey and walks the neutral
- * ladder instead of the chromatic one.
- *
- * Set at the same threshold the generator uses to split Tailwind's own families,
- * so "which ladder does this seed walk" is answered the same way on both sides.
- * A tinted grey — a neutral shifted a few degrees towards blue — is still a
- * grey, and wants the grey ladder.
+ * The chroma below which a seed counts as a grey and walks the neutral ladder. It matches the
+ * threshold the generator uses to split Tailwind's families, and a tinted grey is still a grey.
  */
 const NEUTRAL_CHROMA_MAX = 0.05
 
 /**
- * Build a ramp from one colour.
- *
- * Hue is held fixed and lightness walks an averaged Tailwind ladder, with
- * chroma scaled by that ladder's own curve so the result carries the most
- * colour where a real palette does. Steps that leave sRGB give up chroma rather
- * than lightness — see `clampToGamut` — which keeps the ladder monotonic in the
- * one dimension the ramp exists to express.
- *
- * The seed's own lightness is deliberately discarded. A ramp seeded with a very
- * pale colour that honoured it would have no dark end, and every surface built
- * on that role would be unreadable; taking hue and chroma and re-walking the
- * ladder is what makes "paste any colour" a safe offer.
- *
- * Which ladder it walks is chosen by the seed's chroma, because Tailwind's greys
- * sit markedly darker through the middle than its colours do. Getting this wrong
- * is not cosmetic: the neutral ramp is where every surface and text weight comes
- * from, so a grey on the chromatic ladder produces body text that cannot reach
- * 4.5:1 against its own background.
+ * Holds hue and walks an averaged Tailwind ladder for lightness; steps outside sRGB give up
+ * chroma, not lightness. The seed's lightness is discarded so a pale seed still gets a dark end.
+ * On the chromatic ladder a grey would give body text that cannot reach 4.5:1.
  */
 export function rampFromSeed(seed: string): RampSteps | null {
   const parsed = parseColor(seed)
@@ -102,13 +73,9 @@ export function isTailwindPalette(name: string): boolean {
 }
 
 /**
- * Resolve a spec to eleven values, or null when it cannot be resolved — an
- * unparseable seed, or a palette name that is not Tailwind's.
- *
- * Null rather than a fallback ramp on purpose. A malformed override that
- * silently resolved to some default would leave the user staring at a
- * colour they did not choose with nothing on screen explaining why; the caller
- * gets the null and says so.
+ * Resolves a spec to eleven values, or null for an unparseable seed or a palette name that is not
+ * Tailwind's. Null is deliberate: a silent fallback would show a colour nobody chose with nothing
+ * explaining why, so the caller reports it.
  */
 export function resolveRamp(spec: RampSpec): RampSteps | null {
   switch (spec.mode) {
@@ -122,13 +89,10 @@ export function resolveRamp(spec: RampSpec): RampSteps | null {
 }
 
 /**
- * Read a spec back out of a resolved ramp, so the editor can open on the mode
- * the user last used rather than always on `custom`.
- *
- * An exact match against a Tailwind ramp reports `palette`; a ramp that matches
- * what its own 500 would derive reports `seed`. Both comparisons are on the
- * canonical `oklch()` string, which is why `formatOklch` exists — comparing
- * colours structurally would make two spellings of the same colour a mismatch.
+ * Reads a spec back from a resolved ramp so the editor reopens on the last mode used. An exact
+ * Tailwind match reports `palette`, and a ramp its own 500 would derive reports `seed`; both
+ * compare canonical `oklch()` strings from `formatOklch`, so two spellings of one colour still
+ * match.
  */
 export function describeRamp(steps: RampSteps): RampSpec {
   for (const [name, palette] of Object.entries(TAILWIND_PALETTES)) {

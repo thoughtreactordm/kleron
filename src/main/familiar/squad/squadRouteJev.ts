@@ -1,8 +1,6 @@
-// familiar/squad/squadRouteJev.ts — asking Jev which Familiar takes a card or a
-// message (spec-familiar-squad R9, U29). One `choice` over the candidates,
-// each option a Familiar's outcome line, with your past routing answers as
-// few-shot examples. `SquadRouting.ts` decides what to do with the answer:
-// claim above the confidence threshold, else ask you. Electron-free.
+// Asks Jev which Familiar takes a card or a message: one `choice` over the candidates, each option
+// a Familiar's outcome line, with past routing answers as few-shot examples. `SquadRouting.ts`
+// acts on the answer: claim above the confidence threshold, else ask you. Electron-free.
 
 import type {
   DecisionAnswer,
@@ -54,13 +52,12 @@ export function routeQuestion(
   }
 }
 
-/** How many of your routing answers Jev sees as examples (U29): newest first. */
+/** How many of your routing answers Jev sees as examples: newest first. */
 export const ROUTING_EXAMPLES = 10
 
 /**
- * Minimum per-attempt timeout for Squad Familiar routing (WS52-4): Jev's slow
- * mode runs 5–18 s, so the 1500 ms interactive default would spuriously time out
- * and raise manual `route` asks.
+ * Minimum per-attempt timeout for Squad Familiar routing: Jev's slow mode runs 5–18 s, so the 1500
+ * ms interactive default would spuriously time out and raise manual `route` asks.
  */
 export const SQUAD_ROUTE_MIN_TIMEOUT_MS = 15_000
 
@@ -76,9 +73,8 @@ function cardLine(c: { title: string; workstream?: string; labels?: string[] }):
 }
 
 /**
- * The card as Jev reads it: your past routing answers as few-shot examples
- * (U29), each mapped to the option you picked, then the card's title,
- * workstream and labels, then its body cut to fit.
+ * The card as Jev reads it: your past routing answers as few-shot examples, each mapped to the
+ * option you picked, then the card's title, workstream and labels, then its body cut to fit.
  */
 export function routeState(
   card: RoutingCard,

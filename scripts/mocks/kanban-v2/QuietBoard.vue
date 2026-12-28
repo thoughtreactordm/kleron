@@ -1,6 +1,5 @@
 <template>
   <div class="flex h-full flex-col gap-3 p-4">
-    <!-- Mock controls (not product UI) -->
     <div class="type-supporting flex items-center gap-3 text-muted">
       <span class="font-semibold text-default">Kanban v2: quiet cards</span>
       <UFieldGroup size="xs">

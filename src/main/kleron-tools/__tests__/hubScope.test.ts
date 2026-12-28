@@ -3,9 +3,8 @@ import { tmpdir } from 'os'
 import { join } from 'path'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
-// WS35-21 / spec-hub H30–H33: a Hub chat names the space every board, wiki and
-// workstream call acts on, never falls back to the visible space, can't delete,
-// and reads inactive spaces straight from their files.
+// A Hub chat names the space every board, wiki and workstream call acts on, never falls back to
+// the visible space, can't delete, and reads inactive spaces straight from their files.
 
 vi.mock('electron', () => ({
   app: { getPath: () => tmpdir(), getVersion: () => '0.0.0-test' },

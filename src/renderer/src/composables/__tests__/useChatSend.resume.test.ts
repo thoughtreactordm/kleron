@@ -64,7 +64,6 @@ function holdSessionStart(h: ApiMock): () => void {
   return () => release()
 }
 
-/** The prompt text of the first message sent to the agent. */
 function sentPrompt(h: ApiMock): string {
   return (h.api.claudeStreamSendUser as Mock).mock.calls[0]?.[1] as string
 }
@@ -132,8 +131,8 @@ describe('useChatSend: first send into a session that has to be restarted', () =
     expect(h.api.claudeStreamSendUser).toHaveBeenCalledWith(CONV, 'resent question', undefined)
   })
 
-  // Only a Stop drops the turn. A bubble closed by anything else during setup
-  // (a late event from the session that died) used to drop it silently too.
+  // Only a Stop drops the turn. A bubble closed by anything else during setup (a late event from
+  // the session that died) must not drop it silently.
   it('still sends when the bubble closed during setup without a Stop', async () => {
     const releaseStart = holdSessionStart(h)
 
@@ -203,12 +202,10 @@ describe('useChatSend: first send into a session that has to be restarted', () =
     expect(prompt).toContain('earlier answer')
   })
 
-  // Regression tests for Muse resume behavior
   it('does not inject history when Muse resumes and session ID is the same', async () => {
     vi.spyOn(chat, 'agentConfigFor').mockReturnValue(MUSE)
     chat.getChatSessionFor(CONV).sessionIds = { muse: 'muse-sess-1', museAgentId: MUSE.id }
     h.api.claudeStreamStart = vi.fn(async () => {
-      // Simulate Muse reporting the same session ID as resumeSessionId
       h.emitParserEvent(
         streamEvent('agent:started', streamTerminal(CONV), { sessionId: 'muse-sess-1' })
       )

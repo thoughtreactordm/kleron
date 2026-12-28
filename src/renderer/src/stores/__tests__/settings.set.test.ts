@@ -5,8 +5,8 @@ import { notifyError } from '@renderer/utils/notifyError'
 
 vi.mock('@renderer/utils/notifyError', () => ({ notifyError: vi.fn() }))
 
-// WS26-2: set() owns its failure report, so the ~300 callers that `void` it or
-// bind it to a v-model setter never drop a rejection.
+// set() owns its failure report, so the ~300 callers that `void` it or bind it to a v-model setter
+// never drop a rejection.
 
 const settingsSet = vi.fn()
 

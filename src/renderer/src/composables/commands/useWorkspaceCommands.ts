@@ -7,19 +7,9 @@ import { openSettingsAt } from '../openSettingsAt'
 import { notifyError } from '@renderer/utils/notifyError'
 
 /**
- * Workspace command palette + File-menu wiring (WS19-16).
- *
- * The three folder-management ops (add / remove / switch active repo) and the
- * two workspace-file ops (save-as / open) are exposed as headless helpers so the
- * command palette and the TopMenu File menu drive the same code. Feedback is via
- * toast because both entry points dismiss before the op resolves.
- *
- * Remove-folder and switch-active-repo have no headless flow of their own —
- * choosing *which* folder is a per-row decision — so they open the Project
- * Picker, where those actions live on each folder row.
- *
- * The headless helpers report their own failures and never reject, so the
- * palette, the File menu and `@click` bindings may call them without a catch.
+ * Headless helpers shared by the palette and the File menu. They report by toast (both dismiss
+ * before the op resolves) and never reject, so callers need no catch. Remove-folder and
+ * switch-active-repo open the Project Picker, where each folder row has those actions.
  */
 
 /** True (and warns) when no project/workspace is open — callers should bail. */
@@ -33,7 +23,7 @@ function noWorkspace(): boolean {
   return true
 }
 
-/** Multi-folder workspaces are allowed (WS24-10, `workspaces.enabled`). */
+/** Multi-folder workspaces are allowed unless `workspaces.enabled` is set to false. */
 export function workspacesEnabled(): boolean {
   return useSettingsStore().get('workspaces.enabled') !== false
 }

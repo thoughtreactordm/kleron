@@ -1,24 +1,8 @@
 #!/usr/bin/env node
 /* eslint-disable @typescript-eslint/no-require-imports, @typescript-eslint/explicit-function-return-type */
-// =============================================================================
-// Do the packaged language servers actually boot?
-// =============================================================================
-// `afterPack` proves the dependency closure is on disk. This proves the servers
-// run: each one is started from the packaged tree and has to answer a real LSP
-// `initialize`. A missing module shows up as `Cannot find module` on stderr
-// instead of as a silent "no IntelliSense" bug report weeks later.
-//
-// The tree is copied to a temp directory first, and that is not a detail —
-// running it in place under `dist/` FALSE-PASSES. `dist/` sits inside the repo,
-// so Node's upward `node_modules` walk from
-// `…/app.asar.unpacked/node_modules/@vue/typescript-plugin` escapes into the
-// repo's own `node_modules` and resolves everything the package was missing.
-// A copy under /tmp is what an installed app actually looks like.
-//
-//   npm run smoke:lsp                      # newest build for this platform
-//   npm run smoke:lsp -- <path>            # a specific build or app.asar.unpacked
-//   npm run smoke:lsp -- --keep            # leave the temp tree for poking at
-// =============================================================================
+// Proves the packaged language servers boot, not just that their files exist: each must answer an
+// LSP initialize. The tree is copied to a temp dir because running under dist/ false-passes:
+// Node's upward node_modules walk escapes into the repo's own node_modules.
 const { spawn } = require('child_process')
 const fs = require('fs')
 const os = require('os')
@@ -28,11 +12,6 @@ const { pathToFileURL } = require('url')
 const PROJECT_DIR = path.join(__dirname, '..')
 const REQUEST_TIMEOUT_MS = 60_000
 
-// ---------------------------------------------------------------------------
-// Finding the packaged tree
-// ---------------------------------------------------------------------------
-
-/** Every `app.asar.unpacked` under `root`, breadth-first, bounded in depth. */
 function findUnpackedTrees(root, maxDepth = 6) {
   const found = []
   let level = [root]
@@ -62,7 +41,6 @@ function findUnpackedTrees(root, maxDepth = 6) {
   return found
 }
 
-/** The build directory matching the host platform, preferred over any other. */
 function preferHostPlatform(trees) {
   const marker =
     process.platform === 'darwin' ? 'mac' : process.platform === 'win32' ? 'win' : 'linux'
@@ -90,10 +68,6 @@ function resolveUnpackedTree(target) {
   return preferHostPlatform(trees)
 }
 
-// ---------------------------------------------------------------------------
-// Isolating it
-// ---------------------------------------------------------------------------
-
 /**
  * A `node_modules` above the staging directory would resolve everything the
  * packaged tree is missing, which is precisely the failure this test exists to
@@ -117,11 +91,9 @@ function assertNoAncestorNodeModules(dir) {
 }
 
 function stagePackagedTree(unpackedTree) {
-  // Windows Node ignores TMPDIR (os.tmpdir() reads TEMP/TMP there), so honor an
-  // explicit TMPDIR first — otherwise a home-directory node_modules above TEMP
-  // trips the guard below even when the user pointed TMPDIR elsewhere. Guard
-  // TMPDIR with existsSync: POSIX shells on Windows export TMPDIR=/tmp even
-  // when C:\tmp does not exist. KLERON_SMOKE_TMPDIR wins over everything.
+  // os.tmpdir() reads TEMP/TMP on Windows, so honor an explicit TMPDIR first or a home-directory
+  // node_modules above TEMP trips the guard. POSIX shells on Windows export TMPDIR=/tmp even when
+  // it is missing, hence existsSync. KLERON_SMOKE_TMPDIR wins over everything.
   const tmpBase =
     process.env.KLERON_SMOKE_TMPDIR ||
     (process.env.TMPDIR && fs.existsSync(process.env.TMPDIR) ? process.env.TMPDIR : os.tmpdir())
@@ -134,16 +106,11 @@ function stagePackagedTree(unpackedTree) {
   return { stagingRoot, modulesDir: path.join(destination, 'node_modules') }
 }
 
-// ---------------------------------------------------------------------------
-// Talking LSP
-// ---------------------------------------------------------------------------
-
 function encode(message) {
   const body = Buffer.from(JSON.stringify(message), 'utf8')
   return Buffer.concat([Buffer.from(`Content-Length: ${body.length}\r\n\r\n`, 'ascii'), body])
 }
 
-/** Pulls whole `Content-Length`-framed messages out of a growing buffer. */
 function createDecoder(onMessage) {
   let buffer = Buffer.alloc(0)
 
@@ -173,11 +140,8 @@ function createDecoder(onMessage) {
 }
 
 /**
- * Boot a server and wait for its `initialize` result.
- *
- * Run through plain Node rather than the packaged Electron binary: what is
- * under test is module resolution inside the copied tree, and production's
- * `ELECTRON_RUN_AS_NODE` launch resolves modules identically.
+ * Runs through plain Node, not the packaged Electron binary: the test is module resolution inside
+ * the copied tree, and production's ELECTRON_RUN_AS_NODE launch resolves modules identically.
  */
 function initializeServer({ args, cwd, initializationOptions }) {
   return new Promise((resolve, reject) => {
@@ -271,10 +235,6 @@ function loadTypescriptPlugin(modulesDir, cwd) {
     })
   })
 }
-
-// ---------------------------------------------------------------------------
-// The checks
-// ---------------------------------------------------------------------------
 
 function describeCapabilities(result) {
   const count = Object.keys(result?.capabilities ?? {}).length

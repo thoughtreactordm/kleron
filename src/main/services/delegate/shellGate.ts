@@ -144,10 +144,7 @@ export function answerShellHook(
   return codec.format(gateShellCommand(input.request, ctx))
 }
 
-/**
- * Fail-open shell check hook answer (C7) for PreToolUse (Claude, Codex) and
- * beforeShellExecution (Cursor). Unreadable payloads allow the call.
- */
+/** A cost guard, not a security gate, so an unreadable payload allows the call. */
 export function answerShellCheckHook(
   wire: ShellHookWire,
   payload: unknown,
@@ -197,11 +194,9 @@ export function agyHookAnswer(decision: AgyHookDecision, reason?: string): strin
 export const AGY_HOOK_PASS = agyHookAnswer('ask')
 
 /**
- * agy's hook wire is camelCase with capitalised args, and `conversationId` is the ACP
- * `sessionId`.
- * A gate allow answers `ask`, not `allow`, which would skip the user's deny rules.
- * Calls use the names of agy's ACP permission requests, so a request raised after `ask` gets the
- * hook's verdict from the ledger.
+ * The hook wire is camelCase with capitalised args, and `conversationId` is the ACP `sessionId`. A
+ * gate allow answers `ask`, not `allow`, which would skip the user's deny rules. Calls use agy's
+ * ACP request names, so a request raised after `ask` gets the hook's verdict from the ledger.
  */
 const AGY_PRETOOLUSE_CODEC: ToolHookCodec = {
   parse(payload) {
@@ -268,8 +263,7 @@ function agyGateCall(
 
 /**
  * agy's `default` mode asks before a write only in a trusted folder, so the hook forces one
- * permission request per write there. Configured shell checks (C7) run first across every mode,
- * before the non-`default` early return. An unknown mode counts as `default`.
+ * permission request per write there. The configured-checks block runs first, in every mode. An unknown mode counts as `default`.
  */
 export function agyChatHookAnswer(
   payload: unknown,
@@ -419,7 +413,7 @@ export function answerToolHook(wire: GateHookWire, payload: unknown, gate: ToolG
 
 export const SHELL_GATE_URL_ENV = 'KLERON_SHELL_GATE_URL'
 
-/** When set to `'1'`, the relay fails open (wire pass answer) instead of refusing on errors. */
+/** `'1'` makes the relay allow the call on an error instead of refusing it. */
 export const SHELL_GATE_FAIL_OPEN_ENV = 'KLERON_SHELL_GATE_FAIL_OPEN'
 
 const GATE_UNREACHABLE =
@@ -429,7 +423,6 @@ export function shellHookRefusal(wire: GateHookWire): string {
   return TOOL_HOOK_CODECS[wire].format({ allow: false, reason: GATE_UNREACHABLE })
 }
 
-/** The wire's no-opinion / allow stdout when a fail-open hook cannot reach Kleron. */
 export function shellHookPass(wire: GateHookWire): string {
   return TOOL_HOOK_CODECS[wire].pass
 }
@@ -439,10 +432,9 @@ export const GATE_WIRE_HEADER = 'x-kleron-hook-wire'
 const RELAY_DEADLINE_MS = 10_000
 
 /**
- * Runs on Electron's own binary, so it needs no Node on PATH. By default any failure prints the
- * wire's refusal, because every CLI treats a crashed or silent hook as an allow. Cost-guard hooks
- * set `KLERON_SHELL_GATE_FAIL_OPEN=1` so an unreachable Kleron allows the call instead.
- * A workspace wire (agy) with no URL variable set is the user's own CLI and answers "no opinion".
+ * Runs on Electron's binary, so it needs no Node on PATH. A failure prints the wire's refusal,
+ * since CLIs treat a crashed or silent hook as an allow, unless the hook is set to fail open. A
+ * workspace wire (agy) with no URL set is the user's own CLI and answers "no opinion".
  */
 export function shellHookScriptSource(): string {
   const wires: GateHookWire[] = [
@@ -511,8 +503,7 @@ function quoteArg(arg: string): string {
 /**
  * Cursor's agent shell unsets `ELECTRON_RUN_AS_NODE` before every command. Without it
  * `process.execPath` is the packaged app, and on macOS each shell attempt opens a new Kleron
- * window.
- * `/usr/bin/env` sets it on the exec itself, and the payload on stdin still reaches the script.
+ * window. `/usr/bin/env` sets it on the exec itself; stdin still reaches the script.
  */
 export function shellHookCommand(execPath: string, scriptPath: string, wire: GateHookWire): string {
   const invocation = `${quoteArg(execPath)} ${quoteArg(scriptPath)} ${wire}`
@@ -521,9 +512,8 @@ export function shellHookCommand(execPath: string, scriptPath: string, wire: Gat
 }
 
 /**
- * Windows `.cmd` wrapper that re-sets `ELECTRON_RUN_AS_NODE=1` before running
- * Electron as Node. Cursor strips `ELECTRON_RUN_AS_NODE` from its hook shell,
- * which would otherwise launch a second Kleron GUI window on Windows.
+ * Cursor strips `ELECTRON_RUN_AS_NODE` from its hook shell, which on Windows would open a second
+ * Kleron window, so the wrapper sets it again.
  */
 export function windowsElectronCmdWrapper(execPath: string, scriptPath: string): string {
   const esc = (p: string): string => p.replace(/%/g, '%%')

@@ -108,7 +108,7 @@ export class SquadPings {
       title: `${name}: ${what}${where}`,
       body: event === 'brief' ? undefined : job.title,
 
-      // N7: the push names the Familiar and the space, never the job's title.
+      // The push names the Familiar and the space, never the job's title.
       push: { title: `${name}${where}`, message: `${what}.`, tags: ['white_check_mark'] },
       target: { kind: 'familiar', familiar: job.familiar, open: 'thread' }
     })
@@ -186,7 +186,7 @@ export class SquadPings {
       title: `${name}: ${count} items need you${where}`,
       body: `${count} items waiting in Needs you.`,
 
-      // N7: names only the Familiar, space, and count — never job or target titles.
+      // Names only the Familiar, space, and count, never job or target titles.
       push: {
         title: `${name}${where}`,
         message: `${name}${where}: ${count} items waiting in Needs you.`,

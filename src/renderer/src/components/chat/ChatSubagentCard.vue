@@ -103,7 +103,6 @@
       </div>
     </div>
 
-    <!-- Always-visible reply / activity preview strip -->
     <div
       v-if="hasPreview"
       class="border-t border-muted px-2.5 py-1.5"
@@ -247,13 +246,9 @@ import { subagentProgress, type SubagentSpec } from '@renderer/composables/useSu
 import type { BackgroundTask, SubagentStep } from '@shared/streamEvents'
 
 /**
- * Renders one spawned subagent — a Claude native `Agent`/`Task` child, an
- * Antigravity `invoke_subagent` child, or a `kleron_delegate` job — as an
- * expandable card: prompt the parent gave it, live status/duration, its own
- * activity, and its final result. `task` is the correlated live/retained
- * `BackgroundTask` from the background-tasks store when available; `spec` is
- * always available (parsed straight from the persisted tool-use input), so a
- * reload that lost the live task still shows what was asked, tagged "untracked".
+ * Expandable card for one spawned subagent (Claude Agent/Task, Antigravity invoke_subagent,
+ * kleron_delegate). `spec` comes from the persisted tool-use input, so a reload still shows the
+ * ask (tagged untracked); `task` is the live or retained BackgroundTask when found.
  */
 const props = defineProps<{
   spec: SubagentSpec
@@ -399,10 +394,9 @@ function openInDrawer(): void {
   }
 }
 
-// Settings → Chat → "Expand Subagents by Default" owns the starting state AND
-// whether a card pops open when its subagent starts running. With it off, a
-// card the user collapsed mid-run must stay collapsed — the old unconditional
-// auto-open on `running` re-expanded every card as siblings came alive.
+// Settings → Chat → "Expand Subagents by Default" sets the starting state and whether a card opens
+// when its subagent starts running. With it off, a card the user collapsed mid-run stays
+// collapsed.
 const settingsStore = useSettingsStore()
 const expandByDefault = settingsStore.get('chat.subagents.expandByDefault') as boolean
 const isOpen = ref(expandByDefault)
@@ -418,11 +412,8 @@ function toggleOpen(): void {
   isOpen.value = !isOpen.value
 }
 
-// Command palette "Expand/Collapse all subagents" for the focused chat — see
-// `chat:expand-all-subagents` / `chat:collapse-all-subagents` in
-// useAgentCommands.ts. The store bumps a per-conversation nonce so this fires
-// even when `expanded` repeats (e.g. collapse, collapse again); after it
-// fires, a manual click on this card's own header is honoured as usual.
+// The store bumps a per-conversation nonce so this fires even when `expanded` repeats (collapse,
+// then collapse again). A manual click on the card's header still works after it fires.
 const backgroundTasksStore = useBackgroundTasksStore()
 watch(
   () => backgroundTasksStore.subagentExpandSignal(conversationId.value)?.nonce,

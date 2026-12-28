@@ -1,6 +1,5 @@
 <template>
-  <!-- One squad ask in Needs you (spec-familiar-squad R23, U2), answered in
-       place. The row opens the job's chat when it has one. -->
+  <!-- One squad ask in Needs you, answered in place. The row opens the job's chat when it has one. -->
   <div class="flex flex-col">
     <component
       :is="ask.job?.chatId ? UButton : 'div'"
@@ -63,7 +62,6 @@
       </p>
 
       <div class="flex flex-wrap gap-1.5">
-        <!-- route: the app asks who takes the card -->
         <template v-if="ask.ask.kind === 'route'">
           <UButton
             v-for="f in ask.options"
@@ -181,8 +179,7 @@
           />
         </template>
 
-        <!-- U17's ways out, once the job really is stuck; a running job's own
-             note is just read. -->
+        <!-- The ways out, once the job really is stuck; a running job's own note is just read. -->
         <SquadStuckActions
           v-else-if="ask.ask.kind === 'stuck' && ask.job?.state === 'stuck'"
           :job="ask.job"
@@ -338,7 +335,6 @@ const context = computed(() =>
     .filter(Boolean)
     .join(' · ')
 )
-/** A post's draft, the card a hand-off would file, or a memory's body. */
 const quote = computed(() => {
   const a = props.ask.ask
   if (a.kind === 'memory') return a.entry.body ?? null
@@ -369,8 +365,6 @@ function act(action: 'do' | 'dismiss'): Promise<boolean> {
   const what = action === 'dismiss' ? 'dismiss that' : (VERB[props.ask.ask.kind] ?? 'do that')
   return run(action, `Couldn't ${what}`, () => squad.actOnAsk(props.ask.id, action))
 }
-
-// ── post: Send, Edit, Dismiss ────────────────────────────────────────────────
 
 const editing = ref(false)
 const draft = ref('')

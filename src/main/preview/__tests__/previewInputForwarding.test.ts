@@ -33,7 +33,6 @@ describe('PreviewViewHost input forwarding (WS56-8)', () => {
 
     expect(shouldForwardPreviewInput(input({ key: 'i', code: 'KeyI', meta: true }))).toBe(true)
     expect(shouldForwardPreviewInput(input({ key: 'k', code: 'KeyK', meta: true }))).toBe(true)
-    // Option+R / Option+T / Option+W on macOS
     const optReload = input({ key: '®', code: 'KeyR', meta: true, alt: true })
     expect(shouldForwardPreviewInput(optReload)).toBe(true)
     expect(forwardedPreviewKeyCode(optReload)).toBe('r')

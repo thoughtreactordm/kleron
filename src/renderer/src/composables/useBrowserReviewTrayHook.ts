@@ -1,12 +1,6 @@
-// =============================================================================
-// Browser Review Tray Handoff Hook (WS66-3 → WS66-4 unified seam)
-// =============================================================================
-// Backed directly by `useBrowserReviewTrayStore` when no custom handler is
-// registered, so Accessibility findings appear inside the Review Tray with
-// live deduplication, "In Tray" badges, and full structured dispatch. If a
-// caller explicitly registers an external handler (e.g. unit tests), the
-// legacy queue + drain path stays supported.
-// =============================================================================
+// Backed by `useBrowserReviewTrayStore` when no custom handler is registered, so Accessibility
+// findings get live deduplication, In Tray badges and structured dispatch. An externally
+// registered handler (e.g. unit tests) keeps the legacy queue and drain path.
 
 import { computed, ref, toValue, type ComputedRef, type MaybeRefOrGetter } from 'vue'
 import type { A11yFinding, A11yImpact, A11ySourceBinding } from '@shared/preview/insights'

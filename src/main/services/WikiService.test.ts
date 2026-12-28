@@ -34,8 +34,6 @@ describe('WikiService', () => {
   }
   const docPath = (name: string): string => path.join(vaultDir(), `${name}.md`)
 
-  // ── Wikilink regex (single source of truth) ─────────────────────────────────
-
   describe('wikilink regex', () => {
     it('matches all four link forms', () => {
       const text = 'See [[plain]], [[target|alias]], [[doc#heading]] and [[doc#heading|the alias]].'
@@ -56,8 +54,6 @@ describe('WikiService', () => {
       expect(b.lastIndex).toBe(0)
     })
   })
-
-  // ── CRUD ─────────────────────────────────────────────────────────────────────
 
   describe('create', () => {
     it('lazily creates the vault on first write (not on read)', async () => {
@@ -206,8 +202,6 @@ describe('WikiService', () => {
     })
   })
 
-  // ── Path-traversal guard ──────────────────────────────────────────────────────
-
   describe('path-traversal rejection', () => {
     it('rejects names that escape the vault on read/create/update', async () => {
       await expect(svc.read('../../etc/passwd')).rejects.toThrow(/escapes the vault/)
@@ -224,8 +218,6 @@ describe('WikiService', () => {
     })
   })
 
-  // ── Link extraction ───────────────────────────────────────────────────────────
-
   describe('link index — extraction', () => {
     it('extracts alias and heading link forms from a doc body', async () => {
       await svc.create({ title: 'Target' })
@@ -240,8 +232,6 @@ describe('WikiService', () => {
       expect(backlinks[0].links[1].heading).toBe('section')
     })
   })
-
-  // ── Resolution precedence ─────────────────────────────────────────────────────
 
   describe('link resolution — precedence tiers', () => {
     it('tier 1: resolves a wiki filename', async () => {
@@ -326,8 +316,6 @@ describe('WikiService', () => {
     })
   })
 
-  // ── Backlinks across wiki + board ──────────────────────────────────────────────
-
   describe('backlinks', () => {
     it('collects backlinks from both wiki docs and board cards', async () => {
       const target = await svc.create({ title: 'Hub' })
@@ -346,8 +334,6 @@ describe('WikiService', () => {
     })
   })
 
-  // ── Full link map ───────────────────────────────────────────────────────────────
-
   describe('buildLinkIndex', () => {
     it('produces forward, reverse and broken maps', async () => {
       const a = await svc.create({ title: 'A', body: 'go to [[b]] and [[ghost]]' })
@@ -362,8 +348,6 @@ describe('WikiService', () => {
       expect(index.broken[aId]).toEqual(['ghost'])
     })
   })
-
-  // ── Incremental index update ───────────────────────────────────────────────────
 
   describe('incremental index update', () => {
     it('reflects a single new file via indexFile without a full rebuild', async () => {
@@ -396,8 +380,6 @@ describe('WikiService', () => {
     })
   })
 
-  // ── Search ───────────────────────────────────────────────────────────────────────
-
   describe('search', () => {
     it('scores title matches above body matches and returns excerpts', async () => {
       await svc.create({ title: 'Caching Strategy', body: 'A note about nothing in particular.' })
@@ -416,8 +398,6 @@ describe('WikiService', () => {
       expect(await svc.search('   ')).toEqual([])
     })
   })
-
-  // ── Autocomplete index ─────────────────────────────────────────────────────────
 
   describe('getIndex', () => {
     it('lists both wiki docs and board cards as { name, title, kind }', async () => {

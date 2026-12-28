@@ -1,17 +1,7 @@
 /**
- * The Hub's Needs you list (spec-hub H7): every unresolved item that waits on
- * you, in every live space, oldest first. The masthead's "N need you" badge
- * counts the same list, and the strip's tiles, the logo and the Spaces menu
- * read it per space (`useNeedsYouBySpace`).
- *
- * The source is the stores: pending permission and question cards in each
- * live space's chats (the Kleron MCP's `kleron_ask_user` and plan reviews
- * arrive as those cards too), and the squad's open asks (spec-familiar-squad
- * R23; there is no separate Familiar inbox). An item leaves the list when its
- * card or ask is resolved, not when it is seen.
- *
- * Permission prompts and squad asks are answered right in the list (H36); a
- * question or a plan review opens its space, since it needs the thread.
+ * The Hub's Needs you list: every unresolved permission or question card and squad ask in every
+ * live space, oldest first. An item leaves when it is resolved, not when seen. Permission prompts
+ * and squad asks are answered inline; questions and plan reviews open their space.
  */
 import { computed, type ComputedRef } from 'vue'
 import { useChatStore } from '@renderer/stores/chat'
@@ -29,7 +19,7 @@ export type NeedsYouTarget =
   | { kind: 'conversation'; conversationId: string; toolName: string }
   | { kind: 'squad'; ask: SquadAskView }
 
-/** An answer the list offers inline (H36). */
+/** An answer the list offers inline. */
 export type NeedsYouAction = 'allow' | 'deny'
 
 export interface NeedsYouItem extends SpaceAttention {
@@ -89,10 +79,9 @@ function useChatAttention(): ComputedRef<NeedsYouItem[]> {
 }
 
 /**
- * The squad's open asks (R23, U2), each credited to its job's space (a route
- * ask to its card's). An ask whose job is gone is listed but credited nowhere.
- * They are listed for every space, live or not, so the Hub's count matches
- * the Familiar tiles'.
+ * The squad's open asks, listed for every space, live or not, so the Hub's count matches the
+ * Familiar tiles'. Each is credited to its job's space (a route ask to its card's); an ask whose
+ * job is gone is listed but credited nowhere.
  */
 function useSquadAttention(): ComputedRef<NeedsYouItem[]> {
   const squad = useSquadStatusStore()
@@ -113,10 +102,9 @@ function useSquadAttention(): ComputedRef<NeedsYouItem[]> {
 }
 
 /**
- * Every live space's items, keyed by space, oldest first. A chat belongs to
- * the space whose list it was loaded from; one not recorded yet (a brand-new
- * thread) is the shown space's. Hub chats are left out: the Hub is on screen
- * whenever they are.
+ * Every live space's items, keyed by space, oldest first. A chat belongs to the space whose list
+ * it was loaded from, or the shown space if not recorded yet. Hub chats are left out, since the
+ * Hub is on screen whenever they are.
  */
 export function useNeedsYouBySpace(): ComputedRef<Map<SpaceId, NeedsYouItem[]>> {
   const chatAttention = useChatAttention()

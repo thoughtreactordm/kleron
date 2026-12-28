@@ -33,7 +33,6 @@ export interface ChatMode {
   reset: () => void
   chip: (agent: AgentConfig) => void
   unchip: () => void
-  /** Kick the chipped agent off on `prompt`. */
   run: (prompt: string) => Promise<void>
   groups: (query: string) => PaletteGroup[]
 }

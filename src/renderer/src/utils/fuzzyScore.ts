@@ -27,10 +27,9 @@ export function fuzzyScore(query: string, text: string): number {
 const FUZZY_SEPARATORS = /[/\-_.\s]+/g
 
 /**
- * Separator-tolerant fuzzy match for short identifiers and labels (e.g.
- * `w52`, `w5/2`, or `ws-52` all matching `WS52` / `WS52-4`). Falls back to
- * stripping separator characters from the query and matching against both the
- * raw text and its separator-stripped form.
+ * Separator-tolerant fuzzy match for short identifiers and labels, so `w52`, `w5/2` and `ws-52`
+ * all match `WS52`. Falls back to matching the query with separators stripped against both the raw
+ * and stripped text.
  */
 export function fuzzyScoreLoose(query: string, text: string): number {
   if (!query) return 1
@@ -49,10 +48,9 @@ export function fuzzyScoreLoose(query: string, text: string): number {
 }
 
 /**
- * Score a multi-term query (whitespace-separated, ANDed across terms) against
- * structured fields using separator-tolerant fuzzy matching, with optional
- * substring-only fields (such as long card bodies or ULIDs) that shouldn't
- * accept loose subsequences. Returns 0 on miss or the summed best score.
+ * Scores a whitespace-separated query, ANDed across terms, against structured fields with
+ * separator-tolerant matching. Substring-only fields, such as long bodies or ULIDs, don't accept
+ * loose subsequences. Returns 0 on a miss, else the summed best score.
  */
 export function fuzzyMatchTerms(
   query: string,

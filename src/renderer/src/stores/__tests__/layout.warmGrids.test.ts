@@ -9,11 +9,9 @@ import { atHub } from '@renderer/composables/hubState'
 import type { SpaceGrid } from '@renderer/composables/spaceGrids'
 import type { SpaceId } from '@shared/spaces'
 
-// WS35-12 (spec-hub H21): each warm space has its own grid and Dockview API.
-// Switching shows the incoming grid (warm: no rebuild) and freezes the one
-// left; an evicted grid is rebuilt when its space is shown again. One
-// scenario: the space lifecycle's callbacks are module-level, so a second
-// store in this file would answer the same switches.
+// Each warm space has its own grid and Dockview API. Switching shows the incoming grid without a
+// rebuild and freezes the one left; an evicted grid is rebuilt on its next show. One scenario per
+// file: lifecycle callbacks are module-level.
 
 const A = { path: '/projects/a', name: 'a' }
 const B = { path: '/projects/b', name: 'b' }
@@ -155,7 +153,7 @@ describe('layout store — a grid per warm space', () => {
     layout.detachGrid(ID_B, b.api)
     expect(dockviewApi.value).toBe(a.api)
 
-    // A shown warm grid has nothing to wait for (WS35-13).
+    // A shown warm grid has nothing to wait for.
     expect(layout.hasGrid(ID_A)).toBe(true)
     let warmReady = false
     void layout.whenGridRestored(ID_A).then(() => (warmReady = true))

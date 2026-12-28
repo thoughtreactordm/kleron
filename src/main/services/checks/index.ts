@@ -1,11 +1,6 @@
-// =============================================================================
-// Check runner — production wiring (WS43-7)
-// =============================================================================
-// Binds the Electron-free `CheckRunner` to the real world: commands run in a
-// shell with the login-shell PATH (WS22 platform layer), each in its own
-// process group so a kill takes the tree; runs persist to the project chat.db;
-// unreadable output is summarised by a tool-less cheap delegate.
-// =============================================================================
+// Binds the Electron-free CheckRunner to the real world. Commands run in a shell with the
+// login-shell PATH, each in its own process group so a kill takes the tree. Runs persist to the
+// project chat.db; unreadable output is summarised by a tool-less cheap delegate.
 
 import { app } from 'electron'
 import fs from 'fs'
@@ -49,10 +44,9 @@ function checkEnv(): Record<string, string> {
 }
 
 /**
- * The program a command starts with, resolved on the login-shell PATH, so a
- * missing tool reads "not found on PATH" instead of a shell's exit 127.
- * Skipped on Windows (cmd.exe built-ins and PATHEXT shims) and for anything
- * the shell, not PATH, resolves: built-ins, `VAR=x cmd`, quoted or `./` words.
+ * Resolves a command's first word on the login-shell PATH, so a missing tool reads 'not found on
+ * PATH' instead of exit 127. Skipped on Windows (cmd.exe built-ins, PATHEXT shims) and for words
+ * the shell resolves itself: built-ins, VAR=x cmd, quoted or ./ words.
  */
 function resolveProgram(command: string): string | null | undefined {
   if (isWindows()) return undefined
@@ -114,7 +108,10 @@ export const checkRunner = new CheckRunner({
   summarize
 })
 
-/** Where a project's checks run when no worktree is named: the visible space's active repo, else the PM root (K46). */
+/**
+ * Where a project's checks run when no worktree is named: the visible space's active repo, else
+ * the PM root.
+ */
 export function checkoutDirOf(pmRoot: string): string {
   return (pmRoot === getPmRoot() ? getActiveRepoPath() : null) ?? pmRoot
 }

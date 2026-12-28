@@ -1,16 +1,7 @@
-// =============================================================================
-// rustfmt
-// =============================================================================
-// What is left of `RustLanguageService` after WS15-8. Everything else it did —
-// completions, hover, definitions, references, symbols, diagnostics, and the
-// hand-rolled JSON-RPC transport underneath them — is now rust-analyzer running
-// under `LanguageServerManager` alongside the TypeScript and Vue servers.
-//
-// Formatting stayed behind because it never went through the language server:
-// rust-analyzer's `textDocument/formatting` shells out to `rustfmt` anyway, and
-// going straight there keeps Rust on the same footing as Prettier and Biome in
-// `renderer/formatting` — a one-shot process, no session, no document sync.
-// =============================================================================
+// Formatting only; the rest of `RustLanguageService` runs in rust-analyzer under
+// `LanguageServerManager`. Formatting stays here because rust-analyzer shells out to `rustfmt`
+// anyway, so calling it directly matches Prettier and Biome: one process, no session, no document
+// sync.
 
 import fs from 'fs'
 import path from 'path'
@@ -50,10 +41,9 @@ function findRustProjectRoot(filePath: string): string {
 }
 
 /**
- * The crate's edition, because `rustfmt` reading a bare file has no manifest to
- * learn it from and parses `async`/`await` differently across editions. 2021 is
- * the fallback rather than rustfmt's own 2015 default, which fails on almost
- * anything modern.
+ * The edition is needed because rustfmt on a bare file has no manifest to learn it from, and
+ * `async`/`await` parse differently per edition. 2021 is the fallback, not rustfmt's 2015 default,
+ * which fails on almost anything modern.
  */
 export function detectRustEdition(filePath: string): string {
   const resolved = resolveInputPath(filePath)

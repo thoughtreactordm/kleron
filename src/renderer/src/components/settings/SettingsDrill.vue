@@ -1,8 +1,7 @@
 <template>
-  <!-- The drill-down shell (spec-settings-routing RS6a/RS6b): a list page that opens an
-       item into a detail page in its place. The page title becomes a breadcrumb back to the
-       list, the switch slides in the direction you're going, and the row you came back to
-       glows so the eye lands where it left. -->
+  <!-- The drill-down shell: a list page that opens an item into a detail page in its place. The page
+       title becomes a breadcrumb back to the list, the switch slides in the direction you're going,
+       and the row you came back to glows so the eye lands where it left. -->
   <SettingsSection
     label=""
     description=""
@@ -172,9 +171,9 @@ function onEntered(): void {
 onBeforeUnmount(() => clearTimeout(glowTimer))
 
 /**
- * Drills into the item. Resolves once the detail page has slid in, so a row in it exists
- * to scroll to (with a fallback in case the switch never animates, e.g. the panel is
- * hidden). `openSettingsAt({ section, item, key })` lands here too.
+ * Drills into the item. Resolves once the detail page has slid in, so a row in it exists to scroll
+ * to, with a fallback in case the switch never animates (e.g. the panel is hidden).
+ * `openSettingsAt({ section, item, key })` lands here too.
  */
 function open(id: string): Promise<void> {
   if (openId.value === id) return Promise.resolve()

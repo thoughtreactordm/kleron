@@ -15,16 +15,13 @@ import {
   settingsJsonExtensions
 } from './settingsJson'
 
-// ---------------------------------------------------------------------------
-// WS15-9: settings.json validation moved off the previous engine's JSON worker
-// onto codemirror-json-schema. These assert the generated schema still says what
-// the old diagnostics-options schema said, and that a pruned key is now an
-// error rather than silently accepted.
-// ---------------------------------------------------------------------------
+// settings.json validation runs on codemirror-json-schema. These assert the generated schema still
+// says what the old diagnostics-options schema said, and that a pruned key is now an error rather
+// than silently accepted.
 
-// WS16-27 tripwire: the upstream markdown module (and the shiki v1 highlighter
-// it boots) must never load. If the shim redirect in vitest.config.ts /
-// electron.vite.config.ts stops matching, importing the library fails here.
+// Tripwire: the upstream markdown module (and the shiki v1 highlighter it boots) must never load.
+// If the shim redirect in vitest.config.ts / electron.vite.config.ts stops matching, importing the
+// library fails here.
 vi.mock('../../../../node_modules/codemirror-json-schema/dist/utils/markdown.js', () => {
   throw new Error('codemirror-json-schema utils/markdown loaded: the shim redirect did not apply')
 })
@@ -135,12 +132,9 @@ describe('settingsJsonExtensions', () => {
   })
 })
 
-// ---------------------------------------------------------------------------
-// WS16-27: codemirror-json-schema's own markdown module boots a shiki v1
-// highlighter at import time. The build redirects it to a highlighter-free
-// shim. These check the redirect is scoped, and that hover and validation
-// messages still come out as rendered markdown through it.
-// ---------------------------------------------------------------------------
+// codemirror-json-schema's own markdown module boots a shiki v1 highlighter at import time. The
+// build redirects it to a highlighter-free shim. These check the redirect is scoped, and that
+// hover and validation messages still render as markdown through it.
 
 /** Just enough `document` for the library's `el()` helper. */
 function stubDocument(): void {

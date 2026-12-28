@@ -4,7 +4,6 @@
       <span class="type-micro absolute top-3 right-4 text-dimmed"
         >Your space stays behind the popover</span
       >
-      <!-- Anchored near the tile at the bottom of the strip -->
       <div class="absolute bottom-3 left-2">
         <MockFamiliarPopover
           :familiar="VIVI"

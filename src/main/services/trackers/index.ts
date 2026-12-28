@@ -1,10 +1,6 @@
-// =============================================================================
-// Production TrackerService wiring — adapters + settings + secrets + SQLite
-// =============================================================================
-// Wires the 4 pull-only adapters in registry order (Jira → GitHub → Linear →
-// Link-only) to SettingsService, SecretsService, WorkstreamService, and the
-// per-project chat.db `ticket_snapshots` table.
-// =============================================================================
+// Production wiring for TrackerService: the four pull-only adapters in registry order (Jira,
+// GitHub, Linear, Link-only), backed by settings, secrets, workstreams and the per-project chat.db
+// `ticket_snapshots` table.
 
 import { net } from 'electron'
 import { WORKSTREAMS_CHANGED_CHANNEL } from '../../../shared/kanban'

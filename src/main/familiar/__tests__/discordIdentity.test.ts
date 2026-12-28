@@ -1,5 +1,5 @@
-// Each Familiar posts as itself on Discord (spec-familiar-squad U30): through
-// its own channel webhook, or from the bot with the Familiar as embed author.
+// Each Familiar posts as itself on Discord: through its own channel webhook, or from the bot with
+// the Familiar as embed author.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DiscordConnector, render } from '../connectors/discord'
@@ -127,7 +127,6 @@ describe('DiscordConnector: Familiar identity', () => {
       string,
       unknown
     >[]
-    // The notice, then both messages from the bot.
     expect(posts).toHaveLength(3)
     expect(String(posts[0].content)).toContain('Manage Webhooks')
     expect(posts[1].embeds).toEqual([{ author: { name: 'Pip' }, description: 'one' }])

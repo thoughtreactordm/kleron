@@ -1,6 +1,6 @@
 <template>
-  <!-- Resume confirmation modal (spec-squad-hardening SH4): shown whenever
-       resuming Squad or a Familiar that has >= 1 pause-parked job. -->
+  <!-- Resume confirmation modal: shown whenever resuming Squad or a Familiar that has >= 1
+       pause-parked job. -->
   <UModal
     v-model:open="open"
     :title="title"

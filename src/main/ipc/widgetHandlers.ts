@@ -1,4 +1,3 @@
-// Widget IPC — widget registry/lifecycle channels and dev-widget linking.
 import { recordDiagnostic } from '../diagnostics/record'
 import { app, dialog, shell } from 'electron'
 import { createHash } from 'crypto'

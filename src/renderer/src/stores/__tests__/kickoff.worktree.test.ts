@@ -8,11 +8,9 @@ import { useSettingsStore } from '../settings'
 import type { AgentConfig, Project } from '../../types'
 import { IsolationFailedError } from '@shared/chatPlacement'
 
-// ---------------------------------------------------------------------------
-// B3: worktree-create + FAFO honoring on the stream path. `resolvePlacement`
-// is the shared helper streamSessionKickoff (Chat.vue) delegates to, so these
-// guard its create / reuse / FAFO / fallback decisions directly.
-// ---------------------------------------------------------------------------
+// Worktree create and FAFO honoring on the stream path. `resolvePlacement` is the shared helper
+// streamSessionKickoff (Chat.vue) delegates to, so these guard its create / reuse / FAFO /
+// fallback decisions directly.
 
 const agent = { id: 'claude', label: 'Claude' } as AgentConfig
 

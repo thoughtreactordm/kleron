@@ -3,10 +3,8 @@ import { createPinia, setActivePinia } from 'pinia'
 import { rolodexLabel, rolodexMarksForMessage } from '../useChatRolodex'
 import type { ChatMessage } from '../../types'
 
-// ---------------------------------------------------------------------------
-// Chat Rolodex marks: which items in a message become jump targets, and which
-// rendered segment (`data-chat-seg`) each one lands on.
-// ---------------------------------------------------------------------------
+// Which items in a message become Chat Rolodex jump targets, and which rendered segment
+// (`data-chat-seg`) each one lands on.
 
 const opts = { showThinking: false, quiet: false }
 

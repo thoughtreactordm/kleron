@@ -41,7 +41,6 @@
       </template>
     </div>
 
-    <!-- Multiple choice -->
     <div
       v-else-if="seg.kind === 'choice'"
       :data-chat-seg="idx"
@@ -77,7 +76,6 @@
       </button>
     </div>
 
-    <!-- Binary choice (Yes / No) -->
     <div
       v-else-if="seg.kind === 'binary-choice'"
       :data-chat-seg="idx"
@@ -113,7 +111,6 @@
       </button>
     </div>
 
-    <!-- Plan card -->
     <ChatPlanCard
       v-else-if="seg.kind === 'plan'"
       :data-chat-seg="idx"
@@ -131,7 +128,6 @@
       @open-markdown="emit('openPlanMarkdown', seg.part)"
     />
 
-    <!-- Agent error -->
     <div
       v-else-if="seg.kind === 'error'"
       :data-chat-seg="idx"
@@ -158,7 +154,6 @@
       </div>
     </div>
 
-    <!-- End-of-turn net/summary diff card -->
     <ChatDiffCard
       v-else-if="seg.kind === 'diff'"
       :data-chat-seg="idx"
@@ -171,7 +166,6 @@
       :base-missing="seg.part.baseMissing"
     />
 
-    <!-- Mid-stream per-edit slice (WS10-7) -->
     <ChatDiffCard
       v-else-if="seg.kind === 'diff-slice'"
       :data-chat-seg="idx"
@@ -182,7 +176,6 @@
       :rejection-reason="seg.rejectionReason"
     />
 
-    <!-- The context was compacted here, mid-reply (spec-chat-compaction CC3) -->
     <CompactionDividerRow
       v-else-if="seg.kind === 'compaction'"
       :data-chat-seg="idx"
@@ -192,7 +185,6 @@
       :message-id="messageId!"
     />
 
-    <!-- Inline artifact reference (WS14-7) -->
     <ChatArtifactCard
       v-else-if="seg.kind === 'artifact'"
       :data-chat-seg="idx"
@@ -203,7 +195,6 @@
       :version="seg.part.version"
     />
 
-    <!-- Inline preview screenshot (WS18-3) — visible proof of the agent's capture -->
     <figure
       v-else-if="seg.kind === 'image'"
       :data-chat-seg="idx"
@@ -223,9 +214,8 @@
       </figcaption>
     </figure>
 
-    <!-- Round: reasoning + tool activity between text chunks.
-         Quiet suppresses rounds. Compact auto-collapses finished rounds.
-         default/verbose stay expanded with tool cards. -->
+    <!-- A round is reasoning and tool activity between text chunks. Quiet suppresses rounds; compact
+         auto-collapses finished ones; default and verbose keep them expanded with tool cards. -->
     <template v-else-if="seg.kind === 'round' && verbosityMode !== 'quiet'">
       <Transition
         name="chat-round"
@@ -390,7 +380,6 @@ const useToolCards = computed(
   () => verbosityMode.value === 'default' || verbosityMode.value === 'verbose'
 )
 
-/** Only compact auto-collapses finished rounds into a summary chip. */
 const autoCollapseRounds = computed(
   () => verbosityMode.value === 'compact' && props.isRoundCollapsed
 )

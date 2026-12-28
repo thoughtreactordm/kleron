@@ -26,11 +26,9 @@ const isProbeCall = (call: unknown[]): boolean => {
   )
 }
 
-// These exercise real shell discovery: listAvailableShells() probes each
-// candidate by spawning it, so a single test can run for
-// seconds. Under the full suite's parallel load that tips past vitest's 5s
-// default and fails on duration alone — the assertions still hold. Give the
-// file room rather than trading away the real-binary coverage.
+// listAvailableShells() spawns each candidate, so one test can take seconds. Under full-suite
+// parallel load that passes vitest's 5s default and fails on duration alone. The file gets a
+// longer timeout rather than losing real-binary coverage; the assertions still hold.
 vi.setConfig({ testTimeout: 30_000 })
 
 describe('shells service', () => {

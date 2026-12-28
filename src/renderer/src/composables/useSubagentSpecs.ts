@@ -1,16 +1,7 @@
 /**
- * Pure parsing helpers for subagent-spawning tool calls (subagent visibility,
- * see docs/plans/subagent-visibility-all-brands.md). Given a tool-use's name +
- * input, `subagentSpecsFromToolUse` recognizes the three known shapes — Claude
- * native `Agent`/`Task`, `kleron_delegate`, and Antigravity `invoke_subagent` —
- * and normalizes each to a brand-neutral spec. Returns `[]` for every other
- * tool, so callers can use `.length` alone to decide whether a tool card needs
- * subagent rendering at all.
- *
- * No Vue reactivity here on purpose — these are plain functions over already-
- * resolved tool-use data, kept alongside the composables that DO use Vue state
- * only because this is where the chat components look for tool-part helpers
- * (see `useMessageSegments.ts`, `toolPartUi.ts`).
+ * Pure parsing helpers for subagent-spawning tool calls, with no Vue reactivity.
+ * `subagentSpecsFromToolUse` normalizes Claude `Agent`/`Task`, `kleron_delegate` and Antigravity
+ * `invoke_subagent` into one spec shape, and returns `[]` for other tools.
  */
 
 import { cleanSubagentTitle } from './useSubagentStatus'
@@ -77,10 +68,9 @@ function parseAntigravitySubagents(raw: unknown): SubagentSpec[] {
 }
 
 /**
- * Normalize a tool-use into the subagent(s) it spawned, or `[]` when the tool
- * doesn't spawn agents. Defensive about casing/shape since only one real
- * capture (`{"Subagents":"[{\"Model\":\"inherit\",\"Prompt\":\"...\"}]"}`) has
- * been observed live for Antigravity.
+ * Normalize a tool-use into the subagent(s) it spawned, or `[]` when the tool spawns none.
+ * Defensive about casing and shape, since only one real Antigravity capture has been observed
+ * live.
  */
 export function subagentSpecsFromToolUse(
   toolName: string | undefined,
@@ -143,9 +133,6 @@ export interface SubagentProgress {
 
 const WRITE_TOOL_PATTERN = /write|edit|file_change|replace/i
 
-/**
- * Summarize a running subagent's progress from its recorded steps.
- */
 export function subagentProgress(steps: readonly SubagentStep[] = []): SubagentProgress {
   if (!steps || steps.length === 0) {
     return { writtenFiles: [] }

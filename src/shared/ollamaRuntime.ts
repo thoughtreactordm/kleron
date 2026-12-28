@@ -1,5 +1,5 @@
-// src/shared/ollamaRuntime.ts — per-model Ollama runtime profiles: the stored
-// shape, its normalizer, and the one resolver every Ollama request path uses.
+// Per-model Ollama runtime profiles: the stored shape, its normalizer, and the one resolver every
+// Ollama request path uses.
 import { ollamaKeepAliveValue } from './ollama'
 
 export const OLLAMA_THINK_MODES = ['default', 'off', 'on', 'low', 'medium', 'high'] as const
@@ -55,7 +55,7 @@ export interface OllamaPlacement {
 export interface OllamaModelProfile extends OllamaRuntimeOptions {
   /** Per-surface overrides applied over the base values above. */
   surfaces?: Partial<Record<OllamaSurface, OllamaRuntimeOptions>>
-  /** Written by the tuner (§9); consulted when `numGpu` is unset. */
+  /** Written by the tuner; consulted when `numGpu` is unset. */
   placements?: OllamaPlacement[]
   /** Free text shown in the settings row. */
   notes?: string
@@ -90,7 +90,6 @@ export interface OllamaRuntimeFallbacks {
   think?: OllamaThinkSetting
 }
 
-/** The fully-resolved runtime for one request. */
 export interface ResolvedOllamaRuntime {
   numCtx?: number
   numGpu?: number
@@ -204,7 +203,6 @@ export function ollamaModelKey(model: string): string {
   return m.includes(':') ? m : `${m}:latest`
 }
 
-/** Every stored profile, normalized, keyed by canonical model name. */
 export function normalizeOllamaModelProfiles(raw: unknown): OllamaModelProfiles {
   if (!raw || typeof raw !== 'object') return {}
   const out: OllamaModelProfiles = {}

@@ -279,7 +279,7 @@ describe('LocalAgentExecutor', () => {
     expect(status.tokensUsed).toBe(30)
     expect(status.costUsd).toBe(0.01)
     expect(status.filesChanged).toEqual(['src/foo.ts'])
-    // The CLI's own session id, so a chat can fork the run later (spec-familiar Q6).
+    // The CLI's own session id, so a chat can fork the run later.
     expect(status.sessionId).toBe('cli-session-1')
   })
 
@@ -310,7 +310,6 @@ describe('LocalAgentExecutor', () => {
       agentId: 'openai:gpt-5.4'
     })
 
-    // Wait until start+sendUser have happened.
     await vi.waitFor(() => {
       expect(session.starts.length).toBe(1)
     })

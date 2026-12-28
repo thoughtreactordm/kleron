@@ -92,7 +92,6 @@ describe('buildWorkstreamRefinementPrompt', () => {
     )
     expect(prompt).toContain('- [ ] PROJ-125 — Wire pagination controls in UI (todo)')
 
-    // Conversational guardrails (V16)
     expect(prompt).toContain('business case')
     expect(prompt).toContain('acceptance criteria')
     expect(prompt).toContain('Never write before confirmation')

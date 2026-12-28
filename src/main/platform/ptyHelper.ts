@@ -1,15 +1,6 @@
-// node-pty spawn lifecycle (WS22-4): the macOS `spawn-helper` check, the
-// executable lookup, and the retry-without-args fallback, shared by the
-// terminal and the Preview dev server.
-//
-// - macOS: node-pty forks through a `spawn-helper` binary next to pty.node.
-//   Packaging can drop it or strip its exec bit, and then every spawn dies.
-//   `ensurePtySpawnHelper` restores it from the prebuilds and chmods it 0755.
-// - Windows: node-pty picks ConPTY itself (winpty on old builds). Kleron
-//   passes no backend options, and never retries without args, since a shell
-//   that fails under ConPTY fails the same way bare.
-// - Linux / macOS: an interactive shell whose login args fail is retried bare,
-//   so a broken rc flag still opens a terminal.
+// Spawns node-pty for the terminal and Preview dev server. On macOS, packaging can drop
+// spawn-helper or strip its exec bit, killing every spawn; ensurePtySpawnHelper restores it.
+// Windows never retries bare; interactive shells on Linux and macOS retry without args.
 
 import { isMac, isWindows } from '@shared/platform'
 import fs from 'fs'
@@ -128,7 +119,6 @@ export function ptySpawnHelperStatus(): string | null {
 export interface SpawnPtyOptions {
   cwd: string
   env: Record<string, string>
-  /** TERM name node-pty reports. Default `xterm-256color`. */
   name?: string
   cols?: number
   rows?: number

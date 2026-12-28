@@ -1,11 +1,5 @@
-// =============================================================================
-// GitHub Issues Tracker Adapter — Pull-only (`gh` CLI primary + REST PAT fallback)
-// =============================================================================
-// Implements TrackerAdapter (spec-kanban-v2 §5.2, V15).
-// Strictly pull-only (`gh issue view`, `gh search issues`, `gh auth status`,
-// and GET REST API endpoints): never mutates remote GitHub issues.
-// Electron-free with injectable `runGh`, `fetch`, and token getter.
-// =============================================================================
+// Pull-only GitHub Issues adapter: `gh` CLI first, REST PAT fallback, GET endpoints only, so it
+// never mutates remote issues. Electron-free, with injectable `runGh`, `fetch` and token getter.
 
 import type {
   NormalizedSubtask,
@@ -165,7 +159,6 @@ export function parseGitHubIssueInput(raw: string): ParsedGitHubIssueRef | null 
   }
 }
 
-/** Map GitHub issue state + labels/assignee into Kleron's `TicketStatusCategory`. */
 export function mapGitHubStatusCategory(
   state: string | undefined,
   labels: readonly string[],

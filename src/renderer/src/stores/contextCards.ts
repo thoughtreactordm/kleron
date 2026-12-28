@@ -36,13 +36,9 @@ const LABEL_MAP: Record<string, string> = {
 }
 
 /**
- * How image cards are represented in the serialized text prompt:
- * - `native`: the image travels as an inline content block (Claude vision), so
- *   it is omitted from the text entirely (returns null → filtered out).
- * - `file`: the image was written to disk; reference its path so the agent Reads
- *   it. `imagePaths[card.id]` supplies the path.
- * - `placeholder`: no delivery path available — leave a note so the user/agent
- *   knows an image was attached but not conveyed.
+ * `native`: the image travels as an inline content block, so it is omitted from the text (returns
+ * null, then filtered out). `file`: the image is referenced by its path in `imagePaths[card.id]`
+ * for the agent to Read. `placeholder`: no delivery path, so a note says an image was attached.
  */
 export interface ImageSerializeOpts {
   imageMode?: 'native' | 'file' | 'placeholder'
@@ -160,9 +156,8 @@ export const useContextCardsStore = defineStore('contextCards', () => {
   }
 
   /**
-   * Non-chat pop-out windows have no chat composer of their own; pins added
-   * there must cross IPC to the main window's active chat composer instead of
-   * mutating the pop-out's isolated store. A popped-out Chat panel still owns
+   * Non-chat pop-out windows have no chat composer, so pins must cross IPC to the main window's
+   * active composer rather than mutate the pop-out's isolated store. A popped-out Chat panel keeps
    * its own composer and mutates locally.
    */
   function shouldForwardToMain(): boolean {
@@ -280,10 +275,9 @@ export const useContextCardsStore = defineStore('contextCards', () => {
   }
 
   /**
-   * A durable on-disk path for a pinned image card, for agents that Read it
-   * (`imageMode: 'file'`). The data URI is written to the attachments store on
-   * first use and the path cached on the card, so later sends reuse the file.
-   * Null when it can't be written.
+   * A durable on-disk path for a pinned image, for agents that Read it (`imageMode: 'file'`). The
+   * data URI is written to the attachments store on first use and the path cached on the card, so
+   * later sends reuse the file. Null when it can't be written.
    */
   async function imagePathFor(card: ContextCard, tray?: TrayKey): Promise<string | null> {
     const cached = (card.source?.metadata as Record<string, unknown> | undefined)?.filePath
@@ -373,8 +367,8 @@ export const useContextCardsStore = defineStore('contextCards', () => {
     return `${header}\n\n${blocks.join('\n\n')}`
   }
 
-  // Trays are keyed by conversation, so a switch keeps every space's pins
-  // (WS35-11). A closing space takes its own conversations' trays with it.
+  // Trays are keyed by conversation, so a switch keeps every space's pins. A closing space takes
+  // its own conversations' trays with it.
   const lifecycle = useProjectLifecycle()
   lifecycle.onSpaceClose((spaceId) => {
     const routing = useChatRoutingStore()

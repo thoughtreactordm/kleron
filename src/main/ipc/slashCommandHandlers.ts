@@ -18,10 +18,6 @@ export interface SlashCommandEntry {
   brand?: 'claude' | 'cursor'
 }
 
-/**
- * Parse YAML frontmatter from a markdown file to extract name, description,
- * argument-hint, and display-text.
- */
 function parseFrontmatter(content: string): {
   name?: string
   description?: string
@@ -39,9 +35,6 @@ function parseFrontmatter(content: string): {
   return { name, description, argumentHint, displayText }
 }
 
-/**
- * Recursively scan a directory for .md files and extract slash command metadata.
- */
 export function scanCommandDirectory(
   dirPath: string,
   source: SlashCommandEntry['source'],
@@ -64,7 +57,6 @@ export function scanCommandDirectory(
     const fullPath = path.join(dirPath, item.name)
 
     if (item.isDirectory()) {
-      // Recurse into subdirectories with prefix (e.g., gsd/ -> gsd:)
       const subPrefix = prefix ? `${prefix}${item.name}:` : `${item.name}:`
       entries.push(...scanCommandDirectory(fullPath, source, brand, subPrefix))
     } else if (item.name.endsWith('.md')) {
@@ -101,7 +93,6 @@ export function scanCommandDirectory(
   return entries
 }
 
-/** Collect and deduplicate slash commands from Claude and Cursor config directories. */
 export function collectSlashCommands(homedir: string, projectPath?: string): SlashCommandEntry[] {
   const entries: SlashCommandEntry[] = []
   const brands: Array<{ brand: 'claude' | 'cursor'; dirName: string }> = [

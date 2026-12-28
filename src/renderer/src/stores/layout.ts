@@ -210,10 +210,9 @@ export function pinChatZone(api: DockviewApi, groupId: string | null | undefined
 }
 
 /**
- * The zone stays pinned to one main-grid group, whatever order Dockview lists groups in. A chat
- * in an edge rail or pop-out never carries it.
- * Nothing is pinned during a dock rebuild, because the restore re-applies the saved pin. Always
- * undefined in Editor Mode.
+ * The zone stays pinned to one main-grid group, whatever order Dockview lists groups in; a chat in
+ * an edge rail or pop-out never carries it. Nothing is pinned during a dock rebuild, since the
+ * restore re-applies the saved pin. Undefined in Editor Mode.
  */
 export function chatZoneGroup(api: DockviewApi): DockviewGroupPanel | undefined {
   if (workspaceMode.value !== 'chat') return undefined
@@ -301,9 +300,8 @@ export const OPEN_CHAT_GROUP_CONFIRM_THRESHOLD = 8
 
 /**
  * Every programmatic open comes through here and only considers main-grid groups, so it never
- * lands in an edge rail, floating window or pop-out.
- * The last step must never be an unpositioned add: Dockview places that in the active group,
- * which can be a rail.
+ * lands in an edge rail, floating window or pop-out. The last step must never be an unpositioned
+ * add: Dockview places that in the active group, which can be a rail.
  */
 export function resolvePosition(
   api: DockviewApi,
@@ -1091,10 +1089,9 @@ export const useLayoutStore = defineStore('layout', () => {
   }
 
   /**
-   * The chat Editor → Chat puts into the chat zone (Q7,
-   * `workspace.editToChatFocusLatest`): a chat with a live turn (one open in
-   * the outgoing grid first), else the chat focused in that grid, else the
-   * space's most recently updated chat. Null when none can open here.
+   * The chat Editor → Chat puts into the chat zone (`workspace.editToChatFocusLatest`): a chat
+   * with a live turn (one open in the outgoing grid first), else the chat focused in that grid,
+   * else the space's most recently updated chat. Null when none can open here.
    */
   function latestChatConvId(api: DockviewApi | null): string | null {
     const chat = useChatStore()
@@ -1114,8 +1111,8 @@ export const useLayoutStore = defineStore('layout', () => {
   }
 
   /**
-   * Run the Chat ↔ Editor hand-offs (Q7) once the incoming mode's layout is
-   * live. `outgoing` is read off the outgoing grid before the flip.
+   * Run the Chat ↔ Editor hand-offs once the incoming mode's layout is live. `outgoing` is read
+   * off the outgoing grid before the flip.
    */
   async function handOffChat(
     api: DockviewApi,
@@ -1292,10 +1289,9 @@ export const useLayoutStore = defineStore('layout', () => {
         diagEvent('layout', 'layout restore failed', { error: serializeError(err) }, 'error')
       }
 
-      // Floor: never leave a mounted dock empty. Covers a throwing seed as well as
-      // a snapshot that restored to nothing. Built-in preset only (a custom preset
-      // may be what just failed), and NOT via applyPreset: that calls
-      // rememberActivePreset and would overwrite the user's chosen preset on a
+      // Floor: never leave a mounted dock empty, covering a throwing seed and a snapshot that
+      // restored to nothing. Built-in preset only, since a custom one may be what just failed. Not
+      // via applyPreset: it calls rememberActivePreset and would overwrite the user's preset on a
       // transient failure.
       if (isCurrent() && api.panels.length === 0) {
         diagEvent(

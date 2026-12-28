@@ -309,7 +309,6 @@ describe('TaskLogWatchdog', () => {
       hasStepOutput
     })
 
-    // Seed empty
     mockScan.mockResolvedValueOnce([])
     await watchdog.checkNow()
 

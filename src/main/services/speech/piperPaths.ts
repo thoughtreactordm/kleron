@@ -1,16 +1,6 @@
-// ---------------------------------------------------------------------------
-// Piper path resolution — dev vs packaged, per-platform/arch, self-healing
-// ---------------------------------------------------------------------------
-//
-// Layout is identical under the piper root in both dev and packaged builds:
-//   <root>/piper(.exe)        the executable
-//   <root>/espeak-ng-data/    phoneme data (REQUIRED — missing = broken audio)
-//   <root>/*.so | *.dylib     bundled shared libs (onnxruntime, phonemize)
-//   <voicesDir>/<id>.onnx     voice model + sibling <id>.onnx.json config
-//
-// Dev   → resources/piper/<platform>-<arch>/ and resources/voices/
-// Packaged → process.resourcesPath/piper/ and process.resourcesPath/voices/
-//            (electron-builder copies the matching platform dir via extraResources)
+// Piper layout, same in dev and packaged: piper(.exe), espeak-ng-data/ (required, missing means
+// broken audio), shared libs, and voices/<id>.onnx with its .onnx.json. Dev reads resources/,
+// packaged reads `process.resourcesPath`; electron-builder copies the platform dir.
 
 import { isMac, isWindows, isLinux } from '@shared/platform'
 import { app } from 'electron'
@@ -34,7 +24,6 @@ export function resolveVoicesDir(): string {
     : path.join(app.getAppPath(), 'resources', 'voices')
 }
 
-/** Resolve + validate the Piper executable, self-healing the exec bit. */
 export function resolvePiperBinary(): string {
   // Explicit suffix, not resolveExecutable: this is a fixed bundled path checked
   // with existsSync, not a PATH lookup, and the bundle always ships `.exe`.
@@ -52,7 +41,10 @@ export function resolvePiperBinary(): string {
   return bin
 }
 
-/** Resolve + validate the espeak-ng-data directory (the #1 silent Piper failure). */
+/**
+ * `espeak-ng-data` is required: without it Piper fails silently, so it is checked here and throws
+ * `EspeakDataMissingError`.
+ */
 export function resolveEspeakDataDir(): string {
   const dir = path.join(resolvePiperRoot(), 'espeak-ng-data')
   if (!fs.existsSync(dir)) throw new EspeakDataMissingError(dir)
@@ -86,7 +78,6 @@ export function piperLibraryEnv(): NodeJS.ProcessEnv {
   return {}
 }
 
-/** Enumerate installed voices by scanning the voices dir for `*.onnx` models. */
 export function listInstalledVoices(): SpeechVoice[] {
   const dir = resolveVoicesDir()
   let entries: string[]

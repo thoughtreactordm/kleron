@@ -13,15 +13,9 @@ const SETS = [
   DELIBERATELY_UNCURATED_KLERON_TOOL_NAMES
 ]
 
-// `KLERON_TOOLS` cannot be imported here: it pulls in the Electron main-process
-// graph (WindowManager -> electron), which the node test environment cannot
-// load. The invariant being guarded is a source-level one, so reading the tool
-// names out of the registry sources is sufficient and keeps this dependency
-// free. The existing per-family tests (e.g. artifactToolSchemas.test.ts) assert
-// their own membership one name at a time for the same reason; this file is the
-// exhaustive counterpart, so a new tool cannot slip through unclassified.
-// Every non-test source in the registry directory is scanned, so a new domain
-// file is covered without touching this list.
+// `KLERON_TOOLS` can't be imported here: it pulls in the Electron main-process graph, which the
+// node test environment can't load. Tool names are read from the registry sources instead; every
+// non-test file there is scanned, so a new domain file is covered.
 const REGISTRY_DIR = fileURLToPath(new URL('../../../kleron-tools/', import.meta.url))
 const REGISTRY_SOURCES = readdirSync(REGISTRY_DIR).filter(
   (file) => file.endsWith('.ts') && !file.endsWith('.test.ts')

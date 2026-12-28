@@ -1,8 +1,7 @@
 <template>
-  <!-- A Familiar's line in the Squad box (spec-familiar-squad U3), working like
-       its strip tile: hover peeks (U1), a click shows its thread in the Hub,
-       and a dropped card is handed to it (R9). The row turns into the peek's
-       tab, reaching out to a sheet hung clear of the Squad box's left edge. -->
+  <!-- A Familiar's line in the Squad box, working like its strip tile: hover peeks, a click shows
+       its thread in the Hub, and a dropped card is handed to it. The row turns into the peek's tab,
+       reaching out to a sheet hung clear of the Squad box's left edge. -->
   <li>
     <PeekPopover
       side="left"

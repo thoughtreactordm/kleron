@@ -140,11 +140,9 @@ function readAsarHeader(asarPath) {
 }
 
 /**
- * Fail the build if anything beyond the allowlist (out/, package.json,
- * production node_modules) ended up in app.asar. The `files:` denylist era
- * packed ~547 MB of docs/media + docs/plans reference material into every
- * installer; this makes that class of regression a build failure instead of
- * a bloated download nobody notices.
+ * Fails the build if anything beyond out/, package.json and production node_modules ends up in
+ * app.asar. The old `files:` denylist shipped ~547 MB of docs/media and docs/plans into every
+ * installer.
  */
 function verifyPackagedFileSet(context) {
   const asarPath = path.join(resourcesDir(context), 'app.asar')
@@ -212,13 +210,9 @@ function verifyPackagedFileSet(context) {
 }
 
 /**
- * Fail the build if any language-server dependency stayed inside `app.asar`.
- *
- * The unpack list is computed in `electron-builder.asar-unpack.cjs`, but that
- * only means the list was *right* — it does not prove electron-builder acted on
- * it. This checks the artifact itself, which is the only thing that ships. A
- * module left in the archive is invisible until a user opens a `.vue` file in a
- * packaged build and the server dies on `Cannot find module`.
+ * Fails the build if a language-server dependency stayed inside app.asar. The unpack list shows
+ * what was intended, not that electron-builder acted on it. A module left in the archive only
+ * surfaces as `Cannot find module` when a user opens a .vue file.
  */
 function verifyLanguageServerClosure(context) {
   const unpackedDir = path.join(resourcesDir(context), 'app.asar.unpacked')
