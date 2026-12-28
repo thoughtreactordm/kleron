@@ -86,6 +86,12 @@ function parseInlineSummary(text: string): { summary: string; rest: string } | n
   }
 }
 
+/** Text after `</details>` on its line, which may hold another `<details>`. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function renderAfterClose(state: any, text: string): void {
+  if (text.trim()) state.md.block.parse(text.trim(), state.md, state.env, state.tokens)
+}
+
 function detailsBlockRule(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   state: any,
@@ -138,6 +144,7 @@ function detailsBlockRule(
 
     const closeTok = state.push('safe_details_close', 'details', -1)
     closeTok.block = true
+    renderAfterClose(state, afterOpen.slice(sameLineClose.index + sameLineClose[0].length))
 
     state.line = startLine + 1
     return true
@@ -151,6 +158,7 @@ function detailsBlockRule(
   let closeLine = endLine
   let foundClose = false
   let trailingBeforeClose = ''
+  let trailingAfterClose = ''
 
   for (let line = startLine + 1; line < endLine; line++) {
     const text = getLine(state, line)
@@ -187,6 +195,7 @@ function detailsBlockRule(
         closeLine = line
         foundClose = true
         trailingBeforeClose = text.slice(0, inlineClose.index).trim()
+        trailingAfterClose = text.slice(inlineClose.index + inlineClose[0].length)
         break
       }
     }
@@ -300,6 +309,7 @@ function detailsBlockRule(
 
   const closeTok = state.push('safe_details_close', 'details', -1)
   closeTok.block = true
+  renderAfterClose(state, trailingAfterClose)
 
   state.line = nextLine
   return true
