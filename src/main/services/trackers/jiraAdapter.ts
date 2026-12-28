@@ -36,8 +36,8 @@ export type JiraFetchFn = (input: string | URL, init?: RequestInit) => Promise<R
 export interface JiraAdapterOptions {
   /** Reads current Jira configuration and secret token. */
   getConfig: () => JiraAdapterConfig | Promise<JiraAdapterConfig>
-  /** Optional synchronous baseUrl reader used by `parseLink` when `getConfig` is async. */
-  getBaseUrl?: () => string
+  /** Synchronous baseUrl reader used by `parseLink`, since `getConfig` may be async. */
+  getBaseUrl: () => string
   /** Injectable fetch implementation (defaults to `globalThis.fetch`). */
   fetchImpl?: JiraFetchFn
   /** Injectable clock for deterministic `fetchedAt` timestamps in tests. */
@@ -172,7 +172,7 @@ export class JiraAdapter implements TrackerAdapter {
   readonly provider = 'jira' as const
 
   private readonly getConfig: () => JiraAdapterConfig | Promise<JiraAdapterConfig>
-  private readonly getBaseUrl?: () => string
+  private readonly getBaseUrl: () => string
   private readonly fetchImpl: JiraFetchFn
   private readonly now: () => Date
   /**
@@ -189,21 +189,6 @@ export class JiraAdapter implements TrackerAdapter {
     this.now = options.now ?? (() => new Date())
   }
 
-  private readConfiguredBaseUrlSync(): string {
-    if (this.getBaseUrl) {
-      return normalizeBaseUrl(this.getBaseUrl())
-    }
-    try {
-      const maybe = this.getConfig()
-      if (maybe && typeof (maybe as Promise<JiraAdapterConfig>).then !== 'function') {
-        return normalizeBaseUrl((maybe as JiraAdapterConfig).baseUrl ?? '')
-      }
-    } catch {
-      // Fall back to host/path heuristics when config getter cannot be read synchronously.
-    }
-    return ''
-  }
-
   parseLink(rawUrl: string): TrackerRef | null {
     const trimmed = rawUrl.trim()
     if (!trimmed) return null
@@ -217,7 +202,7 @@ export class JiraAdapter implements TrackerAdapter {
 
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null
 
-    const configuredBase = this.readConfiguredBaseUrlSync()
+    const configuredBase = normalizeBaseUrl(this.getBaseUrl())
     let matchesConfiguredOrigin = false
     if (configuredBase && isHttpUrl(configuredBase)) {
       const baseParsed = new URL(configuredBase)

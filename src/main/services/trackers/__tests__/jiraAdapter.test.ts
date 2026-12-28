@@ -22,6 +22,7 @@ function jsonResponse(body: unknown, status = 200): Response {
 function makeAdapter(config: JiraAdapterConfig, fetchImpl?: JiraFetchFn): JiraAdapter {
   return new JiraAdapter({
     getConfig: () => config,
+    getBaseUrl: () => config.baseUrl,
     fetchImpl,
     now: () => FIXED_NOW
   })
