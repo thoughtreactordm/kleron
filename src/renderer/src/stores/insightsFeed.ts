@@ -437,11 +437,20 @@ export const useInsightsFeedStore = defineStore('insightsFeed', () => {
   }
 
   function clearAll(): void {
-    if (activeTab.value === 'a11y') {
+    events.value = []
+    selectedEventId.value = null
+  }
+
+  /** Storage is left alone: its entries are the site's own data, and its tab confirms a clear. */
+  function clearActiveTab(): void {
+    const tab = activeTab.value
+    if (tab === 'storage') return
+    if (tab === 'a11y') {
       clearA11yResults()
       return
     }
-    events.value = []
+    const cleared = tab === 'console' ? ['console', 'error'] : ['network']
+    events.value = events.value.filter((e) => !cleared.includes(e.category))
     selectedEventId.value = null
   }
 
@@ -508,6 +517,7 @@ export const useInsightsFeedStore = defineStore('insightsFeed', () => {
     select,
     setRetentionCap,
     clearAll,
+    clearActiveTab,
     dropSpace
   }
 })
