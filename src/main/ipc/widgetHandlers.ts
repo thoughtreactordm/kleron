@@ -911,22 +911,6 @@ export function unlinkDevWidget(id: unknown): boolean {
   return removed
 }
 
-export function listDevLinks(): WidgetDevLink[] {
-  requireDevMode()
-  return widgetRegistry.storedDevLinks().map((stored) => {
-    const active = widgetRegistry.devLinkOf(stored.id)
-    if (active) return active
-    const manifest = widgetRegistry.get(stored.id)
-    return {
-      id: stored.id,
-      name: manifest?.name ?? stored.id,
-      mode: stored.mode,
-      dir: stored.dir,
-      ...(stored.devServerUrl ? { devServerUrl: stored.devServerUrl } : {})
-    }
-  })
-}
-
 interface ResolvedDraft {
   draft: WidgetScaffoldDraft
   plan: WidgetPlan
