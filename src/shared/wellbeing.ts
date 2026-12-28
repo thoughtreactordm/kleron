@@ -38,7 +38,6 @@ export interface PresetTimerMeta {
   toastColor: AlertColor
   /** Toast duration in ms. 0 = permanent (must dismiss manually). */
   toastDuration: number
-  closeable: boolean
 }
 
 export const PRESET_TIMERS: Record<PresetTimerId, PresetTimerMeta> = {
@@ -48,8 +47,7 @@ export const PRESET_TIMERS: Record<PresetTimerId, PresetTimerMeta> = {
     icon: 'i-tabler-droplets',
     defaultMessage: 'Time to hydrate! Take a few sips of water.',
     toastColor: 'info',
-    toastDuration: 15000,
-    closeable: true
+    toastDuration: 15000
   },
   posture: {
     id: 'posture',
@@ -57,8 +55,7 @@ export const PRESET_TIMERS: Record<PresetTimerId, PresetTimerMeta> = {
     icon: 'i-tabler-bone',
     defaultMessage: 'Straighten up! Roll your shoulders and stretch your neck.',
     toastColor: 'info',
-    toastDuration: 15000,
-    closeable: true
+    toastDuration: 15000
   },
   getUp: {
     id: 'getUp',
@@ -66,8 +63,7 @@ export const PRESET_TIMERS: Record<PresetTimerId, PresetTimerMeta> = {
     icon: 'i-tabler-shoe',
     defaultMessage: 'Time to get up! Take a walk, grab a snack, or just stretch.',
     toastColor: 'warning',
-    toastDuration: 0,
-    closeable: false
+    toastDuration: 0
   },
   extremeUsage: {
     id: 'extremeUsage',
@@ -75,8 +71,7 @@ export const PRESET_TIMERS: Record<PresetTimerId, PresetTimerMeta> = {
     icon: 'i-tabler-heartbeat',
     defaultMessage: 'You have been working for a long time today. Consider taking a real break.',
     toastColor: 'error',
-    toastDuration: 0,
-    closeable: true
+    toastDuration: 0
   }
 }
 

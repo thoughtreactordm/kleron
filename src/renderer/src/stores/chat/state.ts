@@ -55,7 +55,7 @@ export function createChatState() {
    */
   function reportPersistFailure(context: string): (err: unknown) => void {
     return (err: unknown): void => {
-      const { message } = reportCritical(`chat-persist: ${context}`, err)
+      const message = reportCritical(`chat-persist: ${context}`, err)
       notifyError({
         title: 'Failed to save chat',
         description: `${context} could not be persisted — your data may be lost. ${message}`,

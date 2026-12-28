@@ -192,17 +192,3 @@ export function buildEditSliceDiff(
   // No snapshot (e.g. Claude Write) — render as a full-file add
   return wrapPatch(filePath, lineDiff('', content))
 }
-
-/**
- * Whether a tool-use part should be promoted to an inline diff slice rather
- * than a plain chip (and whether consecutive identical tool names should be
- * collapsed — they shouldn't for file edits).
- */
-export function isFileEditSliceCandidate(
-  toolName: string,
-  filePath: string | undefined,
-  toolInput: Record<string, unknown> | undefined
-): boolean {
-  if (!filePath) return false
-  return buildEditSliceDiff(toolName, toolInput) !== null
-}
