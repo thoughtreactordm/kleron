@@ -303,6 +303,11 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
     let spawnError: string | undefined
     streamParserService.beginTurn(entry.terminalId)
 
+    // A CLI that exits before reading its prompt fails this write with EPIPE, which would crash
+    // main unhandled. The exit itself is reported on close.
+    proc.stdin?.on('error', (err) => {
+      this.slog('stdin-error', conversationId, { error: err.message })
+    })
     if (this.promptViaStdin) proc.stdin?.write(prompt, 'utf-8')
     proc.stdin?.end()
 
