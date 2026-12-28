@@ -41,14 +41,7 @@ export const useWellbeingStore = defineStore('wellbeing', () => {
 
   const activeTimerCount = computed<number>(() => Object.keys(activeTimerTicks.value).length)
 
-  async function hydrate(): Promise<void> {
-    const raw = await window.api.storeGet(STORE_KEY)
-    if (raw && typeof raw === 'object') {
-      stats.value = { ...EMPTY_STATS, ...(raw as Partial<WellbeingStats>) }
-    } else {
-      stats.value = { ...EMPTY_STATS }
-    }
-
+  function resetOnNewDay(): void {
     const today = new Date().toDateString()
     if (stats.value.firstSessionToday) {
       const storedDay = new Date(stats.value.firstSessionToday).toDateString()
@@ -66,6 +59,17 @@ export const useWellbeingStore = defineStore('wellbeing', () => {
       stats.value.firstSessionToday = new Date().toISOString()
       schedulePersist()
     }
+  }
+
+  async function hydrate(): Promise<void> {
+    const raw = await window.api.storeGet(STORE_KEY)
+    if (raw && typeof raw === 'object') {
+      stats.value = { ...EMPTY_STATS, ...(raw as Partial<WellbeingStats>) }
+    } else {
+      stats.value = { ...EMPTY_STATS }
+    }
+
+    resetOnNewDay()
 
     if (isEnabled.value) {
       startAllTimers()
@@ -185,6 +189,7 @@ export const useWellbeingStore = defineStore('wellbeing', () => {
 
     if (!heartbeatHandle) {
       heartbeatHandle = setInterval(() => {
+        resetOnNewDay()
         stats.value.activeMinutesToday++
         schedulePersist()
 
