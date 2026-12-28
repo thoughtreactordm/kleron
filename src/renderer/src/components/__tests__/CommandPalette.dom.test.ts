@@ -87,6 +87,22 @@ describe('CommandPalette', () => {
     ])
   })
 
+  it.each([
+    ['!', 'Run in terminal…'],
+    ['@', 'Select model…']
+  ])(
+    'stays in the %s scope when its text starts with another prefix',
+    async (scope, placeholder) => {
+      const input = await open()
+      await type(input, scope)
+      for (const text of ['~/bin/deploy.sh', '#12 is broken', '? what is this', '@here']) {
+        await type(input, text)
+        expect(input.placeholder).toBe(placeholder)
+        expect(input.value).toBe(text)
+      }
+    }
+  )
+
   it('opens a wiki doc that sits in a subfolder', async () => {
     vi.stubGlobal('localStorage', { getItem: () => null, setItem: vi.fn() })
     onTestFinished(() => void vi.unstubAllGlobals())

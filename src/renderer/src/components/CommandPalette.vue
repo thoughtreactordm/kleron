@@ -550,6 +550,8 @@ watch(searchTerm, (val) => {
   // Already in a PM mode — its query may legitimately contain any prefix char,
   // so don't re-interpret it. Backspace on an empty box exits the mode instead.
   if (isWikiMode.value || isKanbanMode.value || isArtifactMode.value) return
+  // Same for a shell command (`~/bin/x`) or a chat prompt.
+  if (isTerminalMode.value || isChatMode.value) return
   if (!isCommandMode.value && !isTerminalMode.value && !isChatMode.value && val.startsWith('>')) {
     isCommandMode.value = true
     searchTerm.value = val.replace(/^>\s*/, '')
