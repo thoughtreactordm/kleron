@@ -2391,7 +2391,6 @@ export const useLayoutStore = defineStore('layout', () => {
     if (!guardPanel(id)) return ''
     const existing = api.getPanel(id)
     if (existing) {
-      if (title && existing.title !== title) existing.api.setTitle?.(title)
       existing.api.setActive()
       return id
     }
