@@ -277,7 +277,7 @@ describe('WidgetBackendManager', () => {
     return manifest
   }
 
-  it('spawns companion, performs JSON-RPC call round-trip, pushes onEvent, and propagates errors & timeouts', async () => {
+  it('spawns companion, performs JSON-RPC call round-trip, pushes events, and propagates errors & timeouts', async () => {
     const m = writeGlobalWidget('echo-rpc', ECHO_COMPANION_JS, { env: ['ALLOWED_CUSTOM_VAR'] })
     widgetRegistry.setManifests([m])
 
@@ -290,8 +290,6 @@ describe('WidgetBackendManager', () => {
     expect(statuses.map((s) => s.status.state)).toContain('starting')
     expect(statuses.map((s) => s.status.state)).toContain('running')
 
-    const listenerEvents: WidgetBackendEvent[] = []
-    const off = manager.onEvent((ev) => listenerEvents.push(ev))
     await manager.call('echo-rpc', 'emitNotification', {
       event: 'metrics:tick',
       payload: { cpu: 12 }
@@ -302,8 +300,6 @@ describe('WidgetBackendManager', () => {
       event: 'metrics:tick',
       payload: { cpu: 12 }
     })
-    expect(listenerEvents).toEqual(events)
-    off()
 
     const childEnv = await manager.call<Record<string, string | undefined>>('echo-rpc', 'env')
     expect(childEnv.ANTHROPIC_API_KEY).toBeUndefined()

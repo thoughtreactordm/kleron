@@ -18,7 +18,7 @@ const services = new Map<string, ProjectModelService>()
 function createService(root: string): ProjectModelService {
   const kanban = kanbanServiceFor(root)
   const wiki = new WikiService(() => root)
-  return new ProjectModelService(root, {
+  return new ProjectModelService({
     builtins: { cards: () => kanban.listCards(), docs: () => wiki.list() },
     emit: (event) => {
       const payload: ModelChangedEvent = { ...event, ...spacesWithPmRoot(root) }
@@ -47,7 +47,6 @@ export function stopProjectModel(root: string): void {
 export function projectModelFor(spaceId?: SpaceId | null): {
   service: ProjectModelService
   spaceId: SpaceId
-  root: string
 } {
   const id = spaceId || getVisibleSpaceId()
   const root = spaceId ? getSpacePmRoot(spaceId) : getPmRoot()
@@ -55,7 +54,7 @@ export function projectModelFor(spaceId?: SpaceId | null): {
   if (!id || !service) {
     throw new Error('No open space has a project model here. Open the project first.')
   }
-  return { service, spaceId: id, root: service.root }
+  return { service, spaceId: id }
 }
 
 let stopTap: (() => void) | null = null

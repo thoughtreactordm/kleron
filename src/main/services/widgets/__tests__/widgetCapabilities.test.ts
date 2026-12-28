@@ -59,7 +59,7 @@ const m = vi.hoisted(() => ({
 vi.mock('../../projectModel/registry', () => ({
   projectModelFor: (spaceId?: string) => {
     m.spaces.push(spaceId)
-    return { service: m.service, spaceId: spaceId ?? 's1', root: '/project' }
+    return { service: m.service, spaceId: spaceId ?? 's1' }
   }
 }))
 vi.mock('../../secretsHost', () => ({
