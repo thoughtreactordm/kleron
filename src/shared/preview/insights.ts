@@ -1,7 +1,7 @@
-// All four insight categories are normalized into InsightEvent at the main-process bridge
+// All three insight categories are normalized into InsightEvent at the main-process bridge
 // (`InsightsBridge`), so the renderer receives one chronologically sorted feed.
 
-export type InsightCategory = 'error' | 'network' | 'console' | 'a11y'
+export type InsightCategory = 'error' | 'network' | 'console'
 
 export type InsightSeverity = 'info' | 'warn' | 'error'
 
@@ -61,21 +61,7 @@ export interface NetworkDetail {
   failureText?: string
 }
 
-export interface A11yDetail {
-  category: 'a11y'
-  /** axe-core rule id, e.g. 'color-contrast'. */
-  ruleId: string
-  impact: 'minor' | 'moderate' | 'serious' | 'critical'
-  /** Short description from axe. */
-  help: string
-  helpUrl?: string
-  /** CSS selector of the offending node. */
-  targetSelector: string
-  /** Backend node id so the strip can highlight the element via CDP overlay. */
-  backendNodeId?: number
-}
-
-export type InsightDetail = ConsoleDetail | ErrorDetail | NetworkDetail | A11yDetail
+export type InsightDetail = ConsoleDetail | ErrorDetail | NetworkDetail
 
 export interface InsightEvent {
   /** Monotonic, bridge-assigned id. Stable across the session. */

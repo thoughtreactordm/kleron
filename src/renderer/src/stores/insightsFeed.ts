@@ -56,8 +56,6 @@ function getSearchableDetailText(event: InsightEvent): string {
       return `${d.method} ${d.url}`
     case 'console':
       return d.args.join(' ')
-    case 'a11y':
-      return `${d.ruleId} ${d.help} ${d.targetSelector}`
   }
 }
 

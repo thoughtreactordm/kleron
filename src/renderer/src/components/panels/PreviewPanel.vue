@@ -565,7 +565,6 @@
               >
                 <BrowserReviewTray
                   :items="reviewItems"
-                  :annotate-mode="annotateMode"
                   :target-item-id="targetItemId"
                   :active-item-id="activeItemId"
                   :active-tab-id="activeTab?.id ?? null"

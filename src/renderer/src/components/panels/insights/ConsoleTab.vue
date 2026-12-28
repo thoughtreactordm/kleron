@@ -292,7 +292,6 @@ const visibleEvents = computed(() => {
 interface CoalescedEntry {
   event: InsightEvent
   count: number
-  ids: string[]
 }
 
 function coalesceKey(event: InsightEvent): string {
@@ -306,17 +305,16 @@ const coalescedEvents = computed<CoalescedEntry[]>(() => {
   if (events.length === 0) return []
 
   const groups: CoalescedEntry[] = []
-  let current: CoalescedEntry = { event: events[0], count: 1, ids: [events[0].id] }
+  let current: CoalescedEntry = { event: events[0], count: 1 }
 
   for (let i = 1; i < events.length; i++) {
     const e = events[i]
     if (coalesceKey(e) === coalesceKey(current.event)) {
       current.count++
-      current.ids.push(e.id)
       current.event = e
     } else {
       groups.push(current)
-      current = { event: e, count: 1, ids: [e.id] }
+      current = { event: e, count: 1 }
     }
   }
   groups.push(current)
