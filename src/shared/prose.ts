@@ -674,7 +674,8 @@ function rewriteDest(
   return out
 }
 
-const INLINE_LINK_RE = /(\]\(\s*)(<[^>\n]*>|[^\s)]+)/g
+// An unbracketed destination may hold one level of balanced parentheses: `shot(1).png`.
+const INLINE_LINK_RE = /(\]\(\s*)(<[^>\n]*>|(?:[^\s()]|\([^\s()]*\))+)/g
 const REF_DEF_RE = /^(\s{0,3}\[[^\]\n]+\]:\s*)(<[^>\n]*>|\S+)/
 const HTML_ATTR_RE = /(\b(?:src|href)\s*=\s*)(["'])([^"'\n]*)\2/gi
 const CODE_SPAN_RE = /(`+)[\s\S]*?\1/g

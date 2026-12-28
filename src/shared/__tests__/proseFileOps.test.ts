@@ -183,6 +183,13 @@ describe('rewriteProseLinks', () => {
 })
 
 describe('listProseRelativeLinks', () => {
+  it('keeps parentheses in a file name', () => {
+    expect(listProseRelativeLinks('(![](a/shot(1).png), [n](b.md))', '/p/a.md')).toEqual([
+      { dest: 'a/shot(1).png', target: '/p/a/shot(1).png' },
+      { dest: 'b.md', target: '/p/b.md' }
+    ])
+  })
+
   it('decodes an escaped # or ? in a file name', () => {
     expect(listProseRelativeLinks('![](shot%231.png#top)', '/p/a.md')).toEqual([
       { dest: 'shot%231.png#top', target: '/p/shot#1.png' }
