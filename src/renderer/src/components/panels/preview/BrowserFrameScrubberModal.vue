@@ -816,7 +816,8 @@ function onModalOpenChange(open: boolean): void {
 }
 
 function handleKeydown(event: KeyboardEvent): void {
-  if (!props.clip) return
+  // The focused slider thumb has already moved the frame itself.
+  if (!props.clip || event.defaultPrevented) return
   const target = event.target as HTMLElement | null
   if (
     target &&
