@@ -322,6 +322,17 @@ describe('AgentsPanel 3.0', () => {
     expect(runningPill.classes()).toContain('animate-pulse')
   })
 
+  it('finds an empty group by its name', async () => {
+    chatGroups.value = [makeGroup({ id: 'grp-empty', name: 'Backend' })]
+    ;({ wrapper } = mountInApp(AgentsPanel))
+    await settle()
+
+    await wrapper.find('input').setValue('backend')
+    await settle()
+
+    expect(wrapper.find('[data-chat-group-id="grp-empty"]').exists()).toBe(true)
+  })
+
   it('invokes openConversationInGroup for grouped chats and showConversationPanel for ungrouped', async () => {
     chatGroups.value = [makeGroup({ id: 'grp-1', name: 'UI', collapsed: false })]
     conversations.value = [
