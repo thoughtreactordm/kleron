@@ -412,7 +412,8 @@ describe('KiroAcpSession', () => {
     // `cancel` goes quiet mid-turn until the client sends session/cancel.
     const h = (current = harness([{ fixture: 'cancel' }], {
       turnTimeoutMs: () => 100,
-      watchdogTickMs: 20
+      watchdogTickMs: 20,
+      suspendTimeoutDuringTools: () => false
     }))
     await h.session.start({ conversationId: 't', cwd: '/tmp/t' })
     h.session.sendUser('t', 'run something slow')
@@ -422,6 +423,21 @@ describe('KiroAcpSession', () => {
     expect(h.spawned[0].fake.received.map((r) => r.method)).toContain('session/cancel')
     expect(h.logs.map((l) => l.event)).not.toContain('cancel-ignored')
     expect(h.live()).toBe(1)
+  })
+
+  it('does not cancel a turn as stalled while a tool runs silently', async () => {
+    // `cancel` leaves its sleep command in progress until the client sends session/cancel.
+    const h = (current = harness([{ fixture: 'cancel' }], {
+      turnTimeoutMs: () => 100,
+      watchdogTickMs: 20
+    }))
+    await h.session.start({ conversationId: 'q', cwd: '/tmp/q' })
+    h.session.sendUser('q', 'run something slow')
+    await until(() => h.updates.some(({ update }) => update.sessionUpdate === 'tool_call'))
+    await new Promise((r) => setTimeout(r, 400))
+
+    expect(h.logs.map((l) => l.event)).not.toContain('stall')
+    expect(h.types('q')).toEqual(['agent:started', 'turn:start'])
   })
 
   it('rejects the V2 engine with an actionable error', async () => {
