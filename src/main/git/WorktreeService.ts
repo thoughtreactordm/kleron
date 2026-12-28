@@ -492,7 +492,17 @@ export async function removeLandedWorktree(
     }
     const nested = await nestedWorktreesReason((args) => git.raw(args), wtPath)
     if (nested) return { reason: 'nested-worktrees', detail: nested }
-    await git.raw(['-c', 'status.showUntrackedFiles=all', 'worktree', 'remove', wtPath])
+    // `runGit`, like `stageAll`: `createGit` turns off `core.autocrlf`, so files the agent checked
+    // out with CRLF would count as modified.
+    const repo = repoPath ?? (await git.revparse(['--show-toplevel'])).trim()
+    const removed = await runGit(repo, [
+      '-c',
+      'status.showUntrackedFiles=all',
+      'worktree',
+      'remove',
+      wtPath
+    ])
+    if (removed.code !== 0) throw new Error(removed.stderr.trim() || `exit ${removed.code}`)
   } catch (err) {
     const kept = await whyKept(git, wtPath, err)
     recordDiagnostic({
@@ -515,7 +525,7 @@ async function whyKept(
 ): Promise<WorktreeKept | undefined> {
   try {
     if (!(await isRegistered(git, wtPath))) return undefined
-    if ((await createGit(wtPath).raw(FULL_STATUS)).trim()) return { reason: 'new-changes' }
+    if ((await gitOk(wtPath, FULL_STATUS)).trim()) return { reason: 'new-changes' }
   } catch (probeErr) {
     worktreeDrop('WorktreeService.ts:whyKept', probeErr)
   }
@@ -560,7 +570,8 @@ function runGit(cwd: string, args: string[], env?: Record<string, string>): Prom
   return new Promise((resolve, reject) => {
     execFile(
       'git',
-      ['-c', 'core.quotepath=false', ...args],
+      // An agent that can write `.git/config` could make `core.fsmonitor` run its own command.
+      ['-c', 'core.quotepath=false', '-c', 'core.fsmonitor=false', ...args],
       {
         cwd,
         encoding: 'utf8',

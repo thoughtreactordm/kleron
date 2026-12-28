@@ -435,6 +435,21 @@ describe('removeLandedWorktree', { timeout: 20_000 }, () => {
     expect(branchKept(wt.branch)).toBe(true)
   })
 
+  it('removes a worktree whose files differ only by CRLF line endings', async () => {
+    const wt = await newWorktree()
+    git(repo, 'config', 'core.autocrlf', 'true')
+    write(wt.path, 'b.txt', 'agent\n')
+    write(wt.path, 'a.txt', 'one\r\ntwo\r\nthree\r\n')
+    // Newer than the index, so git compares the content instead of trusting its cached stat.
+    const later = new Date(Date.now() + 3_600_000)
+    fs.utimesSync(path.join(wt.path, 'a.txt'), later, later)
+    const { tip } = await mergeWorktree(wt.branch, wt.path)
+
+    expect(await removeLandedWorktree(wt.path, wt.branch, tip!)).toBeUndefined()
+    expect(fs.existsSync(wt.path)).toBe(false)
+    expect(git(repo, 'show', 'HEAD:a.txt')).toBe('one\ntwo\nthree\n')
+  })
+
   it('keeps a branch with commits the detached worktree did not bring over', async () => {
     const wt = await newWorktree()
     write(wt.path, 'a.txt', 'on the branch\n')
@@ -622,7 +637,8 @@ describe('a worktree with another worktree inside it', { timeout: 20_000 }, () =
       reason: 'nested-worktrees',
       detail: expect.stringContaining(`: ${innerName}, ${deepestName}.`)
     })
-    expect(fs.readFileSync(path.join(repo, 'a.txt'), 'utf8')).toBe('outer\n')
+    const landed = fs.readFileSync(path.join(repo, 'a.txt'), 'utf8')
+    expect(landed.replace(/\r\n/g, '\n')).toBe('outer\n')
     expect(git(repo, 'branch', '--list', wt.branch).trim()).not.toBe('')
   })
 
