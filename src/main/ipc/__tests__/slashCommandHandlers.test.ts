@@ -70,4 +70,12 @@ describe('collectSlashCommands', () => {
       brand: 'cursor'
     })
   })
+
+  it('lists a skill once, without the reference files in its folder', () => {
+    writeMd(path.join(homeDir, '.claude/skills/pdf/SKILL.md'), '---\nname: pdf\n---\n')
+    writeMd(path.join(homeDir, '.claude/skills/pdf/references/forms.md'), '# Forms\n')
+    writeMd(path.join(homeDir, '.claude/commands/git/sync.md'), 'Sync\n')
+
+    expect(collectSlashCommands(homeDir).map((e) => e.name)).toEqual(['git:sync', 'pdf'])
+  })
 })

@@ -42,6 +42,8 @@ export function scanCommandDirectory(
   prefix = ''
 ): SlashCommandEntry[] {
   const entries: SlashCommandEntry[] = []
+  // A skill's other .md files are references for the agent, not commands.
+  const entryFile = source.endsWith('-skill') ? /^SKILL\.md$/i : /\.md$/
 
   if (!fs.existsSync(dirPath)) return entries
 
@@ -59,7 +61,7 @@ export function scanCommandDirectory(
     if (item.isDirectory()) {
       const subPrefix = prefix ? `${prefix}${item.name}:` : `${item.name}:`
       entries.push(...scanCommandDirectory(fullPath, source, brand, subPrefix))
-    } else if (item.name.endsWith('.md')) {
+    } else if (entryFile.test(item.name)) {
       try {
         const content = fs.readFileSync(fullPath, 'utf-8')
         const fm = parseFrontmatter(content)
