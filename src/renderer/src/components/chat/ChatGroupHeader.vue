@@ -184,7 +184,6 @@ const emit = defineEmits<{
   'open-all': []
   'new-chat': []
   rename: []
-  'edit-icon': []
   'update-icon': [selection: ChatGroupIconSelection]
   delete: []
 }>()
@@ -219,7 +218,6 @@ const runningLabel = computed(
 
 function handleEditIcon(): void {
   iconPickerOpen.value = true
-  emit('edit-icon')
 }
 
 const menuItems = computed<DropdownMenuItem[][]>(() => [

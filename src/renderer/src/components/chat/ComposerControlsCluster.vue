@@ -150,11 +150,4 @@ const cwdTooltip = computed(
   () =>
     `Working directory — the agent runs here. Pinned at creation; a Picker switch won't move it.\n${convCwd.value ?? 'unset'}`
 )
-
-/** Whether any secondary control is visible — lets the bar hide an empty popover. */
-const hasControls = computed(
-  () => showCwdPicker.value || (!props.embedded && (chatStore.fafoAllowed || !!placement.value))
-)
-
-defineExpose({ hasControls })
 </script>
