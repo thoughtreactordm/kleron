@@ -51,7 +51,6 @@ beforeEach(() => {
     chatGetMessages: async () => ({ messages: [], hasMore: false }),
     chatGetConversation: async () => null,
     chatListSubagentRuns: async () => [],
-    chatListConversations: async () => [],
     chatListConversationSummaries: async () => [],
     chatListGroups: async () => [],
     listSlashCommands: async () => []

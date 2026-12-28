@@ -14,7 +14,6 @@ export const previewPanelApi = {
   previewCreate: (opts: CreatePreviewSessionOptions) => invokeIpc('preview:create', opts),
   previewStart: (sessionId: string) => invokeIpc('preview:start', sessionId),
   previewStop: (sessionId: string) => invokeIpc('preview:stop', sessionId),
-  previewSleep: (sessionId: string) => invokeIpc('preview:sleep', sessionId),
   previewWake: (sessionId: string) => invokeIpc('preview:wake', sessionId),
   previewRestart: (sessionId: string) => invokeIpc('preview:restart', sessionId),
   previewList: () => invokeIpc('preview:list'),

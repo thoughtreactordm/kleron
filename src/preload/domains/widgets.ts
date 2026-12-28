@@ -34,7 +34,6 @@ export const widgetsApi = {
   // Dev-mode-only live widget loader (watched dist/ + Vite HMR).
   widgetsLinkDev: (req: WidgetDevLinkRequest) => invokeIpc('widgets:linkDev', req),
   widgetsUnlinkDev: (id: string) => invokeIpc('widgets:unlinkDev', id),
-  widgetsListDevLinks: () => invokeIpc('widgets:listDevLinks'),
   onWidgetsDevReload: (callback: (widgetId: string) => void): (() => void) =>
     onIpc('widgets:devReload', callback),
   // One-click staged widget install (local folder, .zip, or git URL).

@@ -539,7 +539,6 @@ export function registerWidgetHandlers(): void {
     return link
   })
   handleIpc('widgets:unlinkDev', async (_e, id: unknown): Promise<boolean> => unlinkDevWidget(id))
-  handleIpc('widgets:listDevLinks', async (): Promise<WidgetDevLink[]> => listDevLinks())
 
   handleIpc('widgets:install', async (_e, req: unknown): Promise<WidgetInstallResult> => {
     const result = await installWidget(req, { targetRoot: widgetsRoot() })

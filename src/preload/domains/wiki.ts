@@ -9,7 +9,6 @@ export const wikiApi = {
   wikiRead: (name: string) => invokeIpc('wiki:read', name),
   wikiCreate: (input: WikiDocCreate) => invokeIpc('wiki:create', input),
   wikiUpdate: (name: string, patch: WikiDocUpdate) => invokeIpc('wiki:update', name, patch),
-  wikiDelete: (name: string) => invokeIpc('wiki:delete', name),
   wikiSearch: (query: string) => invokeIpc('wiki:search', query),
   wikiResolveLink: (target: string) => invokeIpc('wiki:resolveLink', target),
   wikiGetBacklinks: (target: string) => invokeIpc('wiki:getBacklinks', target),

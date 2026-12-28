@@ -560,8 +560,7 @@ describe('ChecksPanel & CheckRunChip (WS70-5)', () => {
       })),
       checksList: vi.fn(async () => []),
       kanbanGetChecksSuggestion,
-      chatCreateConversation: vi.fn(async () => ({})),
-      chatListConversations: vi.fn(async () => [])
+      chatCreateConversation: vi.fn(async () => ({}))
     })
 
     const pinia = createPinia()

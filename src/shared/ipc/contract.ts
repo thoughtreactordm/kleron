@@ -26,7 +26,6 @@ import type {
   DiagnosisDraftPrInput,
   DiagnosisDraftPrResult,
   DiagnosisEnvInspectInput,
-  DiagnosisGhAuthStatus,
   DiagnosisRepoDetection,
   DiagnosisWorkspaceHandle,
   DiagnosisWorkspacePrepareInput,
@@ -333,7 +332,6 @@ export interface IpcInvokeMap {
   'diag:logPath': () => string
   'diag:captureBugReport': (input?: BugReportCaptureInput) => BugReportBundle
   'bugReport:inspectEnv': (input?: DiagnosisEnvInspectInput) => DiagnosisRepoDetection
-  'bugReport:checkGhAuth': () => DiagnosisGhAuthStatus
   'bugReport:prepareWorkspace': (input: DiagnosisWorkspacePrepareInput) => DiagnosisWorkspaceHandle
   'bugReport:getDiff': (workspacePath: string) => DiagnosisDiffSummary
   'bugReport:createDraftPr': (input: DiagnosisDraftPrInput) => DiagnosisDraftPrResult
@@ -750,10 +748,6 @@ export interface IpcInvokeMap {
   'kanban:init': (options?: KanbanInitOptions) => KanbanBoard
   'kanban:getBoard': (root?: string) => KanbanBoardSnapshot | null
 
-  'kanban:listCards': (filter?: { status?: string }) => KanbanCard[]
-
-  'kanban:getCard': (taskId: string) => KanbanCard | null
-
   'kanban:createCard': (input: KanbanCardCreate) => KanbanCard
 
   'kanban:updateCard': (taskId: string, patch: KanbanCardUpdate) => KanbanCard
@@ -790,11 +784,6 @@ export interface IpcInvokeMap {
   /** Returns the output so far; later chunks are pushed to this window. */
   'checks:subscribe-log': (pmRoot: string, runId: string, checkName?: string) => CheckLogSnapshot
   'workstream:getSnapshot': () => WorkstreamSnapshot
-
-  'workstream:list': () => Workstream[]
-  'workstream:get': (tag: string) => Workstream | null
-
-  'workstream:resolveConfig': () => WorkstreamConfig
 
   'workstream:create': (input: WorkstreamCreate) => Workstream
 
@@ -1022,7 +1011,6 @@ export interface IpcInvokeMap {
   'preview:start': (sessionId: string) => PreviewSession
 
   'preview:stop': (sessionId: string) => void
-  'preview:sleep': (sessionId: string) => void
   'preview:wake': (sessionId: string) => PreviewSession
 
   'preview:restart': (sessionId: string) => PreviewSession
@@ -1072,7 +1060,6 @@ export interface IpcInvokeMap {
   // Dev-mode-only live widget links (watched dist/ folder or Vite HMR).
   'widgets:linkDev': (req: WidgetDevLinkRequest) => WidgetDevLink
   'widgets:unlinkDev': (id: string) => boolean
-  'widgets:listDevLinks': () => WidgetDevLink[]
   // One-click staged widget install (local folder, .zip, or git URL).
   'widgets:install': (req: WidgetInstallRequest) => WidgetInstallResult
   'widgets:pickZip': () => string | null
@@ -1086,7 +1073,6 @@ export interface IpcInvokeMap {
   'wiki:read': (name: string) => WikiDoc | null
   'wiki:create': (input: WikiDocCreate) => WikiDoc
   'wiki:update': (name: string, patch: WikiDocUpdate) => WikiDoc
-  'wiki:delete': (name: string) => boolean
   'wiki:search': (query: string) => WikiSearchResult[]
 
   'wiki:resolveLink': (target: string) => WikiResolveResult
