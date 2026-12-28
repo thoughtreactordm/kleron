@@ -1,13 +1,13 @@
 ---
 title: 'Spec: Composer Faux Formatting'
 created: '2026-12-21T22:38:40.316Z'
-updated: '2026-12-28T21:38:06.435Z'
+updated: '2026-12-28T21:50:44.316Z'
 ---
-**Status** · WS71-1 measured on `0-30-1/integration` · Visual review pending · Source list: [[0-30-0-bugs-tweaks-part-2]]
+**Status** · WS71-2 implemented on `ws71/composer-formatting` for `0-30-1/integration` · Source list: [[0-30-0-bugs-tweaks-part-2]]
 
 ## Why
 
-Markdown typed in the chat composer looks like raw symbols. Minor things should look formatted as you type: bold, italic, lists, inline code. The message sent stays exactly what was typed.
+Markdown typed in the chat composer looks like raw symbols. Preview bold, strikethrough, headings, quotes, lists and code while typing. The message sent stays exactly what was typed.
 
 ## Decisions
 
@@ -58,7 +58,7 @@ Test the bold stroke and slanted font first. If only one look fails, dropping th
 
 ## WS71-1 result · 2026-12-28
 
-**Technical PASS with italics dropped.** Keep text stroke (0.035em), inline code tint and overlaid hyphen bullets. Leave italic Markdown plain. Michael's visual sign-off is pending. WS71-2 stays gated.
+**Technical PASS with italics dropped.** Keep text stroke (0.035em), inline code tint and overlaid hyphen bullets. Leave italic Markdown plain. Michael requested the full implementation after the technical pass.
 
 The prototype ran in Kleron 0.30.1-alpha.2 (`0-30-1/integration` at `236888ee`, Electron 45.4.1, Linux Xvfb, software rendering). Playwright attached the layer to the existing composer in a scratch project. No shipped UI changed.
 
@@ -81,6 +81,12 @@ Across five drafts, every non-newline character occupied the same line as in the
 | Styled | 10.37, 10.68 | 12.35, 13.05 |
 
 [Light](../../docs/images/ws71-light.png) · [Dark](../../docs/images/ws71-dark.png) · [Selection in light](../../docs/images/ws71-light-selection.png) · [Selection in dark](../../docs/images/ws71-dark-selection.png) · [Reproduction steps](../../docs/pulls/ws71-1-composer-prototype.md)
+
+## WS71-2 implementation
+
+Formatting is on by default in every mode. Toggle **Settings → Chat → Composer → Format Markdown in the Composer** or search the command palette for **Toggle Composer Markdown Formatting**. The command accepts a custom shortcut.
+
+The layer uses the native textarea's default slot. It steps aside during IME composition, for disabled inputs and above 4,000 characters. It returns when the draft is short enough again. Slash command recognition uses trimmed text. Ordinary messages keep surrounding whitespace.
 
 ## Must keep working
 

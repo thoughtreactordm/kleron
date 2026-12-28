@@ -19,7 +19,7 @@ Text stroke, code tint and overlaid bullets kept the textarea's line breaks and 
 
 ## Test Plan
 
-From the repo root on Linux with a 1× display, run the following commands. The runner writes screenshots under `out/ws71/` and prints the worst errors in CSS pixels and the key timings.
+To reproduce the prototype, use commit `8cee0890`. The runner on the [full implementation branch](ws71-2-composer-formatting.md) exercises the built-in layer. From the repo root on Linux with a 1× display, run the following commands. The runner writes screenshots under `out/ws71/` and prints the worst errors in CSS pixels and the key timings.
 
 ```sh
 node_modules/.bin/electron-vite build --outDir "$PWD/node_modules/.cache/ws71"
