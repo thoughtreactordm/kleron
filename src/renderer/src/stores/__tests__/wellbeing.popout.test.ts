@@ -1,0 +1,54 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { setupHarness } from './_harness'
+import { useSettingsStore } from '../settings'
+import { useWellbeingStore } from '../wellbeing'
+
+const HOUR = 60 * 60_000
+
+describe('wellbeing in a second window', () => {
+  let toast: ReturnType<typeof vi.fn>
+  let api: Record<string, ReturnType<typeof vi.fn>>
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    setupHarness()
+    toast = vi.fn()
+    vi.stubGlobal('useToast', () => ({ add: toast }))
+    api = { storeGet: vi.fn(), storeSet: vi.fn(), storeSetSync: vi.fn(), notify: vi.fn() }
+    Object.assign(window.api, api)
+    const settings = useSettingsStore()
+    settings._data['wellbeing.enabled'] = true
+    settings._data['wellbeing.hydration.enabled'] = true
+    settings._data['wellbeing.hydration.intervalMinutes'] = 30
+  })
+  afterEach(() => {
+    useWellbeingStore().stopAllTimers()
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+
+  async function runFor(search: string): Promise<void> {
+    window.location = { search } as Window['location'] & string
+    const wellbeing = useWellbeingStore()
+    await wellbeing.hydrate()
+    await vi.advanceTimersByTimeAsync(HOUR)
+    expect(wellbeing.activeTimerTicks.hydration).toBeGreaterThan(0)
+    wellbeing.dispose()
+  }
+
+  it('reminds and saves from the main window', async () => {
+    await runFor('')
+    expect(toast).toHaveBeenCalled()
+    expect(api.notify).toHaveBeenCalled()
+    expect(api.storeSet).toHaveBeenCalled()
+    expect(api.storeSetSync).toHaveBeenCalled()
+  })
+
+  it('only counts down in a pop-out', async () => {
+    await runFor('?popout=git')
+    expect(toast).not.toHaveBeenCalled()
+    expect(api.notify).not.toHaveBeenCalled()
+    expect(api.storeSet).not.toHaveBeenCalled()
+    expect(api.storeSetSync).not.toHaveBeenCalled()
+  })
+})
