@@ -12,6 +12,14 @@ import {
   type Ref
 } from 'vue'
 import { formatDuration } from '@renderer/components/agents/runFormat'
+import type { AgentBrand } from '@shared/adapters/types'
+import {
+  agentBrandColor,
+  agentBrandIcon,
+  agentBrandLabel,
+  inferAgentBrandFromModel
+} from '@shared/agentBrands'
+import type { TailwindPaletteColor } from '@shared/uiColors'
 import type { BackgroundTask } from '@shared/streamEvents'
 import type { DelegateAwaitResult } from './useMessageSegments'
 
@@ -118,6 +126,29 @@ export function subagentModelName(
   modelLabel?: ModelLabelFn
 ): string | undefined {
   return modelLabel?.(model) ?? shortModelLabel(model)
+}
+
+/** Resolve the delegated agent's brand from its routed/reported model, spawn source, or parent. */
+export function subagentBrand(
+  task: BackgroundTask | undefined,
+  fallback?: SubagentFallback,
+  parentBrand?: AgentBrand
+): AgentBrand | undefined {
+  const candidates = [
+    displayableModel(task?.route?.model),
+    displayableModel(task?.subagent?.model),
+    displayableModel(fallback?.awaitResult?.model),
+    displayableModel(fallback?.model)
+  ]
+  for (const candidate of candidates) {
+    const inferred = inferAgentBrandFromModel(candidate)
+    if (inferred) return inferred
+  }
+  const source = task?.subagent?.source ?? fallback?.source
+  if (source === 'claude-native') return 'claude'
+  if (source === 'codex-native') return 'openai'
+  if (source === 'antigravity-native') return 'antigravity'
+  return source === 'kleron-delegate' ? undefined : parentBrand
 }
 
 /** Normalizes a raw task label or prompt into a single-line title without `Delegate (model):` noise. */
@@ -244,7 +275,9 @@ export function useSubagentStatus(
    *  `inherit` or an enum that was never resolved to a label. */
   parentModel: () => string | undefined = () => undefined,
   /** Display name for a model id or alias (`chatStore.modelLabel`); omitted → the raw id. */
-  modelLabel?: ModelLabelFn
+  modelLabel?: ModelLabelFn,
+  /** The spawning session's brand, used when a native subagent inherits its parent. */
+  parentBrand: () => AgentBrand | undefined = () => undefined
 ): {
   status: ComputedRef<SubagentStatus>
   isRunning: ComputedRef<boolean>
@@ -253,6 +286,10 @@ export function useSubagentStatus(
   title: ComputedRef<string>
   role: ComputedRef<string | undefined>
   model: ComputedRef<string | undefined>
+  brand: ComputedRef<AgentBrand | undefined>
+  brandIcon: ComputedRef<string>
+  brandLabel: ComputedRef<string | undefined>
+  brandColor: ComputedRef<TailwindPaletteColor | undefined>
   durationLabel: ComputedRef<string>
 } {
   const status = computed<SubagentStatus>(() => {
@@ -265,6 +302,8 @@ export function useSubagentStatus(
   const isRunning = computed(() => status.value === 'running')
 
   const now = useSharedNowWhile(() => isRunning.value && visible())
+
+  const brand = computed(() => subagentBrand(task(), fallback?.(), parentBrand()))
 
   return {
     status,
@@ -279,7 +318,8 @@ export function useSubagentStatus(
     // badge lands on the parent's real model instead of `MODEL_PLACEHOLDER_M318`.
     model: computed(() =>
       subagentModelName(
-        displayableModel(task()?.subagent?.model) ??
+        displayableModel(task()?.route?.model) ??
+          displayableModel(task()?.subagent?.model) ??
           displayableModel(fallback?.()?.awaitResult?.model) ??
           displayableModel(fallback?.()?.model) ??
           ((task()?.subagent?.source ?? fallback?.()?.source) === 'codex-native'
@@ -288,6 +328,12 @@ export function useSubagentStatus(
         modelLabel
       )
     ),
+    brand,
+    brandIcon: computed(
+      () => (brand.value ? agentBrandIcon(brand.value) : undefined) ?? 'i-tabler-robot'
+    ),
+    brandLabel: computed(() => (brand.value ? agentBrandLabel(brand.value) : undefined)),
+    brandColor: computed(() => (brand.value ? agentBrandColor(brand.value) : undefined)),
     durationLabel: computed(
       () =>
         subagentDuration(task(), now.value) ||
