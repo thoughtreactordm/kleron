@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { promises as fs } from 'fs'
+import { promises as fs, writeFileSync } from 'fs'
 import { mkdtemp, rm } from 'fs/promises'
 import { tmpdir } from 'os'
 import { join } from 'path'
@@ -151,6 +151,20 @@ describe('core tools', () => {
       /escapes the project directory/
     )
   })
+
+  it('grep says when it stopped at the match limit between files', async () => {
+    const lines = Array.from({ length: 100 }, () => 'needle').join('\n')
+    await fs.writeFile(join(dir, 'a.txt'), lines)
+    await fs.writeFile(join(dir, 'b.txt'), lines)
+    const out = await tool('grep').execute({ pattern: 'needle' }, ctx(dir))
+    expect(out).toMatch(/^\(showing first 100 matches\)\n/)
+  })
+
+  it('grep says when it stopped at the file limit', async () => {
+    for (let i = 0; i <= 5_000; i++) writeFileSync(join(dir, `${i}.txt`), 'x')
+    const out = await tool('grep').execute({ pattern: 'needle' }, ctx(dir))
+    expect(out).toContain('only the first 5000 files were searched')
+  }, 30_000)
 
   it('grep rejects an invalid regex', async () => {
     await expect(tool('grep').execute({ pattern: '[unclosed' }, ctx(dir))).rejects.toThrow(
