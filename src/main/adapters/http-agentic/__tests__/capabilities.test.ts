@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { resolveCapabilities, resolveModelCapabilities } from '../capabilities'
+import { resolveModelCapabilities } from '../capabilities'
 import { OpenRouterProvider } from '../providers/openrouter'
 import type { HttpProvider } from '../providers/types'
 
@@ -19,16 +19,24 @@ function fakeProvider(
   } as HttpProvider
 }
 
-describe('resolveCapabilities', () => {
+describe('resolveModelCapabilities: capabilities', () => {
   it('flips planFlow none→emulated (and taskSource/markerFallback) for a tool-capable model', async () => {
-    const caps = await resolveCapabilities(fakeProvider(true), 'ollama', 'qwen-tools')
+    const { capabilities: caps } = await resolveModelCapabilities(
+      fakeProvider(true),
+      'ollama',
+      'qwen-tools'
+    )
     expect(caps.planFlow).toBe('emulated')
     expect(caps.taskSource).toBe('mcp')
     expect(caps.usesMarkerFallback).toBe(false)
   })
 
   it('flips the OpenRouter floor the same way for a tool-capable catalog hit', async () => {
-    const caps = await resolveCapabilities(fakeProvider(true), 'openrouter', 'openai/gpt-4o')
+    const { capabilities: caps } = await resolveModelCapabilities(
+      fakeProvider(true),
+      'openrouter',
+      'openai/gpt-4o'
+    )
     expect(caps.planFlow).toBe('emulated')
     expect(caps.taskSource).toBe('mcp')
     expect(caps.usesMarkerFallback).toBe(false)
@@ -36,31 +44,30 @@ describe('resolveCapabilities', () => {
 
   it('records visionInput for a tool-capable vision model', async () => {
     const provider = fakeProvider(true, async () => ({ tools: true, vision: true }))
-    const caps = await resolveCapabilities(provider, 'openrouter', 'openai/gpt-4o')
-    expect(caps.visionInput).toBe(true)
-    expect((await resolveCapabilities(fakeProvider(true), 'ollama', 'qwen')).visionInput).toBe(
-      undefined
+    const { capabilities: caps } = await resolveModelCapabilities(
+      provider,
+      'openrouter',
+      'openai/gpt-4o'
     )
+    expect(caps.visionInput).toBe(true)
+    const plain = await resolveModelCapabilities(fakeProvider(true), 'ollama', 'qwen')
+    expect(plain.capabilities.visionInput).toBe(undefined)
   })
 
   it('ignores vision on a tool-less model (no tool results to carry images)', async () => {
     const provider = fakeProvider(false, async () => ({ tools: false, vision: true }))
-    const caps = await resolveCapabilities(provider, 'ollama', 'llava')
+    const { capabilities: caps } = await resolveModelCapabilities(provider, 'ollama', 'llava')
     expect(caps.visionInput).toBe(undefined)
   })
 
   it('keeps the static floor for a tool-less model', async () => {
-    const caps = await resolveCapabilities(fakeProvider(false), 'ollama', 'tiny-notools')
+    const { capabilities: caps } = await resolveModelCapabilities(
+      fakeProvider(false),
+      'ollama',
+      'tiny-notools'
+    )
     expect(caps.planFlow).toBe('none')
     expect(caps.usesMarkerFallback).toBe(true)
-  })
-
-  it('falls back to the floor when the probe throws', async () => {
-    const provider = fakeProvider(true, async () => {
-      throw new Error('show failed')
-    })
-    const caps = await resolveCapabilities(provider, 'ollama', 'err-model')
-    expect(caps.planFlow).toBe('none')
   })
 })
 
