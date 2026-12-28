@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { EventEmitter } from 'events'
 import type { BrowserWindow } from 'electron'
-import type { PreviewSession } from '@shared/preview/preview'
+import type { BrowserTab, PreviewSession } from '@shared/preview/preview'
 
 interface FakeDebugger extends EventEmitter {
   isAttached: Mock<() => boolean>
@@ -353,6 +353,40 @@ describe('PreviewSessionManager multi-tab & hibernation (WS66-2 / BR3)', () => {
     expect(manager.get(session.id)?.tabs[1].state).toBe('active')
     expect(createdViews[1].setVisible).toHaveBeenLastCalledWith(true)
     expect(createdViews[1].webContents.debugger.isAttached()).toBe(true)
+  })
+
+  it('leaves a tab ready to reopen when the user moves on while it is still starting', async () => {
+    const session = await startManualSession(manager, 'http://localhost:5173/1')
+    const t1 = session.tabs[0]
+    const hold = (): (() => void) => {
+      let release!: () => void
+      holdNextLoad = {
+        url: 'about:blank',
+        gate: new Promise((resolve) => (release = resolve))
+      }
+      return release
+    }
+    const tab = (): BrowserTab => manager.get(session.id)!.tabs[1]
+
+    let release = hold()
+    const creating = manager.createTab(session.id, {
+      url: 'http://localhost:5173/2',
+      activate: true
+    })
+    await vi.waitFor(() => expect(holdNextLoad).toBeNull())
+    await manager.switchTab(session.id, t1.id)
+    release()
+    await creating
+    expect(tab()).toMatchObject({ state: 'hibernated', url: 'http://localhost:5173/2' })
+
+    release = hold()
+    const switching = manager.switchTab(session.id, tab().id)
+    await vi.waitFor(() => expect(holdNextLoad).toBeNull())
+    await manager.switchTab(session.id, t1.id)
+    release()
+    await switching
+    expect(tab()).toMatchObject({ state: 'hibernated', url: 'http://localhost:5173/2' })
+    expect(manager.get(session.id)?.activeTabId).toBe(t1.id)
   })
 
   it('does not mount a tab that was closed while the switch to it was still starting', async () => {
