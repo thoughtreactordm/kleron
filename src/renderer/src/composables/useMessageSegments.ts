@@ -80,7 +80,6 @@ export interface RenderedTextChunk {
 
 export interface UseMessageSegmentsReturn {
   segments: ComputedRef<Segment[]>
-  renderedTextHtml: ComputedRef<Map<TextPart, string>>
   renderedTextChunks: ComputedRef<Map<TextPart, RenderedTextChunk[]>>
   /** Whether any segment is visible in the current verbosity (else the fallback shows). */
   showParts: ComputedRef<boolean>
@@ -91,60 +90,12 @@ export interface UseMessageSegmentsReturn {
 
 // Both caches key on the raw part, so an entry survives the streaming proxy to frozen-object swap
 // at turn end and component remounts. Parts are never mutated in place except for text and
-// thinking appends, which the html entry validates against.
+// thinking appends, which the chunk entry validates against.
 
-/**
- * Rendered markdown per text part, validated against its text and theme.
- * `exact` is false for a streamed render that could differ from rendering the
- * text whole, which the turn's end then redoes.
- */
-const htmlCache = new WeakMap<
-  TextPart,
-  { text: string; theme: string; html: string; exact: boolean }
->()
-
-/**
- * A streaming part's settled head: the text up to the last closed top-level
- * code fence, and its HTML, rendered once a chunk at a time. Only the tail
- * after it re-renders per flush, so Shiki stops re-highlighting closed fences.
- */
-const settledCache = new WeakMap<TextPart, { theme: string; text: string; html: string }>()
-
-const FENCE_OPEN = /^( {0,3})(`{3,}|~{3,})(.*)$/
-const FENCE_CLOSE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/
 /** A whole-message ```markdown wrapper, which `renderMarkdown` unwraps. */
 const WHOLE_FENCE_OPEN = /^```(?:markdown|md)\s*\n/i
 /** Link reference definitions are the one construct markdown resolves across blocks. */
 const REFERENCE_DEF = /^ {0,3}\[[^\]\n]+\]:/m
-
-/**
- * The end of the line closing the last complete column-0 code fence after `from`. A column-0 fence
- * ends any list or paragraph before it, and raw HTML is off, so text on either side renders the
- * same as it would together. `from` must be such a boundary (or 0).
- */
-export function settledMarkdownEnd(text: string, from = 0): number {
-  let end = from
-  let open: { ch: string; len: number; top: boolean } | null = null
-  let i = from
-  for (let nl = text.indexOf('\n', i); nl !== -1; nl = text.indexOf('\n', i)) {
-    const line = text.charCodeAt(nl - 1) === 13 ? text.slice(i, nl - 1) : text.slice(i, nl)
-    if (!open) {
-      const m = FENCE_OPEN.exec(line)
-      // A backtick fence's info string can't hold a backtick: that's inline code.
-      if (m && !(m[2][0] === '`' && m[3].includes('`'))) {
-        open = { ch: m[2][0], len: m[2].length, top: m[1] === '' }
-      }
-    } else {
-      const m = FENCE_CLOSE.exec(line)
-      if (m && m[1][0] === open.ch && m[1].length >= open.len) {
-        if (open.top) end = nl + 1
-        open = null
-      }
-    }
-    i = nl + 1
-  }
-  return end
-}
 
 /**
  * Chunk cache behind `renderedTextChunks`: settled blocks stay rendered once and keyed stably, so
@@ -257,24 +208,6 @@ function renderTextPartChunks(
     chunks
   })
   return chunks
-}
-
-/**
- * A streaming part's HTML: the cached settled head, plus whatever closed since
- * as one new chunk, plus the open tail.
- */
-function renderStreamingText(part: TextPart, text: string, theme: string): string {
-  let settled = settledCache.get(part)
-  if (!settled || settled.theme !== theme || !text.startsWith(settled.text)) {
-    settled = { theme, text: '', html: '' }
-    settledCache.set(part, settled)
-  }
-  const end = settledMarkdownEnd(text, settled.text.length)
-  if (end > settled.text.length) {
-    settled.html += renderMarkdown(text.slice(settled.text.length, end), { chunk: true })
-    settled.text = text.slice(0, end)
-  }
-  return settled.html + renderMarkdown(text.slice(end), { chunk: true })
 }
 
 /**
@@ -768,44 +701,8 @@ export function useMessageSegments(msg: Ref<ChatMessage>): UseMessageSegmentsRet
     shareSegments(previous ?? [], buildSegments(msg.value.parts, showThinking.value))
   )
 
-  /**
-   * Markdown HTML per text part, served from `htmlCache`: only a part whose text changed re-runs
-   * markdown-it and Shiki. `themeEpoch` and `grammarEpoch` are read as dependencies, so a theme
-   * publish or a newly loaded grammar re-highlights cached code.
-   */
-  const renderedTextHtml = computed(() => {
-    const theme = `${themeEpoch.value}#${grammarEpoch.value}`
-    const streaming = !!msg.value.streaming
-    const map = new Map<TextPart, string>()
-    for (const seg of segments.value) {
-      if (seg.kind !== 'text') continue
-      const part = seg.part
-      const key = toRaw(part)
-      const text = part.text
-      const cached = htmlCache.get(key)
-      let html: string
-      if (cached && cached.text === text && cached.theme === theme && (streaming || cached.exact)) {
-        html = cached.html
-      } else if (streaming && !WHOLE_FENCE_OPEN.test(text.trim())) {
-        // The streaming tail: closed fences render once, not per flush.
-        html = renderStreamingText(key, text, theme)
-        const settledLength = settledCache.get(key)?.text.length ?? 0
-        htmlCache.set(key, {
-          text,
-          theme,
-          html,
-          exact: settledLength === 0 || !REFERENCE_DEF.test(text)
-        })
-      } else {
-        html = renderMarkdown(text)
-        htmlCache.set(key, { text, theme, html, exact: true })
-        settledCache.delete(key)
-      }
-      map.set(part, html)
-    }
-    return map
-  })
-
+  // `themeEpoch` and `grammarEpoch` are read as dependencies, so a theme publish or a newly loaded
+  // grammar re-highlights cached code.
   const renderedTextChunks = computed(() => {
     const theme = `${themeEpoch.value}#${grammarEpoch.value}`
     const streaming = !!msg.value.streaming
@@ -850,7 +747,6 @@ export function useMessageSegments(msg: Ref<ChatMessage>): UseMessageSegmentsRet
 
   return {
     segments,
-    renderedTextHtml,
     renderedTextChunks,
     showParts,
     fallbackContentHtml,
