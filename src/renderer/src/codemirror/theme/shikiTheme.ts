@@ -18,7 +18,7 @@ export interface TextMateTheme {
   }[]
 }
 
-const ROLE_SCOPES: Record<SyntaxRole, string[]> = {
+export const ROLE_SCOPES: Record<SyntaxRole, string[]> = {
   comment: ['comment', 'punctuation.definition.comment', 'string.comment'],
   punctuation: [
     'punctuation',
@@ -86,9 +86,6 @@ const ROLE_SCOPES: Record<SyntaxRole, string[]> = {
   inserted: ['markup.inserted', 'meta.diff.header.to-file'],
   deleted: ['markup.deleted', 'meta.diff.header.from-file']
 }
-
-/** Scope table, exposed so tests can check coverage without needing a canvas. */
-export const ROLE_SCOPES_FOR_TEST = ROLE_SCOPES
 
 const ITALIC_ROLES: ReadonlySet<SyntaxRole> = new Set(['comment', 'quote'])
 const BOLD_ROLES: ReadonlySet<SyntaxRole> = new Set(['heading'])

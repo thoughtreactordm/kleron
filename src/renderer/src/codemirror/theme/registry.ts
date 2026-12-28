@@ -66,10 +66,5 @@ export function setEditorTheme(extension: Extension): void {
   }
 }
 
-/** Number of live registered views. Test/diagnostic aid. */
-export function registeredViewCount(): number {
-  return views.size
-}
-
 // Later theme changes arrive from `useThemeSync` through the selection seam.
 bindEditorThemeSink((options) => setEditorTheme(buildEditorTheme(options)))
