@@ -186,14 +186,15 @@ export const usePreviewStore = defineStore('preview', () => {
       }
       lastPickerError.value = null
     } catch (err) {
-      // Log the full error (not just .message) so stack + nested
-      // previewError fields land in the DevTools console. The PickerHud
-      // surfaces the short .message to the user.
-      console.error('[usePreviewStore] selectNode failed:', err)
       lastPickerError.value = {
         code: 'inspect_failed',
         message: (err as Error).message
       }
+      notifyError({
+        title: "Couldn't inspect that element",
+        description: 'It may have changed or left the page. Start the picker and click it again.',
+        error: err
+      })
     }
   }
 
