@@ -18,16 +18,7 @@ export const POLISH_GLASS_KEYS = {
 
 export const DEFAULT_GLASS_CANVAS_OPACITY = 70
 
-export type PolishLayer = keyof typeof POLISH_KEYS
 export type PolishFlags = ThemePolishFlags
-
-export const DEFAULT_POLISH_FLAGS: PolishFlags = {
-  depth: false,
-  sheen: false,
-  glass: false,
-  glassCanvas: true,
-  glassCanvasOpacity: DEFAULT_GLASS_CANVAS_OPACITY
-}
 
 export const POLISH_CACHE_KEY = 'kleron-polish-flags'
 

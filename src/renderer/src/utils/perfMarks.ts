@@ -55,11 +55,6 @@ function record(name: string, durationMs: number): void {
 
 const noop = (): void => {}
 
-/** True when instrumentation is live (dev build + runtime toggle). */
-export function perfMarksEnabled(): boolean {
-  return import.meta.env.DEV && enabled
-}
-
 /**
  * Start a timed span. Returns the closer; call it when the span ends. Returns
  * a shared noop unless instrumentation is enabled, so disabled cost is one

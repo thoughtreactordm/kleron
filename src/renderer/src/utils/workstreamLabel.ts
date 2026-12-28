@@ -2,8 +2,7 @@ import type { WorkstreamNumberingModel } from '@shared/kanban'
 import {
   DEFAULT_WORKSTREAM_FALLBACK_PREFIX,
   computeNextWorkstreamOrdinal,
-  generateWorkstreamTag,
-  toBijectiveBase26
+  generateWorkstreamTag
 } from '@shared/workstreamConfig'
 import { notifyError } from '@renderer/utils/notifyError'
 
@@ -35,9 +34,6 @@ export function numberingModelItems(
     { label: `Decimal (${p}1, ${p}2.4)`, value: 'decimal' }
   ]
 }
-
-/** Bijective base-26 (1 → A, 26 → Z, 27 → AA), matching WorkstreamService. */
-export const bijectiveBase26 = toBijectiveBase26
 
 /**
  * Preview of the next auto-generated monotonic tag. Decimal previews the next
