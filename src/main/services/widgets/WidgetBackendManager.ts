@@ -500,6 +500,11 @@ export class WidgetBackendManager {
     const sig = this.configSignature(widgetId, backend, entryPath)
 
     let entry = this.entries.get(widgetId)
+    if (entry?.stopPromise) {
+      // The old companion is still exiting. Validate again after it: trust may have changed.
+      await entry.stopPromise
+      return this.start(widgetId)
+    }
     if (entry) {
       if (entry.status.state === 'running' && entry.child && entry.configSignature === sig) {
         return { ...entry.status }

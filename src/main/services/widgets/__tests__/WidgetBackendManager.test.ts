@@ -129,6 +129,12 @@ rl.on('line', (line) => {
 });
 `
 
+/** Answers like the echo companion, but takes a moment to exit when told to stop. */
+const SLOW_EXIT_COMPANION_JS = `${ECHO_COMPANION_JS}
+setInterval(() => {}, 1000);
+process.on('SIGTERM', () => setTimeout(() => process.exit(0), 100));
+`
+
 const CRASH_COMPANION_JS = `
 console.error('fatal crash');
 process.exit(1);
@@ -436,6 +442,20 @@ describe('WidgetBackendManager', () => {
     } finally {
       warnSpy.mockRestore()
     }
+  })
+
+  it('runs one companion when a call arrives during restart()', async () => {
+    widgetRegistry.setManifests([writeGlobalWidget('slow-exit', SLOW_EXIT_COMPANION_JS)])
+    const ping = (): Promise<{ pid: number }> => manager.call('slow-exit', 'ping')
+    const first = await ping()
+    diag.records.length = 0
+
+    const [, during] = await Promise.all([manager.restart('slow-exit'), ping()])
+
+    expect(during.pid).not.toBe(first.pid)
+    expect((await ping()).pid).toBe(during.pid)
+    expect(manager.status('slow-exit').state).toBe('running')
+    expect(diag.records.filter((r) => r.msg === 'spawning companion')).toHaveLength(1)
   })
 
   it('honors widgets.allowBackends global kill switch immediately', async () => {
