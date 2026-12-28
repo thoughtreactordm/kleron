@@ -835,8 +835,13 @@ export function useKickoff() {
           cwd: wt.path,
           model: agent.model,
           effort: effort ?? undefined,
+          brand: agent.brand,
+          agentLabel: agent.label,
           placement: 'worktree-created'
         })
+        const session = chatStore.getChatSessionFor(conversationId)
+        session.agentId = agent.id
+        session.brand = agent.brand
         chatStore.recordPlacement(conversationId, {
           cwd: wt.path,
           reason: 'worktree-created',

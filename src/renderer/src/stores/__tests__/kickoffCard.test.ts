@@ -428,6 +428,27 @@ describe('useKickoff.kickoffCard — composer selection seeding (WS10-20)', () =
     expect(chat.effortFor(nextConvId)).toBe('high')
   })
 
+  it("starts the session as the kickoff agent's brand and records it on the chat", async () => {
+    const muse = {
+      id: 'muse:m-1',
+      label: 'Muse M1',
+      model: 'm-1',
+      brand: 'muse'
+    } as AgentConfig
+    const { kickoffCard } = useKickoff()
+    const result = await kickoffCard({ card: makeCard(), agent: muse })
+
+    expect(result.status).toBe('started')
+    if (result.status !== 'started') return
+    expect(h.api.claudeStreamStart).toHaveBeenCalledWith(
+      expect.objectContaining({ model: 'm-1', brand: 'muse', agentLabel: 'Muse M1' })
+    )
+    expect(useChatStore().getChatSessionFor(result.conversationId)).toMatchObject({
+      agentId: 'muse:m-1',
+      brand: 'muse'
+    })
+  })
+
   it('clears the kickoff conversation effort to Default when kickoff omits effort, leaving global effort intact', async () => {
     const chat = useChatStore()
     const settings = useSettingsStore()
