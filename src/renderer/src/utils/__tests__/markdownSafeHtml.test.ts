@@ -99,6 +99,12 @@ describe('markdownSafeHtml — <details> / <summary>', () => {
     expect(html).toContain('&lt;details&gt;&lt;summary&gt;Inner&lt;/summary&gt;&lt;/details&gt;')
   })
 
+  it('keeps the text of a <summary> that is never closed', () => {
+    const html = renderMarkdown('<details><summary>Foo unclosed\n\nbody\n\n</details>')
+    expect(html).toContain('<p>Foo unclosed</p>')
+    expect(html).toContain('<p>body</p>')
+  })
+
   it('renders <details> without <summary> and across wiki, familiar, and plain renderers', () => {
     const md = '<details>\n\nHidden note\n\n</details>'
     for (const render of [

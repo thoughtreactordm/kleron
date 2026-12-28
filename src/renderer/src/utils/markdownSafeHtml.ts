@@ -218,6 +218,7 @@ function detailsBlockRule(
         }
         parts.push(text)
       }
+      if (summaryText === null) firstLineRemainder = parts[0].trim()
     } else {
       firstLineRemainder = afterOpen
     }
