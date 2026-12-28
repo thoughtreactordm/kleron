@@ -663,8 +663,11 @@ watch(
 )
 
 onMounted(async () => {
-  // Re-open / layout-restore: hydrate from the persisted path if needed.
-  if (!entry.value) {
+  if (entry.value) {
+    await bindEntry()
+  } else {
+    // Re-open / layout-restore: hydrate from the persisted path if needed. The path watcher above
+    // binds what this loads.
     const path = props.params?.params?.path
     if (typeof path === 'string') {
       hydrating.value = true
@@ -675,7 +678,6 @@ onMounted(async () => {
       }
     }
   }
-  await bindEntry()
 
   window.addEventListener('keydown', onFsKeydown)
   document.addEventListener('dragend', resetDragState)

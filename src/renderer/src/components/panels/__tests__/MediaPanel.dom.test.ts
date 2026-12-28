@@ -78,4 +78,13 @@ describe('MediaPanel audio', () => {
     await settle()
     expect(Math.max(...bars)).toBe(1)
   })
+
+  it('decodes the file of a restored panel once', async () => {
+    mountPanel('/a/song.mp3')
+    await vi.waitFor(() => expect(decodes.length).toBeGreaterThan(0))
+    await settle()
+    decodes.forEach((finish) => finish(1))
+    await vi.waitFor(() => expect(bars.length).toBeGreaterThan(0))
+    expect(decodes).toHaveLength(1)
+  })
 })
