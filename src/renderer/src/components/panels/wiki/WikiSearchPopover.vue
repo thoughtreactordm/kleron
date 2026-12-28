@@ -87,7 +87,7 @@ import { useWikiIndex } from '@renderer/composables/useWikiIndex'
 const props = defineProps<{ open: boolean }>()
 const emit = defineEmits<{ 'update:open': [value: boolean] }>()
 
-const { openWiki } = useWikiPanel()
+const { openDoc } = useWikiPanel()
 const wikiIndex = useWikiIndex()
 
 const query = ref('')
@@ -162,15 +162,8 @@ function openSelected(): void {
 }
 
 function openResult(result: WikiSearchResult): void {
-  const path = pathForResult(result)
-  if (path) openWiki(path)
+  openDoc(result.name)
   close()
-}
-
-function pathForResult(result: WikiSearchResult): string | null {
-  const entry = wikiIndex.entryFor(result.name)
-  if (entry) return wikiIndex.pathForEntry(entry)
-  return null
 }
 
 function iconFor(result: WikiSearchResult): string {
