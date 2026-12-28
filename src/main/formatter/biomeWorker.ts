@@ -96,6 +96,17 @@ const BIOME_WORKER_CODE = `
     });
   `
 
+/** Drop the worker and fail whatever waits on it; the next request starts a fresh one. */
+function resetBiomeWorker(error: string): void {
+  for (const p of biomePending.values()) {
+    clearTimeout(p.timer)
+    p.resolve({ ok: false, error })
+  }
+  biomePending.clear()
+  biomeWorker = null
+  biomeInitializedKey = null
+}
+
 function sendToBiomeWorker(
   msg: Record<string, unknown>,
   timeout = 10000
@@ -119,20 +130,14 @@ function sendToBiomeWorker(
       )
       biomeWorker.on('error', (err) => {
         console.error('[biome-worker] Worker error:', err)
-        for (const p of biomePending.values()) {
-          clearTimeout(p.timer)
-          p.resolve({ ok: false, error: `Worker crashed: ${err.message}` })
-        }
-        biomePending.clear()
-        biomeWorker = null
-        biomeInitializedKey = null
+        resetBiomeWorker(`Worker crashed: ${err.message}`)
       })
     }
 
     const id = ++biomeRequestId
     const timer = setTimeout(() => {
-      biomePending.delete(id)
-      resolve({ ok: false, error: 'Biome format timed out (10s)' })
+      void biomeWorker?.terminate()
+      resetBiomeWorker('Biome format timed out (10s)')
     }, timeout)
     biomePending.set(id, { resolve, timer })
     biomeWorker.postMessage({ ...msg, id })
