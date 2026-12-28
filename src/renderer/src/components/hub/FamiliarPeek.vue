@@ -96,8 +96,8 @@
     </div>
 
     <div
-      v-for="title in status?.nextUp ?? []"
-      :key="title"
+      v-for="(title, index) in status?.nextUp ?? []"
+      :key="index"
       class="type-supporting flex items-center gap-2 text-toned"
     >
       <UIcon
