@@ -11,7 +11,8 @@ const nodeRequire = createRequire(__filename)
 const { Worker: NodeWorker } = nodeRequire('worker_threads') as typeof import('worker_threads')
 
 let biomeWorker: import('worker_threads').Worker | null = null
-let biomeInitialized = false
+/** The project and config the worker was initialised with (`initKey`). */
+let biomeInitializedKey: string | null = null
 let biomeRequestId = 0
 const biomePending = new Map<
   number,
@@ -32,6 +33,7 @@ const BIOME_WORKER_CODE = `
         try {
           const wasm = require(workerData.wasmModulePath);
           wasm.main();
+          if (workspace) workspace.free();
           workspace = new wasm.Workspace();
           const result = workspace.openProject({
             path: msg.projectPath || '.',
@@ -121,7 +123,7 @@ function sendToBiomeWorker(
         }
         biomePending.clear()
         biomeWorker = null
-        biomeInitialized = false
+        biomeInitializedKey = null
       })
     }
 
@@ -145,13 +147,23 @@ const biomeExtMap: Record<string, string> = {
   vue: '.vue'
 }
 
-export function isBiomeInitialized(): boolean {
-  return biomeInitialized
+const BIOME_CONFIG_NAMES = ['biome.json', 'biome.jsonc']
+
+function initKey(projectPath: string): string {
+  const mtimes = BIOME_CONFIG_NAMES.map(
+    (name) => fs.statSync(path.join(projectPath, name), { throwIfNoEntry: false })?.mtimeMs
+  )
+  return JSON.stringify([projectPath, ...mtimes])
+}
+
+/** False again once the project changes or its config file is edited. */
+export function isBiomeInitialized(projectPath: string): boolean {
+  return biomeInitializedKey === initKey(projectPath)
 }
 
 /** The project's Biome config, or null when it has none that parses. */
 export function readBiomeConfig(projectPath: string): Record<string, unknown> | null {
-  for (const name of ['biome.json', 'biome.jsonc']) {
+  for (const name of BIOME_CONFIG_NAMES) {
     const configPath = path.join(projectPath, name)
     try {
       return JSON.parse(stripJsonComments(fs.readFileSync(configPath, 'utf-8')))
@@ -167,13 +179,14 @@ export function readBiomeConfig(projectPath: string): Record<string, unknown> | 
 export async function initBiome(
   projectPath: string
 ): Promise<{ ok: boolean; code?: string; error?: string }> {
+  const key = initKey(projectPath)
   const initResult = await sendToBiomeWorker({
     type: 'init',
     projectPath,
     config: readBiomeConfig(projectPath)
   })
   if (initResult.ok) {
-    biomeInitialized = true
+    biomeInitializedKey = key
   }
   if (initResult.ok && initResult.error) {
     console.warn('[biome-worker] project config rejected, using defaults:', initResult.error)

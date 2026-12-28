@@ -37,8 +37,9 @@ export function registerFormatterHandlers(): void {
         filePath: originalPath
       }: { source: string; languageId: string; filePath?: string }
     ): Promise<{ ok: true; code: string } | { ok: false; error: string }> => {
-      if (!isBiomeInitialized()) {
-        const initResult = await initBiome(getCurrentProjectPath() || '.')
+      const projectPath = getCurrentProjectPath() || '.'
+      if (!isBiomeInitialized(projectPath)) {
+        const initResult = await initBiome(projectPath)
         if (!initResult.ok) {
           return { ok: false, error: initResult.error ?? 'Biome init failed' }
         }

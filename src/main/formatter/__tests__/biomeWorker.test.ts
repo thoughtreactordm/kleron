@@ -1,12 +1,22 @@
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { formatWithBiome, initBiome } from '../biomeWorker'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { registerFormatterHandlers } from '../formatterHandlers'
 
-// Drives the real worker and the real Biome WASM build.
+// Drives the real worker and the real Biome WASM build through the IPC handler.
+
+const ipc = vi.hoisted(() => ({
+  handlers: new Map<string, (event: unknown, input: unknown) => Promise<unknown>>()
+}))
+vi.mock('../../ipc/typedIpc', () => ({
+  handleIpc: (channel: string, handler: never) => ipc.handlers.set(channel, handler)
+}))
 
 let project: string
+vi.mock('../../services/projectState', () => ({ getCurrentProjectPath: () => project }))
+
+registerFormatterHandlers()
 
 beforeEach(() => {
   project = fs.mkdtempSync(path.join(os.tmpdir(), 'kleron-biome-'))
@@ -16,14 +26,18 @@ afterEach(() => {
   fs.rmSync(project, { recursive: true, force: true })
 })
 
-async function format(): Promise<string | undefined> {
-  const result = await formatWithBiome({
+function format(): Promise<unknown> {
+  return ipc.handlers.get('formatter:biome-format')!(null, {
     source: 'function a() { return 1 }',
-    filePath: 'a.ts',
-    ext: '.ts'
+    languageId: 'typescript',
+    filePath: 'a.ts'
   })
-  return result.code
 }
+
+const indentedWith = (indent: string): { ok: true; code: string } => ({
+  ok: true,
+  code: `function a() {\n${indent}return 1;\n}\n`
+})
 
 describe('Biome project config', () => {
   it('uses a config that holds a URL and comments', async () => {
@@ -34,7 +48,26 @@ describe('Biome project config', () => {
   "formatter": { "indentStyle": "tab" }
 }`
     )
-    await initBiome(project)
-    expect(await format()).toBe('function a() {\n\treturn 1;\n}\n')
+    expect(await format()).toMatchObject(indentedWith('\t'))
+  })
+
+  it('follows a switch to another project and an edited config', async () => {
+    const config = path.join(project, 'biome.json')
+    fs.writeFileSync(config, '{ "formatter": { "indentStyle": "tab" } }')
+    expect(await format()).toMatchObject(indentedWith('\t'))
+
+    fs.writeFileSync(config, '{ "formatter": { "indentStyle": "space", "indentWidth": 4 } }')
+    fs.utimesSync(config, new Date(), new Date(Date.now() + 5000))
+    expect(await format()).toMatchObject(indentedWith('    '))
+
+    const other = path.join(project, 'other')
+    fs.mkdirSync(other)
+    const first = project
+    project = other
+    try {
+      expect(await format()).toMatchObject(indentedWith('  '))
+    } finally {
+      project = first
+    }
   })
 })
