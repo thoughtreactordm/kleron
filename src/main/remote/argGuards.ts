@@ -158,9 +158,9 @@ function optBool(value: unknown, what: string): boolean | undefined {
   return value
 }
 
-function num(value: unknown, what: string): number {
-  if (typeof value !== 'number' || !Number.isFinite(value))
-    throw new RemoteGuardError(`${what} must be a number.`)
+function posInt(value: unknown, what: string): number {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value <= 0)
+    throw new RemoteGuardError(`${what} must be a whole number above zero.`)
   return value
 }
 
@@ -289,7 +289,7 @@ export const REMOTE_ARG_GUARDS: {
           : { targetModel: optStr(o.targetModel, 'req.targetModel') }),
         ...(o.targetContextLimit === undefined
           ? {}
-          : { targetContextLimit: num(o.targetContextLimit, 'req.targetContextLimit') }),
+          : { targetContextLimit: posInt(o.targetContextLimit, 'req.targetContextLimit') }),
         ...(o.sinceMessageId === undefined
           ? {}
           : { sinceMessageId: optStr(o.sinceMessageId, 'req.sinceMessageId') }),

@@ -510,6 +510,69 @@ describe('space:open (R1-7)', () => {
   })
 })
 
+describe('chat:buildHandoffContext', () => {
+  const req = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
+    conversationId: 'c1',
+    targetBrand: 'claude',
+    targetAgentLabel: 'Opus 5.5',
+    ...over
+  })
+  const guard = (over: Record<string, unknown> = {}): unknown[] =>
+    REMOTE_ARG_GUARDS['chat:buildHandoffContext']([req(over)], ctx())
+
+  it('keeps the fields that describe the thread and the agent it is going to', () => {
+    expect(
+      guard({
+        targetModel: 'opus-5.5',
+        targetContextLimit: 200_000,
+        sinceMessageId: 'm1',
+        excludeFromMessageId: 'm9'
+      })
+    ).toEqual([
+      {
+        conversationId: 'c1',
+        targetBrand: 'claude',
+        targetAgentLabel: 'Opus 5.5',
+        targetModel: 'opus-5.5',
+        targetContextLimit: 200_000,
+        sinceMessageId: 'm1',
+        excludeFromMessageId: 'm9'
+      }
+    ])
+  })
+
+  it('drops modeOverride, so the desk keeps its own handoff mode', () => {
+    expect(guard({ modeOverride: 'verbatim' })).toEqual([req()])
+  })
+
+  it('drops a key it does not know', () => {
+    expect(guard({ summaryModel: 'something-expensive' })).toEqual([req()])
+  })
+
+  it('refuses a brand it does not know', () => {
+    // The brand picks the summary model, so it is the one field here that
+    // reaches past the conversation's own history.
+    expect(() => guard({ targetBrand: 'not-a-brand' })).toThrow(RemoteGuardError)
+  })
+
+  it('refuses a conversation id or label that is not a string', () => {
+    expect(() => guard({ conversationId: 42 })).toThrow(/conversationId/)
+    expect(() => guard({ targetAgentLabel: undefined })).toThrow(/targetAgentLabel/)
+  })
+
+  it('refuses a context limit that is not a whole number above zero', () => {
+    for (const bad of [0, -1, 1.5, '200000', Number.POSITIVE_INFINITY]) {
+      expect(() => guard({ targetContextLimit: bad })).toThrow(/above zero/)
+    }
+  })
+
+  it('refuses a request that is not an object', () => {
+    expect(() => REMOTE_ARG_GUARDS['chat:buildHandoffContext']([null], ctx())).toThrow(
+      RemoteGuardError
+    )
+  })
+})
+
 describe('optional null args from JSON RPC', () => {
   it('claudeStream:sendUser omits a null or undefined images arg', () => {
     expect(REMOTE_ARG_GUARDS['claudeStream:sendUser'](['c1', 'hello', null], ctx())).toEqual([

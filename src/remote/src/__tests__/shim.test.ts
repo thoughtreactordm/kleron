@@ -564,23 +564,11 @@ describe('desktop-only housekeeping channels answered locally', () => {
     expect(calls).toHaveLength(2)
   })
 
-  it('keeps a watching device out of a conversation it is only reading', async () => {
+  it('keeps every device out of the conversation bookkeeping the gateway drops', async () => {
     const calls: string[] = []
     const doFetch = ((input: RequestInfo | URL, init?: RequestInit) => {
       calls.push(String(input))
       const body = init?.body ? JSON.parse(String(init.body)) : {}
-      if (String(input).endsWith('/session')) {
-        return Promise.resolve(
-          jsonResponse(200, {
-            device: { id: 'd1', name: 'Pixel', scope: 'read', pairedAt: 1, lastSeenAt: 1 },
-            desktopName: 'desk',
-            appVersion: '0.30.1',
-            projectName: null,
-            windowOpen: true,
-            spaces: []
-          })
-        )
-      }
       return Promise.resolve(
         jsonResponse(403, { ok: false, error: `${body.channel} denied`, code: 'forbidden' })
       )
@@ -594,33 +582,30 @@ describe('desktop-only housekeeping channels answered locally', () => {
       fetch: doFetch
     })
 
-    // The composer pick a device resolves on open is its own, whatever it is paired as.
     expect(
       await ipc.invoke('chat:updateConversation', {
         id: 'c1',
         input: { composerSelection: { agentId: 'a', effort: '' } }
       })
     ).toBeUndefined()
-
-    // `sessionIds` turns on the scope: a control device records the turn it started.
-    await expect(
-      ipc.invoke('chat:updateConversation', { id: 'c1', input: { sessionIds: { claude: 's1' } } })
-    ).rejects.toThrow(/denied/)
-
-    expect((await ipc.session()).device.scope).toBe('read')
     expect(
       await ipc.invoke('chat:updateConversation', {
         id: 'c1',
         input: { sessionIds: { claude: 's1' } }
       })
     ).toBeUndefined()
+    expect(calls).toEqual([])
 
-    // Anything else in the patch goes to the gateway either way.
+    // Anything else in the patch is a real request, and goes to the gateway.
     await expect(
       ipc.invoke('chat:updateConversation', {
         id: 'c1',
         input: { sessionIds: { claude: 's1' }, title: 'renamed' }
       })
     ).rejects.toThrow(/denied/)
+    await expect(
+      ipc.invoke('chat:updateConversation', { id: 'c1', input: { title: 'renamed' } })
+    ).rejects.toThrow(/denied/)
+    expect(calls).toHaveLength(2)
   })
 })

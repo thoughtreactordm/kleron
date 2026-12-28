@@ -551,6 +551,36 @@ describe('the allowlist', () => {
     expect(calls.invoke).toEqual([])
   })
 
+  it('refuses a read device the handoff builder, which costs the desk a model call', async () => {
+    const token = await pair('read')
+    const { status, body } = await rpc(token, 'chat:buildHandoffContext', [
+      { conversationId: 'c1', targetBrand: 'claude', targetAgentLabel: 'Opus 5.5' }
+    ])
+    expect(status).toBe(403)
+    expect(body.code).toBe('forbidden')
+    expect(calls.invoke).toEqual([])
+  })
+
+  it('builds a handoff for a control device, without the mode override', async () => {
+    const token = await pair('control')
+    const { status, body } = await rpc(token, 'chat:buildHandoffContext', [
+      {
+        conversationId: 'c1',
+        targetBrand: 'claude',
+        targetAgentLabel: 'Opus 5.5',
+        modeOverride: 'verbatim'
+      }
+    ])
+    expect(status).toBe(200)
+    expect(body.ok).toBe(true)
+    expect(calls.invoke).toEqual([
+      {
+        channel: 'chat:buildHandoffContext',
+        args: [{ conversationId: 'c1', targetBrand: 'claude', targetAgentLabel: 'Opus 5.5' }]
+      }
+    ])
+  })
+
   it('reports a handler that throws as failed, not forbidden', async () => {
     invokeResult = () => {
       throw new Error('the database is gone')

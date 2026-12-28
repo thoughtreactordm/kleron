@@ -13,7 +13,7 @@
  * a rejected promise with the gateway's own message.
  */
 import type { IpcRendererLike } from '@shared/ipc/contract'
-import type { RemoteRpcResponse, RemoteScope } from '@shared/remote/types'
+import type { RemoteRpcResponse } from '@shared/remote/types'
 import { REMOTE_SYNC_ANSWERS } from './sync'
 import { RemoteEventStream, RemoteUnpaired } from './events'
 import type { RemoteSessionInfo } from '@shared/remote/types'
@@ -189,17 +189,8 @@ export function createRemoteIpc(config: RemoteIpcConfig): RemoteIpc {
     throw new Error(body.error ?? `${channel} failed`)
   }
 
-  // What the gateway last said this device is paired as. The client reads
-  // `/session` before it builds any UI, so by the time a channel is called this
-  // holds the real scope; `control` until then, which only ever sends more.
-  let scope: RemoteScope = 'control'
-
   return {
-    session: async () => {
-      const info = await fetchRemoteSession(config.baseUrl, config.token, doFetch)
-      scope = info.device.scope
-      return info
-    },
+    session: () => fetchRemoteSession(config.baseUrl, config.token, doFetch),
 
     invoke: (channel, ...args) => {
       // Setting a *fresh* session's mode to the one main has already pinned for
@@ -239,24 +230,26 @@ export function createRemoteIpc(config: RemoteIpcConfig): RemoteIpc {
       // Subagent runs are persisted by the desktop renderer; letting the phone's
       // mirror call hit the gateway produces a 403 toast during subagent turns.
       if (channel === 'chat:upsertSubagentRun') return Promise.resolve(undefined)
+      // Conversation bookkeeping no device writes: the composer pick it resolved
+      // on open, and the session ids and sync watermark it saw a turn record.
+      // `argGuards['chat:updateConversation']` drops both fields whatever the
+      // scope — `sessionIds` because a device that could write them could
+      // launder a resume id past `claudeStream:start` — so the patch reaches the
+      // handler empty and `updateConversation` returns early. Sending it was a
+      // refusal or a no-op round trip, and on a read device a toast per chat
+      // opened. A patch carrying anything else still goes to the gateway.
+      if (channel === 'chat:updateConversation') {
+        const input = (args[0] as { input?: Record<string, unknown> } | null)?.input
+        const keys = input ? Object.keys(input) : []
+        if (keys.length === 1 && (keys[0] === 'composerSelection' || keys[0] === 'sessionIds')) {
+          return Promise.resolve(undefined)
+        }
+      }
       // `watch(availableAgents)` persists the desktop's sticky composer pick,
       // and `setPermissionModeFor` writes sticky `chat.permissionMode` on
       // non-escalating modes (`default`/`plan`); neither should mutate desktop
       // settings or pop a toast from the phone. Any escalation (`auto`) or
       // other setting key still goes to the gateway and is refused.
-      // Conversation bookkeeping a watching device has no business writing: the
-      // composer pick it resolved on open, and the session ids and sync
-      // watermark it saw the desk's own turn record. A `control` device still
-      // writes `sessionIds`, because a turn it started is its own to resume.
-      // A patch carrying anything else goes to the gateway either way.
-      if (channel === 'chat:updateConversation') {
-        const input = (args[0] as { input?: Record<string, unknown> } | null)?.input
-        const keys = input ? Object.keys(input) : []
-        const own =
-          keys.length === 1 &&
-          (keys[0] === 'composerSelection' || (keys[0] === 'sessionIds' && scope === 'read'))
-        if (own) return Promise.resolve(undefined)
-      }
       if (
         channel === 'settings:set' &&
         (args[0] === 'chat.lastComposerSelection' ||
