@@ -6,6 +6,7 @@ import { reactive } from 'vue'
 import { useSettingsStore } from '../stores/settings'
 import { useAudioRecorder, MicUnavailableError } from './useAudioRecorder'
 import { blobToWav16k } from '../utils/wavEncoder'
+import { errorMessage } from '@shared/errorStrategy'
 import type { SttProviderId } from '@shared/speech/types'
 
 export type DictationStatus = 'idle' | 'recording' | 'transcribing' | 'installing' | 'error'
@@ -156,7 +157,7 @@ export function useSpeechToText(): UseSpeechToText {
     activeId = nextId()
     // Kick the model download in the background so it overlaps with speaking;
     // awaited before transcription. Progress events flip status to 'installing'.
-    ensurePromise = window.api
+    const ensured = window.api
       .speechEnsureWhisper({
         model: model(),
         modelPath: optPath('modelPath'),
@@ -165,6 +166,13 @@ export function useSpeechToText(): UseSpeechToText {
       .then((res) => {
         if (!res.ok) throw new SpeechToTextError(res.error)
       })
+    ensurePromise = ensured
+    // Dictation can't work, so stop listening. After the recording, stopWhisper reports it.
+    ensured.catch((err) => {
+      if (ensurePromise !== ensured || state.status !== 'recording') return
+      recorder.cancel()
+      fail(errorMessage(err))
+    })
   }
 
   async function stopWhisper(): Promise<void> {
