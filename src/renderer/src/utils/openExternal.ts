@@ -1,5 +1,4 @@
-import { notifyError } from './notifyError'
-import { copyToClipboard } from './clipboard'
+import { copyCommandAction, notifyError } from './notifyError'
 
 /**
  * Open a link in the system browser, reporting a refusal (a non-http(s) URL, or
@@ -12,13 +11,7 @@ export async function openExternal(url: string): Promise<void> {
     notifyError({
       title: "Couldn't open the link",
       error,
-      actions: [
-        {
-          label: 'Copy link',
-          icon: 'i-tabler-copy',
-          onClick: () => void copyToClipboard(url)
-        }
-      ]
+      actions: [copyCommandAction(url, 'Copy link')]
     })
   }
 }
