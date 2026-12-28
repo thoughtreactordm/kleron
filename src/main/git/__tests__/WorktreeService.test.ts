@@ -17,6 +17,7 @@ import {
   listWorktrees,
   mergeWorktree,
   removeLandedWorktree,
+  removeWorktree,
   type WorktreeInfo
 } from '../WorktreeService'
 
@@ -571,6 +572,39 @@ describe('discardWorktreeChanges', () => {
     await expect(discardWorktreeChanges('wt-already-gone', { folderPath: repo })).resolves.toBe(
       undefined
     )
+  })
+})
+
+describe('a worktree with another worktree inside it', { timeout: 20_000 }, () => {
+  function nest(parent: string, name: string): string {
+    const dir = path.join(parent, '.claude', 'worktrees', name)
+    git(parent, 'worktree', 'add', '-q', '-b', `nested/${name}`, dir)
+    return dir
+  }
+
+  const removals: Record<string, (wt: WorktreeInfo) => Promise<unknown>> = {
+    merge: async (wt) => {
+      const { tip } = await mergeWorktree(wt.branch, wt.path)
+      return removeLandedWorktree(wt.path, wt.branch, tip!)
+    },
+    apply: (wt) => applyWorktreeToIndex(wt.id, { folderPath: repo }),
+    'agent discard': (wt) => removeWorktree(wt.path, wt.branch),
+    'chat discard': (wt) => discardWorktreeChanges(wt.id, { folderPath: repo })
+  }
+
+  it.each(Object.keys(removals))('%s keeps unsaved work at every depth', async (action) => {
+    const wt = await newWorktree()
+    write(wt.path, 'a.txt', 'outer\n')
+    const inner = nest(wt.path, 'inner')
+    const deepest = nest(inner, 'deepest')
+    write(inner, 'b.txt', 'inner edit\n')
+    write(deepest, 'new.txt', 'deepest file\n')
+
+    // How each action reports it is tested on its own; here only the files count.
+    await removals[action](wt).catch(() => {})
+
+    expect(fs.readFileSync(path.join(inner, 'b.txt'), 'utf8')).toBe('inner edit\n')
+    expect(fs.readFileSync(path.join(deepest, 'new.txt'), 'utf8')).toBe('deepest file\n')
   })
 })
 
