@@ -2061,13 +2061,15 @@ async function onSubmit(): Promise<void> {
  * keeps the session; other brands abort and resume on the next prompt.
  */
 async function pushQueued(id: string): Promise<void> {
-  if (!chatStore.beginQueueDispatch(effectiveConvId.value)) return
+  // Read once: the Hub can show another chat before the send returns.
+  const convId = effectiveConvId.value
+  if (!chatStore.beginQueueDispatch(convId)) return
   try {
-    const target = chatStore.takeQueued(effectiveConvId.value, id)
+    const target = chatStore.takeQueued(convId, id)
     if (!target) return
 
     if (convIsStreaming.value) {
-      chatStore.stopCurrentTurn(effectiveConvId.value ?? undefined, {
+      chatStore.stopCurrentTurn(convId ?? undefined, {
         pauseQueue: false,
         endCommands: false,
         reason: 'push'
@@ -2077,9 +2079,9 @@ async function pushQueued(id: string): Promise<void> {
       await nextTick()
     }
 
-    await sendMessage(effectiveConvId.value, target, { onRetry: retryReported })
+    await sendMessage(convId, target, { onRetry: retryReported })
   } finally {
-    chatStore.endQueueDispatch(effectiveConvId.value)
+    chatStore.endQueueDispatch(convId)
   }
 }
 

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
 import type { VueWrapper } from '@vue/test-utils'
 import Chat from '@renderer/components/panels/chat/Chat.vue'
+import ChatQueueBar from '@renderer/components/chat/ChatQueueBar.vue'
 import { useChatStore } from '@renderer/stores/chat'
 import { mountInApp, press, settle, stubWindowApi } from '@renderer/__tests__/mount'
 
@@ -43,9 +44,9 @@ describe('Chat', () => {
     document.body.innerHTML = ''
   })
 
-  async function mountChat(): Promise<HTMLTextAreaElement> {
+  async function mountChat(conversationId: string | null = CONV): Promise<HTMLTextAreaElement> {
     ;({ wrapper } = mountInApp(Chat, {
-      props: { conversationId: CONV },
+      props: { conversationId },
       global: {
         stubs: {
           ChatSidebar: true,
@@ -106,6 +107,31 @@ describe('Chat', () => {
     await settle()
     expect(composer.disabled).toBe(true)
     expect(document.body.textContent).toContain('Reconstructing conversation history')
+  })
+
+  it('releases the queue of the chat a message was pushed in, not of the chat shown since', async () => {
+    let release = (): void => {}
+    window.api.gitHeadSha = vi.fn(() => new Promise<string>((r) => (release = () => r('abc'))))
+    await mountChat(null)
+    const chat = useChatStore()
+    chat.currentConversationId = CONV
+    chat.enqueueMessage(CONV, {
+      id: 'q1',
+      text: 'next',
+      agentPrompt: 'next',
+      displayContent: 'next',
+      queuedAt: '2026-12-28T00:00:00Z'
+    })
+    await settle()
+    wrapper.findComponent(ChatQueueBar).vm.$emit('push', 'q1')
+    await settle()
+
+    chat.currentConversationId = 'conv-2'
+    await settle()
+    release()
+    await settle(5)
+
+    expect(chat.beginQueueDispatch(CONV)).toBe(true)
   })
 
   it('announces turn starts and ends in a polite status region', async () => {
