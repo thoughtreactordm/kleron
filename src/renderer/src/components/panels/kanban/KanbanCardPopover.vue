@@ -357,6 +357,11 @@ const selectedEffort = ref<EffortLevel | null>(
   props.card.effort ?? chatStore.selectedEffort ?? null
 )
 
+watch([() => props.card.taskId, () => props.card.agent, () => props.card.effort], () => {
+  selectedAgentId.value = props.card.agent ?? chatStore.selectedAgent?.id ?? null
+  selectedEffort.value = props.card.effort ?? chatStore.selectedEffort ?? null
+})
+
 const selectedAgent = computed(() => props.actions.resolveKickoffAgent(selectedAgentId.value))
 const effortLabel = computed(() => props.actions.effortLabelFor(selectedEffort.value))
 
