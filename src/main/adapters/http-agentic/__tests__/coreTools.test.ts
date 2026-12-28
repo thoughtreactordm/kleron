@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { promises as fs, writeFileSync } from 'fs'
 import { mkdtemp, rm } from 'fs/promises'
 import { tmpdir } from 'os'
@@ -115,6 +115,42 @@ describe('core tools', () => {
     const out = await tool('bash').execute({ command: 'echo hi' }, ctx(dir))
     expect(out).toContain('hi')
     expect(out).toContain('exit code 0')
+  })
+
+  describe.skipIf(process.platform === 'win32')('bash with a child holding the pipes', () => {
+    const childPid = async (): Promise<number> =>
+      vi.waitFor(async () => {
+        const pid = Number(await fs.readFile(join(dir, 'pid'), 'utf8'))
+        expect(pid).toBeGreaterThan(0)
+        return pid
+      })
+    const expectGone = (pid: number): Promise<void> =>
+      vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow(), 5_000)
+    const command = 'sleep 10 & echo $! > pid; wait'
+
+    it('ends the call and the child on timeout', async () => {
+      const startedAt = Date.now()
+      const out = await tool('bash').execute({ command, timeout_ms: 300 }, ctx(dir))
+      expect(out).toContain('signal SIGTERM')
+      expect(Date.now() - startedAt).toBeLessThan(5_000)
+      await expectGone(await childPid())
+    })
+
+    it('ends the child on abort', async () => {
+      const abort = new AbortController()
+      const run = tool('bash').execute({ command }, { cwd: dir, signal: abort.signal })
+      const pid = await childPid()
+      abort.abort()
+      expect(await run).toContain('[command aborted]')
+      await expectGone(pid)
+    })
+
+    it('returns when the command exits and leaves a process in the background', async () => {
+      const startedAt = Date.now()
+      const out = await tool('bash').execute({ command: 'sleep 10 & echo up' }, ctx(dir))
+      expect(out).toBe('up\n[exit code 0]')
+      expect(Date.now() - startedAt).toBeLessThan(5_000)
+    })
   })
 
   it('grep finds matching lines with path:line prefixes', async () => {

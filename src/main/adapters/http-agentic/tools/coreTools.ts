@@ -4,6 +4,7 @@
 
 import { promises as fs } from 'fs'
 import { spawn } from '../../../platform/process'
+import { killProcessGroup } from '../../../platform/processTree'
 import { join, relative, resolve, sep } from 'path'
 import {
   isReadableWithinRoot,
@@ -12,6 +13,7 @@ import {
 } from '../../../util/pathConfinement'
 import { recordAgentOom, wrapAgentSpawn } from '../../../platform/agentContainment'
 import { formatMemoryLimit } from '../../../../shared/agentMemory'
+import { isWindows } from '../../../../shared/platform'
 
 export type { ToolResult, ToolResultImage } from '../../../kleron-tools/toolResult'
 
@@ -44,6 +46,9 @@ const MAX_READ_BYTES = 100_000
 const MAX_OUTPUT_BYTES = 30_000
 /** Hard ceiling on a bash command's wall-clock time. */
 const DEFAULT_BASH_TIMEOUT_MS = 120_000
+const BASH_KILL_GRACE_MS = 2_000
+/** After `exit`, how long to wait for the pipes to drain before reporting it. */
+const BASH_CLOSE_AFTER_EXIT_MS = 100
 
 function truncate(text: string, max: number): string {
   if (text.length <= max) return text
@@ -397,15 +402,20 @@ const bash: CoreTool = {
             cwd: ctx.cwd,
             ...(ctx.env && { env: { ...process.env, ...ctx.env } }),
             signal: ctx.signal,
-            timeout: timeoutMs
+            detached: true
           })
         : spawn(command, {
             cwd: ctx.cwd,
             shell: true,
             ...(ctx.env && { env: { ...process.env, ...ctx.env } }),
             signal: ctx.signal,
-            timeout: timeoutMs
+            detached: !isWindows()
           })
+      const kill = (): void => {
+        killProcessGroup(child, 'SIGTERM')
+        setTimeout(() => killProcessGroup(child, 'SIGKILL'), BASH_KILL_GRACE_MS).unref()
+      }
+      const timer = setTimeout(kill, timeoutMs)
       let output = ''
       const collect = (chunk: Buffer): void => {
         if (output.length < MAX_OUTPUT_BYTES) output += chunk.toString('utf8')
@@ -413,12 +423,17 @@ const bash: CoreTool = {
       child.stdout?.on('data', collect)
       child.stderr?.on('data', collect)
       child.on('error', (err: NodeJS.ErrnoException) => {
-        // spawn signalled abort (SIGTERM) or timeout — surface as a result, not
-        // a thrown rejection, so the model sees what happened.
+        clearTimeout(timer)
+        if (err.code === 'ABORT_ERR') kill()
+        // Surface the abort or spawn failure as a result, not a thrown rejection,
+        // so the model sees what happened.
         const reason = err.code === 'ABORT_ERR' ? 'aborted' : err.message
         resolvePromise(truncate(`${output}\n[command ${reason}]`.trim(), MAX_OUTPUT_BYTES))
       })
-      child.on('close', (code, sig) => {
+      let settled = false
+      const settle = (code: number | null, sig: NodeJS.Signals | null): void => {
+        if (settled) return
+        settled = true
         const body = output.trim() || '(no output)'
         const finish = (status: string): void => {
           resolvePromise(truncate(`${body}\n[${status}]`, MAX_OUTPUT_BYTES))
@@ -448,6 +463,13 @@ const bash: CoreTool = {
           return
         }
         finish(sig ? `signal ${sig}` : `exit code ${code ?? 0}`)
+      }
+      // `close` waits for every holder of the pipes, so a process the command
+      // left in the background must not delay the result.
+      child.once('exit', (code, sig) => {
+        clearTimeout(timer)
+        child.once('close', () => settle(code, sig))
+        setTimeout(() => settle(code, sig), BASH_CLOSE_AFTER_EXIT_MS)
       })
     })
   }
