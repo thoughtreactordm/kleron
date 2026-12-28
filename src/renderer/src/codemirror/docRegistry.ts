@@ -22,12 +22,6 @@ export interface DocEntry {
 const entries = new Map<string, DocEntry>()
 
 /**
- * Reverse index for `pathForDoc`. Weak so superseded snapshots (one per
- * keystroke) are collectable the moment the view drops them.
- */
-const docPaths = new WeakMap<Text, string>()
-
-/**
  * Acquire the document for `filepath`, creating it on first use.
  *
  * `initialContent` seeds the document only at creation; later callers get the
@@ -50,7 +44,6 @@ export function acquireDoc(
       refCount: 0
     }
     entries.set(path, entry)
-    docPaths.set(doc, path)
   }
 
   entry.refCount += 1
@@ -70,24 +63,8 @@ export function releaseDoc(filepath: string): void {
   if (entry.refCount <= 0) entries.delete(path)
 }
 
-/** The registered entry for `filepath`, or null when the file is not open. */
-export function getDocForPath(filepath: string): DocEntry | null {
-  return entries.get(normalizePath(filepath)) ?? null
-}
-
 export function hasDocForPath(filepath: string): boolean {
   return entries.has(normalizePath(filepath))
-}
-
-/**
- * Reverse lookup: which open file does this document belong to?
- *
- * Returns null for docs that were never registered and for docs whose file has
- * since been released — a stale snapshot must not resolve to a closed file.
- */
-export function pathForDoc(doc: Text): string | null {
-  const path = docPaths.get(doc)
-  return path && entries.has(path) ? path : null
 }
 
 /**
@@ -100,7 +77,6 @@ export function syncDoc(filepath: string, doc: Text): void {
   if (!entry) return
 
   entry.doc = doc
-  docPaths.set(doc, path)
 }
 
 /**
@@ -109,11 +85,6 @@ export function syncDoc(filepath: string, doc: Text): void {
  */
 export function docToFileText(doc: Text, like: string): string {
   return doc.sliceString(0, doc.length, like.includes('\r\n') ? '\r\n' : '\n')
-}
-
-/** Every currently registered path. Debug/inspection aid. */
-export function registeredPaths(): string[] {
-  return [...entries.keys()]
 }
 
 /** Drop every entry. Test-only — production code releases by refcount. */
