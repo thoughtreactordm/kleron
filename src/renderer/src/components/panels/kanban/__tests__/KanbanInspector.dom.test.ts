@@ -8,6 +8,7 @@ import {
 } from '@shared/kanban'
 import KanbanBoard from '@renderer/components/panels/kanban/KanbanBoard.vue'
 import KanbanCardInspector from '@renderer/components/panels/kanban/KanbanCardInspector.vue'
+import KanbanCardPopover from '@renderer/components/panels/kanban/KanbanCardPopover.vue'
 import KanbanWorkstreamPeek from '@renderer/components/panels/kanban/KanbanWorkstreamPeek.vue'
 import KanbanCardPanel from '@renderer/components/panels/kanban/KanbanCardPanel.vue'
 import AgentSelector from '@renderer/components/shared/AgentSelector.vue'
@@ -373,6 +374,34 @@ describe('WS51-4 Unified USplitter Card Inspector, Workstream Peek & Dockview ta
     await settle()
     expect(field('wave').value).toBe('')
     expect(field('branch').value).toBe('')
+  })
+
+  it('kicks off with the new agent after the card changes under a mounted KanbanCardPopover', async () => {
+    const card1 = makeCard('c1', 'todo', 0, { agent: 'agent-a' })
+    const menu = makeFakeCardMenu()
+    menu.resolveKickoffAgent = vi.fn((id: string | null) =>
+      id ? ({ id, label: id } as AgentConfig) : undefined
+    )
+    const props = shallowReactive({ card: card1, actions: menu, alwaysShowTrigger: true })
+    wrapper = mountInApp(KanbanCardPopover, { props }).wrapper
+    seedStores([card1])
+    await settle()
+
+    props.card = { ...card1, agent: 'agent-b' }
+    await settle()
+    wrapper.find('button').element.click()
+    await settle()
+    const kickoffBtn = [...document.querySelectorAll('button')].filter(
+      (b) => b.textContent?.trim() === 'Kick off'
+    )
+    expect(kickoffBtn).toHaveLength(1)
+    kickoffBtn[0].click()
+    await settle()
+
+    expect(menu.kickoff).toHaveBeenCalledWith(
+      props.card,
+      expect.objectContaining({ agent: expect.objectContaining({ id: 'agent-b' }) })
+    )
   })
 
   it('KanbanWorkstreamPeek opens UPopover with progress, metadata rows, and scope/edit actions', async () => {
