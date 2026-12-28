@@ -19,10 +19,8 @@ import {
   resolveDiagnosticsConfig,
   type ResolvedDiagnosticsConfig
 } from './DiagnosticsLog'
-import { recordDiagnostic, setDiagnosticsSink } from './record'
+import { setDiagnosticsSink } from './record'
 import { settingsService } from '../services/SettingsService'
-
-export { recordDiagnostic }
 
 /**
  * The console as it was before the tee. Everything this module echoes to the
