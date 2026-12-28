@@ -6,7 +6,6 @@
 import { isAbsolute, normalize, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type {
-  AvailableCommand,
   SessionConfigOption,
   SessionNotification,
   ToolCallContent,
@@ -95,11 +94,6 @@ export interface AcpEventState {
   tools: Map<string, AcpToolCall>
   /** Ignored update kinds this turn, for the turn-end debug log. */
   ignored: Map<string, number>
-  /**
-   * Latest `available_commands_update` list, also emitted to the renderer as
-   * `agent:commands`. Latest update wins.
-   */
-  availableCommands: AvailableCommand[]
   /** `turn_completion` updates seen this session. */
   turnsCompleted: number
   /** Credits billed this session, summed from `turn_completion`. */
@@ -140,7 +134,6 @@ export function createAcpEventState(): AcpEventState {
   return {
     tools: new Map(),
     ignored: new Map(),
-    availableCommands: [],
     turnsCompleted: 0,
     creditsUsed: 0,
     backgroundTasks: new Map()
@@ -175,10 +168,8 @@ export function normalizeAcpUpdate(
     case 'usage_update':
       return usageEvents(update, ctx)
     case 'available_commands_update':
-      // Recorded on state (latest wins) and surfaced to the composer as an
-      // `agent:commands` event; an empty update clears the menu. Name,
-      // description, and `input.hint` cross verbatim.
-      state.availableCommands = update.availableCommands
+      // Surfaced to the composer as an `agent:commands` event; an empty
+      // update clears the menu. Name, description, and `input.hint` cross verbatim.
       return [
         {
           type: 'agent:commands',

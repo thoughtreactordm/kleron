@@ -109,7 +109,6 @@ describe('ACP available_commands_update recording (WS31-6)', () => {
         commands: names.map((name) => ({ name, description: `${name} command` }))
       }
     ])
-    expect(state.availableCommands.map((c) => c.name)).toEqual(names)
   })
 
   it('preserves input.hint verbatim and emits an empty list as a clear', () => {
@@ -134,7 +133,6 @@ describe('ACP available_commands_update recording (WS31-6)', () => {
       ctx
     )
     expect(cleared[0]?.commands).toEqual([])
-    expect(state.availableCommands).toEqual([])
   })
 })
 
