@@ -682,6 +682,106 @@ describe('a worktree with another worktree inside it', { timeout: 20_000 }, () =
   })
 })
 
+// Git stages a worktree it doesn't ignore as a submodule that has no URL.
+describe('nested worktrees that git does not ignore', { timeout: 20_000 }, () => {
+  let wt: WorktreeInfo
+
+  const submodules = (dir: string): string[] =>
+    [...git(dir, 'ls-files', '-s').matchAll(/^160000 .*\t(.+)$/gm)].map((m) => m[1])
+  const bringOver: Record<string, () => Promise<unknown>> = {
+    merge: () => mergeWorktree(wt.branch, wt.path),
+    apply: () => applyWorktreeToIndex(wt.id, { folderPath: repo })
+  }
+
+  beforeEach(async () => {
+    git(repo, 'rm', '-q', '.gitignore')
+    git(repo, 'commit', '-qm', 'no gitignore')
+    wt = await newWorktree()
+  })
+
+  function nestAnywhere(): void {
+    const inner = path.join(wt.path, '.claude', 'worktrees', 'inner')
+    git(wt.path, 'worktree', 'add', '-q', '-b', 'inner', inner)
+    git(inner, 'worktree', 'add', '-q', '-b', 'deepest', path.join(inner, 'tmp', 'deepest'))
+    git(wt.path, 'worktree', 'add', '-q', '-b', 'odd', path.join(wt.path, 'tools', 'my [tree]'))
+  }
+
+  it.each(['merge', 'apply'])('%s leaves them out and brings the rest', async (action) => {
+    write(wt.path, 'a.txt', 'committed\n')
+    git(wt.path, 'commit', '-qam', 'agent commit')
+    nestAnywhere()
+    write(wt.path, 'tools/new.txt', 'new\n')
+
+    expect((await getWorktreeDiff(wt.branch, wt.path)).files).toEqual(['a.txt', 'tools/new.txt'])
+    expect((await getWorktreeChurn(wt.id, repo)).files).toBe(2)
+
+    await bringOver[action]()
+
+    expect(submodules(repo)).toEqual([])
+    expect(git(repo, 'show', ':a.txt')).toBe('committed\n')
+    expect(git(repo, 'show', ':tools/new.txt')).toBe('new\n')
+  })
+
+  it.each(['merge', 'apply'])('%s leaves out one the agent already staged', async (action) => {
+    nestAnywhere()
+    write(wt.path, 'a.txt', 'agent\n')
+    git(wt.path, 'add', '-A')
+    expect(submodules(wt.path)).toHaveLength(2)
+
+    await bringOver[action]()
+
+    expect(submodules(repo)).toEqual([])
+    expect(git(repo, 'show', ':a.txt')).toBe('agent\n')
+  })
+
+  it.each([
+    ['merge', { success: true, merged: false }],
+    ['apply', { ok: true, files: [], kept: { reason: 'nested-worktrees' } }]
+  ])('%s finds nothing to bring over when they are all there is', async (action, result) => {
+    nestAnywhere()
+    const before = head()
+
+    expect((await getWorktreeChanges(wt.id, repo)).files).toEqual([])
+    expect(await bringOver[action]()).toMatchObject(result)
+    expect(head()).toBe(before)
+    expect(git(repo, 'diff', '--cached', '--name-only')).toBe('')
+  })
+
+  it.each(['merge', 'apply'])('%s still brings over real submodules', async (action) => {
+    const lib = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'kleron-lib-')))
+    try {
+      git(lib, 'init', '-q', '-b', 'main')
+      const commitLib = (): string => {
+        const author = ['-c', 'user.name=Test', '-c', 'user.email=test@example.com']
+        git(lib, ...author, 'commit', '-q', '--allow-empty', '-m', 'lib')
+        return git(lib, 'rev-parse', 'HEAD').trim()
+      }
+      const addLib = (dir: string, at: string): void => {
+        git(dir, '-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'add', lib, at)
+      }
+      commitLib()
+      addLib(wt.path, 'libs/used')
+      git(wt.path, 'commit', '-qm', 'use lib')
+      const newer = commitLib()
+      git(path.join(wt.path, 'libs', 'used'), 'pull', '-q')
+      addLib(wt.path, 'libs/added')
+      nestAnywhere()
+
+      expect((await getWorktreeDiff(wt.branch, wt.path)).files).toEqual([
+        '.gitmodules',
+        'libs/added',
+        'libs/used'
+      ])
+      await bringOver[action]()
+
+      expect(submodules(repo)).toEqual(['libs/added', 'libs/used'])
+      expect(git(repo, 'rev-parse', ':libs/used').trim()).toBe(newer)
+    } finally {
+      fs.rmSync(lib, { recursive: true, force: true })
+    }
+  })
+})
+
 describe('a worktree whose branch was renamed or detached', () => {
   it('is still found by its folder after a rename', async () => {
     const wt = await newWorktree()
