@@ -79,7 +79,10 @@
       />
     </div>
 
-    <WikiSearchPopover v-model:open="searchOpen" />
+    <WikiSearchPopover
+      v-if="instanceId === wikiStore.activeInstanceId"
+      v-model:open="searchOpen"
+    />
 
     <UModal
       v-model:open="guardOpen"
@@ -282,6 +285,7 @@ function onCloseTab(id: string): void {
 }
 
 function onOpenSearch(): void {
+  wikiStore.setActiveInstance(instanceId.value)
   openSearch()
 }
 
