@@ -323,12 +323,6 @@ export interface AgyApiSession {
   close(): Promise<void>
 }
 
-/** A live `agy acp` session on any sign-in, with the plan it runs on. */
-export interface AgyOpenSession extends AgyApiSession {
-  /** The subscription the session is on, or null on a key or Vertex. */
-  tier: AgyTier | null
-}
-
 function errorText(err: unknown): string {
   return err instanceof Error ? err.message : String(err)
 }
@@ -349,14 +343,14 @@ export async function openAgyApiSession(opts: AgySessionOptions): Promise<AgyApi
  */
 export function openAgySession(
   opts: Omit<AgySessionOptions, 'signIn'> & { signIn: AgySignIn }
-): Promise<AgyOpenSession> {
+): Promise<AgyApiSession> {
   return openAgy(opts, false)
 }
 
 async function openAgy(
   opts: Omit<AgySessionOptions, 'signIn'> & { signIn: AgySignIn },
   refuseSubscription: boolean
-): Promise<AgyOpenSession> {
+): Promise<AgyApiSession> {
   const { signIn } = opts
   const proc = (opts.spawn ?? spawnAcpProcess)({
     command: AGY_COMMAND,
@@ -448,7 +442,7 @@ async function openAgy(
     if (tier && refuseSubscription) {
       throw new AgyStartError(agySubscriptionRefusal(tier), 'subscription')
     }
-    return { proc, conn, sessionId: session.sessionId, session, tier, close }
+    return { proc, conn, sessionId: session.sessionId, session, close }
   } catch (err) {
     await close()
     if (err instanceof AgyStartError) throw err
