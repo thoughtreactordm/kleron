@@ -141,6 +141,9 @@ function boundedEffort(
       {
         ceiling: ctx.effortCeiling,
         // The device's own picker is its business; what this bounds is the start.
+        // `supportsEffort` is assumed: main has the brand, not the agent config,
+        // so an agent with no effort gets the ceiling where the desktop would
+        // send none. Harmless — those adapters ignore the flag (review).
         pickerShown: true
       }
     ) ?? undefined
