@@ -117,6 +117,15 @@ describe('core tools', () => {
     expect(out).toContain('exit code 0')
   })
 
+  it('bash keeps the exit code when the output is truncated', async () => {
+    await fs.writeFile(
+      join(dir, 'fail.js'),
+      "process.stdout.write('x'.repeat(200_000), () => process.exit(1))"
+    )
+    const out = await tool('bash').execute({ command: 'node fail.js' }, ctx(dir))
+    expect(out).toMatch(/x\n…\(truncated; 200000 chars total\)\n\[exit code 1\]$/)
+  })
+
   describe.skipIf(process.platform === 'win32')('bash with a child holding the pipes', () => {
     const childPid = async (): Promise<number> =>
       vi.waitFor(async () => {

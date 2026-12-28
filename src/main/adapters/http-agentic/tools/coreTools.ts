@@ -50,9 +50,9 @@ const BASH_KILL_GRACE_MS = 2_000
 /** After `exit`, how long to wait for the pipes to drain before reporting it. */
 const BASH_CLOSE_AFTER_EXIT_MS = 100
 
-function truncate(text: string, max: number): string {
-  if (text.length <= max) return text
-  return `${text.slice(0, max)}\n…(truncated; ${text.length} chars total)`
+function truncate(text: string, max: number, total = text.length): string {
+  if (total <= max) return text
+  return `${text.slice(0, max)}\n…(truncated; ${total} chars total)`
 }
 
 function requireString(input: Record<string, unknown>, key: string): string {
@@ -417,8 +417,11 @@ const bash: CoreTool = {
       }
       const timer = setTimeout(kill, timeoutMs)
       let output = ''
+      let outputChars = 0
       const collect = (chunk: Buffer): void => {
-        if (output.length < MAX_OUTPUT_BYTES) output += chunk.toString('utf8')
+        const text = chunk.toString('utf8')
+        outputChars += text.length
+        if (output.length < MAX_OUTPUT_BYTES) output += text
       }
       child.stdout?.on('data', collect)
       child.stderr?.on('data', collect)
@@ -428,15 +431,16 @@ const bash: CoreTool = {
         // Surface the abort or spawn failure as a result, not a thrown rejection,
         // so the model sees what happened.
         const reason = err.code === 'ABORT_ERR' ? 'aborted' : err.message
-        resolvePromise(truncate(`${output}\n[command ${reason}]`.trim(), MAX_OUTPUT_BYTES))
+        const body = truncate(output, MAX_OUTPUT_BYTES, outputChars)
+        resolvePromise(`${body}\n[command ${reason}]`.trim())
       })
       let settled = false
       const settle = (code: number | null, sig: NodeJS.Signals | null): void => {
         if (settled) return
         settled = true
-        const body = output.trim() || '(no output)'
+        const body = truncate(output, MAX_OUTPUT_BYTES, outputChars).trim() || '(no output)'
         const finish = (status: string): void => {
-          resolvePromise(truncate(`${body}\n[${status}]`, MAX_OUTPUT_BYTES))
+          resolvePromise(`${body}\n[${status}]`)
         }
         if (wrapped?.scope && (sig || (code ?? 0) !== 0)) {
           void wrapped.scope
