@@ -3,7 +3,6 @@
 // its own tray.
 
 import { defineStore } from 'pinia'
-import { computed } from 'vue'
 import type {
   BrowserAnnotateMode,
   BrowserAnnotationA11yMeta,
@@ -101,10 +100,6 @@ export const useBrowserReviewTrayStore = defineStore('browserReviewTray', () => 
   const items = slots.field('items')
   const trayOpen = slots.field('trayOpen')
   const annotateMode = slots.field('annotateMode')
-  const targetItemId = slots.field('targetItemId')
-  const hoveredItemId = slots.field('hoveredItemId')
-  const activeItemId = slots.field('activeItemId')
-  const count = computed(() => items.value.length)
 
   function slotFor(spaceId?: SlotKey): BrowserReviewTraySlot {
     return spaceId === undefined ? slots.shown : slots.for(spaceId)
@@ -112,10 +107,6 @@ export const useBrowserReviewTrayStore = defineStore('browserReviewTray', () => 
 
   function itemsFor(spaceId?: SlotKey): readonly BrowserAnnotationItem[] {
     return slotFor(spaceId).items
-  }
-
-  function countFor(spaceId?: SlotKey): number {
-    return slotFor(spaceId).items.length
   }
 
   function isTrayOpen(spaceId?: SlotKey): boolean {
@@ -319,12 +310,7 @@ export const useBrowserReviewTrayStore = defineStore('browserReviewTray', () => 
     items,
     trayOpen,
     annotateMode,
-    targetItemId,
-    hoveredItemId,
-    activeItemId,
-    count,
     itemsFor,
-    countFor,
     isTrayOpen,
     setTrayOpen,
     toggleTray,
