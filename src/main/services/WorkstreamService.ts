@@ -101,7 +101,10 @@ export class WorkstreamService {
     let raw: string
     try {
       raw = fs.readFileSync(this.storeFilePath(), 'utf8')
-    } catch {
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
+        throw new Error(`Couldn't read .kleron/workstreams.json: ${(err as Error).message}`)
+      }
       // workstreams.json missing: restore immediately from the git-immune mirror if present.
       const mirrored = readMirroredWorkstreamsSync(this.root())
       if (mirrored !== null) {
