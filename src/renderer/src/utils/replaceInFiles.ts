@@ -190,7 +190,9 @@ export function buildLineDiffPreview(
     let replacementText: string
     if (opts.isRegex) {
       const regex = buildReplaceRegex(opts)
-      const match = regex ? regex.exec(matchedText) : null
+      // Matched in place: a pattern like \B(oo) depends on the text around it.
+      if (regex) regex.lastIndex = range.start
+      const match = regex ? regex.exec(preview) : null
       if (match) {
         replacementText = computeReplacementText(match, replacement, opts)
       } else {

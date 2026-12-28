@@ -155,4 +155,12 @@ describe('buildLineDiffPreview', () => {
       { text: '[$1]', kind: 'added' }
     ])
   })
+
+  it('expands groups of a pattern that depends on the text around the match', () => {
+    expect(buildLineDiffPreview('foo', [{ start: 1, end: 3 }], '[$1]', regex('\\B(oo)'))).toEqual([
+      { text: 'f', kind: 'plain' },
+      { text: 'oo', kind: 'removed' },
+      { text: '[oo]', kind: 'added' }
+    ])
+  })
 })
