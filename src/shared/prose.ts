@@ -639,7 +639,7 @@ function parseRelativeDest(
   if (!pathPart) return null
   let decoded = pathPart
   try {
-    decoded = decodeURI(pathPart)
+    decoded = decodeURIComponent(pathPart)
   } catch {
     // Malformed escapes: treat the text literally.
   }
@@ -668,7 +668,7 @@ function rewriteDest(
   if (pathPart.startsWith('./') && !next.startsWith('../')) next = `./${next}`
   if (next === decoded) return dest
 
-  if (decoded !== pathPart) next = encodeURI(next)
+  if (decoded !== pathPart) next = next.split('/').map(encodeURIComponent).join('/')
   const out = next + suffix
   if (bracketed || (!html && /\s/.test(out))) return `<${out}>`
   return out
