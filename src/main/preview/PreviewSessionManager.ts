@@ -392,11 +392,13 @@ export class PreviewSessionManager extends EventEmitter {
       }
 
       if (record.tabSwitchSeq !== seq) {
-        this.view.disarmTabDebugger(record, newTab)
-        this.view.hideTab(newTab)
-        newTab.state = 'warm'
-        syncRecordFromTabs(record)
-        this.emitChanged(record.session)
+        if (record.activeTabId !== newTab.id) {
+          this.view.disarmTabDebugger(record, newTab)
+          this.view.hideTab(newTab)
+          newTab.state = 'warm'
+          syncRecordFromTabs(record)
+          this.emitChanged(record.session)
+        }
         return toBrowserTabSnapshot(newTab)
       }
 

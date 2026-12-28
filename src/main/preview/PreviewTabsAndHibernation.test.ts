@@ -335,6 +335,26 @@ describe('PreviewSessionManager multi-tab & hibernation (WS66-2 / BR3)', () => {
     expect(createdViews[1].webContents.executedScripts.join()).not.toContain('setTextMode(false)')
   })
 
+  it('keeps a new tab shown when the user leaves and returns while it loads', async () => {
+    const session = await startManualSession(manager, 'http://localhost:5173/1')
+    const t1 = session.tabs[0]
+    const url = 'http://localhost:5173/slow'
+    let release!: () => void
+    holdNextLoad = { url, gate: new Promise((resolve) => (release = resolve)) }
+    const creating = manager.createTab(session.id, { url, activate: true })
+    await vi.waitFor(() => expect(holdNextLoad).toBeNull())
+    const t2 = manager.get(session.id)!.tabs[1]
+
+    await manager.switchTab(session.id, t1.id)
+    await manager.switchTab(session.id, t2.id)
+    release()
+    await creating
+
+    expect(manager.get(session.id)?.tabs[1].state).toBe('active')
+    expect(createdViews[1].setVisible).toHaveBeenLastCalledWith(true)
+    expect(createdViews[1].webContents.debugger.isAttached()).toBe(true)
+  })
+
   it('does not mount a tab that was closed while the switch to it was still starting', async () => {
     const session = await startManualSession(manager, 'http://localhost:5173/1')
     const t1 = manager.get(session.id)!.tabs[0]
