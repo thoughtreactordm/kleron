@@ -177,7 +177,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useCapabilitiesStore } from '@renderer/stores/capabilities'
 import { useSpeech } from '@renderer/composables/useSpeech'
@@ -265,6 +265,11 @@ async function refreshVoices(): Promise<void> {
 }
 
 watch(chatSpeechTtsProvider, refreshVoices, { immediate: true })
+
+// Chromium loads the system voices after the first `getVoices()` call, which returns none.
+const systemSpeech = window.speechSynthesis
+systemSpeech?.addEventListener('voiceschanged', refreshVoices)
+onUnmounted(() => systemSpeech?.removeEventListener('voiceschanged', refreshVoices))
 
 const chatSpeechSttEnabled = settingModel('chat.speech.stt.enabled')
 const chatSpeechSttProvider = settingModel('chat.speech.stt.provider')
