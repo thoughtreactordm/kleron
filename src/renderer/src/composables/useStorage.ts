@@ -10,6 +10,7 @@ import type {
   StorageCategoryId,
   StorageUsage
 } from '@shared/storage'
+import { errorMessage } from '@shared/errorStrategy'
 import { formatDiskSize } from '@shared/storage'
 import { notifyError } from '@renderer/utils/notifyError'
 
@@ -134,7 +135,7 @@ async function loadDetail(hash: string): Promise<void> {
     notifyError({
       title: "Couldn't read that chat history",
       error: err,
-      description: `${err instanceof Error ? err.message : String(err)} The database may be damaged or in use by another Kleron.`
+      description: `${errorMessage(err)} The database may be damaged or in use by another Kleron.`
     })
   }
 }
