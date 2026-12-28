@@ -71,14 +71,10 @@ export const EDITOR_NAV_COMMANDS = {
   'go:line': 'editor.gotoLine'
 } as const
 
-export type EditorNavMenuId = keyof typeof EDITOR_NAV_COMMANDS
-
 export const EDITOR_EDIT_COMMANDS = {
   'edit:find': 'editor.find',
   'edit:replace': 'editor.replace'
 } as const
-
-export type EditorEditMenuId = keyof typeof EDITOR_EDIT_COMMANDS
 
 /**
  * The palette is already seeded with these menu ids, so registering under them updates that entry

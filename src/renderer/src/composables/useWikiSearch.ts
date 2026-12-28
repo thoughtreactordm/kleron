@@ -8,15 +8,11 @@ const open = ref(false)
 export function useWikiSearch(): {
   open: Ref<boolean>
   openSearch: () => void
-  closeSearch: () => void
 } {
   return {
     open,
     openSearch: () => {
       open.value = true
-    },
-    closeSearch: () => {
-      open.value = false
     }
   }
 }

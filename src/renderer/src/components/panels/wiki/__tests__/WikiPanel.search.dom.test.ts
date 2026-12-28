@@ -9,7 +9,7 @@ import { mountInApp, settle, stubWindowApi } from '@renderer/__tests__/mount'
 let wrapper: VueWrapper
 
 afterEach(() => {
-  useWikiSearch().closeSearch()
+  useWikiSearch().open.value = false
   wrapper?.unmount()
   document.body.innerHTML = ''
   vi.unstubAllGlobals()

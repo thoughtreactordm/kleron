@@ -27,8 +27,7 @@ vi.mock('../../useCommandRegistry', () => ({
     },
     unregisterCommand: (id: string) => {
       registeredCommands.delete(id)
-    },
-    refreshShortcuts: vi.fn()
+    }
   })
 }))
 

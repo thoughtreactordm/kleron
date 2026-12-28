@@ -67,13 +67,8 @@ export function useCommandRegistry(): {
   registerAction: (id: string, action: () => void) => void
   registerCommand: (seed: RegisterableCommand, action: () => void) => void
   unregisterCommand: (id: string) => void
-  refreshShortcuts: () => void
 } {
   const commands = ensureInit()
-
-  function refreshShortcuts(): void {
-    refreshShortcutsInternal()
-  }
 
   function registerAction(id: string, action: () => void): void {
     const cmd = commands.value.find((c) => c.id === id)
@@ -117,7 +112,6 @@ export function useCommandRegistry(): {
     commands,
     registerAction,
     registerCommand,
-    unregisterCommand,
-    refreshShortcuts
+    unregisterCommand
   }
 }
