@@ -113,18 +113,20 @@ export function spawnAcpProcess(opts: AcpSpawnOptions): AcpProcess {
 
   const tail: string[] = []
   let partial = ''
+  const keepLine = (raw: string): void => {
+    const line = redact(raw.trimEnd())
+    if (!line) return
+    tail.push(line)
+    if (tail.length > STDERR_TAIL_LINES) tail.shift()
+    opts.onStderrLine(line)
+  }
   proc.stderr?.setEncoding('utf8')
   proc.stderr?.on('data', (chunk: string) => {
     const lines = (partial + chunk).split('\n')
     partial = lines.pop() ?? ''
-    for (const raw of lines) {
-      const line = redact(raw.trimEnd())
-      if (!line) continue
-      tail.push(line)
-      if (tail.length > STDERR_TAIL_LINES) tail.shift()
-      opts.onStderrLine(line)
-    }
+    for (const raw of lines) keepLine(raw)
   })
+  proc.stderr?.on('end', () => keepLine(partial))
 
   let terminating: Promise<AcpExit> | null = null
   const exited = new Promise<AcpExit>((resolve) => {
