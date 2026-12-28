@@ -1,7 +1,7 @@
 /**
  * The models a muse acp session offers, for the chat picker and the delegate roster. Read from a
  * real session and cached, since nothing is hard-coded. Muse has one login, so the catalog is
- * global. contextLength is the usage_update size window; Muse reports no prices.
+ * global. Muse reports no prices.
  */
 import {
   museModelsOf,
@@ -16,12 +16,7 @@ export interface MuseCatalog {
   models: Array<{ id: string; name: string }>
   /** The session's `mode` values (Muse approval modes, e.g. `onRequest`, `allowAll`). */
   modes: string[]
-  /** The session's context window, when Muse reported one. */
-  contextLength?: number
 }
-
-/** How long a catalog read waits for the `usage_update` that carries the window. */
-const WINDOW_WAIT_MS = 0
 
 const cache = new Map<string, MuseCatalog>()
 const inflight = new Map<string, Promise<MuseCatalog>>()
@@ -34,27 +29,17 @@ export function cachedMuseCatalog(): MuseCatalog | null {
 }
 
 /** Keep what a session (a delegate run, a catalog read) reported. */
-export function recordMuseCatalog(session: unknown, contextLength?: number): MuseCatalog | null {
+export function recordMuseCatalog(session: unknown): MuseCatalog | null {
   const models = museModelsOf(session)
   if (models.length === 0) return null
-  const window = contextLength ?? cache.get(CACHE_KEY)?.contextLength
   const options = (session as { configOptions?: Parameters<typeof museOptionValues>[0] } | null)
     ?.configOptions
   const catalog: MuseCatalog = {
     models,
-    modes: museOptionValues(options, 'mode'),
-    ...(window !== undefined && { contextLength: window })
+    modes: museOptionValues(options, 'mode')
   }
   cache.set(CACHE_KEY, catalog)
   return catalog
-}
-
-/** The `size` of a `usage_update`, when the notification is one. */
-export function museWindowOf(update: unknown): number | undefined {
-  const u = update as { sessionUpdate?: unknown; size?: unknown } | null
-  return u?.sessionUpdate === 'usage_update' && typeof u.size === 'number' && u.size > 0
-    ? u.size
-    : undefined
 }
 
 /**
@@ -70,22 +55,13 @@ export function loadMuseCatalog(
   const pending = inflight.get(CACHE_KEY)
   if (pending) return pending
   const run = (async (): Promise<MuseCatalog> => {
-    let window: number | undefined
-    let sawWindow: () => void = () => {}
-    const windowSeen = new Promise<void>((resolve) => (sawWindow = resolve))
-    const onUpdate: MuseSessionOptions['onUpdate'] = ({ update }) => {
-      window ??= museWindowOf(update)
-      if (window !== undefined) sawWindow()
-    }
     const session: MuseApiSession = await openMuseSession({
       cwd,
       clientVersion,
-      spawn,
-      onUpdate
+      spawn
     })
     try {
-      await Promise.race([windowSeen, new Promise((r) => setTimeout(r, WINDOW_WAIT_MS))])
-      return recordMuseCatalog(session.session, window) ?? { models: [], modes: [] }
+      return recordMuseCatalog(session.session) ?? { models: [], modes: [] }
     } finally {
       await session.close()
     }
