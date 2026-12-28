@@ -42,11 +42,7 @@ export function resolveModelDir(): string {
   return path.join(app.getPath('userData'), 'speech', 'whisper-models')
 }
 
-/**
- * A user-provided `override` (chat.speech.stt.modelPath) wins; otherwise the cached file named
- * `modelFile` in the model dir.
- */
-export function resolveModelPath(modelFile: string, override?: string): string {
-  if (override?.trim()) return override.trim()
+/** The cached file named `modelFile` in the model dir. */
+export function resolveModelPath(modelFile: string): string {
   return path.join(resolveModelDir(), modelFile)
 }
