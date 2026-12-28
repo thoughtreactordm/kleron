@@ -454,10 +454,7 @@ export function errorExcerpt(text: string, max = 40, fallback = 20): string[] {
     }
   }
   if (keep.size === 0) return all.slice(-fallback)
-  const tail = Array.from(
-    { length: Math.min(END_LINES, all.length) },
-    (_, k) => all.length - END_LINES + k
-  ).filter((i) => i >= 0)
+  const tail = [...all.keys()].slice(-END_LINES)
   const hits = [...keep].filter((i) => i < all.length - END_LINES).sort((a, b) => a - b)
   // Drop the latest hits until the lines and their `…` gap markers fit.
   for (let n = hits.length; n >= 0; n--) {
