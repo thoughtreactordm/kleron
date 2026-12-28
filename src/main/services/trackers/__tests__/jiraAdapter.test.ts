@@ -331,20 +331,14 @@ describe('JiraAdapter error classification & testConnection', () => {
     const adapter429 = makeAdapter(cloudConfig, async () => new Response('', { status: 429 }))
     await expect(
       adapter429.fetch({ key: 'PROJ-1', url: 'https://acme.atlassian.net/browse/PROJ-1' })
-    ).rejects.toSatisfy(
-      (err: unknown) =>
-        err instanceof TrackerError && err.code === 'rate-limit' && err.retryable === true
-    )
+    ).rejects.toSatisfy((err: unknown) => err instanceof TrackerError && err.code === 'rate-limit')
 
     const adapterNet = makeAdapter(cloudConfig, async () => {
       throw new Error('ECONNREFUSED')
     })
     await expect(
       adapterNet.fetch({ key: 'PROJ-1', url: 'https://acme.atlassian.net/browse/PROJ-1' })
-    ).rejects.toSatisfy(
-      (err: unknown) =>
-        err instanceof TrackerError && err.code === 'network' && err.retryable === true
-    )
+    ).rejects.toSatisfy((err: unknown) => err instanceof TrackerError && err.code === 'network')
   })
 
   it('rejects invalid issue keys before making any network call', async () => {

@@ -71,18 +71,3 @@ export function getTrackerService(): TrackerService {
   singleton ??= createProductionTrackerService()
   return singleton
 }
-
-export { TrackerService } from './TrackerService'
-export { SqliteTicketSnapshotStore, type TicketSnapshotStore } from './snapshotStore'
-export { JiraAdapter } from './jiraAdapter'
-export { GitHubAdapter } from './githubAdapter'
-export { LinearAdapter } from './linearAdapter'
-export { LinkAdapter } from './linkAdapter'
-export {
-  TrackerError,
-  isTrackerError,
-  isTrackerAuthError,
-  trackerProviderLabel,
-  type TrackerAdapter,
-  type TrackerErrorCode
-} from './types'

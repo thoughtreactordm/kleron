@@ -204,7 +204,7 @@ function classifyGraphQLErrors(errors: LinearGraphQLErrorRaw[], context: string)
       'linear',
       'rate-limit',
       `Linear rate limit reached (${context}). Wait a moment and try again.`,
-      { status: 429, retryable: true }
+      { status: 429 }
     )
   }
 
