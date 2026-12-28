@@ -6,7 +6,6 @@ import { useAppStore } from './stores/app'
 import { useReviewStore } from './stores/reviewStore'
 import { useTerminalStore } from './stores/terminal'
 import { useWorktreesStore } from './stores/worktrees'
-import { languageFromExt } from './utils/languageFromExt'
 import { notifyError } from './utils/notifyError'
 import { loadReviewSides, notifyLeftOutOfReview } from './utils/readWorkingTreeSide'
 
@@ -52,7 +51,6 @@ async function queueFilesForReview(
     const tabId = reviewStore.openDiff({
       filepath: absPath,
       title: filepath.split(/[/\\]/).pop()!,
-      language: languageFromExt(filepath),
       ...sides
     })
     firstTabId ??= tabId

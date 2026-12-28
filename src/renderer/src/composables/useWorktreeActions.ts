@@ -6,7 +6,6 @@ import { useTerminalStore } from '@renderer/stores/terminal'
 import { useLayoutStore } from '@renderer/stores/layout'
 import { useWorktreesStore } from '@renderer/stores/worktrees'
 import { useGitStore } from '@renderer/stores/git'
-import { languageFromExt } from '@renderer/utils/languageFromExt'
 import type { WorktreeInfo } from '@renderer/types/worktree'
 import { notifyError } from '@renderer/utils/notifyError'
 import { notifyWorktreeKept } from '@renderer/utils/notifyWorktreeKept'
@@ -116,7 +115,6 @@ export function useWorktreeActions(): WorktreeActions {
           // Apply writes here, and a relative path would resolve to the main checkout.
           filepath: absPath,
           title: filepath.split(/[/\\]/).pop()!,
-          language: languageFromExt(filepath),
           ...sides
         })
         firstTabId ??= tabId
