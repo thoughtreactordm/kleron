@@ -143,6 +143,9 @@ export class LanguageServerSession {
     if (this.state === 'waiting') {
       return Promise.reject(new Error(`${this.config.id} is waiting for ${this.tcpTarget()}`))
     }
+    if (this.state === 'failed' && this.restarts >= MAX_RESTARTS) {
+      return Promise.reject(new Error(`${this.config.id} ${this.message}`))
+    }
     return this.beginStart()
   }
 
@@ -231,14 +234,16 @@ export class LanguageServerSession {
 
       this.resyncDocuments()
     } catch (err) {
-      // A TCP peer that accepted the socket but never answered `initialize` fires no `onClose`, so
-      // tear it down here and let the reconnect retry. If the peer closed it, `onClose` already ran;
-      // the guard avoids a double reconnect.
-      if (!this.ownsServer && this.transport === transport && !this.disposed) {
+      // A server that accepted the connection but never answered `initialize` fires no `onClose`, so
+      // tear it down here and let the retry replace it. If it closed, `onClose` already ran; the
+      // guard avoids a double retry.
+      if (this.transport === transport && !this.disposed) {
         transport.close()
         this.transport = null
         this.stream = null
-        this.scheduleReconnect(err instanceof Error ? err.message : String(err))
+        const reason = err instanceof Error ? err.message : String(err)
+        if (this.ownsServer) this.scheduleRestart(reason)
+        else this.scheduleReconnect(reason)
       }
       throw err
     }
@@ -285,7 +290,9 @@ export class LanguageServerSession {
     }
 
     if (this.restarts >= MAX_RESTARTS) {
-      this.fail(`${reason}; gave up after ${MAX_RESTARTS} restarts`)
+      this.fail(
+        `${reason}; gave up after ${MAX_RESTARTS} restarts. Close and reopen its files to try again`
+      )
       return
     }
 
@@ -424,9 +431,9 @@ export class LanguageServerSession {
 
     if (this.documents.size > 0) return
     if (this.transport) this.armIdleTimer()
-    // Nothing left to serve, so stop the retry loop. The `stopped` this emits drops the session, and
-    // a later document gets a fresh one that connects from scratch.
-    else if (this.state === 'waiting') this.stopWaiting()
+    // Nothing left to serve, so stop retrying or forget the failure. The `stopped` this emits drops
+    // the session, and a later document gets a fresh one that connects from scratch.
+    else if (this.state === 'waiting' || this.state === 'failed') this.stopWaiting()
   }
 
   private resyncDocuments(): void {

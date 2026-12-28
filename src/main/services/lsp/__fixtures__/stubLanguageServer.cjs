@@ -1,8 +1,8 @@
 /* eslint-disable @typescript-eslint/explicit-function-return-type, @typescript-eslint/no-require-imports */
 // Minimal LSP server for `LanguageServerManager` tests, speaking the real protocol over pipes so
 // framing and supervision are exercised. Flags: `--no-references`, `--garbage` (unframed stdout
-// line), `--slow-init <ms>`, `--suffix`, `--tcp <port>` (0 lets the OS choose; printed as
-// `LISTENING <port>`).
+// line), `--slow-init <ms>`, `--fail-init` (refuses `initialize`, naming its pid), `--suffix`,
+// `--tcp <port>` (0 lets the OS choose; printed as `LISTENING <port>`).
 
 const net = require('net')
 
@@ -148,6 +148,14 @@ function handle(message) {
 
   switch (message.method) {
     case 'initialize': {
+      if (hasFlag('--fail-init')) {
+        send({
+          jsonrpc: '2.0',
+          id: message.id,
+          error: { message: `init refused by ${process.pid}` }
+        })
+        break
+      }
       const result = {
         capabilities: {
           textDocumentSync: 1,

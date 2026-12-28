@@ -4,7 +4,7 @@ import net from 'net'
 import path from 'path'
 import { pathToFileURL } from 'url'
 import { spawn, type ChildProcessWithoutNullStreams } from 'child_process'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type {
   LspDiagnosticsPayload,
   LspReleasedPayload,
@@ -453,6 +453,43 @@ describe('crash recovery', () => {
     await new Promise((r) => setTimeout(r, 700))
     expect(statuses.filter((status) => status.state === 'starting')).toHaveLength(1)
   }, 15_000)
+
+  it('closes a server that refuses to initialize, and gives up after the restart budget', async () => {
+    manager.shutdownAll()
+    manager = build(['--fail-init'])
+    let version = 1
+    // An edit skips the backoff, so the budget is spent at once.
+    manager.onStatus((status) => {
+      if (status.state !== 'restarting') return
+      setTimeout(() => {
+        manager.notify({ kind: 'didChange', document: document('alpha\n', ++version) })
+      })
+    })
+    manager.notify({ kind: 'didOpen', document: document('alpha\n', version) })
+    await awaitStatus(manager, (status) => status.state === 'failed')
+
+    const refused = statuses.map((status) => /init refused by (\d+)/.exec(status.message ?? ''))
+    const pids = refused.flatMap((match) => (match ? [Number(match[1])] : []))
+    expect(pids).toHaveLength(6)
+    const alive = (pid: number): boolean => {
+      try {
+        return process.kill(pid, 0)
+      } catch {
+        return false // ESRCH: it exited.
+      }
+    }
+    await vi.waitFor(() => expect(pids.filter(alive)).toEqual([]), 5000)
+
+    statuses.length = 0
+    manager.notify({ kind: 'didChange', document: document('alpha\n', ++version) })
+    expect(statuses).toEqual([])
+
+    // Reopening the file is the way to try again.
+    const { uri, languageId } = document('', 1)
+    manager.notify({ kind: 'didClose', uri, filePath, languageId })
+    manager.notify({ kind: 'didOpen', document: document('alpha\n', ++version) })
+    expect(statuses.map((status) => status.state)).toEqual(['stopped', 'starting'])
+  }, 20_000)
 
   it('stays down when the crashed server had nothing open', async () => {
     const doc = document('alpha beta\n', 1)
