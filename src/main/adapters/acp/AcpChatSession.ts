@@ -1011,16 +1011,13 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
       link.replayDropped++
       return
     }
-    if (
-      link.loading &&
-      (TRANSCRIPT_UPDATES.has(update.sessionUpdate) ||
-        update.sessionUpdate === 'available_commands_update')
-    ) {
-      // A replayed command list must not resurrect a stale menu; the agent re-advertises live after
-      // load.
+    if (link.loading && TRANSCRIPT_UPDATES.has(update.sessionUpdate)) {
       link.replayDropped++
       return
     }
+    // A replayed command list must not resurrect a stale menu; the agent re-advertises live after
+    // load. Not counted as replay: a session with no history gets one too.
+    if (link.loading && update.sessionUpdate === 'available_commands_update') return
     bump(link.updateKinds, update.sessionUpdate)
     if (update.sessionUpdate === 'config_option_update') {
       const hadModels = entry.config.choices.has('model')
