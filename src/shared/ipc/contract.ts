@@ -144,6 +144,8 @@ import type {
   KanbanMigrateToLocalInput,
   KanbanMigrateToLocalResult,
   TaskBindingsChangedPayload,
+  TaskClaimPinnedInput,
+  TaskReleaseChatAssignmentInput,
   TaskWorktreeBindInput,
   TaskWorktreeBinding,
   Workstream,
@@ -502,6 +504,8 @@ export interface IpcInvokeMap {
 
   'task:unbindWorktree': (taskId: string) => void
   'task:listBindings': () => TaskWorktreeBinding[]
+  'task:claimPinnedCard': (input: TaskClaimPinnedInput) => TaskWorktreeBinding | null
+  'task:releaseChatAssignment': (input: TaskReleaseChatAssignmentInput) => boolean
 
   'store:get': (payload: { key: string }) => unknown
   'store:set': (payload: { key: string; value: unknown }) => void

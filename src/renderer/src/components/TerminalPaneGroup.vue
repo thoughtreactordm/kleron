@@ -4,7 +4,10 @@
          pane's tab strip, so tabs and tools share one bar; the empty state
          has its own New terminal action. -->
 
-    <div class="flex flex-1 min-h-0 overflow-hidden">
+    <div
+      class="flex flex-1 min-h-0 overflow-hidden"
+      :class="panes.length > 0 ? 'bg-elevated dark:bg-neutral-950/40' : ''"
+    >
       <PanelEmpty
         v-if="panes.length === 0"
         icon="i-tabler-terminal-2"
@@ -38,7 +41,8 @@
           :aria-valuenow="Math.round(paneWidths[index - 1])"
           :aria-valuemin="PANE_MIN_PERCENT"
           :aria-valuemax="Math.round(pairWidth(index) - PANE_MIN_PERCENT)"
-          class="w-1 cursor-col-resize bg-neutral-950/40 hover:bg-primary/30 active:bg-primary/50 focus-visible:bg-primary/50 outline-none shrink-0"
+          :class="panelSashClass('horizontal', { mode: 'native-view' })"
+          :data-sash-active="draggingSashIndex === index || undefined"
           @mousedown="startResize(index, $event)"
           @keydown="onResizeKey(index, $event)"
         />
@@ -83,6 +87,11 @@
       </template>
     </div>
 
+    <div
+      v-if="draggingSashIndex !== null"
+      class="fixed inset-0 z-50 cursor-ew-resize"
+    />
+
     <UModal
       v-model:open="closePaneModalOpen"
       title="Close pane"
@@ -114,12 +123,13 @@
 
 <script setup lang="ts">
 import IconButton from '@renderer/components/shared/IconButton.vue'
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, onUnmounted } from 'vue'
 import { useAppStore } from '@renderer/stores/app'
 import { useLayoutStore } from '@renderer/stores/layout'
 import { useTerminalStore, PRIMARY_TERMINAL_GROUP_ID } from '@renderer/stores/terminal'
 import TerminalPanel from './TerminalPanel.vue'
 import PanelEmpty from './panels/_shared/PanelEmpty.vue'
+import { panelSashClass } from './panels/_shared/panelSash'
 import { separatorKeyValue } from '@renderer/utils/separatorKeys'
 
 const props = defineProps<{
@@ -135,10 +145,21 @@ const panes = computed(() => terminalStore.getGroup(props.groupId)?.panes ?? [])
 
 // Pane widths as percentages — recalculated when pane count changes
 const paneWidths = ref<number[]>([100])
+const draggingSashIndex = ref<number | null>(null)
+let releaseDragListeners: (() => void) | null = null
+
+function stopResize(): void {
+  releaseDragListeners?.()
+  releaseDragListeners = null
+  draggingSashIndex.value = null
+}
+
+onUnmounted(stopResize)
 
 watch(
   () => panes.value.length,
   (len) => {
+    stopResize()
     if (len === 0) return
     const equal = 100 / len
     paneWidths.value = Array(len).fill(equal)
@@ -218,14 +239,19 @@ function onResizeKey(rightIndex: number, e: KeyboardEvent): void {
 }
 
 function startResize(rightIndex: number, e: MouseEvent): void {
+  if (e.button !== 0) return
   e.preventDefault()
+  stopResize()
   const startX = e.clientX
   const startWidths = [...paneWidths.value]
   const leftIndex = rightIndex - 1
   const totalWidth = startWidths[leftIndex] + startWidths[rightIndex]
 
-  const container = (e.target as HTMLElement).parentElement
+  const container = (e.currentTarget as HTMLElement | null)?.parentElement
   const containerWidth = container?.getBoundingClientRect().width ?? 1
+  if (containerWidth <= 0) return
+
+  draggingSashIndex.value = rightIndex
 
   function onMouseMove(ev: MouseEvent): void {
     const delta = ev.clientX - startX
@@ -239,11 +265,14 @@ function startResize(rightIndex: number, e: MouseEvent): void {
   }
 
   function onMouseUp(): void {
-    document.removeEventListener('mousemove', onMouseMove)
-    document.removeEventListener('mouseup', onMouseUp)
+    stopResize()
   }
 
   document.addEventListener('mousemove', onMouseMove)
   document.addEventListener('mouseup', onMouseUp)
+  releaseDragListeners = () => {
+    document.removeEventListener('mousemove', onMouseMove)
+    document.removeEventListener('mouseup', onMouseUp)
+  }
 }
 </script>

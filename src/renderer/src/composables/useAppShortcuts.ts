@@ -116,6 +116,7 @@ export const DIRECT_GLOBAL_SHORTCUT_ACTIONS: ReadonlySet<ShortcutAction> = new S
   'chat.speech.stop',
   'chat.speech.dictate',
   'preview.reload',
+  'preview.hardReload',
   'preview.zoomIn',
   'preview.zoomOut',
   'preview.zoomReset',
@@ -455,7 +456,25 @@ export function useAppShortcuts(): AppShortcuts {
       () => {
         const projectRoot = resolvePreviewRoot()
         const session = projectRoot ? previewSessionsStore.sessionForProject(projectRoot) : null
-        if (session?.status === 'ready') window.api.previewSendCommand(session.id, 'Page.reload')
+        if (session?.status === 'ready') {
+          void window.api.previewSendCommand(session.id, 'Page.reload').catch((err) => {
+            notifyError({ title: "Couldn't reload the Browser", error: err })
+          })
+        }
+      }
+    ],
+    [
+      'preview.hardReload',
+      () => {
+        const projectRoot = resolvePreviewRoot()
+        const session = projectRoot ? previewSessionsStore.sessionForProject(projectRoot) : null
+        if (session?.status === 'ready') {
+          void window.api
+            .previewSendCommand(session.id, 'Page.reload', { ignoreCache: true })
+            .catch((err) => {
+              notifyError({ title: "Couldn't hard reload the Browser", error: err })
+            })
+        }
       }
     ],
     ['preview.zoomIn', () => zoomPreview('in')],

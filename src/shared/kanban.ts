@@ -840,6 +840,19 @@ export interface TaskWorktreeBindInput {
   conversationId?: string | null
 }
 
+/** Input for claiming the first eligible pinned kanban card for a chat on submit. */
+export interface TaskClaimPinnedInput {
+  conversationId: string
+  /** Pinned kanban card taskIds in pin order. */
+  taskIds: string[]
+}
+
+/** Input for releasing a chat-only assignment owned by a specific conversation (e.g. Undo). */
+export interface TaskReleaseChatAssignmentInput {
+  taskId: string
+  conversationId: string
+}
+
 /** True when a binding is a chat-only checkout rather than a worktree. */
 export function isChatOnlyBinding(binding: TaskWorktreeBinding): boolean {
   return binding.worktreeId == null

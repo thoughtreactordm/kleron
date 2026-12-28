@@ -63,6 +63,8 @@ export interface QueuedChatMessage {
    * so they survive context-tray auto-dismiss.
    */
   parts?: ChatMessagePart[]
+  /** Set when a route (e.g. Familiar steer) already attempted pinned-card assignment for this send. */
+  pinClaimHandled?: boolean
   queuedAt: string
 }
 

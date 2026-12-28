@@ -1040,6 +1040,17 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     tier: 'ungated' // sub-setting of the Browser panel
   },
   {
+    key: 'browser.disableCache',
+    label: 'Disable Cache',
+    valueType: 'boolean',
+    default: false,
+    description:
+      'Bypass the HTTP cache on every Browser tab via CDP without clearing the shared app cache.',
+    group: 'preview',
+    agentAccess: 'write-gated',
+    tier: 'ungated' // sub-setting of the Browser panel
+  },
+  {
     key: 'browser.microRecordingFps',
     label: 'Micro-Recording Frame Rate',
     valueType: 'number',

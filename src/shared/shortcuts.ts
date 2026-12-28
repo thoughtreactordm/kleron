@@ -93,6 +93,7 @@ export type ShortcutAction =
   | 'contextCards.clearAll'
   | 'contextCards.pinSelection'
   | 'preview.reload'
+  | 'preview.hardReload'
   | 'preview.togglePicker'
   | 'preview.toggleCapture'
   | 'preview.zoomIn'
@@ -377,6 +378,7 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, PlatformShortcutDefault> 
   'contextCards.clearAll': { default: 'ctrl_shift_backspace' },
   'contextCards.pinSelection': { default: 'ctrl_shift_.' },
   'preview.reload': { default: 'ctrl_alt_r' },
+  'preview.hardReload': { default: 'ctrl_alt_shift_r' },
   'preview.togglePicker': { default: 'ctrl_k ctrl_p' },
   'preview.toggleCapture': { default: 'ctrl_k ctrl_o' },
   // Preview page zoom. Plain Ctrl+= / - / 0 zoom the app UI (View menu); the
