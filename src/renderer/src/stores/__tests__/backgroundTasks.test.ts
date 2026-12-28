@@ -570,13 +570,11 @@ describe('backgroundTasks store — subagent run persistence', () => {
     const store = useBackgroundTasksStore()
     const count = mock.api.chatCountSubagentRuns as ReturnType<typeof vi.fn>
     count.mockRejectedValueOnce(new Error('db locked')).mockResolvedValueOnce({})
-    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
 
     await store.loadPersistedCounts()
     await store.loadPersistedCounts()
 
     expect(count).toHaveBeenCalledTimes(2)
-    consoleError.mockRestore()
   })
 
   it('reloadPersistedCounts replaces counts loaded before the project opened', async () => {
@@ -645,12 +643,10 @@ describe('backgroundTasks store — subagent run persistence', () => {
     const store = useBackgroundTasksStore()
     const list = mock.api.chatListSubagentRuns as ReturnType<typeof vi.fn>
     list.mockRejectedValueOnce(new Error('db locked')).mockResolvedValueOnce([])
-    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
 
     expect(await store.hydrateConversation('conv-a')).toBe(false)
     expect(await store.hydrateConversation('conv-a')).toBe(true)
     expect(list).toHaveBeenCalledTimes(2)
-    consoleError.mockRestore()
   })
 
   it('a persisted run still "running" at hydrate time loads as abandoned, not failed, with no fabricated finishedAt/result', async () => {
