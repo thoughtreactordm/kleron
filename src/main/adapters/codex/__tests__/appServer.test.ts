@@ -252,6 +252,21 @@ it('never replaces a missing resume thread or sends its prompt', async () => {
   expect(sent).toHaveLength(3)
 })
 
+it('reports a setup failure as itself when resuming, not as lost history', async () => {
+  const session = new CodexAppServerSession()
+  const { child, sent } = fake()
+  h.spawn.mockReturnValueOnce(child)
+  const pending = session.start({
+    conversationId: 'outdated',
+    cwd: '/workspace',
+    resumeSessionId: 'intact'
+  })
+  await vi.waitFor(() => expect(sent).toHaveLength(1))
+  child.stdout.push('{"id":1,"result":{}}\n')
+  await expect(pending).rejects.toThrow(/Update Codex and reconnect/)
+  expect(session.lostResume('outdated')).toBe(false)
+})
+
 it('reconnects between turns using only the persisted ID without replaying the prompt', async () => {
   const opts = { conversationId: 'restart', cwd: '/workspace' }
   const first = new CodexAppServerSession()
