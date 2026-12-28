@@ -16,11 +16,24 @@
 import { parseOverrides, selectTheme } from '@shared/theme'
 import { SETTINGS_DEFAULTS } from '@shared/settings'
 import { applyTheme } from '@renderer/theme/applyTheme'
+import { applyCustomCss, CUSTOM_CSS_KEYS } from '@renderer/theme/customCss'
+import { applyPolish, POLISH_GLASS_KEYS, POLISH_KEYS } from '@renderer/theme/polish'
 import type { SettingsSchema } from '@shared/settings'
 
 /** What `prefers-color-scheme` says, for a `system` preference. */
 function systemPrefersDark(): boolean {
   return globalThis.matchMedia?.('(prefers-color-scheme: dark)').matches ?? true
+}
+
+function prefersReducedMotion(): boolean {
+  return globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
+}
+
+function settingOr<K extends keyof SettingsSchema>(
+  settings: Partial<SettingsSchema>,
+  key: K
+): SettingsSchema[K] {
+  return settings[key] ?? SETTINGS_DEFAULTS[key]
 }
 
 function applyFrom(settings: Partial<SettingsSchema>): void {
@@ -42,10 +55,30 @@ function applyFrom(settings: Partial<SettingsSchema>): void {
     // The same validation gate the desktop puts between what is on disk and
     // the resolver. The system-accent and Noctalia layers are desktop-only:
     // both read the host OS, and the host here is a phone.
-    overrides: parseOverrides(settings['theme.overrides'])
+    overrides: parseOverrides(settings['theme.overrides']),
+    reducedMotion: prefersReducedMotion()
   })
 
   applyTheme(theme)
+  // The two layers `useThemeSync` applies on top of the tokens, from the same
+  // settings the desktop reads them from. `glassWindow` is false because a
+  // phone has no window behind the page to see through (`shim/sync.ts` answers
+  // `window:glassBacking` the same way).
+  applyPolish(
+    {
+      depth: settingOr(settings, POLISH_KEYS.depth),
+      sheen: settingOr(settings, POLISH_KEYS.sheen),
+      glass: settingOr(settings, POLISH_KEYS.glass),
+      glassCanvas: settingOr(settings, POLISH_GLASS_KEYS.canvas),
+      glassCanvasOpacity: settingOr(settings, POLISH_GLASS_KEYS.canvasOpacity)
+    },
+    document.documentElement,
+    { glassWindow: false }
+  )
+  applyCustomCss(
+    settingOr(settings, CUSTOM_CSS_KEYS.enabled),
+    settingOr(settings, CUSTOM_CSS_KEYS.css)
+  )
   // `applyTheme` deliberately does not touch the class — VueUse owns it on the
   // desktop, and here nothing else does.
   const root = document.documentElement
