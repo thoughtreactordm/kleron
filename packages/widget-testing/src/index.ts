@@ -204,7 +204,8 @@ const AGENT_BRANDS: ReadonlySet<string> = new Set([
   'vercel-gateway',
   'kimi',
   'antigravity',
-  'kiro'
+  'kiro',
+  'muse'
 ])
 const DELEGATE_TIERS: readonly WidgetDelegateMaxTier[] = ['local', 'cheap', 'standard']
 const DELEGATE_TASK_CLASSES: ReadonlySet<string> = new Set([
