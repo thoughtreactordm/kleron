@@ -687,15 +687,6 @@ export interface IpcInvokeMap {
     | { ok: true; result: string }
     | { ok: false; error: { type: string; message: string; model?: string } }
 
-  'ollama:chatStream': (payload: {
-    sessionId: string
-    messages: { role: string; content: string }[]
-    model: string
-    numCtx: number | undefined
-  }) =>
-    | { ok: true; aborted?: boolean }
-    | { ok: false; error: { type: string; message: string; model?: string } }
-
   'ollama:listModels': () =>
     | { ok: true; result: Array<{ name: string; size: number; modified_at: string }> }
     | { ok: false; error: { type: string; message: string } }
@@ -1203,7 +1194,6 @@ export interface IpcSendMap {
   'menu:set-spaces': (model: SpacesMenuModel) => void
   'notifications:notify': (req: NotifyRequest) => void
   'diag:report': (report: DiagReport) => void
-  'ollama:chatAbort': (payload: { sessionId: string }) => void
   'ollama:pullAbort': (payload: { model: string }) => void
   'speech:synthesizeAbort': (payload: { id: string; provider: SpeechTtsProvider }) => void
   'speech:transcribeAbort': (payload: { id: string; provider: SpeechSttProvider }) => void
@@ -1270,7 +1260,6 @@ export interface IpcEventMap {
   'parser:handoff': (data: HandoffData) => void
   'stream:idle-end': (payload: { conversationId: string; terminalId: string }) => void
   'chat:groups-changed': () => void
-  'ollama:chatToken': (payload: { sessionId: string; token: string; done?: boolean }) => void
   'ollama:pullProgress': (payload: OllamaPullProgress) => void
   'usage:update': (snapshot: ProviderUsageSnapshot) => void
   'kiro:catalogChanged': (result: KiroCatalogResult) => void

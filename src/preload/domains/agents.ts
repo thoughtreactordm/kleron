@@ -26,16 +26,6 @@ export const agentsApi = {
     model: string,
     format?: 'json'
   ) => invokeIpc('ollama:chat', { messages, model, format }),
-  ollamaChatStream: (
-    sessionId: string,
-    messages: Array<{ role: string; content: string }>,
-    model: string,
-    numCtx?: number
-  ) => invokeIpc('ollama:chatStream', { sessionId, messages, model, numCtx }),
-  ollamaChatAbort: (sessionId: string) => sendIpc('ollama:chatAbort', { sessionId }),
-  onOllamaChatToken: (
-    callback: (payload: { sessionId: string; token: string; done?: boolean }) => void
-  ): (() => void) => onIpc('ollama:chatToken', callback),
   ollamaListModels: () => invokeIpc('ollama:listModels'),
   ollamaModelCapabilities: (model: string) => invokeIpc('ollama:modelCapabilities', { model }),
   ollamaPull: (model: string) => invokeIpc('ollama:pull', { model }),

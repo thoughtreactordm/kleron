@@ -22,7 +22,6 @@ export interface OllamaModelProbe {
 }
 
 export class OllamaService {
-  private activeStreams = new Map<string, AbortController>()
   private activePulls = new Map<string, AbortController>()
   /** Cache of `/api/show` probe results — stable per installed model. */
   private probeCache = new Map<string, OllamaModelProbe>()
@@ -100,85 +99,6 @@ export class OllamaService {
       const data = await res.json()
       return data.message?.content as string
     })
-  }
-
-  async chatStream(
-    sessionId: string,
-    messages: Array<{ role: string; content: string }>,
-    model: string,
-    onToken: (token: string) => void,
-    options?: { numCtx?: number }
-  ): Promise<void> {
-    const controller = new AbortController()
-    this.activeStreams.set(sessionId, controller)
-
-    try {
-      await this.callWithAutoStart(async () => {
-        const url = `${this.getBaseUrl()}/api/chat`
-        const body = {
-          model,
-          messages,
-          stream: true,
-          ...(options?.numCtx ? { options: { num_ctx: options.numCtx } } : {})
-        }
-        const res = await fetch(url, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(body),
-          signal: controller.signal
-        })
-        if (!res.ok) {
-          if (res.status === 404) throw new OllamaModelNotFoundError(model)
-          throw new Error(`Ollama chat failed: ${res.status} ${res.statusText}`)
-        }
-
-        const reader = res.body!.getReader()
-        const decoder = new TextDecoder()
-        let buffer = ''
-
-        while (true) {
-          const { done, value } = await reader.read()
-          if (done) break
-
-          buffer += decoder.decode(value, { stream: true })
-          const lines = buffer.split('\n')
-          buffer = lines.pop()!
-
-          for (const line of lines) {
-            if (!line.trim()) continue
-            try {
-              const chunk = JSON.parse(line)
-              if (chunk.message?.content) {
-                onToken(chunk.message.content)
-              }
-            } catch {
-              /* skip malformed lines */
-            }
-          }
-        }
-
-        if (buffer.trim()) {
-          try {
-            const chunk = JSON.parse(buffer)
-            if (chunk.message?.content) {
-              onToken(chunk.message.content)
-            }
-          } catch {
-            /* skip */
-          }
-        }
-      })
-    } finally {
-      this.activeStreams.delete(sessionId)
-    }
-  }
-
-  abortStream(sessionId: string): void {
-    const controller = this.activeStreams.get(sessionId)
-    if (controller) {
-      controller.abort()
-      this.activeStreams.delete(sessionId)
-    }
   }
 
   async listModels(): Promise<Array<{ name: string; size: number; modified_at: string }>> {
