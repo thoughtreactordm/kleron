@@ -24,9 +24,7 @@ import {
   type ScreenshotRequest,
   type ScreenshotResponse,
   type SessionCrashedEvent,
-  type SessionHmrEvent,
-  type SessionNavigatedEvent,
-  type SessionSwappedEvent
+  type SessionNavigatedEvent
 } from '../shared/preview/types'
 import {
   INSIGHTS_CHANNELS,
@@ -177,9 +175,7 @@ export interface PreviewApi {
   onPickerHover(callback: (event: PickerHoverEvent) => void): () => void
   onPickerPick(callback: (event: PickerPickEvent) => void): () => void
   onSessionNavigated(callback: (event: SessionNavigatedEvent) => void): () => void
-  onSessionHmr(callback: (event: SessionHmrEvent) => void): () => void
   onSessionCrashed(callback: (event: SessionCrashedEvent) => void): () => void
-  onSessionSwapped(callback: (event: SessionSwappedEvent) => void): () => void
   /** Events and in-place updates, in emission order, coalesced by main. */
   onInsightBatch(callback: (items: InsightBatchItem[]) => void): () => void
   onAnnotationDomPicked(callback: (event: AnnotationDomPickedEvent) => void): () => void
@@ -284,9 +280,7 @@ export const previewApi: PreviewApi = {
   onPickerHover: (cb) => subscribe(PREVIEW_CHANNELS.PICKER_HOVER, cb),
   onPickerPick: (cb) => subscribe(PREVIEW_CHANNELS.PICKER_PICK, cb),
   onSessionNavigated: (cb) => subscribe(PREVIEW_CHANNELS.SESSION_NAVIGATED, cb),
-  onSessionHmr: (cb) => subscribe(PREVIEW_CHANNELS.SESSION_HMR, cb),
   onSessionCrashed: (cb) => subscribe(PREVIEW_CHANNELS.SESSION_CRASHED, cb),
-  onSessionSwapped: (cb) => subscribe(PREVIEW_CHANNELS.SESSION_SWAPPED, cb),
   onInsightBatch: (cb) => subscribe(INSIGHTS_CHANNELS.BATCH, cb),
   onAnnotationDomPicked: (cb) => subscribe(ANNOTATION_CHANNELS.DOM_PICKED, cb),
   onAnnotationTextCaptured: (cb) => subscribe(ANNOTATION_CHANNELS.TEXT_CAPTURED, cb),

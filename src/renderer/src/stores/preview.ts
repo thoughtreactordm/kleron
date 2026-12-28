@@ -1,5 +1,5 @@
 // Selection is bound to (activeSessionId, sessionEpoch); navigation bumps the epoch, and a crash
-// or swap clears it. backendNodeId is session-local and must never cross a lifecycle event: the
+// clears it. backendNodeId is session-local and must never cross a lifecycle event: the
 // durable identity is editable.source file:line:column.
 
 import { notifyError } from '@renderer/utils/notifyError'
@@ -169,7 +169,7 @@ export const usePreviewStore = defineStore('preview', () => {
     pickerHoverNodeId.value = null
 
     // Capture the epoch BEFORE the async call so a stale response against a
-    // bumped epoch (nav/HMR/crash mid-flight) can be discarded.
+    // bumped epoch (nav/crash mid-flight) can be discarded.
     const epochAtDispatch = sessionEpoch.value
     try {
       const b = _requireBridge()
@@ -288,15 +288,6 @@ export const usePreviewStore = defineStore('preview', () => {
     void refreshSelection()
   }
 
-  function handleHmrUpdate(updatedFiles: string[]): void {
-    const sel = selection.value
-    if (!sel) return
-    const file = sel.editable.source?.file
-    if (!file) return
-    if (!updatedFiles.includes(file)) return
-    void refreshSelection()
-  }
-
   function handleSessionCrash(reason = 'Preview session crashed.'): void {
     clearSelection()
     pickerActive.value = false
@@ -304,14 +295,6 @@ export const usePreviewStore = defineStore('preview', () => {
       code: 'session_crashed',
       message: reason
     }
-  }
-
-  function handleSessionSwap(nextSessionId: string): void {
-    clearSelection()
-    pickerActive.value = false
-    activeSessionId.value = nextSessionId
-    sessionEpoch.value = 0
-    lastPickerError.value = null
   }
 
   return {
@@ -337,9 +320,7 @@ export const usePreviewStore = defineStore('preview', () => {
     refreshSelection,
     jumpToSource,
     handleNavigation,
-    handleHmrUpdate,
-    handleSessionCrash,
-    handleSessionSwap
+    handleSessionCrash
   }
 })
 

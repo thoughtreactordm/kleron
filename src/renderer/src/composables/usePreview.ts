@@ -1,6 +1,6 @@
 // Wires `preview:session:*` and `preview:picker:*` push events into `usePreviewStore`. Each event
 // is checked against the store's current session epoch first, so stale events from before a
-// navigation, HMR or crash are dropped.
+// navigation or crash are dropped.
 
 import {
   computed,
@@ -28,9 +28,7 @@ import type {
   PickerHoverEvent,
   PickerPickEvent,
   SessionCrashedEvent,
-  SessionHmrEvent,
   SessionNavigatedEvent,
-  SessionSwappedEvent,
   SelectedElement
 } from '@shared/preview/types'
 
@@ -58,9 +56,7 @@ interface PreviewBridgeRaw {
   onPickerHover(callback: (event: PickerHoverEvent) => void): () => void
   onPickerPick(callback: (event: PickerPickEvent) => void): () => void
   onSessionNavigated(callback: (event: SessionNavigatedEvent) => void): () => void
-  onSessionHmr(callback: (event: SessionHmrEvent) => void): () => void
   onSessionCrashed(callback: (event: SessionCrashedEvent) => void): () => void
-  onSessionSwapped(callback: (event: SessionSwappedEvent) => void): () => void
 }
 
 function getPreviewBridge(): PreviewBridgeRaw {
@@ -214,21 +210,9 @@ export function usePreview(options: UsePreviewOptions = {}): UsePreviewReturn {
     store.handleNavigation(event.url)
   })
 
-  const unsubHmr = raw.onSessionHmr((event) => {
-    if (!isShownGrid() || !isFreshForSession(event.sessionId)) return
-    store.handleHmrUpdate(event.updatedFiles)
-  })
-
   const unsubCrashed = raw.onSessionCrashed((event) => {
     if (!isShownGrid() || !isFreshForSession(event.sessionId)) return
     store.handleSessionCrash(event.reason)
-  })
-
-  const unsubSwapped = raw.onSessionSwapped((event) => {
-    if (!isShownGrid()) return
-    // Swap events intentionally skip the session-match check — the whole
-    // point of a swap is that `toSessionId` becomes the new active session.
-    store.handleSessionSwap(event.toSessionId)
   })
 
   // Shows a CDP highlight on the editable element while a selection is active, giving the user an
@@ -288,9 +272,7 @@ export function usePreview(options: UsePreviewOptions = {}): UsePreviewReturn {
     unsubHover()
     unsubPick()
     unsubNavigated()
-    unsubHmr()
     unsubCrashed()
-    unsubSwapped()
     stopHighlightWatch()
     stopSessionWatch?.()
     if (activeBridgeOwner === owner) {

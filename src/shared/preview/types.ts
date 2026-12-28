@@ -122,9 +122,7 @@ export const PREVIEW_CHANNELS = {
   HIGHLIGHT: 'preview:highlight',
 
   SESSION_NAVIGATED: 'preview:session:navigated',
-  SESSION_HMR: 'preview:session:hmr',
   SESSION_CRASHED: 'preview:session:crashed',
-  SESSION_SWAPPED: 'preview:session:swapped',
 
   // Raw escape hatch — callers own the payload contract
   RAW: 'preview:raw'
@@ -200,15 +198,7 @@ export interface SessionNavigatedEvent {
   canGoBack: boolean
   canGoForward: boolean
 }
-export interface SessionHmrEvent {
-  sessionId: string
-  updatedFiles: string[]
-}
 export interface SessionCrashedEvent {
   sessionId: string
   reason: string
-}
-export interface SessionSwappedEvent {
-  fromSessionId: string | null
-  toSessionId: string
 }
