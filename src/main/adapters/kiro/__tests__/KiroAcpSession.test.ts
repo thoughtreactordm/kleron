@@ -328,6 +328,21 @@ describe('KiroAcpSession', () => {
     expect(h.types('e')).toEqual(['agent:started'])
   })
 
+  it('does not take a command list during session/load for restored history', async () => {
+    const update = { sessionUpdate: 'available_commands_update', availableCommands: [] }
+    const params = { sessionId: 'sess_unknown', update }
+    const fixture: FixtureEntry[] = [
+      ...loadFixture('basic-prompt'),
+      { dir: 'client', t: 0, msg: { jsonrpc: '2.0', id: 9001, method: 'session/load' } },
+      { dir: 'agent', t: 0, msg: { jsonrpc: '2.0', method: 'session/update', params } },
+      { dir: 'agent', t: 0, msg: { jsonrpc: '2.0', id: 9001, result: {} } }
+    ]
+    const h = (current = harness([{ fixture }]))
+    await h.session.start({ conversationId: 'l', cwd: '/tmp/l', resumeSessionId: 'sess_unknown' })
+    expect(h.spawned[0].fake.received.map((r) => r.method)).toContain('session/new')
+    expect(h.session.getSessionId('l')).not.toBe('sess_unknown')
+  })
+
   it('cancels mid-turn and settles once as interrupted', async () => {
     const h = (current = harness([{ fixture: 'cancel' }]))
     await h.session.start({ conversationId: 'x', cwd: '/tmp/x' })
