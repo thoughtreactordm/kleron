@@ -140,6 +140,18 @@ describe('handleAgentTerminalExit', () => {
     expect(setActive.mock.calls).toEqual([[review.tabs[1].id]])
   })
 
+  it('reuses the tab the git panel queued for the same Windows path', async () => {
+    useAppStore().currentProject = { name: 'repo', path: 'C:\\repo' } as never
+    const review = useReviewStore()
+    const queued = { title: 'a.ts', language: 'typescript', originalContent: '' }
+    review.openDiff({ ...queued, filepath: 'C:/repo/a.ts', modifiedContent: 'x' })
+    ;(h.api.gitDiffNames as Mock).mockResolvedValue(['a.ts'])
+
+    await exitAgent()
+
+    expect(review.tabs).toHaveLength(1)
+  })
+
   it('does not toast when nothing was left out', async () => {
     ;(h.api.gitDiffNames as Mock).mockResolvedValue(['a.ts', 'b.ts'])
 
