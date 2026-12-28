@@ -182,6 +182,14 @@ export const useWorktreesStore = defineStore('worktrees', {
 
     remove(id: string): void {
       const removed = this.worktrees.find((w) => w.id === id)
+      if (!removed) {
+        for (const [spaceId, hidden] of hiddenSpaces) {
+          if (!hidden.worktrees.some((w) => w.id === id)) continue
+          hidden.worktrees = hidden.worktrees.filter((w) => w.id !== id)
+          this.persist(hidden.worktrees, folderPathList(spaceId))
+          return
+        }
+      }
       this.worktrees = this.worktrees.filter((w) => w.id !== id)
       this.persist()
 

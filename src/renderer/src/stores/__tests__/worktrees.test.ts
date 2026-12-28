@@ -53,6 +53,18 @@ describe('worktrees store — conversation binding', () => {
     expect(store.byConversationId('conv-missing')).toEqual([])
   })
 
+  it('removes a worktree of a space that was hidden while its folder was deleted', () => {
+    store.add(wt({ id: 'wt-a' }))
+    store.add(wt({ id: 'wt-b', path: '/proj/.claude/worktrees/wt-b' }))
+    store.updateStatus('wt-a', 'discarding')
+    store.stashFor('space:/proj')
+
+    store.remove('wt-a')
+
+    store.restoreFor('space:/proj')
+    expect(store.worktrees.map((w) => w.id)).toEqual(['wt-b'])
+  })
+
   it('persists worktrees to electron-store on add, under the folder’s own key (WS31-1)', async () => {
     store.add(wt({ id: 'wt-a', path: '/proj/.claude/worktrees/wt-a', conversationId: 'conv-1' }))
     // persist() is fire-and-forget; let it settle.
