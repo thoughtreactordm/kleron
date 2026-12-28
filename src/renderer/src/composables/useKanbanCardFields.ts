@@ -10,8 +10,7 @@ import { useAgentConfig, ensureLazyCatalogsLoaded } from '@renderer/composables/
 import {
   kanbanPriorityColor,
   kanbanPriorityIcon,
-  kanbanStatusMeta,
-  resolveWorkspaceRepoLabel
+  kanbanStatusMeta
 } from '@renderer/utils/kanbanMeta'
 
 /**
@@ -62,11 +61,6 @@ export interface AgentFieldItem {
 export interface EffortFieldItem {
   label: string
   value: ReasoningEffort | typeof NO_EFFORT
-}
-
-export interface LabelFieldItem {
-  label: string
-  value: string
 }
 
 export interface RepoFieldItem {
@@ -283,25 +277,7 @@ export function useKanbanCardFields(source: KanbanCardFieldSource) {
   // An unset agent still shows the field — kickoff picks the agent later.
   const effortEnabled = computed(() => selectedAgent.value?.supportsEffort !== false)
 
-  const labelItems = computed<LabelFieldItem[]>(() => {
-    const labels = new Set<string>()
-    for (const card of kanban.allCards) {
-      for (const label of card.labels) {
-        const trimmed = label.trim()
-        if (trimmed) labels.add(trimmed)
-      }
-    }
-    return [...labels]
-      .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }))
-      .map((label) => ({ label, value: label }))
-  })
-
   const isMultiRoot = computed(() => workspaceStore.isMultiRoot)
-
-  /** Resolve a stored `card.repo` (folder name or legacy folder id) to its display name. */
-  function resolveRepoLabel(value: string | undefined): string {
-    return resolveWorkspaceRepoLabel(value, workspaceStore.folders)
-  }
 
   /**
    * Workspace folders for the Repo selector. Keeps any already-stored repo value that is not in
@@ -345,20 +321,16 @@ export function useKanbanCardFields(source: KanbanCardFieldSource) {
     priorityMeta,
     workstreamsEnabled,
     workstreamConfig,
-    forceAssignment,
     pluralTypeName,
     workstreamItems,
     dependsOnItems,
     cardDependsOnItems,
     agentItems,
-    selectedAgent,
     agentLeadingIcon,
     effortItems,
     effortEnabled,
-    labelItems,
     isMultiRoot,
     repoItems,
-    resolveRepoLabel,
     acceptsStoredEffort
   }
 }
