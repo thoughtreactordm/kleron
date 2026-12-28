@@ -404,6 +404,14 @@ describe('layout — presets keep their own state', () => {
     expect(layout.poppedOutPanels.size).toBe(0)
   })
 
+  it.each(['media-2', 'artifact-2'])('keeps %s docked: a pop-out cannot show it', async (id) => {
+    await layout.setWorkspaceMode('editor')
+    dock.place(id)
+    await layout.popOutPanel(id)
+    expect(dock.ids()).toContain(id)
+    expect(h.api.popoutCreate).not.toHaveBeenCalled()
+  })
+
   it('keeps Chat and Editor Mode state apart', async () => {
     dock.place('wiki')
     await layout.applyPreset('Orchestration')
