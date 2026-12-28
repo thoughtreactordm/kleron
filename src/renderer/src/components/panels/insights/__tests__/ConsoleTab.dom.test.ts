@@ -88,4 +88,14 @@ describe('ConsoleTab feed', () => {
     await settle()
     expect(feed.events.map((e) => e.id)).toEqual(['net'])
   })
+
+  it('shows undefined for an expression without a value', async () => {
+    vi.stubGlobal('kleron', { preview: { evaluate: async () => ({ result: undefined }) } })
+    const input = wrapper.find('[aria-label="Evaluate in console"]')
+    await input.setValue('void 0')
+    await input.trigger('keydown', { key: 'Enter' })
+    await settle()
+    expect(feed.events.at(-1)?.detail).toMatchObject({ args: ['undefined'] })
+    vi.unstubAllGlobals()
+  })
 })
