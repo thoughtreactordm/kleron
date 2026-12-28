@@ -20,7 +20,6 @@ import type {
   KanbanCardRecency,
   KanbanColumnSort,
   KanbanScope,
-  KanbanTriageKind,
   Workstream,
   WorkstreamConfig,
   WorkstreamSnapshot
@@ -45,8 +44,6 @@ import { swallowTransient } from '@shared/errorStrategy'
 const reportedChecksErrors = new Set<string>()
 
 const REFRESH_DEBOUNCE_MS = 150
-
-const TRIAGE_KINDS: KanbanTriageKind[] = ['bug', 'suggestion', 'human-verify']
 
 /** Bucket key in {@link cardsByWorkstream} for cards with no workstream. */
 export const UNASSIGNED_WORKSTREAM = '__unassigned__'
@@ -304,19 +301,6 @@ export const useKanbanStore = defineStore('kanban', () => {
         (Boolean(c.blocked) || cardWorktreeSnapshot(c.taskId).state !== 'unbound')
     )
   )
-
-  /** Triage cards grouped by kind, with empty buckets preserved for stable UIs. */
-  const triageByKind = computed<Record<KanbanTriageKind, KanbanCard[]>>(() => {
-    const map = Object.fromEntries(TRIAGE_KINDS.map((k) => [k, [] as KanbanCard[]])) as Record<
-      KanbanTriageKind,
-      KanbanCard[]
-    >
-    for (const card of triageCards.value) {
-      const kind = card.triageKind ?? 'suggestion'
-      ;(map[kind] ??= []).push(card)
-    }
-    return map
-  })
 
   const cardByTaskId = computed(() => {
     const index = new Map(allCards.value.map((c) => [c.taskId, c]))
@@ -941,38 +925,6 @@ export const useKanbanStore = defineStore('kanban', () => {
     () => new Set(visibleCards.value.map((c) => c.taskId))
   )
 
-  /**
-   * Each column's visible cards clustered by workstream (registry order, with
-   * unassigned last). Only non-empty groups are emitted.
-   */
-  const visibleGroupsByColumn = computed<Record<string, KanbanWorkstreamGroup[]>>(() => {
-    const wsOrder = new Map(workstreams.value.map((w, i) => [w.tag, i]))
-    const result: Record<string, KanbanWorkstreamGroup[]> = {}
-    for (const col of columns.value) {
-      const cards = visibleCardsByColumn.value[col.id] ?? []
-      const buckets = new Map<string, KanbanCard[]>()
-      for (const card of cards) {
-        const key = card.workstream ?? UNASSIGNED_WORKSTREAM
-        const list = buckets.get(key)
-        if (list) list.push(card)
-        else buckets.set(key, [card])
-      }
-      const keys = [...buckets.keys()].sort((a, b) => {
-        if (a === UNASSIGNED_WORKSTREAM) return 1
-        if (b === UNASSIGNED_WORKSTREAM) return -1
-        const oa = wsOrder.get(a) ?? Number.MAX_SAFE_INTEGER
-        const ob = wsOrder.get(b) ?? Number.MAX_SAFE_INTEGER
-        return oa !== ob ? oa - ob : a.localeCompare(b)
-      })
-      result[col.id] = keys.map((key) => ({
-        key,
-        workstream: key === UNASSIGNED_WORKSTREAM ? null : (workstreamByTag.value(key) ?? null),
-        cards: buckets.get(key) ?? []
-      }))
-    }
-    return result
-  })
-
   // Keep selection strictly within visible cards even when external board updates
   // or worktree state changes hide a previously selected card.
   watch(visibleCardIds, () => {
@@ -1430,10 +1382,8 @@ export const useKanbanStore = defineStore('kanban', () => {
     visibleCardsByColumn,
     visibleCards,
     visibleCardIds,
-    visibleGroupsByColumn,
     triageCards,
     liveCards,
-    triageByKind,
     cardByTaskId,
     hasCardSelection,
     selectedCount,
