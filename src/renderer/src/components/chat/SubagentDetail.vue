@@ -175,6 +175,7 @@ import IconButton from '@renderer/components/shared/IconButton.vue'
 import { computed, ref } from 'vue'
 import { renderMarkdown } from '@renderer/utils/markdown'
 import { copyToClipboard } from '@renderer/utils/clipboard'
+import { notifyError } from '@renderer/utils/notifyError'
 import { openExternal } from '@renderer/utils/openExternal'
 import { useFileOpen } from '@renderer/composables/useFileOpen'
 import { useChatFileRoots } from '@renderer/composables/chatFileRoots'
@@ -221,6 +222,13 @@ const labelTextClass = computed(() =>
 const { openChatFile } = useFileOpen()
 const fileRoots = useChatFileRoots()
 
+function reportCopyFailed(): void {
+  notifyError({
+    title: "Couldn't copy to the clipboard",
+    description: 'The clipboard refused the write. Select the text and copy it by hand.'
+  })
+}
+
 /** Handle copy buttons, file-ref pills, and external links inside rendered markdown. */
 function onMarkdownClick(event: MouseEvent): void {
   const target = event.target as HTMLElement | null
@@ -237,6 +245,8 @@ function onMarkdownClick(event: MouseEvent): void {
         if (ok) {
           copyBtn.classList.add('code-copy-btn--copied')
           setTimeout(() => copyBtn.classList.remove('code-copy-btn--copied'), 2000)
+        } else {
+          reportCopyFailed()
         }
       })
     }
@@ -292,7 +302,10 @@ let copyTimeout: ReturnType<typeof setTimeout> | null = null
 async function copyPrompt(): Promise<void> {
   if (!prompt.value) return
   const success = await copyToClipboard(prompt.value)
-  if (!success) return
+  if (!success) {
+    reportCopyFailed()
+    return
+  }
   isCopied.value = true
   if (copyTimeout) clearTimeout(copyTimeout)
   copyTimeout = setTimeout(() => {

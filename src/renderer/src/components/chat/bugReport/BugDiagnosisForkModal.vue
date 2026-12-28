@@ -248,6 +248,11 @@ async function copyGhLoginCommand(): Promise<void> {
       description: 'Run `gh auth login` in your terminal, then click Re-check.',
       icon: 'i-tabler-check'
     })
+  } else {
+    notifyError({
+      title: "Couldn't copy the command",
+      description: 'Type `gh auth login` in your terminal, then click Re-check.'
+    })
   }
 }
 
