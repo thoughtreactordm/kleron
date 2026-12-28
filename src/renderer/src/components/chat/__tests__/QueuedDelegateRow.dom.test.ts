@@ -137,8 +137,19 @@ describe('Queued delegate rows (WS21-20)', () => {
     expect(reveal!.className).toContain('opacity-0')
     expect(reveal!.className).toContain('group-hover:opacity-100')
     expect(reveal!.className).toContain('group-focus-within:opacity-100')
+    // Hover-only stop leads the trailing cluster so status badges stay flush right.
+    const row = stops[0]!.element.closest('li')!
+    const badge = Array.from(row.querySelectorAll('span')).find(
+      (el) => el.textContent === 'Running' && !el.contains(stops[0]!.element)
+    )
+    expect(badge).toBeDefined()
+    expect(
+      stops[0]!.element.compareDocumentPosition(badge!) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
     await stops[1]!.trigger('click')
     expect(stopOne).toHaveBeenCalledWith(conversationId, 'dlg-2')
+    // Clicking stop must not bubble to the row and open the subagent drawer.
+    expect(wrapper.find('[aria-label="Minimize subagent drawer"]').exists()).toBe(false)
     wrapper.unmount()
   })
 

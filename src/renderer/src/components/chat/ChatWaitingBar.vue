@@ -72,38 +72,61 @@
       <li
         v-for="task in tasks"
         :key="task.id"
-        class="group flex items-center gap-2"
+        class="group"
       >
         <!-- Subagent rows are clickable — they open the in-panel drawer below
              (prompt, role/model, live activity, result). Plain background tasks
              (a run_in_background Bash, a timer) stay static: there's nothing
              more to show than the label already here. -->
-        <UButton
+        <div
           v-if="isSubagentTask(task)"
-          color="neutral"
-          variant="ghost"
-          block
-          class="min-w-0 flex-1 justify-between gap-2 px-0 py-0.5 text-left text-sm"
+          role="button"
+          tabindex="0"
+          class="-mx-1.5 flex min-w-0 cursor-pointer items-center gap-2 rounded-md px-1.5 py-0.5 text-left text-sm transition-colors hover:bg-elevated focus-visible:outline-1 focus-visible:outline-primary"
           @click="drawer.toggle(task.id)"
+          @keydown.enter.self.prevent="drawer.toggle(task.id)"
+          @keydown.space.self.prevent="drawer.toggle(task.id)"
         >
-          <span class="flex min-w-0 items-center gap-2">
-            <UIcon
-              :name="backgroundTaskIcon(task.taskType)"
-              class="size-4 shrink-0 text-muted"
-            />
-            <span
-              class="truncate"
-              :class="
-                drawer.isActive(task.id)
-                  ? 'text-highlighted'
-                  : task.status === 'queued'
-                    ? 'text-muted'
-                    : 'text-default'
-              "
-              >{{ task.label }}</span
-            >
-          </span>
+          <UIcon
+            :name="backgroundTaskIcon(task.taskType)"
+            class="size-4 shrink-0 text-muted"
+          />
+          <span
+            class="min-w-0 truncate"
+            :class="
+              drawer.isActive(task.id)
+                ? 'text-highlighted'
+                : task.status === 'queued'
+                  ? 'text-muted'
+                  : 'text-default'
+            "
+            >{{ task.label }}</span
+          >
+          <span
+            class="-ms-2 flex-1"
+            aria-hidden="true"
+          />
           <span class="flex shrink-0 items-center gap-1.5">
+            <!-- Hover-only stop leads the trailing cluster so its hidden slot
+                 merges into the spacer and badges stay flush right; h-5 keeps
+                 row height aligned with plain task rows. -->
+            <span
+              v-if="task.taskType === 'delegate' && conversationId"
+              class="inline-flex h-5 shrink-0 items-center opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
+            >
+              <IconButton
+                label="Stop this delegate"
+                icon="i-tabler-square"
+                size="xs"
+                variant="ghost"
+                color="error"
+                @click.stop="backgroundTasksStore.stopDelegate(conversationId, task.id)"
+              />
+            </span>
+            <DelegateRouteBadge
+              v-if="routeOf(task)"
+              :route="routeOf(task)!"
+            />
             <UBadge
               :label="
                 task.status === 'queued'
@@ -128,40 +151,24 @@
               :class="drawer.isActive(task.id) ? 'text-primary' : 'text-dimmed'"
             />
           </span>
-        </UButton>
-        <div
-          v-if="isSubagentTask(task) && task.taskType === 'delegate' && conversationId"
-          class="shrink-0 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
-        >
-          <UTooltip text="Stop this delegate">
-            <UButton
-              size="xs"
-              square
-              variant="ghost"
-              color="error"
-              icon="i-tabler-square"
-              aria-label="Stop this delegate"
-              @click.stop="backgroundTasksStore.stopDelegate(conversationId, task.id)"
-            />
-          </UTooltip>
         </div>
         <div
-          v-else-if="!isSubagentTask(task)"
-          class="flex min-w-0 flex-1 items-center gap-2 text-sm"
+          v-else
+          class="flex min-w-0 items-center gap-2 py-0.5 text-sm"
         >
           <UIcon
             :name="backgroundTaskIcon(task.taskType)"
             class="size-4 shrink-0 text-muted"
           />
           <span class="min-w-0 flex-1 truncate text-default">{{ task.label }}</span>
+          <DelegateRouteBadge
+            v-if="routeOf(task)"
+            :route="routeOf(task)!"
+          />
           <span class="shrink-0 text-xs tabular-nums text-dimmed">{{
             task.status === 'queued' ? 'Queued' : formatElapsedTimer(now - task.startedAt)
           }}</span>
         </div>
-        <DelegateRouteBadge
-          v-if="routeOf(task)"
-          :route="routeOf(task)!"
-        />
       </li>
     </ul>
 
@@ -294,6 +301,7 @@ import {
   canKickBackCheckRun,
   formatWaitingCheckLabel
 } from './checkToolCard'
+import IconButton from '@renderer/components/shared/IconButton.vue'
 import SubagentModal from './SubagentModal.vue'
 import ChatSubagentDrawer from './ChatSubagentDrawer.vue'
 import DelegateRouteBadge from './DelegateRouteBadge.vue'
