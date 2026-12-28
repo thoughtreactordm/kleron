@@ -352,7 +352,7 @@ app.whenReady().then(() => {
   registerLspHandlers(() => getMainWindow())
   registerPopoutHandlers()
 
-  initProjectClaimRegistry(claimRegistryDir, undefined, is.dev ? 'dev' : 'packaged')
+  initProjectClaimRegistry(claimRegistryDir, is.dev ? 'dev' : 'packaged')
 
   setupApplicationMenu()
 
