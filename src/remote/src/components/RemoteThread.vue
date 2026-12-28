@@ -18,16 +18,6 @@
           Working…
         </p>
       </div>
-      <USelect
-        v-if="!activeId && canAct && agentItems.length > 0"
-        v-model="selectedAgentId"
-        value-key="value"
-        :items="agentItems"
-        size="xs"
-        variant="soft"
-        class="max-w-44"
-        aria-label="Agent for new chat"
-      />
       <UButton
         v-if="streaming && canAct"
         icon="i-tabler-square"
@@ -72,6 +62,12 @@
       :allow-always-option="false"
       class="shrink-0 border-t border-default"
       @resume="sendText"
+    />
+
+    <RemoteComposerPicker
+      v-if="!activeId && canAct"
+      v-model:agent-id="selectedAgentId"
+      v-model:effort="selectedEffort"
     />
 
     <form
@@ -128,6 +124,8 @@ import { useChatSend } from '@renderer/composables/useChatSend'
 import { useChatStore } from '@renderer/stores/chat'
 import { notifyError } from '@renderer/utils/notifyError'
 import type { QueuedChatMessage } from '@renderer/stores/chat'
+import type { EffortLevel } from '@renderer/types'
+import RemoteComposerPicker from './RemoteComposerPicker.vue'
 
 const props = withDefaults(
   defineProps<{ conversationId: string | null; title: string; canAct?: boolean }>(),
@@ -137,7 +135,7 @@ const emit = defineEmits<{ back: []; created: [conv: { id: string; title: string
 
 const chatStore = useChatStore()
 const { sendMessage } = useChatSend()
-const { availableAgents, defaultAgent, getAgentById } = useAgentConfig()
+const { defaultAgent, getAgentById } = useAgentConfig()
 
 const activeId = ref<string | null>(props.conversationId)
 const activeTitle = ref(props.title)
@@ -145,9 +143,7 @@ const providedConversationId = computed(() => activeId.value ?? '')
 provideChatConversation(providedConversationId)
 
 const selectedAgentId = ref<string | undefined>(defaultAgent.value?.id)
-const agentItems = computed(() =>
-  availableAgents.value.map((a) => ({ label: a.label, value: a.id }))
-)
+const selectedEffort = ref<EffortLevel | null>(null)
 watch(
   defaultAgent,
   (next) => {
@@ -223,6 +219,11 @@ async function sendText(text: string): Promise<void> {
       const chosen =
         (selectedAgentId.value ? getAgentById(selectedAgentId.value) : null) ?? defaultAgent.value
       if (chosen) chatStore.setComposerAgent(id, chosen, { sticky: false })
+      // Bounded here as well as in the picker: the ceiling can move between the
+      // pick and the send, and the desk's answer is the one that counts (R1-2).
+      chatStore.setComposerEffort(id, chatStore.boundedEffort(chosen, selectedEffort.value, true), {
+        sticky: false
+      })
       emit('created', { id, title })
       targetId = id
     }
