@@ -313,7 +313,8 @@ export function extractMCQ(text: string): MCQResult | null {
   }
 
   const choices = itemLineIndices.map((startLine, i) => {
-    const endLine = i < itemLineIndices.length - 1 ? itemLineIndices[i + 1] : lines.length
+    const lastEnd = trailingStart === -1 ? lines.length : trailingStart
+    const endLine = i < itemLineIndices.length - 1 ? itemLineIndices[i + 1] : lastEnd
     const firstLine = lines[startLine].trimStart().replace(keyRe, '').trim()
     const continuationLines = lines
       .slice(startLine + 1, endLine)
