@@ -212,12 +212,13 @@
 </template>
 
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useSettingsFields, settingModel } from '@renderer/composables/useSettingsFields'
 import { notifyError } from '@renderer/utils/notifyError'
 import { drawQrCode } from '@renderer/utils/qrCode'
 import { resolvedColorMode } from '@renderer/composables/useThemeSync'
-import type { RemoteDeviceSummary, RemoteGatewayStatus, RemoteScope } from '@shared/remote/types'
+import { useRemoteStore } from '@renderer/stores/remote'
+import type { RemoteDeviceSummary, RemoteScope } from '@shared/remote/types'
 import SettingsSection from './SettingsSection.vue'
 import SettingTierBadge from './SettingTierBadge.vue'
 
@@ -243,7 +244,9 @@ const remoteEnabled = settingModel('remote.enabled')
 const remotePort = settingModel('remote.port')
 const remotePinTailnetUser = settingModel('remote.pinTailnetUser')
 
-const status = ref<RemoteGatewayStatus | null>(null)
+const remote = useRemoteStore()
+// The gateway's own state lives in the store, which the footer chip reads too.
+const status = computed(() => remote.status)
 const pairingCode = ref<string | null>(null)
 const pairUrl = ref<string | null>(null)
 /**
@@ -261,29 +264,16 @@ const codeScope = ref<RemoteScope>('control')
 const qrCanvas = ref<HTMLCanvasElement | null>(null)
 const pairing = ref(false)
 let codeExpiry: ReturnType<typeof setTimeout> | null = null
-let unsubscribe: (() => void) | null = null
+let releaseStatus: (() => void) | null = null
 
-async function refresh(): Promise<void> {
-  try {
-    status.value = await window.api.remoteStatus()
-  } catch (err) {
-    notifyError({
-      title: 'Could not read the remote gateway status',
-      error: err,
-      description: 'Settings → Remote may be out of date until you reopen it.'
-    })
-  }
-}
+const refresh = (): Promise<void> => remote.refresh()
 
 onMounted(() => {
-  void refresh()
-  unsubscribe = window.api.onRemoteStatus((next) => {
-    status.value = next
-  })
+  releaseStatus = remote.hydrate()
 })
 
 onBeforeUnmount(() => {
-  unsubscribe?.()
+  releaseStatus?.()
   if (codeExpiry) clearTimeout(codeExpiry)
 })
 
@@ -357,26 +347,7 @@ async function cancelPairing(): Promise<void> {
   }
 }
 
-async function revoke(device: RemoteDeviceSummary): Promise<void> {
-  try {
-    await window.api.remoteRevokeDevice(device.id)
-    await refresh()
-  } catch (err) {
-    notifyError({ title: `Could not revoke ${device.name}`, error: err })
-  }
-}
-
-async function disconnectAll(): Promise<void> {
-  try {
-    await window.api.remoteDisconnectAll()
-    await refresh()
-  } catch (err) {
-    notifyError({ title: 'Could not turn remote access off', error: err })
-  }
-}
-
-function lastSeen(device: RemoteDeviceSummary): string {
-  if (!device.lastSeenAt) return 'Never connected'
-  return `Last seen ${new Date(device.lastSeenAt).toLocaleString()}`
-}
+const revoke = (device: RemoteDeviceSummary): Promise<void> => remote.revoke(device)
+const disconnectAll = (): Promise<void> => remote.disconnectAll()
+const lastSeen = (device: RemoteDeviceSummary): string => remote.lastSeen(device)
 </script>

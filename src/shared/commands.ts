@@ -1639,6 +1639,22 @@ const EXPERIENCE_MODE_SEEDS: CommandSeed[] = [
   }
 ]
 
+/** R1-1: the two remote actions worth a command. Pairing lives in Settings. */
+const REMOTE_SEEDS: CommandSeed[] = [
+  {
+    id: 'remote.pairDevice',
+    label: 'Pair a Phone or Tablet',
+    category: 'General',
+    icon: 'i-tabler-device-mobile'
+  },
+  {
+    id: 'remote.disconnectAll',
+    label: 'Disconnect All Remote Devices',
+    category: 'General',
+    icon: 'i-tabler-device-mobile-off'
+  }
+]
+
 const BUG_REPORT_SEEDS: CommandSeed[] = [
   {
     id: 'bugReport.open',
@@ -1651,6 +1667,7 @@ const BUG_REPORT_SEEDS: CommandSeed[] = [
 export const COMMAND_SEED: CommandSeed[] = [
   ...buildCommandSeed(),
   ...BUG_REPORT_SEEDS,
+  ...REMOTE_SEEDS,
   ...FOCUS_PANEL_SEEDS,
   ...PANEL_PICKER_SEEDS,
   ...PRESET_SEEDS,
