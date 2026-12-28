@@ -234,6 +234,13 @@ export function matchingOpenAsksForLine(
   asks: readonly SquadAskView[]
 ): SquadAskView[] {
   if (line.event !== 'asked' || !asks.length) return []
+  const note = line.note?.trim()
+
+  // A doc-edit ask names no job, so only its note ties it to the line.
+  const edits = asks.filter(
+    (a) => a.ask.kind === 'doc-edit' && a.familiar?.id === line.familiar && askNote(a.ask) === note
+  )
+  if (edits.length) return edits
 
   const jobAsks = asks.filter((a) => {
     const askJobId = 'jobId' in a.ask ? a.ask.jobId : a.job?.id
@@ -243,7 +250,6 @@ export function matchingOpenAsksForLine(
   })
   if (!jobAsks.length) return []
 
-  const note = line.note?.trim()
   if (!note) return jobAsks
 
   const exact = jobAsks.filter((a) => askNote(a.ask) === note)
