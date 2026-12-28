@@ -12,7 +12,7 @@ function artifactIcon(type: string): string {
       return 'i-tabler-photo'
     case 'mermaid':
       return 'i-tabler-git-fork'
-    case 'prose':
+    case 'markdown':
       return 'i-tabler-file-text'
     default:
       return 'i-tabler-file'
