@@ -825,7 +825,6 @@ const IN_PAGE_HELPER_SCRIPT = `(() => {
     renderPins,
     setHover,
     scrollToTarget,
-    captureSelection,
     setTextMode
   };
   return true;
@@ -1104,29 +1103,6 @@ export class BrowserAnnotationController {
           })
       }
     }
-  }
-
-  async captureCurrentTextSelection(sessionId: string): Promise<CapturedTextHighlight | null> {
-    const session = this.manager.get(sessionId)
-    if (!session || session.status !== 'ready' || !session.debuggerAttached) {
-      return null
-    }
-    await this.manager.enableDomain(sessionId, 'Runtime', ANNOTATE_OWNER)
-    await this.ensureHelperInstalled(sessionId)
-    const evalRes = await this.manager.sendCommand<RuntimeEvaluateResult<RawTextCapture | null>>(
-      sessionId,
-      'Runtime.evaluate',
-      {
-        expression: 'window.__kleronAnnotations.captureSelection()',
-        returnByValue: true
-      }
-    )
-    if (evalRes.exceptionDetails) {
-      throw new Error(evalRes.exceptionDetails.text ?? 'captureSelection failed')
-    }
-    const raw = evalRes.result?.value
-    if (!raw) return null
-    return normalizeTextCapture(raw, session.projectRoot)
   }
 
   async syncPins(

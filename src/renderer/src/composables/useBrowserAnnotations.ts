@@ -1,6 +1,6 @@
 // Subscribes to `window.kleron.preview` annotation events, enriches source bindings via
 // `resolveComponentName`, mirrors active tray pins onto the live page overlay, and exposes mode
-// toggling, text capture and scroll-to-pin.
+// toggling and scroll-to-pin.
 
 import { computed, onScopeDispose, toValue, watch, type MaybeRefOrGetter } from 'vue'
 import type { PreviewSession } from '@shared/preview/preview'
@@ -12,7 +12,6 @@ import type {
   BrowserAnnotateMode,
   BrowserAnnotationItem,
   BrowserAnnotationSourceBinding,
-  CaptureTextSelectionResponse,
   ScrollToAnnotationRequest,
   SetAnnotateModeRequest,
   SyncAnnotationPinsRequest
@@ -29,7 +28,6 @@ import { notifyError } from '@renderer/utils/notifyError'
 
 interface AnnotationBridgeRaw {
   setAnnotateMode(sessionId: string, req: SetAnnotateModeRequest): Promise<void>
-  captureTextSelection(sessionId: string): Promise<CaptureTextSelectionResponse>
   syncAnnotationPins(sessionId: string, req: SyncAnnotationPinsRequest): Promise<void>
   scrollToAnnotationTarget(sessionId: string, req: ScrollToAnnotationRequest): Promise<void>
   onAnnotationDomPicked(callback: (event: AnnotationDomPickedEvent) => void): () => void
@@ -42,7 +40,6 @@ function getAnnotationBridge(): AnnotationBridgeRaw | null {
   const b = w.kleron?.preview
   if (
     !b?.setAnnotateMode ||
-    !b?.captureTextSelection ||
     !b?.syncAnnotationPins ||
     !b?.scrollToAnnotationTarget ||
     !b?.onAnnotationDomPicked ||
@@ -81,7 +78,6 @@ export interface UseBrowserAnnotationsOptions {
 export function useBrowserAnnotations(options: UseBrowserAnnotationsOptions): {
   setAnnotateMode: (mode: BrowserAnnotateMode) => Promise<void>
   toggleAnnotateMode: () => Promise<void>
-  captureTextSelection: () => Promise<void>
   scrollToAnnotation: (item: BrowserAnnotationItem) => Promise<void>
   jumpToSourceBinding: (binding: BrowserAnnotationSourceBinding) => void
   syncPinsNow: () => Promise<void>
@@ -91,7 +87,6 @@ export function useBrowserAnnotations(options: UseBrowserAnnotationsOptions): {
   const previewStore = usePreviewStore()
   const spaceGrid = useSpaceGrid()
   const { openFile } = useFileOpen()
-  const toast = useToast()
 
   const spaceId = computed(() => spaceGrid?.spaceId ?? null)
   const isShownGrid = (): boolean => (spaceGrid ? spaceGrid.shown.value : true)
@@ -272,42 +267,6 @@ export function useBrowserAnnotations(options: UseBrowserAnnotationsOptions): {
     await setAnnotateMode(next)
   }
 
-  async function captureTextSelection(): Promise<void> {
-    const session = toValue(options.activeSession)
-    if (!session || session.status !== 'ready' || !session.debuggerAttached || !bridge) {
-      notifyError({
-        title: "Couldn't capture selected text",
-        description: 'Open and load a Browser tab first, then try again.'
-      })
-      return
-    }
-    try {
-      const { capture } = await bridge.captureTextSelection(session.id)
-      if (!capture) {
-        toast.add({
-          title: 'Select text on the page first',
-          icon: 'i-tabler-highlight',
-          color: 'neutral'
-        })
-        return
-      }
-      const sourceBinding = await enrichSourceBinding(capture.sourceBinding)
-      reviewTrayStore.addTextHighlight(
-        {
-          ...capture,
-          pageUrl: capture.pageUrl ?? toValue(options.activePageUrl) ?? undefined,
-          ...(sourceBinding ? { sourceBinding } : {})
-        },
-        {
-          tabId: toValue(options.activeTabId),
-          spaceId: spaceId.value
-        }
-      )
-    } catch (error) {
-      notifyError({ title: "Couldn't capture selected text", error })
-    }
-  }
-
   async function scrollToAnnotation(item: BrowserAnnotationItem): Promise<void> {
     const session = toValue(options.activeSession)
     if (!session || session.status !== 'ready' || !session.debuggerAttached || !bridge) return
@@ -351,7 +310,6 @@ export function useBrowserAnnotations(options: UseBrowserAnnotationsOptions): {
   return {
     setAnnotateMode,
     toggleAnnotateMode,
-    captureTextSelection,
     scrollToAnnotation,
     jumpToSourceBinding,
     syncPinsNow

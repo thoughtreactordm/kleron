@@ -41,7 +41,6 @@ import {
   type AnnotationDomPickedEvent,
   type AnnotationModeChangedEvent,
   type AnnotationTextCapturedEvent,
-  type CaptureTextSelectionResponse,
   type ScrollToAnnotationRequest,
   type SetAnnotateModeRequest,
   type SyncAnnotationPinsRequest
@@ -145,7 +144,6 @@ export interface PreviewApi {
   highlightA11yTarget(sessionId: string, req: A11yHighlightRequest): Promise<void>
 
   setAnnotateMode(sessionId: string, req: SetAnnotateModeRequest): Promise<void>
-  captureTextSelection(sessionId: string): Promise<CaptureTextSelectionResponse>
   syncAnnotationPins(sessionId: string, req: SyncAnnotationPinsRequest): Promise<void>
   scrollToAnnotationTarget(sessionId: string, req: ScrollToAnnotationRequest): Promise<void>
 
@@ -233,12 +231,6 @@ export const previewApi: PreviewApi = {
 
   setAnnotateMode: (sessionId, req) =>
     request<SetAnnotateModeRequest, void>(ANNOTATION_CHANNELS.SET_MODE, sessionId, req),
-  captureTextSelection: (sessionId) =>
-    request<Record<string, never>, CaptureTextSelectionResponse>(
-      ANNOTATION_CHANNELS.CAPTURE_TEXT_SELECTION,
-      sessionId,
-      {}
-    ),
   syncAnnotationPins: (sessionId, req) =>
     request<SyncAnnotationPinsRequest, void>(ANNOTATION_CHANNELS.SYNC_PINS, sessionId, req),
   scrollToAnnotationTarget: (sessionId, req) =>
