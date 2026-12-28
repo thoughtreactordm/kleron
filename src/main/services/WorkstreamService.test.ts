@@ -119,14 +119,14 @@ describe('WorkstreamService', () => {
       const ws2 = intSvc.createWorkstream({ name: 'Two' })
       expect(ws1.tag).toBe('WS1')
       expect(ws2.tag).toBe('WS2')
-      expect(intSvc.deleteWorkstream('WS2')).toBe(true)
+      expect(intSvc.removeWorkstream('WS2').removed).toBe(true)
       expect(intSvc.createWorkstream({ name: 'Three' }).tag).toBe('WS3')
 
       fs.rmSync(storeFile(), { force: true })
       const alphaSvc = make({ numberingModel: 'alpha', typeInitial: 'KLR' })
       expect(alphaSvc.createWorkstream({ name: 'A' }).tag).toBe('KLRA')
       expect(alphaSvc.createWorkstream({ name: 'B' }).tag).toBe('KLRB')
-      expect(alphaSvc.deleteWorkstream('KLRB')).toBe(true)
+      expect(alphaSvc.removeWorkstream('KLRB').removed).toBe(true)
       expect(alphaSvc.createWorkstream({ name: 'C' }).tag).toBe('KLRC')
 
       // Decimal numbering respects the major part of a manual minor, like KLR2.4.
@@ -180,12 +180,12 @@ describe('WorkstreamService', () => {
         '---\ntaskId: 01ATTACHED\ntitle: Attached\nstatus: todo\nworkstream: WS1\norder: 0\n---\n'
       )
 
-      expect(() => svc.deleteWorkstream('WS1')).toThrow(/still assigned/)
+      expect(() => svc.removeWorkstream('WS1')).toThrow(/still assigned/)
       expect(svc.hasWorkstream('WS1')).toBe(true)
 
       // Once cards are removed, delete succeeds, scrubs dependsOn, and preserves nextOrdinal.
       fs.unlinkSync(cardFile)
-      expect(svc.deleteWorkstream('WS1')).toBe(true)
+      expect(svc.removeWorkstream('WS1').removed).toBe(true)
       expect(svc.getWorkstream('WS2')?.dependsOn).toBeUndefined()
       expect(svc.createWorkstream({ name: 'Third' }).tag).toBe('WS3')
     })
@@ -546,9 +546,9 @@ describe('WorkstreamService', () => {
     it('deletes a workstream and reports missing ones', () => {
       const svc = make({ numberingModel: 'integer' })
       const ws = svc.createWorkstream({ name: 'A' })
-      expect(svc.deleteWorkstream(ws.tag)).toBe(true)
+      expect(svc.removeWorkstream(ws.tag).removed).toBe(true)
       expect(svc.getWorkstream(ws.tag)).toBeNull()
-      expect(svc.deleteWorkstream('nope')).toBe(false)
+      expect(svc.removeWorkstream('nope').removed).toBe(false)
     })
 
     it('sorts workstreams by order on read', () => {

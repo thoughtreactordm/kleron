@@ -556,15 +556,6 @@ export class WorkstreamService {
   }
 
   /**
-   * Delete an empty workstream. Returns false if no such workstream exists.
-   * Throws when board cards are still assigned to `tag`; callers with attached
-   * cards must go through `WorkstreamLifecycleService.deleteWorkstream`.
-   */
-  deleteWorkstream(tag: string): boolean {
-    return this.removeWorkstream(tag).removed
-  }
-
-  /**
    * Sets or clears the per-project partial `config` override. Passing `null`, or a partial whose
    * fields all match global or are empty, removes the override. The caller (settings/MCP layer)
    * enforces whether the project may override.
