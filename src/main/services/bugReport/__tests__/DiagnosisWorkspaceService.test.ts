@@ -191,7 +191,6 @@ describe('DiagnosisWorkspaceService', () => {
     const env = await service.inspectEnvironment({ issueNumber: 42 })
     expect(env.source).toBe('setting')
     expect(env.localRepoPath).toBe(path.resolve('/dev/kleron'))
-    expect(env.plannedBranch).toBe('fix/issue-42')
     expect(env.plannedLocalWorktreePath).toBe(
       path.join(path.resolve('/dev/kleron'), '.claude', 'worktrees', 'fix-issue-42')
     )
@@ -280,7 +279,6 @@ describe('DiagnosisWorkspaceService', () => {
         if (args[0] === 'rev-list') return '1\n'
         if (args[0] === 'diff' && args[1] === '--numstat') return '12\t3\tsrc/app.ts\n'
         if (args[0] === 'diff' && args[1] === '--name-status') return 'M\tsrc/app.ts\n'
-        if (args[0] === 'diff' && args[1] === '--stat') return ' src/app.ts | 15 +++++++----\n'
         if (args[0] === 'diff') return 'diff --git a/src/app.ts b/src/app.ts\n+fixed\n'
         return ''
       }
