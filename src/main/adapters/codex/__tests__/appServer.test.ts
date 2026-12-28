@@ -85,6 +85,16 @@ it('separates server IDs and denies requests while correlating fragmented and re
   rpc.close()
 })
 
+it('accepts a thread history larger than 4 MiB', async () => {
+  const { child } = fake()
+  const rpc = new AppServerRpc(child, vi.fn())
+  const pending = rpc.request('thread/read', {})
+  const text = 'x'.repeat(5 * 1024 * 1024)
+  child.stdout.push(JSON.stringify({ id: 1, result: text }) + '\n')
+  expect(await pending).toHaveLength(text.length)
+  rpc.close()
+})
+
 it.each(['timeout', 'exit', 'overflow', 'error', 'malformed', 'legacy', 'unavailable'] as const)(
   'settles without leaking credentials on %s',
   async (mode) => {
@@ -95,7 +105,7 @@ it.each(['timeout', 'exit', 'overflow', 'error', 'malformed', 'legacy', 'unavail
     if (mode === 'legacy') child.stdout.push('{"id":1,"result":{}}\n')
     if (mode === 'unavailable') child.emit('error', new Error('spawn ENOENT secret'))
     if (mode === 'exit') child.emit('exit', 1)
-    if (mode === 'overflow') child.stdout.push(Buffer.alloc(4194305))
+    if (mode === 'overflow') child.stdout.push(Buffer.alloc(64 * 1024 * 1024 + 1))
     if (mode === 'error') child.stdout.push('{"id":1,"error":{"message":"secret"}}\n')
     await expect(pending).rejects.toThrow(
       {

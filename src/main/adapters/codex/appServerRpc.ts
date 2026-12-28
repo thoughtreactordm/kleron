@@ -1,6 +1,8 @@
 import type { ChildProcessWithoutNullStreams } from '../../platform/process'
 
 const limit = 4 * 1024 * 1024
+// A resumed thread's whole history, pasted images included, arrives as one frame.
+const inboundLimit = 64 * 1024 * 1024
 type Pending = {
   resolve: (value: unknown) => void
   reject: (error: Error) => void
@@ -100,9 +102,9 @@ export class AppServerRpc {
       const newline = chunk.indexOf(10)
       const bytes = newline < 0 ? chunk.length : newline
       const size = this.length + bytes
-      if (size > limit) return this.close('Codex response exceeded frame limit')
+      if (size > inboundLimit) return this.close('Codex response exceeded frame limit')
       if (size > this.frame.length) {
-        const next = Buffer.alloc(Math.min(limit, size * 2))
+        const next = Buffer.alloc(Math.min(inboundLimit, size * 2))
         this.frame.copy(next)
         this.frame = next
       }
