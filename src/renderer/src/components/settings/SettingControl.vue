@@ -318,7 +318,8 @@ function commitSliderInput(): void {
   if (!editingSliderInput.value) return
   const text = sliderDraft.value.trim()
   editingSliderInput.value = false
-  if (text === '') return
+  // Leaving the box unedited must not save the value as an override.
+  if (text === '' || text === sliderInputText.value) return
   const parsed = Number(text)
   if (!Number.isFinite(parsed)) return
   commitValue(clampNumber(parsed / scale.value))

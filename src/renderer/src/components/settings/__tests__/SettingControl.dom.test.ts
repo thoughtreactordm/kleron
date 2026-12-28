@@ -62,6 +62,15 @@ describe('SettingControl — declarative bounded settings controls (WS64-3)', ()
     expect(input.element.value).toBe('32')
   })
 
+  it('saves nothing when a slider box is focused and left unedited', async () => {
+    wrapper = mountInApp(SettingControl, { props: { settingKey: 'editor.fontSize' } }).wrapper
+    const input = wrapper.find('input[data-setting-readout]')
+    await input.trigger('focus')
+    await input.trigger('blur')
+    await settle()
+    expect(window.api.settingsSet).not.toHaveBeenCalled()
+  })
+
   it('renders a segmented toggle group with ARIA radio semantics and keyboard navigation for concise enums', async () => {
     const mounted = mountInApp(SettingControl, {
       props: {
