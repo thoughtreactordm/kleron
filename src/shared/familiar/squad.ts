@@ -456,7 +456,6 @@ export type SquadAsk =
 
 /** The asks a job hands back with `kleron_squad_ask`. */
 export const SQUAD_JOB_ASK_KINDS = ['post', 'delete', 'spend', 'stuck'] as const
-export type SquadJobAskKind = (typeof SQUAD_JOB_ASK_KINDS)[number]
 
 /** Where a `post` ask's draft goes, as the tool describes it. */
 export const SQUAD_POST_TARGETS =

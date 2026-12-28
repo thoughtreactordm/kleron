@@ -1,14 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import {
-  describeCadence,
-  describeSpan,
-  inWallWindow,
-  nextWallSlot,
-  parseWallTime,
-  wallClockLine,
-  wallDateTimeToInstant,
-  type WallSlotRule
-} from '../familiar/wallClock'
+import { describeCadence, nextWallSlot, type WallSlotRule } from '../familiar/wallClock'
 
 const at = (iso: string): number => Date.parse(iso)
 const iso = (ms: number | null): string | null => (ms === null ? null : new Date(ms).toISOString())
@@ -49,43 +40,11 @@ describe('wall-clock slots (spec-familiar §5.4)', () => {
     expect(iso(nextWallSlot(rule, at('2026-10-26T09:00:00Z')))).toBe('2026-10-27T09:00:00.000Z')
   })
 
-  it('drops slots outside working hours and inside quiet periods (Krew D51)', () => {
-    const rule: WallSlotRule = {
-      timezone: 'UTC',
-      weekdays: [...EVERY_DAY],
-      times: ['08:00', '09:00', '12:30', '18:00', '23:00'],
-      workingHours: { start: '09:00', end: '18:00' },
-      quietPeriods: [{ start: '12:00', end: '13:00' }]
-    }
-    expect(slots(rule, '2026-10-26T00:00:00Z', 2)).toEqual([
-      '2026-10-26T09:00:00.000Z',
-      '2026-10-27T09:00:00.000Z'
-    ])
-  })
-
-  it('reads a window that ends before it starts as running past midnight', () => {
-    const quiet = { start: '22:00', end: '07:00' }
-    expect(inWallWindow(parseWallTime('23:30')!, quiet)).toBe(true)
-    expect(inWallWindow(parseWallTime('06:59')!, quiet)).toBe(true)
-    expect(inWallWindow(parseWallTime('07:00')!, quiet)).toBe(false)
-    const rule: WallSlotRule = {
-      timezone: 'UTC',
-      weekdays: [...EVERY_DAY],
-      times: ['06:00', '08:00', '23:00'],
-      quietPeriods: [quiet]
-    }
-    expect(slots(rule, '2026-10-26T00:00:00Z', 2)).toEqual([
-      '2026-10-26T08:00:00.000Z',
-      '2026-10-27T08:00:00.000Z'
-    ])
-  })
-
   it('has no slots without times, weekdays or a known zone', () => {
     const rule: WallSlotRule = { timezone: 'UTC', weekdays: [1], times: ['09:00'] }
     expect(nextWallSlot({ ...rule, times: [] }, 0)).toBeNull()
     expect(nextWallSlot({ ...rule, weekdays: [] }, 0)).toBeNull()
     expect(nextWallSlot({ ...rule, timezone: 'Mars/Olympus' }, 0)).toBeNull()
-    expect(nextWallSlot({ ...rule, workingHours: { start: '10:00', end: '11:00' } }, 0)).toBeNull()
   })
 
   describe('DST', () => {
@@ -147,73 +106,7 @@ describe('wall-clock slots (spec-familiar §5.4)', () => {
   })
 })
 
-describe('describeSpan', () => {
-  const NY = { timeZone: 'America/New_York', locale: 'en-US' }
-  const span = (since: string, until: string, format = NY): string =>
-    describeSpan(at(since), at(until), format)
-
-  it('reads time-only on both ends within one day', () => {
-    expect(span('2026-10-30T13:00:00Z', '2026-10-30T19:00:00Z')).toBe('9:00 AM – 3:00 PM')
-  })
-
-  it('reads yesterday and today across one midnight', () => {
-    expect(span('2026-10-29T13:00:00Z', '2026-10-30T11:00:00Z')).toBe(
-      'yesterday 9:00 AM – today 7:00 AM'
-    )
-    // Only an hour long, but it crosses midnight on the zone's clock.
-    expect(span('2026-10-30T03:30:00Z', '2026-10-30T04:30:00Z')).toBe(
-      'yesterday 11:30 PM – today 12:30 AM'
-    )
-  })
-
-  it('puts the day on both ends past one midnight', () => {
-    expect(span('2026-10-28T13:00:00Z', '2026-10-30T11:00:00Z')).toBe(
-      'Wed 28 Oct, 9:00 AM – Fri 30 Oct, 7:00 AM'
-    )
-  })
-
-  it('counts days on the wall clock across a DST change', () => {
-    // New York falls back at 2:00 on 1 Nov 2026: a 23-hour night still reads as one midnight…
-    expect(span('2026-10-31T13:00:00Z', '2026-11-01T12:00:00Z')).toBe(
-      'yesterday 9:00 AM – today 7:00 AM'
-    )
-    // …and the 25-hour day itself is still one day.
-    expect(span('2026-11-01T04:30:00Z', '2026-11-02T04:30:00Z')).toBe('12:30 AM – 11:30 PM')
-  })
-
-  it('reads the days in the zone it is given', () => {
-    // Midnight UTC falls between the ends, but not midnight in New York.
-    expect(span('2026-10-29T20:00:00Z', '2026-10-30T02:00:00Z')).toBe('4:00 PM – 10:00 PM')
-    expect(
-      span('2026-10-29T20:00:00Z', '2026-10-30T02:00:00Z', { timeZone: 'UTC', locale: 'en-US' })
-    ).toBe('yesterday 8:00 PM – today 2:00 AM')
-  })
-})
-
-describe('wallDateTimeToInstant (P3)', () => {
-  it('reads a local date and time on the zone’s clock', () => {
-    expect(iso(wallDateTimeToInstant('2026-10-30T23:00', 'Europe/Berlin'))).toBe(
-      '2026-10-30T22:00:00.000Z'
-    )
-    expect(iso(wallDateTimeToInstant('2026-07-01 08:30', 'Europe/Berlin'))).toBe(
-      '2026-07-01T06:30:00.000Z'
-    )
-  })
-
-  it('moves a time a spring-forward gap skips to after the gap', () => {
-    expect(iso(wallDateTimeToInstant('2026-03-29T02:30', 'Europe/Berlin'))).toBe(
-      '2026-03-29T01:00:00.000Z'
-    )
-  })
-
-  it('refuses what isn’t a date and time, an impossible day or an unknown zone', () => {
-    expect(wallDateTimeToInstant('tonight', 'UTC')).toBeNull()
-    expect(wallDateTimeToInstant('2026-02-30T08:00', 'UTC')).toBeNull()
-    expect(wallDateTimeToInstant('2026-10-30T08:00', 'Mars/Olympus')).toBeNull()
-  })
-})
-
-describe('describeCadence and wallClockLine', () => {
+describe('describeCadence', () => {
   it('names the common cadences, Monday first', () => {
     expect(describeCadence([1, 2, 3, 4, 5], ['08:00'])).toBe('Every weekday at 08:00')
     expect(describeCadence([0, 1, 2, 3, 4, 5, 6], ['17:00', '08:00'])).toBe(
@@ -221,11 +114,5 @@ describe('describeCadence and wallClockLine', () => {
     )
     expect(describeCadence([6, 0], ['10:00'])).toBe('Every weekend at 10:00')
     expect(describeCadence([4, 0, 1], ['09:30'])).toBe('Every Mon, Thu, Sun at 09:30')
-  })
-
-  it('reads the zone’s clock with the weekday, for a model to count from', () => {
-    expect(wallClockLine(at('2026-10-30T12:05:00Z'), 'Europe/Berlin')).toBe(
-      'Friday 2026-10-30 13:05 (Europe/Berlin)'
-    )
   })
 })

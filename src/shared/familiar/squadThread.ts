@@ -303,8 +303,6 @@ export function isJobLineMessage(m: ThreadMessageLike): boolean {
   return m.role === 'system' && !!m.parts?.some((p) => p.type === 'squad-job-line')
 }
 
-export { estimateTokens }
-
 /**
  * Messages to fold into a summary once a thread's talk is past `budget` tokens, oldest first; null
  * while it fits. The newest talk is kept up to half the budget, always including the last message.
