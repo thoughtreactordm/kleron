@@ -163,8 +163,9 @@ export const useWorktreesStore = defineStore('worktrees', {
       }
     },
 
+    // Never persists: every change already did, and a list still hydrating would overwrite the
+    // folder's records with nothing.
     stashFor(spaceId: SpaceId): void {
-      this.persist()
       hiddenSpaces.set(spaceId, { worktrees: this.worktrees, changes: this.changes })
       this.clearAll()
     },
