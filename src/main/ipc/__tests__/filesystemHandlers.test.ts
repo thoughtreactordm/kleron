@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { execFileSync } from 'child_process'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
@@ -290,5 +291,14 @@ describe('fs:readDirectory / fs:listAllFiles / fs:recentFiles containment', () =
     expect(files).toContain('hello.ts')
     const recent = (await invoke('fs:recentFiles', root)) as Array<{ path: string }>
     expect(recent.map((r) => r.path)).toContain('hello.ts')
+  })
+})
+
+describe('fs:listAllFiles / fs:recentFiles', () => {
+  it('return non-ASCII names of a git repo as they are on disk', async () => {
+    execFileSync('git', ['init', '-q'], { cwd: root })
+    fs.writeFileSync(path.join(root, 'café.txt'), 'x')
+    expect(await invoke('fs:listAllFiles', root)).toEqual(['café.txt'])
+    expect(await invoke('fs:recentFiles', root)).toMatchObject([{ path: 'café.txt' }])
   })
 })
