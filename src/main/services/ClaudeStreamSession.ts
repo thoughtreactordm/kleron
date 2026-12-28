@@ -205,7 +205,6 @@ export class ClaudeStreamSessionService {
       { command: 'claude', args },
       {
         role: 'claude',
-        sessionKey: conversationId,
         gated: Boolean(toolGate || permissionGate)
       }
     )

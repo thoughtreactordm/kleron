@@ -27,8 +27,6 @@ const SYSTEMD_UINT64_UNSET = '18446744073709551615'
 export interface AgentContainmentRequest {
   /** Short label identifying the agent/caller (e.g. `'claude'`, `'codex'`, `'acp-agy'`, `'delegate'`). */
   role: string
-  /** Optional conversationId or jobId for diagnostics correlation. */
-  sessionKey?: string
   /**
    * True when a policy gate or PreToolUse hook is attached. Omits TasksMax so thread and process
    * limits can never starve the gate hook.
@@ -40,8 +38,6 @@ export interface AgentContainmentRequest {
 
 export interface AgentOomResult {
   oomKilled: boolean
-  /** Systemd `Result` property (e.g. `'oom-kill'`, `'success'`, `'signal'`). */
-  unitResult?: string
   /** Peak memory usage in bytes reported by systemd (`MemoryPeak`), when available. */
   memoryPeakBytes?: number
   memoryLimitBytes: number
@@ -56,8 +52,6 @@ export interface AgentScopeExitHint {
 export interface AgentScopeHandle {
   readonly unitName: string
   readonly memoryLimitBytes: number
-  readonly role: string
-  readonly sessionKey?: string
   /**
    * Checks systemd after the contained process exits whether the kernel OOM killer ended the scope
    * (Result=oom-kill). Resets any failed transient unit so systemctl --user --failed stays clean.
@@ -293,7 +287,6 @@ export function createAgentContainment(deps: AgentContainmentDeps): AgentContain
         if (exit && exit.code === 0 && !exit.signal) {
           return {
             oomKilled: false,
-            unitResult: 'success',
             memoryLimitBytes,
             unitName
           }
@@ -309,8 +302,7 @@ export function createAgentContainment(deps: AgentContainmentDeps): AgentContain
           props = await deps.queryUnit(unitName)
         }
 
-        const unitResult = props?.Result
-        const oomKilled = unitResult === 'oom-kill'
+        const oomKilled = props?.Result === 'oom-kill'
         const memoryPeakBytes = parseMemoryPeakBytes(props?.MemoryPeak)
 
         if (oomKilled || props?.ActiveState === 'failed') {
@@ -319,7 +311,6 @@ export function createAgentContainment(deps: AgentContainmentDeps): AgentContain
 
         return {
           oomKilled,
-          ...(unitResult !== undefined && { unitResult }),
           ...(memoryPeakBytes !== undefined && { memoryPeakBytes }),
           memoryLimitBytes,
           unitName
@@ -329,8 +320,6 @@ export function createAgentContainment(deps: AgentContainmentDeps): AgentContain
       const scope: AgentScopeHandle = {
         unitName,
         memoryLimitBytes,
-        role: req.role,
-        ...(req.sessionKey !== undefined && { sessionKey: req.sessionKey }),
         inspectExit(exit?: AgentScopeExitHint): Promise<AgentOomResult> {
           if (!cachedInspection) cachedInspection = inspectOnce(exit)
           return cachedInspection

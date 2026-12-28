@@ -290,7 +290,6 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
     const target = resolveSpawnTarget(this.command, args)
     const wrapped = wrapAgentSpawn(target, {
       role: this.brand,
-      sessionKey: conversationId,
       gated: entry.gated
     })
     const proc = spawn(wrapped.command, wrapped.args, {

@@ -364,7 +364,6 @@ export class CodexAppServerSession extends CodexExecSession {
     const target = resolveSpawnTarget(this.command, args)
     const wrapped = wrapAgentSpawn(target, {
       role: containment.role ?? 'codex',
-      sessionKey: entry.conversationId,
       gated: containment.gated ?? entry.gated
     })
     const child = spawn(wrapped.command, wrapped.args, {
