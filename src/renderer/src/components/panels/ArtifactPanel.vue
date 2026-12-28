@@ -214,7 +214,9 @@
           v-if="refineRun"
           :icon="refineNotice.icon"
           :color="refineNotice.color"
-          :description="refineNotice.description"
+          :description="
+            [refineNotice.description, refineRun.unmergedWork].filter(Boolean).join(' ')
+          "
           variant="subtle"
           :ui="{ root: 'rounded-none border-x-0 border-t-0', description: 'text-xs' }"
           :actions="refineNotice.actions"
@@ -708,8 +710,8 @@ const refineNotice = computed(
       }
     }
     return {
-      icon: 'i-tabler-check',
-      color: 'success',
+      icon: current?.unmergedWork ? 'i-tabler-alert-triangle' : 'i-tabler-check',
+      color: current?.unmergedWork ? 'warning' : 'success',
       description: `${current?.target ?? 'The model'} produced v${current?.version ?? ''}.`
     }
   }

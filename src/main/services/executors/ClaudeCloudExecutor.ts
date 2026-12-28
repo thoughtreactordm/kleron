@@ -37,6 +37,8 @@ export interface ClaudeBgApplyResult {
   filesChanged: string[]
   summary?: string
   error?: string
+  /** Set only when the user may have to merge something by hand. */
+  unmergedWork?: string
   worktreePath?: string
 }
 
@@ -121,25 +123,29 @@ function findAgent(rows: AgentRow[], remoteId: string): AgentRow | undefined {
   )
 }
 
-async function listCandidateWorktrees(
-  cwd: string,
-  remoteId: string,
-  sessionId?: string
-): Promise<string[]> {
-  const root = path.join(cwd, '.claude', 'worktrees')
+interface SessionWorktrees {
+  /** Named after the session, newest first. */
+  matched: string[]
+  /** `agent-*` folders made since the session started that nothing ties to it. */
+  unclaimed: string[]
+}
+
+async function findSessionWorktrees(opts: ClaudeBgApplyOpts): Promise<SessionWorktrees> {
+  const root = path.join(opts.cwd, '.claude', 'worktrees')
   let entries: string[]
   try {
     entries = await fs.readdir(root)
   } catch {
     // no .claude/worktrees directory: the agent made no worktree
-    return []
+    return { matched: [], unclaimed: [] }
   }
 
-  const needles = [remoteId, sessionId?.replace(/-/g, ''), sessionId]
+  const needles = [opts.remoteId, opts.sessionId?.replace(/-/g, ''), opts.sessionId]
     .filter((v): v is string => !!v && v.trim().length > 0)
     .map((v) => v.toLowerCase())
 
-  const scored: Array<{ path: string; score: number; mtime: number }> = []
+  const matched: Array<{ path: string; mtime: number }> = []
+  const unclaimed: string[] = []
   for (const name of entries) {
     const full = path.join(root, name)
     let st
@@ -151,21 +157,14 @@ async function listCandidateWorktrees(
     }
     if (!st.isDirectory()) continue
     const lower = name.toLowerCase()
-    let score = 0
-    for (const needle of needles) {
-      if (needle && lower.includes(needle)) score += 10
+    if (needles.some((needle) => lower.includes(needle))) {
+      matched.push({ path: full, mtime: st.mtimeMs })
+    } else if (lower.startsWith('agent-') && st.birthtimeMs >= (opts.startedAtMs ?? 0)) {
+      unclaimed.push(full)
     }
-    // Prefer Claude's agent-* isolation dirs over Kleron wt-* kickoff worktrees.
-    if (lower.startsWith('agent-')) score += 2
-    scored.push({ path: full, score, mtime: st.mtimeMs })
   }
-
-  scored.sort((a, b) => b.score - a.score || b.mtime - a.mtime)
-  // Only auto-pick when we have an id match, or a single recent agent-* dir.
-  const matched = scored.filter((s) => s.score >= 10)
-  if (matched.length > 0) return matched.map((s) => s.path)
-  const agents = scored.filter((s) => path.basename(s.path).toLowerCase().startsWith('agent-'))
-  return agents.slice(0, 1).map((s) => s.path)
+  matched.sort((x, y) => y.mtime - x.mtime)
+  return { matched: matched.map((m) => m.path), unclaimed }
 }
 
 async function gitLines(cwd: string, args: string[]): Promise<string[]> {
@@ -207,16 +206,22 @@ async function detectChangedFiles(worktreePath: string): Promise<string[]> {
 export async function applyClaudeBackgroundSession(
   opts: ClaudeBgApplyOpts
 ): Promise<ClaudeBgApplyResult> {
-  const candidates = await listCandidateWorktrees(opts.cwd, opts.remoteId, opts.sessionId)
-  if (candidates.length === 0) {
+  const { matched, unclaimed } = await findSessionWorktrees(opts)
+  if (matched.length === 0) {
+    // Never guess: an unclaimed worktree can belong to another session that is still working.
+    const names = unclaimed.map((p) => path.basename(p)).join(', ')
+    const unmergedWork = names
+      ? `Nothing merged: no worktree is named after this session. If its work is in one of these, merge it yourself: ${names}`
+      : undefined
     return {
       applied: false,
       filesChanged: [],
-      summary: 'No Claude session worktree to apply'
+      summary: unmergedWork ?? 'No Claude session worktree to apply',
+      unmergedWork
     }
   }
 
-  const worktreePath = candidates[0]!
+  const worktreePath = matched[0]!
   const filesChanged = await detectChangedFiles(worktreePath)
 
   let branch: string | undefined
@@ -275,7 +280,8 @@ export async function applyClaudeBackgroundSession(
       filesChanged,
       worktreePath,
       summary: 'Found changed files but could not resolve worktree branch for merge',
-      error: 'missing worktree branch'
+      error: 'missing worktree branch',
+      unmergedWork: `Nothing merged: this session's worktree has no branch. Its work is still in ${worktreePath}`
     }
   }
 
@@ -308,7 +314,8 @@ export async function applyClaudeBackgroundSession(
       filesChanged,
       worktreePath,
       summary: `Failed to merge worktree branch ${branch}`,
-      error: message
+      error: message,
+      unmergedWork: `Nothing merged: Git could not merge ${branch}. Its work is still in ${worktreePath}, so merge it yourself.`
     }
   }
 }
@@ -422,6 +429,7 @@ export class ClaudeCloudExecutor extends CloudCliExecutor<JobState> {
         summary,
         output: applied.summary ?? summary,
         filesChanged: applied.filesChanged.length > 0 ? applied.filesChanged : undefined,
+        unmergedWork: applied.unmergedWork,
         exitCode: hardFail ? 1 : 0
       })
     }

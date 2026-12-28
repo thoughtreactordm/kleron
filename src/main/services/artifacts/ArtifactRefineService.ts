@@ -225,6 +225,8 @@ export class ArtifactRefineService {
       state.handle = handle
 
       const status = await this.settle(state, handle)
+      // Set before any outcome below, so a failed run carries it too.
+      run.unmergedWork = status.unmergedWork
 
       if (status.status === 'cancelled' || state.abort.signal.aborted) {
         this.finish(run, { status: 'cancelled', error: status.error ?? 'Cancelled' })

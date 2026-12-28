@@ -157,7 +157,7 @@ describe('handleAgentTerminalExit', () => {
       await handleAgentTerminalExit(wtTerminal)
 
       const review = useReviewStore()
-      expect(review.tabs.map((t) => t.filepath)).toEqual(['a.ts', 'b.ts'])
+      expect(review.tabs.map((t) => t.filepath)).toEqual(['C:/wt/feat/a.ts', 'C:/wt/feat/b.ts'])
       expect(readDisk).toHaveBeenCalledWith('C:/wt/feat/a.ts')
       expect(review.tabs[0]).toMatchObject({
         originalContent: 'HEAD a.ts',
@@ -189,7 +189,7 @@ describe('handleAgentTerminalExit', () => {
 
       await handleAgentTerminalExit(wtTerminal)
 
-      expect(useReviewStore().tabs.map((t) => t.filepath)).toEqual(['b.ts'])
+      expect(useReviewStore().tabs.map((t) => t.filepath)).toEqual(['C:/wt/feat/b.ts'])
     })
   })
 })

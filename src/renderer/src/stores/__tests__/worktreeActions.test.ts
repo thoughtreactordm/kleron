@@ -6,6 +6,7 @@ import { useGitStore } from '../git'
 import { useTerminalStore } from '../terminal'
 import { useSettingsStore } from '../settings'
 import { useAppStore } from '../app'
+import { useCodeStore } from '../code'
 import type { WorktreeInfo } from '../../types/worktree'
 
 // Worktree ops on run cards act on the correct worktree (Merge and Delete), Preview launches the
@@ -207,6 +208,20 @@ describe('useWorktreeActions — worktree ops for run cards (C4)', () => {
     await useWorktreeActions().previewWorktree(wt)
 
     expect(openTab).toHaveBeenCalledWith(expect.objectContaining({ cwd: wt.path }))
+  })
+
+  it("opens a review whose Apply writes to the worktree's file, not the main checkout's", async () => {
+    Object.assign(mock.api, {
+      worktreeGetDiff: vi.fn(async () => ({ files: ['src/a.ts'] })),
+      fsReadFileCapped: vi.fn(async () => ({ status: 'ok', content: 'agent' })),
+      gitGetFileAtRefCapped: vi.fn(async () => ({ status: 'ok', content: 'base' }))
+    })
+    const wt = worktree('conv-review', { path: 'C:\\wt\\feat' })
+
+    await useWorktreeActions().reviewWorktree(wt)
+
+    const diffs = useCodeStore().instances.flatMap((i) => i.diffTabs)
+    expect(diffs.map((t) => t.applyPath)).toEqual(['C:/wt/feat/src/a.ts'])
   })
 
   it('FAFO run owns no worktree, so byConversationId yields none (card hides actions)', () => {

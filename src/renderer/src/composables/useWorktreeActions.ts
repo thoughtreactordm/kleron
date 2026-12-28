@@ -101,8 +101,9 @@ export function useWorktreeActions(): WorktreeActions {
       const wtRoot = wt.path.replace(/\\/g, '/')
       let leftOut = 0
       for (const filepath of diff.files) {
+        const absPath = wtRoot + '/' + filepath
         const sides = await loadReviewSides({
-          absPath: wtRoot + '/' + filepath,
+          absPath,
           filepath,
           baseRef: 'HEAD',
           fallbackRef: wt.branch
@@ -112,7 +113,8 @@ export function useWorktreeActions(): WorktreeActions {
           continue
         }
         reviewStore.openDiff({
-          filepath,
+          // Apply writes here, and a relative path would resolve to the main checkout.
+          filepath: absPath,
           title: filepath.split(/[/\\]/).pop()!,
           language: languageFromExt(filepath),
           ...sides
