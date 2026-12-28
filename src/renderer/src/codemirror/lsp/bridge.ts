@@ -225,8 +225,11 @@ export function startLspBridge(): void {
       console.warn('[lsp] could not seed server statuses', err)
     })
 
-  // Which languages have a server at all. One fetch suffices: the set is static for the life of
-  // the window until a source changes, which will push.
+  refreshCapableLanguages()
+  window.api.onLspRegistryChanged?.(refreshCapableLanguages)
+}
+
+function refreshCapableLanguages(): void {
   window.api
     .lspLanguages?.()
     .then((languages) => {
