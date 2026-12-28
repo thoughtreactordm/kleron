@@ -233,7 +233,7 @@ export interface LspServerStatus {
   state: LspServerState
   /** Crash reason, missing binary, or what it is waiting on. */
   message?: string
-  /** Consecutive crash restarts; reset to 0 once a session initializes. */
+  /** Consecutive crash restarts; a crash after a long enough run counts from 1 again. */
   restarts: number
   /** Resolved at `initialize`; absent until the session is running. */
   capabilities?: LspServerCapabilities
