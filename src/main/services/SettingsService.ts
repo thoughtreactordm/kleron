@@ -29,7 +29,7 @@ import { SECRET_ENC_PREFIX, SECRET_PLAIN_PREFIX } from '@shared/settings/secrets
  * Strip single-line (//) and block (/* *\/) comments from a JSON string, leaving string literals
  * alone: a URL value's `//` is not a comment.
  */
-function stripJsonComments(text: string): string {
+export function stripJsonComments(text: string): string {
   let out = ''
   let i = 0
   while (i < text.length) {
