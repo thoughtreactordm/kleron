@@ -3,6 +3,9 @@ import { nextTick } from 'vue'
 import { setupHarness } from './_harness'
 import { useCodeStore, PRIMARY_EDITOR_INSTANCE_ID } from '../code'
 import { useAppStore } from '../app'
+import { useWikiStore } from '../wiki'
+import { shownSpaceId } from '@renderer/composables/spaceScope'
+import type { SpaceId } from '@shared/spaces'
 import {
   answerUnsavedGate,
   confirmLeaveDirtyEditors,
@@ -114,6 +117,47 @@ describe('unsaved-editors gate', () => {
       const tab = code.openFile('/proj/src/a.ts', 'before', 'typescript')
       code.reviewInPlace(tab, 'before', 'theirs', 'theirs')
       await expect(confirmLeaveDirtyEditors()).resolves.toBe(true)
+    })
+  })
+
+  describe('unsaved wiki docs', () => {
+    const DOC = '/proj/.kleron/wiki/a.md'
+
+    function edited(id: string): void {
+      useWikiStore().setDraft(id, 'edited')
+      useWikiStore().setDirty(id, true)
+    }
+
+    it('are listed, and written on Save all', async () => {
+      const fsWriteFile = vi.fn(async () => undefined)
+      window.api.fsWriteFile = fsWriteFile
+      edited(useWikiStore().openTab({ path: DOC }))
+      const result = confirmLeaveDirtyEditors()
+      await nextTick()
+      expect(unsavedGate.files).toEqual(['.kleron/wiki/a.md'])
+      await answerWhenOpen('save')
+      await expect(result).resolves.toBe(true)
+      expect(fsWriteFile).toHaveBeenCalledWith(DOC, 'edited')
+    })
+
+    it('in a hidden space: a doc with a file is saved, a new one keeps the space open', async () => {
+      const fsWriteFile = vi.fn(async () => undefined)
+      const wikiCreate = vi.fn()
+      Object.assign(window.api, { fsWriteFile, wikiCreate })
+      const wiki = useWikiStore()
+      edited(wiki.openTab({ path: DOC }))
+      edited(wiki.newDoc())
+      const hidden = shownSpaceId.value
+      shownSpaceId.value = 'other' as SpaceId
+
+      expect(wiki.dirtyTabsIn('other' as SpaceId)).toEqual([])
+      const result = confirmLeaveDirtyEditors()
+      await answerWhenOpen('save')
+      await expect(result).resolves.toBe(false)
+      expect(fsWriteFile).toHaveBeenCalledWith(DOC, 'edited')
+      expect(wikiCreate).not.toHaveBeenCalled()
+      expect(wiki.dirtyTabsIn(hidden).map((t) => t.title)).toEqual(['Untitled'])
+      shownSpaceId.value = hidden
     })
   })
 })

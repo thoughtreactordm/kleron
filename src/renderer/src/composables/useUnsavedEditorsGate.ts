@@ -1,4 +1,4 @@
-// Unsaved-editors gate: closing a space or quitting drops its editors, so the user first picks
+// Unsaved-editors gate: closing a space or quitting drops its editors and wiki docs, so the user first picks
 // Save all, Discard or Cancel. Switching between live spaces never asks. Suspending or closing
 // also stops its turns and dev servers, which the same prompt lists.
 
@@ -7,6 +7,7 @@ import { useCodeStore } from '@renderer/stores/code'
 import { useAppStore } from '@renderer/stores/app'
 import { useChatStore } from '@renderer/stores/chat'
 import { usePreviewSessionsStore } from '@renderer/stores/previewSessions'
+import { useWikiStore } from '@renderer/stores/wiki'
 import { useWorkspaceStore } from '@renderer/stores/workspace'
 import { notifyError } from '@renderer/utils/notifyError'
 import type { SpaceId } from '@shared/spaces'
@@ -75,14 +76,19 @@ function shown(filepath: string, root: string | null): string {
   return filepath.slice(root.replace(/[\\/]+$/, '').length + 1) || filepath
 }
 
-/** The dirty files of one space, or of every live space when `spaceId` is undefined. */
+/**
+ * The dirty files of one space, or of every live space when `spaceId` is undefined. A doc with no
+ * file yet goes by its title.
+ */
 function dirtyFilepaths(spaceId?: SpaceId): string[] {
   const code = useCodeStore()
+  const wiki = useWikiStore()
   const scope = spaceId ?? 'all'
   return [
-    ...new Set(
-      [...code.dirtyTabsIn(scope), ...code.unsavedReviewsIn(scope)].map((tab) => tab.filepath)
-    )
+    ...new Set([
+      ...[...code.dirtyTabsIn(scope), ...code.unsavedReviewsIn(scope)].map((tab) => tab.filepath),
+      ...wiki.dirtyTabsIn(scope).map((tab) => wiki.currentPath(tab) || tab.title)
+    ])
   ]
 }
 
@@ -176,8 +182,10 @@ async function ask(options: {
   unsavedGate.busy = true
   try {
     const code = useCodeStore()
-    await code.saveAllDirty(spaceId ?? 'all')
-    await code.saveUnsavedReviews(spaceId ?? 'all')
+    const scope = spaceId ?? 'all'
+    await code.saveAllDirty(scope)
+    await code.saveUnsavedReviews(scope)
+    await useWikiStore().saveAllDirty(scope)
   } catch (err) {
     close()
     notifyError({ title: "Couldn't save your changes", error: err })
@@ -189,7 +197,7 @@ async function ask(options: {
   if (unsaved.length > 0) {
     notifyError({
       title: `Couldn't save ${unsaved.length === 1 ? 'a file' : `${unsaved.length} files`}`,
-      description: `${unsaved.map((p) => shown(p, root)).join(', ')} still ${unsaved.length === 1 ? 'has' : 'have'} unsaved changes, so nothing was closed. Check the file is writable, then try again.`
+      description: `${unsaved.map((p) => shown(p, root)).join(', ')} still ${unsaved.length === 1 ? 'has' : 'have'} unsaved changes, so nothing was closed. Check the file is writable, or save a new doc from its own tab, then try again.`
     })
     return false
   }

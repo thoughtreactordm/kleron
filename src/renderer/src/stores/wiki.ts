@@ -355,9 +355,27 @@ export const useWikiStore = defineStore('wiki', () => {
     draftContents.delete(tabId)
   }
 
+  /** The unsaved docs of one space, or of every live space. */
+  function dirtyTabsIn(scope: SlotKey | 'all'): WikiTab[] {
+    const inScope =
+      scope === 'all' ? [...slots.each()].map(([, slot]) => slot) : [slots.peek(scope)]
+    return inScope.flatMap((slot) =>
+      (slot?.instances ?? []).flatMap((inst) => inst.tabs.filter((t) => t.isDirty))
+    )
+  }
+
+  /**
+   * Save every unsaved doc in `scope`; each reports its own failure. A hidden space's new doc is
+   * left dirty: creating it would put it in the shown space's wiki.
+   */
+  async function saveAllDirty(scope: SlotKey | 'all'): Promise<void> {
+    const tabs = dirtyTabsIn(scope).filter((tab) => currentPath(tab) || getTab(tab.id))
+    await Promise.all(tabs.map((tab) => runSave(tab.id)))
+  }
+
   /** Save a tab whose edit view isn't mounted (a background tab): its text is the kept draft. */
   async function saveDraft(tabId: string): Promise<void> {
-    const tab = getTab(tabId)
+    const tab = dirtyTabsIn('all').find((t) => t.id === tabId)
     const draft = draftContents.get(tabId)
     if (!tab || draft === undefined) return
     const path = currentPath(tab)
@@ -494,6 +512,8 @@ export const useWikiStore = defineStore('wiki', () => {
     registerSaveHandler,
     clearSaveHandler,
     runSave,
+    dirtyTabsIn,
+    saveAllDirty,
     setDraft,
     getDraft,
     clearDraft,
