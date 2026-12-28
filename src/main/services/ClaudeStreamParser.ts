@@ -608,7 +608,10 @@ export class ClaudeStreamParser {
 
   private remember(event: StreamEvent): void {
     this.ringBuffer.push(event)
-    if (this.ringBuffer.length > MAX_RING_BUFFER) this.ringBuffer.shift()
+    if (this.ringBuffer.length > MAX_RING_BUFFER) {
+      this.ringBuffer.shift()
+      this.turnStartIndex = Math.max(0, this.turnStartIndex - 1)
+    }
   }
 
   private handleStreamEvent(inner: Record<string, unknown>, messageId: string | undefined): void {
