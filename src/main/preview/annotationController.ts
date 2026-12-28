@@ -20,6 +20,10 @@ import type { PreviewSessionManager } from './PreviewSessionManager'
 import type { PickerController } from './picker'
 import { parseAndNormalizeSourceBinding } from './source-binding'
 
+/** Run in the page of a tab being left: its debugger is detached, so CDP can't reach it. */
+export const STOP_ANNOTATING_SCRIPT =
+  'window.__kleronAnnotations && (window.__kleronAnnotations.setTextMode(false), window.__kleronAnnotations.setHover(null))'
+
 const ANNOTATE_OWNER = 'browser-annotations'
 const TEXT_BINDING_NAME = '__kleronAnnotationEmit'
 const MAX_QUOTE_LEN = 4000
@@ -1168,6 +1172,10 @@ export class BrowserAnnotationController {
   }
 
   handleNavigated(sessionId: string): void {
+    // An in-page navigation keeps the document, so the page has to be told the mode ended.
+    const mode = this.getMode(sessionId)
+    if (mode === 'text') void this.disableTextMode(sessionId)
+    if (mode === 'dom') void this.clearHover(sessionId)
     this.forget(sessionId)
   }
 
