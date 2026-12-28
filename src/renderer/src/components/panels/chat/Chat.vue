@@ -350,7 +350,7 @@
                 :familiar="jobChat.familiar.value"
               />
               <div
-                v-if="chatStore.isReplayingHistory"
+                v-if="convIsReplaying"
                 class="flex items-center gap-2 px-8 py-3 text-sm text-muted"
               >
                 <UIcon
@@ -637,7 +637,7 @@
               aria-label="Message"
               variant="subtle"
               class="w-full"
-              :disabled="chatStore.isReplayingHistory || convReadOnly"
+              :disabled="convIsReplaying || convReadOnly"
               @submit="onSubmit"
               @keydown="onPromptKeydown"
             >
@@ -668,7 +668,7 @@
                     <template #leading>
                       <AttachPicker
                         :conversation-id="effectiveConvId"
-                        :disabled="chatStore.isReplayingHistory || convReadOnly"
+                        :disabled="convIsReplaying || convReadOnly"
                         @browse="openFilePicker"
                       />
                     </template>
@@ -930,6 +930,7 @@ const composerFafo = computed(() => chatStore.fafoFor(composerKey.value))
 
 const convMessages = computed<ChatMessage[]>(() => chatStore.getMessagesFor(effectiveConvId.value))
 const convIsStreaming = computed(() => chatStore.isStreamingFor(effectiveConvId.value))
+const convIsReplaying = computed(() => chatStore.isReplayingFor(effectiveConvId.value))
 // The polite live text above the thread. Switching to another conversation
 // resets it quietly, so only a real turn start or end is spoken.
 const turnAnnouncement = ref('')
@@ -1184,14 +1185,14 @@ const canSubmitWithoutText = computed(() => convCardCount.value > 0)
 const convReadOnly = computed(() => chatStore.isReadOnlyFor(effectiveConvId.value))
 const canSubmit = computed(
   () =>
-    !chatStore.isReplayingHistory &&
+    !convIsReplaying.value &&
     !convReadOnly.value &&
     !projectGit.isolationBlocked &&
     (!!input.value.trim() || canSubmitWithoutText.value)
 )
 const promptPlaceholder = computed(() => {
   if (convReadOnly.value) return 'This chat is read-only (project closed)...'
-  if (chatStore.isReplayingHistory) return 'Reconstructing conversation history...'
+  if (convIsReplaying.value) return 'Reconstructing conversation history...'
   if (threadFamiliar.value && !convIsStreaming.value) {
     const other = mentionFamiliars.value.find((f) => f.id !== threadFamiliar.value?.id)
     return `Message ${threadFamiliar.value.name}…${other ? `  (!${other.id} to ask ${other.name})` : ''}`
@@ -1920,7 +1921,7 @@ async function dispatchNow(queued: QueuedChatMessage): Promise<void> {
 let composing = false
 
 async function onSubmit(): Promise<void> {
-  if (composing || chatStore.isReplayingHistory || !canSubmit.value) return
+  if (composing || convIsReplaying.value || !canSubmit.value) return
 
   const text = input.value.trim()
 
