@@ -241,7 +241,7 @@ export function resolveProseImageSrc(docPath: string, src: string): string | nul
   }
   let rel: string
   try {
-    rel = decodeURI(src.split(/[?#]/)[0])
+    rel = decodeURIComponent(src.split(/[?#]/)[0])
   } catch {
     rel = src
   }
