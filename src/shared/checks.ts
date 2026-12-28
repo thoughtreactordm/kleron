@@ -95,7 +95,11 @@ export const SHARED_CHECKOUT_LABEL = 'includes uncommitted changes outside this 
 export type CheckResultStatus =
   'pending' | 'running' | 'passed' | 'failed' | 'timed-out' | 'cancelled' | 'skipped' | 'error'
 
-export type CheckRunStatus = 'running' | 'passed' | 'failed' | 'cancelled'
+export type CheckRunStatus = 'queued' | 'running' | 'passed' | 'failed' | 'cancelled'
+
+export type CheckRunTrigger = 'verify' | 'tool' | 'manual'
+
+export type CheckRunCancelReason = 'user' | 'superseded' | 'shutdown'
 
 export interface CheckFailure {
   message: string
@@ -155,9 +159,13 @@ export interface CheckRun {
   results: CheckResult[]
   /** The ~40-line digest the model sees; set when the run settles. */
   digest?: string
+  /** The chat that shows the run and gets its result. */
+  conversationId?: string | null
+  trigger?: CheckRunTrigger
+  cancelReason?: CheckRunCancelReason
 }
 
-/** What the run chip and the log tab need of a run: no failures, digest or output. */
+/** What the run chip and the Checks panel's list need of a run: no failures, digest or output. */
 export interface CheckRunSummary {
   id: string
   dir: string
@@ -167,7 +175,15 @@ export interface CheckRunSummary {
   sharedCheckout: boolean
   startedAt: number
   finishedAt?: number
-  checks: { name: string; status: CheckResultStatus; durationMs?: number }[]
+  conversationId?: string | null
+  trigger?: CheckRunTrigger
+  cancelReason?: CheckRunCancelReason
+  checks: {
+    name: string
+    status: CheckResultStatus
+    durationMs?: number
+    failureCount?: number
+  }[]
 }
 
 export function summarizeRun(run: CheckRun): CheckRunSummary {
@@ -180,10 +196,14 @@ export function summarizeRun(run: CheckRun): CheckRunSummary {
     sharedCheckout: run.sharedCheckout,
     startedAt: run.startedAt,
     ...(run.finishedAt !== undefined && { finishedAt: run.finishedAt }),
+    ...(run.conversationId !== undefined && { conversationId: run.conversationId }),
+    ...(run.trigger !== undefined && { trigger: run.trigger }),
+    ...(run.cancelReason !== undefined && { cancelReason: run.cancelReason }),
     checks: run.results.map((r) => ({
       name: r.name,
       status: r.status,
-      ...(r.durationMs !== undefined && { durationMs: r.durationMs })
+      ...(r.durationMs !== undefined && { durationMs: r.durationMs }),
+      failureCount: r.failureCount
     }))
   }
 }
@@ -204,6 +224,37 @@ export interface CheckRunsSnapshot {
   hasChecks: boolean
   cards: CheckRunSummary[]
   dir: CheckRunSummary | null
+}
+
+export interface CheckRunListOptions {
+  limit?: number
+  cardId?: string
+  dir?: string
+}
+
+export interface CheckCancelOptions {
+  kickBack?: boolean
+}
+
+export interface CheckRunDetail {
+  run: CheckRun
+  tails: Record<string, string>
+}
+
+export interface CheckLogSnapshot {
+  snapshot: string
+}
+
+/** Pushed only while a window is subscribed to the run. */
+export interface CheckLogChunk {
+  runId: string
+  checkName: string
+  chunk: string
+}
+
+export interface CheckRunDeletedEvent {
+  pmRoot: string
+  runId: string
 }
 
 export type ChecksParseResult =
@@ -333,6 +384,10 @@ export interface ProjectSignals {
 
 /** Replaced in a check's `command` and `report` by a fresh temp folder per run. */
 export const REPORT_DIR_TOKEN = '{reportDir}'
+
+/** Sent with `lifecycleNudge` and pinned kanban cards. */
+export const SHELL_CHECKS_NUDGE =
+  'Do not run configured project checks (from `.kleron/checks.json`) in your shell — call `kleron_run_checks` for a result now or `kleron_task_in_review` when your work is done; targeted single-file test runs are fine.'
 
 const FAST_STAGES: CheckStage[] = ['verify', 'gate']
 
@@ -483,12 +538,12 @@ export function suggestChecksFile(project: ProjectSignals): ChecksFile | null {
 export const VERIFY_MAX_FAILURES = 3
 
 /**
- * Main to window: a chat-run card's Verify failed. `bounce` sends the digest into the chat as a
- * follow-up turn; `stuck` (the failure at the limit in a row, or any after it) posts the three
- * ways out instead and sends nothing.
+ * Main to window. Only `bounce` starts a turn, with the digest. `stuck` comes after
+ * VERIFY_MAX_FAILURES in a row and posts the three ways out. After a cancel the card stays in In
+ * Review (`cancelled`) or returns to In Progress (`kicked-back`).
  */
 export interface VerifyChatEvent {
-  kind: 'bounce' | 'stuck'
+  kind: 'bounce' | 'stuck' | 'cancelled' | 'kicked-back' | 'start-failed'
   pmRoot: string
   cardId: string
   cardTitle: string
@@ -498,6 +553,9 @@ export interface VerifyChatEvent {
   failures: number
   /** The user's hint, on a retry from the stuck choices. */
   hint?: string
+  runId?: string
+  /** For `start-failed`. */
+  reason?: string
 }
 
 /** A stuck chat card's ways out, mirroring a stuck squad job's. */
@@ -510,6 +568,20 @@ export interface VerifyStuckInput {
   action: VerifyStuckAction
   /** Required for `retry`. */
   hint?: string
+}
+
+/** System notice text for non-bounce Verify events delivered to the owning chat. */
+export function verifyNoticeText(event: VerifyChatEvent): string {
+  switch (event.kind) {
+    case 'cancelled':
+      return `Checks were cancelled by the user on "${event.cardTitle}". The card remains in In Review.`
+    case 'kicked-back':
+      return `Checks were cancelled on "${event.cardTitle}" and the card was moved back to In Progress.`
+    case 'start-failed':
+      return `Couldn't run checks on "${event.cardTitle}": ${event.reason ?? event.digest}`
+    default:
+      return event.digest
+  }
 }
 
 /** The follow-up turn a bounced chat gets: the digest, and what to do next. */

@@ -3,6 +3,16 @@
 // system prompts lean.
 
 import { z } from 'zod'
+import {
+  CHECKS_FILE,
+  CHECKS_FILE_VERSION,
+  CHECK_BLOCKING,
+  CHECK_DEFAULTS,
+  CHECK_PARSERS,
+  CHECK_STAGES,
+  REPORT_DIR_TOKEN,
+  REPORT_PARSERS
+} from '../../shared/checks'
 import { PANEL_METADATA, type PanelMeta } from '../../shared/panels'
 import {
   EXPERIENCE_MODE_COPY,
@@ -34,6 +44,7 @@ export type HelpTopicId =
   | 'chat'
   | 'delegation'
   | 'kanban'
+  | 'checks'
   | 'wiki'
   | 'preview'
   | 'squad'
@@ -75,7 +86,9 @@ const PANEL_DESCRIPTIONS: Record<string, string> = {
   settings:
     'Application, Chat, Agents, Models & Providers, Workspace, and Projects configuration screen.',
   kanban:
-    'Git-tracked Obsidian-compatible kanban board (.kleron/) with cards, workstreams, kickoffs, and automated checks.'
+    'Git-tracked Obsidian-compatible kanban board (.kleron/) with cards, workstreams, kickoffs, and automated checks.',
+  checks:
+    'Live and historical project check runs (.kleron/checks.json) with failure digests, live logs, and setup actions.'
 }
 
 const MOUSE_ERGONOMICS_LINES = [
@@ -266,6 +279,89 @@ function buildShortcutsContent(tokens: readonly string[]): string {
   }
 
   return lines.join('\n').trim()
+}
+
+function buildChecksContent(): string {
+  const parsers = CHECK_PARSERS.map((p) => `\`"${p}"\``).join(', ')
+  const reportParsers = REPORT_PARSERS.map((p) => `\`"${p}"\``).join(', ')
+  const stages = CHECK_STAGES.map((s) => `\`"${s}"\``).join(', ')
+  const blocking = CHECK_BLOCKING.map((b) => `\`"${b}"\``).join(', ')
+  const defaultStages = JSON.stringify(CHECK_DEFAULTS.on)
+
+  return [
+    `Project checks live in git-tracked \`.kleron/${CHECKS_FILE}\` at the project (PM) root. When present, Kleron runs them automatically when a bound card moves to In Review (\`kleron_task_in_review\`), enables manual runs in the Checks panel, and exposes the \`kleron_run_checks\` tool.`,
+    '',
+    '### Top-level schema',
+    `- \`version\` (number, required): must be \`${CHECKS_FILE_VERSION}\`.`,
+    '- `checks` (array, required): ordered list of `CheckEntry` objects with unique `name` values (may be `[]`).',
+    '',
+    '### `CheckEntry` fields',
+    '- `name` (`string`, required): unique display name for the check (e.g. `"typecheck"`, `"lint"`, `"test"`, `"godot-check"`).',
+    `- \`command\` (\`string\`, required): shell command executed in \`cwd\`. May include \`${REPORT_DIR_TOKEN}\`, which Kleron replaces with a fresh temp directory per run.`,
+    `- \`cwd\` (\`string\`, optional, default \`"${CHECK_DEFAULTS.cwd}"\`): working directory relative to the project or worktree root.`,
+    `- \`timeoutSec\` (\`number\`, optional, default \`${CHECK_DEFAULTS.timeoutSec}\`): positive timeout in seconds.`,
+    `- \`parser\` (${parsers}, optional, default \`"${CHECK_DEFAULTS.parser}"\`): how failure output is extracted into a short digest:`,
+    '  - `"exit"`: exit code + error-line summary (safest default for custom or engine CLI tools).',
+    '  - `"lines"`: parses `file:line:col` diagnostics (tsc, eslint, gcc/clang, rustc/cargo, go, mypy, ruff, pytest) or a custom `match` regex.',
+    `  - ${reportParsers}: structured report parsers (read \`report\` relative to \`cwd\`, or stdout/stderr when \`report\` is omitted).`,
+    `- \`report\` (\`string\`, optional): report file or directory path relative to \`cwd\`; only valid with report parsers (${reportParsers}). Commonly uses \`"${REPORT_DIR_TOKEN}/report.xml"\`.`,
+    '- `match` (`string`, optional): JavaScript regex string; only valid when `parser` is `"lines"`. Must include a named `(?<message>...)` capture group; optional named groups: `file`, `line`, `column`, `code`, `severity`.',
+    `- \`on\` (array of ${stages}, optional, default \`${defaultStages}\`): lifecycle stages that run this check.`,
+    `- \`blocking\` (${blocking}, optional, default \`"${CHECK_DEFAULTS.blocking}"\`): \`"override"\` allows "Land anyway" on failure; \`"hard"\` blocks landing and skips remaining checks after a failure.`,
+    '',
+    '### Examples',
+    'Web / TypeScript project:',
+    '```json',
+    JSON.stringify(
+      {
+        version: CHECKS_FILE_VERSION,
+        checks: [
+          { name: 'typecheck', command: 'npm run typecheck', parser: 'lines' },
+          { name: 'lint', command: 'npm run lint', parser: 'lines' },
+          { name: 'test', command: 'npm test -- --reporter=json', parser: 'vitest' }
+        ]
+      },
+      null,
+      2
+    ),
+    '```',
+    '',
+    'Non-web / custom CLI project (e.g. Godot, .NET, C++, or scripts):',
+    '```json',
+    JSON.stringify(
+      {
+        version: CHECKS_FILE_VERSION,
+        checks: [
+          {
+            name: 'gdlint',
+            command: 'gdlint scripts/',
+            parser: 'lines',
+            match: '^(?<file>[^:]+):(?<line>\\d+):\\s*(?<message>.+)$'
+          },
+          {
+            name: 'godot-headless',
+            command: 'godot --headless --quit --path .',
+            parser: 'exit',
+            timeoutSec: 120
+          },
+          {
+            name: 'tests',
+            command: `dotnet test --logger "junit;LogFilePath=${REPORT_DIR_TOKEN}/results.xml"`,
+            parser: 'junit',
+            report: `${REPORT_DIR_TOKEN}/results.xml`
+          }
+        ]
+      },
+      null,
+      2
+    ),
+    '```',
+    '',
+    '### Authoring & running guidance',
+    '- Built-in auto-detection only covers JS/TS (`package.json`), Python (`pyproject.toml`/`setup.cfg`/`requirements*.txt`), Rust (`Cargo.toml`), and Go (`go.mod`).',
+    '- For Godot, .NET, C++, Unity, custom toolchains, or open-ended folders: inspect the project, verify candidate commands actually exist and run in this environment, and ask the user before writing `.kleron/checks.json` if there are no obvious automated checks.',
+    '- Once `.kleron/checks.json` exists, prefer `kleron_run_checks` (or `kleron_task_in_review` for a bound card) over running configured check suites directly in a shell.'
+  ].join('\n')
 }
 
 function buildSettingsContent(tokens: readonly string[]): string {
@@ -473,7 +569,7 @@ const HELP_TOPICS: readonly HelpTopicSpec[] = [
     title: 'Kanban, Workstreams & Checks',
     summary:
       'Git-tracked .kleron/ kanban board, Obsidian-compatible markdown cards, card kickoffs, automated In Review checks, and workstreams.',
-    aliases: ['board', 'cards', 'workstreams', 'checks', 'trackers', 'tasks'],
+    aliases: ['board', 'cards', 'workstreams', 'trackers', 'tasks'],
     keywords: [
       'kanban',
       'card',
@@ -488,15 +584,47 @@ const HELP_TOPICS: readonly HelpTopicSpec[] = [
       'linear',
       'double-click'
     ],
-    relatedTopics: ['wiki', 'chat', 'shortcuts'],
+    relatedTopics: ['checks', 'wiki', 'chat', 'shortcuts'],
     buildContent: () =>
       [
         '- **Git-tracked Board**: Cards live as Obsidian-compatible markdown files in `.kleron/` (or local-only storage via `kanban.defaultBoardStorage`).',
         '- **Card Kickoffs & Lifecycle**: Pin or kick off a card into a chat to work it on a dedicated branch/worktree. Agents use `kleron_kanban_*`, `kleron_task_status`, `kleron_task_in_review`, and `kleron_task_blocked`.',
-        '- **Automated Checks (`.kleron/checks.json`)**: When configured, moving a bound card to In Review (`kleron_task_in_review`) automatically runs project checks (lint, typecheck, tests) and bounces the card back with a failure digest if anything fails.',
+        '- **Automated Checks (`.kleron/checks.json`)**: When configured, moving a bound card to In Review (`kleron_task_in_review`) automatically runs project checks (lint, typecheck, tests) and bounces the card back with a failure digest if anything fails. Call `kleron_help({ topic: "checks" })` for the full `.kleron/checks.json` schema and examples.',
         '- **Workstreams** (`workstreams.enabled`): Group cards into numbered workstreams (e.g. `WS64-4`). **Double-click a workstream header** in Kanban to open that workstream’s scoped board view.',
         '- **External Trackers** (Nimble+, `trackers.enabled`): Optionally pull/sync issues from Jira, GitHub, or Linear (configured manually in Settings → Kanban & Workstreams).'
       ].join('\n')
+  },
+  {
+    id: 'checks',
+    title: 'Project Checks (.kleron/checks.json)',
+    summary:
+      'Exact .kleron/checks.json schema, parsers, stages, blocking modes, examples, and kleron_run_checks behavior.',
+    aliases: ['checks.json', 'check-config', 'verify', 'in-review-checks', 'check'],
+    keywords: [
+      'checks',
+      'checks.json',
+      '.kleron/checks.json',
+      'schema',
+      'parser',
+      'exit',
+      'lines',
+      'junit',
+      'sarif',
+      'vitest',
+      'jest',
+      'match',
+      'report',
+      'reportDir',
+      'blocking',
+      'timeoutSec',
+      'verify',
+      'gate',
+      'push',
+      'kleron_run_checks',
+      'godot'
+    ],
+    relatedTopics: ['kanban', 'panels', 'chat'],
+    buildContent: buildChecksContent
   },
   {
     id: 'wiki',
@@ -606,9 +734,9 @@ export const kleronHelp = defineTool({
     'Look up Kleron’s built-in feature guide on demand (read-only, no approval required). ' +
     'Covers Experience Modes, panels & layout presets, keyboard and mouse shortcuts (including ' +
     'middle-click / Shift+middle-click), Hub & Spaces, Chat & Providers, Delegation, Kanban & ' +
-    'Workstreams, Wiki & Prose, Live Preview & Artifacts, Familiars, and Settings groups. ' +
-    'Call with no arguments for the topic index, with `topic` for a focused guide, or with ' +
-    '`query` to search across features, panels, and shortcuts.',
+    'Workstreams, Project Checks (.kleron/checks.json schema), Wiki & Prose, Live Preview & ' +
+    'Artifacts, Familiars, and Settings groups. Call with no arguments for the topic index, with ' +
+    '`topic` for a focused guide, or with `query` to search across features, panels, and shortcuts.',
   inputSchema: {
     topic: z
       .string()

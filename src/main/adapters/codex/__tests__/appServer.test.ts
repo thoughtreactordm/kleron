@@ -28,7 +28,7 @@ vi.mock('../../../services/StreamParserService', () => ({
 }))
 import { kleronMcpInteractionBroker as broker } from '../../../services/KleronMcpInteractionBroker'
 vi.mock('../../../services/delegate/shellGate', () => ({}))
-vi.mock('../../../services/gateHook', () => ({}))
+vi.mock('../../../services/gateHook', () => ({ openGateHook: async () => null }))
 vi.mock('../../../platform/environment', () => ({ buildAgentSpawnEnv: () => ({}) }))
 vi.mock('../../../platform/executable', () => ({
   resolveSpawnTarget: (command: string, args: string[]) => ({ command, args })

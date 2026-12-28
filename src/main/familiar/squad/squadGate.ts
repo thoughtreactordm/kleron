@@ -7,8 +7,15 @@ import { app } from 'electron'
 import fs from 'fs'
 import path from 'path'
 import type { AgentBrand } from '../../../shared/adapters/types'
-import { TOOL_GATE_BRANDS, type ToolGate } from '../../../shared/permissions'
+import {
+  TOOL_GATE_BRANDS,
+  type ToolGate,
+  type ToolGateCall,
+  type ToolGateVerdict
+} from '../../../shared/permissions'
+import { checkBlockedShellCommand } from '../../services/checks/shellCheckGuard'
 import { createToolGate, ledgerFor } from '../../services/toolGate'
+import { SHELL_TOOLS, shellCommand } from '../policy/toolCall'
 import { hardLineVerdict, hardLinesGate, type HardLines } from './hardLines'
 import { squadWorktreeOf, type SquadWorktree } from './squadHooks'
 import { readOnlyVerdict } from './squadThreads'
@@ -69,12 +76,35 @@ export function setSquadReadOnlyCheck(check: ((familiar: string) => boolean) | n
   readOnlyCheck = check
 }
 
+export interface SquadToolGateOptions {
+  conversationId?: string
+  /** PM root owning `.kleron/checks.json` and task bindings (never the worktree cwd). */
+  pmRoot?: string
+  /** Test seam overriding the live shell-check guard. */
+  checkShellCommand?: (command: string) => string | null
+}
+
+function shellCheckVerdict(
+  call: ToolGateCall,
+  checkShell: ((command: string) => string | null) | undefined
+): ToolGateVerdict | null {
+  if (!checkShell || !SHELL_TOOLS.has(call.tool.toLowerCase())) return null
+  const command = shellCommand(call.input)
+  if (!command) return null
+  const reason = checkShell(command)
+  return reason ? { allow: false, reason } : null
+}
+
 /**
  * The gate for a session starting in `cwd`, or undefined outside a squad
  * worktree. Throws for a brand whose tool calls can't be gated, so a job
  * never runs there without its hard lines.
  */
-export function squadToolGateFor(cwd: string | undefined, brand: AgentBrand): ToolGate | undefined {
+export function squadToolGateFor(
+  cwd: string | undefined,
+  brand: AgentBrand,
+  opts?: SquadToolGateOptions
+): ToolGate | undefined {
   const wt = squadWorktreeOf(cwd)
   if (!wt) return undefined
   if (!TOOL_GATE_BRANDS.has(brand)) {
@@ -90,14 +120,36 @@ export function squadToolGateFor(cwd: string | undefined, brand: AgentBrand): To
     branch: () => headBranch(wt.gitDir),
     canSpend: () => spendCheck?.(wt.root) ?? true
   }
-  if (!readOnlyCheck?.(wt.familiar)) return hardLinesGate(lines, brand)
+  // Resolve checks from pmRoot (never the worktree cwd); main checkout is dirname(wt.commonDir).
+  const checkShell =
+    opts?.checkShellCommand ??
+    (opts?.conversationId
+      ? (command: string) =>
+          checkBlockedShellCommand({
+            command,
+            conversationId: opts.conversationId,
+            projectRoot: opts.pmRoot,
+            cwd: path.dirname(wt.commonDir)
+          })
+      : undefined)
+  if (!readOnlyCheck?.(wt.familiar)) {
+    if (!checkShell) return hardLinesGate(lines, brand)
+    return createToolGate(
+      (call) => {
+        const verdict = hardLineVerdict(call, lines)
+        return verdict.allow ? (shellCheckVerdict(call, checkShell) ?? verdict) : verdict
+      },
+      ledgerFor(brand),
+      brand
+    )
+  }
   // A Familiar that doesn't change code: the hard lines, then nothing that writes.
   return createToolGate(
     (call) => {
       const verdict = hardLineVerdict(call, lines)
-      return verdict.allow
-        ? readOnlyVerdict(call, (what) => codeRefusal(wt.familiar, what))
-        : verdict
+      if (!verdict.allow) return verdict
+      const readOnly = readOnlyVerdict(call, (what) => codeRefusal(wt.familiar, what))
+      return readOnly.allow ? (shellCheckVerdict(call, checkShell) ?? readOnly) : readOnly
     },
     ledgerFor(brand),
     brand

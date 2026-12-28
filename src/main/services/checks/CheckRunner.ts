@@ -1,5 +1,5 @@
-// Runs a stage's checks as child processes, one run per directory: a new request cancels the one
-// in flight. A timeout or cancel kills the whole process tree.
+// Runs a stage's checks as child processes, serialized per directory via a FIFO queue.
+// A timeout or cancel kills the whole process tree.
 import { createDropRecorder, recordDiagnostic } from '../../diagnostics/record'
 import { serializeError } from '@shared/diagnostics'
 import { randomBytes } from 'crypto'
@@ -11,10 +11,16 @@ import type {
   CheckDefinition,
   CheckResult,
   CheckRun,
+  CheckRunCancelReason,
+  CheckRunDeletedEvent,
+  CheckRunDetail,
+  CheckRunListOptions,
+  CheckRunTrigger,
   CheckStage,
   ChecksState
 } from '../../../shared/checks'
 import { isFailedResult, REPORT_DIR_TOKEN, SHARED_CHECKOUT_LABEL } from '../../../shared/checks'
+export type { CheckRunListOptions }
 import { killProcessGroup } from '../../platform/processTree'
 import { buildDigest } from './digest'
 import { errorExcerpt, parseCheckOutput } from './parsers'
@@ -32,6 +38,9 @@ const STDOUT_CAP = 32 * 1024 * 1024
 const LOG_CAP = 2 * 1024 * 1024
 
 export const PERSISTED_TAIL_CHARS = 16 * 1024
+
+/** Max buffered output returned synchronously on `checks:subscribe-log` (C11). */
+const LOG_SNAPSHOT_CAP = 256 * 1024
 
 const RUNS_IN_MEMORY = 20
 const DEFAULT_KILL_GRACE_MS = 3000
@@ -123,19 +132,49 @@ export interface CheckRunRequest {
   only?: string[]
 
   sharedCheckout?: boolean
+
+  conversationId?: string | null
+
+  trigger?: CheckRunTrigger
+
+  /**
+   * Optional pre-flight check invoked right before a queued run starts executing.
+   * Returning false drops the run silently (e.g. a verify run whose card left In Review).
+   */
+  shouldRun?: () => Promise<boolean> | boolean
+}
+
+export interface CheckRunHandle {
+  runId: string
+  done: Promise<CheckRun>
 }
 
 export type CheckRunListener = (run: CheckRun) => void
+
+export type CheckRunDeleteListener = (event: CheckRunDeletedEvent) => void
+
+export type CheckLogChunkListener = (checkName: string, chunk: string) => void
 
 interface ActiveRun {
   run: CheckRun
   done: Promise<CheckRun>
   cancelled: boolean
+  deleted?: boolean
+  cancelReason?: CheckRunCancelReason
 
   stop: (() => void) | null
   summaryAbort: AbortController
 
   liveLog: { name: string; log: TailBuffer } | null
+}
+
+interface QueuedRun {
+  run: CheckRun
+  checks: CheckDefinition[]
+  shouldRun?: () => Promise<boolean> | boolean
+  done: Promise<CheckRun>
+  resolve: (run: CheckRun) => void
+  reject: (err: unknown) => void
 }
 
 class TailBuffer {
@@ -220,8 +259,12 @@ function newRunId(): string {
 
 export class CheckRunner {
   private active = new Map<string, ActiveRun>()
+  private queues = new Map<string, QueuedRun[]>()
+  private draining = new Set<string>()
   private outputs = new Map<string, Map<string, string>>()
   private listeners = new Set<CheckRunListener>()
+  private deleteListeners = new Set<CheckRunDeleteListener>()
+  private logListeners = new Map<string, Set<CheckLogChunkListener>>()
   private shutDown = false
 
   constructor(private readonly deps: CheckRunnerDeps) {}
@@ -231,18 +274,85 @@ export class CheckRunner {
     return () => this.listeners.delete(listener)
   }
 
+  subscribeDeleted(listener: CheckRunDeleteListener): () => void {
+    this.deleteListeners.add(listener)
+    return () => this.deleteListeners.delete(listener)
+  }
+
   current(dir: string): CheckRun | null {
     const active = this.active.get(path.resolve(dir))
     return active ? structuredClone(active.run) : null
   }
 
   getRun(pmRoot: string, runId: string): CheckRun | null {
-    for (const a of this.active.values()) if (a.run.id === runId) return structuredClone(a.run)
+    const active = this.activeById(runId)
+    if (active) return structuredClone(active.run)
+    const queued = this.queuedById(runId)
+    if (queued) return structuredClone(queued.run)
     return this.deps.store?.(pmRoot)?.get(runId) ?? null
   }
 
+  getRunWithTails(pmRoot: string, runId: string): CheckRunDetail | null {
+    const run = this.getRun(pmRoot, runId)
+    if (!run) return null
+    const store = this.deps.store?.(pmRoot)
+    const tails: Record<string, string> = store?.tails ? { ...store.tails(runId) } : {}
+    if (!store?.tails && store) {
+      for (const r of run.results) {
+        const tail = store.tail(runId, r.name)
+        if (tail !== null) tails[r.name] = tail
+      }
+    }
+    const remembered = this.outputs.get(runId)
+    if (remembered) {
+      for (const [name, text] of remembered) tails[name] = text
+    }
+    const inFlight = this.activeById(runId)?.liveLog
+    if (inFlight) tails[inFlight.name] = inFlight.log.toString()
+    return { run, tails }
+  }
+
+  /**
+   * Subscribe to pushed live output chunks for `runId` (optionally scoped to `checkName`).
+   * Registers the listener before capturing the buffer snapshot so no chunks slip in between.
+   */
+  subscribeLog(
+    pmRoot: string,
+    runId: string,
+    checkName: string | undefined,
+    listener: CheckLogChunkListener
+  ): { snapshot: string; unsubscribe: () => void } {
+    const wrapped: CheckLogChunkListener = checkName
+      ? (name, chunk) => {
+          if (name === checkName) listener(name, chunk)
+        }
+      : listener
+    let set = this.logListeners.get(runId)
+    if (!set) {
+      set = new Set()
+      this.logListeners.set(runId, set)
+    }
+    set.add(wrapped)
+    const fullSnapshot = checkName
+      ? (this.output(pmRoot, runId, checkName) ?? '')
+      : (this.log(pmRoot, runId) ?? '')
+    const snapshot =
+      fullSnapshot.length > LOG_SNAPSHOT_CAP
+        ? fullSnapshot.slice(fullSnapshot.length - LOG_SNAPSHOT_CAP)
+        : fullSnapshot
+    return {
+      snapshot,
+      unsubscribe: () => {
+        const current = this.logListeners.get(runId)
+        if (!current) return
+        current.delete(wrapped)
+        if (current.size === 0) this.logListeners.delete(runId)
+      }
+    }
+  }
+
   latestForCard(pmRoot: string, cardId: string): CheckRun | null {
-    return this.deps.store?.(pmRoot)?.latestForCard(cardId, 1)[0] ?? null
+    return this.list(pmRoot, { cardId, limit: 1 })[0] ?? null
   }
 
   output(pmRoot: string, runId: string, checkName: string): string | null {
@@ -260,55 +370,92 @@ export class CheckRunner {
 
   async wait(pmRoot: string, runId: string, ms: number): Promise<CheckRun | null> {
     const active = this.activeById(runId)
-    if (!active) return this.getRun(pmRoot, runId)
+    const queued = active ? undefined : this.queuedById(runId)
+    const done = active?.done ?? queued?.done
+    if (!done) return this.getRun(pmRoot, runId)
     let timer: ReturnType<typeof setTimeout> | undefined
     const timedOut = new Promise<null>((resolve) => (timer = setTimeout(() => resolve(null), ms)))
-    const settled = await Promise.race([active.done, timedOut])
+    const settled = await Promise.race([done, timedOut])
     clearTimeout(timer)
-    return settled ?? structuredClone(active.run)
+    return settled ?? this.getRun(pmRoot, runId)
   }
 
   latest(pmRoot: string, dir?: string | null): { cards: CheckRun[]; dir: CheckRun | null } {
     const byCard = new Map<string, CheckRun>()
     const inFlight = [...this.active.values()].map((a) => a.run).filter((r) => r.pmRoot === pmRoot)
+    const queued = [...this.queues.values()]
+      .flat()
+      .map((q) => q.run)
+      .filter((r) => r.pmRoot === pmRoot)
     const stored = this.deps.store?.(pmRoot)?.recent(CARD_RUNS_SCANNED) ?? []
 
-    for (const run of [...inFlight, ...stored]) {
+    for (const run of [...inFlight, ...queued, ...stored]) {
       if (run.cardId && !byCard.has(run.cardId)) byCard.set(run.cardId, structuredClone(run))
     }
     const resolved = dir ? path.resolve(dir) : null
     const inDir = resolved
-      ? (this.current(resolved) ?? this.deps.store?.(pmRoot)?.latestForDir(resolved, 1)[0] ?? null)
+      ? (this.current(resolved) ??
+        this.queuedForDir(resolved)[0] ??
+        this.deps.store?.(pmRoot)?.latestForDir(resolved, 1)[0] ??
+        null)
       : null
     return { cards: [...byCard.values()], dir: inDir }
   }
 
-  async run(req: CheckRunRequest): Promise<CheckRun> {
+  list(pmRoot: string, opts?: CheckRunListOptions): CheckRun[] {
+    const limit = opts?.limit ?? CARD_RUNS_SCANNED
+    const resolvedDir = opts?.dir ? path.resolve(opts.dir) : null
+    const matches = (r: CheckRun): boolean =>
+      r.pmRoot === pmRoot &&
+      (!opts?.cardId || r.cardId === opts.cardId) &&
+      (!resolvedDir || r.dir === resolvedDir)
+
+    const inFlight = [...this.active.values()].map((a) => a.run).filter(matches)
+    const queued = [...this.queues.values()]
+      .flat()
+      .map((q) => q.run)
+      .filter(matches)
+
+    const store = this.deps.store?.(pmRoot)
+    const fetchLimit = opts?.cardId && resolvedDir ? CARD_RUNS_SCANNED : limit
+    const stored = store
+      ? opts?.cardId
+        ? store.latestForCard(opts.cardId, fetchLimit).filter(matches)
+        : resolvedDir
+          ? store.latestForDir(resolvedDir, fetchLimit).filter(matches)
+          : store.recent(fetchLimit)
+      : []
+
+    const seen = new Set<string>()
+    const out: CheckRun[] = []
+    for (const run of [...inFlight, ...queued, ...stored]) {
+      if (seen.has(run.id)) continue
+      seen.add(run.id)
+      out.push(structuredClone(run))
+      if (out.length >= limit) break
+    }
+    return out
+  }
+
+  start(req: CheckRunRequest): CheckRunHandle {
     if (this.shutDown) throw new Error('Checks are shutting down with the app.')
-    const dir = path.resolve(req.dir)
-    const previous = this.active.get(dir)
-    if (previous) {
-      this.cancelActive(previous)
-      await previous.done
-    }
+    // Validate before enqueuing so an invalid call never disrupts an active or queued run.
     const checks = this.selectChecks(req)
-
-    const raced = this.active.get(dir)
-    if (raced) {
-      this.cancelActive(raced)
-      await raced.done
-    }
-
+    const dir = path.resolve(req.dir)
     const now = this.deps.now ?? Date.now
+    const isBusy =
+      this.active.has(dir) || this.draining.has(dir) || (this.queues.get(dir)?.length ?? 0) > 0
     const run: CheckRun = {
       id: newRunId(),
       dir,
       pmRoot: req.pmRoot,
       cardId: req.cardId ?? null,
       stage: req.stage ?? 'verify',
-      status: 'running',
+      status: isBusy ? 'queued' : 'running',
       sharedCheckout: req.sharedCheckout ?? (this.deps.isSharedCheckout ?? isMainCheckout)(dir),
       startedAt: now(),
+      ...(req.conversationId !== undefined && { conversationId: req.conversationId }),
+      ...(req.trigger !== undefined && { trigger: req.trigger }),
       results: checks.map((c) => ({
         name: c.name,
         command: c.command,
@@ -320,6 +467,117 @@ export class CheckRunner {
         failureCount: 0
       }))
     }
+    if (!isBusy) {
+      const active = this.startActive(dir, run, checks)
+      return { runId: run.id, done: active.done }
+    }
+    let resolve!: (r: CheckRun) => void
+    let reject!: (err: unknown) => void
+    const done = new Promise<CheckRun>((res, rej) => {
+      resolve = res
+      reject = rej
+    })
+    const entry: QueuedRun = { run, checks, shouldRun: req.shouldRun, done, resolve, reject }
+    let queue = this.queues.get(dir)
+    if (!queue) {
+      queue = []
+      this.queues.set(dir, queue)
+    }
+    queue.push(entry)
+    this.emit(run)
+    return { runId: run.id, done }
+  }
+
+  async run(req: CheckRunRequest): Promise<CheckRun> {
+    return this.start(req).done
+  }
+
+  cancel(dir: string, reason: CheckRunCancelReason = 'user'): boolean {
+    const active = this.active.get(path.resolve(dir))
+    if (!active || active.cancelled) return false
+    this.cancelActive(active, reason)
+    return true
+  }
+
+  cancelById(runId: string, reason: CheckRunCancelReason = 'user'): boolean {
+    const active = this.activeById(runId)
+    if (active) {
+      if (active.cancelled) return false
+      this.cancelActive(active, reason)
+      return true
+    }
+    for (const [dir, queue] of this.queues) {
+      const idx = queue.findIndex((q) => q.run.id === runId)
+      if (idx === -1) continue
+      const [entry] = queue.splice(idx, 1)
+      if (queue.length === 0) this.queues.delete(dir)
+      this.cancelQueuedEntry(entry, reason, true)
+      return true
+    }
+    return false
+  }
+
+  /**
+   * Remove a run from memory and persistent storage. If the run is still active or
+   * queued, cancels it first and suppresses its final persist/emit so it never reappears.
+   */
+  deleteRun(pmRoot: string, runId: string): boolean {
+    let removed = false
+    const active = this.activeById(runId)
+    if (active && active.run.pmRoot === pmRoot) {
+      active.deleted = true
+      if (!active.cancelled) this.cancelActive(active, 'user')
+      removed = true
+    }
+    for (const [dir, queue] of this.queues) {
+      const idx = queue.findIndex((q) => q.run.id === runId && q.run.pmRoot === pmRoot)
+      if (idx === -1) continue
+      const [entry] = queue.splice(idx, 1)
+      if (queue.length === 0) this.queues.delete(dir)
+      const now = this.deps.now ?? Date.now
+      entry.run.status = 'cancelled'
+      entry.run.cancelReason = 'user'
+      entry.run.finishedAt = now()
+      entry.run.durationMs = 0
+      for (const r of entry.run.results) r.status = 'cancelled'
+      entry.resolve(structuredClone(entry.run))
+      removed = true
+      break
+    }
+    if (this.outputs.delete(runId)) removed = true
+    this.logListeners.delete(runId)
+    if (this.deps.store?.(pmRoot)?.delete(runId)) removed = true
+    if (removed) this.emitDeleted({ pmRoot, runId })
+    return removed
+  }
+
+  shutdown(): void {
+    this.shutDown = true
+    for (const active of this.active.values()) this.cancelActive(active, 'shutdown')
+    for (const [dir, queue] of [...this.queues.entries()]) {
+      this.queues.delete(dir)
+      for (const entry of queue) this.cancelQueuedEntry(entry, 'shutdown', false)
+    }
+  }
+
+  private activeById(runId: string): ActiveRun | undefined {
+    for (const a of this.active.values()) if (a.run.id === runId) return a
+    return undefined
+  }
+
+  private queuedById(runId: string): QueuedRun | undefined {
+    for (const queue of this.queues.values()) {
+      const found = queue.find((q) => q.run.id === runId)
+      if (found) return found
+    }
+    return undefined
+  }
+
+  private queuedForDir(dir: string): CheckRun[] {
+    return (this.queues.get(dir) ?? []).map((q) => structuredClone(q.run))
+  }
+
+  private startActive(dir: string, run: CheckRun, checks: CheckDefinition[]): ActiveRun {
     const active: ActiveRun = {
       run,
       done: Promise.resolve(run),
@@ -331,29 +589,94 @@ export class CheckRunner {
     this.active.set(dir, active)
     active.done = this.execute(active, checks).finally(() => {
       if (this.active.get(dir) === active) this.active.delete(dir)
+      void this.drainQueue(dir)
     })
-    return active.done
+    return active
   }
 
-  cancel(dir: string): boolean {
-    const active = this.active.get(path.resolve(dir))
-    if (!active) return false
-    this.cancelActive(active)
-    return true
+  private removeQueued(dir: string, entry: QueuedRun): void {
+    const queue = this.queues.get(dir)
+    if (!queue) return
+    const idx = queue.indexOf(entry)
+    if (idx !== -1) queue.splice(idx, 1)
+    if (queue.length === 0) this.queues.delete(dir)
   }
 
-  shutdown(): void {
-    this.shutDown = true
-    for (const active of this.active.values()) this.cancelActive(active)
+  private cancelQueuedEntry(
+    entry: QueuedRun,
+    reason: CheckRunCancelReason,
+    persist: boolean
+  ): void {
+    const now = this.deps.now ?? Date.now
+    entry.run.status = 'cancelled'
+    entry.run.cancelReason = reason
+    entry.run.finishedAt = now()
+    entry.run.durationMs = 0
+    for (const r of entry.run.results) r.status = 'cancelled'
+    if (persist) this.persist(entry.run, new Map())
+    this.emit(entry.run)
+    this.logListeners.delete(entry.run.id)
+    entry.resolve(structuredClone(entry.run))
   }
 
-  private activeById(runId: string): ActiveRun | undefined {
-    for (const a of this.active.values()) if (a.run.id === runId) return a
-    return undefined
+  private async drainQueue(dir: string): Promise<void> {
+    if (this.draining.has(dir)) return
+    this.draining.add(dir)
+    try {
+      while (!this.active.has(dir)) {
+        const queue = this.queues.get(dir)
+        if (!queue || queue.length === 0) {
+          this.queues.delete(dir)
+          return
+        }
+        const next = queue[0]
+        if (this.shutDown) {
+          this.removeQueued(dir, next)
+          this.cancelQueuedEntry(next, 'shutdown', false)
+          continue
+        }
+        let ok = true
+        if (next.shouldRun) {
+          try {
+            ok = await next.shouldRun()
+          } catch (err) {
+            recordDiagnostic({
+              level: 'warn',
+              tag: 'checks',
+              msg: 'queued check pre-flight check failed; dropping run',
+              data: { runId: next.run.id, dir, error: serializeError(err) }
+            })
+            ok = false
+          }
+        }
+        // Cancelled or removed while awaiting shouldRun().
+        const currentQueue = this.queues.get(dir)
+        if (!currentQueue || currentQueue[0] !== next) continue
+        this.removeQueued(dir, next)
+        if (this.shutDown) {
+          this.cancelQueuedEntry(next, 'shutdown', false)
+          continue
+        }
+        if (!ok) {
+          // Stale verify run (e.g. card left In Review while queued): drop without persisting.
+          this.cancelQueuedEntry(next, 'superseded', false)
+          continue
+        }
+        const now = this.deps.now ?? Date.now
+        next.run.status = 'running'
+        next.run.startedAt = now()
+        const active = this.startActive(dir, next.run, next.checks)
+        active.done.then(next.resolve, next.reject)
+        return
+      }
+    } finally {
+      this.draining.delete(dir)
+    }
   }
 
-  private cancelActive(active: ActiveRun): void {
+  private cancelActive(active: ActiveRun, reason: CheckRunCancelReason): void {
     active.cancelled = true
+    active.cancelReason = reason
     active.summaryAbort.abort()
     active.stop?.()
   }
@@ -380,6 +703,23 @@ export class CheckRunner {
     return checks
   }
 
+  private emitLogChunk(runId: string, checkName: string, chunk: string): void {
+    const set = this.logListeners.get(runId)
+    if (!set || set.size === 0) return
+    for (const listener of [...set]) {
+      try {
+        listener(checkName, chunk)
+      } catch (err) {
+        recordDiagnostic({
+          level: 'warn',
+          tag: 'checks',
+          msg: 'log chunk listener threw',
+          data: { runId, check: checkName, error: serializeError(err) }
+        })
+      }
+    }
+  }
+
   private emit(run: CheckRun): void {
     if (this.listeners.size === 0) return
     const copy = structuredClone(run)
@@ -392,6 +732,22 @@ export class CheckRunner {
           tag: 'checks',
           msg: 'run listener threw',
           data: { error: serializeError(err) }
+        })
+      }
+    }
+  }
+
+  private emitDeleted(event: CheckRunDeletedEvent): void {
+    if (this.deleteListeners.size === 0) return
+    for (const listener of this.deleteListeners) {
+      try {
+        listener(event)
+      } catch (err) {
+        recordDiagnostic({
+          level: 'warn',
+          tag: 'checks',
+          msg: 'delete listener threw',
+          data: { runId: event.runId, error: serializeError(err) }
         })
       }
     }
@@ -443,27 +799,35 @@ export class CheckRunner {
       }
       result.status = 'running'
       result.startedAt = now()
-      this.emit(run)
+      if (!active.deleted) this.emit(run)
 
       await this.runCheck(active, check, result, logs)
 
       result.finishedAt = now()
       result.durationMs = result.finishedAt - (result.startedAt ?? result.finishedAt)
-      this.persist(run, logs)
-      this.emit(run)
+      if (!active.deleted) {
+        this.persist(run, logs)
+        this.emit(run)
+      }
       if (isFailedResult(result) && check.blocking === 'hard') stoppedBy = check.name
     }
 
     run.finishedAt = now()
     run.durationMs = run.finishedAt - run.startedAt
-    run.status = active.cancelled
-      ? 'cancelled'
-      : run.results.some(isFailedResult)
-        ? 'failed'
-        : 'passed'
+    if (active.cancelled) {
+      run.status = 'cancelled'
+      run.cancelReason = active.cancelReason ?? 'user'
+    } else {
+      run.status = run.results.some(isFailedResult) ? 'failed' : 'passed'
+    }
     run.digest = buildDigest(run)
-    this.persist(run, logs)
-    this.emit(run)
+    if (active.deleted) {
+      this.outputs.delete(run.id)
+    } else {
+      this.persist(run, logs)
+      this.emit(run)
+    }
+    this.logListeners.delete(run.id)
     return structuredClone(run)
   }
 
@@ -555,12 +919,29 @@ export class CheckRunner {
     let timedOut = false
     let spawnError: Error | null = null
     let hardKill: ReturnType<typeof setTimeout> | undefined
+    let exitSettler: ReturnType<typeof setTimeout> | undefined
+    let forceSettle: ReturnType<typeof setTimeout> | undefined
+    let settleChild!: (code: number | null) => void
+    let childSettled = false
+    const finishChild = (code: number | null): void => {
+      if (childSettled) return
+      childSettled = true
+      if (exitSettler) clearTimeout(exitSettler)
+      if (forceSettle) clearTimeout(forceSettle)
+      settleChild(code)
+    }
+
+    const graceMs = this.deps.killGraceMs ?? DEFAULT_KILL_GRACE_MS
     const kill = (): void => {
       killProcessGroup(child, 'SIGTERM')
-      hardKill ??= setTimeout(
-        () => killProcessGroup(child, 'SIGKILL'),
-        this.deps.killGraceMs ?? DEFAULT_KILL_GRACE_MS
-      )
+      hardKill ??= setTimeout(() => {
+        killProcessGroup(child, 'SIGKILL')
+        // On Windows, a lingering grandchild holding an inherited pipe can keep `close`
+        // from firing after the shell exits; close our ends and unblock cancellation.
+        child.stdout?.destroy()
+        child.stderr?.destroy()
+        forceSettle ??= setTimeout(() => finishChild(null), 500)
+      }, graceMs)
     }
     active.stop = kill
     const timeout = setTimeout(() => {
@@ -571,24 +952,39 @@ export class CheckRunner {
     child.stdout?.setEncoding('utf8')
     child.stderr?.setEncoding('utf8')
     child.stdout?.on('data', (chunk: string) => {
+      if (active.cancelled) return
       stdout.append(chunk)
       log.append(chunk)
+      this.emitLogChunk(run.id, check.name, chunk)
     })
     child.stderr?.on('data', (chunk: string) => {
+      if (active.cancelled) return
       stderr.append(chunk)
       log.append(chunk)
+      this.emitLogChunk(run.id, check.name, chunk)
     })
 
     const exitCode = await new Promise<number | null>((resolve) => {
+      settleChild = resolve
       child.once('error', (err) => {
         spawnError = err
-        resolve(null)
+        finishChild(null)
       })
-
-      child.once('close', (code) => resolve(code))
+      child.once('exit', (code) => {
+        if (!active.cancelled && !timedOut) return
+        // Give stdio a brief beat to flush, then destroy pipes if a grandchild holds them open.
+        exitSettler ??= setTimeout(() => {
+          child.stdout?.destroy()
+          child.stderr?.destroy()
+          finishChild(code)
+        }, 250)
+      })
+      child.once('close', (code) => finishChild(code))
     })
     clearTimeout(timeout)
     if (hardKill) clearTimeout(hardKill)
+    if (exitSettler) clearTimeout(exitSettler)
+    if (forceSettle) clearTimeout(forceSettle)
     active.stop = null
     flushLog()
     result.exitCode = exitCode

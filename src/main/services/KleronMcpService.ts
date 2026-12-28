@@ -145,6 +145,11 @@ function slog(event: string, meta?: Record<string, unknown>): void {
   recordDiagnostic({ level: 'info', tag: 'mcp:session', msg: event, data: { ...meta } })
 }
 
+function combineAbortSignals(a?: AbortSignal, b?: AbortSignal): AbortSignal | undefined {
+  if (a && b) return AbortSignal.any([a, b])
+  return a ?? b
+}
+
 function toCallToolResult(result: ToolResult, nudges: string[] = []): CallToolResult {
   const blocks: CallToolResult['content'] = [{ type: 'text', text: result.content }]
 
@@ -689,12 +694,15 @@ export class KleronMcpService {
       const body = await this.readJsonBody(req)
       this.noteMcpRequest(binding, body)
 
-      const mcp = this.buildServerFor(binding)
+      const requestAbort = new AbortController()
+      if (res.destroyed && !res.writableEnded) requestAbort.abort()
+      const mcp = this.buildServerFor(binding, requestAbort.signal)
       const transport = new StreamableHTTPServerTransport({
         sessionIdGenerator: undefined,
         enableJsonResponse: true
       })
       res.on('close', () => {
+        if (!res.writableEnded) requestAbort.abort()
         void transport.close()
         void mcp.close()
       })
@@ -782,7 +790,7 @@ export class KleronMcpService {
     }
   }
 
-  private buildServerFor(binding: McpSessionBinding): McpServer {
+  private buildServerFor(binding: McpSessionBinding, requestSignal?: AbortSignal): McpServer {
     const mcp = new McpServer({ name: 'kleron', version: app.getVersion() })
     const adapter = getAdapter(binding.brand)
     const root = toolRoot(binding)
@@ -803,22 +811,31 @@ export class KleronMcpService {
     })
     const ctx = this.toolContext(binding)
     for (const tool of KLERON_TOOLS) {
-      if (exposesKleronTool(tool, gateInput)) this.registerKleronTool(mcp, ctx, tool)
+      if (exposesKleronTool(tool, gateInput)) {
+        this.registerKleronTool(mcp, ctx, tool, requestSignal)
+      }
     }
     return mcp
   }
 
-  private registerKleronTool(mcp: McpServer, ctx: KleronToolContext, tool: KleronTool): void {
+  private registerKleronTool(
+    mcp: McpServer,
+    ctx: KleronToolContext,
+    tool: KleronTool,
+    requestSignal?: AbortSignal
+  ): void {
     mcp.registerTool(
       tool.name,
       { description: toolDescription(tool), inputSchema: tool.inputSchema },
-      async (args: Record<string, unknown>) => {
+      async (args: Record<string, unknown>, extra) => {
         const safeArgs = args ?? {}
-        const result = await tool.handler(safeArgs, ctx)
-        if (ctx.brand === 'antigravity') {
-          this.recordRecentToolResult(ctx.conversationId, tool.name, safeArgs, result)
+        const signal = combineAbortSignals(extra?.signal, requestSignal)
+        const callCtx: KleronToolContext = signal ? { ...ctx, signal } : ctx
+        const result = await tool.handler(safeArgs, callCtx)
+        if (callCtx.brand === 'antigravity') {
+          this.recordRecentToolResult(callCtx.conversationId, tool.name, safeArgs, result)
         }
-        const nudges = result.isError ? [] : await nudgeBlocks(tool, ctx)
+        const nudges = result.isError ? [] : await nudgeBlocks(tool, callCtx)
         return toCallToolResult(result, nudges)
       }
     )

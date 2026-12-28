@@ -120,6 +120,12 @@ import type { GitBranchList, GraphScope, RawGraphCommit } from '../gitGraph'
 import type { GitStatusResult } from '../gitHealth'
 import type { CatalogListResult } from '../httpAgentic'
 import type {
+  CheckCancelOptions,
+  CheckLogChunk,
+  CheckLogSnapshot,
+  CheckRunDeletedEvent,
+  CheckRunDetail,
+  CheckRunListOptions,
   CheckRunStart,
   CheckRunSummary,
   CheckRunsSnapshot,
@@ -764,7 +770,7 @@ export interface IpcInvokeMap {
   'kanban:deleteCard': (taskId: string) => boolean
   'kanban:getCardPath': (taskId: string) => string | null
   /** The `checks.json` the board banner offers; null when there is nothing to offer. */
-  'kanban:getChecksSuggestion': () => ChecksSuggestion | null
+  'kanban:getChecksSuggestion': (opts?: { ignoreDismissed?: boolean }) => ChecksSuggestion | null
   'kanban:setUpChecks': () => KanbanBoardSnapshot | null
   /** Stop offering checks for the visible project. */
   'kanban:dismissChecksSuggestion': () => void
@@ -780,8 +786,16 @@ export interface IpcInvokeMap {
   'checks:run': (start: CheckRunStart) => CheckRunSummary
   /** The run chips' start state: the newest run per card and in `dir`. */
   'checks:latest': (pmRoot: string, dir: string | null) => CheckRunsSnapshot
-  /** A run's log text for the read-only log tab; null for an unknown run. */
-  'checks:log': (pmRoot: string, runId: string) => string | null
+  'checks:cancel': (pmRoot: string, runId: string, opts?: CheckCancelOptions) => boolean
+  /** Moves the card of a cancelled or running verify run back to In Progress. */
+  'checks:kick-back': (pmRoot: string, runId: string) => boolean
+  /** In-flight and queued runs together with the saved history. */
+  'checks:list': (pmRoot: string, opts?: CheckRunListOptions) => CheckRunSummary[]
+  'checks:get': (pmRoot: string, runId: string) => CheckRunDetail | null
+  /** Cancels the run first if it is still active or queued. */
+  'checks:delete': (pmRoot: string, runId: string) => boolean
+  /** Returns the output so far; later chunks are pushed to this window. */
+  'checks:subscribe-log': (pmRoot: string, runId: string, checkName?: string) => CheckLogSnapshot
   'workstream:getSnapshot': () => WorkstreamSnapshot
 
   'workstream:list': () => Workstream[]
@@ -881,7 +895,7 @@ export interface IpcInvokeMap {
   }) => void | null
   /** Count one compaction on the chat; returns the new total, null when its space is gone. */
   'chat:recordCompaction': (conversationId: string) => number | null
-  /** Build a structured mid-chat agent handoff prefix from persisted messages and parts (WS73-2). */
+  /** Build a structured mid-chat agent handoff prefix from persisted messages and parts. */
   'chat:buildHandoffContext': (req: BuildHandoffRequest) => BuildHandoffResult
 
   'claudeStream:start': (opts: {
@@ -1174,6 +1188,7 @@ export interface IpcSendMap {
   'hub:dispatch-reply': (reply: HubDispatchReply) => void
   'squad:deliver-reply': (reply: SquadDeliverReply) => void
   'squad:mirror-reply': (reply: SquadMirrorReply) => void
+  'checks:unsubscribe-log': (runId: string) => void
   'app:close-ack': () => void
   'app:close-response': (proceed: boolean) => void
   'menu:set-spaces': (model: SpacesMenuModel) => void
@@ -1228,6 +1243,9 @@ export interface IpcEventMap {
   'checks:verify-chat': (event: VerifyChatEvent) => void
   /** A run started, or one of its checks changed state (the run chips). */
   'checks:run-changed': (run: CheckRunSummary) => void
+  'checks:run-deleted': (payload: CheckRunDeletedEvent) => void
+  /** Only sent to windows subscribed to the run. */
+  'checks:log-chunk': (payload: CheckLogChunk) => void
   'squad:deliver': (request: SquadDeliverRequest) => void
   'familiar:changed': (change: FamiliarChange) => void
   'settings:changed': (settings: Record<string, unknown>, overrideKeys: string[]) => void

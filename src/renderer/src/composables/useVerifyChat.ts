@@ -2,7 +2,7 @@
 // turn, queued behind a running turn so the owner can still interrupt. Stuck posts the three ways
 // out in that chat and sends nothing.
 
-import { verifyFollowUp, type VerifyChatEvent } from '@shared/checks'
+import { verifyFollowUp, verifyNoticeText, type VerifyChatEvent } from '@shared/checks'
 import type { ChatMessage } from '@renderer/types'
 import { useChatStore, type QueuedChatMessage } from '@renderer/stores/chat'
 import { notifyError } from '@renderer/utils/notifyError'
@@ -39,14 +39,36 @@ export function useVerifyChat(): void {
     await chat.persistMessage(event.conversationId, msg)
   }
 
+  async function postNotice(event: VerifyChatEvent): Promise<void> {
+    const msg: ChatMessage = {
+      id: crypto.randomUUID(),
+      role: 'system',
+      content: verifyNoticeText(event),
+      timestamp: new Date().toISOString()
+    }
+    await chat.hydrateConversation(event.conversationId)
+    chat.addMessageTo(event.conversationId, msg)
+    await chat.persistMessage(event.conversationId, msg)
+  }
+
   useIpcListener(window.api.onVerifyChat, (event: VerifyChatEvent) => {
-    const job = event.kind === 'stuck' ? postStuck(event) : bounce(event)
+    const job =
+      event.kind === 'bounce'
+        ? bounce(event)
+        : event.kind === 'stuck'
+          ? postStuck(event)
+          : postNotice(event)
     job.catch((error) =>
       notifyError({
-        title: `Couldn't send the failed checks for "${event.cardTitle}" to its chat`,
+        title:
+          event.kind === 'bounce' || event.kind === 'stuck'
+            ? `Couldn't send the failed checks for "${event.cardTitle}" to its chat`
+            : `Couldn't deliver check update for "${event.cardTitle}" to its chat`,
         error,
         description:
-          'The card is back in In Progress: open its chat and ask the agent to fix the checks.'
+          event.kind === 'bounce' || event.kind === 'stuck'
+            ? 'The card is back in In Progress: open its chat and ask the agent to fix the checks.'
+            : 'Open the Checks panel or card to inspect the run.'
       })
     )
   })

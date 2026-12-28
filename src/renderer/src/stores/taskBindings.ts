@@ -24,6 +24,22 @@ export const useTaskBindingsStore = defineStore('taskBindings', () => {
     return (worktreeId: string): TaskWorktreeBinding | undefined => index.get(worktreeId)
   })
 
+  const taskIdsForConversation = computed(() => {
+    const index = new Map<string, Set<string>>()
+    for (const b of bindings.value) {
+      if (!b.conversationId) continue
+      let set = index.get(b.conversationId)
+      if (!set) {
+        set = new Set()
+        index.set(b.conversationId, set)
+      }
+      set.add(b.taskId)
+    }
+    const empty = new Set<string>()
+    return (conversationId: string | null): ReadonlySet<string> =>
+      conversationId ? (index.get(conversationId) ?? empty) : empty
+  })
+
   const isBound = computed(
     () =>
       (taskId: string): boolean =>
@@ -108,6 +124,7 @@ export const useTaskBindingsStore = defineStore('taskBindings', () => {
     bindings,
     bindingForTask,
     bindingForWorktree,
+    taskIdsForConversation,
     isBound,
     load,
     bind,

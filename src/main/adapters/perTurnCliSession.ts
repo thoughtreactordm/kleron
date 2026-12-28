@@ -22,6 +22,7 @@ import type { AgentBrand, KleronMcpEndpoint } from '../../shared/adapters/types'
 import { STREAM_TERMINAL_PREFIX } from '../../shared/streamEvents'
 import { getAdditionalWorkspaceDirs } from '../services/projectState'
 import { openGateHook, type OpenGateHook } from '../services/gateHook'
+import { openChatShellCheckHook } from '../services/checks/shellCheckGuard'
 import { answerToolHook } from '../services/delegate/shellGate'
 import type { StreamSessionStartOpts, ClaudePermissionMode } from '../services/ClaudeStreamSession'
 
@@ -77,6 +78,8 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
   /** True when the prompt goes to stdin; false when `buildTurnArgs` carries it. */
   protected abstract readonly promptViaStdin: boolean
   protected readonly usesCliParser: boolean = true
+  /** Opt-in: interactive chats without a `toolGate` attach a fail-open C7 shell check hook. */
+  protected readonly attachChatShellHook: boolean = false
 
   /** Build argv for one turn (resume when `entry.resumeId` is set). */
   protected abstract buildTurnArgs(entry: E, prompt: string): string[]
@@ -175,8 +178,9 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
       idle: this.idleTimerFor(conversationId, terminalId)
     } as PerTurnSessionEntry as E
 
-    // Attached first and NOT best-effort: a gate that can't be set up fails
-    // the start, so no turn of a gated session ever spawns without its hook.
+    // Attached first and NOT best-effort for Familiar runs: a toolGate that can't
+    // be set up fails the start. Interactive chats opt in to a fail-open C7 shell
+    // check hook instead.
     const { toolGate } = opts
     if (toolGate) {
       entry.gateHook =
@@ -188,6 +192,15 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
         })) ?? undefined
       if (!entry.gateHook) throw new Error(`${this.brand} declares no gate hook`)
       entry.gateArgs = entry.gateHook.args
+    } else if (this.attachChatShellHook && (this.brand === 'openai' || this.brand === 'cursor')) {
+      entry.gateHook =
+        (await openChatShellCheckHook({
+          brand: this.brand,
+          conversationId,
+          projectRoot: opts.projectRoot,
+          cwd
+        })) ?? undefined
+      entry.gateArgs = entry.gateHook?.args ?? []
     }
 
     // Kleron MCP bridge — issued once for the session, reused on every turn's
@@ -277,7 +290,7 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
     const wrapped = wrapAgentSpawn(target, {
       role: this.brand,
       sessionKey: conversationId,
-      gated: Boolean(entry.gateHook)
+      gated: entry.gated
     })
     const proc = spawn(wrapped.command, wrapped.args, {
       cwd: entry.cwd,

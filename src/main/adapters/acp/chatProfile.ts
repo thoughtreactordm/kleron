@@ -144,6 +144,8 @@ export interface AcpChatProfile<P extends AcpProcess = AcpProcess> {
     sessionId(): string | undefined
     spawnEnv(): Record<string, string>
     log(event: string, meta?: Record<string, unknown>): void
+    /** Optional shell-check guard evaluated dynamically on every terminal/create (C7). */
+    checkShellCommand?(command: string): string | null
   }): AcpClientSide
   /**
    * A reply the agent sends as text when the model call failed (agy's
@@ -251,6 +253,13 @@ export interface AcpSessionDeps<P extends AcpProcess = AcpProcess> {
   }): boolean
   /** chat.allowAutoPermission. False turns a requested Auto into Default. */
   allowAutoPermission?(): boolean
+  /** Optional shell-check guard evaluated dynamically for client terminals (C7). */
+  checkShellCommand?(opts: {
+    conversationId: string
+    cwd: string
+    projectRoot?: string
+    command: string
+  }): string | null
   /** A conversation's child process is gone, for any reason (its terminals are already reaped). */
   onProcessExit?(conversationId: string): void
   /** A conversation's session was stopped for good; the listener revokes its MCP bridge. */

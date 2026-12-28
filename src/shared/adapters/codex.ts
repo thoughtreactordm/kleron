@@ -5,6 +5,7 @@ import {
   type ShellHookInvocation
 } from './types'
 import { codexTransport } from '../agentImages'
+import { isWindows } from '../platform'
 
 /**
  * No native interaction tools, so Kleron registers the `kleron_*` parity tools. MCP attaches via
@@ -79,6 +80,15 @@ export const CODEX_ADAPTER: KleronAgentAdapter = {
 }
 
 /**
+ * Codex runs `PreToolUse` hooks through PowerShell on Windows, where a command that starts with a
+ * quoted path fails unless the call operator `&` comes first.
+ */
+export function codexHookCommand(hook: ShellHookInvocation): string {
+  const cmd = hook.command('pretooluse-hook')
+  return isWindows() && cmd.startsWith('"') ? `& ${cmd}` : cmd
+}
+
+/**
  * Codex speaks Claude's PreToolUse wire: shell calls arrive as `Bash`, writes as `apply_patch` and
  * MCP calls as `mcp__<server>__<tool>`.
  */
@@ -86,7 +96,7 @@ export function codexHookOverride(hook: ShellHookInvocation): string[] {
   return [
     '-c',
     `hooks.PreToolUse=[{matcher=${JSON.stringify(hook.scope === 'tools' ? '*' : 'Bash')},` +
-      `hooks=[{type="command",command=${JSON.stringify(hook.command('pretooluse-hook'))},` +
+      `hooks=[{type="command",command=${JSON.stringify(codexHookCommand(hook))},` +
       `timeout=${GATE_HOOK_TIMEOUT_S}}]}]`
   ]
 }

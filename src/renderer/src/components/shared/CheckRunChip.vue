@@ -1,6 +1,6 @@
 <template>
   <!-- Run chip: a check run's state on a kanban card and in the bottom bar. Clicking it opens the
-       run's read-only log tab. -->
+       run in the Checks panel. -->
   <UTooltip
     :text="tooltip"
     disable-hoverable-content
@@ -16,8 +16,8 @@
       :size="size"
       class="cursor-pointer font-normal"
       :ui="{ leadingIcon: run.status === 'running' ? 'animate-spin' : undefined }"
-      :aria-label="`${label}: open the check log`"
-      @click.stop="openLog"
+      :aria-label="`${label}: open in Checks`"
+      @click.stop="openRun"
       @dblclick.stop
     />
   </UTooltip>
@@ -36,6 +36,7 @@ const props = withDefaults(defineProps<{ run: CheckRunSummary; size?: 'xs' | 'sm
 type ChipColor = 'info' | 'success' | 'error' | 'neutral'
 
 const LOOKS: Record<CheckRunSummary['status'], { color: ChipColor; icon: string }> = {
+  queued: { color: 'neutral', icon: 'i-tabler-clock' },
   running: { color: 'info', icon: 'i-tabler-loader-2' },
   passed: { color: 'success', icon: 'i-tabler-circle-check' },
   failed: { color: 'error', icon: 'i-tabler-circle-x' },
@@ -48,6 +49,8 @@ const failedCount = computed(() => props.run.checks.filter(isFailedResult).lengt
 
 const label = computed(() => {
   switch (props.run.status) {
+    case 'queued':
+      return 'Checks queued'
     case 'running':
       return 'Checks running'
     case 'passed':
@@ -66,15 +69,15 @@ const tooltip = computed(() =>
         `${c.name}: ${c.status}${c.durationMs !== undefined ? ` (${(c.durationMs / 1000).toFixed(1)}s)` : ''}`
     ),
     ...(props.run.sharedCheckout ? [SHARED_CHECKOUT_LABEL] : []),
-    'Click to open the log'
+    'Click to open Checks'
   ].join('\n')
 )
 
-function openLog(): void {
+function openRun(): void {
   try {
-    useChecksStore().openLog(props.run)
+    useChecksStore().openRun(props.run)
   } catch (error) {
-    notifyError({ title: "Couldn't open the check log", error })
+    notifyError({ title: "Couldn't open Checks", error })
   }
 }
 </script>

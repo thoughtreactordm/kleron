@@ -3,11 +3,13 @@ import { computed, reactive, ref } from 'vue'
 
 import type { ContextCard } from '@shared/contextCards'
 import { defaultHintFor, isCustomCardHint, resolveCardHint } from '@shared/contextCards'
+import { summarizeRun } from '@shared/checks'
 
 import { dockviewApi } from './dockviewApi'
 import { useChatRoutingStore } from './chat/routing'
 import { useSettingsStore } from './settings'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
+import { buildCheckRunContextCard } from '../utils/checkContextCard'
 import { kanbanCardPromptText } from '../utils/kanbanContextCard'
 import { notifyError } from '../utils/notifyError'
 import { isPopoutWindow, popoutHostPanelId } from '../utils/popout'
@@ -29,7 +31,8 @@ const LABEL_MAP: Record<string, string> = {
   'pasted-text': 'pasted text',
   'chat-excerpt': 'chat excerpt',
   entity: 'record',
-  'bug-report': 'bug report'
+  'bug-report': 'bug report',
+  'check-run': 'check run'
 }
 
 /**
@@ -189,6 +192,47 @@ export const useContextCardsStore = defineStore('contextCards', () => {
       pinned: true,
       hint: card.hint !== undefined ? card.hint : defaultHintFor(card.type)
     })
+
+    // Drag-dropped check runs carry summary text synchronously; hydrate structured failures on drop.
+    if (card.type === 'check-run' && card.source?.metadata?.needsDetail === true) {
+      const meta = card.source.metadata
+      const pmRoot = typeof meta.pmRoot === 'string' ? meta.pmRoot : null
+      const runId = typeof meta.runId === 'string' ? meta.runId : null
+      const cardTitle = typeof meta.cardTitle === 'string' ? meta.cardTitle : null
+      if (pmRoot && runId) {
+        void hydrateCheckRunCard(card.id, pmRoot, runId, cardTitle, tray)
+      }
+    }
+  }
+
+  async function hydrateCheckRunCard(
+    cardId: string,
+    pmRoot: string,
+    runId: string,
+    cardTitle: string | null,
+    tray?: TrayKey
+  ): Promise<void> {
+    if (typeof window === 'undefined' || typeof window.api?.checksGet !== 'function') return
+    try {
+      const detail = await window.api.checksGet(pmRoot, runId)
+      if (!detail) return
+      const existing = list(tray).find((c) => c.id === cardId)
+      if (!existing) return
+      const hydrated = buildCheckRunContextCard(summarizeRun(detail.run), {
+        cardTitle,
+        detail,
+        panelId: existing.source.panelId
+      })
+      existing.content = hydrated.content
+      existing.summary = hydrated.summary
+      existing.source = {
+        ...existing.source,
+        metadata: { ...existing.source.metadata, needsDetail: false }
+      }
+    } catch (err) {
+      // Summary content is already pinned as fallback; log and keep the card usable.
+      console.warn('[contextCards] failed to hydrate check run details', { runId }, err)
+    }
   }
 
   function remove(id: string, tray?: TrayKey): void {

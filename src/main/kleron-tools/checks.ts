@@ -16,12 +16,17 @@ const KEEP_WAITING =
   'Still running; nothing has failed yet. Call kleron_run_checks again with this runId to ' +
   'keep waiting. Do not run the checks in your shell.'
 
+const QUEUED_WAITING =
+  'Queued behind another check run in this folder. Call kleron_run_checks again with this runId to ' +
+  'keep waiting. Do not run the checks in your shell.'
+
 function runResult(run: CheckRun): string {
   return JSON.stringify({
     runId: run.id,
     status: run.status,
     checks: run.results.map((r) => ({ name: r.name, status: r.status })),
     ...(run.status === 'running' && { note: KEEP_WAITING }),
+    ...(run.status === 'queued' && { note: QUEUED_WAITING }),
     ...(run.status === 'failed' && run.digest && { digest: run.digest }),
     ...(run.sharedCheckout && { checkout: SHARED_CHECKOUT_LABEL })
   })
@@ -34,8 +39,9 @@ export const runChecks = defineTool({
     'worktree and get back a pass or fail per check, plus a short digest of what failed ' +
     '(file:line and the first error). Use this instead of running test suites, linters or ' +
     'type checkers in your shell: you never see raw output, only the digest. A run that ' +
-    'takes longer than ~45s returns { runId, status: "running" }; call again with that runId ' +
-    'to keep waiting. Starting a new run in the same folder cancels the one going.',
+    'takes longer than ~45s returns { runId, status: "running" | "queued" }; call again with ' +
+    'that runId to keep waiting. If another run is already active in this folder, this run ' +
+    'queues behind it in FIFO order.',
   inputSchema: {
     checks: z
       .array(z.string())
@@ -59,29 +65,36 @@ export const runChecks = defineTool({
       return run ? textResult(runResult(run)) : textResult(`No check run "${runId}".`, true)
     }
     const dir = ctx.cwd ?? checkoutDirOf(pmRoot)
-    const pending = checkRunner.run({
-      dir,
-      pmRoot,
-      cardId: resolveBoundTaskId(ctx),
-      stage,
-      only: checks
-    })
+    let handle: ReturnType<typeof checkRunner.start>
+    try {
+      handle = checkRunner.start({
+        dir,
+        pmRoot,
+        cardId: resolveBoundTaskId(ctx),
+        stage,
+        only: checks,
+        conversationId: ctx.conversationId,
+        trigger: 'tool'
+      })
+    } catch (err) {
+      // surfaced: no checks.json, an unknown check name, or the app quitting
+      return textResult(errMessage(err), true)
+    }
     let timer: ReturnType<typeof setTimeout> | undefined
     const timedOut = new Promise<null>((resolve) => (timer = setTimeout(resolve, WAIT_MS, null)))
     try {
-      const run = await Promise.race([pending, timedOut])
+      const run = await Promise.race([handle.done, timedOut])
       if (run) return textResult(runResult(run))
     } catch (err) {
-      // surfaced: no checks.json, an unknown check name, or the app quitting
       return textResult(errMessage(err), true)
     } finally {
       clearTimeout(timer)
     }
     // Still going: a late rejection only means the app quit under it.
-    pending.catch((err) => console.warn('[checks] run ended without a record', { dir }, err))
-    const live = checkRunner.current(dir)
+    handle.done.catch((err) => console.warn('[checks] run ended without a record', { dir }, err))
+    const live = checkRunner.getRun(pmRoot, handle.runId)
     return live
       ? textResult(runResult(live))
-      : textResult('The run was replaced by a newer one in this folder.', true)
+      : textResult('The check run ended without a record.', true)
   }
 })

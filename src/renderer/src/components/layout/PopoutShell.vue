@@ -96,6 +96,7 @@ import GlobalTooltip from '../GlobalTooltip.vue'
 
 import ChatPanel from '../panels/ChatPanel.vue'
 import TerminalPanel from '../panels/TerminalPanel.vue'
+import ChecksPanel from '../panels/checks/ChecksPanel.vue'
 import { AgentsPanel, FileExplorerPanel, GitPanel } from './panelBody'
 import HistoryPanel from '../panels/HistoryPanel.vue'
 import EditorPanel from '../panels/EditorPanel.vue'
@@ -113,6 +114,7 @@ const PANEL_COMPONENTS: Record<string, Component> = {
   explorer: FileExplorerPanel,
   chat: ChatPanel,
   terminal: TerminalPanel,
+  checks: ChecksPanel,
   agents: AgentsPanel,
   git: GitPanel,
   history: HistoryPanel,

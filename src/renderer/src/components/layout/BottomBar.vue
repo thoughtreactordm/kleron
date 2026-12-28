@@ -7,7 +7,7 @@
     <!-- Left: always-visible plan usage per signed-in provider. -->
     <BottomBarPlanUsage />
     <div class="ml-auto" />
-    <!-- The active repo's newest check run; opens its log. -->
+    <!-- The active repo's newest check run; opens Checks. -->
     <CheckRunChip
       v-if="checks.activeRepoRun"
       :run="checks.activeRepoRun"

@@ -58,9 +58,4 @@ export interface TerminalTab {
   manualTitle?: string
   /** Remote-control session URL detected from terminal output. */
   remoteControlUrl?: string
-  /**
-   * A read-only log tab: it shows a check run's log and has no PTY, so nothing spawns, takes input
-   * or gets killed. Always `exited`.
-   */
-  log?: { pmRoot: string; runId: string }
 }

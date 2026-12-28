@@ -6,6 +6,7 @@ import { currentPlatform } from './platform'
 export type ShortcutAction =
   | 'terminal.toggle'
   | 'terminal.newPanel'
+  | 'checks.toggle'
   | 'fileExplorer.toggle'
   | 'fileExplorer.toggleAlt'
   | 'explorer.toggleIgnoredFiles'
@@ -271,6 +272,7 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, PlatformShortcutDefault> 
   // On macOS, Cmd+` switches OS windows; match VS Code with physical Control+`.
   'terminal.toggle': { default: 'ctrl_`', mac: 'raw_ctrl_`' },
   'terminal.newPanel': { default: 'ctrl_k ctrl_t' },
+  'checks.toggle': { default: 'ctrl_shift_y' },
   'fileExplorer.toggle': { default: 'ctrl_b' },
   'fileExplorer.toggleAlt': { default: 'ctrl_shift_e' },
   'explorer.toggleIgnoredFiles': { default: 'ctrl_k ctrl_i' },

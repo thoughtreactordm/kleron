@@ -33,6 +33,7 @@ import { cachedAsyncPanel } from './panelLoaders'
 // pre-warm at boot when visibly active in the restored layout (see `panelLoaders.ts`), so restored
 // panels paint without a blank frame and unused heavy modules stay out of the boot chunk.
 const TerminalPanel = cachedAsyncPanel('terminalPanel')
+const ChecksPanel = cachedAsyncPanel('checksPanel')
 const HistoryPanel = cachedAsyncPanel('historyPanel')
 const EditorPanel = cachedAsyncPanel('editorPanel')
 const ProsePanel = cachedAsyncPanel('prosePanel')
@@ -53,6 +54,7 @@ export default {
     explorerPanel: FileExplorerPanel,
     chatPanel: ChatPanel,
     terminalPanel: TerminalPanel,
+    checksPanel: ChecksPanel,
     agentsPanel: AgentsPanel,
     gitPanel: GitPanel,
     historyPanel: HistoryPanel,

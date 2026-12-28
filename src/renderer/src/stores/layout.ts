@@ -2068,6 +2068,46 @@ export const useLayoutStore = defineStore('layout', () => {
     panel.api.setActive()
   }
 
+  /**
+   * Move a panel out of a narrow rail or slim group into another wider standard
+   * main-grid group (never the protected chat zone), or unpin it to its default
+   * main-grid slot when no other wider group exists. Returns true if moved.
+   */
+  function expandPanelToWiderGroup(panelId: string, minWidthPx = 0): boolean {
+    const api = dockviewApi.value
+    if (!api) return false
+    const panel = api.getPanel(panelId)
+    if (!panel || !panelCapabilitiesFor(api, panelId).movable) return false
+
+    const source = panel.group
+    const sourceWidth = source?.api.width || source?.element.getBoundingClientRect().width || 0
+    const zone = chatZoneGroup(api)
+    const candidates = api.groups
+      .filter((g) => g !== source && isMainGridGroup(g) && g !== zone && !g.header.hidden)
+      .map((g) => ({
+        group: g,
+        width: g.api.width || g.element.getBoundingClientRect().width || 0
+      }))
+      .sort((a, b) => b.width - a.width)
+
+    const wider =
+      candidates.find((c) => c.width >= minWidthPx && c.width > sourceWidth) ??
+      candidates.find((c) => c.width > sourceWidth)
+    if (wider) {
+      movePanelToGroup(panelId, wider.group.id)
+      persistLayout()
+      return true
+    }
+
+    if (source?.api.location.type === 'edge') {
+      unpinFromEdge(panelId)
+      persistLayout()
+      return true
+    }
+
+    return false
+  }
+
   function closeInstancePanel(id: string): void {
     const api = dockviewApi.value
     if (!api) return
@@ -2986,6 +3026,7 @@ export const useLayoutStore = defineStore('layout', () => {
     swapConversationPanel,
     closeInstancePanel,
     movePanelToGroup,
+    expandPanelToWiderGroup,
     addTerminalGroupPanel,
     focusPanel,
     cycleTab,

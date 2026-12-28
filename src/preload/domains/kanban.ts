@@ -1,4 +1,4 @@
-import { invokeIpc, onIpc } from '../ipc'
+import { invokeIpc, onIpc, sendIpc } from '../ipc'
 import type { DecisionTransportId } from '@shared/decision/types'
 import type {
   KanbanCardCreate,
@@ -13,6 +13,10 @@ import type {
 } from '@shared/kanban'
 import type { SpaceTag } from '@shared/spaces'
 import type {
+  CheckCancelOptions,
+  CheckLogChunk,
+  CheckRunDeletedEvent,
+  CheckRunListOptions,
   CheckRunStart,
   CheckRunSummary,
   VerifyChatEvent,
@@ -40,7 +44,8 @@ export const kanbanApi = {
     invokeIpc('kanban:moveCard', taskId, status, order),
   kanbanDeleteCard: (taskId: string) => invokeIpc('kanban:deleteCard', taskId),
   kanbanGetCardPath: (taskId: string) => invokeIpc('kanban:getCardPath', taskId),
-  kanbanGetChecksSuggestion: () => invokeIpc('kanban:getChecksSuggestion'),
+  kanbanGetChecksSuggestion: (opts?: { ignoreDismissed?: boolean }) =>
+    invokeIpc('kanban:getChecksSuggestion', opts),
   kanbanSetUpChecks: () => invokeIpc('kanban:setUpChecks'),
   kanbanDismissChecksSuggestion: () => invokeIpc('kanban:dismissChecksSuggestion'),
   kanbanGetStorageStatus: () => invokeIpc('kanban:getStorageStatus'),
@@ -57,9 +62,22 @@ export const kanbanApi = {
 
   checksRun: (start: CheckRunStart) => invokeIpc('checks:run', start),
   checksLatest: (pmRoot: string, dir: string | null) => invokeIpc('checks:latest', pmRoot, dir),
-  checksLog: (pmRoot: string, runId: string) => invokeIpc('checks:log', pmRoot, runId),
+  checksCancel: (pmRoot: string, runId: string, opts?: CheckCancelOptions) =>
+    invokeIpc('checks:cancel', pmRoot, runId, opts),
+  checksKickBack: (pmRoot: string, runId: string) => invokeIpc('checks:kick-back', pmRoot, runId),
+  checksList: (pmRoot: string, opts?: CheckRunListOptions) =>
+    invokeIpc('checks:list', pmRoot, opts),
+  checksGet: (pmRoot: string, runId: string) => invokeIpc('checks:get', pmRoot, runId),
+  checksDelete: (pmRoot: string, runId: string) => invokeIpc('checks:delete', pmRoot, runId),
+  checksSubscribeLog: (pmRoot: string, runId: string, checkName?: string) =>
+    invokeIpc('checks:subscribe-log', pmRoot, runId, checkName),
+  checksUnsubscribeLog: (runId: string) => sendIpc('checks:unsubscribe-log', runId),
   onCheckRunChanged: (callback: (run: CheckRunSummary) => void): (() => void) =>
     onIpc('checks:run-changed', callback),
+  onCheckRunDeleted: (callback: (payload: CheckRunDeletedEvent) => void): (() => void) =>
+    onIpc('checks:run-deleted', callback),
+  onCheckLogChunk: (callback: (payload: CheckLogChunk) => void): (() => void) =>
+    onIpc('checks:log-chunk', callback),
 
   // Workstream registry in `.kleron/workstreams.json`.
   workstreamGetSnapshot: () => invokeIpc('workstream:getSnapshot'),

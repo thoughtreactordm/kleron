@@ -102,6 +102,8 @@ describe('contextCards — pinned kanban cards', () => {
     expect(out).not.toContain('…')
     expect(out).toContain('Status: In Progress')
     expect(out).toContain('Id: WS27-1')
+    expect(out).toContain('kleron_run_checks')
+    expect(out).toContain('kleron_task_in_review')
   })
 
   it('intentRequest includes default intents, for a send with nothing typed', () => {

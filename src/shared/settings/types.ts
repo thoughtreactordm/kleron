@@ -647,6 +647,8 @@ export interface SettingsSchema {
   'kanban.inspectorBodySplitSize': number
   'kanban.suggestChecks': boolean
   'kanban.checksSuggestionDismissed': string[]
+  /** Block configured `.kleron/checks.json` commands in the agent's shell while working a card */
+  'kanban.blockShellChecks': boolean
   /** Default git storage mode for newly initialized boards. */
   'kanban.defaultBoardStorage': KanbanBoardStorage
   /** Projects whose "Keep this board local?" migration banner was dismissed */
@@ -1005,7 +1007,7 @@ export interface SettingMetadata {
    */
   secret?: boolean
   /**
-   * How this key behaves across experience modes (WS24). Required on feature
+   * How this key behaves across experience modes. Required on feature
    * flags (`*.enabled`, `panels.enabled.*`, `chat.allow*`, `chat.show*`) —
    * see the governance test in `__tests__/modes.test.ts`.
    */

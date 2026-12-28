@@ -162,6 +162,8 @@ export interface KiroClientToolsOptions {
   approvals: KiroApprovals
   spawnEnv(): Record<string, string>
   log(event: string, meta?: Record<string, unknown>): void
+  /** Optional shell-check guard evaluated dynamically on every terminal/create (C7). */
+  checkShellCommand?(command: string): string | null
   /** Test seam. */
   spawnShell?: KiroShellSpawn
 }
@@ -287,6 +289,8 @@ export class KiroClientTools {
       'Kiro'
     )
     if (!decision.allow) return fail(decision.reason)
+    const checkRefusal = this.opts.checkShellCommand?.(command)
+    if (checkRefusal) return fail(checkRefusal)
     if (!this.opts.approvals.consume(command)) return fail(unapprovedCommandReason(command))
     const cwd = decision.path
 

@@ -6,6 +6,8 @@ import { shellHookScriptSource } from '../../../services/delegate/shellGate'
 import {
   CODEX_SESSION_HOOK_KEY,
   findKleronHook,
+  isCodexSessionHookKey,
+  requireTrustedKleronHook,
   trustOverride,
   verifyGateScript
 } from '../hookTrust'
@@ -56,6 +58,40 @@ describe('findKleronHook', () => {
     expect(findKleronHook(list(user), expected)).toBeNull()
     expect(findKleronHook({ data: [] }, expected)).toBeNull()
     expect(findKleronHook(null, expected)).toBeNull()
+  })
+  it('accepts Windows drive-prefixed session-flag hook keys', () => {
+    const winKey = 'C:\\<session-flags>\\config.toml:pre_tool_use:0:0'
+    expect(isCodexSessionHookKey(winKey)).toBe(true)
+    expect(isCodexSessionHookKey('D:\\<session-flags>\\config.toml:pre_tool_use:1:0')).toBe(false)
+    expect(findKleronHook(list({ ...ours, key: winKey }), expected)).toEqual({
+      key: winKey,
+      hash: HASH,
+      trusted: false
+    })
+    expect(trustOverride({ key: winKey, hash: HASH })).toEqual([
+      '-c',
+      `hooks.state={${JSON.stringify(winKey)}={trusted_hash="${HASH}"}}`
+    ])
+  })
+})
+
+describe('requireTrustedKleronHook', () => {
+  it('returns the hook when trusted', () => {
+    expect(requireTrustedKleronHook(list({ ...ours, trustStatus: 'trusted' }), expected)).toEqual({
+      key: CODEX_SESSION_HOOK_KEY,
+      hash: HASH,
+      trusted: true
+    })
+  })
+
+  it('throws on untrusted or missing hook by default (fail-closed)', () => {
+    expect(() => requireTrustedKleronHook(list(ours), expected)).toThrow('trust')
+    expect(() => requireTrustedKleronHook(list(user), expected)).toThrow('trust')
+  })
+
+  it('returns null without throwing when failOpen is true', () => {
+    expect(requireTrustedKleronHook(list(ours), expected, { failOpen: true })).toBeNull()
+    expect(requireTrustedKleronHook(list(user), expected, { failOpen: true })).toBeNull()
   })
 })
 

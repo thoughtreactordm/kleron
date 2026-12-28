@@ -88,6 +88,7 @@ const MENU_ACTION_CATEGORY: Record<MenuOwnedActionId, CommandCategory> = {
   'view:explorer': 'Panels',
   'view:agents': 'Panels',
   'view:terminal': 'Panels',
+  'view:checks': 'Panels',
   'view:chat': 'Panels',
   'view:prose': 'Panels',
   'view:git': 'Panels',
@@ -128,6 +129,7 @@ const MENU_ACTION_ICON: Partial<Record<MenuOwnedActionId, string>> = {
   'view:explorer': 'i-tabler-binary-tree',
   'view:agents': 'i-tabler-robot',
   'view:terminal': 'i-tabler-terminal-2',
+  'view:checks': 'i-tabler-shield-check',
   'view:prose': 'i-tabler-feather',
   'view:git': 'i-tabler-git-branch',
   'view:history': 'i-tabler-git-fork',
@@ -967,6 +969,12 @@ const KANBAN_SEEDS: CommandSeed[] = [
     icon: 'i-tabler-shield-check'
   },
   {
+    id: 'checks:generate',
+    label: 'Generate Checks with Agent',
+    category: 'Kanban',
+    icon: 'i-tabler-sparkles'
+  },
+  {
     id: 'kanban:open-board',
     label: 'Open Kanban Board',
     category: 'Kanban',
@@ -1683,6 +1691,7 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   'view:explorer': 'fileExplorer.toggle',
   'view:agents': 'agents.toggle',
   'view:terminal': 'terminal.toggle',
+  'view:checks': 'checks.toggle',
   'view:prose': 'prose.toggle',
   'view:git': 'git.toggle',
   'view:history': 'history.toggle',

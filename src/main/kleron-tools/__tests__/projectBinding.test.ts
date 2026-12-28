@@ -243,6 +243,8 @@ describe('bound nudge', () => {
 
     expect(blocks).toHaveLength(1)
     expect(blocks[0]).toContain('Nudge source')
+    expect(blocks[0]).toContain('kleron_run_checks')
+    expect(blocks[0]).toContain('kleron_task_in_review')
     expect((await call(taskStatus, {}, c)).bound).toBe(true)
   })
 })

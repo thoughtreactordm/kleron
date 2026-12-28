@@ -12,6 +12,7 @@ import { resolveAgentCwd } from '../../util/resolveCwd'
 import { SessionRegistry, type IdleTimer, type SessionEntryBase } from '../sessionLifecycle'
 import { broadcast, queueBroadcast } from '../../services/windowBroadcast'
 import { kleronMcpInteractionBroker } from '../../services/KleronMcpInteractionBroker'
+import { checkBlockedShellCommand } from '../../services/checks/shellCheckGuard'
 import {
   gatedRunDecision,
   requestKleronDecision,
@@ -1025,6 +1026,24 @@ export class HttpAgenticSession {
       // Self-gating, self-emitting — the handler owns its rich-UI events; we just
       // thread the context and return the result text for the model's history.
       return dispatchKleronTool(toolName, input, this.kleronCtx(entry))
+    }
+
+    // Block configured project checks in-process before the permission card so the user
+    // is never prompted for a command the check guard immediately refuses (C7).
+    if (tool?.surface === 'shell-cmd' && !entry.toolGate) {
+      const command = typeof input.command === 'string' ? input.command : undefined
+      if (command) {
+        const refusal = checkBlockedShellCommand({
+          command,
+          conversationId: entry.conversationId,
+          projectRoot: toolRoot(entry),
+          cwd: entry.cwd
+        })
+        if (refusal) {
+          this.emitToolResult(entry, call.id, refusal, true)
+          return { content: refusal, isError: true }
+        }
+      }
     }
 
     // Mutating tools gate FIRST so a denied tool never shows a misleading

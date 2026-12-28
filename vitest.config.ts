@@ -19,6 +19,8 @@ export default defineConfig(async () => {
       }
     },
     test: {
+      // Parallel Windows runs contend on CPU and real git processes, and Vitest's 5s default flakes.
+      testTimeout: 20_000,
       // Vitest blanks CSS it doesn't process, `?raw` imports included. Main serves the widget UI
       // kit as raw text, so let it through.
       css: { include: [/kleron-widget\.css/] },

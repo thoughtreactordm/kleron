@@ -8,6 +8,7 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import { useChatStore } from '@renderer/stores/chat'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { useKickoff } from '../useKickoff'
+import { useChecksSetup } from '../useChecksSetup'
 import { useKanbanSidePanel } from '../useKanbanSidePanel'
 import { useKanbanCardActions } from '../useKanbanCardActions'
 import { useCommandPaletteStore } from '@renderer/stores/commandPalette'
@@ -23,6 +24,7 @@ export function useKanbanCommands(): void {
   const chatStore = useChatStore()
   const contextCardsStore = useContextCardsStore()
   const { kickoffCard } = useKickoff()
+  const { generateChecksWithAgent } = useChecksSetup()
   const sidePanel = useKanbanSidePanel()
   const { createCardBranch, copyCardBranchName, copyCardPrMeta, copyWorkstreamStatusSummary } =
     useKanbanCardActions()
@@ -56,6 +58,12 @@ export function useKanbanCommands(): void {
 
   // `runAndReport` reports its own failures.
   registerAction('checks:run', () => void useChecksStore().runAndReport())
+
+  // generateChecksWithAgent reports its own failures.
+  registerAction('checks:generate', () => {
+    if (noProject()) return
+    void generateChecksWithAgent()
+  })
 
   registerAction('palette:kanban', () => {
     palette.open('kanban')

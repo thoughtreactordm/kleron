@@ -873,7 +873,7 @@ describe('AgyAcpChat edit approvals', () => {
     let closed = 0
     const h = (current = harness([scripted({ setConfig: 1 })], {
       attachEditHook: async (opts) => {
-        expect(opts).toMatchObject({ conversationId: 'c', cwd: EDIT_CWD })
+        expect(opts).toMatchObject({ conversationId: 'c', cwd: EDIT_CWD, projectRoot: '/pm/root' })
         mode = opts.mode
         return {
           env: { KLERON_SHELL_GATE_URL: 'http://127.0.0.1:1/gate/t' },
@@ -881,7 +881,7 @@ describe('AgyAcpChat edit approvals', () => {
         }
       }
     }))
-    await h.chat.start({ conversationId: 'c', cwd: EDIT_CWD })
+    await h.chat.start({ conversationId: 'c', cwd: EDIT_CWD, projectRoot: '/pm/root' })
     expect(h.spawned[0].opts.env).toMatchObject({
       KLERON_SHELL_GATE_URL: 'http://127.0.0.1:1/gate/t',
       GEMINI_API_KEY: undefined

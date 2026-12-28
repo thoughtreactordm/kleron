@@ -17,6 +17,8 @@ export type ContextCardType =
   | 'entity'
   /** Scrubbed diagnostics snapshot attached to a Bug Report chat. */
   | 'bug-report'
+  /** A project check run (Checks panel row) pinned as concise context. */
+  | 'check-run'
 
 /**
  * Per-type default intent for pinned context cards. Shown as an editable hint chip; silent on send
@@ -35,7 +37,8 @@ export const CARD_INTENT_DEFAULTS: Record<ContextCardType, string> = {
   insight: 'reference this',
   'widget-output': 'reference this',
   entity: 'reference this',
-  'bug-report': 'draft a bug report'
+  'bug-report': 'draft a bug report',
+  'check-run': 'fix this'
 }
 
 export interface ContextCardSource {
