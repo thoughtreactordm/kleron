@@ -242,6 +242,8 @@ const displayStep = computed(() => cleanScaledNumber(resolvedStep.value * scale.
 
 const editingSliderInput = ref(false)
 const sliderDraft = ref('')
+/** What Escape puts back: typing already saves values within bounds. */
+let valueBeforeEdit = 0
 
 const sliderInputText = computed(() => {
   if (editingSliderInput.value) return sliderDraft.value
@@ -290,6 +292,7 @@ function clampNumber(value: number): number {
 
 function onSliderInputFocus(): void {
   editingSliderInput.value = true
+  valueBeforeEdit = numericValue.value
   sliderDraft.value = formatSettingNumber(
     numericValue.value * scale.value,
     undefined,
@@ -299,6 +302,8 @@ function onSliderInputFocus(): void {
 
 function onSliderInputTyping(raw: string | number): void {
   const text = String(raw)
+  // Enter ends an edit but keeps the focus.
+  if (!editingSliderInput.value) valueBeforeEdit = numericValue.value
   editingSliderInput.value = true
   sliderDraft.value = text
   if (text.trim() === '') return
@@ -326,6 +331,9 @@ function commitSliderInput(): void {
 }
 
 function cancelSliderInput(event: KeyboardEvent): void {
+  if (editingSliderInput.value && numericValue.value !== valueBeforeEdit) {
+    commitValue(valueBeforeEdit)
+  }
   editingSliderInput.value = false
   ;(event.target as HTMLElement | null)?.blur()
 }
