@@ -236,9 +236,9 @@ it('resumes legacy history, journals reloads and rejects stale completions and d
       ]
     }
   })
-  await vi.waitFor(() => expect(journal.has(terminal)).toBe(true))
+  await vi.waitFor(() => expect(journal.activeTurn(terminal)).not.toBeNull())
   child.emit('exit', 1)
-  expect(journal.has(terminal)).toBe(false)
+  expect(journal.activeTurn(terminal)).toBeNull()
   expect(session.isAlive('legacy')).toBe(false)
   expect(sent.filter((x) => x.method === 'turn/start')).toHaveLength(2)
 })

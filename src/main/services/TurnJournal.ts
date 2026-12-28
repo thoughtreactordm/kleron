@@ -114,10 +114,6 @@ export class TurnJournal {
     return this.entries.get(terminalId)?.truncated === true
   }
 
-  has(terminalId: string): boolean {
-    return this.entries.has(terminalId)
-  }
-
   forget(terminalId: string): void {
     this.entries.delete(terminalId)
   }

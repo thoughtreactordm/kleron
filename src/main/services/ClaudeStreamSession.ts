@@ -816,10 +816,6 @@ export class ClaudeStreamSessionService {
     return this.sessions.isAlive(conversationId)
   }
 
-  getSessionId(conversationId: string): string | undefined {
-    return this.sessions.get(conversationId)?.sessionId
-  }
-
   stopAll(): void {
     for (const conversationId of this.sessions.ids()) this.stop(conversationId, 'app-quit')
   }

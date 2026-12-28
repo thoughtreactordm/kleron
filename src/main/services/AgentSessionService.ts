@@ -74,7 +74,6 @@ interface AgentSessionImpl {
   respondToPermission(conversationId: string, decision: PermissionDecision): boolean
   stop(conversationId: string, reason: SessionStopReason): void
   isAlive(conversationId: string): boolean
-  getSessionId(conversationId: string): string | undefined
   /** Asked to resume a session its CLI no longer has, so it started empty. */
   lostResume?(conversationId: string): boolean
   /** Hand the turn in flight an owner instruction (`steerBetweenTools`); false when it can't. */
@@ -262,10 +261,6 @@ export class AgentSessionService {
 
   isAlive(conversationId: string): boolean {
     return this.resolve(conversationId)?.isAlive(conversationId) ?? false
-  }
-
-  getSessionId(conversationId: string): string | undefined {
-    return this.resolve(conversationId)?.getSessionId(conversationId)
   }
 
   lostResume(conversationId: string): boolean {

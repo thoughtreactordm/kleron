@@ -1255,14 +1255,6 @@ export class HttpAgenticSession {
     return this.sessions.isAlive(conversationId)
   }
 
-  /**
-   * A gated run's session id (its kept history's key). Chats have none: the
-   * endpoints are stateless and multi-turn is replay.
-   */
-  getSessionId(conversationId: string): string | undefined {
-    return this.sessions.get(conversationId)?.sessionId
-  }
-
   /** Asked to resume a history this process no longer has, so it started empty. */
   lostResume(conversationId: string): boolean {
     return this.sessions.get(conversationId)?.lostResume ?? false
