@@ -166,6 +166,7 @@ import { ref, computed, nextTick } from 'vue'
 import type { TabsItem } from '@nuxt/ui'
 import type { TerminalTab as TerminalTabType } from '@renderer/types/terminal'
 import { useTerminalStore } from '@renderer/stores/terminal'
+import { isMac } from '@shared/platform'
 import { TERMINAL_TAB_MIME, type TerminalTabDragPayload } from '@shared/terminalDnd'
 import TerminalTab from './TerminalTab.vue'
 import PanelHeader from './panels/_shared/PanelHeader.vue'
@@ -228,6 +229,8 @@ function onTabF2(e: KeyboardEvent): void {
 }
 
 function onTabDeleteKey(e: KeyboardEvent): void {
+  // Vue's `.delete` also matches Backspace, which only a Mac keyboard labels "delete".
+  if (e.key === 'Backspace' && !isMac()) return
   const id = focusedTabId(e)
   if (!id) return
   e.preventDefault()
