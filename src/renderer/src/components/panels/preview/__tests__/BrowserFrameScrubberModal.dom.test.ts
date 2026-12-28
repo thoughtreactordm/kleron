@@ -51,3 +51,19 @@ describe('frame scrubber arrow keys', () => {
     expect(frame()).toBe('2')
   })
 })
+
+describe('frame scrubber Space key', () => {
+  function pressSpace(el: Element): KeyboardEvent {
+    const event = new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true })
+    el.dispatchEvent(event)
+    return event
+  }
+
+  it('is left to a focused button and toggles playback elsewhere', () => {
+    const discard = [...document.querySelectorAll('button')].find((b) =>
+      b.textContent?.includes('Discard')
+    )!
+    expect(pressSpace(discard).defaultPrevented).toBe(false)
+    expect(pressSpace(document.body).defaultPrevented).toBe(true)
+  })
+})

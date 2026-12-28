@@ -832,7 +832,7 @@ function handleKeydown(event: KeyboardEvent): void {
   } else if (event.key === 'ArrowRight') {
     event.preventDefault()
     stepFrame(event.shiftKey ? 5 : 1)
-  } else if (event.key === ' ') {
+  } else if (event.key === ' ' && !target?.closest('button')) {
     event.preventDefault()
     togglePlay()
   } else if (event.key === 'Home') {
