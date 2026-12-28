@@ -967,9 +967,6 @@ export interface IpcInvokeMap {
     opts: EnsureSttOptions
   }) => { ok: true } | { ok: false; error: { type: string; message: string } }
 
-  'formatter:resolveConfig': () => {
-    biome: Record<string, unknown> | null
-  }
   'formatter:prettier-format': (payload: {
     source: string
     filePath: string

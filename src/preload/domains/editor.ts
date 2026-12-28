@@ -14,7 +14,6 @@ import type {
 } from '@shared/lsp'
 
 export const editorApi = {
-  formatterResolveConfig: () => invokeIpc('formatter:resolveConfig'),
   formatterPrettierFormat: (source: string, filePath: string) =>
     invokeIpc('formatter:prettier-format', { source, filePath }),
   formatterBiomeFormat: (source: string, languageId: string, filePath?: string) =>
