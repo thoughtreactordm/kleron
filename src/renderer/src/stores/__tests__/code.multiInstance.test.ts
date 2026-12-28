@@ -466,4 +466,16 @@ describe('editor — review an outside change in place', () => {
     expect(restored.content).toBe('mine, edited')
     expect(restored.isDirty).toBe(false)
   })
+
+  it('opening another diff of the file leaves the review and its unsaved text alone', () => {
+    const tabId = code.openFile('/b.ts', 'mine', 'typescript')
+    code.markDirty(tabId, 'mine, edited')
+    const reviewId = code.reviewInPlace(tabId, 'theirs', 'mine, edited', 'theirs')!
+
+    const gitDiff = code.openDiff('/b.ts', 'HEAD', 'theirs', { modifiedFromDisk: true })
+
+    expect(gitDiff).not.toBe(reviewId)
+    expect(code.getDiffTab(reviewId)!.modified).toBe('mine, edited')
+    expect(code.openDiff('/b.ts', 'HEAD', 'theirs')).toBe(gitDiff)
+  })
 })
