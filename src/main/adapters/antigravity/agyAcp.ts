@@ -110,9 +110,8 @@ export function agySubscriptionRefusal(tier: AgyTier): string {
   const plan = tier.name ? ` (${tier.name})` : ''
   return (
     `agy started this session on your Google subscription${plan}, not the Gemini API key or ` +
-    "Vertex sign-in, so Kleron stopped it: Antigravity's terms don't allow delegates on a " +
-    'subscription. Check the key in Settings → Providers → Antigravity (or your Vertex ' +
-    'credentials), then retry.'
+    'Vertex sign-in you chose, so Kleron stopped it. Check the key in Settings → Providers → ' +
+    'Antigravity (or your Vertex credentials), then retry.'
   )
 }
 
