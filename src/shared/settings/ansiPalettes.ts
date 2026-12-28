@@ -179,9 +179,6 @@ const ANSI_PALETTES_LIGHT: Record<string, AnsiPalette> = {
   dracula: draculaLight
 }
 
-/** Dark variants — the historical export. Prefer `resolveAnsiPalette`. */
-export const ANSI_PALETTES: Record<string, AnsiPalette> = ANSI_PALETTES_DARK
-
 export function resolveAnsiPalette(id: string, isLight = false): AnsiPalette {
   const table = isLight ? ANSI_PALETTES_LIGHT : ANSI_PALETTES_DARK
   return table[id] ?? table['default']
