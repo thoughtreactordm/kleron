@@ -343,6 +343,8 @@ function initXterm(): void {
   settingsWatcherStop = watchEffect(() => {
     localTerm.options.fontFamily = settingsStore.get('terminal.fontFamily')
     localTerm.options.fontSize = settingsStore.get('terminal.fontSize')
+    // A new cell size changes how many columns and rows fit.
+    nextTick(() => fitWhenReady())
     localTerm.options.cursorBlink = settingsStore.get('terminal.cursorBlink')
     localTerm.options.cursorStyle = settingsStore.get('terminal.cursorStyle')
     localTerm.options.scrollback = settingsStore.get('terminal.scrollback')
