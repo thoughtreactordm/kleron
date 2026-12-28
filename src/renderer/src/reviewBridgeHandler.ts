@@ -44,20 +44,21 @@ async function queueFilesForReview(
 ): Promise<void> {
   const reviewStore = useReviewStore()
   let leftOut = 0
+  let firstTabId: string | null = null
   for (const { filepath, absPath } of files) {
     const sides = await loadSides({ absPath, filepath, baseRef, fallbackRef })
     if (sides === 'too-large') leftOut++
     if (!sides || sides === 'too-large') continue
-    reviewStore.openDiff({
+    const tabId = reviewStore.openDiff({
       filepath: absPath,
       title: filepath.split(/[/\\]/).pop()!,
       language: languageFromExt(filepath),
       ...sides
     })
+    firstTabId ??= tabId
   }
   notifyLeftOutOfReview(leftOut)
 
-  const firstTabId = reviewStore.tabs[0]?.id ?? null
   if (firstTabId) reviewStore.setActive(firstTabId)
 }
 
