@@ -26,6 +26,7 @@ export function createConversations(c: ConversationsContext) {
     _spaceConvId,
     agentActivity,
     agentCommands,
+    clearPermissions,
     closedSpaceConvIds,
     convSpace,
     convStates,
@@ -348,6 +349,7 @@ export function createConversations(c: ConversationsContext) {
     agentActivity.delete(conversationId)
     agentCommands.delete(conversationId)
     conversationTasks.delete(conversationId)
+    clearPermissions(conversationId)
     // Otherwise the deleted session's `sessionStartedAt` lingers in the usage
     // store and the HUD timer keeps ticking from it under a fresh chat.
     useUsageStore().clearForConversation(conversationId)
