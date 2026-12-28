@@ -7,8 +7,7 @@ describe('panelCapabilities', () => {
       closable: false,
       movable: false,
       pinnable: false,
-      poppable: false,
-      acceptsTabs: false
+      poppable: false
     })
   })
 
@@ -17,8 +16,7 @@ describe('panelCapabilities', () => {
       closable: true,
       movable: true,
       pinnable: true,
-      poppable: true,
-      acceptsTabs: true
+      poppable: true
     })
   })
 

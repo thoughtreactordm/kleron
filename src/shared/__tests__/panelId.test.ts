@@ -3,9 +3,7 @@ import {
   parsePanelId,
   panelKind,
   chatPanelId,
-  isChatPanelId,
   kanbanCardPanelId,
-  isKanbanCardPanelId,
   renameLegacyPanels
 } from '../panelId'
 import { PANEL_METADATA } from '../panels'
@@ -61,12 +59,10 @@ describe('timer panel ids', () => {
   })
 })
 
-describe('kanbanCardPanelId / isKanbanCardPanelId', () => {
+describe('kanbanCardPanelId', () => {
   it('round-trips kanbanCard panel ids and resolves metadata as internal multi-instance', () => {
     const id = kanbanCardPanelId('task-123')
     expect(id).toBe('kanbanCard:task-123')
-    expect(isKanbanCardPanelId(id)).toBe(true)
-    expect(isKanbanCardPanelId('kanban')).toBe(false)
     expect(panelKind(id)).toBe('kanbanCard')
     expect(PANEL_METADATA.kanbanCard).toBeDefined()
     expect(PANEL_METADATA.kanbanCard.internal).toBe(true)
@@ -84,16 +80,10 @@ describe('panelKind', () => {
   })
 })
 
-describe('chatPanelId / isChatPanelId', () => {
-  it('builds and recognizes canonical chat ids', () => {
+describe('chatPanelId', () => {
+  it('builds canonical chat ids', () => {
     const id = chatPanelId('xyz')
     expect(id).toBe('chat:xyz')
-    expect(isChatPanelId(id)).toBe(true)
-  })
-
-  it('recognizes the legacy bare chat id but not other panels', () => {
-    expect(isChatPanelId('chat')).toBe(true)
-    expect(isChatPanelId('editor-2')).toBe(false)
   })
 })
 

@@ -1,4 +1,3 @@
-import type { Component } from 'vue'
 import { panelKind } from './panelId'
 import type { ExperienceMode } from './settings/modes'
 import type { SettingsSchema } from './settings/types'
@@ -22,24 +21,20 @@ export interface PanelCapabilities {
   movable: boolean
   pinnable: boolean
   poppable: boolean
-  /** Whether foreign panels may be tab-stacked into this panel's group. */
-  acceptsTabs: boolean
 }
 
 const LOCKED_CAPABILITIES: PanelCapabilities = {
   closable: false,
   movable: false,
   pinnable: false,
-  poppable: false,
-  acceptsTabs: false
+  poppable: false
 }
 
 const OPEN_CAPABILITIES: PanelCapabilities = {
   closable: true,
   movable: true,
   pinnable: true,
-  poppable: true,
-  acceptsTabs: true
+  poppable: true
 }
 
 /**
@@ -52,24 +47,12 @@ export function panelCapabilities(role: LayoutRole, mode: WorkspaceMode): PanelC
   return { ...OPEN_CAPABILITIES }
 }
 
-export interface PanelDef {
-  id: string
-  title: string
-  icon: string
-  component: Component
-  defaultSlot: PanelSlot
-  singleton?: boolean
-  closeable?: boolean
-}
-
 /** Metadata-only panel descriptor — no Vue component reference. Safe to import from shared. */
 export interface PanelMeta {
   id: string
   title: string
   icon: string
   defaultSlot: PanelSlot
-  singleton?: boolean
-  closeable?: boolean
   multiInstance?: boolean
   minWidth?: number
   minHeight?: number
@@ -103,8 +86,6 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
     icon: 'i-tabler-message',
     keywords: ['conversation', 'agent', 'message'],
     defaultSlot: 'center',
-    singleton: true,
-    closeable: false,
     multiInstance: true,
     minWidth: 320,
     minHeight: 200
@@ -250,8 +231,7 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
     title: 'Settings',
     icon: 'i-tabler-settings',
     keywords: ['preferences', 'config', 'options'],
-    defaultSlot: 'right',
-    singleton: true
+    defaultSlot: 'right'
   },
   kanban: {
     id: 'kanban',
@@ -261,7 +241,6 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
     icon: 'i-tabler-layout-kanban',
     keywords: ['board', 'tasks', 'cards'],
     defaultSlot: 'right',
-    singleton: true,
     minWidth: 480
   },
   checks: {
@@ -271,7 +250,6 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
     icon: 'i-tabler-shield-check',
     keywords: ['verify', 'test', 'lint', 'typecheck', 'ci', 'log'],
     defaultSlot: 'bottom',
-    singleton: true,
     minHeight: 160
   },
   // Generic host kind for individual kanban cards docked as Dockview tabs (`kanbanCard:<taskId>`).

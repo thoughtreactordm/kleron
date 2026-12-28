@@ -3,7 +3,6 @@ import {
   parsePanelId,
   panelKind,
   widgetPanelId,
-  isWidgetPanelId,
   widgetInstancePanelId,
   isWidgetInstancePanelId
 } from '../panelId'
@@ -27,11 +26,8 @@ describe('widget panel ids (WS3-4)', () => {
     })
   })
 
-  it('round-trips through widgetPanelId / isWidgetPanelId', () => {
+  it('builds widget:<id>', () => {
     expect(widgetPanelId('todo')).toBe('widget:todo')
-    expect(isWidgetPanelId('widget:todo')).toBe(true)
-    expect(isWidgetPanelId('editor')).toBe(false)
-    expect(isWidgetPanelId('chat:abc')).toBe(false)
   })
 })
 
