@@ -283,7 +283,8 @@ export async function applyClaudeBackgroundSession(
       filesChanged,
       worktreePath,
       summary: 'Found changed files but could not resolve worktree branch for merge',
-      error: 'missing worktree branch'
+      error: 'missing worktree branch',
+      unmergedWork: `Nothing merged: this session's worktree has no branch. Its work is still in ${worktreePath}`
     }
   }
 
@@ -316,7 +317,8 @@ export async function applyClaudeBackgroundSession(
       filesChanged,
       worktreePath,
       summary: `Failed to merge worktree branch ${branch}`,
-      error: message
+      error: message,
+      unmergedWork: `Nothing merged: Git could not merge ${branch}. Its work is still in ${worktreePath}, so merge it yourself.`
     }
   }
 }

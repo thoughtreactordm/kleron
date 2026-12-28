@@ -70,4 +70,21 @@ describe('applyClaudeBackgroundSession', () => {
     expect(result.unmergedWork).toBeUndefined()
     expect(git(repo, 'ls-files').trim()).toBe('agent-abcdef12.txt')
   })
+
+  it('reports work the session committed itself when the merge conflicts', async () => {
+    const own = agentWorktree('agent-abcdef12')
+    git(own, 'add', '-A')
+    git(own, 'commit', '-q', '-m', 'session work')
+    fs.writeFileSync(path.join(repo, 'agent-abcdef12.txt'), 'mine\n')
+    git(repo, 'add', 'agent-abcdef12.txt')
+    git(repo, 'commit', '-q', '-m', 'my work')
+    const before = git(repo, 'rev-parse', 'HEAD', 'agent-abcdef12')
+
+    const result = await applyClaudeBackgroundSession({ cwd: repo, remoteId: 'abcdef12' })
+
+    expect(result).toMatchObject({ applied: false, filesChanged: [] })
+    expect(result.unmergedWork).toContain('could not merge agent-abcdef12')
+    expect(git(repo, 'rev-parse', 'HEAD', 'agent-abcdef12')).toBe(before)
+    expect(git(repo, 'status', '--porcelain', '--untracked-files=no')).toBe('')
+  })
 })
