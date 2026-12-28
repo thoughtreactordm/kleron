@@ -140,11 +140,12 @@ export function parseClaudeResetTime(text: string, timeZone: string, now: number
     if (month < 0) return null
     const day = dayText ? Number(dayText) : today.day
     if (yearText) return zonedTimeToUtc(Number(yearText), month, day, hour, minute, timeZone)
-    const thisYear = zonedTimeToUtc(today.year, month, day, hour, minute, timeZone)
-    // A day's grace: the CLI can show a reset that has only just passed.
-    return thisYear < now - 24 * 60 * 60 * 1000
-      ? zonedTimeToUtc(today.year + 1, month, day, hour, minute, timeZone)
-      : thisYear
+    // A day's grace: the CLI can show a reset that has only just passed, even across New Year.
+    return (
+      [today.year - 1, today.year, today.year + 1]
+        .map((year) => zonedTimeToUtc(year, month, day, hour, minute, timeZone))
+        .find((at) => at >= now - 24 * 60 * 60 * 1000) ?? null
+    )
   } catch {
     // An unknown zone name: Intl throws RangeError.
     return null

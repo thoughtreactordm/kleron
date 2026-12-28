@@ -103,6 +103,13 @@ describe('parseClaudeResetTime', () => {
     )
   })
 
+  it('keeps a reset that passed just before New Year in the old year', () => {
+    const justAfter = Date.parse('2027-01-01T05:01:00Z')
+    expect(parseClaudeResetTime('Dec 31, 11:59pm', 'America/New_York', justAfter)).toBe(
+      Date.parse('2027-01-01T04:59:00Z')
+    )
+  })
+
   it('crosses daylight saving correctly', () => {
     // EDT (UTC-4) in July.
     expect(parseClaudeResetTime('Jul 4, 2027, 9am', 'America/New_York', NOW)).toBe(
