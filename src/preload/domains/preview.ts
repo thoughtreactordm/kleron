@@ -62,8 +62,7 @@ export const previewPanelApi = {
     invokeIpc('preview:tab:reorder', { sessionId, tabId, toIndex }),
   /**
    * Subscribe to lifecycle events pushed from the manager. Discriminate on
-   * `payload.type` — see PreviewSessionEvents in @shared/preview/preview for
-   * the per-event payload shape.
+   * `payload.type`.
    */
   onPreviewEvent: (callback: (event: { type: string; payload: unknown }) => void): (() => void) =>
     onIpc('preview:event', callback),

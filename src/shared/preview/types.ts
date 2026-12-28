@@ -51,8 +51,6 @@ export interface SelectedElement {
   permissionTier: 'copy' | 'styles' | 'markup' | 'data' | 'logic' | 'architecture'
 }
 
-export type PermissionTier = SelectedElement['permissionTier']
-
 /**
  * `pointed` is what was clicked; `editable` is the nearest ancestor with a source binding. They
  * match about 80% of the time, so the UI must disclose divergence. `sessionEpoch` bumps on
@@ -213,13 +211,4 @@ export interface SessionCrashedEvent {
 export interface SessionSwappedEvent {
   fromSessionId: string | null
   toSessionId: string
-}
-
-export interface PreviewEventPayloads {
-  [PREVIEW_CHANNELS.PICKER_HOVER]: PickerHoverEvent
-  [PREVIEW_CHANNELS.PICKER_PICK]: PickerPickEvent
-  [PREVIEW_CHANNELS.SESSION_NAVIGATED]: SessionNavigatedEvent
-  [PREVIEW_CHANNELS.SESSION_HMR]: SessionHmrEvent
-  [PREVIEW_CHANNELS.SESSION_CRASHED]: SessionCrashedEvent
-  [PREVIEW_CHANNELS.SESSION_SWAPPED]: SessionSwappedEvent
 }

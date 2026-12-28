@@ -27,8 +27,7 @@ import type {
   PreviewSession,
   ProjectSupport,
   CreatePreviewSessionOptions,
-  PreviewFailure,
-  HmrSignal
+  PreviewFailure
 } from '@shared/preview/preview'
 import { isHttpUrl, PreviewViewHost } from './PreviewViewHost'
 import { PreviewServerLifecycle } from './PreviewServerLifecycle'
@@ -1214,20 +1213,6 @@ export class PreviewSessionManager extends EventEmitter {
       await view.webContents.debugger.sendCommand(`${domain}.disable`)
     } catch (err) {
       previewDrop('PreviewSessionManager.ts:sendCommand', err)
-    }
-  }
-
-  emitHmrSignal(sessionId: string, signal: HmrSignal): void {
-    this.emit('session:hmr-signal', { sessionId, signal })
-  }
-
-  onHmrSignal(sessionId: string, handler: (signal: HmrSignal) => void): () => void {
-    const listener = (payload: { sessionId: string; signal: HmrSignal }): void => {
-      if (payload.sessionId === sessionId) handler(payload.signal)
-    }
-    this.on('session:hmr-signal', listener)
-    return () => {
-      this.removeListener('session:hmr-signal', listener)
     }
   }
 

@@ -683,7 +683,6 @@ export async function runA11yAudit(sessionId: string): Promise<A11yAuditResult> 
       sessionId,
       tabId,
       url,
-      auditedAt: Date.now(),
       durationMs,
       engine,
       findings: sorted.findings,

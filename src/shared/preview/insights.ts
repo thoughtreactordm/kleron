@@ -108,15 +108,6 @@ export const A11Y_IMPACTS: readonly A11yImpact[] = [
 
 export type A11yCategory = 'contrast' | 'aria' | 'landmarks' | 'headings' | 'keyboard' | 'other'
 
-export const A11Y_CATEGORIES: readonly A11yCategory[] = [
-  'contrast',
-  'aria',
-  'landmarks',
-  'headings',
-  'keyboard',
-  'other'
-] as const
-
 export interface A11ySourceBinding {
   file: string
   line: number
@@ -145,7 +136,6 @@ export interface A11yAuditResult {
   sessionId: string
   tabId: string | null
   url: string
-  auditedAt: number
   durationMs: number
   engine: 'axe+cdp' | 'cdp-fallback'
   findings: A11yFinding[]

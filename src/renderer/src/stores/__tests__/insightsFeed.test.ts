@@ -169,7 +169,6 @@ describe('insightsFeed — accessibility audit tab (BR5)', () => {
     sessionId: 's1',
     tabId,
     url,
-    auditedAt: 1000,
     durationMs: 42,
     engine: 'axe+cdp',
     passedRulesCount: 10,
