@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { computed, reactive, ref } from 'vue'
 import type { VueWrapper } from '@vue/test-utils'
-import type { ConversationRunGroup } from '@shared/agents/run'
+import type { AgentRun, ConversationRunGroup } from '@shared/agents/run'
 import type { ChatGroup, ConversationSummary } from '@shared/chatDb'
 import { mountInApp, settle, stubWindowApi } from '@renderer/__tests__/mount'
 
@@ -58,7 +58,7 @@ const settingsValues = ref<Record<string, unknown>>({
 })
 
 const mockAgentRunsStore = reactive({
-  runs: [],
+  runs: [] as AgentRun[],
   conversationGroups,
   needsInputGroups,
   runningGroups,
@@ -199,6 +199,7 @@ let wrapper: VueWrapper | null = null
 
 beforeEach(() => {
   stubWindowApi()
+  mockAgentRunsStore.runs = []
   needsInputGroups.value = []
   runningGroups.value = []
   idleGroups.value = []
@@ -566,6 +567,37 @@ describe('AgentRunTable grouped table', () => {
     await ungroupedToggle.trigger('click')
     await settle()
     expect(wrapper.find('[data-agent-run-row][data-conversation-id="c-solo"]').exists()).toBe(true)
+  })
+
+  it('adds the estimate to a group total that also has reported cost', async () => {
+    const run = (conversationId: string, extra: Partial<AgentRun>): AgentRun =>
+      ({ conversationId, model: 'gpt-5.4', costUsd: 0, ...extra }) as AgentRun
+    const claude = run('c-1', { model: 'claude-sonnet', costUsd: 1 })
+    const codex = run('c-2', { usageSource: 'codex', inputTokens: 1_000_000, outputTokens: 0 })
+    stubWindowApi({
+      httpAgenticRunPricing: async () => ({
+        'codex|gpt-5.4': {
+          catalogId: 'openai/gpt-5.4',
+          pricing: { promptPerM: 5, completionPerM: 10 }
+        }
+      })
+    })
+    chatGroups.value = [makeGroup({ id: 'grp-mixed', name: 'Mixed', collapsed: true })]
+    conversations.value = [
+      makeConv({ id: 'c-1', groupId: 'grp-mixed' }),
+      makeConv({ id: 'c-2', groupId: 'grp-mixed' })
+    ]
+    mockAgentRunsStore.runs = [claude, codex]
+    idleGroups.value = [
+      makeRunGroup({ conversationId: 'c-1', title: 'Claude chat', runs: [claude] }),
+      makeRunGroup({ conversationId: 'c-2', title: 'Codex chat', runs: [codex] })
+    ]
+
+    ;({ wrapper } = mountInApp(AgentRunTable, { props: { relativeNow: Date.now() } }))
+    await settle(5)
+
+    const groupRow = wrapper.findAll('tbody tr').find((r) => r.text().includes('Mixed'))!
+    expect(groupRow.text()).toContain('$1.00 + ~$5.00 est.')
   })
 
   it('filters rows by group via the Group filter dropdown and sorts by Group', async () => {

@@ -1121,7 +1121,11 @@ function groupTotalCostLabel(row: TableRow<ConversationRunGroup>): string | unde
       hasEstimated = true
     }
   }
-  if (reported > 0) return formatCost(reported)
+  if (reported > 0) {
+    return hasEstimated
+      ? `${formatCost(reported)} ${estimateNote(estimated)}`
+      : formatCost(reported)
+  }
   if (hasEstimated) return formatEstimate(estimated)
   return undefined
 }
