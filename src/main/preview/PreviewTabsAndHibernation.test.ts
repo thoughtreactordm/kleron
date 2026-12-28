@@ -51,6 +51,8 @@ interface FakeView {
 
 const createdViews: FakeView[] = []
 let failNextLoadUrl: string | null = null
+/** Makes the next load of `url` wait for `gate`. */
+let holdNextLoad: { url: string; gate: Promise<void> } | null = null
 
 function makeFakeView(options: Record<string, unknown> = {}): FakeView {
   let destroyed = false
@@ -93,6 +95,12 @@ function makeFakeView(options: Record<string, unknown> = {}): FakeView {
     isLoading: vi.fn(() => false),
     loadURL: vi.fn(async (url: string) => {
       if (destroyed) throw new Error('Object has been destroyed')
+      if (holdNextLoad?.url === url) {
+        const { gate } = holdNextLoad
+        holdNextLoad = null
+        await gate
+        if (destroyed) throw new Error('webContents was destroyed during loadURL')
+      }
       if (failNextLoadUrl === url) {
         failNextLoadUrl = null
         throw new Error('ERR_CONNECTION_REFUSED')
@@ -250,6 +258,32 @@ describe('PreviewSessionManager multi-tab & hibernation (WS66-2 / BR3)', () => {
     expect(webPrefs.sandbox).toBe(true)
     expect(webPrefs.contextIsolation).toBe(true)
     expect(String(webPrefs.preload)).toContain('browserTab.js')
+  })
+
+  it.each([
+    ['stop', 'stopped'],
+    ['restart', 'ready']
+  ] as const)('does not report a crash when %s lands while the page loads', async (action, end) => {
+    const url = 'http://localhost:5173/'
+    let release!: () => void
+    holdNextLoad = { url, gate: new Promise((resolve) => (release = resolve)) }
+    const failed = vi.fn()
+    manager.on('session:failed', failed)
+    const session = manager.create({
+      kind: 'dev-server',
+      projectRoot: '/proj',
+      worktreeId: '/proj',
+      staticUrl: url
+    })
+    const starting = manager.start(session.id)
+    await vi.waitFor(() => expect(holdNextLoad).toBeNull())
+
+    await manager[action](session.id)
+    release()
+    await starting
+
+    expect(failed).not.toHaveBeenCalled()
+    expect(manager.get(session.id)?.status).toBe(end)
   })
 
   it('creates, switches, reorders, closes inactive/active tabs, and stops on closing the last tab', async () => {
