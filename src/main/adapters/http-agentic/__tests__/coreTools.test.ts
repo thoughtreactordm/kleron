@@ -88,6 +88,16 @@ describe('core tools', () => {
     expect(await fs.readFile(join(dir, 'f.txt'), 'utf8')).toBe('y y y')
   })
 
+  it('edit_file writes $ sequences in the new text as typed', async () => {
+    await tool('write_file').execute({ path: 'f.sh', content: 'a OLD b' }, ctx(dir))
+    const typed = "echo $$ $& $` grep '^x$' f"
+    await tool('edit_file').execute(
+      { path: 'f.sh', old_string: 'OLD', new_string: typed },
+      ctx(dir)
+    )
+    expect(await fs.readFile(join(dir, 'f.sh'), 'utf8')).toBe(`a ${typed} b`)
+  })
+
   it('list_dir marks directories with a trailing slash', async () => {
     await fs.mkdir(join(dir, 'sub'))
     await fs.writeFile(join(dir, 'top.txt'), '')
