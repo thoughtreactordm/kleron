@@ -411,8 +411,6 @@ export function createConversations(c: ConversationsContext) {
     toggleSidebar,
     setSidebarOpen,
     carriedOverIds,
-    withCarriedOver,
-    fetchSummaries,
     loadConversations,
     renameConversation,
     togglePin,

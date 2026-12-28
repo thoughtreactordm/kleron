@@ -410,7 +410,6 @@ export function createTurns(c: TurnsContext) {
 
   return {
     bindChatWorktree,
-    unbindChatWorktree,
     recordPlacement,
     markTurnAccepted,
     advanceSyncWatermark,

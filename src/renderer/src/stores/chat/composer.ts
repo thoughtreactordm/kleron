@@ -317,8 +317,6 @@ export function createComposer(c: ComposerContext) {
   }
 
   return {
-    persistStickySelection,
-    persistComposerSelection,
     resolveAgent,
     agentForBrand,
     agentConfigFor,
@@ -335,9 +333,6 @@ export function createComposer(c: ComposerContext) {
     setComposerAgent,
     setComposerEffort,
     setFafoFor,
-    EFFORT_CYCLE,
-    EFFORT_LABELS,
-    effortCycleFor,
     effortOptionsFor,
     cycleEffort,
     toggleFafo,
@@ -345,7 +340,6 @@ export function createComposer(c: ComposerContext) {
     requestAgentPicker,
     composerFocusRequest,
     requestComposerFocus,
-    MULTI_AGENT_ICON,
     syncConversationIcon
   }
 }
