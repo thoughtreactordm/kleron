@@ -220,7 +220,9 @@ async function confirmDelete(): Promise<void> {
     reportWorkstreamError(
       `Could not delete this ${singularLower.value}`,
       error,
-      'Nothing was deleted. Try again.'
+      count > 0
+        ? 'Some of its cards may already have been changed. Check the board, then try again.'
+        : 'Nothing was deleted. Try again.'
     )
   } finally {
     deleting.value = false
