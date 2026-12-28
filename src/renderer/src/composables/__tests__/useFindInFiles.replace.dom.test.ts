@@ -70,6 +70,25 @@ describe('useFindInFiles.replace', () => {
     expect(lastReplaceSnapshot.value?.entries.length).toBe(1)
   })
 
+  it('replaceAllMatches replaces the listed matches when the query has a trailing space', async () => {
+    files['/repo/clean.ts'] = 'foo; foo bar\n'
+    findQuery.value = 'foo '
+    replaceText.value = 'baz'
+    findGroups.value = [
+      {
+        key: '/repo/clean.ts',
+        rootId: 'r1',
+        rootPath: '/repo',
+        file: 'clean.ts',
+        absPath: '/repo/clean.ts',
+        matches: []
+      }
+    ]
+
+    expect((await replaceAllMatches())?.totalMatches).toBe(2)
+    expect(files['/repo/clean.ts']).toBe('baz; baz bar\n')
+  })
+
   it('replaceSingleMatch updates dirty buffer without writing to disk', async () => {
     findQuery.value = 'foo'
     const tabId = codeStore.openFile('/repo/dirty.ts', 'const foo = 1\n', 'typescript')
