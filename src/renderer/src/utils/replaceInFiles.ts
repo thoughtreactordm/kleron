@@ -122,6 +122,7 @@ export function replaceLineMatchInContent(
   return { nextContent: content, replaced: false }
 }
 
+/** Works line by line, as the search does, so `^`/`$` hold per line and no match spans two. */
 export function replaceAllInContent(
   content: string,
   replacement: string,
@@ -132,27 +133,28 @@ export function replaceAllInContent(
     return { nextContent: content, count: 0 }
   }
 
-  let nextContent = ''
-  let lastIndex = 0
   let count = 0
-  let m: RegExpExecArray | null
+  const lines = content.split('\n').map((rawLine) => {
+    const eol = rawLine.endsWith('\r') ? '\r' : ''
+    const line = eol ? rawLine.slice(0, -1) : rawLine
+    let nextLine = ''
+    let lastIndex = 0
+    let m: RegExpExecArray | null
 
-  while ((m = regex.exec(content)) !== null) {
-    if (m[0].length === 0) {
-      regex.lastIndex++
-      continue
+    regex.lastIndex = 0
+    while ((m = regex.exec(line)) !== null) {
+      if (m[0].length === 0) {
+        regex.lastIndex++
+        continue
+      }
+      nextLine += line.slice(lastIndex, m.index) + computeReplacementText(m, replacement, opts)
+      lastIndex = m.index + m[0].length
+      count++
     }
-    const replacementText = computeReplacementText(m, replacement, opts)
-    nextContent += content.slice(lastIndex, m.index) + replacementText
-    lastIndex = m.index + m[0].length
-    count++
-    if (regex.lastIndex === m.index) {
-      break
-    }
-  }
+    return nextLine + line.slice(lastIndex) + eol
+  })
 
-  nextContent += content.slice(lastIndex)
-  return { nextContent, count }
+  return { nextContent: lines.join('\n'), count }
 }
 
 export interface DiffPreviewSegment {
