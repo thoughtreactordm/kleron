@@ -300,10 +300,6 @@ export class WorkstreamService {
    * The effective config: global defaults overlaid with any fields set in the
    * project's partial `config` when `allowProjectOverride` is true.
    */
-  resolveConfig(): WorkstreamConfig {
-    return this.resolveConfigFor(this.readStore())
-  }
-
   private resolveConfigFor(store: WorkstreamStore): WorkstreamConfig {
     const { allowProjectOverride, ...globalConfig } = this.resolveEffectiveGlobalConfig()
     if (allowProjectOverride && hasProjectWorkstreamOverride(store.config)) {
