@@ -133,6 +133,7 @@ function shellVerdict(
     return opaqueHandBack(command) ?? ALLOW
   }
   let dir = cwd
+  let previous = cwd
   for (const seg of parsed.segments) {
     // Git's environment can point the hook path elsewhere, in a prefix or an export.
     if (seg.words.some((w) => ASSIGNMENT.test(w) && /^GIT_(CONFIG|DIR|WORK_TREE)/.test(w))) {
@@ -150,7 +151,15 @@ function shellVerdict(
     const args = words.slice(1)
     if (program === 'cd' || program === 'pushd') {
       const target = args.find((a) => !a.startsWith('-'))
-      if (target) dir = path.resolve(dir, expandHome(target, lines))
+      const from = dir
+      if (target) dir = moveTo(dir, target, lines)
+      else if (args.includes('-')) dir = previous
+      else if (program === 'cd') dir = expandHome('~', lines)
+      previous = from
+      continue
+    }
+    if (program === 'popd') {
+      ;[dir, previous] = [previous, dir]
       continue
     }
     // `bash -c '…'` runs a command line of its own: read it the same way.
@@ -163,7 +172,7 @@ function shellVerdict(
     }
     if (program === 'git') {
       // Deleting a remote branch waits for you: a hand-back, ahead of the push line.
-      const verdict = pushDeleteHandBack(args) ?? gitVerdict(args, seg.raw, lines)
+      const verdict = pushDeleteHandBack(args) ?? gitVerdict(args, seg.raw, dir, lines)
       if (verdict) return verdict
     }
     if (isReader(program, args)) continue
@@ -190,10 +199,24 @@ function shellVerdict(
   return ALLOW
 }
 
+/** Stands for a folder named by a variable or a substitution, which this can't resolve. */
+const UNREADABLE_DIR = '$'
+
+const isUnreadable = (dir: string): boolean => path.basename(dir) === UNREADABLE_DIR
+
+/** Where `cd target` leads from `dir`. An unreadable folder stays one until an absolute path. */
+function moveTo(dir: string, target: string, lines: HardLines): string {
+  const to = expandHome(target, lines)
+  if (to.includes('$')) return path.join(dir, UNREADABLE_DIR)
+  if (isUnreadable(dir) && !path.isAbsolute(to)) return dir
+  return path.resolve(dir, to)
+}
+
 /** A git call that crosses the push line, as a refusal; null when it doesn't. */
 function gitVerdict(
   args: readonly string[],
   raw: string,
+  dir: string,
   lines: HardLines
 ): ToolGateVerdict | null {
   const { familiar } = lines
@@ -205,6 +228,13 @@ function gitVerdict(
   }
   if (args.includes('--no-verify')) {
     return refuse('`git push --no-verify` skips the pre-push hook that guards main.')
+  }
+  const at = moveTo(dir, verdict.chdir ?? '.', lines)
+  // The hook is set for the job's worktree only.
+  if (verdict.relocated || isUnreadable(at) || !isRealPathWithinRoot(lines.worktree, at)) {
+    return refuse(
+      `\`${clip(raw)}\` pushes from outside the job's worktree, where the pre-push hook doesn't run.`
+    )
   }
   const push = verdict.git
   if (push?.forbidden)

@@ -141,6 +141,28 @@ describe('pushes (R3, R17): the gate in front of the pre-push hook', () => {
     expect(bash('export GIT_CONFIG_PARAMETERS="\'core.hooksPath=/x\'"; git push')).toBe(false)
   })
 
+  it("refuses a push that runs outside the job's worktree, where the hook isn't set", () => {
+    const repo = path.join(tmp, 'repo')
+    expect(bash(`git -C ${repo} push origin HEAD`)).toBe(false)
+    expect(bash(`git -C ${repo} -C . push origin HEAD`)).toBe(false)
+    expect(bash(`git --git-dir=${repo}/.git push origin HEAD`)).toBe(false)
+    expect(bash(`cd ${repo} && git push`)).toBe(false)
+    expect(bash('cd ../../.. && git push')).toBe(false)
+    expect(bash('git push', repo)).toBe(false)
+    expect(bash(`R=${repo}; cd $R && git push`)).toBe(false)
+    expect(bash('git -C "$(git rev-parse --git-common-dir)/.." push')).toBe(false)
+    expect(bash(`cd ${repo} && cd ${wt} && cd - && git push`)).toBe(false)
+    fs.symlinkSync(repo, path.join(wt, 'main-link'), 'junction')
+    expect(bash('git -C main-link push origin HEAD')).toBe(false)
+  })
+
+  it('passes a push from anywhere inside the worktree', () => {
+    fs.mkdirSync(path.join(wt, 'src'), { recursive: true })
+    expect(bash(`cd ${wt} && git push origin HEAD`)).toBe(true)
+    expect(bash('cd src && npm test && cd - && git push')).toBe(true)
+    expect(bash('git -C src push origin pip/fix')).toBe(true)
+  })
+
   it('refuses a push it cannot read, and leaves other unreadable commands be', () => {
     expect(bash('git push origin "main')).toBe(false)
     expect(bash('echo "unterminated')).toBe(true)
