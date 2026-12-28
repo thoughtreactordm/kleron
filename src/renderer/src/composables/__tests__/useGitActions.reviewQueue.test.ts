@@ -307,3 +307,12 @@ describe('queueAllForReview', () => {
     })
   })
 })
+
+it('shows a git failure without the IPC wrapper text', async () => {
+  h.api.gitCommit = vi.fn(async () => {
+    throw new Error("Error invoking remote method 'git:commit': Error: nothing to commit")
+  })
+  const { commit, errors } = useGitActions()
+  await commit()
+  expect(errors.value.commit).toBe('nothing to commit')
+})
