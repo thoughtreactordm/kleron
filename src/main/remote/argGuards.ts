@@ -29,8 +29,12 @@
 import { isAbsolute, relative, resolve } from 'path'
 import { hasLocalPath } from '@shared/platform'
 import { REMOTE_CONTROL_INVOKE } from '@shared/remote/allowlist'
-import { isAgentBrand } from '@shared/adapters/types'
-import { clampEffortForBrand, EFFORT_ORDER, withinCeiling } from '@shared/agents/chatBounds'
+import { isAgentBrand, type AgentBrand } from '@shared/adapters/types'
+import {
+  clampEffortForBrand,
+  EFFORT_ORDER,
+  resolveEffectiveEffort
+} from '@shared/agents/chatBounds'
 import type { ChatEffortCeiling } from '@shared/settings'
 import type { ReasoningEffort } from '@shared/modelCapabilities'
 import type { PermissionDecision } from '@shared/permissions'
@@ -104,25 +108,43 @@ export interface RemoteGuardContext {
 }
 
 /**
- * An effort a device asked for, held to what this desk allows: refused when it
- * is not a level at all, and otherwise clamped to the brand's own set and to
- * `chat.effortCeiling`. The same two bounds the composer applies, applied where
- * a device cannot skip them by calling the gateway directly (B1's lesson).
+ * The effort a remote-started session runs at, held to what this desk allows.
+ *
+ * Runs whether or not the device sent one: with a ceiling set, the desktop
+ * never starts a turn above it (`effectiveEffortFor` resolves a null pick to
+ * the richest level the ceiling allows), so a device that simply omits the
+ * field must not get the CLI's own default instead (review). A level that is
+ * not a level is refused, and a Claude-only level without a brand to carry it
+ * is refused rather than quietly lowered.
  */
 function boundedEffort(
   value: string | undefined,
   brand: string | undefined,
   ctx: RemoteGuardContext
 ): ReasoningEffort | undefined {
-  if (value === undefined) return undefined
-  if (!(EFFORT_ORDER as readonly string[]).includes(value)) {
+  if (value !== undefined && !(EFFORT_ORDER as readonly string[]).includes(value)) {
     throw new RemoteGuardError(`"${value}" is not an effort level.`)
   }
-  const forBrand = clampEffortForBrand(value as ReasoningEffort, brand)
-  if (!forBrand) return undefined
-  if (withinCeiling(forBrand, ctx.effortCeiling)) return forBrand
-  const allowed = EFFORT_ORDER.filter((e) => e !== 'none' && withinCeiling(e, ctx.effortCeiling))
-  return allowed[allowed.length - 1]
+  if ((value === 'max' || value === 'ultracode') && brand === undefined) {
+    throw new RemoteGuardError(
+      `"${value}" needs opts.brand, because only some agents have that level.`
+    )
+  }
+  // The brand's own set first: `resolveEffectiveEffort` hands back an
+  // unlimited-ceiling request untouched, which would put `--effort ultracode`
+  // in front of a CLI that has no such flag.
+  const wanted = value === undefined ? null : clampEffortForBrand(value as ReasoningEffort, brand)
+  return (
+    resolveEffectiveEffort(
+      { brand: brand as AgentBrand | undefined, supportsEffort: true },
+      wanted,
+      {
+        ceiling: ctx.effortCeiling,
+        // The device's own picker is its business; what this bounds is the start.
+        pickerShown: true
+      }
+    ) ?? undefined
+  )
 }
 
 export type RemoteArgGuard = (args: unknown[], ctx: RemoteGuardContext) => unknown[]
@@ -467,9 +489,12 @@ export const REMOTE_ARG_GUARDS: {
         ? {}
         : { forkSession: optBool(o.forkSession, 'opts.forkSession') }),
       ...(o.model === undefined ? {} : { model: optStr(o.model, 'opts.model') }),
-      ...(o.effort === undefined
-        ? {}
-        : { effort: boundedEffort(optStr(o.effort, 'opts.effort'), brand, ctx) }),
+      // Not conditional on the device sending one: an omitted effort under a
+      // ceiling has to become that ceiling, as it does on the desktop.
+      ...(() => {
+        const effort = boundedEffort(optStr(o.effort, 'opts.effort'), brand, ctx)
+        return effort === undefined ? {} : { effort }
+      })(),
       ...(brand === undefined ? {} : { brand }),
       ...(o.agentLabel === undefined ? {} : { agentLabel: optStr(o.agentLabel, 'opts.agentLabel') })
     }

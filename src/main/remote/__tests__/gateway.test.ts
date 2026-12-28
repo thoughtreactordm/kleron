@@ -57,6 +57,8 @@ const PARKED_PROJECT = '/home/dev/parked-project'
 /** Which space each `runInSpace` ran in, in order. */
 let ranIn: string[]
 let ensureWorktree: RemoteHost['ensureWorktreeFor']
+/** `chat.effortCeiling` as the desk holds it, which bounds a device's start. */
+let effortCeiling: ReturnType<RemoteHost['effortCeiling']>
 
 function makeHost(): RemoteHost {
   return {
@@ -81,7 +83,7 @@ function makeHost(): RemoteHost {
     worktreeFor: (conversationId) => worktrees.get(conversationId) ?? null,
     ensureWorktreeFor: (spaceId, conversationId, agentLabel) =>
       ensureWorktree ? ensureWorktree(spaceId, conversationId, agentLabel) : Promise.resolve(null),
-    effortCeiling: () => 'unlimited' as const,
+    effortCeiling: () => effortCeiling,
     describe: () => ({
       desktopName: 'Kleron',
       appVersion: '0.0.0-test',
@@ -101,6 +103,7 @@ beforeEach(async () => {
   invokeResult = () => null
   worktrees = new Map()
   ensureWorktree = undefined
+  effortCeiling = 'unlimited'
   spaceRoots = new Map([
     [SPACE, [PROJECT]],
     [OTHER_SPACE, [OTHER_PROJECT]]
@@ -550,6 +553,20 @@ describe('the allowlist', () => {
     expect(status).toBe(403)
     expect(body.code).toBe('forbidden')
     expect(calls.invoke).toEqual([])
+  })
+
+  it('holds a start to the desk\u2019s effort ceiling, end to end', async () => {
+    // The guard has its own tests; what this pins is the wiring, which they
+    // stub: the host reads the ceiling and the gateway puts it in the context.
+    effortCeiling = 'medium'
+    worktrees.set('c1', `${PROJECT}/.claude/worktrees/wt-1`)
+    const token = await pair('control')
+    const { status } = await rpc(token, 'claudeStream:start', [
+      { conversationId: 'c1', brand: 'claude', effort: 'max' }
+    ])
+    expect(status).toBe(200)
+    const start = calls.invoke.find((c) => c.channel === 'claudeStream:start')
+    expect(start?.args[0]).toMatchObject({ effort: 'medium' })
   })
 
   it('refuses a read device the handoff builder, which costs the desk a model call', async () => {

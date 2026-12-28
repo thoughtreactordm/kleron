@@ -103,7 +103,33 @@ describe('claudeStream:start', () => {
       [{ conversationId: 'c1', effort: 'ultracode', brand: 'cursor' }],
       ctx({ conversationWorktree: WORKTREE })
     ) as [Record<string, unknown>]
-    expect(opts.effort).not.toBe('ultracode')
+    expect(opts.effort).toBe('xhigh')
+  })
+
+  it('runs at the ceiling when the device sends no effort at all', () => {
+    // The desktop resolves a null pick to the richest level the ceiling allows,
+    // so an omitted field must not hand the CLI its own default instead.
+    const [opts] = guard(
+      [{ conversationId: 'c1', brand: 'claude' }],
+      ctx({ conversationWorktree: WORKTREE, effortCeiling: 'medium' })
+    ) as [Record<string, unknown>]
+    expect(opts.effort).toBe('medium')
+  })
+
+  it('sends no effort with no ceiling to hold it to', () => {
+    const [opts] = guard(
+      [{ conversationId: 'c1', brand: 'claude' }],
+      ctx({ conversationWorktree: WORKTREE, effortCeiling: 'unlimited' })
+    ) as [Record<string, unknown>]
+    expect('effort' in opts).toBe(false)
+  })
+
+  it('refuses a Claude-only level with no brand to carry it', () => {
+    // Clamping it silently would downgrade a Claude chat to `xhigh` for want of
+    // a field the device could simply have sent.
+    expect(() =>
+      guard([{ conversationId: 'c1', effort: 'max' }], ctx({ conversationWorktree: WORKTREE }))
+    ).toThrow(RemoteGuardError)
   })
 
   it('runs in the conversation worktree, whatever cwd the device asked for', () => {
