@@ -341,7 +341,6 @@ if (
 } else {
   main().catch((err) => {
     console.error(`[diagnostics-e2e] ${err?.stack ?? err}`)
-    const failed = results.filter((r) => !r.ok)
-    process.exit(failed.length || results.length === 0 ? 1 : 0)
+    process.exit(1)
   })
 }
