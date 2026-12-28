@@ -199,4 +199,35 @@ describe('kanban per-space view state', () => {
     await staleLoad
     expect(kanban.allCards.map((c) => c.taskId)).toEqual(['card-b1'])
   })
+
+  it('drops a ticket reply that arrives after another space is shown', async () => {
+    // Both spaces bind the same tag.
+    const ticket = { provider: 'jira', key: 'PROJ-1', url: 'https://x.test/PROJ-1' }
+    const bound = { ...wsA, workstreams: [{ ...wsA.workstreams[0], ticket }] }
+    const replies: Array<(value: unknown) => void> = []
+    const pending = vi.fn(() => new Promise((resolve) => replies.push(resolve)))
+    Object.assign(h.api, {
+      workstreamGetSnapshot: vi.fn(async () => bound),
+      trackerListSnapshots: vi.fn(async () => []),
+      trackerGetSnapshot: pending,
+      trackerRefreshWorkstream: pending
+    })
+    await app.openProject(A)
+    await kanban.init()
+    const late = [kanban.refreshWorkstreamTicket('WS1'), kanban.loadTicketSnapshot('WS1')]
+
+    await app.openProject(B)
+    await vi.waitFor(() => expect(kanban.workstreams).toHaveLength(1))
+    const current = kanban.refreshWorkstreamTicket('WS1')
+    replies[0]({ snapshot: { workstreamTag: 'WS1', ticketKey: 'from A' } })
+    replies[1]({ workstreamTag: 'WS1', ticketKey: 'from A' })
+    await Promise.all(late)
+
+    expect(kanban.ticketSnapshotFor('WS1')).toBeUndefined()
+    expect(kanban.isTicketRefreshing('WS1')).toBe(true)
+    replies[2]({ snapshot: { workstreamTag: 'WS1', ticketKey: 'from B' } })
+    await current
+    expect(kanban.ticketSnapshotFor('WS1')?.ticketKey).toBe('from B')
+    expect(kanban.isTicketRefreshing('WS1')).toBe(false)
+  })
 })
