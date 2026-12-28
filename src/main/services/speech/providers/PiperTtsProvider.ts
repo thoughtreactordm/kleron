@@ -10,8 +10,7 @@ import type {
   MainTtsProvider,
   SpeechVoice,
   SynthesizeOptions,
-  SynthesizeResult,
-  TtsCapabilities
+  SynthesizeResult
 } from '../../../../shared/speech/types'
 import { SpeechError } from '../errors'
 import {
@@ -33,10 +32,6 @@ function rateToLengthScale(rate: number | undefined): number {
 export class PiperTtsProvider implements MainTtsProvider {
   readonly id = 'piper' as const
   private procs = new Map<string, ChildProcess>()
-
-  capabilities(): TtsCapabilities {
-    return { offline: true, voices: true, rateControl: true, runsIn: 'main' }
-  }
 
   async listVoices(): Promise<SpeechVoice[]> {
     return listInstalledVoices()
