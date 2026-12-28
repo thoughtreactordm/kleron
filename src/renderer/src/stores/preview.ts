@@ -30,18 +30,6 @@ export interface PreviewStoreBridge {
     sessionId: string,
     backendNodeId: number
   ): Promise<{ pointed: SelectedElement; editable: SelectedElement }>
-  /**
-   * Re-resolve a selection by its durable source key. Returns the fresh
-   * pointed + editable pair, or reports the rebind outcome so the store can
-   * surface `ambiguous_rebind` / `rebind_failed`.
-   */
-  resolveBySource(
-    sessionId: string,
-    source: NonNullable<SelectedElement['source']>
-  ): Promise<
-    | { ok: true; pointed: SelectedElement; editable: SelectedElement }
-    | { ok: false; reason: 'ambiguous' | 'not_found' }
-  >
 }
 
 // Module-scope bridge slot. Stays null until the composable wires one in;
@@ -204,66 +192,6 @@ export const usePreviewStore = defineStore('preview', () => {
   }
 
   /**
-   * Re-resolve the selection from its durable source key, `editable.source.file:line:column`.
-   * backendNodeId is not usable across navigation or HMR because the CDP node map is invalidated,
-   * so the DOM is walked again from the source side to re-mint backendNodeIds.
-   */
-  async function refreshSelection(): Promise<void> {
-    const sessionId = activeSessionId.value
-    const current = selection.value
-    if (!sessionId || !current) return
-
-    const source = current.editable.source
-    if (!source) {
-      // Selection was unbindable to begin with — nothing to re-resolve to.
-      clearSelection()
-      lastPickerError.value = {
-        code: 'rebind_failed',
-        message: 'Previous selection had no source binding and cannot be re-resolved.'
-      }
-      return
-    }
-
-    const epochAtDispatch = sessionEpoch.value
-    try {
-      const b = _requireBridge()
-      const result = await b.resolveBySource(sessionId, source)
-      if (sessionEpoch.value !== epochAtDispatch || activeSessionId.value !== sessionId) {
-        return
-      }
-      if (!result.ok) {
-        clearSelection()
-        lastPickerError.value =
-          result.reason === 'ambiguous'
-            ? {
-                code: 'ambiguous_rebind',
-                message: `Multiple nodes match ${source.file}:${source.line}:${source.column}. Selection cleared.`
-              }
-            : {
-                code: 'rebind_failed',
-                message: `Could not re-resolve selection at ${source.file}:${source.line}:${source.column}.`
-              }
-        return
-      }
-      selection.value = {
-        pointed: result.pointed,
-        editable: result.editable,
-        converged: result.pointed.backendNodeId === result.editable.backendNodeId,
-        selectionId: generateSelectionId(),
-        sessionEpoch: sessionEpoch.value
-      }
-      lastPickerError.value = null
-    } catch (err) {
-      console.error('[usePreviewStore] refreshSelection failed:', err)
-      clearSelection()
-      lastPickerError.value = {
-        code: 'rebind_failed',
-        message: (err as Error).message
-      }
-    }
-  }
-
-  /**
    * Fires whatever CODE-view open action the host wired in via
    * `setJumpToSourceHandler`. Default is a no-op so the store can be used in
    * isolation (tests, headless contexts) without a router.
@@ -278,14 +206,12 @@ export const usePreviewStore = defineStore('preview', () => {
 
   function handleNavigation(url: string): void {
     // `url` is accepted for future use (URL-scoped heuristics / telemetry);
-    // today we only need the bump + refresh.
+    // today we only need the bump + clear.
     void url
     sessionEpoch.value += 1
     // Main exits picking on navigation (the new document has no inspect mode).
     pickerActive.value = false
-    pickerHoverNodeId.value = null
-    // Fire-and-forget; errors are captured into lastPickerError by the action.
-    void refreshSelection()
+    clearSelection()
   }
 
   function handleSessionCrash(reason = 'Preview session crashed.'): void {
@@ -317,7 +243,6 @@ export const usePreviewStore = defineStore('preview', () => {
     exitPickerMode,
     selectNode,
     clearSelection,
-    refreshSelection,
     jumpToSource,
     handleNavigation,
     handleSessionCrash

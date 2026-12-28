@@ -16,8 +16,7 @@ it('reports a pick whose element could not be inspected', async () => {
     exitPickerMode: async () => {},
     inspectNode: async () => {
       throw new Error('No node with given id')
-    },
-    resolveBySource: async () => ({ ok: false, reason: 'not_found' })
+    }
   })
 
   await store.selectNode(7)

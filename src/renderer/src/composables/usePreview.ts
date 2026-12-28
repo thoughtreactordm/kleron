@@ -106,15 +106,6 @@ function buildStoreBridge(raw: PreviewBridgeRaw): PreviewStoreBridge {
         enrichSelectedElement(editableRaw)
       ])
       return { pointed, editable }
-    },
-
-    async resolveBySource(sessionId, source) {
-      void sessionId
-      void source
-      // No main-side `resolveBySource` yet, so a selection cannot be re-resolved across navigation
-      // or HMR. Returning `not_found` clears it and sets `rebind_failed`, the correct user-visible
-      // behavior until the CDP wrappers card lands.
-      return { ok: false, reason: 'not_found' }
     }
   }
 }
