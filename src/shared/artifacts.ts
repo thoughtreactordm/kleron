@@ -192,6 +192,8 @@ export interface ArtifactRefineRun {
   /** A `done` run whose output was byte-identical, so no version was appended. */
   unchanged?: boolean
   error?: string
+  /** Names worktrees that may hold work this run did not merge, whichever way the run ended. */
+  unmergedWork?: string
 }
 
 /** Build the sandbox URL for a version, e.g. `kleron-artifact://<id>/v2`. */

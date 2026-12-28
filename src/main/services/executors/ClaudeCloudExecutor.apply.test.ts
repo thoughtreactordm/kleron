@@ -42,7 +42,7 @@ describe('applyClaudeBackgroundSession', () => {
     })
 
     expect(result).toMatchObject({ applied: false, filesChanged: [] })
-    expect(result.summary).toContain('agent-99999999')
+    expect(result.unmergedWork).toContain('agent-99999999')
     expect(git(repo, 'rev-parse', 'HEAD', 'agent-99999999')).toBe(before)
     expect(git(other, 'status', '--porcelain')).toContain('?? agent-99999999.txt')
   })
@@ -57,6 +57,7 @@ describe('applyClaudeBackgroundSession', () => {
     })
 
     expect(result.summary).toBe('No Claude session worktree to apply')
+    expect(result.unmergedWork).toBeUndefined()
   })
 
   it('merges the worktree named after the session, even when another is newer', async () => {
@@ -66,6 +67,7 @@ describe('applyClaudeBackgroundSession', () => {
     const result = await applyClaudeBackgroundSession({ cwd: repo, remoteId: 'abcdef12' })
 
     expect(result.applied).toBe(true)
+    expect(result.unmergedWork).toBeUndefined()
     expect(git(repo, 'ls-files').trim()).toBe('agent-abcdef12.txt')
   })
 })

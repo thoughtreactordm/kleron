@@ -166,6 +166,8 @@ export interface ExecStatus {
   exitCode?: number
   filesChanged?: string[]
   error?: string
+  /** Tells the user which work a run left unmerged. A `done` run can have it too. */
+  unmergedWork?: string
   /** The agent CLI's own session id, when its brand reports one (Claude, Kiro, Codex, Cursor). */
   sessionId?: string
 }

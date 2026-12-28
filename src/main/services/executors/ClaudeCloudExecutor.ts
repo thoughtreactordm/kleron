@@ -36,6 +36,8 @@ export interface ClaudeBgApplyResult {
   filesChanged: string[]
   summary?: string
   error?: string
+  /** Set only when the user may have to merge something by hand. */
+  unmergedWork?: string
   worktreePath?: string
 }
 
@@ -207,12 +209,14 @@ export async function applyClaudeBackgroundSession(
   if (matched.length === 0) {
     // Never guess: an unclaimed worktree can belong to another session that is still working.
     const names = unclaimed.map((p) => path.basename(p)).join(', ')
+    const unmergedWork = names
+      ? `Nothing merged: no worktree is named after this session. If its work is in one of these, merge it yourself: ${names}`
+      : undefined
     return {
       applied: false,
       filesChanged: [],
-      summary: names
-        ? `Nothing merged: no worktree is named after this session. If its work is in one of these, merge it yourself: ${names}`
-        : 'No Claude session worktree to apply'
+      summary: unmergedWork ?? 'No Claude session worktree to apply',
+      unmergedWork
     }
   }
 
@@ -426,6 +430,7 @@ export class ClaudeCloudExecutor extends CloudCliExecutor<JobState> {
         summary,
         output: applied.summary ?? summary,
         filesChanged: applied.filesChanged.length > 0 ? applied.filesChanged : undefined,
+        unmergedWork: applied.unmergedWork,
         exitCode: hardFail ? 1 : 0
       })
     }
