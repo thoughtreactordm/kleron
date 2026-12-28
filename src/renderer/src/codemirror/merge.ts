@@ -54,11 +54,8 @@ export interface CreateMergeEditorOptions {
 }
 
 export interface MergeHandle {
-  readonly layout: DiffLayout
   /** The modified pane — the focus target and what registry commands run against. */
   readonly view: EditorView
-  /** The original pane. Split mode only; unified paints the original as widgets. */
-  readonly originalView: EditorView | null
   getModified(): string
   /** The original *as it currently stands* — accepting a chunk advances it. */
   getOriginal(): string
@@ -202,9 +199,7 @@ function createUnifiedMerge(
   }
 
   return {
-    layout: 'unified',
     view,
-    originalView: null,
     getModified: () => docToFileText(view.state.doc, modifiedSource),
     getOriginal: () => getOriginalDoc(view.state).toString(),
     setModified(content: string): void {
@@ -366,12 +361,8 @@ function createSplitMerge(options: CreateMergeEditorOptions, languageId: Languag
   }
 
   return {
-    layout: 'split',
     get view() {
       return merge!.b
-    },
-    get originalView() {
-      return merge!.a
     },
     getModified: () => docToFileText(merge!.b.state.doc, modifiedSource),
     getOriginal: () => merge!.a.state.doc.toString(),
