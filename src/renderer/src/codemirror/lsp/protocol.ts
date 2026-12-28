@@ -330,10 +330,11 @@ export function toCompletion(
       if (!isSnippet(item)) {
         // Applied as one transaction, so the completion and its auto-import undo together. Offsets
         // in a ChangeSpec are relative to the pre-transaction document, so the edits need no
-        // remapping against each other.
+        // remapping against each other. The selection is relative to the new document, so it does.
+        const changes = view.state.changes([{ from: range.from, to: range.to, insert }, ...extra])
         view.dispatch({
-          changes: [{ from: range.from, to: range.to, insert }, ...extra],
-          selection: { anchor: range.from + insert.length },
+          changes,
+          selection: { anchor: changes.mapPos(range.from, -1) + insert.length },
           userEvent: 'input.complete'
         })
         return
