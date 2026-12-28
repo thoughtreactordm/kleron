@@ -73,34 +73,6 @@ export class OllamaService {
     })
   }
 
-  async chat(
-    messages: Array<{ role: string; content: string }>,
-    model: string,
-    options?: { format?: 'json'; timeoutMs?: number }
-  ): Promise<string> {
-    return this.callWithAutoStart(async () => {
-      const url = `${this.getBaseUrl()}/api/chat`
-      const body = {
-        model,
-        messages,
-        stream: false,
-        ...(options?.format ? { format: options.format } : {})
-      }
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-        signal: AbortSignal.timeout(options?.timeoutMs ?? 60000)
-      })
-      if (!res.ok) {
-        if (res.status === 404) throw new OllamaModelNotFoundError(model)
-        throw new Error(`Ollama chat failed: ${res.status} ${res.statusText}`)
-      }
-      const data = await res.json()
-      return data.message?.content as string
-    })
-  }
-
   async listModels(): Promise<Array<{ name: string; size: number; modified_at: string }>> {
     const models = await this.callWithAutoStart(
       async (): Promise<Array<{ name: string; size: number; modified_at: string }>> => {
@@ -179,10 +151,6 @@ export class OllamaService {
       // daemon down or model unknown: report no capabilities (not cached, so it is re-probed)
       return { tools: false }
     }
-  }
-
-  async supportsTools(model: string): Promise<boolean> {
-    return (await this.probeModel(model)).tools
   }
 
   /**

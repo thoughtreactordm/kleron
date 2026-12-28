@@ -1,4 +1,4 @@
-// No cache here: the provider caches the probe (Ollama's `OllamaService.supportsTools`,
+// No cache here: the provider caches the probe (Ollama's `OllamaService.probeModel`,
 // invalidated on pull/delete), and a second cache on the effective caps would go stale on a
 // re-pull. The static brand descriptor is the floor; the flip is applied on every resolve.
 

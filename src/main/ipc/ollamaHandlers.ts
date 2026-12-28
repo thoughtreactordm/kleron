@@ -42,28 +42,6 @@ export function registerOllamaHandlers(): void {
     }
   )
 
-  handleIpc(
-    'ollama:chat',
-    async (
-      _e,
-      {
-        messages,
-        model,
-        format
-      }: { messages: Array<{ role: string; content: string }>; model: string; format?: 'json' }
-    ) => {
-      try {
-        return {
-          ok: true,
-          result: await ollamaService.chat(messages, model, format ? { format } : undefined)
-        }
-      } catch (err) {
-        // surfaced: returned to the renderer as ok:false with an error payload
-        return { ok: false, error: errorToPayload(err) }
-      }
-    }
-  )
-
   handleIpc('ollama:listModels', async () => {
     try {
       return { ok: true, result: await ollamaService.listModels() }

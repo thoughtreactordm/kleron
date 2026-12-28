@@ -21,11 +21,6 @@ export const agentsApi = {
 
   ollamaGenerate: (prompt: string, model: string, format?: 'json', images?: string[]) =>
     invokeIpc('ollama:generate', { prompt, model, format, images }),
-  ollamaChat: (
-    messages: Array<{ role: string; content: string }>,
-    model: string,
-    format?: 'json'
-  ) => invokeIpc('ollama:chat', { messages, model, format }),
   ollamaListModels: () => invokeIpc('ollama:listModels'),
   ollamaModelCapabilities: (model: string) => invokeIpc('ollama:modelCapabilities', { model }),
   ollamaPull: (model: string) => invokeIpc('ollama:pull', { model }),

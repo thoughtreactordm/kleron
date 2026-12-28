@@ -668,14 +668,6 @@ export interface IpcInvokeMap {
     | { ok: true; result: string }
     | { ok: false; error: { type: string; message: string; model?: string } }
 
-  'ollama:chat': (payload: {
-    messages: { role: string; content: string }[]
-    model: string
-    format: 'json' | undefined
-  }) =>
-    | { ok: true; result: string }
-    | { ok: false; error: { type: string; message: string; model?: string } }
-
   'ollama:listModels': () =>
     | { ok: true; result: Array<{ name: string; size: number; modified_at: string }> }
     | { ok: false; error: { type: string; message: string } }
