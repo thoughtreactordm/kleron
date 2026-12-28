@@ -8,6 +8,7 @@ import type { StreamEvent } from '../../../shared/streamEvents'
 
 interface FakeProc extends EventEmitter {
   stdout: EventEmitter
+  stderr: EventEmitter
   writes: string[]
   kill: ReturnType<typeof vi.fn>
 }
@@ -508,5 +509,20 @@ describe('ClaudeStreamSession process death', () => {
     proc().emit('close')
 
     expect(ended()).toEqual(['agent:error'])
+  })
+})
+
+describe('ClaudeStreamSession output decoding', () => {
+  it('keeps characters that are split across two stdout or stderr chunks', () => {
+    const bytes = Buffer.from('日本')
+    for (const stream of [proc().stdout, proc().stderr]) {
+      broadcasts.length = 0
+      stream.emit('data', bytes.subarray(0, 4))
+      stream.emit('data', bytes.subarray(4))
+      const text = broadcasts
+        .filter((b) => b.channel === 'terminal:data')
+        .map((b) => (b.args[0] as { data: string }).data)
+      expect(text.join('')).toBe('日本')
+    }
   })
 })
