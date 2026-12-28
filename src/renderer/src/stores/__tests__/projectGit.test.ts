@@ -42,4 +42,21 @@ describe('projectGit store', () => {
     })
     expect(await store.initialize()).toBe(false)
   })
+
+  it('ignores an answer for a project that is no longer shown', async () => {
+    let answerPlain!: (state: { isRepo: boolean }) => void
+    harness.api.projectGitState = vi.fn((path: string) =>
+      path === '/plain'
+        ? new Promise((resolve) => (answerPlain = resolve))
+        : Promise.resolve({ isRepo: true })
+    )
+    store.init()
+    useAppStore().currentProject = { path: '/repo', name: 'repo' } as Project
+    store.init()
+    await vi.waitFor(() => expect(store.isRepo).toBe(true))
+
+    answerPlain({ isRepo: false })
+    await new Promise((r) => setTimeout(r))
+    expect(store.isRepo).toBe(true)
+  })
 })
