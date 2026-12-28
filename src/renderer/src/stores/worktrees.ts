@@ -286,6 +286,11 @@ export const useWorktreesStore = defineStore('worktrees', {
         { worktreeId: wt.id, path: wt.path, branch: wt.branch, conversationId: wt.conversationId },
         'warn'
       )
+      this.forget(wt)
+    },
+
+    /** Drops a worktree whose folder is gone, and unbinds the chat that worked in it. */
+    forget(wt: WorktreeInfo): void {
       if (wt.conversationId) {
         this.forgetConversationWorktree(wt.conversationId, wt.id)
       } else {
