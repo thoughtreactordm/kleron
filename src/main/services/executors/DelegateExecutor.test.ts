@@ -147,6 +147,7 @@ describe('DelegateExecutor', () => {
     const executor = new DelegateExecutor({
       jobs: new DelegateJobService(async () => ok('noop')),
       resolveModel: () => null,
+      resolveCwd: () => '',
       emit: noopEmit
     })
     const handle = await executor.dispatch({

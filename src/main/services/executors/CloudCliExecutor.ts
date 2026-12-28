@@ -75,14 +75,6 @@ export function createCloudCliRunner(
   }
 }
 
-function defaultResolveCwd(): string {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { getCurrentProjectPath } = require('../projectState') as {
-    getCurrentProjectPath: () => string | null
-  }
-  return getCurrentProjectPath() ?? process.cwd()
-}
-
 export function firstLine(output: string, fallback: string): string {
   return (
     output
@@ -101,7 +93,7 @@ export interface CloudJob {
 
 export interface CloudCliExecutorDeps {
   cli: CloudCliRunner
-  resolveCwd?: () => string
+  resolveCwd: () => string
   mintId?: () => string
 }
 
@@ -119,7 +111,7 @@ export abstract class CloudCliExecutor<Job extends CloudJob> implements Executor
 
   constructor(deps: CloudCliExecutorDeps) {
     this.cli = deps.cli
-    this.resolveCwd = deps.resolveCwd ?? defaultResolveCwd
+    this.resolveCwd = deps.resolveCwd
     this.mintId = deps.mintId ?? (() => ulid())
   }
 

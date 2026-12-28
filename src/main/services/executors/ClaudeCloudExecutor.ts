@@ -53,6 +53,7 @@ export interface ClaudeBgApplyResult {
 export type ClaudeBgApply = (opts: ClaudeBgApplyOpts) => Promise<ClaudeBgApplyResult>
 
 export interface ClaudeCloudExecutorDeps extends Partial<CloudCliExecutorDeps> {
+  resolveCwd: () => string
   apply?: ClaudeBgApply
   now?: () => Date
   /**
@@ -360,7 +361,7 @@ export class ClaudeCloudExecutor extends CloudCliExecutor<JobState> {
   private readonly now: () => Date
   private readonly permissionMode: string
 
-  constructor(deps: ClaudeCloudExecutorDeps = {}) {
+  constructor(deps: ClaudeCloudExecutorDeps) {
     super({ ...deps, cli: deps.cli ?? createCloudCliRunner('claude') })
     this.applyFn = deps.apply ?? applyClaudeBackgroundSession
     this.now = deps.now ?? (() => new Date())

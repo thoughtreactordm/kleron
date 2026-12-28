@@ -286,6 +286,7 @@ describe('ArtifactRefineService run', () => {
           return { exitCode: 0, stderr: '', stdout }
         }
       },
+      resolveCwd: () => process.cwd(),
       apply: async () => ({ applied: false, filesChanged: [], ...applied })
     })
   }
