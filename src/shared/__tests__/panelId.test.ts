@@ -50,6 +50,17 @@ describe('parsePanelId', () => {
   })
 })
 
+describe('timer panel ids', () => {
+  it('keep the whole timer id, also when it ends in -<digits>', () => {
+    expect(parsePanelId('timer-3f2b-77')).toEqual({
+      kind: 'dynamicTimer',
+      instanceId: 'timer-3f2b-77',
+      timerId: '3f2b-77'
+    })
+    expect(PANEL_METADATA.dynamicTimer.internal).toBe(true)
+  })
+})
+
 describe('kanbanCardPanelId / isKanbanCardPanelId', () => {
   it('round-trips kanbanCard panel ids and resolves metadata as internal multi-instance', () => {
     const id = kanbanCardPanelId('task-123')
