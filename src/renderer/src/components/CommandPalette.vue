@@ -441,9 +441,7 @@ const placeholder = computed(() => {
     return chatPhase.value === 'agent' ? 'Select model…' : 'Enter prompt…'
   }
   if (currentMode.value === 'wiki') return 'Search wiki docs…'
-  if (currentMode.value === 'kanban') {
-    return paletteStore.cardPick?.placeholder ?? 'Search kanban cards…'
-  }
+  if (currentMode.value === 'kanban') return 'Search kanban cards…'
   if (currentMode.value === 'artifact') return 'Search artifacts…'
   if (currentMode.value === 'terminal') return 'Run in terminal…'
   return currentMode.value === 'command' ? 'Search commands…' : 'Search files…'
