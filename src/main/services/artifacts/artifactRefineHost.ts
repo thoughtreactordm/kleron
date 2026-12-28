@@ -6,11 +6,11 @@ import { getExecutorRegistry } from '../executors/registryHost'
 import { getCurrentProjectPath } from '../projectState'
 import { broadcast } from '../windowBroadcast'
 import { ArtifactRefineService } from './ArtifactRefineService'
-import { artifactStoreService } from './ArtifactStoreService'
+import { ArtifactStoreService } from './ArtifactStoreService'
 
-/** Shared singleton bound to the currently-open project. */
+/** Shared singleton. Each run stays bound to the project it started in. */
 export const artifactRefineService = new ArtifactRefineService({
-  store: artifactStoreService,
+  storeFor: (root) => new ArtifactStoreService(() => root),
   resolveExecutor: (id) => getExecutorRegistry().tryResolve(id),
   broadcast,
   resolveRoot: getCurrentProjectPath

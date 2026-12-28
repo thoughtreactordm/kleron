@@ -91,7 +91,7 @@ function makeService(
   deps: Partial<ConstructorParameters<typeof ArtifactRefineService>[0]> = {}
 ): ArtifactRefineService {
   return new ArtifactRefineService({
-    store,
+    storeFor: () => store,
     resolveExecutor: (id) => (id === 'local-agent' ? executor : null),
     resolveRoot: () => root,
     broadcast: (channel, ...args) => {
@@ -104,6 +104,10 @@ function makeService(
     sleep: () => new Promise((resolve) => setImmediate(resolve)),
     ...deps
   })
+}
+
+function notFound(id: string): never {
+  throw new Error(`Artifact not found: ${id}`)
 }
 
 /** Terminal state for the artifact, or undefined if it never landed. */
@@ -195,6 +199,27 @@ describe('ArtifactRefineService run', () => {
     expect(store.added[0].input.type).toBe('html')
     expect(terminal()).toMatchObject({ status: 'done', version: 2, target: 'claude-opus-5' })
     expect(opened).toEqual([{ id: META.id, type: 'html', title: 'Dashboard', version: 2 }])
+  })
+
+  it('lands in the project it started in when the space changes mid-run', async () => {
+    const store = fakeStore()
+    let visible = root
+    const executor = fakeExecutor((execution) => {
+      fs.writeFileSync(path.join(root, stagedRelative(execution)), '<h1>new</h1>')
+      visible = '/other-space'
+      return { handleId: 'h1', status: 'done' }
+    })
+    const service = makeService(executor, store, {
+      resolveRoot: () => visible,
+      storeFor: (dir) => (dir === root ? store : fakeStore({ addVersion: notFound }))
+    })
+
+    service.start({ artifactId: META.id, instruction: 'darker', executorId: 'local-agent' })
+    await settled()
+
+    expect(terminal()).toMatchObject({ status: 'done', version: 2 })
+    expect(store.added.map((v) => v.content)).toEqual(['<h1>new</h1>'])
+    expect(opened).toEqual([])
   })
 
   it('falls back to a fenced block when the model answered in prose', async () => {
