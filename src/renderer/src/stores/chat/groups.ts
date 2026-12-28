@@ -1,7 +1,6 @@
 // Per-project chat groups slice inside useChatStore, shared by AgentsPanel and ChatSidebar with
 // zero duplicated state.
 
-import { ref } from 'vue'
 import { useAppStore } from '@renderer/stores/app'
 import { shownSpaceId } from '../../composables/spaceScope'
 import type {
@@ -30,8 +29,6 @@ export function createChatGroups(c: ChatGroupsContext) {
     runConvWrite,
     reportPersistFailure
   } = c
-
-  const groupsLoading = ref(false)
 
   function groupsListFor(scope: ChatScope = 'space'): ChatGroup[] {
     return scope === 'hub' ? hubChatGroups.value : chatGroups.value
@@ -78,7 +75,6 @@ export function createChatGroups(c: ChatGroupsContext) {
     const spaceId = shownSpaceId.value
     const slot = spaceSlotsByChat.for(spaceId)
     const isInitialLoad = slot.groups.length === 0 && hubChatGroups.value.length === 0
-    if (isInitialLoad) groupsLoading.value = true
     try {
       const [space, hub] = await Promise.all([
         useAppStore().currentProject ? window.api.chatListGroups('space') : [],
@@ -92,8 +88,6 @@ export function createChatGroups(c: ChatGroupsContext) {
         slot.groups = []
         hubChatGroups.value = []
       }
-    } finally {
-      if (isInitialLoad) groupsLoading.value = false
     }
   }
 
@@ -228,7 +222,6 @@ export function createChatGroups(c: ChatGroupsContext) {
   }
 
   return {
-    groupsLoading,
     conversationsInGroup,
     groupForConversation,
     loadGroups,

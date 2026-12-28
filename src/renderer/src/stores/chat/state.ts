@@ -485,28 +485,11 @@ export function createChatState() {
   // results are not emitted as events. In-memory: lost on reattach.
   const conversationTasks = reactive(new Map<string, AgentTask[]>())
 
-  const focusedTasks = computed<AgentTask[]>(
-    () => conversationTasks.get(keyFor(_currentConvId.value)) ?? []
-  )
-
   // These bypass the focus pointer so each Chat panel reads and mutates its bound conversation's
   // state independently.
 
   function getMessagesFor(convId: string | null): ChatMessage[] {
     return readState(convId).messages
-  }
-
-  /**
-   * Id of the last agent message, found by a backward scan that exits at the tail. Each mounted
-   * AgentMessage compares this id in O(1) instead of filtering the whole list. Re-runs only on
-   * add, remove or hydrate, never on streamed deltas.
-   */
-  function lastAgentMessageIdFor(convId: string | null): string | null {
-    const msgs = readState(convId).messages
-    for (let i = msgs.length - 1; i >= 0; i--) {
-      if (msgs[i].role === 'agent') return msgs[i].id
-    }
-    return null
   }
 
   /**
@@ -801,9 +784,7 @@ export function createChatState() {
     pendingPermissions,
     focusedPermissions,
     conversationTasks,
-    focusedTasks,
     getMessagesFor,
-    lastAgentMessageIdFor,
     retryTargetIdFor,
     isPlanPartLive,
     stopCountFor,

@@ -277,7 +277,6 @@ describe('chat store — Fresh (start new chat)', () => {
     // keeps streaming in the background.
     expect(h.api.claudeStreamEnd).not.toHaveBeenCalled()
     expect(chat.getSessionStatus(c1)).toBe('streaming')
-    expect([...chat.streamingConversationIds]).toContain(c1)
   })
 
   it('a backgrounded outgoing stream still finalizes via idle-timeout (no stuck spinner) (B4)', async () => {
@@ -292,7 +291,6 @@ describe('chat store — Fresh (start new chat)', () => {
 
     // Finalized despite never being refocused — reachable + self-cleaning.
     expect(chat.getSessionStatus(c1)).toBe('timed-out')
-    expect([...chat.streamingConversationIds]).not.toContain(c1)
   })
 })
 
@@ -482,13 +480,6 @@ describe('chat store — session status & streaming ids', () => {
 
     chat.clearSessionEndState(convId)
     expect(chat.getSessionStatus(convId)).toBeNull()
-  })
-
-  it('streamingConversationIds includes the foreground conversation while it streams', () => {
-    const convId = 'conv-live'
-    chat.currentConversationId = convId
-    chat.startAgentMessage(streamTerminal(convId), 'Claude')
-    expect([...chat.streamingConversationIds]).toContain(convId)
   })
 
   it('endSession terminates a live session (model switch) and finalizes it as closed', () => {

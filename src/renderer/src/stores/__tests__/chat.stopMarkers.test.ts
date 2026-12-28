@@ -179,8 +179,6 @@ describe('stopping a turn: cancelled and stopped markers', () => {
 
     // Retry would remove 'a0' and its prompt, not the cancelled turn.
     expect(chat.retryTargetIdFor(CONV)).toBeNull()
-    // The general accessor keeps its meaning.
-    expect(chat.lastAgentMessageIdFor(CONV)).toBe('a0')
   })
 
   it('does not overwrite a composer the user is already typing in', () => {

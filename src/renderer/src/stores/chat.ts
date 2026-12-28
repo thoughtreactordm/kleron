@@ -15,8 +15,7 @@ import { createChatGroups } from './chat/groups'
 import { createChatLifecycle } from './chat/lifecycle'
 import type { ChatContext } from './chat/context'
 
-export { turnStep, type SlashCommand, type QueuedChatMessage, clampTitle } from './chat/shared'
-export { injectPlanPart } from '@renderer/utils/chatPostProcess'
+export type { SlashCommand, QueuedChatMessage } from './chat/shared'
 
 export const useChatStore = defineStore('chat', () => {
   const c = {} as ChatContext
@@ -59,11 +58,9 @@ export const useChatStore = defineStore('chat', () => {
     beginQueueDispatch,
     bindChatWorktree,
     boundedEffort,
-    canCycleEffort,
     chatSession,
     chatGroups,
     hubChatGroups,
-    groupsLoading,
     conversationsInGroup,
     groupForConversation,
     loadGroups,
@@ -113,7 +110,6 @@ export const useChatStore = defineStore('chat', () => {
     fafoMode,
     focusedPermissionMode,
     focusedPermissions,
-    focusedTasks,
     getChatSessionFor,
     placementFor,
     getMessagesFor,
@@ -149,7 +145,6 @@ export const useChatStore = defineStore('chat', () => {
     isReplayingFor,
     isStreaming,
     isStreamingFor,
-    lastAgentMessageIdFor,
     lastSubmittedPrompt,
     loadConversations,
     loadOlderMessages,
@@ -201,7 +196,6 @@ export const useChatStore = defineStore('chat', () => {
     setPermissionModeFor,
     setPreserveSkillSuggestions,
     setQueuePaused,
-    setSelectedAgent,
     settleWritesFor,
     showEarlierSignal,
     sidebarOpen,
@@ -218,7 +212,6 @@ export const useChatStore = defineStore('chat', () => {
     stopCurrentTurn,
     cutOffFor,
     stopParkedTurn,
-    streamingConversationIds,
     streamingTurnTerminalId,
     summaryOf,
     switchConversation,
@@ -289,7 +282,6 @@ export const useChatStore = defineStore('chat', () => {
     appendPart,
     completeAgentMessage,
     recordPermissionDecision,
-    setSelectedAgent,
     bindChatWorktree,
     unbindChatWorktree,
     recordPlacement,
@@ -320,7 +312,6 @@ export const useChatStore = defineStore('chat', () => {
     hubConversations,
     chatGroups,
     hubChatGroups,
-    groupsLoading,
     conversationsInGroup,
     groupForConversation,
     loadGroups,
@@ -341,7 +332,6 @@ export const useChatStore = defineStore('chat', () => {
     togglePin,
     renameConversation,
     deleteConversation,
-    streamingConversationIds,
     getSessionStatus,
     recordSessionEnd,
     clearSessionEndState,
@@ -353,9 +343,7 @@ export const useChatStore = defineStore('chat', () => {
     startNewChat,
     // Permission requests (can_use_tool)
     focusedPermissions,
-    focusedTasks,
     getMessagesFor,
-    lastAgentMessageIdFor,
     retryTargetIdFor,
     isPlanPartLive,
     isStreamingFor,
@@ -423,7 +411,6 @@ export const useChatStore = defineStore('chat', () => {
     setPermissionModeFor,
     syncPermissionMode,
     cyclePermissionMode,
-    canCycleEffort,
     cycleEffort,
     toggleFafo,
     agentPickerRequest,

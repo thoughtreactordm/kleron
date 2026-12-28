@@ -250,8 +250,6 @@ export function createComposer(c: ComposerContext) {
     return ceiling === 'unlimited' ? [null, ...bounded] : bounded
   }
 
-  const canCycleEffort = computed(() => effortCycleFor(selectedAgent.value).length > 0)
-
   /**
    * Step the focused conversation's effort (+1 richer, -1 leaner), brand-filtered.
    * Returns the new effort + display label, or null when the selected agent has
@@ -290,10 +288,6 @@ export function createComposer(c: ComposerContext) {
   }
 
   const MULTI_AGENT_ICON = 'i-tabler-stack-2'
-
-  function setSelectedAgent(agent: AgentConfig | null): void {
-    selectedAgent.value = agent
-  }
 
   /**
    * The icon follows the agents that actually replied. It is seeded from the composer agent at
@@ -345,7 +339,6 @@ export function createComposer(c: ComposerContext) {
     EFFORT_LABELS,
     effortCycleFor,
     effortOptionsFor,
-    canCycleEffort,
     cycleEffort,
     toggleFafo,
     agentPickerRequest,
@@ -353,7 +346,6 @@ export function createComposer(c: ComposerContext) {
     composerFocusRequest,
     requestComposerFocus,
     MULTI_AGENT_ICON,
-    setSelectedAgent,
     syncConversationIcon
   }
 }
