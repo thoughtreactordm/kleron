@@ -563,7 +563,6 @@ export interface IpcInvokeMap {
 
   'space:close': (id: string) => SpaceLifecycleResult
 
-  'project:getClaimedByOthers': () => string[]
   'project:gitState': (dir: string) => { isRepo: boolean | null }
   'project:initGit': (dir: string) => void
   'project:claimHolder': (projectPath: string) => ClaimHolder | null
@@ -1233,8 +1232,6 @@ export interface IpcEventMap {
   'hub:dispatch-hub': (request: HubJobDispatchRequest) => void
   'spaces:changed': () => void
   'space:live-changed': (spaces: LiveSpace[]) => void
-  'project:claims-changed': () => void
-  'project:reopen': (path: string) => void
   'workspace:changed': () => void
   'squad:changed': () => void
   'squad:thread-line': (line: SquadJobLine) => void

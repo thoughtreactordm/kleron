@@ -44,17 +44,10 @@ export const workspaceApi = {
   spaceClose: (id: string) => invokeIpc('space:close', id),
   onSpaceLiveChanged: (callback: (spaces: LiveSpace[]) => void): (() => void) =>
     onIpc('space:live-changed', callback),
-  /** Project paths currently open in OTHER live Kleron instances. */
-  getClaimedByOthers: () => invokeIpc('project:getClaimedByOthers'),
   projectGitState: (dir: string) => invokeIpc('project:gitState', dir),
   projectInitGit: (dir: string) => invokeIpc('project:initGit', dir),
   /** The other live instance holding this project right now, or null. */
   projectClaimHolder: (projectPath: string) => invokeIpc('project:claimHolder', projectPath),
-  /** Fires when this instance's view of cross-instance claims may have changed. */
-  onProjectClaimsChanged: (callback: () => void): (() => void) =>
-    onIpc('project:claims-changed', callback),
-  onProjectReopen: (callback: (path: string) => void): (() => void) =>
-    onIpc('project:reopen', callback),
 
   // Workspace registry: the active workspace and multi-folder mutation.
   workspaceGet: () => invokeIpc('workspace:get'),
