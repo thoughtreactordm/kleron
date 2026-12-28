@@ -1,15 +1,7 @@
 /**
- * The models a `muse acp` session offers: for the chat's model picker and the
- * delegate roster. Read from a real session (see `museModelsOf`) because
- * nothing is hard-coded, and kept cached so a live chat or delegate session
- * can refresh what a catalog read found. Muse has a single login, so the
- * catalog is global — no sign-in fingerprint, no tier, unlike `agyCatalog`.
- * It also keeps the `mode` values the session offers.
- *
- * When Muse reports a context window (`usage_update.size`), `contextLength`
- * is that window. Muse reports no prices, so the roster carries none.
- * Electron-free. Drafted by a delegated Ollama model (`qwen3.8:27b-gpu`) from
- * `agyCatalog.ts`; see wiki `spec-muse-delegate-and-catalog` §4.
+ * The models a muse acp session offers, for the chat picker and the delegate roster. Read from a
+ * real session and cached, since nothing is hard-coded. Muse has one login, so the catalog is
+ * global. contextLength is the usage_update size window; Muse reports no prices.
  */
 import {
   museModelsOf,
@@ -66,9 +58,9 @@ export function museWindowOf(update: unknown): number | undefined {
 }
 
 /**
- * Open a short session, keep its model list, and close it.
- * No prompt is sent, so nothing is billed. Concurrent reads share one
- * session. Throws `MuseStartError` for the caller to report or swallow.
+ * Opens a short session, keeps its model list, then closes it. No prompt is sent, so nothing is
+ * billed. Concurrent reads share one session. Throws MuseStartError for the caller to report or
+ * swallow.
  */
 export function loadMuseCatalog(
   cwd: string,

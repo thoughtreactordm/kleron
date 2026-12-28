@@ -17,7 +17,7 @@ import ExperienceModePicker from '../../settings/ExperienceModePicker.vue'
 
 const onboarding = useOnboardingStore()
 
-// The wizard writes `experience.mode` when this step is advanced (WS24-5).
+// The wizard writes `experience.mode` when this step is advanced.
 const selected = computed<ExperienceMode | undefined>({
   get: () => onboarding.pendingMode ?? undefined,
   set: (mode) => {

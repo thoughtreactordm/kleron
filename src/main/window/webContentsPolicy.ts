@@ -1,16 +1,8 @@
 /**
- * App-level guards for every webContents on the default session (WS33-8).
- * See permissionPolicy.ts for the decision itself.
- *
- *   • Catch-all popup policy: each webContents gets a default window-open
- *     handler at construction. The main window, popouts and artifact views set
- *     their own afterwards and override it. This is what covers Preview views,
- *     which have none of their own.
- *   • Permission grants scoped to Kleron's own renderer instead of the session.
- *
- * A denial is expected behaviour, so there is no toast. Denials to non-Kleron
- * origins go to the diagnostics log at debug level, once per origin and
- * permission, so a user whose dev app has no mic can find out why.
+ * Guards for every default-session webContents. The window-open default opens http(s) externally
+ * and denies the rest; main, popout and artifact views override it, and Preview views rely on it.
+ * Permission grants go only to Kleron's renderer. Denials log once per origin and permission, with
+ * no toast.
  */
 
 import { app, session, shell, type WebContents } from 'electron'
@@ -87,11 +79,10 @@ export function installWebContentsPolicy(): void {
     })
   })
 
-  // getUserMedia triggers both a request and a synchronous check, so both
-  // handlers must approve 'media'. 'clipboard-sanitized-write' is what
-  // navigator.clipboard.writeText() checks; it only backs the fallback tier in
-  // utils/clipboard.ts (the primary path is main-process IPC). Clipboard reads
-  // stay denied: terminal paste goes through that same IPC bridge.
+  // getUserMedia calls both the request and check handlers, so both must approve 'media'.
+  // 'clipboard-sanitized-write' backs only the fallback tier in utils/clipboard.ts, since the
+  // primary path is main-process IPC. Clipboard reads stay denied because terminal paste uses that
+  // same IPC bridge.
   session.defaultSession.setPermissionRequestHandler((wc, permission, callback, details) => {
     callback(decide(wc, permission, details.requestingUrl, details.isMainFrame))
   })

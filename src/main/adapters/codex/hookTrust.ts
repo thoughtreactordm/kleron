@@ -1,13 +1,6 @@
-// hookTrust.ts — trust Kleron's gate hook, and only it, on a Codex App Server.
-//
-// App Server skips a `-c`-injected hook until its hash is trusted, and the
-// exec-only `--dangerously-bypass-hook-trust` has no effect there (codex-cli
-// 0.179.0). Trust is set per spawn as an inline `-c hooks.state={…}`
-// override, which merges with the user's own trusted hooks and writes no
-// config file. A first server lists the hooks to read our hook's hash; the
-// session's server starts with that hash trusted and is checked again before
-// any turn. Every mismatch fails closed: a session that cannot prove its gate
-// does not start.
+// Trusts only Kleron's gate hook on a Codex App Server. App Server skips a `-c` hook until its
+// hash is trusted, and `--dangerously-bypass-hook-trust` does nothing there (codex-cli 0.179.0).
+// Trust is an inline `-c hooks.state` per spawn; any mismatch fails closed.
 
 import { lstat, readFile } from 'node:fs/promises'
 import { dirname } from 'node:path'

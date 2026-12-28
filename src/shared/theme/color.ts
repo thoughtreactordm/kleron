@@ -1,15 +1,7 @@
 /**
- * Colour parsing and conversion for the token layer.
- *
- * OKLCH is the working space, not a preference. Deriving a ramp means holding a
- * hue steady while lightness walks a ladder, and in sRGB or HSL that walk shifts
- * the perceived hue — a mid-blue lightened in HSL arrives noticeably purple.
- * OKLCH is perceptually uniform enough that the ladder stays on the hue it
- * started on, which is the whole reason the editor can offer "one seed colour, ramp
- * derived" as a mode a user would actually accept the output of.
- *
- * Everything here is pure and dependency-free so it runs under plain Node in
- * vitest and in the main process.
+ * Colour parsing and conversion, with OKLCH as the working space: sRGB or HSL lightness steps
+ * shift perceived hue, while OKLCH holds it. Pure and dependency-free, so it runs under plain Node
+ * and in the main process.
  */
 
 /** A colour in OKLCH, the form themes and overrides are stored in. */
@@ -20,7 +12,6 @@ export interface Oklch {
   readonly c: number
   /** Hue angle in degrees, 0–360. */
   readonly h: number
-  /** 0–1. */
   readonly alpha: number
 }
 
@@ -55,10 +46,6 @@ export function oklch(l: number, c: number, h: number, alpha = 1): Oklch {
     alpha: clamp(alpha, 0, 1)
   }
 }
-
-/* -------------------------------------------------------------------------- */
-/* OKLCH <-> linear sRGB                                                       */
-/* -------------------------------------------------------------------------- */
 
 /**
  * Ottosson's OKLab matrices. The cube root / cube pair between LMS and L'M'S'
@@ -103,10 +90,6 @@ function linearRgbToOklch({ r, g, b }: LinearRgb, alpha: number): Oklch {
   return oklch(l, chroma, hue, alpha)
 }
 
-/* -------------------------------------------------------------------------- */
-/* Gamma                                                                       */
-/* -------------------------------------------------------------------------- */
-
 function gammaEncode(channel: number): number {
   const v = clamp(channel, 0, 1)
   return v <= 0.0031308 ? v * 12.92 : 1.055 * Math.pow(v, 1 / 2.4) - 0.055
@@ -116,10 +99,6 @@ function gammaDecode(channel: number): number {
   const v = clamp(channel, 0, 1)
   return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)
 }
-
-/* -------------------------------------------------------------------------- */
-/* Parsing                                                                     */
-/* -------------------------------------------------------------------------- */
 
 const HEX_PATTERN = /^#([0-9a-f]{3,8})$/i
 const OKLCH_PATTERN = /^oklch\(\s*([^)]+)\)$/i
@@ -158,15 +137,9 @@ function parseHex(digits: string): Oklch | null {
 }
 
 /**
- * Parse a CSS colour the user may have typed, or a theme may have declared,
- * into OKLCH.
- *
- * Deliberately narrow: hex, `rgb()`/`rgba()` and `oklch()`. Named colours and
- * the wider colour-function surface are absent because every format accepted
- * here is one the contrast checker must also understand — a value it cannot
- * parse is a value whose legibility it silently cannot vouch for, and the contrast rule says
- * contrast must not be *silently* destroyable. Returns null rather than
- * throwing; the caller decides whether that is a warning or a rejection.
+ * Parses hex, `rgb()`/`rgba()` and `oklch()` only. Every accepted format must be one the contrast
+ * checker can also read, so named colours and wider colour functions are left out. Returns null
+ * rather than throwing; the caller decides warning or rejection.
  */
 export function parseColor(input: string): Oklch | null {
   const text = input.trim()
@@ -213,10 +186,6 @@ export function parseColor(input: string): Oklch | null {
 
   return null
 }
-
-/* -------------------------------------------------------------------------- */
-/* Formatting                                                                  */
-/* -------------------------------------------------------------------------- */
 
 function trim(value: number, places: number): string {
   return Number.parseFloat(value.toFixed(places)).toString()
@@ -274,18 +243,10 @@ export function clampToGamut(color: Oklch): Oklch {
   return oklch(color.l, low, color.h, color.alpha)
 }
 
-/* -------------------------------------------------------------------------- */
-/* WCAG luminance                                                              */
-/* -------------------------------------------------------------------------- */
-
 /**
- * WCAG 2.1 relative luminance.
- *
- * Note this reads the *linear* channels straight out of the OKLab conversion:
- * the spec defines luminance over linear-light sRGB, and going via a gamma
- * encode only to decode it again would round-trip through 8-bit for nothing.
- * Channels are clamped, so an out-of-gamut colour is measured as the colour a
- * display would actually show.
+ * WCAG 2.1 relative luminance, read from the linear channels, since the spec defines it over
+ * linear-light sRGB and a gamma round trip would only add 8-bit rounding. Channels are clamped, so
+ * an out-of-gamut colour is measured as a display would show it.
  */
 export function relativeLuminance(color: Oklch): number {
   const { r, g, b } = oklchToLinearRgb(color)

@@ -1,6 +1,6 @@
-// router/types.ts — inputs and injected dependencies for `routeDelegate`.
-// Everything environmental (runners, keys, installed Ollama models, catalog
-// capabilities, budget) is injected so the router stays pure and electron-free.
+// Inputs and injected dependencies for `routeDelegate`. Everything environmental (runners, keys,
+// installed Ollama models, catalog capabilities, budget) is injected so the router stays pure and
+// electron-free.
 
 import type { DecisionRequest, DecisionResult } from '../../../../shared/decision/types'
 import type {

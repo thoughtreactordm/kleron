@@ -4,10 +4,6 @@ import { isExcluded, kleronSourceMapPlugin } from '../src/plugin'
 import type { SourceMapAdapter, InjectionSite } from '../src/adapter'
 import type { Plugin } from 'vite'
 
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
 function dummyAdapter(ext = '.test-ext'): SourceMapAdapter {
   return {
     name: 'test-dummy',
@@ -27,10 +23,6 @@ function callTransform(
   ) => { code: string; map: unknown } | null
   return transform.call({}, code, id)
 }
-
-// ---------------------------------------------------------------------------
-// isExcluded — unit tests
-// ---------------------------------------------------------------------------
 
 describe('isExcluded', () => {
   it('returns true for paths under node_modules (no includePackages)', () => {
@@ -65,10 +57,6 @@ describe('isExcluded', () => {
   })
 })
 
-// ---------------------------------------------------------------------------
-// Plugin — apply: 'serve'
-// ---------------------------------------------------------------------------
-
 describe('plugin properties', () => {
   it('has apply set to "serve"', () => {
     const plugin = kleronSourceMapPlugin({ adapters: [] })
@@ -85,10 +73,6 @@ describe('plugin properties', () => {
     expect(plugin.name).toBe('kleron:source-map')
   })
 })
-
-// ---------------------------------------------------------------------------
-// Plugin transform — node_modules exclusion
-// ---------------------------------------------------------------------------
 
 describe('plugin transform — node_modules exclusion', () => {
   it('returns null for files under node_modules (default config)', () => {
@@ -129,10 +113,6 @@ describe('plugin transform — node_modules exclusion', () => {
   })
 })
 
-// ---------------------------------------------------------------------------
-// Plugin transform — non-node_modules files pass through
-// ---------------------------------------------------------------------------
-
 describe('plugin transform — non-node_modules files', () => {
   it('processes non-node_modules files that match an adapter', () => {
     const plugin = kleronSourceMapPlugin({ adapters: [dummyAdapter('.vue')] })
@@ -145,10 +125,6 @@ describe('plugin transform — non-node_modules files', () => {
     expect(result!.code).toContain('data-kleron-source')
   })
 })
-
-// ---------------------------------------------------------------------------
-// Negative-path fixtures — unmatched file types return null
-// ---------------------------------------------------------------------------
 
 describe('plugin transform — negative-path (no matching adapter)', () => {
   const plugin = kleronSourceMapPlugin({ adapters: [dummyAdapter('.vue')] })

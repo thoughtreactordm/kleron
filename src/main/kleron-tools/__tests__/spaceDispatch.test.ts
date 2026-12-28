@@ -3,9 +3,9 @@ import { tmpdir } from 'os'
 import { join } from 'path'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
-// WS35-24: a Hub chat dispatches work into a space with kleron_space_dispatch
-// (returns the chat id at once) and reads how it went with kleron_space_result.
-// The window side is a fake backend here; the status logic is real.
+// A Hub chat dispatches work into a space with kleron_space_dispatch (returns the chat id at once)
+// and reads how it went with kleron_space_result. The window side is a fake backend here; the
+// status logic is real.
 
 vi.mock('electron', () => ({
   app: { getPath: () => tmpdir(), getVersion: () => '0.0.0-test' },

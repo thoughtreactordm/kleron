@@ -28,7 +28,6 @@ export interface ChatGroupDndControls {
   dropGroupIndex: Ref<number | null>
   /** Target group id for a dragged chat (`null` = Ungrouped, `undefined` = none). */
   dropChatTargetGroupId: ComputedRef<string | null | undefined>
-  /** Start dragging a group header to reorder groups. */
   onGroupDragStart: (e: DragEvent, groupId: string) => void
   /** Hover over a group header — handles both group reorder and chat drop into the group. */
   onGroupHeaderDragOver: (e: DragEvent, groupId: string, groupIndex: number) => void
@@ -38,7 +37,6 @@ export interface ChatGroupDndControls {
   onGroupBodyDragOver: (e: DragEvent, groupId: string) => void
   /** Hover over the Ungrouped section while dragging a chat. */
   onUngroupedDragOver: (e: DragEvent) => void
-  /** Start dragging a chat row. */
   onChatDragStart: (e: DragEvent, conversationId: string) => void
   /** Complete whichever drag (group or chat) is active. */
   onDrop: (e: DragEvent) => void
@@ -57,10 +55,9 @@ export interface ChatGroupDndControls {
 }
 
 /**
- * Shared native HTML5 drag-and-drop wiring for chat groups (spec-agents-panel-3 §6.1, AP3).
- * Composes two `useOrderedGroups` instances — one for reordering groups and one for
- * moving chats into, between, and out of groups — so both `AgentsPanel` and `ChatSidebar`
- * share one drag state machine with zero duplicated HTML5 DnD plumbing.
+ * Shared native HTML5 drag-and-drop wiring for chat groups, used by `AgentsPanel` and
+ * `ChatSidebar` so they share one drag state machine. Composes two `useOrderedGroups` instances:
+ * one reorders groups, the other moves chats into, between and out of groups.
  */
 export function useChatGroupDnd(opts: ChatGroupDndOptions): ChatGroupDndControls {
   function buildChatGroupMap(): OrderedGroups<string> {

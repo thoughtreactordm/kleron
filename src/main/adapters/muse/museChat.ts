@@ -1,70 +1,7 @@
 /**
- * Muse chat over ACP (`muse acp`, probed against Muse 1.4.28; the
- * `initialize` handshake re-verified against 1.5.0 in WS31-5): one persistent
- * process per Kleron conversation, on the shared {@link AcpChatSession}.
- * This file is what Muse does differently from plain ACP:
- *
- * - **tools**: Muse reads, edits and runs commands itself (it never calls the
- *   client's `fs/*`), so those capabilities are advertised off, like agy's.
- *   Its tool calls repeat their name in a non-standard `name` field
- *   (`powershell`, `read_file`, …) with a human title and kind `other` even
- *   for shell, so the dialect maps names onto Kleron's canonical ones,
- *   normalizes a `powershell` call's kind to `execute` (the shared renderer
- *   only draws its shell card for that kind), and reads the shell command
- *   from `rawInput.command`. A completed shell call's `rawOutput` is a JSON
- *   envelope string (`{chunk_id, command, exit_code, output}`), which the
- *   dialect parses back into a record so the shared result path can surface
- *   the exit code and the bare output instead of echoing the command. The
- *   recorded wire flips both the ACP `status` and the envelope's
- *   `terminal_status` together on completion (basic-prompt, mode-probe,
- *   Linux capture, 2026-12-16; divergence scan zero counterexamples), so
- *   the ACP status is authoritative — no `terminal_status` promotion
- *   (WS31-17: removed as speculative; the envelope only supplies exit
- *   code/output).
- *   A workflow launch is two calls (live capture, Muse 1.5.0,
- *   2026-12-16): the `workflow` tool call completes in-turn with a
- *   "launched" JSON result, and a second, nameless call announces the run
- *   — title `Workflow <name>`, `_meta.dev.muse.workflow` set — settling
- *   only when the run finishes, in a later turn for real work. The
- *   launching turn can end first, so the dialect marks the run call (by
- *   its `_meta` workflow block, else its title; also any call whose input
- *   carries a `run_in_background`/`background` flag) `background`:
- *   turn-end settling then preserves it unsettled (WS31-13) instead of
- *   error-closing it.
- * - **modes**: Muse's ACP modes are approval modes, not Kleron composer
- *   modes. Default → `onRequest`, Auto → `allowAll`, Plan → `onRequest`
- *   (Plan is Kleron's emulated prompt discipline, not a Muse mode).
- *   **WS31-4:** `allowAll` is a blanket approval mode with no evidence it
- *   spares shell (its exact shell semantics are unprobed — live probe
- *   pending), and no edits-scoped Muse mode is proven (`promptUnmatched`'s
- *   semantics are unverified — likely user-rule matching, not edits), so Kleron's
- *   `acceptEdits` maps to `default` (`onRequest`: prompt per action) via
- *   `modeFor` below; only `bypassPermissions` reaches `allowAll`. Revisit
- *   if a live mode-probe capture proves an edits-only mode.
- *   **Step 3 re-probe (2026-12-16, Muse 1.5.0, disposable cwd):** read /
- *   edit / shell prompts under each offered mode (`allowAll`,
- *   `promptUnmatched`, `onRequest`, `denyUnmatched`) raised zero
- *   `session/request_permission` requests, and edits landed in every mode.
- *   Under the signed-in user config that cannot distinguish Muse's own
- *   permission rules matching from escalation to the host, so it does not
- *   prove `promptUnmatched` escalates unmatched actions to Kleron:
- *   `onRequest` stays the default mapping.
- * - **models**: offered as the `model` config option (`configFor` sends
- *   Kleron's model only when the session actually offers it).
- * - **cwd**: folder-less chats fall back to the home directory in the shared
- *   resolver, where Muse never settles tool calls (probed 2026-12-16: the
- *   shell `tool_call` is announced, then nothing arrives, while empty
- *   subdirs of home and AppData settle normally). Those sessions run in a
- *   scratch workspace instead (`resolveMuseCwd` below).
- * - **info/commands (WS31-6)**: Muse's `session_info_update` carries only
- *   `_meta.dev.muse.branch` (no title/kind/usage), so `infoKind` below names
- *   it `branch` for the turn-end ignored log and it stays deliberately
- *   unrendered. Its `available_commands_update` carries a real list (the
- *   Muse skills, e.g. `compact`); the shared normalizer records it on
- *   `AcpEventState.availableCommands` and surfaces it to the composer as
- *   `agent:commands`.
- *
- * Electron-free; `session.ts` wires the app's deps.
+ * One `muse acp` process per conversation. Muse runs its own tools, so the client's fs capabilities
+ * are off. Plan is emulated, not a Muse mode, and only bypassPermissions reaches allowAll. A probe
+ * of 1.5.0 saw no permission request in any mode, so `onRequest` prompting is unproven.
  */
 import { homedir } from 'os'
 import { resolve as resolvePath } from 'path'
@@ -158,9 +95,9 @@ function museMeta(value: unknown): Record<string, unknown> | undefined {
 export const MUSE_EVENT_DIALECT: AcpEventDialect = {
   agentName: 'Muse',
   usageSource: 'muse',
-  // WS31-6: Muse's only session_info_update payload is the branch in
-  // `_meta.dev.muse` (recorded Muse 1.5.0 wire) — name it so the ignored-kinds log
-  // records `session_info_update:branch` instead of an opaque `:none`.
+  // Muse's only session_info_update payload is the branch in _meta.dev.muse (recorded Muse 1.5.0
+  // wire). Name it so the ignored-kinds log records session_info_update:branch instead of an
+  // opaque :none.
   infoKind: (update) => (nonEmptyString(museMeta(update)?.branch) ? 'branch' : undefined),
   resultText: (text, call) => stripEchoedCommand(text, call),
   patchToolCall(call: AcpToolCall, update: ToolCallUpdate): void {
@@ -180,12 +117,9 @@ export const MUSE_EVENT_DIALECT: AcpEventDialect = {
         if (canonical) call.canonicalName = canonical
       }
     }
-    // Muse reports powershell as kind `other` (or omits the kind); the
-    // shared renderer only draws its shell card for `execute`. Linux
-    // `bash` already arrives as `execute` (live Docker capture,
-    // 2026-12-16), and its rawOutput envelope is the same JSON shape, so
-    // both normalizations cover every shell name. Other tools keep the
-    // kind Muse sent.
+    // Muse reports powershell as kind other (or none), but the shared renderer draws its shell
+    // card only for execute. Linux bash already arrives as execute (live capture, 2026-12-16).
+    // Other tools keep the kind Muse sent.
     if (
       name !== undefined &&
       MUSE_SHELL_TOOL_NAMES.has(name) &&
@@ -198,18 +132,16 @@ export const MUSE_EVENT_DIALECT: AcpEventDialect = {
         ? shellEnvelope(call.rawOutput)
         : undefined
     if (envelope) {
-      // No `terminal_status` promotion (WS31-17): every capture flips the
-      // ACP status together with it, so the ACP status stays authoritative
-      // and the envelope only supplies exit code/output below.
+      // No terminal_status promotion: every capture flips the ACP status together with it, so the
+      // ACP status stays authoritative and the envelope only supplies exit code and output.
       call.rawOutput = envelope
     }
     const rawInput = asRecord(update.rawInput) ?? asRecord(call.rawInput)
     const description = nonEmptyString(rawInput?.description)
     if (description) call.summary = description
-    // Background work outlives the launching turn (see header): mark it so
-    // turn-end settling reports it as still running, not as an error. The
-    // merged raw input is authoritative; a follow-up patch that omits the
-    // flag must not unmark a call an earlier patch marked.
+    // Background work outlives the launching turn: mark it so turn-end settling reports it as
+    // still running, not as an error. The merged raw input is authoritative; a follow-up patch
+    // that omits the flag must not unmark it.
     const meta = museMeta(update)
     const workflowMeta = asRecord(meta?.workflow)
     // The workflow-run announcement carries `_meta.dev.muse.workflow`
@@ -226,10 +158,9 @@ export const MUSE_EVENT_DIALECT: AcpEventDialect = {
     ) {
       call.background = true
     }
-    // WS31-11: stamp the run's live-task identity from the workflow meta so
-    // the shared layer emits started/updated/terminal task events. The
-    // label carries child progress (`scheduled → started` per child on the
-    // Linux capture); unknown child shapes degrade to a plain count base.
+    // Stamps the run's live-task identity from the workflow meta so the shared layer emits
+    // started, updated and terminal task events. The label carries child progress; unknown child
+    // shapes degrade to a plain count base.
     if (workflowMeta) {
       const runId = nonEmptyString(workflowMeta.workflowRunId)
       if (runId) call.backgroundTaskId = runId
@@ -292,8 +223,6 @@ export const MUSE_PERMISSION_DIALECT: AcpPermissionDialect = {
     meta?.consent?.capability === 'mcp' && call.serverName === server
 }
 
-// ── Config ──────────────────────────────────────────────────────────────────
-
 /** Muse's approval mode for Kleron's composer mode (Plan stays onRequest; see header). */
 function museModeFor(mode: AcpWanted['mode']): string {
   return mode === 'auto' ? 'allowAll' : 'onRequest'
@@ -311,8 +240,6 @@ export function museConfigFor(wanted: AcpWanted, config: AcpConfig): Array<[stri
   }
   return out
 }
-
-// ── Profile ─────────────────────────────────────────────────────────────────
 
 function describeMuseExit(exit: AcpExit | null, stderr: string[]): string {
   if (exit?.spawnError) {
@@ -337,11 +264,9 @@ function describeMuseExit(exit: AcpExit | null, stderr: string[]): string {
 }
 
 /**
- * Muse's ACP adapter ignores `mcpServers` declared on `session/new` — and
- * project `.mcp.json` contributes nothing in acp mode either (live probe,
- * WS31-19: zero connection attempts under every variant). So Kleron tools
- * are unavailable in Muse sessions; say so loudly (user-facing warning +
- * agent-facing steer) instead of letting them be silently absent.
+ * Muse's ACP adapter ignores MCP servers declared on session/new, and project .mcp.json adds
+ * nothing in acp mode (live probe: zero connection attempts). Kleron tools are unavailable, so
+ * warn the user and steer the agent.
  */
 export const MUSE_MCP_UNAVAILABLE_NOTICE =
   'Kleron tools are unavailable in Muse sessions: Muse’s ACP adapter ignores the MCP servers declared for the session, so kanban, wiki and delegate tools cannot be called here. Board and wiki files under .kleron/ still work directly.'
@@ -356,7 +281,8 @@ export const MUSE_CHAT_PROFILE: AcpChatProfile<AcpProcess> = {
   turnTimeoutSetting: 'Settings → Providers → Muse → Turn Timeout',
   // Muse reads, edits and runs commands itself; it never called fs/* in the probe.
   clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
-  // WS31-4 (see header): acceptEdits must not reach allowAll for Muse.
+  // acceptEdits must not reach allowAll for Muse: allowAll is a blanket approval mode with no
+  // proven edits-only alternative.
   modeFor: (mode, allowAuto) => {
     if (mode === 'plan') return 'plan'
     return mode === 'bypassPermissions' && allowAuto ? 'auto' : 'default'
@@ -364,16 +290,14 @@ export const MUSE_CHAT_PROFILE: AcpChatProfile<AcpProcess> = {
   configFor: museConfigFor,
   offeredModels: (config) => config.choices.get('model'),
   describeExit: describeMuseExit,
-  // WS31-19: declared MCP servers are never dialed by Muse's adapter.
+  // Declared MCP servers are never dialed by Muse's adapter.
   mcpDeclaredNotice: MUSE_MCP_UNAVAILABLE_NOTICE
 }
 
 /**
- * The cwd a Muse session runs in: the shared resolution, except that the
- * home directory itself is substituted with `scratchDir`. Muse announces a
- * shell `tool_call` in the home directory and then never settles it
- * (live-probed 2026-12-16; empty subdirs of home/AppData settle normally),
- * which is exactly where folder-less chats land via `resolveAgentCwd`.
+ * Home directory is replaced with scratchDir: Muse never settles a shell tool_call announced there
+ * (live-probed 2026-12-16), while empty subdirs of home settle normally. Folder-less chats land in
+ * home via resolveAgentCwd.
  */
 export function resolveMuseCwd(requested: string | undefined, scratchDir: () => string): string {
   const resolved = resolveAgentCwd(requested)

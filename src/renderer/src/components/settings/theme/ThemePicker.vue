@@ -1,11 +1,8 @@
 <template>
   <div class="space-y-2">
-    <!--
-      One swatch chip per theme, the name only on hover and under the row for
-      the selected one. `indicator="hidden"` only visually hides the radio, so
-      its `container` is reset too; the selection and focus rings sit on the
-      item so they wrap the chip with a gap.
-    -->
+    <!-- One swatch chip per theme; the name shows on hover and under the selected one.
+         `indicator="hidden"` only hides the radio visually, so its `container` is reset too;
+         selection and focus rings sit on the item. -->
     <URadioGroup
       v-model="themeName"
       :items="items"
@@ -58,10 +55,8 @@
 
 <script setup lang="ts">
 /**
- * The built-in themes as swatch chips, each previewed in the mode and
- * dark surface currently showing. Swatch colours are read from each theme's own
- * resolved tokens at runtime — never from a palette class — so the preview is
- * exactly what selecting it will paint.
+ * Swatch colours come from each theme's own resolved tokens at runtime, never a palette class, so
+ * the preview is exactly what selecting it will paint.
  */
 import { computed } from 'vue'
 import { useSettingsStore } from '@renderer/stores/settings'

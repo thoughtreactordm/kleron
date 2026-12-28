@@ -17,8 +17,8 @@ import type { EditorToolbarItem } from '@nuxt/ui'
 import type { TableAlign } from '@renderer/utils/proseRichBlocks'
 
 /**
- * The table bubble (WS27-17): rows, columns and column alignment for the cell
- * under the caret. Only what a GFM table can hold, so no merging or resizing.
+ * The table bubble: rows, columns and column alignment for the cell under the caret. Only what a
+ * GFM table can hold, so no merging or resizing.
  */
 const props = defineProps<{ editor: Editor }>()
 
@@ -56,7 +56,6 @@ const items: EditorToolbarItem[][] = [
   ]
 ]
 
-/** A caret or cell selection inside a table, in a focused, editable editor. */
 function shouldShow({
   view,
   state,

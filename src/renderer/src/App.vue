@@ -4,33 +4,19 @@
       <template v-if="appReady">
         <TopMenu />
 
-        <!-- The Hub and the space (spec-hub). Back to front: the ground (canvas + watermarks),
-             the space's grid, the Hub, and the left slot that holds the Spaces
-             column or the strip. Hub ↔ space is one step of a camera: entering
-             a space moves in (the Hub grows past and fades, the grid rises from
-             0.97), coming home pulls back. The left slot never fades out on a
-             switch: the column folds into the strip or unfolds from it (H15:
-             the strip stays put, only the area to its right changes). -->
+        <!-- Layers, back to front: the ground, the space's grid, the Hub, and the left slot (Spaces
+             column or strip). Entering a space moves the camera in and coming home pulls back. The
+             left slot never fades on a switch: the column folds into or unfolds from the strip. -->
         <HubBackdrop
           :present="spacesStrip.atHub.value"
           class="fixed inset-x-0 bottom-0"
           :style="{ top: 'var(--ui-header-height)' }"
         />
 
-        <!-- The space. Kept mounted behind the Hub (H2: leaving doesn't stop
-             it). The outer box follows the strip (150ms, Dockview resizes with
-             it); the inner one runs the switch, so neither waits on the other.
-             The grid's size never changes on a switch, so Dockview doesn't
-             relayout mid-animation. Each warm space keeps its own grid here
-             (H21); only the shown one is visible, the rest are frozen.
-             Hidden grids use content-visibility, not `invisible`: Dockview
-             puts a `visible` class on every view, which Tailwind's `visible`
-             utility turns back into visibility: visible under a hidden
-             ancestor. content-visibility can't be overridden from inside,
-             and it keeps the grid's layout cached for a fast show.
-             In spaced mode, `overflow-x-clip` keeps the horizontal strip
-             transition clipped while `overflow-y-visible` lets bottom-row
-             panel drop/float shadows feather into the canvas behind BottomBar. -->
+        <!-- The space stays mounted behind the Hub. The outer box follows the strip and the inner
+             one runs the switch, so Dockview doesn't relayout. Hidden grids use content-visibility:
+             Dockview's own `visible` class would undo `invisible`. `overflow-y-visible` lets
+             bottom-row shadows show. -->
         <div
           v-if="warmGrids.length > 0"
           class="fixed overflow-hidden spaced:overflow-x-clip spaced:overflow-y-visible transition-[left] duration-150 ease-out motion-reduce:transition-none"
@@ -64,13 +50,9 @@
           </main>
         </div>
 
-        <!-- The Hub. Mounted only while home, so its chat never runs beside
-             the space's own. Its leave end state sits in the active class,
-             not leave-to: Vue adds leave-to a frame later, and a busy frame
-             after entering a space (a grid settling) left the Hub fully
-             opaque over the panels while the rest of the camera moved. The
-             leave starts from the Hub's resting state, so nothing needs the
-             extra frame. -->
+        <!-- The Hub is mounted only while home, so its chat never runs beside the space's. Its leave
+             end state sits in the active class, not leave-to: Vue adds leave-to a frame late, and a
+             busy frame after entering a space left the Hub opaque over the panels. -->
         <div
           class="fixed right-0 bottom-0 transition-[left] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
           :class="!spacesStrip.atHub.value && 'pointer-events-none'"
@@ -88,10 +70,9 @@
           </Transition>
         </div>
 
-        <!-- The cold-return veil (H22) covers the area that changes, under the
-             left slot. The space left stays visible beneath it (`heldSpaceId`:
-             it comes later in the list, so it paints over the grid being
-             rebuilt) until the veil lifts and the camera moves. -->
+        <!-- The cold-return veil covers the area that changes, under the left slot. The space left
+             stays visible beneath it (`heldSpaceId`: it comes later in the list, so it paints over
+             the grid being rebuilt) until the veil lifts and the camera moves. -->
         <div
           class="fixed right-0 bottom-0 z-[5] transition-[left] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
           :class="!veilUp && 'pointer-events-none'"
@@ -100,11 +81,9 @@
           <SpaceVeil />
         </div>
 
-        <!-- The left slot: in the Hub, the Spaces column or (folded) the strip;
-             in a space, the strip or nothing. Its width animates while the old
-             contents fade out under the clip and the new fade in. Closing the
-             strip in a space fades it first (100ms) and gives the width back
-             only after, so the fading strip never sits over the grid. -->
+        <!-- The left slot holds the Spaces column or the folded strip in the Hub, and the strip or
+             nothing in a space. Closing the strip in a space fades it first (100ms) and gives the
+             width back only after, so the fading strip never sits over the grid. -->
         <div
           class="fixed left-0 z-10 overflow-hidden transition-[width] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
           :style="columnStyle"
@@ -268,10 +247,9 @@ const { appReady } = useAppBootstrap({
 })
 
 /**
- * Feature tour trigger: fires once, the first time a project is opened or
- * created. The tour spotlights real panels, so it's meaningless without a
- * project. Gated on `appReady` (so it never fires mid-boot before settings
- * hydrate) and on the wizard being closed (so it doesn't overlap onboarding).
+ * Fires the tour once, on the first project opened or created. The tour spotlights real panels, so
+ * it needs a project. Gated on `appReady` (so it never runs mid-boot) and on the onboarding wizard
+ * being closed (so the two do not overlap).
  */
 function maybeStartFeatureTour(): void {
   if (!appReady.value) return

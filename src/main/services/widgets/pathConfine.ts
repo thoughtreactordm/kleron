@@ -1,19 +1,11 @@
-// =============================================================================
-// pathConfine — pure filesystem confinement (no electron; testable in vitest).
-// =============================================================================
-// Resolves `rel` under `baseDir` and returns the absolute path only when it
-// stays inside `baseDir`; otherwise null. Traversal (`..`) and absolute paths
-// are rejected lexically by `confineToDir`; `confineRealPath` additionally
-// follows symlinks so a link planted inside a widget folder cannot point the
-// jail at the rest of the disk. Kept electron-free so the jail logic can be
-// unit-tested directly (widgetPaths wraps it with the app-derived widget/data
-// directories).
-// =============================================================================
+// Pure path confinement, kept free of electron so it can be unit-tested. `confineToDir` rejects
+// `..` and absolute paths lexically; `confineRealPath` also follows symlinks, so a link planted in
+// a widget folder cannot point the jail at the rest of the disk.
 
 import * as fs from 'fs'
 import * as path from 'path'
 
-/** Absolute `path.join(baseDir, rel)` if it stays within baseDir, else null. */
+/** Absolute `path.resolve(baseDir, rel)` if it stays within baseDir, else null. */
 export function confineToDir(baseDir: string, rel: string): string | null {
   if (typeof rel !== 'string' || rel.length === 0) return null
   const abs = path.resolve(baseDir, rel)
@@ -22,15 +14,9 @@ export function confineToDir(baseDir: string, rel: string): string | null {
 }
 
 /**
- * Symlink-aware confinement of `rel` to `path.join(root, sub)`.
- *
- * `root` is trusted as-is: it may itself be a link (a widget folder symlinked
- * into `~/.kleron/widgets` while it is developed elsewhere). Everything below
- * it is resolved, so a link inside `root` that leads out of `root/sub` — or a
- * `sub` that is itself a link — is rejected, as is a dangling link (writing
- * through one would create its target wherever it points).
- *
- * Returns the resolved real path to operate on, or null.
+ * Symlink-aware confinement of `rel` to `path.join(root, sub)`. `root` is trusted as-is and may be
+ * a link; below it, a link out of `root/sub`, a `sub` that is a link, or a dangling link is
+ * rejected, since writing through a dangling link creates its target.
  */
 export function confineRealPath(root: string, sub: string, rel: string): string | null {
   const jail = path.join(root, sub)
@@ -66,7 +52,6 @@ function realpathAllowMissing(p: string): string | null {
     try {
       return path.join(fs.realpathSync(current), ...missing)
     } catch {
-      // path (or its tail) does not exist yet: resolve the nearest existing ancestor instead
       if (isSymlink(current)) return null
       const parent = path.dirname(current)
       if (parent === current) return p

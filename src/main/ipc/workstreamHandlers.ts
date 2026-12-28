@@ -36,12 +36,9 @@ const workstreamLifecycle = new WorkstreamLifecycleService({
 })
 
 /**
- * Workstream IPC — thin pass-through to WorkstreamService and
- * WorkstreamLifecycleService (main owns `.kleron/workstreams.json` and
- * coordinates cascade retire / guarded delete). The renderer never touches the
- * filesystem directly; the board panel / manager drive the registry through
- * these channels. Gating (per-project override, force) is layered above in the
- * settings UI and MCP service (W2/W3).
+ * Pass-through to WorkstreamService and WorkstreamLifecycleService, which own
+ * `.kleron/workstreams.json`. The renderer never touches the filesystem directly; gating
+ * (per-project override, force) is layered above this in the settings UI and MCP service.
  */
 export function registerWorkstreamHandlers(): void {
   handleIpc('workstream:getSnapshot', () => workstreamService.getSnapshot())

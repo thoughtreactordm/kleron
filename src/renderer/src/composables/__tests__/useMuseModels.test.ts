@@ -2,9 +2,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useMuseModels, ensureModelsForAgent } from '../useMuseModels'
 
-// ---------------------------------------------------------------------------
-// useMuseModels — cache guard + installed probe + ensureModelsForAgent
-// ---------------------------------------------------------------------------
 // `models`/`health` are module-level singletons, so every test resets them.
 
 function mockWindowApi(listModels: ReturnType<typeof vi.fn>): void {

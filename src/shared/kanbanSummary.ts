@@ -1,10 +1,5 @@
-// ---------------------------------------------------------------------------
-// Workstream status summary formatter (spec-kanban-v2 §5.3.4, V5)
-// ---------------------------------------------------------------------------
-// Pure, zero-AI markdown status summary grouped by Wave & Status, with PR
-// links and completed acceptance criteria ready to paste into Jira comments
-// or standup updates. Zero Node or browser globals.
-// ---------------------------------------------------------------------------
+// Pure, zero-AI markdown status summary for a Workstream, grouped by Wave and Status, with PR
+// links and completed acceptance criteria. Zero Node or browser globals.
 
 import {
   DONE_STATUS,
@@ -163,9 +158,8 @@ function sortCardsStable(cards: readonly SummaryCardInput[]): SummaryCardInput[]
 }
 
 /**
- * Format a Workstream's cards into a copy-ready markdown status summary
- * grouped by Wave and Status, with PR links and completed acceptance criteria
- * (spec-kanban-v2 §5.3.4, V5).
+ * Format a Workstream's cards into a copy-ready markdown status summary grouped by Wave and
+ * Status, with PR links and completed acceptance criteria.
  */
 export function formatWorkstreamStatusSummary(input: WorkstreamStatusSummaryInput): string {
   const { workstream, columns, ticket, isMultiRepo = false } = input

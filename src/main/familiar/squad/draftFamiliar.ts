@@ -1,7 +1,6 @@
-// familiar/squad/draftFamiliar.ts — New Familiar from a sentence (spec-familiar-squad
-// R11, U19). The app, not a Familiar, drafts the domain file: one tool-less
-// `writing` completion through Smart Routing. You review the draft and add it.
-// Electron-free: the completion comes in from squadMain.
+// The app, not a Familiar, drafts the domain file: one tool-less `writing` completion through
+// Smart Routing; you review the draft and add it. Electron-free: the completion comes in from
+// squadMain.
 
 import {
   FAMILIAR_EYE_COLORS,
@@ -16,11 +15,13 @@ import { parseFamiliarFile } from './familiarFile'
 /** The squad as the draft must fit around it: who exists, and what they own. */
 export interface DraftContext {
   familiars: readonly Pick<Familiar, 'id' | 'name' | 'outcome'>[]
-  /** Built-in ids, removed or not: a new Familiar can't take one (U9's restore needs it). */
+  /**
+   * Built-in ids, removed or not: a new Familiar can't take one, because restoring a built-in
+   * needs its id.
+   */
   reserved: readonly string[]
 }
 
-/** The prompt that drafts a domain file from your sentence. */
 export function draftPrompt(sentence: string, ctx: DraftContext): string {
   const taken = [...new Set([...ctx.familiars.map((f) => f.id), ...ctx.reserved])]
   return [

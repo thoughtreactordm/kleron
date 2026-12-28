@@ -150,7 +150,6 @@ export function useKanbanCardActions(): {
     return true
   }
 
-  /** Copy the card's branch name (or suggested branch name) to the clipboard. */
   async function copyCardBranchName(card: KanbanCard): Promise<boolean> {
     const workstream = kanban.workstreamByTag(card.workstream)
     const branch = card.branch?.trim() || suggestCardBranchName(card, workstream)
@@ -203,7 +202,7 @@ export function useKanbanCardActions(): {
     }
   }
 
-  /** Copy a zero-AI markdown status summary for a workstream (spec-kanban-v2 §5.3.4, V5). */
+  /** Copy a zero-AI markdown status summary for a workstream. */
   async function copyWorkstreamStatusSummary(workstream: Workstream): Promise<boolean> {
     const cards = kanban.allCards.filter(
       (c) => c.workstream === workstream.tag && c.status !== TRIAGE_STATUS

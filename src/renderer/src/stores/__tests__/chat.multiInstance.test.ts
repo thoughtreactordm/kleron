@@ -7,26 +7,14 @@ import { PANEL_METADATA } from '@shared/panels'
 import { chatPanelId, parsePanelId, panelKind } from '@shared/panelId'
 import type { ChatMessage } from '../../types'
 
-// ---------------------------------------------------------------------------
-// Integration tests: chat-lock behavior with multi-instance panels.
-//
-// What IS tested here (pure store / metadata logic, runs in Node):
-//   • Panel metadata invariants that enforce chat-zone immutability
-//   • Canonical conversation panel ids (`chat:<conversationId>`)
-//   • Per-conversation message isolation via getMessagesFor / addMessageTo
-//
-// What is NOT tested here (requires DOM + Dockview):
-//   • chat.group.header.hidden = true (enforced in PanelHost.vue onReady)
-//   • onWillShowOverlay / e.preventDefault() — edge splits allowed, stacking blocked
-//   • onDidAddPanel eject logic — foreign panels moved out of chat group
-//   These are covered by the manual verification protocol in PanelHost.vue.
-// ---------------------------------------------------------------------------
+// Integration tests for chat-lock with multi-instance panels: panel metadata invariants, canonical
+// `chat:<conversationId>` ids and per-conversation message isolation. DOM and Dockview behaviour
+// (group header hiding, overlay stacking, foreign-panel eject) is covered by the manual protocol
+// in PanelHost.vue, not here.
 
 function userMsg(id: string, content: string): ChatMessage {
   return { id, role: 'user', content, timestamp: '2026-06-01T00:00:00Z' }
 }
-
-// ── 1. Panel metadata invariants ─────────────────────────────────────────────
 
 describe('chat-lock — primary panel metadata', () => {
   it('primary chat is not closeable', () => {
@@ -45,8 +33,6 @@ describe('chat-lock — primary panel metadata', () => {
     expect(PANEL_METADATA.chat.defaultSlot).toBe('center')
   })
 })
-
-// ── 2. Canonical conversation panel ids ──────────────────────────────────────
 
 describe('chat-lock — canonical conversation panel ids', () => {
   it('chatPanelId is chat:<conversationId>', () => {
@@ -73,8 +59,6 @@ describe('chat-lock — canonical conversation panel ids', () => {
     expect(chatPanelId('conv-abc')).toBe(chatPanelId('conv-abc'))
   })
 })
-
-// ── 3. Per-conversation message isolation ────────────────────────────────────
 
 describe('chat-lock — per-conversation message isolation', () => {
   let chat: ReturnType<typeof useChatStore>
@@ -126,13 +110,10 @@ describe('chat-lock — per-conversation message isolation', () => {
   })
 })
 
-// ── 4. Per-conversation HUD / usage isolation ────────────────────────────────
-//
-// Two chat panels are mounted at once — say Claude in one tab and GPT in the
-// next. Everything the panel chrome renders below the thread (usage HUD +
-// session-lifetime timer, skill suggestions, the consumed prompt) must be
-// addressed by conversation. Reading the store's focused projections instead
-// made every mounted panel mirror whichever thread had focus.
+// Two chat panels can be mounted at once, so everything the panel chrome renders below the thread
+// (usage HUD, session-lifetime timer, skill suggestions, consumed prompt) must be addressed by
+// conversation. Reading the store's focused projections made every panel mirror whichever thread
+// had focus.
 
 describe('chat-lock — per-conversation HUD and composer chrome', () => {
   let chat: ReturnType<typeof useChatStore>

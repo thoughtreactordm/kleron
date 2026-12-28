@@ -1,11 +1,6 @@
-// ---------------------------------------------------------------------------
-// Kanban store — shared types
-// ---------------------------------------------------------------------------
-// The `.kleron/` project data layer: a git-tracked, Obsidian-compatible kanban
-// board. `board.json` holds column definitions; each card is a frontmatter-
-// markdown file under `board/`. These types are the contract shared by the main
-// process (KanbanService, IPC, MCP tools) and the renderer (future board panel).
-// ---------------------------------------------------------------------------
+// The `.kleron/` project data layer: a git-tracked, Obsidian-compatible kanban board. `board.json`
+// holds column definitions; each card is a frontmatter markdown file under `board/`. These types
+// are the contract shared by main (KanbanService, IPC, MCP tools) and the renderer.
 
 import type { ReasoningEffort } from './modelCapabilities'
 import type { ChecksState } from './checks'
@@ -26,8 +21,8 @@ export type KanbanPriority = 'none' | 'low' | 'medium' | 'high' | 'urgent'
 export type KanbanTriageKind = 'bug' | 'suggestion' | 'human-verify'
 
 /**
- * Individual metadata properties toggleable on board cards (WS51-1, replacing
- * the legacy `compact` / `comfortable` / `detailed` density enum).
+ * Individual metadata properties toggleable on board cards. Replaces the legacy `compact` /
+ * `comfortable` / `detailed` density enum.
  */
 export type KanbanCardProperty =
   | 'id'
@@ -255,11 +250,10 @@ export type KanbanBuiltInScope = 'all' | 'live' | 'triage' | 'workstreams'
 export type KanbanScope = KanbanBuiltInScope | (string & {})
 
 /**
- * Board-wide card filter (renderer view state — never persisted to a card).
- * Values within one facet OR together and facets AND, so "High or Urgent in
- * WS31" is two facets. An empty facet imposes no constraint. `text` is split on
- * whitespace and every term must appear in the card's id, workstream, title,
- * labels, agent, wave, repo, branch, ticketKey or body.
+ * Renderer view state, never persisted to a card. Values within one facet OR together and facets
+ * AND. An empty facet imposes no constraint. `text` is split on whitespace and every term must
+ * appear in the card's id, workstream, title, labels, agent, wave, repo, branch, ticketKey or
+ * body.
  */
 export interface KanbanBoardFilter {
   text: string
@@ -358,7 +352,6 @@ export const EMPTY_KANBAN_BOARD_FILTER: KanbanBoardFilter = Object.freeze({
  */
 export type KanbanColumnSortKey = 'order' | 'created' | 'title' | 'priority'
 
-/** Sort direction for a column's display sort. */
 export type KanbanSortDir = 'asc' | 'desc'
 
 /** Per-column display sort (renderer view state — never persisted to a card). */
@@ -367,10 +360,8 @@ export interface KanbanColumnSort {
   dir: KanbanSortDir
 }
 
-/** The default sort: manual drag order, ascending. */
 export const DEFAULT_KANBAN_COLUMN_SORT: KanbanColumnSort = { key: 'order', dir: 'asc' }
 
-/** Priority ordering for sorts/comparisons: none < low < medium < high < urgent. */
 export const KANBAN_PRIORITY_RANK: Record<KanbanPriority, number> = {
   none: 0,
   low: 1,
@@ -383,7 +374,6 @@ export const KANBAN_PRIORITY_RANK: Record<KanbanPriority, number> = {
 export interface KanbanColumn {
   id: string
   title: string
-  /** Display order, ascending. */
   order: number
   /** Optional work-in-progress limit (cards in the column); undefined = no limit. */
   wipLimit?: number
@@ -397,10 +387,9 @@ export interface KanbanBoard {
 }
 
 /**
- * A single card. `taskId` is a stable ULID — the identity that a future
- * `RunAnchor { type: 'task' }` will reference. `body` is the markdown content
- * below the frontmatter. `extra` preserves any frontmatter keys Kleron does not
- * own (Obsidian users add their own) so writes never clobber them.
+ * A single card. `taskId` is a stable ULID, the identity that a future `RunAnchor { type: 'task'
+ * }` will reference. `body` is the markdown below the frontmatter. `extra` keeps frontmatter keys
+ * Kleron does not own (Obsidian users add their own) so writes never clobber them.
  */
 export interface KanbanCard {
   taskId: string
@@ -411,8 +400,8 @@ export interface KanbanCard {
   priority: KanbanPriority
   labels: string[]
   /**
-   * Tag of the workstream this card is assigned to (e.g. `WA`). One per card.
-   * Omitted from frontmatter when empty (precedent: {@link triageKind}).
+   * Tag of the workstream this card is assigned to (e.g. `WA`). One per card. Omitted from
+   * frontmatter when empty.
    */
   workstream?: string
   /**
@@ -433,17 +422,14 @@ export interface KanbanCard {
   agent?: string
   /** Preferred reasoning effort for kickoff, paired with {@link agent}. */
   effort?: ReasoningEffort
-  /** Card is blocked in its current column (spec-kanban-v2 V4). */
+  /** Card is blocked in its current column. */
   blocked?: boolean
-  /** Short explanation of what is blocking this card. */
   blockedReason?: string
   /** Optional wave / phase tag within a workstream (e.g. "Wave 1", "Backend"). */
   wave?: string
-  /** Workspace folder name/id this card targets in a multi-repo workspace (spec-kanban-v2 V10). */
+  /** Workspace folder name/id this card targets in a multi-repo workspace. */
   repo?: string
-  /** Git branch associated with this card. */
   branch?: string
-  /** Pull request URL associated with this card. */
   prUrl?: string
   /** Optional external sub-task key (e.g. "PROJ-124"). */
   ticketKey?: string
@@ -452,7 +438,6 @@ export interface KanbanCard {
   updated: string
   /** Sort order within the column, ascending. */
   order: number
-  /** Markdown body (card description). */
   body: string
   /** Foreign frontmatter keys preserved verbatim on round-trip. */
   extra: Record<string, unknown>
@@ -462,7 +447,7 @@ export interface KanbanCard {
 export interface KanbanBoardSnapshot {
   board: KanbanBoard
   cards: KanbanCard[]
-  /** The project's `.kleron/checks.json` (WS43-3); a change to it refreshes the snapshot. */
+  /** The project's `.kleron/checks.json`; a change to it refreshes the snapshot. */
   checks: ChecksState
 }
 
@@ -483,17 +468,14 @@ export interface KanbanCardCreate {
   agent?: string
   /** Preferred reasoning effort for kickoff, paired with `agent`. */
   effort?: ReasoningEffort
-  /** Mark the card blocked in its current column (spec-kanban-v2 V4). */
+  /** Mark the card blocked in its current column. */
   blocked?: boolean
-  /** Short explanation of what is blocking this card. */
   blockedReason?: string
   /** Optional wave / phase tag within a workstream (e.g. "Wave 1", "Backend"). */
   wave?: string
-  /** Workspace folder name/id this card targets in a multi-repo workspace (spec-kanban-v2 V10). */
+  /** Workspace folder name/id this card targets in a multi-repo workspace. */
   repo?: string
-  /** Git branch associated with this card. */
   branch?: string
-  /** Pull request URL associated with this card. */
   prUrl?: string
   /** Optional external sub-task key (e.g. "PROJ-124"). */
   ticketKey?: string
@@ -521,7 +503,7 @@ export interface KanbanCardUpdate {
   agent?: string
   /** Preferred reasoning effort for kickoff, paired with `agent`. */
   effort?: ReasoningEffort
-  /** Mark or clear the card's blocked flag (spec-kanban-v2 V4). Clearing also clears `blockedReason`. */
+  /** Mark or clear the card's blocked flag. Clearing also clears `blockedReason`. */
   blocked?: boolean
   /** Short explanation of what is blocking this card. An empty string clears it. */
   blockedReason?: string
@@ -539,7 +521,7 @@ export interface KanbanCardUpdate {
   order?: number
 }
 
-/** Default columns created on board init (spec-kanban-v2 V1, V3). */
+/** Default columns created on board init. */
 export const DEFAULT_KANBAN_COLUMNS: KanbanColumn[] = [
   { id: 'backlog', title: 'Backlog', order: 0 },
   { id: 'todo', title: 'To Do', order: 1 },
@@ -549,10 +531,10 @@ export const DEFAULT_KANBAN_COLUMNS: KanbanColumn[] = [
   { id: 'done', title: 'Done', order: 5 }
 ]
 
-/** The squad's column (spec-familiar-squad R5): cards here are routed to a Familiar. */
+/** The squad's column: cards here are routed to a Familiar. */
 export const AGENT_TODO_STATUS = 'agent-todo'
 
-/** Current board schema version. v5 retires Blocked, Agent Planning and Verify columns (spec-kanban-v2). */
+/** Current board schema version. v5 retires Blocked, Agent Planning and Verify columns. */
 export const KANBAN_BOARD_VERSION = 5
 
 /** Special card status used for off-board triage items. */
@@ -568,7 +550,6 @@ export interface KanbanCardDragPayload {
   taskIds?: string[]
 }
 
-/** Directory name for the kanban store inside a project. */
 export const KLERON_DIR = '.kleron'
 /** Board definition file, relative to `KLERON_DIR`. */
 export const KANBAN_BOARD_FILE = 'board.json'
@@ -576,8 +557,8 @@ export const KANBAN_BOARD_FILE = 'board.json'
 export const KANBAN_CARDS_DIR = 'board'
 
 /**
- * Default git exclude entries for a local Kanban board (spec-kanban-v2 V6).
- * Keeps `.kleron/checks.json` and `.kleron/wiki/` independent by default.
+ * Default git exclude entries for a local Kanban board. Keeps `.kleron/checks.json` and
+ * `.kleron/wiki/` independent by default.
  */
 export const KANBAN_LOCAL_GIT_ENTRIES = [
   '.kleron/board.json',
@@ -589,10 +570,9 @@ export const KANBAN_LOCAL_GIT_ENTRIES = [
 export const KLERON_ALL_GIT_ENTRY = '.kleron/'
 
 /**
- * How a project's Kanban board files are handled in git (spec-kanban-v2 V6):
- * - `exclude`   — `.git/info/exclude` (default; zero repo diff)
- * - `gitignore` — `.gitignore` (personal repos)
- * - `tracked`   — committed alongside project files
+ * How a project's Kanban board files are handled in git: `exclude` (`.git/info/exclude`, the
+ * default, zero repo diff), `gitignore` (`.gitignore`, personal repos), or `tracked` (committed
+ * alongside project files).
  */
 export type KanbanBoardStorage = 'exclude' | 'gitignore' | 'tracked'
 
@@ -642,27 +622,18 @@ export interface KanbanMigrateToLocalResult {
 /** Renderer ⇆ main broadcast channel fired when the on-disk store changes. */
 export const KANBAN_CHANGED_CHANNEL = 'kanban:changed'
 
-// ---------------------------------------------------------------------------
-// Workstreams (Phase W) — a higher-order grouping bucket (JIRA Epic/Story style)
-// ---------------------------------------------------------------------------
-// A workstream groups related cards and gives each a stable, human-readable
-// static tag (`WA-12` = the 12th card assigned to Workstream A). The registry +
-// per-stream card counters live in `.kleron/workstreams.json` (git-tracked,
-// lazy-created on first write, like `board.json`). A card belongs to one
-// workstream and may depend on many. See WorkstreamService for the data layer.
-// ---------------------------------------------------------------------------
+// Workstreams group related cards and give each a stable static tag (`WA-12` is the 12th card
+// assigned to Workstream A). The registry and per-stream counters live in
+// `.kleron/workstreams.json`, created on first write. A card belongs to one workstream and may
+// depend on many.
 
 /**
- * How a workstream's tag suffix renders. This is a flat label format, NOT a
- * hierarchy — all workstreams are siblings regardless of model.
- * - `alpha`   — bijective base-26: 1→A, 26→Z, 27→AA, 28→AB (28th stream = `WAB`)
- * - `integer` — `W1`, `W2`, …
- * - `decimal` — auto-increments the integer major (`W1`, `W2`); the user may
- *   manually enter a `major.minor` subsection (`W2.4`). Siblings sort by parse.
+ * How a workstream's tag suffix renders, as a flat label: all workstreams are siblings. `alpha` is
+ * bijective base-26 (28th = `WAB`); `integer` gives `W1`, `W2`; `decimal` auto-increments the
+ * major and lets the user enter `major.minor` (`W2.4`), sorted by parse.
  */
 export type WorkstreamNumberingModel = 'alpha' | 'integer' | 'decimal'
 
-/** A single workstream in the registry. */
 export interface Workstream {
   /** Stable, human-readable tag (e.g. `WA`). Unique within the registry. */
   tag: string
@@ -670,7 +641,6 @@ export interface Workstream {
   description?: string
   /** Nuxt UI color token (e.g. `blue`). */
   color?: string
-  /** Display order, ascending. */
   order: number
   /** Monotonic per-stream counter; the static id is `${tag}-${cardCounter}`. */
   cardCounter: number
@@ -683,9 +653,9 @@ export interface Workstream {
   integrationBranch?: string
   /** The wiki doc name of this workstream's spec (e.g. `spec-spec-to-ship`). */
   spec?: string
-  /** Optional external Story / ticket key (e.g. `PROJ-123`; spec-kanban-v2 V5, V8). */
+  /** Optional external Story / ticket key (e.g. `PROJ-123`). */
   ticketKey?: string
-  /** Optional pull-only binding to an external Story/Issue (spec-kanban-v2 §5.1, V7). */
+  /** Optional pull-only binding to an external Story/Issue. */
   ticket?: WorkstreamTicketBinding
 }
 
@@ -713,9 +683,8 @@ export interface WorkstreamStore {
    */
   config?: Partial<WorkstreamConfig>
   /**
-   * Monotonic high-water mark for auto-generated workstream tags (1-based next
-   * ordinal). Deleting or retiring the highest workstream preserves this value
-   * so its tag is never silently reused (WS53-13, WS53-16).
+   * Monotonic high-water mark for auto-generated workstream tags (1-based next ordinal). Deleting
+   * or retiring the highest workstream preserves this value so its tag is never silently reused.
    */
   nextOrdinal?: number
   workstreams: Workstream[]
@@ -774,7 +743,7 @@ export interface WorkstreamSnapshot {
   projectOverrideActive: boolean
 }
 
-/** How to handle open (non-done) cards when retiring a workstream (WS53-16). */
+/** How to handle open (non-done) cards when retiring a workstream. */
 export type WorkstreamRetireOpenCardsStrategy = 'reassign' | 'unassign' | 'archive'
 
 /** Options for retiring a workstream (moves done cards to `.arch/`, handles open cards). */
@@ -806,7 +775,7 @@ export interface WorkstreamRetireResult {
   scrubbedCards: number
 }
 
-/** How to handle attached cards when deleting a non-empty workstream (WS53-16). */
+/** How to handle attached cards when deleting a non-empty workstream. */
 export type WorkstreamDeleteCardsStrategy = 'unassign' | 'reassign' | 'archive' | 'delete'
 
 /** Options for deleting a workstream. Required when any board card is assigned to it. */
@@ -841,25 +810,14 @@ export const WORKSTREAMS_FILE = 'workstreams.json'
 /** Renderer ⇆ main broadcast channel fired when the workstream registry changes. */
 export const WORKSTREAMS_CHANGED_CHANNEL = 'workstreams:changed'
 
-// ---------------------------------------------------------------------------
-// Task ↔ worktree bindings (D1)
-// ---------------------------------------------------------------------------
-// Which kanban task an agent worktree is working on, persisted app-locally in
-// the per-project SQLite store (NEVER in card frontmatter). The binding drives
-// merge→done automation: on a verified worktree merge, the bound card moves to
-// `done` and the binding is removed; on discard, the binding is removed but the
-// card status is left untouched.
-// ---------------------------------------------------------------------------
+// The kanban task an agent worktree works on, stored app-locally in the per-project SQLite store,
+// never in card frontmatter. A verified merge moves the bound card to `done` and removes the
+// binding; a discard removes the binding but leaves the card status alone.
 
 /**
- * A persisted card↔session binding. `taskId` is the kanban card ULID.
- *
- * Two flavours share this record (one binding per card, keyed by `taskId`):
- *  - **worktree binding** — `worktreeId` is a real worktree id; drives the
- *    merge→done automation and is pruned when its git worktree disappears.
- *  - **chat-only checkout** — `worktreeId` is `null`; a chat "checks out" a card
- *    without an isolated worktree (WS1-15). Survives project open (never pruned)
- *    and is released when the card reaches In Review.
+ * Card-to-session binding, keyed by `taskId` (the card ULID). Worktree binding (`worktreeId` set)
+ * drives merge-to-done and is pruned when its git worktree disappears. Chat-only checkout
+ * (`worktreeId` null) survives project open and is released when the card reaches In Review.
  */
 export interface TaskWorktreeBinding {
   taskId: string
@@ -882,7 +840,7 @@ export interface TaskWorktreeBindInput {
   conversationId?: string | null
 }
 
-/** True when a binding is a chat-only checkout (WS1-15) rather than a worktree. */
+/** True when a binding is a chat-only checkout rather than a worktree. */
 export function isChatOnlyBinding(binding: TaskWorktreeBinding): boolean {
   return binding.worktreeId == null
 }

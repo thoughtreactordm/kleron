@@ -3,18 +3,9 @@ import { readdirSync, readFileSync } from 'fs'
 import { join } from 'path'
 import { fileURLToPath } from 'url'
 
-// Drift guard for `package.json` `dependencies` (WS16-20). Everything listed
-// there ships inside the asar, so a package nothing loads is dead weight in
-// every install and one more supply-chain surface. Four of them sat unnoticed
-// until WS16-18 removed them by hand; this test makes the next one fail CI.
-//
-// Usage is read statically, like the curated-tool-menu guard reads registry
-// sources, so the test runs in the node environment without electron. Test
-// files are not scanned: a package only tests use belongs in devDependencies.
-//
-// An `external` entry in electron.vite.config.ts deliberately does NOT count as
-// usage. It only says "don't bundle this", and it kept `@vue/compiler-sfc`
-// listed long after its last importer was deleted.
+// Everything in dependencies ships inside the asar, so a package nothing loads is dead weight and
+// extra supply-chain surface. Test files are not scanned. An external entry in
+// electron.vite.config.ts does not count as usage: it only means don't bundle.
 
 /**
  * Runtime dependencies loaded by a path or computed name that the scanner

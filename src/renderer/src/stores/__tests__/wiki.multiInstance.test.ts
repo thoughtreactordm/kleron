@@ -3,24 +3,8 @@ import { setupHarness } from './_harness'
 import { useWikiStore, PRIMARY_WIKI_INSTANCE_ID } from '../wiki'
 import { PANEL_METADATA } from '@shared/panels'
 
-// ---------------------------------------------------------------------------
-// Integration tests: wiki multi-instance panels.
-//
-// What IS tested here (pure store logic, runs in Node):
-//   • Panel metadata invariants (multiInstance: true)
-//   • Instance lifecycle — ensure / get / remove
-//   • Per-instance tab isolation
-//   • Cross-instance doc dedup on open
-//   • Backward-compatible sugar delegates to active instance
-//   • Tab movement between instances
-//   • Active-instance tracking through setActive
-//   • clearAll resets all instances
-//
-// What is NOT tested here (requires DOM + Dockview):
-//   • WikiPanel component receiving instanceId from Dockview params
-//   • Dirty-navigation guard UI
-//   • Drag-to-move UI interactions
-// ---------------------------------------------------------------------------
+// Pure store logic, runs in Node. The WikiPanel component, the dirty-navigation guard UI and
+// drag-to-move need DOM and Dockview, so they are not covered here.
 
 describe('wiki multi-instance — panel metadata', () => {
   it('wiki panel supports multi-instance', () => {

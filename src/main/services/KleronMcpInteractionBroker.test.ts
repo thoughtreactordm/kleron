@@ -55,8 +55,8 @@ describe('KleronMcpInteractionBroker', () => {
     expect(broker.hasPendingFor('conv-1')).toBe(false)
   })
 
-  // Q3: agy's native ask_question ends the turn, so its card is detached from
-  // the start and the answer goes back as the agent's next user turn.
+  // agy's native ask_question ends the turn, so its card is detached from the start and the answer
+  // goes back as the agent's next user turn.
   it('starts a deliverAsTurn interaction detached, holding the slot until answered', async () => {
     const pending = broker.wait({
       requestId: 'q1',
@@ -159,10 +159,9 @@ describe('KleronMcpInteractionBroker', () => {
 
   describe('per-conversation admission', () => {
     it('refuses a parallel batch for the same conversation (one tick, N wait())', async () => {
-      // Grok/Cursor emit several kleron_ask_user calls in one assistant turn.
-      // Each wait() runs to registration (or refuse) synchronously, so this is
-      // the electron-free analogue of a batched tool-call frame: N admits
-      // attempted before any resolve.
+      // Grok and Cursor emit several kleron_ask_user calls in one assistant turn. Each wait() runs
+      // synchronously to registration or refusal, so this simulates a batched tool-call frame
+      // without Electron: N admits attempted before any resolve.
       const ids = [broker.nextRequestId(), broker.nextRequestId(), broker.nextRequestId()]
       const first = waitFor(ids[0])
       expect(() => waitFor(ids[1])).toThrow(InteractionBusyError)
@@ -259,9 +258,9 @@ describe('KleronMcpInteractionBroker', () => {
     })
   })
 
-  // An MCP client abandons a tool call after 60s (SDK default, not overridden
-  // by any agent CLI), while a human takes minutes over a planning card. The
-  // broker releases the call at `ackSeconds` and keeps the interaction alive.
+  // An MCP client abandons a tool call after 60s (the SDK default, which no agent CLI overrides),
+  // while a human can take minutes over a planning card. The broker releases the call at
+  // `ackSeconds` and keeps the interaction alive.
   describe('detach (tool call outlives its MCP client request)', () => {
     function waitForAck(
       requestId: string,

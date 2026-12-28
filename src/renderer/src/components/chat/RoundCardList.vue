@@ -3,7 +3,7 @@
     class="flex flex-col"
     :class="listGapClass"
   >
-    <!-- Capped: earlier calls fold behind the toggle; recent and Kleron calls stay -->
+    <!-- Capped: earlier calls fold behind the toggle; recent and Kleron calls stay visible. -->
     <div
       v-if="hiddenCount > 0"
       class="flex justify-center pb-0.5"

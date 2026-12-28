@@ -12,15 +12,9 @@
 
 <script setup lang="ts">
 /**
- * Nuxt UI tooltips for markup Vue can't wrap: v-html'd chat and wiki markdown,
- * whose file-ref and wikilink pills are plain HTML strings. Such elements opt in
- * with `data-tooltip="…"`, paired with `aria-description` for assistive tech
- * (a `title` would draw a second, native tooltip on top of this one).
- *
- * One document-level delegate anchors a single UTooltip to whichever opted-in
- * element is hovered or keyboard-focused, mirroring UTooltip's own timing: the
- * provider's open delay, instant hand-off between neighbours, and closing on
- * press or scroll.
+ * Tooltips for v-html markup Vue can't wrap: opt in with `data-tooltip` plus `aria-description` (a
+ * `title` would draw a second, native tooltip). One document-level delegate anchors a single
+ * UTooltip to the hovered or focused element, using the provider's open delay.
  */
 import { onMounted, onUnmounted, ref, shallowRef } from 'vue'
 import { injectTooltipProviderContext } from 'reka-ui'

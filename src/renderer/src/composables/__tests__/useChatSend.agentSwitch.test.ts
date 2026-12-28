@@ -97,9 +97,8 @@ describe('useChatSend: sending after the composer model changed', () => {
     expect(h.api.claudeStreamSendUser).toHaveBeenCalledWith(CONV, 'hello', undefined)
   })
 
-  // The store's own record of the live session is missing here (as after a
-  // reload), so the composer's switch ended nothing and the turn used to go to
-  // the session still running the old model.
+  // The store has no record of the live session here (as after a reload), so the composer's switch
+  // ended nothing, and the turn would go to the session still running the old model.
   it('restarts on the new brand when the live session runs another one', async () => {
     selected = GEMINI
     liveSessionOn(OPUS)

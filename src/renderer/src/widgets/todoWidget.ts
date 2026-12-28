@@ -10,8 +10,8 @@ export const todoWidget: BuiltinWidgetOptions = {
     author: 'Kleron',
     type: 'rich',
     icon: 'i-tabler-list-check',
-    // The proving widget for both surfaces (WS3-5): a bottom-bar badge + flyout,
-    // and a full-list Dockview panel via the generic widgetPanel host.
+    // Serves both surfaces: a bottom-bar badge with flyout, and a full-list Dockview panel via the
+    // generic widgetPanel host.
     surfaces: ['gadget', 'panel'],
     panel: { defaultSlot: 'right', minWidth: 280 },
     trigger: {

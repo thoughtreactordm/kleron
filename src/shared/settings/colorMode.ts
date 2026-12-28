@@ -1,7 +1,3 @@
-// ---------------------------------------------------------------------------
-// Color mode resolution — preference (system/light/dark) → resolved light/dark
-// ---------------------------------------------------------------------------
-
 import type { ColorModePreference } from './types'
 
 export type ResolvedColorMode = 'light' | 'dark'

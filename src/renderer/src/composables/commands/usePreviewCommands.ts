@@ -21,8 +21,8 @@ import type { PreviewSession } from '@shared/preview/preview'
 export function usePreviewCommands(): void {
   const { registerAction } = useCommandRegistry()
 
-  // Every entry point targets the same folder as the panel and the agent tools
-  // (WS18-6 D4) — see usePreviewRoot.
+  // Every entry point targets the same folder as the panel and the agent tools; see
+  // usePreviewRoot.
   async function startPreview(): Promise<void> {
     const projectRoot = resolvePreviewRoot()
     if (!projectRoot) {
@@ -204,8 +204,8 @@ export function usePreviewCommands(): void {
     }
   })
 
-  // An agent tool needs a painted surface (start, screenshot, click, type):
-  // show the panel without taking focus from chat (WS18-7 D6).
+  // An agent tool needs a painted surface (start, screenshot, click, type): show the panel without
+  // taking focus from chat.
   window.api.onKleronOpenPreview(() => useLayoutStore().revealPanel('preview'))
 
   // Settings → Preview → Auto-Start on Project Open.

@@ -109,10 +109,8 @@
 import IconButton from '@renderer/components/shared/IconButton.vue'
 import { computed, h, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import type { DropdownMenuItem } from '@nuxt/ui'
-// Explicit, unlike everywhere else in the app: Nuxt UI components arrive by
-// compile-time auto-import, which only rewrites identifiers a *template* uses.
-// This one is mounted imperatively into a CodeMirror widget, so it has to be a
-// real binding.
+// Explicit import, unlike the rest of the app: auto-import only rewrites identifiers a template
+// uses, and UButton is mounted imperatively into a CodeMirror widget, so it needs a real binding.
 import UButton from '@nuxt/ui/components/Button.vue'
 import type { DiffTab } from '@renderer/types/code'
 import PanelHeader from '../panels/_shared/PanelHeader.vue'
@@ -146,8 +144,6 @@ const edited = ref(false)
 // template reads through it — the chunk counts come from `chunkState`.
 const handle = shallowRef<MergeHandle | null>(null)
 
-// ── Per-chunk controls ──────────────────────────────────────────────────────
-
 /**
  * The imperatively-rendered chunk buttons. Their hosts belong to CodeMirror
  * widgets, which are thrown away wholesale on destroy, so each layout rebuild
@@ -156,27 +152,9 @@ const handle = shallowRef<MergeHandle | null>(null)
 const mergeControls = useDetachedMounts()
 
 /**
- * Render one of the merge view's per-chunk controls.
- *
- * The listener goes on the host rather than the button because it does not
- * depend on `UButton` forwarding an `onMousedown` attr, and `mousedown` rather
- * than `click` because these sit inside the editor's contenteditable — by the
- * time a click completes the press has already moved the caret. `action`
- * already calls `preventDefault`.
- *
- * "Revert" rather than the package's "Reject" so one verb is used everywhere:
- * the toolbar, the palette commands and these all say the same thing.
- *
- * `as: 'span'` is what lets it look like an actual `UButton`. The merge
- * package's base theme carries `.cm-deletedChunk button { color: white;
- * border-radius: 3px; border: none }`, and at (0,1,1) that outranks every
- * Tailwind utility class the component puts on itself — Tailwind emits no
- * `@layer` here, so specificity decides and the button loses. Rendering the
- * root as a span means the selector never matches and the variant governs its
- * own appearance, rather than the theme re-declaring colours it does not own.
- * The press is handled on the host, so nothing depended on the native element;
- * `role` keeps it announced correctly, and the keyboard route to these actions
- * is the toolbar and the palette commands, which are real buttons.
+ * Listens on mousedown: these sit inside contenteditable, and by the time a click completes the
+ * caret has moved. The span root dodges the merge theme's button rule, which outranks UButton's
+ * classes; `role` keeps it announced, and keyboard users have the toolbar and palette.
  */
 function renderMergeControl(
   type: 'accept' | 'reject',
@@ -203,23 +181,16 @@ function renderMergeControl(
 }
 
 /**
- * Last value this component pushed to (or took from) the store.
- *
- * The store and the merge view both hold the modified text, so the watcher below
- * needs to tell "an agent refreshed this diff" from "the echo of an edit we just
- * made". Comparing against what we last exchanged does that without a flag that
- * has to be cleared on every path.
+ * Last value this component pushed to or took from the store. The watcher uses it to tell an agent
+ * refresh from the echo of a local edit, without a flag that has to be cleared on every path.
  */
 let syncedOriginal = props.tab.original
 let syncedModified = props.tab.modified
 
 /**
- * The modified text as last written to (or read from) the apply target.
- *
- * `edited` is measured against this rather than a one-way flag, so applying
- * clears the marker and a subsequent undo back to the applied text clears it
- * again. It is *not* the same as "differs from the original" — a chat proposal
- * differs from disk the moment it opens, and that is not the user's edit.
+ * The modified text as last written to or read from the apply target. Edited is measured against
+ * it, so applying clears the marker. It is not the same as differing from the original: a chat
+ * proposal differs from disk on open.
  */
 let baselineContent = props.tab.modified
 
@@ -250,10 +221,8 @@ const bulkItems = computed<DropdownMenuItem[][]>(() => [
   ]
 ])
 
-// ── Chunk verbs ─────────────────────────────────────────────────────────────
-//
-// Each returns a boolean so the same functions can back both the toolbar and
-// the `diffActions` facet the command registry dispatches through.
+// Each returns a boolean so the same functions back both the toolbar and the diffActions facet
+// that the command registry dispatches through.
 
 function accept(): boolean {
   return runChunkAction(() => handle.value?.accept() ?? false)
@@ -288,28 +257,18 @@ function goToPrev(): void {
   handle.value?.focus()
 }
 
-// ── Layout ──────────────────────────────────────────────────────────────────
-
 /**
- * Unified and side-by-side are structurally different renderers, so switching
- * rebuilds the view. What carries across is the *review state*, not the store
- * values: chunks resolved so far live in the merge view's own original document
- * (accepting advances it), and would be thrown away by re-reading `tab.original`.
+ * Switching layout rebuilds the view, but review state carries across, not store values: resolved
+ * chunks live in the merge view's own original document (accepting advances it), so re-reading
+ * tab.original would discard them.
  */
 function toggleLayout(): void {
   codeStore.setDiffLayout(props.tab.id, !props.tab.sideBySide)
 }
 
-// ── Apply ───────────────────────────────────────────────────────────────────
-
 /**
- * Write the modified side to disk, then stage it in the repo that owns it.
- *
- * This is the whole "act on it" payoff: a diff that started as an agent
- * proposal, was edited and had chunks reverted, lands on disk as whatever the
- * reviewer left in the buffer. Staging (WS24-11) makes an accepted diff show up
- * as reviewed work in the Git panel. Files outside any repo, or ignored ones, are
- * written but not staged.
+ * Writes the modified side to disk, then stages it in the owning repo so an accepted diff shows as
+ * reviewed work in the Git panel. Files outside a repo or ignored ones are written but not staged.
  */
 async function applyToFile(): Promise<void> {
   const target = applyTarget.value
@@ -381,8 +340,6 @@ async function applyToFile(): Promise<void> {
   }
 }
 
-// ── Review integration ──────────────────────────────────────────────────────
-
 function refreshChunkState(): void {
   const current = handle.value
   if (!current) return
@@ -391,8 +348,6 @@ function refreshChunkState(): void {
   // usable outside the review flow.
   reviewStore.reportChunkState(props.tab.filepath, chunkState.value.total)
 }
-
-// ── Lifecycle ───────────────────────────────────────────────────────────────
 
 function mountMergeEditor(): void {
   const container = containerRef.value
@@ -457,10 +412,9 @@ watch(
   () => mountMergeEditor()
 )
 
-// Content pushed in from outside — an agent refreshing the diff, or a git
-// refresh re-reading the working tree. Locally-made edits arrive here too (via
-// `updateDiffModified`) and are filtered out by the sync marker, which is what
-// stops the view from being reset on every keystroke.
+// Content pushed from outside, such as an agent refresh or a git re-read. Local edits also arrive
+// here via updateDiffModified, but the sync marker filters them out so the view is not reset on
+// every keystroke.
 watch(
   () => [props.tab.original, props.tab.modified] as const,
   ([original, modified]) => {

@@ -1,5 +1,5 @@
-// Tier → Nuxt UI semantic color for every delegator tier badge: the Routing ladder and
-// profile list, and the job route badge in chat. Strong is red (RS13): the costly tier.
+// Maps each delegator tier to a Nuxt UI semantic colour for the Routing ladder, profile list and
+// chat job route badge. Strong is red: the costly tier.
 
 import type { Tier } from '@shared/delegate/route'
 

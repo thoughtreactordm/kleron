@@ -1,15 +1,9 @@
-/**
- * Prose styling for rendered markdown in chat messages.
- *
- * These rules live in a global stylesheet (rather than a component's
- * `<style scoped>`) because the `.chat-markdown` wrapper is rendered via
- * `v-html` across several components — AgentMessage, MessageParts,
- * UserMessage, ChatPlanCard. Scoped styles only match elements carrying the
- * declaring component's `data-v-*` attribute, so they cannot reach v-html
- * output owned by sibling/child components.
+/*
+ * Prose styling for markdown in chat messages. It lives in a global stylesheet, not scoped CSS,
+ * because `.chat-markdown` is rendered via `v-html` across several components, and scoped styles
+ * cannot reach that output.
  */
 
-/* ─── Base ───────────────────────────────────────────────────────────────── */
 .chat-markdown {
   font-family: var(--kleron-type-chat-body-family);
   font-size: 1rem;
@@ -53,7 +47,6 @@
   margin-bottom: 0;
 }
 
-/* ─── Paragraphs & inline ────────────────────────────────────────────────── */
 .chat-markdown p {
   margin: calc(0.85em * var(--chat-space, 1)) 0;
   color: var(--ui-text-muted);
@@ -113,7 +106,6 @@
   color: var(--ui-text-highlighted);
 }
 
-/* ─── Links & images ─────────────────────────────────────────────────────── */
 .chat-markdown a {
   color: var(--ui-primary);
   text-decoration: underline;
@@ -140,14 +132,12 @@
   margin: 0.5em 0;
 }
 
-/* ─── Horizontal rule ────────────────────────────────────────────────────── */
 .chat-markdown hr {
   border: 0;
   border-top: 1px solid var(--ui-border-muted);
   margin: calc(2em * var(--chat-space, 1)) 0;
 }
 
-/* ─── Code (inline + block) ──────────────────────────────────────────────── */
 .chat-markdown code {
   background: var(--ui-bg-elevated);
   border-radius: var(--ui-radius);
@@ -193,7 +183,7 @@
   overflow-wrap: break-word;
 }
 
-/* Inline code inside headings inherits heading size */
+/* Inline code inside headings is sized at 0.85em. */
 .chat-markdown h1 code,
 .chat-markdown h2 code,
 .chat-markdown h3 code,
@@ -208,7 +198,6 @@
   color: var(--ui-primary);
 }
 
-/* ─── Headings ───────────────────────────────────────────────────────────── */
 .chat-markdown h1,
 .chat-markdown h2,
 .chat-markdown h3,
@@ -246,7 +235,6 @@
   color: var(--ui-text-muted);
 }
 
-/* ─── Lists ──────────────────────────────────────────────────────────────── */
 .chat-markdown ul,
 .chat-markdown ol {
   margin: calc(0.85em * var(--chat-space, 1)) 0;
@@ -288,13 +276,11 @@
   font-family: var(--kleron-type-mono-family);
 }
 
-/* Nested lists: tighten spacing inside parent <li> */
 .chat-markdown li > ul,
 .chat-markdown li > ol {
   margin: 0.25em 0 0.4em;
 }
 
-/* Block elements inside list items — restore sensible margins */
 .chat-markdown li > p {
   margin: 0.35em 0;
 }
@@ -311,7 +297,6 @@
   margin: 0.5em 0;
 }
 
-/* GFM task lists */
 .chat-markdown li.task-list-item {
   list-style: none;
   margin-left: -1.5em;
@@ -328,7 +313,6 @@
   flex-shrink: 0;
 }
 
-/* ─── Blockquotes ────────────────────────────────────────────────────────── */
 .chat-markdown blockquote {
   border-left: 3px solid var(--ui-primary);
   padding: 0.25em 0 0.25em 1em;
@@ -349,13 +333,10 @@
   margin: 0.5em 0;
 }
 
-/* ─── Tables ─────────────────────────────────────────────────────────────── */
 /*
- * Outer rounded frame + horizontal scroll container. `border-collapse: collapse`
- * on <table> ignores `border-radius` in Chromium and squeezes columns inside
- * narrow chat panels; putting the rounded border and `overflow-x: auto` on the
- * wrapper clips corners cleanly while `width: max-content; min-width: 100%`
- * lets wide tables scroll instead of crushing columns into single-letter strips.
+ * The rounded frame and horizontal scroll sit on the wrapper, not the table: `border-collapse:
+ * collapse` ignores `border-radius` in Chromium and squeezes columns in narrow panels. `width:
+ * max-content; min-width: 100%` lets wide tables scroll instead.
  */
 .chat-markdown .chat-table-wrapper {
   width: 100%;
@@ -435,7 +416,6 @@
   border-left: 1px solid var(--ui-border-muted);
 }
 
-/* GFM column alignment */
 .chat-markdown th[align='center'],
 .chat-markdown td[align='center'] {
   text-align: center;
@@ -457,7 +437,6 @@
   text-align: left;
 }
 
-/* ─── Definition lists ───────────────────────────────────────────────────── */
 .chat-markdown dl {
   margin: 1em 0;
 }
@@ -472,7 +451,6 @@
   margin: 0.25em 0 0 1.25em;
 }
 
-/* ─── details / summary ──────────────────────────────────────────────────── */
 .chat-markdown details {
   margin: 1em 0;
   padding: 0.5em 0.85em;
@@ -496,7 +474,7 @@
   margin-bottom: 0;
 }
 
-/* ─── Footnotes (marked-footnote extension, when enabled) ────────────────── */
+/* Footnote styles apply only when the marked-footnote extension is enabled. */
 .chat-markdown sup.footnote-ref a,
 .chat-markdown a.footnote-ref {
   text-decoration: none;
@@ -518,8 +496,6 @@
   text-decoration: none;
   margin-left: 0.35em;
 }
-
-/* ─── Code block copy button ─────────────────────────────────────────────── */
 
 .chat-markdown .code-block-wrapper {
   position: relative;
@@ -561,7 +537,7 @@
   opacity: 1;
 }
 
-/* Spin-off sits left of copy, and only where the container wires it (WS65-3) */
+/* Spin-off sits left of copy, and only where the container wires it. */
 .chat-markdown .code-spin-off-btn {
   right: 2.35rem;
   display: none;
@@ -578,7 +554,6 @@
   border-color: var(--ui-border-muted);
 }
 
-/* Icon swap: show copy icon by default, check icon when copied */
 .chat-markdown .code-copy-btn .icon-check {
   display: none;
 }
@@ -592,15 +567,9 @@
   color: var(--ui-success);
 }
 
-/* ─── File references ────────────────────────────────────────────────────── */
-
-/**
- * Styles for `.chat-file-ref` elements emitted by the markdownFileRef plugin.
- * These are plain <code> or <span> tags that receive interactive styling and
- * a distinct visual treatment to signal "this is a clickable file path".
- *
- * Left ~75% of the element opens the file in the editor.
- * Right ~25% (cursor: pointer cue) triggers the preview overlay.
+/*
+ * Styles `.chat-file-ref` elements emitted by the markdownFileRef plugin. The left ~75% opens the
+ * file in the editor, and the right ~25% (cursor: pointer) triggers the preview overlay.
  */
 .chat-markdown .chat-file-ref:not(.familiar-ref) {
   display: inline-flex;
@@ -621,7 +590,6 @@
     background 0.12s,
     border-color 0.12s;
   vertical-align: middle;
-  /* Override the generic code background */
   background-image: none;
 }
 
@@ -634,8 +602,6 @@
   outline: 1px solid var(--ui-primary);
   outline-offset: -1px;
 }
-
-/* ─── Chat message entrance/exit animations ─────────────────────────────── */
 
 @keyframes chat-msg-in {
   from {
@@ -657,15 +623,11 @@
   }
 }
 
-/* Every message root (user, agent, system). Off-screen messages skip style,
-   layout and paint entirely: a 50-message thread of tool cards and Shiki
-   previews reaches ~20k nodes, and without this one full style recalc cost
-   ~250ms, which every keystroke and every one-second HUD tick then paid.
-   Measured on 2026-10-03: 617ms -> 42ms for two forced recalcs at 50 messages.
-   `auto` keeps a message's last rendered height as its placeholder once it has
-   been on screen, so scrollHeight stays accurate for sticky-bottom and the
-   "Show earlier messages" anchor; 400px is only the guess for never-rendered
-   ones. */
+/*
+ * Off-screen messages skip style, layout and paint. Measured at 50 messages, two forced recalcs
+ * dropped from 617ms to 42ms. `auto` keeps a message's last rendered height as its placeholder, so
+ * scrollHeight stays accurate; 400px is only a guess for never-rendered messages.
+ */
 .chat-msg-root {
   content-visibility: auto;
   contain-intrinsic-size: auto 400px;
@@ -714,15 +676,12 @@
   }
 }
 
-/* Arrival highlight for a revealed message or segment (Chat Rolodex, chat
-   search): a wash in `--chat-reveal-tone` (primary unless the Rolodex passes
-   its dot's colour) that reaches past the target's edges, so the content sits
-   inset in it, with a hairline edge. The wash is the background plus a
-   same-colour shadow spread, so nothing reflows. The fade in, hold and fade
-   out run from useChatScroll's highlightReveal through the Web Animations
-   API, not a CSS `animation`, which would replay the target's own entrance
-   fade when it ends. It's colour only, no motion, so it runs under reduced
-   motion too. */
+/*
+ * Arrival highlight for a revealed message or segment: a wash in `--chat-reveal-tone` past the
+ * target's edges, drawn as background plus shadow spread so nothing reflows. useChatScroll drives
+ * it with Web Animations, since a CSS animation would replay the entrance fade. Colour only, so it
+ * runs under reduced motion too.
+ */
 .chat-reveal-highlight {
   --chat-reveal-pad: 10px;
   --chat-reveal-wash: color-mix(
@@ -748,20 +707,20 @@
   border-radius: calc(var(--ui-radius) * 2);
 }
 
-/* The message holding a highlight drops paint containment while it runs:
-   `.chat-msg-root`'s content-visibility would clip the wash at the message's
-   edges. The message is on screen, so skipping it buys nothing then. Layout
-   and style containment stay, so nothing reflows. */
+/*
+ * A message holding a highlight drops paint containment, since `.chat-msg-root`'s
+ * content-visibility would clip the wash at its edges. The message is on screen, so skipping it
+ * buys nothing; layout and style containment stay.
+ */
 .chat-reveal-host {
   content-visibility: visible;
   contain: layout style;
 }
 
 /*
- * ─── Chat density scale (Tight = 1×, Cozy = 1.5×, Spacious = 2×) ──────────
- * `--chat-space` multiplies block margins; `--chat-leading` is the body line
- * height, which code blocks and tables sit a fixed step under. Headings keep
- * their own 1.25: a wrapped heading opened up reads as two headings.
+ * Tight 1×, Cozy 1.5×, Spacious 2×. `--chat-space` multiplies block margins; `--chat-leading` is
+ * the body line height, and code blocks and tables sit a fixed step under it. Headings keep their
+ * own 1.25, since a wrapped heading opened up reads as two headings.
  */
 [data-chat-density='tight'] {
   --chat-space: 1;

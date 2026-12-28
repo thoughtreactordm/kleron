@@ -1,7 +1,6 @@
 <template>
-  <!-- Collapsible batch of >= 2 open asks sharing (familiar, jobId, kind, subKind)
-       (spec-squad-hardening §4.2, SH8). Collapsed shows summary + bulk actions;
-       expanded reveals per-item checkboxes for selective approval. -->
+  <!-- Collapsible batch of >= 2 open asks sharing (familiar, jobId, kind, subKind). Collapsed shows
+       summary and bulk actions; expanded reveals per-item checkboxes for selective approval. -->
   <div
     class="my-0.5 flex flex-col rounded-lg border border-default/60 bg-elevated/30 px-1.5 py-1.5"
   >

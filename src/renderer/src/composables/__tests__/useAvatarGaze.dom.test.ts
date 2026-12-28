@@ -86,7 +86,6 @@ describe('useAvatarGaze', () => {
     await nextTick()
     const el = wrapper.element as HTMLElement
 
-    // Move cursor to the right of the avatar center (120, 120) -> (180, 120)
     window.dispatchEvent(new PointerEvent('pointermove', { clientX: 180, clientY: 120 }))
     flushFrames(20)
 
@@ -96,7 +95,6 @@ describe('useAvatarGaze', () => {
     expect(near).toBeGreaterThan(0.25)
     expect(el.querySelector('svg.fam')?.classList.contains('gazing')).toBe(true)
 
-    // Pointer leaves -> smoothly eases back to 0 and stops scheduling frames
     window.dispatchEvent(new PointerEvent('pointerleave'))
     flushFrames(60)
     expect(Number(el.style.getPropertyValue('--lx'))).toBe(0)

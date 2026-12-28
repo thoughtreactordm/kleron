@@ -1,8 +1,6 @@
 /**
- * Shared checklist normalization for native provider task tools:
- * - Claude `TodoWrite` (`{ todos: [{ content, status, activeForm? }] }`)
- * - Antigravity `update_steps` (`{ steps: [{ title, status }] }`)
- * - Codex `update_plan` (`{ plan: [{ step, status }] }`)
+ * Normalizes checklist payloads from native provider task tools: Claude `TodoWrite` (`todos`),
+ * Antigravity `update_steps` (`steps`) and Codex `update_plan` (`plan`).
  */
 
 export type ChecklistItemStatus = 'pending' | 'in_progress' | 'completed'
@@ -63,12 +61,9 @@ function firstNonEmptyString(...values: unknown[]): string | undefined {
 }
 
 /**
- * Extract a normalized checklist snapshot from a `TodoWrite`, `update_steps`,
- * or `update_plan` tool payload.
- *
- * Returns `null` when the payload does not contain a recognized array field
- * (`todos`, `steps`, or `plan`), so callers can avoid swallowing malformed
- * tool calls. Returns `[]` when the provider explicitly sends an empty list.
+ * Extracts a normalized snapshot from a `TodoWrite`, `update_steps` or `update_plan` payload.
+ * Returns `null` when no `todos`, `steps` or `plan` array is present, so malformed calls are not
+ * swallowed. Returns `[]` for an explicit empty list.
  */
 export function extractChecklistSnapshot(
   input: Record<string, unknown> | undefined

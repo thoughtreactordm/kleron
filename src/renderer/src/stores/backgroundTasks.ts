@@ -438,7 +438,6 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
     }
   }
 
-  /** Cancels one running or queued delegate of the chat. */
   async function stopDelegate(convId: string, taskId: string): Promise<void> {
     try {
       await window.api.claudeStreamStopDelegate(convId, taskId)

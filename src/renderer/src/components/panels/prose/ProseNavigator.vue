@@ -313,8 +313,6 @@ function dirOf(p: string): string {
   return p.slice(0, p.lastIndexOf('/'))
 }
 
-// ── Section open state (local, survives restarts) ───────────────────────────
-
 const SECTIONS_KEY = 'prose:navigator-sections'
 
 function loadSections(): Record<string, boolean> {
@@ -334,15 +332,11 @@ const sectionOpen = reactive<Record<string, boolean>>({
 })
 watch(sectionOpen, (v) => localStorage.setItem(SECTIONS_KEY, JSON.stringify(v)), { deep: true })
 
-// ── Active doc ──────────────────────────────────────────────────────────────
-
 const activeKey = computed(() => {
   const tab = proseStore.activeTab
   if (!tab) return null
   return tab.filepath ? toPosix(tab.filepath) : `tab:${tab.id}`
 })
-
-// ── Recent / Favorites ──────────────────────────────────────────────────────
 
 function fileItem(ref: ProseRef): ProseNavItem | null {
   const path = absPathOf(ref)
@@ -365,8 +359,6 @@ const favoriteItems = computed(() =>
   proseStore.favorites.map(fileItem).filter((i): i is ProseNavItem => i !== null)
 )
 
-// ── Inline name input: rename, new doc, new folder (WS27-6) ─────────────────
-
 type EditState =
   | { kind: 'rename'; key: string; ref: ProseRef; name: string; isFile: boolean }
   | { kind: 'new-doc' | 'new-folder'; key: string; folder: ProseRef; dirPath: string }
@@ -379,8 +371,6 @@ const editPlaceholder = computed(() => {
   if (editing.value?.kind === 'new-folder') return 'Folder name'
   return undefined
 })
-
-// ── Pinned folders ──────────────────────────────────────────────────────────
 
 interface PinView {
   pin: ProsePin
@@ -477,7 +467,6 @@ function pinViewFor(path: string): PinView | undefined {
     .sort((a, b) => b.path!.length - a.path!.length)[0]
 }
 
-// Fetch the listing of every open pin and every expanded folder.
 const expandedByPin = reactive<Record<string, string[]>>({})
 
 watchEffect(() => {
@@ -492,7 +481,6 @@ function setExpanded(pinId: string, keys: string[]): void {
   expandedByPin[pinId] = keys
 }
 
-/** Open a pin's section and expand the folders down to `dir`. */
 function expandTo(dir: string): void {
   const view = pinViewFor(dir)
   if (!view?.path) return
@@ -534,8 +522,6 @@ watch(
   { immediate: true }
 )
 
-// ── Loose tabs: open docs outside every pin ─────────────────────────────────
-
 const looseItems = computed<ProseNavItem[]>(() =>
   proseStore.tabs
     .filter((tab) => !tab.filepath || !inPin(tab.filepath))
@@ -549,8 +535,6 @@ const looseItems = computed<ProseNavItem[]>(() =>
       tooltip: tab.filepath || undefined
     }))
 )
-
-// ── Open ────────────────────────────────────────────────────────────────────
 
 async function open(item: ProseNavItem): Promise<void> {
   if (item.kind === 'tab' && item.tabId) {
@@ -568,9 +552,6 @@ async function open(item: ProseNavItem): Promise<void> {
   }
 }
 
-// ── Create, rename (WS27-6) ─────────────────────────────────────────────────
-
-/** Folder of the active doc when it's under a pin. */
 function activeFolder(): { ref: ProseRef; path: string } | null {
   const filepath = proseStore.activeTab?.filepath
   if (!filepath) return null
@@ -579,7 +560,6 @@ function activeFolder(): { ref: ProseRef; path: string } | null {
   return ref ? { ref, path: dir } : null
 }
 
-/** Folder of the active doc when it's under a pin, else the first pin. */
 function defaultFolder(): { ref: ProseRef; path: string } | null {
   const active = activeFolder()
   if (active) return active
@@ -589,7 +569,7 @@ function defaultFolder(): { ref: ProseRef; path: string } | null {
     : null
 }
 
-/** New doc with no pinned folder in play: a loose untitled tab, saved later with Save to… (spec D13). */
+/** New doc with no pinned folder in play: a loose untitled tab, saved later with Save to… */
 function newDoc(): void {
   const folder = activeFolder()
   if (folder) startCreate('new-doc', folder)
@@ -694,8 +674,6 @@ watch(
   { immediate: true }
 )
 
-// ── Duplicate, delete ───────────────────────────────────────────────────────
-
 async function duplicate(item: ProseNavItem): Promise<void> {
   if (!item.path || !item.ref) return
   let copy: string
@@ -758,8 +736,6 @@ async function trash(item: ProseNavItem): Promise<void> {
   if (await proseStore.trashEntry(item.ref!)) dirs.refresh(dirOf(item.path!))
 }
 
-// ── Drag and drop: reorder and move (D12) ───────────────────────────────────
-
 /** A folder's children as shown: the order map first, then alphabetical. */
 function shownNames(folder: ProseRef, absDir: string): string[] {
   const listing = dirs.listing(absDir)
@@ -797,8 +773,6 @@ async function onMove({ source, target, zone }: FileNavMove<ProseNavItem>): Prom
   dirs.refresh(folderPath)
   if (zone === 'into') expandTo(folderPath)
 }
-
-// ── Context menus ───────────────────────────────────────────────────────────
 
 function favoriteEntry(ref: ProseRef): ContextMenuItem {
   const starred = proseStore.isFavorite(ref)
@@ -933,7 +907,7 @@ function pinTarget(view: PinView): ProseContextTarget | null {
   return { kind: 'dir', path: view.path, ref, label: view.label }
 }
 
-// Rows drag onto the chat as context cards (WS27-9): a copy there, a move here.
+// Rows drag onto the chat as context cards: a copy there, a move here.
 function rowTarget(item: ProseNavItem): ProseContextTarget | null {
   if ((item.kind !== 'file' && item.kind !== 'dir') || !item.ref || !item.path) return null
   return { kind: item.kind, path: item.path, ref: item.ref, label: item.label }
@@ -954,7 +928,7 @@ const rowChatDrag: FileNavChatDrag<ProseNavItem> = {
   }
 }
 
-// A pin's title drags onto the chat like a folder row (WS27-9).
+// A pin's title drags onto the chat like a folder row.
 function onPinPointerDown(view: PinView): void {
   const target = pinTarget(view)
   if (target) proseContext.prefetch(target)

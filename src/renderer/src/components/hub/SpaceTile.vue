@@ -1,9 +1,7 @@
 <template>
-  <!-- A live tile's dot shows only when there is something to say: running or
-       needs-you. Idle has none (a hollow ring at this size read as a glitch).
-       Hidden while the tile is a tab: it sits on the seam, and the sheet shows
-       the status. Outside the popover, so the button itself is the trigger and
-       keyboard focus opens the peek. -->
+  <!-- A live tile's dot shows only for running or needs-you: idle has none, since a hollow ring at
+       this size read as a glitch. It is hidden while the tile is a tab, since the sheet shows the
+       status. The chip sits outside the popover so the button is the trigger. -->
   <UChip
     :show="space.live && !open && status !== 'idle'"
     :color="status === 'needs-you' ? 'warning' : 'success'"

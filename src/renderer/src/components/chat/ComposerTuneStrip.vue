@@ -1,7 +1,6 @@
 <template>
-  <!-- Effort / context / mode, pinned under the model list in the composer's
-       picker (WS10-19). The model list and effort/context lock while a turn
-       streams; mode stays live. -->
+  <!-- Effort, context and mode, pinned under the model list in the composer's picker. The model list
+       and effort/context lock while a turn streams; mode stays live. -->
   <div
     v-if="tuning.hasTuning.value"
     class="flex flex-col gap-2"

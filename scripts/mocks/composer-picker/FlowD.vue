@@ -1,5 +1,4 @@
 <template>
-  <!-- D · Split chip: one UFieldGroup, each segment opens its own popover. -->
   <UFieldGroup
     size="sm"
     class="shrink-0"

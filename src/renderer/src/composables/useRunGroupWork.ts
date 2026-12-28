@@ -5,12 +5,9 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import { notifyError } from '@renderer/utils/notifyError'
 import { workSummary, type WorkSummaryPart } from '@renderer/components/agents/runFormat'
 
-// ---------------------------------------------------------------------------
-// A conversation's subagents and background tasks, as the Agents panel shows
-// them (D10, D11). The narrow row and the wide table both read this. Expand
-// state lives at module scope, keyed by conversation, so an open row stays open
-// across a layout swap or a panel re-mount.
-// ---------------------------------------------------------------------------
+// A conversation's subagents and background tasks, as the Agents panel shows them. The narrow row
+// and the wide table both read this. Expand state lives at module scope, keyed by conversation, so
+// an open row stays open across a layout swap or a panel re-mount.
 
 /** User toggles. A conversation without one follows whether it has live work. */
 const expandedOverrides = reactive(new Map<string, boolean>())
@@ -73,10 +70,9 @@ export function latchRunWorkOpen(conversationId: string): void {
 }
 
 /**
- * D11: the chat store evicts idle conversations' subagents to bound memory, and
- * rows never reload them on mount. The expanded list calls this when it opens,
- * loading them from SQLite once (a no-op for a conversation already loaded). A
- * failure collapses the row and reports itself.
+ * The chat store evicts idle conversations' subagents to bound memory, and rows never reload them
+ * on mount. The expanded list calls this when it opens, loading them from SQLite once (a no-op for
+ * a loaded conversation). A failure collapses the row and reports itself.
  */
 export async function loadRunWork(conversationId: string): Promise<void> {
   if (await useBackgroundTasksStore().hydrateConversation(conversationId)) return
@@ -95,7 +91,7 @@ export async function loadRunWork(conversationId: string): Promise<void> {
 }
 
 export interface RunGroupWork {
-  /** D14: `agents.showBackgroundTasks` gates subagents and background tasks everywhere. */
+  /** `agents.showBackgroundTasks` gates subagents and background tasks everywhere. */
   showBackgroundTasks: ComputedRef<boolean>
   subagents: ComputedRef<BackgroundTask[]>
   backgroundTasks: ComputedRef<BackgroundTask[]>
@@ -116,8 +112,8 @@ export function useRunGroupWork(conversationId: () => string): RunGroupWork {
   const settingsStore = useSettingsStore()
   const work = computed(() => workOf(store, conversationId()))
   const live = computed(() => hasLiveWork(work.value))
-  // Until a conversation's subagents load, its persisted counts stand in, so a
-  // finished conversation still shows it had them (D11).
+  // Until a conversation's subagents load, its persisted counts stand in, so a finished
+  // conversation still shows it had them.
   const persisted = computed(() =>
     work.value.subagents.length || store.isHydrated(conversationId())
       ? undefined

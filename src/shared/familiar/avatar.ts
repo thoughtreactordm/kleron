@@ -1,5 +1,4 @@
-// shared/familiar/avatar.ts — the look Familiar wears (spec-familiar-avatar
-// §9): the default, and reading a stored or sent look back safely.
+// The look Familiar wears: the default, and reading a stored or sent look back safely.
 
 export const FAMILIAR_SPECIES_IDS = [
   'cat',
@@ -50,7 +49,6 @@ export type FamiliarEyeColor = (typeof FAMILIAR_EYE_COLORS)[number]
 export const FAMILIAR_TONES = ['pastel', 'soft', 'rich'] as const
 export type FamiliarTone = (typeof FAMILIAR_TONES)[number]
 
-/** What Familiar looks like: an animal, its fur, how rich the fur is, and its accent. */
 export interface FamiliarAvatar {
   species: FamiliarSpeciesId
   color: FamiliarFurColor
@@ -62,7 +60,6 @@ export interface FamiliarAvatar {
   tone: FamiliarTone
 }
 
-/** The look until you pick one: a midnight cat with amber eyes. */
 export const DEFAULT_FAMILIAR_AVATAR: FamiliarAvatar = {
   species: 'cat',
   color: 'midnight',

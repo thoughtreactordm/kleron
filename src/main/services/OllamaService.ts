@@ -196,9 +196,9 @@ export class OllamaService {
   }
 
   /**
-   * Installed model names as of the last successful `listModels`, or null
-   * before one. Never touches (or starts) the daemon — for hot paths such as
-   * tool descriptions that only want what Kleron already knows.
+   * Installed model names as of the last successful `listModels`, or null before one. Never
+   * touches or starts the daemon, so hot paths such as tool descriptions can read what Kleron
+   * already knows.
    */
   cachedModelNames(): string[] | null {
     return this.lastListed ? [...this.lastListed] : null
@@ -226,11 +226,9 @@ export class OllamaService {
   }
 
   /**
-   * Probe a model's native tool-calling and vision support (`capabilities`
-   * includes `"tools"` / `"vision"`) and context window. Cached per model — the answer is stable
-   * until the model is re-pulled or deleted (both invalidate the cache).
-   * Failures resolve to tool-less / unknown context and are NOT cached, so a
-   * transient error can retry.
+   * Probes native tool-calling and vision support (`capabilities` includes `tools` / `vision`) and
+   * context window. Cached per model until it is re-pulled or deleted. Failures resolve to
+   * tool-less and unknown context and are not cached, so a transient error can retry.
    */
   async probeModel(model: string): Promise<OllamaModelProbe> {
     const cached = this.probeCache.get(model)
@@ -268,11 +266,9 @@ export class OllamaService {
   }
 
   /**
-   * Pull a model, streaming NDJSON progress from `/api/pull`. Ollama reports
-   * per-layer `completed`/`total` byte counts plus textual `status` phases
-   * (pulling manifest → downloading → verifying → success). Abortable via
-   * `abortPull(model)`; an aborted fetch rejects with an AbortError that the
-   * IPC handler maps to `{ ok: true, aborted: true }`.
+   * Pulls a model, streaming NDJSON progress from `/api/pull`: per-layer completed and total byte
+   * counts plus status phases. Abortable via `abortPull(model)`; an aborted fetch rejects with an
+   * AbortError that the IPC handler maps to `{ ok: true, aborted: true }`.
    */
   async pullModel(model: string, onProgress: (p: OllamaPullProgress) => void): Promise<void> {
     const controller = new AbortController()
@@ -416,14 +412,9 @@ export class OllamaService {
   }
 
   private async startOllama(): Promise<void> {
-    // No shell: through `cmd` the server opens a visible terminal window that `windowsHide`
-    // does not hide, and a missing binary only shows up after the poll times out. Without
-    // it, a missing `ollama` is an ENOENT `error` event straight away.
-    //
-    // Not detached on Windows: a detached child has no console, so each helper process the
-    // server launches (its GPU probes, its model runners) opens a console window of its own.
-    // Attached with `windowsHide`, the server owns one hidden console and they inherit it.
-    // The cost: Windows then stops a server Kleron started when Kleron quits.
+    // No shell: `cmd` opens a visible window that `windowsHide` does not hide. Not detached on
+    // Windows: a detached child has no console, so each helper it launches opens its own.
+    // Attached, they share one hidden console, but Windows stops the server when Kleron quits.
     const loginPath = resolveLoginShellPATH()
     await new Promise<void>((resolve, reject) => {
       const child = spawn('ollama', ['serve'], {

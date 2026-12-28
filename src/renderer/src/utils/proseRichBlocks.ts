@@ -1,22 +1,7 @@
 /**
- * Rich blocks for the Prose panel's TipTap surface (WS27-17): GFM tables,
- * `> [!type]` callouts, and `$…$` / `$$…$$` math.
- *
- * These are the markdown-relevant definitions only: schema, markdown parse and
- * serialize, commands, keys. The fidelity guard runs them headlessly, so they
- * stay free of Vue. The panel layers node views on top (`proseRichBlockViews`).
- *
- * Each block round-trips to portable markdown:
- *
- * - Tables write `| a | b |` rows under a `| --- | :---: |` delimiter row. The
- *   first row is always the header, cells hold inline content only, and `|` in
- *   a cell is escaped.
- * - Callouts keep the Obsidian/GitHub head line (`> [!NOTE]- Title`) as
- *   written, and the body is written the way a blockquote is.
- * - Math keeps its TeX source verbatim, including the newlines inside `$$`.
- *
- * Mermaid needs nothing here: a ```` ```mermaid ```` fence is an ordinary code
- * block, and the panel only previews it.
+ * Markdown-relevant TipTap definitions for tables, callouts and math. Keep them free of Vue, since
+ * the fidelity guard runs them headlessly. Tables keep the first row as the header with
+ * inline-only cells; callouts keep their head line as written; math keeps its TeX verbatim.
  */
 import { Node, mergeAttributes, nodeInputRule } from '@tiptap/core'
 import type { ChainedCommands, JSONContent, MarkdownRendererHelpers } from '@tiptap/core'
@@ -63,8 +48,6 @@ declare module '@tiptap/core' {
     }
   }
 }
-
-// ── Tables ──────────────────────────────────────────────────────────────────
 
 /** prosemirror-tables finds its nodes by this schema role. */
 const TABLE_ROLES: Record<string, string> = {
@@ -357,8 +340,6 @@ export const ProseTableCell = Node.create({
   }
 })
 
-// ── Callouts ────────────────────────────────────────────────────────────────
-
 export interface CalloutTone {
   label: string
   icon: string
@@ -409,7 +390,6 @@ export function calloutTone(type: string): CalloutTone {
   return CALLOUT_TYPES[key] ?? CALLOUT_TYPES[CALLOUT_ALIASES[key]] ?? CALLOUT_TYPES.note
 }
 
-/** `> [!type]` with an optional fold marker and title, on one line. */
 const CALLOUT_HEAD = /^ {0,3}> ?\[!([A-Za-z][\w-]*)\]([+-]?)(?:[ \t]+(.*?))?[ \t]*$/
 const CALLOUT_START = /(?:^|\n) {0,3}> ?\[!/
 
@@ -509,11 +489,9 @@ export const Callout = Node.create({
   }
 })
 
-// ── Math ────────────────────────────────────────────────────────────────────
-
 /**
- * `$…$`: no space just inside either `$`, no digit right after the closing
- * one, and never `$$`. So "costs $5 and $10" stays text.
+ * `$…$`: no space just inside either `$` (checked in the tokenizer), no digit right after the
+ * closing one, and never `$$`. So "costs $5 and $10" stays text.
  */
 const INLINE_MATH = /^\$(?!\$)((?:\\[\s\S]|[^\\$])+?)\$(?!\d)/
 /** `$$…$$` on lines of their own; the TeX between them is kept verbatim. */
@@ -689,7 +667,6 @@ export const PROSE_RICH_BLOCKS = [
   MathBlock
 ]
 
-/** Collect every math node's TeX, in document order. */
 export function mathSources(doc: JSONContent): string[] {
   const out: string[] = []
   const walk = (node: JSONContent): void => {

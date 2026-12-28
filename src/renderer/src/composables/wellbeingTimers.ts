@@ -1,6 +1,6 @@
 import type { AlertColor, DynamicTimerConfig, PresetTimerId } from '@shared/wellbeing'
 
-/** One row of Settings → Wellbeing → Timers: a built-in timer or a custom one (WB1). */
+/** One row of Settings → Wellbeing → Timers: a built-in timer or a custom one. */
 export interface TimerRow {
   id: string
   builtIn: boolean
@@ -19,12 +19,11 @@ export function formatMinutes(minutes: number): string {
   return m ? `${h} h ${m} min` : `${h} h`
 }
 
-/** The row summary (WB2): "every 45 min", or "after 8 h today" for extreme usage. */
+/** The row summary: "every 45 min", or "after 8 h today" for extreme usage. */
 export function timerSummary(id: PresetTimerId | string, value: number): string {
   return id === 'extremeUsage' ? `after ${value} h today` : `every ${formatMinutes(value)}`
 }
 
-/** The dot colour for a custom timer's alert colour. */
 export const ALERT_DOT_CLASS: Record<AlertColor, string> = {
   info: 'bg-info',
   success: 'bg-success',
@@ -33,7 +32,7 @@ export const ALERT_DOT_CLASS: Record<AlertColor, string> = {
   neutral: 'bg-inverted/60'
 }
 
-/** `timers` with `timer` put back at `index`, keeping the record's insertion order (SC4 Undo). */
+/** `timers` with `timer` put back at `index`, keeping the record's insertion order. */
 export function insertTimerAt(
   timers: Record<string, DynamicTimerConfig>,
   timer: DynamicTimerConfig,

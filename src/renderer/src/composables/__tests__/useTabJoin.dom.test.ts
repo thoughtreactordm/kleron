@@ -116,9 +116,9 @@ describe('useTabJoin & TabJoinSeam', () => {
     wrapper.appendChild(content)
     document.body.append(button, wrapper)
 
-    // Reproduce the 90% zoom bug: trigger bottom snaps to 32 device px (35.5556 CSS px)
-    // while sheet top snaps to 40 device px (44.4444 CSS px) — an 8-device-px gap that
-    // `Math.round(gap)` previously truncated to 8 CSS px (7.2 -> 7 device px).
+    // Reproduces the 90% zoom bug: trigger bottom snaps to 32 device px (35.5556 CSS px) while
+    // sheet top snaps to 40 device px (44.4444 CSS px), an 8-device-px gap that `Math.round(gap)`
+    // truncated to 8 CSS px (7.2 -> 7 device px).
     mockRect(button, { left: 32.2222, top: 4.4444, width: 52.2222, height: 30.7556 })
     mockRect(wrapper, { left: 32.2222, top: 44.4444, width: 224.4444, height: 300 })
 

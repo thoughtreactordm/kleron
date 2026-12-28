@@ -1,18 +1,6 @@
-// =============================================================================
-// Phase X — Preview Mode — preload bridge for the preview:* IPC namespace.
-// =============================================================================
-// Exposed at `window.kleron.preview` (see ./index.ts).
-//
-// Every request wraps a PreviewIpcEnvelope around its payload, generates a
-// renderer-local correlation ID, and unwraps the PreviewIpcResult into either
-// a resolved value or a thrown Error tagged with `previewError`. Push events
-// are subscribed via the `on*` methods and return an unsubscribe function.
-//
-// Main-side ipcMain.handle wiring lands in the next WS-C card (CDP wrappers).
-// Until then, requests will reject with a `no_session` / `internal` error,
-// which is exactly the right behavior — the renderer composables can no-op
-// while main is unwired.
-// =============================================================================
+// Exposed at `window.kleron.preview`. Each request wraps a PreviewIpcEnvelope and unwraps a
+// PreviewIpcResult into a value or an Error tagged `previewError`. Until main wires the handlers,
+// requests reject with `no_session` or `internal`, and renderer composables should no-op.
 
 import { ipcRenderer } from 'electron'
 
@@ -135,38 +123,32 @@ function subscribe<P>(channel: AnyPreviewChannel, callback: (payload: P) => void
  * sessionEpoch.
  */
 export interface PreviewApi {
-  // Picker mode
   enterPickerMode(sessionId: string): Promise<void>
   exitPickerMode(sessionId: string): Promise<void>
 
-  // Selection resolution
   inspectNode(sessionId: string, req: InspectNodeRequest): Promise<InspectNodeResponse>
   resolveEditableAncestor(
     sessionId: string,
     req: ResolveEditableRequest
   ): Promise<ResolveEditableResponse>
 
-  // Thin CDP wrappers
   screenshot(sessionId: string, req: ScreenshotRequest): Promise<ScreenshotResponse>
   evaluate<T = unknown>(sessionId: string, req: EvaluateRequest): Promise<EvaluateResponse<T>>
   highlight(sessionId: string, req: HighlightRequest): Promise<void>
 
-  // Raw escape hatch — payload contract owned by the caller
+  // Raw escape hatch: the caller owns the payload contract.
   raw<T = unknown>(sessionId: string, req: RawRequest): Promise<RawResponse<T>>
 
-  // Insights (WS-E, BR5)
   insightsEnable(sessionId: string): Promise<void>
   insightsDisable(sessionId: string): Promise<void>
   runA11yAudit(sessionId: string): Promise<A11yAuditResult>
   highlightA11yTarget(sessionId: string, req: A11yHighlightRequest): Promise<void>
 
-  // Browser Review Tray annotations (WS66-4, BR6 & BR7)
   setAnnotateMode(sessionId: string, req: SetAnnotateModeRequest): Promise<void>
   captureTextSelection(sessionId: string): Promise<CaptureTextSelectionResponse>
   syncAnnotationPins(sessionId: string, req: SyncAnnotationPinsRequest): Promise<void>
   scrollToAnnotationTarget(sessionId: string, req: ScrollToAnnotationRequest): Promise<void>
 
-  // Browser micro-recordings (WS66-5, BR8)
   startRecordingRegionSelect(
     sessionId: string,
     req: StartRecordingRegionSelectRequest
@@ -193,7 +175,7 @@ export interface PreviewApi {
     imagePath: string
   ): Promise<ReadRecordingFrameDataUriResponse>
 
-  // Push-event subscriptions — return unsubscribe
+  // Push-event subscriptions each return an unsubscribe function.
   onPickerHover(callback: (event: PickerHoverEvent) => void): () => void
   onPickerPick(callback: (event: PickerPickEvent) => void): () => void
   onSessionNavigated(callback: (event: SessionNavigatedEvent) => void): () => void
@@ -236,7 +218,6 @@ export const previewApi: PreviewApi = {
   raw: <T = unknown>(sessionId: string, req: RawRequest) =>
     request<RawRequest, RawResponse<T>>(PREVIEW_CHANNELS.RAW, sessionId, req),
 
-  // Insights (WS-E, BR5)
   insightsEnable: (sessionId) =>
     request<Record<string, never>, void>(INSIGHTS_CHANNELS.ENABLE, sessionId, {}),
   insightsDisable: (sessionId) =>
@@ -250,7 +231,6 @@ export const previewApi: PreviewApi = {
   highlightA11yTarget: (sessionId, req) =>
     request<A11yHighlightRequest, void>(INSIGHTS_CHANNELS.HIGHLIGHT_A11Y_TARGET, sessionId, req),
 
-  // Browser Review Tray annotations (WS66-4, BR6 & BR7)
   setAnnotateMode: (sessionId, req) =>
     request<SetAnnotateModeRequest, void>(ANNOTATION_CHANNELS.SET_MODE, sessionId, req),
   captureTextSelection: (sessionId) =>
@@ -264,7 +244,6 @@ export const previewApi: PreviewApi = {
   scrollToAnnotationTarget: (sessionId, req) =>
     request<ScrollToAnnotationRequest, void>(ANNOTATION_CHANNELS.SCROLL_TO_TARGET, sessionId, req),
 
-  // Browser micro-recordings (WS66-5, BR8)
   startRecordingRegionSelect: (sessionId, req) =>
     request<StartRecordingRegionSelectRequest, void>(
       RECORDING_CHANNELS.START_REGION_SELECT,

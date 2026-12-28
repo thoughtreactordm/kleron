@@ -1,15 +1,6 @@
-// ---------------------------------------------------------------------------
-// WS15-9 key migration — legacy editor.* → CodeMirror-shaped editor.*
-// ---------------------------------------------------------------------------
-//
-// The editor moved to CodeMirror, and the `editor.*` schema moved with it:
-// keys CodeMirror has no equivalent for are gone, `autoClosingBrackets`
-// and `autoClosingQuotes` merged, and several legacy enums whose states all
-// meant the same thing to CodeMirror became booleans.
-//
-// A settings.json written before that change is still on disk in every existing
-// profile. This folds it into the current shape, keeping the user's intent
-// wherever the old value expressed one.
+// Folds a settings.json from before the CodeMirror editor into the current shape, keeping the
+// user's intent. Keys CodeMirror cannot honour are dropped; `autoClosingBrackets` and
+// `autoClosingQuotes` merge; several legacy enums become booleans.
 
 import { DEFAULT_ROUTING_PROFILE_ID, normalizeRoutingProfile } from '../delegate/route'
 import { migrateLegacyCardDensity } from '../kanban'
@@ -66,12 +57,9 @@ const LEGACY_THEME_DEFAULTS = {
 } as const
 
 /**
- * Kept on disk after migration instead of being swept as unrecognised.
- *
- * settings.json is shared by every build — branches, worktrees, the release —
- * so a build without the token layer still reads these. Deleting them would
- * reset that build's appearance the first time this one launched. Drop the
- * exemption once no supported build predates the token layer.
+ * Kept on disk after migration: settings.json is shared by every build, so a build without the
+ * token layer still reads these, and deleting them would reset its appearance. Drop the exemption
+ * once no supported build predates the token layer.
  */
 const PRESERVED_LEGACY_KEYS: ReadonlySet<string> = new Set(Object.keys(LEGACY_THEME_DEFAULTS))
 
@@ -144,11 +132,11 @@ function migrateValue(key: string, value: unknown): unknown | undefined {
         ? 'blink'
         : undefined
 
-    // WS17-4: the second workspace mode shipped as Editor Mode, not Agent Mode.
+    // The second workspace mode shipped as Editor Mode, not Agent Mode.
     case 'layout.defaultMode':
       return value === 'agent' ? 'editor' : undefined
 
-    // WS51-1: Streams view became the fluid grouped List view.
+    // Streams view became the fluid grouped List view.
     case 'kanban.viewMode':
       return value === 'streams' ? 'list' : undefined
 
@@ -158,9 +146,8 @@ function migrateValue(key: string, value: unknown): unknown | undefined {
 }
 
 /**
- * The old Familiar's limits the squad has one of (spec-familiar-squad §10.1),
- * each with how its value converts. Its other keys leave with it: the
- * unrecognised-key sweep drops them, as U11 drops its data.
+ * The old Familiar's limits the squad has one of, each with how its value converts. Its other keys
+ * leave with it: the unrecognised-key sweep drops them.
  */
 const RETIRED_FAMILIAR_LIMITS: ReadonlyArray<
   [from: string, to: string, convert: (n: number) => number]
@@ -180,15 +167,9 @@ const RETIRED_SHORTCUTS: ReadonlySet<string> = new Set([
 ])
 
 /**
- * WS37-15: the squad replaced the old Familiar. Carry over the limits and the
- * chat app's Answer Asks into the squad's keys, in place. Only where the
- * squad's key is unset, so a value picked since is kept. The brief's schedule
- * moves into Orin's file instead, from main (`legacyBriefSchedule`).
- *
- * The old event switches (`familiar.connector.approval/brief/finished/parked`,
- * and WS37-15's `familiar.connector.events`) aren't carried: WS37-25's
- * `familiar.notify.*` drive ntfy too, and U32 starts them at "needs you" only.
- * The sweep drops them.
+ * The squad replaced the old Familiar. Carry its limits and the chat app's Answer Asks over, only
+ * where the squad key is unset. The brief's schedule moves to Orin's file via
+ * `legacyBriefSchedule`. The old event switches aren't carried; the sweep drops them.
  */
 function migrateRetiredFamiliar(raw: Record<string, unknown>): boolean {
   let changed = false
@@ -211,10 +192,9 @@ function migrateRetiredFamiliar(raw: Record<string, unknown>): boolean {
 const BRIEF_DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const
 
 /**
- * The old brief's schedule as a squad schedule trigger (`weekdays 08:00`,
- * `mon,wed 07:30`), when settings.json holds one that isn't the old default.
- * The default is what Orin's morning pass ships with, so it needs no rewrite.
- * Read before `migrateStoredSettings`, which drops the brief's keys.
+ * Converts the old brief's schedule into a squad schedule trigger (`weekdays 08:00`, `mon,wed
+ * 07:30`) when settings.json holds one other than the old default. Read it before
+ * `migrateStoredSettings` drops the brief's keys.
  */
 export function legacyBriefSchedule(raw: Record<string, unknown>): string | null {
   const time = raw['familiar.brief.time']
@@ -236,12 +216,10 @@ export function legacyBriefSchedule(raw: Record<string, unknown>): string | null
 }
 
 /**
- * Fold a pre-WS15-9 settings.json into the current schema, in place: drop keys
- * the CodeMirror editor cannot honour, merge `autoClosingBrackets`/`Quotes`
- * into `autoClosingPairs`, and coerce the enums that became booleans.
- *
- * Returns true when anything changed, so the caller can persist the result and
- * stop paying for the migration on every launch.
+ * Folds a settings.json from before the CodeMirror editor into the current schema, in place: drops
+ * keys the editor cannot honour, merges `autoClosingBrackets`/`Quotes` into `autoClosingPairs`,
+ * and coerces enums that became booleans. Returns true when anything changed, so the caller
+ * persists once.
  */
 export function migrateStoredSettings(raw: Record<string, unknown>): boolean {
   let changed = false
@@ -260,10 +238,9 @@ export function migrateStoredSettings(raw: Record<string, unknown>): boolean {
     changed = true
   }
 
-  // WS15-11: the three per-language LSP booleans became one list of disabled
-  // *server ids*. A `false` meant "don't run this server", so it maps to the
-  // server's id in `editor.lsp.disabled`; the keys themselves are then dropped by
-  // the unrecognised-key sweep below (they left the schema). Read before that cut.
+  // The three per-language LSP booleans became one list of disabled server ids. A `false` maps to
+  // that server's id in `editor.lsp.disabled`; the keys are then dropped by the sweep below, so
+  // read them before that cut.
   const LEGACY_LSP_SERVER_IDS: Record<string, string> = {
     'editor.lsp.typescript': 'typescript',
     'editor.lsp.vue': 'vue',
@@ -281,7 +258,7 @@ export function migrateStoredSettings(raw: Record<string, unknown>): boolean {
     }
   }
 
-  // WS17-4: custom layouts for the second workspace moved off the draft key.
+  // Custom layouts for the second workspace moved off the draft key.
   if (raw['layout.agentCustomLayouts'] !== undefined) {
     if (raw['layout.editorCustomLayouts'] === undefined) {
       raw['layout.editorCustomLayouts'] = raw['layout.agentCustomLayouts']
@@ -301,8 +278,8 @@ export function migrateStoredSettings(raw: Record<string, unknown>): boolean {
     changed = true
   }
 
-  // WS40-13: the one CLI-login switch for plan usage became one per brand. A
-  // user who turned it off keeps every brand off, so nothing starts reading.
+  // The one CLI-login switch for plan usage became one per brand. A user who turned it off keeps
+  // every brand off, so nothing starts reading.
   if (raw['usage.readCliLogins'] !== undefined) {
     if (raw['usage.readCliLogins'] === false) {
       for (const key of [
@@ -317,14 +294,10 @@ export function migrateStoredSettings(raw: Record<string, unknown>): boolean {
     changed = true
   }
 
-  // WS34: notification settings moved into their own section. Familiar's switch
-  // becomes the `familiar` type's (`attention` keeps its default), and the toast
-  // position, which always applied to every toast, leaves Wellbeing.
-  //
-  // Familiar's ntfy relay became the layer's ntfy channel. Its secrets move as
-  // their raw `enc:v1:` / `plain:v1:` values: SecretsService encrypts the
-  // plaintext alone, so a ciphertext isn't bound to its key name. Read the push
-  // event switches before the moves delete them.
+  // Familiar's switch becomes the `familiar` notification type's, and the toast position leaves
+  // Wellbeing. Familiar's ntfy relay becomes the ntfy channel; its secrets move as raw `enc:v1:` /
+  // `plain:v1:` values, since SecretsService encrypts plaintext alone. Read the push switches
+  // before the moves delete them.
   const pushOn = raw['familiar.push.enabled']
   const pushEither = (a: string, b: string): boolean | undefined =>
     raw[a] === undefined && raw[b] === undefined
@@ -365,18 +338,15 @@ export function migrateStoredSettings(raw: Record<string, unknown>): boolean {
 
   if (migrateRetiredFamiliar(raw)) changed = true
 
-  // WS40-5: `antigravity.apiAuth` gained the Google sign-in, which replaced
-  // 'off' (no delegates) as the default. WS40-6 removed the Cascade transport:
-  // `antigravity.chatTransport` and Cascade's own keys (`overrideIdeVersion`,
-  // `backgroundWaitMaxSeconds`, `endCommandsOnClose`, `transport`) fall to the
-  // unrecognised-key sweep below, so a saved 'cascade' chat transport reads as
-  // `agy acp`, the only one left.
+  // `antigravity.apiAuth` gained Google sign-in, which replaced 'off' as the default. The Cascade
+  // transport was removed: `antigravity.chatTransport` and Cascade's own keys fall to the sweep
+  // below, so a saved 'cascade' chat transport reads as `agy acp`, the only one left.
   if (raw['antigravity.apiAuth'] === 'off') {
     delete raw['antigravity.apiAuth']
     changed = true
   }
 
-  // WS29-1: the Explorer's AI filter was removed, and its model override with it.
+  // The Explorer's AI filter was removed, and its model override with it.
   const ollamaModels = raw['ollama.models']
   if (ollamaModels && typeof ollamaModels === 'object' && 'insights' in ollamaModels) {
     const rest = { ...(ollamaModels as Record<string, unknown>) }
@@ -421,9 +391,8 @@ export function migrateStoredSettings(raw: Record<string, unknown>): boolean {
     }
   }
 
-  // WS24: installs that finished onboarding before experience modes existed
-  // keep today's behaviour — Advanced, which adds no default layer. Only fresh
-  // installs meet the mode gate.
+  // Installs that finished onboarding before experience modes existed keep today's behaviour:
+  // Advanced, which adds no default layer. Only fresh installs meet the mode gate.
   if (raw['onboarding.completed'] === true && raw['experience.mode'] === undefined) {
     raw['experience.mode'] = 'advanced'
     changed = true
@@ -459,9 +428,8 @@ export function migrateStoredSettings(raw: Record<string, unknown>): boolean {
     changed = true
   }
 
-  // WS51-1: Notion-style card properties replace the 3-step `kanban.cardDensity`
-  // enum. Preserve the user's density intent when `kanban.cardProperties` hasn't
-  // been customised yet, then drop the legacy key.
+  // Notion-style card properties replace the 3-step `kanban.cardDensity` enum. Keep the user's
+  // density intent when `kanban.cardProperties` is not yet customised, then drop the legacy key.
   if (raw['kanban.cardDensity'] !== undefined) {
     if (raw['kanban.cardProperties'] === undefined) {
       const migrated = migrateLegacyCardDensity(raw['kanban.cardDensity'])
@@ -471,8 +439,8 @@ export function migrateStoredSettings(raw: Record<string, unknown>): boolean {
     changed = true
   }
 
-  // WS27: the Markdown panel became Prose. Custom presets name panels by id, and
-  // shortcut overrides key off the panel's toggle action.
+  // The Markdown panel became Prose. Custom presets name panels by id, and shortcut overrides key
+  // off the panel's toggle action.
   for (const key of ['layout.customLayouts', 'layout.editorCustomLayouts']) {
     const presets = raw[key]
     if (!presets || typeof presets !== 'object') continue
@@ -488,7 +456,7 @@ export function migrateStoredSettings(raw: Record<string, unknown>): boolean {
     raw['shortcuts'] = { 'prose.toggle': binding, ...rest }
     changed = true
   }
-  // WS51-1: `kanban.toggleStreamsView` became `kanban.toggleViewMode`.
+  // `kanban.toggleStreamsView` became `kanban.toggleViewMode`.
   const kanbanShortcuts = raw['shortcuts'] as Record<string, unknown> | undefined
   if (kanbanShortcuts && 'kanban.toggleStreamsView' in kanbanShortcuts) {
     const { 'kanban.toggleStreamsView': binding, ...rest } = kanbanShortcuts
@@ -496,7 +464,7 @@ export function migrateStoredSettings(raw: Record<string, unknown>): boolean {
       'kanban.toggleViewMode' in rest ? rest : { 'kanban.toggleViewMode': binding, ...rest }
     changed = true
   }
-  // The Ouro checkpoint shortcuts left with Ouro, and the old Familiar's with it (WS37-15).
+  // The Ouro checkpoint shortcuts left with Ouro, and the old Familiar's with it.
   const current = raw['shortcuts'] as Record<string, unknown> | undefined
   const retired = (id: string): boolean => id.startsWith('ouro.') || RETIRED_SHORTCUTS.has(id)
   if (current && Object.keys(current).some(retired)) {
@@ -519,9 +487,9 @@ export function migrateStoredSettings(raw: Record<string, unknown>): boolean {
     }
   }
 
-  // WS38-2: the plaintext fallback now defaults off. An install that already
-  // saved keys under it keeps it on, so re-saving them still works and the
-  // Providers tab keeps warning that they sit in plaintext.
+  // The plaintext fallback now defaults off. An install that already saved keys under it keeps it
+  // on, so re-saving them still works and the Providers tab keeps warning that they sit in
+  // plaintext.
   if (
     raw['secrets.allowPlaintextFallback'] === undefined &&
     Object.values(raw).some((v) => typeof v === 'string' && v.startsWith(SECRET_PLAIN_PREFIX))
@@ -530,10 +498,9 @@ export function migrateStoredSettings(raw: Record<string, unknown>): boolean {
     changed = true
   }
 
-  // Anything still unrecognised (a hand-typed typo, a key from a newer build)
-  // would fail validation on write anyway — drop it rather than round-trip it.
-  // Except stored secrets: settings.json is shared by every build (branches,
-  // worktrees), so an older build must not wipe an API key a newer one saved.
+  // Drop anything still unrecognised, since validation would reject it on write. Stored secrets
+  // are kept: settings.json is shared by every build, and an older build must not wipe an API key
+  // a newer one saved.
   for (const key of Object.keys(raw)) {
     if (isStoredSecretValue(raw[key])) continue
     if (PRESERVED_LEGACY_KEYS.has(key)) continue

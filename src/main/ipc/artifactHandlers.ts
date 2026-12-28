@@ -14,10 +14,9 @@ import { artifactViewService } from '../services/artifacts/ArtifactViewService'
 import { handleIpc } from './typedIpc'
 
 /**
- * Register the renderer-facing artifact channels. Store *writes* stay in main —
- * artifacts are ingested by the `kleron_create_artifact` tool (WS14-2), not by
- * the renderer — but the panel drives its own view lifecycle and the toolbar's
- * export actions, both of which need main-process privileges.
+ * Store writes stay in main: artifacts are ingested by the `kleron_create_artifact` tool, not the
+ * renderer. The panel still needs main-process privileges for its view lifecycle and the toolbar's
+ * export actions.
  */
 export function registerArtifactHandlers(getMainWindow: () => BrowserWindow | null): void {
   handleIpc('artifacts:list', () => artifactStoreService.list())
@@ -28,10 +27,9 @@ export function registerArtifactHandlers(getMainWindow: () => BrowserWindow | nu
     artifactStoreService.readVersion(id, version ?? 'latest')
   )
 
-  // Artifacts are real files, so "open the source" is just an editor tab on a
-  // path — but the renderer must not assemble that path itself, since the store
-  // is the only thing that confines an id / `meta.json` filename to its own
-  // directory (WS14-8).
+  // Artifacts are real files, so "open the source" is just an editor tab on a path. The renderer
+  // must not assemble that path itself, since the store is the only thing that confines an id /
+  // `meta.json` filename to its own directory.
   handleIpc(
     'artifacts:versionPath',
     (_event, id: string, version?: ArtifactVersionRef): string | null => {
@@ -40,18 +38,15 @@ export function registerArtifactHandlers(getMainWindow: () => BrowserWindow | nu
     }
   )
 
-  // ── View lifecycle (html only) ────────────────────────────────────────────
-
   handleIpc('artifacts:openView', (_event, id: string, version?: ArtifactVersionRef) =>
     artifactViewService.open(id, version ?? 'latest')
   )
 
   handleIpc('artifacts:closeView', (_event, id: string) => artifactViewService.close(id))
 
-  // ── Refine with… (WS14-11) ────────────────────────────────────────────────
-  // The one renderer-initiated write path: the run itself is dispatched and
-  // ingested in main, so the renderer only ever asks for one and watches the
-  // `artifacts:refine-state` broadcasts that follow.
+  // The one renderer-initiated write path: the run itself is dispatched and ingested in main, so
+  // the renderer only ever asks for one and watches the `artifacts:refine-state` broadcasts that
+  // follow.
 
   handleIpc('artifacts:refine', (_event, request: ArtifactRefineRequest) =>
     artifactRefineService.start(request)
@@ -64,8 +59,6 @@ export function registerArtifactHandlers(getMainWindow: () => BrowserWindow | nu
   handleIpc('artifacts:refineActive', (_event, artifactId: string) =>
     artifactRefineService.activeRun(artifactId)
   )
-
-  // ── Toolbar actions ───────────────────────────────────────────────────────
 
   handleIpc(
     'artifacts:openExternal',

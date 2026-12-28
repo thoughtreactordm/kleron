@@ -101,7 +101,7 @@
 </template>
 
 <script setup lang="ts">
-// RepoSwitcher — palette for switching folder, branch, worktree, and recent projects.
+// Palette for switching folder, branch, worktree, and recent projects.
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { useIpcListener } from '@renderer/composables/useIpcListener'
 import { paletteFuse, usePaletteGroups } from '@renderer/composables/usePaletteGroups'

@@ -9,10 +9,9 @@ import { useGitActions } from '../useGitActions'
 
 vi.mock('@renderer/utils/notifyError', () => ({ notifyError: vi.fn() }))
 
-// The Git panel queues every changed file for review after each git refresh.
-// It must read them one at a time, one pass at a time, and leave out any file
-// too large to diff (main enforces the cap; the renderer reads `too-large`).
-// Reading all of them at once, per refresh, exhausted the main process.
+// The Git panel queues every changed file after each git refresh. Read them one at a time, one
+// pass at a time, and leave out any file too large to diff (main enforces the cap; the renderer
+// reads `too-large`). Reading them all at once exhausted the main process.
 
 const TOO_LARGE: CappedRead = { status: 'too-large' }
 const BINARY: CappedRead = { status: 'binary' }

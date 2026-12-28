@@ -4,8 +4,8 @@ import { join } from 'path'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 
-// WS43-1 / spec-spec-to-ship K5, K34, K40, K47: agents read and write the spec
-// spine fields (card specRef / plannedFrom / planned, workstream spec).
+// Agents read and write the spec spine fields (card specRef / plannedFrom / planned, workstream
+// spec).
 
 vi.mock('electron', () => ({
   app: { getPath: () => tmpdir(), getVersion: () => '0.0.0-test' },

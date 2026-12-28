@@ -1,11 +1,7 @@
 /**
- * The theme token layer, ported from Oscine. See the wiki page
- * `spec-theme-token-layer` for the decision log.
- *
- * Everything here is pure and `@shared`-only so it tests under plain Node and
- * the main process can resolve the window background from the same code.
- * Application — writing the custom properties, the `.dark` class, feeding
- * CodeMirror and xterm — lives in the renderer.
+ * The theme token layer. Everything here is pure and `@shared`-only, so it tests under plain Node
+ * and the main process can resolve the window background from the same code. Writing custom
+ * properties and feeding CodeMirror and xterm lives in the renderer.
  */
 
 export {

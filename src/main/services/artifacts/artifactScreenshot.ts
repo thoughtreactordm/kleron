@@ -1,24 +1,6 @@
-// =============================================================================
-// artifactScreenshot — hand the agent a picture of what it built (WS14-9).
-// =============================================================================
-// This is the payoff for mounting artifacts in a real `WebContentsView` instead
-// of a sandboxed iframe: the page is driven by a CDP debugger the main process
-// owns, so an agent can look at its own output and ship a corrected version
-// without a human describing the defect to it.
-//
-// Two deliberate choices:
-//
-//   1. The viewport is *overridden* to a fixed desktop size for the duration of
-//      the capture rather than inheriting the panel's on-screen bounds. An agent
-//      reviewing its layout should see a deterministic 1280px-wide page, not
-//      whatever width the user happened to drag the panel to — and the artifact
-//      panel may not be open at all when the tool is called.
-//
-//   2. Every CDP round-trip is raced against a timeout. `Page.captureScreenshot`
-//      against a view Chromium has no reason to paint does not fail, it simply
-//      never resolves; without the race a single screenshot call would wedge the
-//      agent's turn indefinitely.
-// =============================================================================
+// The viewport is overridden to a fixed 1280px desktop for the capture, so the agent sees a
+// deterministic layout even when the panel is closed or narrow. Every CDP call is raced against a
+// timeout, because captureScreenshot on a view Chromium never paints never resolves.
 
 import type { ArtifactVersionRef } from '../../../shared/artifacts'
 import { getPreviewSessionManager } from '../../preview/PreviewSessionManager'
@@ -52,12 +34,9 @@ export interface ArtifactScreenshotResult {
 }
 
 /**
- * Mount `artifactId` at `version` if it isn't already, then read a PNG back off
- * its CDP session.
- *
- * Throws with an actionable message on every failure path — the tool layer turns
- * the message into the model's tool result verbatim, so it has to explain what
- * to do next, not just what went wrong.
+ * Mounts artifactId at version if needed, then reads a PNG back off its CDP session. Throws an
+ * actionable message on every failure, since the tool layer returns that message to the model
+ * verbatim.
  */
 export async function captureArtifactScreenshot(
   artifactId: string,

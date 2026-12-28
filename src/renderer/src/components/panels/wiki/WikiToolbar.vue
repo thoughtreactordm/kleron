@@ -1,7 +1,6 @@
 <template>
   <PanelHeader>
     <div class="flex min-w-0 flex-1 items-center gap-1">
-      <!-- Back / forward history -->
       <UButtonGroup size="xs">
         <UTooltip text="Back">
           <UButton
@@ -42,7 +41,7 @@
         </template>
       </div>
 
-      <!-- Search (B3 wires WikiSearchPopover into this trigger) -->
+      <!-- Search: WikiSearchPopover is wired into this trigger. -->
       <UTooltip text="Search wiki">
         <UButton
           icon="i-tabler-search"
@@ -54,7 +53,6 @@
         />
       </UTooltip>
 
-      <!-- Frontmatter metadata toggle (left-rail key/value aside) -->
       <UTooltip text="Toggle metadata">
         <UButton
           icon="i-tabler-info-circle"
@@ -66,7 +64,6 @@
         />
       </UTooltip>
 
-      <!-- TOC toggle (B2 read-view table of contents) -->
       <UTooltip text="Toggle table of contents">
         <UButton
           icon="i-tabler-list"
@@ -91,7 +88,6 @@
         />
       </UTooltip>
 
-      <!-- Save (edit mode only) -->
       <UTooltip
         v-if="mode === 'edit'"
         text="Save"
@@ -108,7 +104,6 @@
         />
       </UTooltip>
 
-      <!-- Read ⇄ Edit toggle -->
       <UTooltip :text="mode === 'read' ? 'Edit' : 'Read'">
         <UButton
           :icon="mode === 'read' ? 'i-tabler-pencil' : 'i-tabler-book'"
@@ -136,9 +131,7 @@ const props = defineProps<{
   canGoForward: boolean
   /** Whether the active tab has unsaved edits (drives the Save button). */
   isDirty?: boolean
-  /** Whether the read-view TOC rail is currently shown (B2). */
   tocVisible?: boolean
-  /** Whether the read-view frontmatter metadata rail is currently shown. */
   metaVisible?: boolean
 }>()
 

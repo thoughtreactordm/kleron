@@ -1,39 +1,6 @@
-// =============================================================================
-// Language server registry — what to spawn, and where
-// =============================================================================
-// A config is a declaration, not a process: it says which binary serves which
-// languages, what marks the workspace root for it, and what to hand it at
-// `initialize`. `LanguageServerManager` turns one into a running session.
-//
-// The registry is composed from three sources — `builtins ++ catalog ++ user`
-// (`composeLanguageServers`) — so a bundled server, a detected one and a
-// user-declared one all land in the same shape. `builtinLanguageServers` below
-// is only the first layer; the others are seams (`catalogLanguageServers`,
-// `userLanguageServers`) that WS15-13/14 fill.
-//
-// The three builtin servers (WS15-8):
-//
-//   - **typescript-language-server** for `.ts` / `.tsx` / `.js` / `.jsx`, and —
-//     with `@vue/typescript-plugin` loaded — the TypeScript half of `.vue`.
-//   - **@vue/language-server** (Volar) for `.vue`.
-//   - **rust-analyzer** for `.rs`, in place of the bespoke `RustLanguageService`
-//     this retired.
-//
-// Two shapes here are load-bearing and were not in the WS15-6 skeleton:
-//
-//   - **A language may resolve to more than one server.** Volar 3 has no
-//     standalone mode: its language service asks tsserver for project info on
-//     the first request and blocks until something answers, so a `.vue` file is
-//     open against Volar *and* typescript-language-server at once. See
-//     `docs/lsp-hybrid-mode` in the manager for how the two are wired together.
-//   - **`args` and `initializationOptions` may be functions of the workspace
-//     root.** Both TypeScript servers have to be pointed at a TypeScript
-//     install, and "the project's own, falling back to the one we ship" is a
-//     per-root answer that a static config cannot express.
-//
-// Node only (`fs`, `path`) so it stays unit-testable — see
-// [[vitest-no-electron-stub]].
-// =============================================================================
+// A language may resolve to several servers: Volar 3 has no standalone mode and blocks until
+// tsserver answers, so both run for `.vue`. `args` and `initializationOptions` may be functions of
+// the workspace root.
 
 import fs from 'fs'
 import path from 'path'
@@ -56,11 +23,10 @@ export const VUE_SERVER_ID = 'vue'
 export const RUST_SERVER_ID = 'rust-analyzer'
 
 /**
- * Where a config entered the registry from. `builtin` is what Kleron ships,
- * `catalog` is a known server detected on the machine (WS15-14), `user` is one
- * the user declared themselves (WS15-13). The settings UI reads this to say how
- * a server got here and what may be edited; `mergeRegistries` lets a later
- * source override an earlier one by id, so this also records who won.
+ * Where a config came from: `builtin` ships with Kleron, `catalog` is a server detected on the
+ * machine, `user` is one the user declared in `lsp.json`. The settings UI reads this, and
+ * `mergeRegistries` lets a later source override an earlier one by id, so this also records who
+ * won.
  */
 export type LspServerSource = 'builtin' | 'catalog' | 'user'
 
@@ -77,9 +43,8 @@ export interface LanguageServerConfig {
    */
   displayName?: string
   /**
-   * For a `tcp` config, what to call the thing on the other end in the
-   * `waiting` message — "the Godot editor", not "127.0.0.1:6005". A closed port
-   * is only alarming when the user cannot tell what is supposed to be holding
+   * For a `tcp` config, names the peer in the `waiting` message, such as "the Godot editor" rather
+   * than the address. A closed port alarms only when the user cannot tell what should be holding
    * it open. Falls back to the address alone.
    */
   peerLabel?: string
@@ -92,10 +57,9 @@ export interface LanguageServerConfig {
   /** Origin of this config. Defaults to `builtin` when a source omits it. */
   source?: LspServerSource
   /**
-   * How this server is reached. Absent (or `{ kind: 'stdio' }`) means Kleron
-   * spawns `command` and owns the process; `{ kind: 'tcp', … }` means it is
-   * already running and Kleron only connects to it — a lifecycle where we send
-   * `processId: null`, reconnect instead of restart, and never kill the peer.
+   * How the server is reached. Absent or `{ kind: 'stdio' }` means Kleron spawns `command` and
+   * owns the process. `{ kind: 'tcp' }` means it is already running: Kleron only connects, sends
+   * `processId: null`, reconnects instead of restarting, and never kills the peer.
    */
   transport?: LspTransportConfig
   /** Executable name or absolute path; resolved through `PATH` when bare. */
@@ -116,11 +80,9 @@ export interface LanguageServerConfig {
    */
   rootMarkers: string[]
   /**
-   * Optional workspace gate checked before acquiring a session (or announcing a
-   * missing binary) for a file. Returning `false` hides this server for that
-   * workspace — used for framework-scoped servers that share a broad language
-   * id (`ngserver` on `typescript`/`html`, `tailwindcss-language-server` on web
-   * languages) so they stay silent in unrelated projects.
+   * Checked before acquiring a session or announcing a missing binary; `false` hides this server in
+   * that workspace. Used for framework servers that share a broad language id, such as `ngserver`
+   * on `typescript` and `html`, so they stay silent in unrelated projects.
    */
   appliesToRoot?: (root: string) => boolean
   /**
@@ -130,27 +92,23 @@ export interface LanguageServerConfig {
    * install hint.
    */
   optional?: boolean
-  /** Server-specific `initializationOptions` blob. */
   initializationOptions?: PerRoot<unknown>
-  /** Extra environment for the child process. */
   env?: Record<string, string>
   /**
-   * Seconds to wait for `initialize` before declaring the server failed.
-   * rust-analyzer indexing a cold workspace can take a while, hence the
-   * generous default.
+   * Milliseconds to wait for `initialize` before declaring the server failed. rust-analyzer
+   * indexing a cold workspace can take a while, hence the generous default.
    */
   initializeTimeoutMs?: number
   /**
-   * Per-request timeout. The TypeScript pair needs more than the default: a
-   * request against a `.vue` file can bounce Volar → Kleron → tsserver before it
-   * is answered, and the first one in a cold repository pays for project load.
+   * Per-request timeout. The TypeScript pair needs more than the default: a request against a
+   * `.vue` file can bounce Volar → Kleron → tsserver before it is answered, and the first request
+   * in a cold repository pays for project load.
    */
   requestTimeoutMs?: number
   /**
-   * Fixed delay between reconnect attempts for a `tcp` transport — no
-   * exponential backoff and no attempt cap, because a closed port is a peer that
-   * is not up *yet*, not a binary that is broken. Ignored for `stdio` (a crash
-   * there uses the `restartDelay` backoff instead). Defaults to 3s.
+   * Fixed delay between reconnect attempts for a `tcp` transport, with no backoff and no attempt
+   * cap: a closed port is a peer not up yet, not a broken binary. Ignored for `stdio`, which uses
+   * `restartDelay`. Defaults to 3s.
    */
   reconnectIntervalMs?: number
   /**
@@ -160,10 +118,9 @@ export interface LanguageServerConfig {
    */
   unavailableReason?: string
   /**
-   * Canonical command to install this server, shown as *copyable* text next to
-   * an `unavailableReason` (`go install …@latest`, `npm i -g intelephense`). A
-   * hint only — Kleron never runs it. Set on builtin/catalog servers a user can
-   * plausibly install; absent on `user` servers, whose command the user chose.
+   * Command to install this server, shown as copyable text beside an `unavailableReason` (for
+   * example `go install …@latest` or `npm i -g intelephense`). A hint only: Kleron never runs it.
+   * Set on builtin and catalog servers; absent on `user` servers, whose command the user chose.
    */
   installHint?: string
   /**
@@ -172,13 +129,8 @@ export interface LanguageServerConfig {
    * settings UI say where a server came from and which file to open to edit it.
    */
   configScope?: 'global' | 'project'
-  /** Absolute path of the `lsp.json` a `user` config was read from. */
   configPath?: string
 }
-
-// ---------------------------------------------------------------------------
-// Reading a config
-// ---------------------------------------------------------------------------
 
 function forRoot<T>(value: PerRoot<T>, root: string): T {
   return typeof value === 'function' ? (value as (root: string) => T)(root) : value
@@ -194,17 +146,13 @@ export function resolveInitializationOptions(config: LanguageServerConfig, root:
     : forRoot(config.initializationOptions, root)
 }
 
-/** What this server should be told a document's language is. */
 export function serverLanguageId(config: LanguageServerConfig, languageId: string): string {
   return config.serverLanguageIds?.[languageId] ?? languageId
 }
 
 /**
- * Every config that serves `languageId`, in registry order.
- *
- * Order is the client's preference order: the first server to answer a hover
- * wins, so Volar — which understands the whole SFC — is declared ahead of
- * typescript-language-server for `.vue`.
+ * Every config that serves `languageId`, in registry order. Order is preference: the first server
+ * to answer a hover wins, so Volar is declared ahead of typescript-language-server for `.vue`.
  */
 export function configsForLanguage(
   languageId: LspLanguageId,
@@ -225,16 +173,9 @@ export function findNearestMarker(startDir: string, marker: string): string | nu
 }
 
 /**
- * Workspace root for `filePath` under `config`.
- *
- * Markers are tried in declaration order and the *first one that matches
- * anywhere* wins, rather than the shallowest match across all markers — a Rust
- * crate inside a JS monorepo should root at its `Cargo.toml`, not at the
- * repository's `package.json`, and the config author expresses that by ordering
- * its markers.
- *
- * Falls back to `projectRoot`, then to the file's own directory, so a scratch
- * file opened outside any project still gets a coherent (if narrow) root.
+ * Markers are tried in declaration order; the first that matches anywhere wins, not the shallowest
+ * across all markers. A Rust crate inside a JS monorepo roots at its `Cargo.toml` because the
+ * config orders its markers that way. Falls back to `projectRoot`, then the file's directory.
  */
 export function resolveWorkspaceRoot(
   filePath: string,
@@ -260,20 +201,14 @@ export function sessionKey(configId: string, root: string): string {
   return `${configId} ${root}`
 }
 
-// ---------------------------------------------------------------------------
-// Building the registry
-// ---------------------------------------------------------------------------
-
 /**
- * `tsconfig.json` before `package.json` so a monorepo package gets its own
- * server (and its own `compilerOptions`) rather than one shared at the repo
- * root. Volar uses the identical list on purpose: the two sessions must land on
- * the *same* root or the manager cannot pair them up for hybrid mode.
+ * `tsconfig.json` comes before `package.json` so a monorepo package gets its own server and
+ * `compilerOptions`. Volar uses the identical list on purpose: both sessions must land on the same
+ * root or the manager cannot pair them for hybrid mode.
  */
 const TS_ROOT_MARKERS = ['tsconfig.json', 'jsconfig.json', 'package.json', '.git']
 
 export interface RegistryOptions {
-  /** Directory to resolve Kleron's own `node_modules` from. */
   appDir: string
   /** Home directory, for the rust-analyzer search. */
   home?: string
@@ -283,16 +218,10 @@ export interface RegistryOptions {
 }
 
 /**
- * The servers Kleron ships and knows how to spawn itself — the `builtin` layer
- * of the composed registry (`builtins ++ catalog ++ user`, see
- * `composeLanguageServers`).
- *
- * Anything that cannot be found becomes a config carrying an
- * `unavailableReason` rather than a missing entry, so the language still
- * resolves to *something* the editor can report. The one exception is a server
- * whose own package is absent — that is a broken install, not a user-facing
- * state, and there is nothing useful to say about a `.vue` file when the Vue
- * server was never shipped.
+ * The `builtin` layer: servers Kleron ships and can spawn itself. A server that is not found
+ * becomes a config with an `unavailableReason`, so its language still resolves to something the
+ * editor can report. A server whose own package is absent is skipped: that is a broken install,
+ * not a user-facing state.
  */
 export function builtinLanguageServers(options: RegistryOptions): LanguageServerConfig[] {
   const { appDir, home, env, platform, execPath } = options
@@ -308,7 +237,6 @@ export function builtinLanguageServers(options: RegistryOptions): LanguageServer
   )
   const vuePluginDir = resolvePackageDir('@vue/typescript-plugin', appDir)
 
-  // ── Volar ───────────────────────────────────────────────────────────────
   // Declared first so `configsForLanguage('vue')` prefers it over tsserver.
   if (vueServerEntry) {
     servers.push({
@@ -332,7 +260,6 @@ export function builtinLanguageServers(options: RegistryOptions): LanguageServer
     })
   }
 
-  // ── typescript-language-server ──────────────────────────────────────────
   if (tsServerEntry) {
     servers.push({
       id: TYPESCRIPT_SERVER_ID,
@@ -381,7 +308,6 @@ export function builtinLanguageServers(options: RegistryOptions): LanguageServer
     })
   }
 
-  // ── rust-analyzer ───────────────────────────────────────────────────────
   const rustAnalyzer = findExecutable('rust-analyzer', rustAnalyzerSearchDirs(home), env, platform)
   servers.push({
     id: RUST_SERVER_ID,
@@ -403,13 +329,6 @@ export function builtinLanguageServers(options: RegistryOptions): LanguageServer
   return servers
 }
 
-// ---------------------------------------------------------------------------
-// Composing sources
-// ---------------------------------------------------------------------------
-
-// `catalogLanguageServers` — the `catalog` layer — imported from `./catalog`.
-// See that module for the entries and search dirs.
-
 /**
  * Servers the user declared themselves (`lsp.json`) — the `user` layer.
  * Reads from `~/.config/kleron/lsp.json` (global) and `.kleron/lsp.json`
@@ -424,13 +343,9 @@ export function userLanguageServers(): LanguageServerConfig[] {
 }
 
 /**
- * Fold registry sources into one, later sources overriding earlier ones by id.
- *
- * Order in the result is *first-declaration* order, not last: `configsForLanguage`
- * reads it as preference order (Volar before tsserver for `.vue`), and a `user`
- * override of `typescript` must keep tsserver behind Volar rather than jump the
- * queue for being declared later. So an id holds the slot its first appearance
- * won and only its contents are replaced.
+ * Later sources override earlier ones by id. Order is first-declaration, not last:
+ * `configsForLanguage` reads it as preference, so a `user` override of `typescript` keeps tsserver
+ * behind Volar. An id keeps the slot of its first appearance and only its contents are replaced.
  */
 export function mergeRegistries(
   ...sources: readonly (readonly LanguageServerConfig[])[]
@@ -447,12 +362,9 @@ export function mergeRegistries(
 }
 
 /**
- * The registry minus the servers the user switched off (`editor.lsp.disabled`).
- *
- * A disabled server is *removed*, not marked: `configsForLanguage` then resolves
- * as if it were never configured, so no session is spawned and the language
- * falls back to whatever else serves it (or to none). Pure so the manager can
- * re-derive it whenever the setting changes — see [[vitest-no-electron-stub]].
+ * The registry minus servers the user switched off. A disabled server is removed, not marked, so
+ * `configsForLanguage` resolves as if it were never configured: no session is spawned and the
+ * language falls back to whatever else serves it. Pure, so the manager can re-derive it.
  */
 export function filterDisabledServers(
   registry: readonly LanguageServerConfig[],
@@ -472,30 +384,17 @@ export function composeLanguageServers(options: RegistryOptions): LanguageServer
   )
 }
 
-// ---------------------------------------------------------------------------
-// The running app's registry
-// ---------------------------------------------------------------------------
-
 /**
- * Kleron's own registry, composed once on first use.
- *
- * Lazy because building it touches the filesystem, and deferred to the running
- * app because `__dirname` is where Kleron's `node_modules` is found from — under
- * Vitest there is no `__dirname`, and the specs inject their own registry
- * rather than relying on whatever this would produce.
+ * Kleron's own registry, composed on first use. Lazy because building it touches the filesystem,
+ * and `__dirname` locates Kleron's `node_modules`; under Vitest there is no `__dirname`, so the
+ * specs inject their own registry.
  */
 let cached: LanguageServerConfig[] | null = null
 
 /**
- * The `builtin` and `catalog` layers, kept between recomposes.
- *
- * Both are found by probing `PATH`, and a server that is not installed costs
- * one `stat` per PATH directory per PATHEXT extension: about a thousand on a
- * typical Windows machine, per server, all synchronous on the main process.
- * Neither layer depends on the open project, so a recompose for a space switch
- * reuses the last scan and only re-reads the `user` layer. A changed `PATH`
- * re-scans by itself; a tool installed under an unchanged `PATH` needs
- * `rescan`.
+ * The `builtin` and `catalog` layers. Neither depends on the open project, so recomposes reuse the
+ * scan: probing `PATH` costs about a thousand synchronous `stat`s per missing server on Windows. A
+ * changed `PATH` re-scans; a tool installed under an unchanged `PATH` needs `rescan`.
  */
 let detected: { key: string; servers: LanguageServerConfig[] } | null = null
 
@@ -521,15 +420,9 @@ export function defaultLanguageServers(): readonly LanguageServerConfig[] {
 }
 
 /**
- * Recompose the registry from its sources and return it.
- *
- * The seam every runtime source change comes through: a catalog re-scan or an
- * edited `lsp.json` recomposes here, and the manager reads the fresh set on its
- * next `configsForLanguage`. Toggling `editor.lsp.disabled` does *not* need this
- * — that is a filter over the composed set, applied per-read by the manager.
- *
- * `rescan` also probes `PATH` again for the builtin and catalog servers; without
- * it only the `user` layer is re-read (see `detected`).
+ * Recomposes the registry from its sources. A catalog re-scan or edited `lsp.json` recomposes
+ * here; toggling `editor.lsp.disabled` does not, since that is a per-read filter. `rescan` probes
+ * `PATH` again; without it only the `user` layer is re-read.
  */
 export function rebuildLanguageServers(
   options: { rescan?: boolean } = {}

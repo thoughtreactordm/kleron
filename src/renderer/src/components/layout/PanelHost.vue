@@ -29,11 +29,9 @@ import ChatPanel from '../panels/ChatPanel.vue'
 import { AgentsPanel, FileExplorerPanel, GitPanel } from './panelBody'
 import { cachedAsyncPanel } from './panelLoaders'
 
-// Chat and Explorer are the boot surfaces and stay eager. Every other panel
-// loads its chunk on first mount — or pre-warms during app boot when visibly
-// active in the restored layout (see `panelLoaders.ts`), so restored panels
-// paint synchronously without a blank frame while keeping unused heavy modules
-// out of the boot chunk (spec-codebase-hardening D6).
+// Chat and Explorer are boot surfaces and stay eager. Other panels load on first mount, or
+// pre-warm at boot when visibly active in the restored layout (see `panelLoaders.ts`), so restored
+// panels paint without a blank frame and unused heavy modules stay out of the boot chunk.
 const TerminalPanel = cachedAsyncPanel('terminalPanel')
 const ChecksPanel = cachedAsyncPanel('checksPanel')
 const HistoryPanel = cachedAsyncPanel('historyPanel')
@@ -121,7 +119,7 @@ import { spaceVeiled } from '@renderer/composables/useSpacesStrip'
 import type { SpaceId } from '@shared/spaces'
 
 const props = defineProps<{
-  /** The space this grid shows. App.vue mounts one per warm space (spec-hub H21). */
+  /** The space this grid shows. App.vue mounts one per warm space. */
   spaceId: SpaceId
 }>()
 
@@ -146,8 +144,8 @@ let gridApi: DockviewApi | null = null
 // Dockview a new theme object and re-run its layout.
 const panelGap = computed(() => panelGapPx(currentTheme.value.resolved.tokens))
 
-// `gap` only, not Dockview's stock `.dockview-spaced` class, which would
-// override the strip height, radius and content background (spec S3).
+// `gap` only, not Dockview's stock `.dockview-spaced` class, which would override the strip
+// height, radius and content background.
 const kleronTheme = computed<DockviewTheme>(() => ({
   name: 'kleron',
   className: 'dockview-theme-kleron',
@@ -159,9 +157,9 @@ const kleronTheme = computed<DockviewTheme>(() => ({
 const hostEl = useTemplateRef<HTMLElement>('hostEl')
 
 /**
- * Ends the listeners `onReady` adds outside Dockview's own disposables. Their
- * closures hold the ready event, so one left on `document` kept the unmounted
- * grid's whole Dockview API, panels and DOM alive (WS35-5: ~30 MB per remount).
+ * Ends the listeners `onReady` adds outside Dockview's own disposables. Their closures hold the
+ * ready event, so one left on `document` kept the unmounted grid's whole Dockview API, panels and
+ * DOM alive (~30 MB per remount).
  */
 let readyListeners: AbortController | null = null
 
@@ -196,19 +194,9 @@ function isPointerOutsideWindow(e: MouseEvent): boolean {
 }
 
 /**
- * Drag teardown, wired to every event that can plausibly end one.
- *
- * `isPanelDragging` hides every native `WebContentsView` (artifact + preview
- * panels) behind a still frame, so a flag that never clears leaves those panels
- * frozen or blank until the user reloads them. It used to clear on `pointerup`
- * alone — but dockview's default DnD backend is native HTML5 drag-and-drop, and
- * Chromium suppresses pointer events for the whole drag and ends it with
- * `dragend`, never a `pointerup`. One tab drag was enough to wedge the flag on
- * for the rest of the session.
- *
- * The pop-out gesture still keys off `pointerup` specifically: `dragend` reports
- * the drag source's own coordinates, not where the pointer was released, so it
- * cannot tell "dropped outside the window" from "dropped on a tab strip".
+ * isPanelDragging hides native WebContentsView panels, so a flag that never clears freezes them.
+ * Dockview's HTML5 drag ends with dragend, not pointerup, so every end event must clear it.
+ * Pop-out keys off pointerup because dragend can't report where the pointer was released.
  */
 let releaseDragListeners: (() => void) | null = null
 
@@ -373,12 +361,9 @@ function onReady(event: DockviewReadyEvent): void {
     })
   })
 
-  // Safety net: ensure a chat-zone occupant in Chat Mode if the chat panel was
-  // removed programmatically. Editor Mode has no chat zone, so this does nothing.
-  // Skipped mid-rebuild: the store re-seeds the zone once the new tree is built,
-  // and re-adding here would corrupt the clear in progress (see runDockRebuild).
-  // Only the shown grid closes panels: a hidden one is frozen and inert, and a
-  // grid's teardown (eviction, a space close) is not closing its panels.
+  // Safety net: keeps a chat-zone occupant in Chat Mode when the chat panel is removed by code.
+  // Skipped mid-rebuild, where re-adding would corrupt the clear; the store re-seeds the zone
+  // after. Only the shown grid acts: a grid's teardown is not a close.
   event.api.onDidRemovePanel((removed) => {
     if (!isShownGrid()) return
     layout.forgetPanel(removed.id)
@@ -500,10 +485,9 @@ function onReady(event: DockviewReadyEvent): void {
     queueMicrotask(() => cleanupEmptyEdgeGroups(event.api))
   })
 
-  // External (HTML5) DnD for terminal tabs: accept our foreign drag so Dockview
-  // renders its positional overlay, then handle the drop. A drop on a pane's tab
-  // bar is handled by that pane (stops propagation); anything reaching here is an
-  // edge/center drop on the dock itself.
+  // External (HTML5) terminal-tab drags: accept them so Dockview renders its overlay. A drop on a
+  // pane's tab bar is handled there and stops propagation, so anything reaching here is an edge or
+  // center drop on the dock.
   event.api.onUnhandledDragOverEvent((e) => {
     const dt = 'dataTransfer' in e.nativeEvent ? e.nativeEvent.dataTransfer : null
     if (dt?.types.includes(TERMINAL_TAB_MIME)) {
@@ -564,10 +548,8 @@ function onReady(event: DockviewReadyEvent): void {
     layout.syncChatZoneConvId(event.api, 'onDidLayoutChange')
   })
 
-  // ── Edge group hover expand/collapse ──────────────────────────────────
-  // Sashes (resize handles) are siblings of edge groups in the splitview,
-  // so moving to a sash must NOT trigger collapse. We treat sash hover as
-  // "still inside the edge group" and use a 600ms debounce for forgiveness.
+  // Sashes are siblings of edge groups in the splitview, so hovering one must not collapse the
+  // group. Sash hover counts as still inside the edge group, with a 600ms debounce.
   const EDGE_POSITIONS: EdgeGroupPosition[] = ['top', 'bottom', 'left', 'right']
   let hoveredEdge: EdgeGroupPosition | null = null
   let collapseTimer: ReturnType<typeof setTimeout> | null = null
@@ -628,8 +610,8 @@ function onReady(event: DockviewReadyEvent): void {
     { capture: true, signal }
   )
 
-  // This host's own element: a document query would find whichever grid
-  // mounted first once several are kept (spec-hub H21).
+  // This host's own element: a document query would find whichever grid mounted first once several
+  // are kept.
   const dockEl = hostEl.value
   if (dockEl) {
     dockEl.addEventListener(
@@ -707,7 +689,6 @@ onBeforeUnmount(() => {
 </script>
 
 <style>
-/* ── Lock out browser/OS color leakage inside the dockview subtree ─────── */
 .panel-host {
   color-scheme: dark;
   accent-color: var(--ui-text-muted);
@@ -717,14 +698,13 @@ onBeforeUnmount(() => {
   color: var(--ui-text-highlighted);
 }
 
-/* ── Dockview → Nuxt UI semantic-token bridge ─────────────────────────── */
-/* Maps every --dv-* variable dockview's stylesheet consumes onto Nuxt UI */
-/* semantic tokens. Intentionally exhaustive: no pre-built dockview theme */
-/* is layered underneath, so any --dv-* that is NOT set here falls to     */
-/* browser UA defaults — regressions become loud and obvious.             */
+/*
+ * Maps every dockview --dv variable its stylesheet consumes onto Nuxt UI semantic tokens.
+ * Intentionally exhaustive: no pre-built dockview theme is layered underneath, so any --dv
+ * variable not set here falls to browser UA defaults, and regressions show up loudly.
+ */
 
 .dockview-theme-kleron {
-  /* Layout metrics */
   --dv-tabs-and-actions-container-font-size: 12px;
   --dv-tabs-and-actions-container-height: 36px;
   --dv-tab-font-size: 12px;
@@ -737,14 +717,17 @@ onBeforeUnmount(() => {
   --dv-active-sash-transition-delay: 0.2s;
   --dv-transition-duration: 150ms;
 
-  /* Active-tab and card outline. An alias for `border.base` in both colour
-     modes, so themes own it (spec S13). The tab matrix and rail rules below
-     keep using the alias. */
+  /*
+   * Active-tab and card outline. An alias for `border.base` in both colour modes, so themes own
+   * it. The tab matrix and rail rules below keep using the alias.
+   */
   --kleron-tab-chrome: var(--kleron-border-base);
 
-  /* Surfaces. The canvas is painted by the host, and the group and strip are
-     transparent over it, in both modes (spec S16). A transparent strip is what
-     lets the 1px strip shift below open the line under the active tab only. */
+  /*
+   * Surfaces. The canvas is painted by the host, and the group and strip are transparent over it,
+   * in both modes. A transparent strip is what lets the 1px strip shift below open the line under
+   * the active tab only.
+   */
   --dv-group-view-background-color: transparent;
   --dv-tabs-and-actions-container-background-color: transparent;
   --dv-activegroup-visiblepanel-tab-background-color: var(--ui-bg);
@@ -752,20 +735,17 @@ onBeforeUnmount(() => {
   --dv-inactivegroup-visiblepanel-tab-background-color: var(--ui-bg);
   --dv-inactivegroup-hiddenpanel-tab-background-color: transparent;
 
-  /* Tab text */
   --dv-activegroup-visiblepanel-tab-color: var(--ui-text-highlighted);
   --dv-activegroup-hiddenpanel-tab-color: var(--ui-text-muted);
   --dv-inactivegroup-visiblepanel-tab-color: var(--ui-text-toned);
   --dv-inactivegroup-hiddenpanel-tab-color: var(--ui-text-dimmed);
 
-  /* Borders and sashes */
   --dv-tab-divider-color: transparent;
   --dv-separator-border: var(--ui-border);
   --dv-paneview-header-border-color: var(--ui-border);
   --dv-sash-color: transparent;
   --dv-active-sash-color: var(--ui-border-accented);
 
-  /* Feedback */
   --dv-paneview-active-outline-color: var(--ui-border-accented);
   --dv-drag-over-background-color: color-mix(in oklab, var(--ui-text) 10%, transparent);
   --dv-drag-over-border: 1px solid var(--ui-border-accented);
@@ -778,7 +758,6 @@ onBeforeUnmount(() => {
   background-color: var(--kleron-surface-canvas);
 }
 
-/* Content + void containers */
 .dockview-theme-kleron .dv-content-container {
   position: relative;
   background-color: var(--ui-bg);
@@ -812,15 +791,14 @@ onBeforeUnmount(() => {
   background-color: var(--ui-bg-muted);
 }
 
-/* ── Tab state matrix (non-var overrides) ─────────────────────────────── */
-
 /* Corners, open side and margin come from the strip geometry table below.
    Padding glides, so the active tab's (and its neighbour's) wider end
    padding slides the strip into place on a switch instead of jumping. */
-/* Background and border colour switch instantly. The flares and inner stroke
-   are pseudo-elements that appear at full strength the moment a tab turns
-   active, so a fading background let the strip line show through the new tab's
-   foot (and a fading border trailed its flares) for the length of the fade. */
+/*
+ * Background and border colour switch instantly. The flares and inner stroke are pseudo-elements
+ * at full strength the moment a tab turns active, so a fading background would let the strip line
+ * show through the new tab's foot.
+ */
 .dockview-theme-kleron .dv-tab {
   border-radius: var(--kleron-tab-corners);
   transition:
@@ -829,7 +807,6 @@ onBeforeUnmount(() => {
     padding var(--dv-transition-duration) ease-out;
 }
 
-/* Tab borders — muted on all tabs, elevated on active */
 .dockview-theme-kleron
   .dv-groupview.dv-active-group
   > .dv-tabs-and-actions-container
@@ -897,7 +874,6 @@ onBeforeUnmount(() => {
   color: var(--ui-text-muted) !important;
 }
 
-/* Hover on inactive tabs */
 .dockview-theme-kleron
   .dv-groupview
   > .dv-tabs-and-actions-container
@@ -1000,15 +976,11 @@ onBeforeUnmount(() => {
   color: color-mix(in oklab, var(--kleron-tab-tint) 70%, var(--ui-text-muted)) !important;
 }
 
-/* ── Tab box and hover close ──────────────────────────────────────────── */
-/* Equal end padding, logical so a vertical rail's tabs pad along their     */
-/* length. PanelTab's row fills the tab and centres the label across the    */
-/* strip (dockview-vue sizes its part to 100%). The close button sits out   */
-/* of flow (the `.dv-tab` is its positioned box), always inside the tab's   */
-/* own edge so it never overhangs a tinted pill or an adjacent tab. Active  */
-/* tabs keep it showing in a wider end padding past the title; inactive     */
-/* tabs reveal it on hover or focus and mask-fade the label beneath it so   */
-/* any tab tint gradient shows through cleanly with zero backdrop notch.    */
+/*
+ * Equal end padding, logical so a vertical rail's tabs pad along their length. The close button is
+ * out of flow on the `.dv-tab` and stays inside the tab's own edge, always shown on active tabs;
+ * inactive tabs reveal it on hover or focus and mask-fade the label beneath it.
+ */
 .dockview-theme-kleron .dv-tabs-container > .dv-tab {
   --kleron-tab-close-fade: to right;
   padding-block: 0;
@@ -1043,11 +1015,11 @@ onBeforeUnmount(() => {
   opacity: 1;
   pointer-events: auto;
 }
-/* Fade the trailing end of an inactive closeable tab's label while the hover
-   close button is visible. The 16px button sits 6..22px from the tab edge
-   (its 12px X glyph starts 20px from the edge = 6px inside the label's end
-   padding), so masking to transparent at calc(100% - 6px) clears the glyph
-   without painting over the tab's background or tint gradient. */
+/*
+ * Fades the trailing end of an inactive closeable tab's label while its hover close button shows.
+ * The 16px button sits 6..22px from the tab edge, so masking to transparent at calc(100% - 6px)
+ * clears the glyph without painting over the tab background or tint.
+ */
 .dockview-theme-kleron
   .dv-tab.dv-inactive-tab:not(.dv-tab-dragging):has(.panel-tab-close):hover
   .panel-tab-label,
@@ -1105,35 +1077,40 @@ onBeforeUnmount(() => {
   --kleron-tab-chrome: color-mix(in oklab, var(--ui-secondary) 45%, var(--ui-border-accented));
 }
 
-/* Dragging */
 .dockview-theme-kleron .dv-tab.dv-tab-dragging {
   background-color: var(--ui-bg-muted);
   color: var(--ui-text-highlighted);
   opacity: 0.85;
 }
 
-/* ── Strip line and flares (every strip side) ─────────────────────────── */
-/* The line between strip and content is the content container's edge on   */
-/* the strip side, in both modes: a border in flush, the card outline in    */
-/* spaced. The strip is transparent and shifted 1px over that edge, so the  */
-/* line shows under inactive tabs and header buttons and the opaque active  */
-/* tab covers it (spec §5.4, §9.3). The active tab's outline then meets the */
-/* line through two concave flares (§9.4). Rails (left, right, bottom) are  */
-/* the top strip rotated, so every side-dependent value lives in one table: */
+/*
+ * The line between strip and content is the content container's edge on the strip side: a border
+ * in flush mode, the card outline in spaced. The strip is transparent and shifted 1px over that
+ * edge.
+ */
+/*
+ * Inactive tabs and header buttons show the line; the opaque active tab covers it, and its outline
+ * meets the line through two concave flares. Rails (left, right, bottom) are the top strip
+ * rotated, so every side-dependent value lives in one table below.
+ */
 /*   strip-shift   which way the strip moves to sit on the line             */
 /*   strip-line    the flush content border, on the strip side only         */
 /*   tab-border    tab border widths; the panel-facing side stays open      */
 /*   tab-corners   rounded on the side away from the panel                  */
-/*   flare-*       the start (top/left) and end (bottom/right) flares: the  */
-/*                 inset that hangs each off the tab's panel-facing corners, */
-/*                 and the one corner they scoop, with its two borders       */
-/* The root carries the top-strip values, so a tab outside any group (a     */
-/* drag ghost) still resolves. Physical values throughout: vertical rails   */
-/* set writing-mode on the tabs container, and these must not rotate.       */
-/* Every offset that has to meet a border is a multiple of                  */
-/* `--kleron-hairline` (one rendered border, bridge.css), not a literal px: */
-/* borders snap to whole device pixels and offsets don't, so at 125% a 1px  */
-/* offset (1.25 device px) misses the 1-device-px line it should cover.     */
+/*
+ * flare rows: the start (top/left) and end (bottom/right) flares, inset so each hangs off the
+ * tab's panel-facing corners, and the one corner they scoop, with its two borders.
+ */
+/*
+ * The root carries the top-strip values, so a tab outside any group (a drag ghost) still resolves.
+ * Physical values throughout: vertical rails set writing-mode on the tabs container, and these
+ * must not rotate.
+ */
+/*
+ * Every offset that has to meet a border is a multiple of `--kleron-hairline` (one rendered
+ * border, bridge.css), not a literal px: borders snap to whole device pixels and offsets don't, so
+ * at 125% a 1px offset (1.25 device px) misses the 1-device-px line it should cover.
+ */
 
 .dockview-theme-kleron,
 .dockview-theme-kleron .dv-groupview {
@@ -1216,9 +1193,11 @@ onBeforeUnmount(() => {
   --kleron-flare-end-radius: 0 0 100% 0;
 }
 
-/* A collapsed rail hides its content, so there is no line for the active tab
-   to open into (S15): close its outline and round every corner instead. Must
-   follow the side rules above, which tie on specificity. */
+/*
+ * A collapsed rail hides its content, so there is no line for the active tab to open into: close
+ * its outline and round every corner instead. Must follow the side rules above, which tie on
+ * specificity.
+ */
 .dockview-theme-kleron .dv-groupview.dv-edge-collapsed {
   --kleron-tab-border: 1px;
   --kleron-tab-corners: var(--kleron-tab-radius);
@@ -1239,14 +1218,11 @@ onBeforeUnmount(() => {
   padding-inline: max(4px, var(--kleron-tab-radius));
 }
 
-/* Strips size to their tabs, usually a fractional length at 125%/150%. Once
-   the last tab holds a positioned child (its close button), Chromium rounds
-   that tab's extent up when sizing the scroll area, which then sits a pixel
-   past the strip: dockview's scrollbar and a pixel of scroll on a strip whose
-   tabs all fit. One pixel of slack absorbs it. A rail's tabs container sizes
-   itself (`height: fit-content`, capped by `max-height: 100%`); a horizontal
-   strip's scroller wrapper is the flex item, and still shrinks to scroll when
-   the tabs really overflow. */
+/*
+ * Strips size to their tabs, often a fractional length at 125% or 150%. Once the last tab holds a
+ * positioned child (its close button), Chromium rounds that tab's extent up, so the scroll area
+ * sits a pixel past the strip. One pixel of slack absorbs it.
+ */
 .dockview-theme-kleron
   .dv-groupview
   > .dv-tabs-and-actions-container
@@ -1260,8 +1236,10 @@ onBeforeUnmount(() => {
   width: calc-size(max-content, size + 1px);
 }
 
-/* Spaced cards already carry a full outline. A collapsed rail's content is
-   hidden, so it has no line (S15). */
+/*
+ * Spaced cards already carry a full outline. A collapsed rail's content is hidden, so it has no
+ * line.
+ */
 html:not([data-panel-spacing='spaced'])
   .dockview-theme-kleron
   .dv-groupview
@@ -1270,23 +1248,21 @@ html:not([data-panel-spacing='spaced'])
   border-width: var(--kleron-strip-line);
 }
 
-/* `renderer: 'always'` panels (widgets) paint in an overlay laid over the
-   content container's border box, above the strip. The overlay doesn't know
-   its group's strip side, so a transparent border on every side lets the
-   line, and the active tab covering it, show through wherever the widget is
-   docked. Spaced mode adds the card radius, further down. */
+/*
+ * `renderer: 'always'` panels (widgets) paint in an overlay over the content container's border
+ * box, above the strip. That overlay doesn't know its group's strip side, so a transparent border
+ * on every side lets the line show through wherever the widget is docked.
+ */
 html:not([data-panel-spacing='spaced']) .dockview-theme-kleron .dv-render-overlay {
   border: 1px solid transparent;
 }
 
-/* Flares: each a square of side r + min(r, hairline) at one of the tab's
-   panel-facing corners, offset outward along the strip by the same amount so
-   it covers the tab's own 1px side border. A scoop corner turns the square
-   into a concave fillet whose border runs from the tab side into the line. At
-   radius 0 the side is 0 and the join is square. They hang off the tab part,
-   not the tab: dockview owns `.dv-tab::before` (divider) and `::after` (focus
-   ring). Hidden while dragging, and on a collapsed rail, which has no line to
-   rise out of. */
+/*
+ * Flares are squares of side r + min(r, hairline) at the tab's panel-facing corners, offset
+ * outward along the strip to cover the tab's 1px side border. A scoop corner turns each into a
+ * concave fillet. They hang off the tab part because dockview owns `.dv-tab::before` and
+ * `::after`.
+ */
 .dockview-theme-kleron
   .dv-groupview:not(.dv-edge-collapsed)
   > .dv-tabs-and-actions-container
@@ -1324,7 +1300,6 @@ html:not([data-panel-spacing='spaced']) .dockview-theme-kleron .dv-render-overla
   border-radius: var(--kleron-flare-end-radius);
 }
 
-/* Sash styling — 1px visible line, 4px drag target */
 .dockview-theme-kleron .dv-split-view-container > .dv-sash-container > .dv-sash {
   background-color: transparent;
 }
@@ -1359,7 +1334,6 @@ html:not([data-panel-spacing='spaced']) .dockview-theme-kleron .dv-render-overla
   background-color: var(--ui-secondary);
 }
 
-/* ── Vertical rail tabs ───────────────────────────────────────────────── */
 /* Vertical edge tabs use writing-mode: vertical-rl. Physical margin-right on
    the icon becomes a cross-axis shift, so the glyph sits left of the text
    column. Keep icons as horizontal-tb squares and center them on the label. */
@@ -1375,21 +1349,24 @@ html:not([data-panel-spacing='spaced']) .dockview-theme-kleron .dv-render-overla
   writing-mode: horizontal-tb;
 }
 
-/* ── Spaced mode (shape.panelGap above 0) ─────────────────────────────── */
-/* Each group becomes a card on the canvas: the strip sits on the canvas and */
-/* the card is the content area. Nothing here matches in flush mode, so     */
-/* flush keeps square, touching panels (spec S5). No shadows (S12).         */
-/* Dockview puts the theme class on its root and `.dv-shell` as well as the */
-/* host, so overrides target the class rather than `.panel-host` alone.     */
+/*
+ * Each group becomes a card on the canvas: the strip sits on the canvas, and the card is the
+ * content area. Nothing here matches in flush mode, which keeps square, touching panels. No
+ * shadows.
+ */
+/*
+ * Dockview puts the theme class on its root and `.dv-shell` as well as the host, so overrides
+ * target the class rather than `.panel-host` alone.
+ */
 
 html[data-panel-spacing='spaced'] .dockview-theme-kleron {
-  /* The card radius, from the shared ladder (S4). */
   --kleron-panel-radius: var(--radius-xl);
 }
 
-/* A collapsed edge rail is a bare strip on the canvas (S15). Dockview hides
-   its content container already; hover-expanded rails drop the class and get
-   the card like any other group. */
+/*
+ * A collapsed edge rail is a bare strip on the canvas. Dockview hides its content container
+ * already; hover-expanded rails drop the class and get the card like any other group.
+ */
 html[data-panel-spacing='spaced']
   .dockview-theme-kleron
   .dv-groupview:not(.dv-edge-collapsed)
@@ -1408,12 +1385,11 @@ html[data-panel-spacing='spaced'] .dockview-theme-kleron .dv-render-overlay {
   overflow: hidden;
 }
 
-/* Keep tabs and header actions clear of the card's rounded corners on the
-   strip side. Padding on the strip, outside the clipping tabs container, so
-   overflowing tabs cannot scroll over a corner. The flares' own room is the
-   tabs container's padding above. Vertical rail strips pad along their
-   length. Collapsed rails keep it too, so an auto-hide hover doesn't shift
-   the tabs. */
+/*
+ * Keeps tabs and header actions clear of the card's rounded corners on the strip side. The padding
+ * sits outside the clipping tabs container, so overflowing tabs cannot scroll over a corner.
+ * Collapsed rails keep it too, so an auto-hide hover doesn't shift the tabs.
+ */
 html[data-panel-spacing='spaced']
   .dockview-theme-kleron
   .dv-groupview
@@ -1440,16 +1416,11 @@ html[data-panel-spacing='spaced']
   border-radius: var(--kleron-panel-radius);
 }
 
-/* Sashes (§5.5). The gap separates the cards, so there is no resting line:
-   clear Kleron's `::after`, Dockview's separator (`.dv-view::before`) and its
-   delayed 4px hover fill. Dockview centres the 4px sash in the gap (main grid
-   and the shell's rail splitviews alike), so the hover/drag bar centres on the
-   sash: half the gap wide, inset by the card radius so it ends where the
-   cards' straight edges do. Disabled sashes (collapsed rails) stay bare.
-   The bar's ends take the card radius too, so a square theme (radius 0)
-   gets a square bar and a rounded one a pill (the radius clamps to half the
-   bar). The inset is capped at a quarter of the sash, so a radius larger
-   than a short sash can't eat the bar. */
+/*
+ * The gap separates the cards, so sashes have no resting line. The hover and drag bar is half the
+ * gap wide, centred in the sash and inset by the card radius (capped at a quarter of the sash).
+ * Disabled sashes stay bare.
+ */
 html[data-panel-spacing='spaced'] .dockview-theme-kleron {
   --dv-separator-border: transparent;
   --dv-active-sash-color: transparent;
@@ -1503,12 +1474,12 @@ html[data-panel-spacing='spaced']
   flex-direction: column;
   flex: 1;
   min-height: 0;
-  /* The canvas, under the transparent groups and strips (spec §9.3). */
   background: var(--kleron-surface-canvas);
-  /* Dockview's gap only runs between groups; this puts the same gap between
-     the outer cards and the window's sides and bottom. 0px in flush mode. The
-     top stays at 0: the header and tab strip already sit on the canvas, so a
-     gap there only adds dead space above the cards. */
+  /*
+   * Dockview's gap only runs between groups. This adds the same gap between the outer cards and
+   * the window's sides and bottom, and none at the top, where the header and tab strip already sit
+   * on the canvas. 0px in flush mode.
+   */
   padding: 0 var(--kleron-panel-gap-px, 0px) var(--kleron-panel-gap-px, 0px);
 }
 

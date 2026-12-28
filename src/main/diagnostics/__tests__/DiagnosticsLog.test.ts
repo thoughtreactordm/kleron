@@ -87,7 +87,6 @@ describe('DiagnosticsLog', () => {
     expect(fs.existsSync(rotatedPath(file, 2))).toBe(true)
     expect(fs.existsSync(rotatedPath(file, 3))).toBe(false)
 
-    // Generation order is preserved: .2 is older than .1 is older than the live file.
     const newest = readLines(file).at(-1)?.msg as string
     const gen1Last = readLines(rotatedPath(file, 1)).at(-1)?.msg as string
     const gen2Last = readLines(rotatedPath(file, 2)).at(-1)?.msg as string

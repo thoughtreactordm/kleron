@@ -10,11 +10,9 @@ export { NO_OUTPUT_PLACEHOLDER, TOOL_CALLS_ONLY_PLACEHOLDER, agentContentForHist
 export type { StopMarkKind }
 
 /**
- * The persisted `system` row that records a user Stop (tokens in
- * `@shared/chatStopMarker`). It is a separate row (SQLite has no update-message
- * path), but the transcript never shows it as a line of its own:
- * `foldStopMarkers` turns it into a badge on the message it follows. As a
- * `system` row it is skipped by every history builder, so no agent ever sees it.
+ * The persisted `system` row recording a user Stop (tokens in `@shared/chatStopMarker`). It is a
+ * separate row because SQLite has no update path; `foldStopMarkers` shows it as a badge, and
+ * history builders skip it.
  */
 
 /** The marker kind a message records, or null for any other message. */
@@ -33,10 +31,9 @@ export function displayTextOf(msg: { role: string; content: string }): string {
 }
 
 /**
- * Transcript rows with each stop marker folded onto the message it follows:
- * `cancelled` onto the user prompt, `stopped` onto the agent reply. A marker
- * with no matching message before it stays a row of its own, and `interrupted`
- * always does: it says why and offers Continue.
+ * Folds each stop marker onto the message before it: `cancelled` onto the user prompt, `stopped`
+ * onto the agent reply. A marker with no message before it stays its own row, and `interrupted`
+ * always does, since it offers Continue.
  */
 export function foldStopMarkers<T extends { role: string; content: string }>(
   messages: readonly T[]

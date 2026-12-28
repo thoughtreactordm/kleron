@@ -1,37 +1,7 @@
 /**
- * Antigravity chat over Google's own `agy acp` (WS40-5): the compliant Google
- * transport. Kleron spawns the unmodified binary and acts as an ACP client on
- * the shared {@link AcpChatSession}. `agy` owns the Google sign-in, so Kleron
- * never sees a token. This file is what agy does differently from plain ACP
- * (contract: wiki `spike-agy-acp-probe`, agy 1.5.18):
- *
- * - **sign-in**: Google (the user's subscription; no `authenticate`), a Gemini
- *   API key (`GEMINI_API_KEY` + `authenticate gemini-api-key`) or Vertex
- *   (`authenticate agent-platform`). The sign-in is read at each spawn and
- *   travels with the process, so a re-spawn after a settings change can't mix
- *   one process's env with another's `authenticate`.
- * - **plan**: `_meta.antigravity.tier` on new/load says which subscription a
- *   session is on. A key or Vertex session that comes back on one is warned
- *   about once (chat may run on a subscription; a delegate may not).
- * - **models**: Kleron's model id is one of `models.availableModels` (model ×
- *   thought level, `gemini-4-neon-high`), set as the `model` and
- *   `thought_level` config options. Nothing is hard-coded: the two sign-ins
- *   list different models.
- * - **modes**: Default → `default`, Auto → `auto` (or `accept-edits` where a
- *   key session has no `auto`), Plan → `plan`.
- * - **tools**: agy reads, edits and runs commands itself (it never calls the
- *   client's `fs/*`), so those capabilities are advertised off. Its tool calls
- *   name their arguments `Path` / `CommandLine` / `Cwd`, MCP calls are
- *   `mcp_<server>_<tool>`, and results open with `Created At:` / `Completed
- *   At:` lines, which are stripped.
- * - **edits**: `default` mode asks before a write only in a trusted folder, so
- *   the chat's hook (`attachEditHook`, `.agents/hooks.json`) forces one ask
- *   per write in `default`; a rejected ask ends agy's turn, which the chat says.
- * - **failures**: a failed model call arrives as reply text opening with
- *   `⚠ agent executor error:`; the turn ends with an error card and remedy.
- *
- * `--override_user_agent_name` is never passed: Google sees Kleron honestly.
- * Electron-free; `agySession.ts` wires the app's deps.
+ * Antigravity chat over `agy acp`: Kleron spawns the unmodified binary as an ACP client. agy owns
+ * the Google sign-in, so Kleron never sees a token. `--override_user_agent_name` is never passed,
+ * so Google sees Kleron honestly. Electron-free; agySession.ts wires the app's deps.
  */
 import type { ToolCallUpdate } from '@agentclientprotocol/sdk'
 import { agyMcpTool } from '../../../shared/adapters/antigravity'
@@ -70,8 +40,8 @@ import {
 } from './agyAcp'
 
 /**
- * Why a Familiar's run (a gated session) won't start on agy's Google sign-in:
- * the subscription's terms don't allow unattended work (WS40-10).
+ * Why a Familiar's run (a gated session) won't start on agy's Google sign-in: the subscription's
+ * terms don't allow unattended work.
  */
 export const AGY_FAMILIAR_SUBSCRIPTION_REFUSAL =
   "Antigravity is signed in with your Google subscription, and a Familiar can't run on it: " +
@@ -90,8 +60,6 @@ export interface AgyEditHook {
   close(): Promise<void>
 }
 
-// ── Dialect ─────────────────────────────────────────────────────────────────
-
 /** agy's built-in tool names → Kleron's canonical tool names (matches toolPartUi.ts). */
 const AGY_CANONICAL_TOOLS: Record<string, string> = {
   read_file: 'Read',
@@ -108,8 +76,8 @@ const AGY_CANONICAL_TOOLS: Record<string, string> = {
   read_url_content: 'WebFetch',
   invoke_subagent: 'Agent',
   update_steps: 'TodoWrite',
-  // Kleron's question card (Q3). agy ends its turn on the call and reads the
-  // answer from the next prompt; agySession raises the card (raiseTurnQuestion).
+  // Kleron's question card. agy ends its turn on the call and reads the answer from the next
+  // prompt; agySession raises the card (raiseTurnQuestion).
   ask_question: 'AskUserQuestion'
 }
 
@@ -269,8 +237,6 @@ export const AGY_DIALECT: AcpPermissionDialect = {
     meta?.consent?.capability === 'mcp' && call.serverName === server
 }
 
-// ── Config ──────────────────────────────────────────────────────────────────
-
 /**
  * Split Kleron's model id (`gemini-4-neon-high`) into the `model` option value
  * and the thought level, against the values the session offers. The longest
@@ -309,8 +275,6 @@ export function agyConfigFor(wanted: AcpWanted, config: AcpConfig): Array<[strin
   return out
 }
 
-// ── Profile ─────────────────────────────────────────────────────────────────
-
 function describeAgyExit(exit: AcpExit | null, stderr: string[], proc: AgyProcess): string {
   if (exit?.spawnError)
     return `Couldn't launch \`agy\` (${exit.spawnError}). ${AGY_NOT_INSTALLED_REMEDY}`
@@ -329,7 +293,7 @@ function describeAgyExit(exit: AcpExit | null, stderr: string[], proc: AgyProces
   )
 }
 
-/** Why a chat didn't start: the WS40-2 opt-in is off. */
+/** Why a chat didn't start: the Antigravity opt-in is off. */
 export const AGY_DISABLED_MESSAGE =
   'Antigravity is turned off. To chat with Gemini through Google’s Antigravity CLI (`agy`), turn on Settings → Providers → Antigravity → Use Antigravity.'
 
@@ -343,9 +307,9 @@ export interface AgyChatDeps extends Omit<AcpSessionDeps<AgyProcess>, 'spawn'> {
   /** The plan a session opened on (null: a key or Vertex), for the settings status line. */
   onTier?(signIn: AgySignIn, tier: AgyTier | null): void
   /**
-   * Place the chat's hook (WS40-11) for one process in `cwd`: it answers each
-   * tool call by the session's current agy mode (`agyChatHookAnswer`). Throws
-   * with the reason when it can't, and the chat runs without it.
+   * Place the chat's hook for one process in `cwd`: it answers each tool call by the session's
+   * current agy mode (`agyChatHookAnswer`). Throws with the reason when it can't, and the chat
+   * runs without it.
    */
   attachEditHook?(opts: {
     conversationId: string
@@ -353,8 +317,8 @@ export interface AgyChatDeps extends Omit<AcpSessionDeps<AgyProcess>, 'spawn'> {
     projectRoot?: string
     mode(): string | undefined
     /**
-     * A Familiar's gate (WS40-10): the hook answers from it instead, `deny`
-     * with the reason or `ask`, and never `force_ask`.
+     * A Familiar's gate: the hook answers from it instead, `deny` with the reason or `ask`, and
+     * never `force_ask`.
      */
     gate?: ToolGate
   }): Promise<AgyEditHook | undefined>
@@ -384,7 +348,7 @@ export function createAgyChatProfile(
     },
     onSessionOpened(ctx, result) {
       const { signIn, editHookIssue } = ctx.proc
-      // A tier means a subscription, whatever the sign-in asked for (WS40-10).
+      // A tier means a subscription, whatever the sign-in asked for.
       if (ctx.gated && agySubscriptionTier(result)) {
         throw new AcpLinkError(AGY_FAMILIAR_SUBSCRIPTION_REFUSAL)
       }
@@ -415,7 +379,7 @@ export function createAgyChatProfile(
     offeredModels: (config) => config.models,
     describeExit: describeAgyExit,
     describeStartError: (err, proc) => describeAgySessionError(err, proc.signIn),
-    // A rejected request ends agy's turn with no reply (WS40-8).
+    // A rejected request ends agy's turn with no reply.
     rejectionEndsTurn: true,
     turnFailure: {
       matches: isAgyExecutorError,
@@ -476,7 +440,7 @@ export class AgyAcpChat extends AcpChatSession<AgyProcess> {
               args: AGY_ACP_ARGV,
               cwd,
               ...base,
-              // The hook script reads its gate URL from agy's env (WS40-9).
+              // The hook script reads its gate URL from agy's env.
               env: { ...base.env, ...hook?.env },
               containment: { role: 'acp-agy', sessionKey: conversationId, gated },
               onStderrLine

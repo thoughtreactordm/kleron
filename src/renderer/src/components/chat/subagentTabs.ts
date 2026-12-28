@@ -9,13 +9,9 @@ export interface SubagentTabSplit {
 }
 
 /**
- * Which tasks get a tab and which go into the History menu.
- * - Every running task gets a tab (even beyond the cap), newest first.
- * - Remaining tab slots up to `max` are filled with the most recent finished
- *   tasks (by startedAt, descending).
- * - The selected task always gets a tab: if it would land in history, it
- *   replaces the oldest non-running tab (or is appended if every tab is running).
- * - history = everything not in tabs, newest first.
+ * Every running task gets a tab, even past `max`. Remaining slots go to the newest finished tasks.
+ * The selected task always gets a tab, replacing the oldest non-running one, or appended if every
+ * tab is running. History is everything else, newest first.
  */
 export function splitSubagentTabs(
   tasks: BackgroundTask[],

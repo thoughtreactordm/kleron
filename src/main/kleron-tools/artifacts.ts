@@ -1,5 +1,3 @@
-// artifacts.ts — kleron_create_artifact and kleron_screenshot_artifact.
-
 import { broadcast } from '../services/windowBroadcast'
 import {
   captureArtifactScreenshot,
@@ -29,8 +27,6 @@ import { getCurrentProjectPath } from '../services/projectState'
 import { gateArtifacts } from './gate'
 
 export const KLERON_OPEN_ARTIFACT_CHANNEL = ARTIFACT_OPEN_CHANNEL
-
-// ── Artifact tools ───────────────────────────────────────────────────────────
 
 export const createArtifact = defineTool({
   name: 'kleron_create_artifact',
@@ -66,9 +62,8 @@ export const createArtifact = defineTool({
     // A bound session's artifact lives in a project the window may not have
     // open, so only an unbound one routes the panel to it.
     if (!boundRoot(ctx)) broadcast(KLERON_OPEN_ARTIFACT_CHANNEL, openPayload)
-    // Inline transcript reference (WS14-7). Separate from the open broadcast:
-    // that one routes a panel, this one lands a persisted card in the chat the
-    // tool call came from, so the artifact stays reachable after a restart.
+    // Separate from the open broadcast: that one routes a panel, while this one lands a persisted
+    // card in the chat the tool call came from, so the artifact stays reachable after a restart.
     ctx.emit({
       type: 'agent:artifact',
       message: `Artifact published: ${result.meta.title}`,
@@ -98,13 +93,9 @@ export const createArtifact = defineTool({
 })
 
 /**
- * The self-review half of the artifact loop (WS14-9) — and the reason artifacts
- * mount in a `WebContentsView` rather than a sandboxed iframe.
- *
- * Deliberately *not* behind `gateOr`: the whole point is that an agent can spot
- * its own visual defect and ship a fixed version unattended, and a permission
- * prompt on a read-only look at a page the agent itself just published would put
- * a human back in the middle of exactly the loop this closes.
+ * Artifacts mount in a `WebContentsView` rather than a sandboxed iframe. Deliberately not behind
+ * `gateOr`: an agent must be able to spot its own visual defect and ship a fixed version
+ * unattended, and a permission prompt on a read-only look would put a human back in that loop.
  */
 export const screenshotArtifact = defineTool({
   name: 'kleron_screenshot_artifact',

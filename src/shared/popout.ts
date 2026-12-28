@@ -16,14 +16,9 @@ export interface PopoutWindowInfo {
 }
 
 /**
- * An action forwarded from a pop-out window to the main window over
- * `popout:dispatch`.
- *
- * A pop-out hosts a single panel with no dock, no chat composer (unless it IS
- * the chat panel), and an unwired command registry (`use*Commands` only run in
- * the main window). Command-palette actions targeting another panel and
- * pin-to-chat context cards from non-chat pop-outs are sent here so the main
- * window can execute them in its fully-wired context.
+ * A pop-out's command registry is unwired (the palette command composables only run in the main
+ * window), so palette actions aimed at another panel, and pin-to-chat cards from non-chat
+ * pop-outs, are sent over `popout:dispatch` for the main window to run.
  */
 export type PopoutDispatch =
   | { kind: 'command'; commandId: string }

@@ -1,11 +1,7 @@
 /**
- * The space registry (WS35-1, spec-hub "Space registry"). One persistent,
- * uncapped list of every project and workspace Kleron has opened, replacing
- * the old `recentProjects` / `recentWorkspaces` store keys (H4).
- *
- * Only the entry is stored. Runtime state (`live`, `inactive`, later
- * `unreachable`) is derived, and so is the icon: `project:spaceIcon` looks it
- * up from the local path on demand.
+ * The space registry: one persistent, uncapped list of every project and workspace Kleron has
+ * opened. Only the entry is stored; runtime state (`live`, `inactive`, later `unreachable`) and
+ * the icon are derived, the icon by `project:spaceIcon` from the local path on demand.
  */
 
 import type { PermissionMode } from './adapters/types'
@@ -15,7 +11,10 @@ import { sameLocalPath } from './platform'
 
 export type SpaceKind = 'project' | 'workspace'
 
-/** P1 creates only `local`; the other variants are reserved for P4 so it doesn't reshape this. */
+/**
+ * Only `local` is created for now; the other variants are reserved so adding them doesn't reshape
+ * this type.
+ */
 export type SpaceLocation =
   | { type: 'local'; path: string } // folder or workspace file
   | { type: 'ssh'; host: string; path: string }
@@ -28,12 +27,12 @@ export interface SpaceEntry {
   name: string
   location: SpaceLocation
   pinned: boolean
-  /** Fixed strip slot when pinned (H19). Absent when unpinned. */
+  /** Fixed strip slot when pinned. Absent when unpinned. */
   pinOrder?: number
   /**
-   * Parked by Suspend (H24): not live, but its tile stays in the strip, dimmed,
-   * for a one-click resume. Opening the space or closing it clears it. Stored,
-   * unlike `live`, because it is the user's choice, like a pin.
+   * Parked by Suspend: not live, but its tile stays in the strip, dimmed, for a one-click resume.
+   * Opening the space or closing it clears it. Stored, unlike `live`, because it is the user's
+   * choice, like a pin.
    */
   suspended?: boolean
   /**
@@ -51,9 +50,7 @@ export interface SpaceEntry {
  */
 export type FamiliarsSkip = 'off' | 'no-git'
 
-// ── Live spaces (WS35-9, spec-hub P2) ────────────────────────────────────────
-// Frozen here first: the watcher card (WS35-10) and the per-space renderer
-// stores (WS35-11) both key by it.
+// Frozen here first: the file watcher and the per-space renderer stores both key by the space id.
 
 /**
  * A space's id everywhere at runtime (main's space contexts, per-space store
@@ -73,10 +70,9 @@ export interface LiveSpace {
 }
 
 /**
- * The tag every change event main sends the renderer carries (WS35-10): file
- * and git changes, and the kanban, workstream, wiki and prose events. It lists
- * the live spaces the change belongs to. That is usually one, but more than one
- * when two live spaces share the changed folder or PM root.
+ * The tag every change event main sends carries: file and git changes, and the kanban, workstream,
+ * wiki and prose events. It lists the live spaces the change belongs to: usually one, more when
+ * two live spaces share the changed folder or PM root.
  */
 export interface SpaceTag {
   spaceIds: SpaceId[]
@@ -107,8 +103,8 @@ export interface SpaceOpenInput {
 }
 
 /**
- * The live other instance holding a claim (H28): its pid and which build it is.
- * `build` is absent for a claim written before WS35-19.
+ * The live other instance holding a claim: its pid and which build it is. `build` is absent for a
+ * claim written before that field was added.
  */
 export interface ClaimHolder {
   pid: number
@@ -130,20 +126,18 @@ export function describeClaimHolder(holder: ClaimHolder | null | undefined): str
 export type SpaceOpenResult =
   | { ok: true; spaceId: SpaceId; unavailable: string[] }
   /**
-   * `claimed`: a live other instance holds it (H28), named by `holder`.
-   * `unavailable`: no folder could be opened.
+   * `claimed`: a live other instance holds it, named by `holder`. `unavailable`: no folder could
+   * be opened.
    */
   | { ok: false; reason: 'claimed' | 'unavailable'; unavailable: string[]; holder?: ClaimHolder }
 
 /** `space:show` / `hide` / `suspend` / `close`. `unknown`: no live space has that id. */
 export type SpaceLifecycleResult = { ok: true } | { ok: false; reason: 'unknown' }
 
-// ── Status (H7 peek, H19 sort, WS35-23 `kleron_spaces_list`) ─────────────────
-
 /** A live space at a glance: something waits on you, an agent or dev server runs, or neither. */
 export type SpaceStatus = 'running' | 'idle' | 'needs-you'
 
-/** `squad` is a Familiar's ask, or the app asking who takes a card (spec-familiar-squad R23). */
+/** `squad` is a Familiar's ask, or the app asking who takes a card. */
 export type SpaceAttentionKind = 'permission' | 'ask_user' | 'approval' | 'squad' | 'unreachable'
 
 /** A board's To Do, In Progress and In Review counts. */
@@ -161,10 +155,9 @@ export function countBoard(snapshot: { cards: { status: string }[] } | null): Bo
 }
 
 /**
- * What the main window knows of a live space that main doesn't: the peek's
- * status, attention items, running chats and dev servers. The window pushes the
- * set on every change (`spaces:set-status`), so `kleron_spaces_list` reads it
- * without a round trip.
+ * What the main window knows of a live space that main doesn't: the peek's status, attention
+ * items, running chats and dev servers. Pushed on every change (`spaces:set-status`), so
+ * `kleron_spaces_list` reads it without a round trip.
  */
 export interface SpaceStatusReport {
   id: SpaceId
@@ -184,16 +177,13 @@ export interface SpaceStatusReport {
   devServers: string[]
 }
 
-// ── Hub dispatch (WS35-24, spec-hub H33–H35) ────────────────────────────────
-
-/** A dispatched chat as `kleron_space_result` reports it (H35). */
+/** A dispatched chat as `kleron_space_result` reports it. */
 export type DispatchStatus = 'running' | 'needs-you' | 'done' | 'failed'
 
 /**
- * Main asks the main window to start a dispatched chat (`hub:dispatch`). Main
- * has already made the space live; the window adopts it if it's new to it,
- * creates the chat in the space's db and sends the prompt. It answers with
- * `hub:dispatch-reply` as soon as the chat exists, before the turn runs.
+ * Main asks the main window to start a dispatched chat (`hub:dispatch`). Main has already made the
+ * space live; the window adopts it if it's new to it, creates the chat in the space's db and sends
+ * the prompt. It answers `hub:dispatch-reply` once the chat exists, before the turn runs.
  */
 export interface HubDispatchRequest {
   requestId: string
@@ -207,7 +197,7 @@ export interface HubDispatchRequest {
   prompt: string
   /** The chat's title. Defaults to the prompt's first line. */
   title?: string
-  /** Exact catalog `AgentConfig.id` to use (SH6). */
+  /** Exact catalog `AgentConfig.id` to use. */
   agentId?: string
   /** A brand to use instead of the space's default agent. */
   agent?: string
@@ -225,9 +215,9 @@ export interface HubDispatchRequest {
 }
 
 /**
- * Main asks the main window to start a squad Hub job's chat (`hub:dispatch-hub`,
- * spec-familiar-squad U34): a Hub chat, like a Familiar's thread, so there is
- * no space to adopt and no worktree. Answered on `hub:dispatch-reply`.
+ * Main asks the main window to start a squad Hub job's chat (`hub:dispatch-hub`): a Hub chat, like
+ * a Familiar's thread, so there is no space to adopt and no worktree. Answered on
+ * `hub:dispatch-reply`.
  */
 export type HubJobDispatchRequest = Pick<
   HubDispatchRequest,
@@ -250,10 +240,9 @@ export interface PreparedWorktree {
 }
 
 /**
- * How a dispatched chat's turn settled, from its messages (H35): the agent's
- * reply to the last prompt, failed when it ends on an error part, else done.
- * Null while no reply has landed. `kleron_space_result` and the Hub's dispatch
- * card both read it, from the db and from memory.
+ * How a dispatched chat's turn settled, from its messages: the agent's reply to the last prompt,
+ * failed when it ends on an error part, else done. Null while no reply has landed.
+ * `kleron_space_result` and the Hub's dispatch card both read it, from the db and from memory.
  */
 export function dispatchOutcome<
   M extends { role: string; parts?: readonly { type: string; text?: string }[] }
@@ -294,8 +283,8 @@ export type HubDispatchReply = { requestId: string } & (
 )
 
 /**
- * The live set main keeps for the next launch (H26): every live space, and the
- * visible one. Rewritten on every lifecycle change.
+ * The live set main keeps for the next launch: every live space, and the visible one. Rewritten on
+ * every lifecycle change.
  */
 export interface PersistedLiveSpaces {
   ids: SpaceId[]
@@ -303,9 +292,9 @@ export interface PersistedLiveSpaces {
 }
 
 /**
- * A space that was live at the last quit but couldn't come back (H26). It drops
- * to Inactive. `missing`: its folder is gone. `claimed`: another Kleron instance
- * holds it. `unavailable`: it couldn't be opened for another reason.
+ * A space that was live at the last quit but couldn't come back. It drops to Inactive. `missing`:
+ * its folder is gone. `claimed`: another Kleron instance holds it. `unavailable`: it couldn't be
+ * opened for another reason.
  */
 export interface SpaceRestoreFailure {
   name: string
@@ -377,8 +366,8 @@ export function sameLocation(a: SpaceLocation, b: SpaceLocation): boolean {
 }
 
 /**
- * P1's derived `live`: the one space this window has open. An open workspace
- * file is the workspace entry; otherwise the project entry at the open folder.
+ * The derived `live` space: the one space this window has open. An open workspace file is the
+ * workspace entry; otherwise the project entry at the open folder.
  */
 export function liveSpaceId(
   entries: readonly SpaceEntry[],
@@ -397,8 +386,8 @@ export function liveSpaceId(
 }
 
 /**
- * A space a Hub-chat tool named (H30): `ok` with its entry, or why it can't be
- * picked. `ambiguous` carries every space with that name, `unknown` none.
+ * A space a Hub-chat tool named: `ok` with its entry, or why it can't be picked. `ambiguous`
+ * carries every space with that name, `unknown` none.
  */
 export type SpaceQueryResult =
   | { ok: true; entry: SpaceEntry }
@@ -419,7 +408,7 @@ export function resolveSpaceQuery(entries: readonly SpaceEntry[], query: string)
   return { ok: false, reason: named.length ? 'ambiguous' : 'unknown', matches: named }
 }
 
-/** Ids of the pinned spaces, in their strip slot order (H19). */
+/** Ids of the pinned spaces, in their strip slot order. */
 export function pinnedIds(entries: readonly SpaceEntry[]): string[] {
   return entries
     .filter((e) => e.pinned)

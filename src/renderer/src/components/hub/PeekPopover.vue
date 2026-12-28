@@ -1,18 +1,7 @@
 <template>
-  <!-- A strip peek (spec-hub H7, H17; spec-familiar-squad U1), hung off its
-       trigger as a tab and sheet (useTabJoin): a space's, or a Familiar's.
-       The sheet sits a small gap clear of the trigger, or of the nearest
-       `[data-peek-container]` around it (the Squad box, whose border is the
-       visible edge), level with the trigger; the tab reaches across the gap.
-       Hover or keyboard focus opens it after a short delay, and it stays open
-       while the pointer moves into it, so its actions can be clicked. The
-       default slot is the trigger: bind `triggerRef` as its ref and add
-       `tabClass`. The `body` slot is the sheet.
-
-       A trigger can also pin a larger sheet open (`v-model:pinned`, the
-       `pinned` slot), as a Familiar's tile does with its thread (U13). It hangs
-       off the same tab, holds the hover peek shut while open, and stays until
-       Escape, a click outside, or a second click on the trigger (U21). -->
+  <!-- Hung off its trigger as a tab and sheet (useTabJoin); bind triggerRef as the trigger's ref and
+       add tabClass. The sheet clears the trigger or nearest `[data-peek-container]` by a gap.
+       v-model:pinned holds a larger sheet until Escape, an outside click or a second trigger click. -->
   <UPopover
     v-model:open="open"
     mode="hover"
@@ -137,13 +126,10 @@ function keepOnTrigger(e: Event): void {
   if (target instanceof Node && trigger.value?.contains(target)) e.preventDefault()
 }
 
-// ── Hanging clear of the trigger ───────────────────────────────────────────
-
 /**
- * Where the sheets are placed from: the container's sides (or the trigger's,
- * with no container) and the trigger's top and bottom, so a sheet clears the
- * container but stays level with the row it peeks. Floating UI reads it
- * fresh on every reposition.
+ * Sheets are placed from the container's sides (or the trigger's, with no container) and the
+ * trigger's top and bottom, so they clear the container but stay level with the row. Floating UI
+ * reads it fresh on every reposition.
  */
 const hangFrom = computed(() => {
   const el = trigger.value
@@ -157,8 +143,6 @@ const hangFrom = computed(() => {
     }
   }
 })
-
-// ── Joining the trigger as a tab ───────────────────────────────────────────
 
 const sheetBody = ref<HTMLElement | null>(null)
 const pinnedBody = ref<HTMLElement | null>(null)

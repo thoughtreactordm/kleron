@@ -1,6 +1,5 @@
 import type { WorkstreamConfig, WorkstreamNumberingModel } from './kanban'
 
-/** Allowed workstream tag numbering models. */
 export const VALID_WORKSTREAM_NUMBERING_MODELS: ReadonlySet<WorkstreamNumberingModel> = new Set([
   'alpha',
   'integer',
@@ -39,11 +38,9 @@ export function fromBijectiveBase26(suffix: string): number | null {
 }
 
 /**
- * Parse a workstream tag's 1-based ordinal for a given prefix and numbering model.
- * - `alpha`: exact `typeInitial` + `^[A-Z]+$` (bijective base-26)
- * - `integer`: exact `typeInitial` + `^[1-9]\d*$`
- * - `decimal`: exact `typeInitial` + `^([1-9]\d*)(?:\.\d+)?$` (major integer part)
- * Returns null when the tag uses another prefix or does not match the model.
+ * Parses a tag's 1-based ordinal. Tag must be exactly `typeInitial` followed by uppercase letters
+ * (alpha), a positive integer (integer), or a positive integer with an optional fraction, counted
+ * by its integer part (decimal). Returns null for another prefix or no match.
  */
 export function parseWorkstreamTagOrdinal(
   tag: string,
@@ -68,7 +65,6 @@ export function parseWorkstreamTagOrdinal(
   return Number.isSafeInteger(n) ? n : null
 }
 
-/** Render a tag from a 1-based ordinal and config (`typeInitial` + `numberingModel`). */
 export function generateWorkstreamTag(
   ordinal: number,
   config: Pick<WorkstreamConfig, 'typeInitial' | 'numberingModel'>
@@ -230,13 +226,10 @@ export interface WorkstreamTextOverrideResult {
 }
 
 /**
- * Normalize an untrusted partial project config object.
- *
- * - Empty or whitespace-only text fields (`typeName`, `typeInitial`) are dropped
- *   so they reset to the global value (spec-settings-overrides OV7).
- * - In `strict` mode (IPC writes), wrong-typed fields or unknown numbering models
- *   throw; in tolerant mode (disk reads), malformed fields are ignored.
- * - Returns `undefined` when no fields remain.
+ * Normalizes an untrusted partial project config. Empty or whitespace-only
+ * `typeName`/`typeInitial` are dropped to reset to global. `strict` (IPC writes) throws on wrong
+ * types or unknown numbering models; tolerant (disk reads) ignores them. Returns `undefined` when
+ * no fields remain.
  */
 export function normalizePartialWorkstreamConfig(
   raw: unknown,
@@ -291,9 +284,8 @@ export function normalizePartialWorkstreamConfig(
 }
 
 /**
- * Drop any override field whose value equals the global setting
- * (spec-settings-overrides OV2 and v1 → v2 full-config migration).
- * Returns `undefined` when nothing differs from global.
+ * Drops any override field whose value equals the global setting, and returns `undefined` when
+ * nothing differs. Also covers the v1 to v2 full-config migration.
  */
 export function stripMatchingGlobalWorkstreamConfig(
   partial: Partial<WorkstreamConfig> | undefined,
@@ -325,14 +317,12 @@ export function stripMatchingGlobalWorkstreamConfig(
   return Object.keys(out).length > 0 ? out : undefined
 }
 
-/** True when at least one project override field is set. */
 export function hasProjectWorkstreamOverride(
   config: Partial<WorkstreamConfig> | undefined
 ): boolean {
   return !!config && Object.keys(config).length > 0
 }
 
-/** Effective config: global defaults overlaid with any set project fields. */
 export function mergeWorkstreamConfig(
   globalConfig: WorkstreamConfig,
   projectConfig: Partial<WorkstreamConfig> | undefined
@@ -346,13 +336,9 @@ export function mergeWorkstreamConfig(
 }
 
 /**
- * Validate a per-project text override field (spec-settings-overrides OV2 & OV7).
- *
- * - `typeInitial`: trimmed on input; an empty initial resets; internal whitespace
- *   surfaces an error without saving.
- * - `typeName`: an empty string resets; whitespace-only text surfaces an error
- *   while editing and resets on commit/blur.
- * - A trimmed value equal to `globalValue` resets so it follows future global edits.
+ * Validates a per-project text override. Empty input resets to global; `typeInitial` rejects
+ * internal whitespace without saving; a whitespace-only `typeName` errors while editing and resets
+ * on commit. A trimmed value equal to global resets so it follows future global edits.
  */
 export function validateWorkstreamTextOverride(
   field: WorkstreamTextOverrideField,
@@ -375,7 +361,6 @@ export function validateWorkstreamTextOverride(
     return { value: trimmed, reset: false }
   }
 
-  // typeName
   if (raw === '') return { value: undefined, reset: true }
   if (trimmed === '') {
     return {

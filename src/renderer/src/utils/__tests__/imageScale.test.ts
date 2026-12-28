@@ -2,11 +2,9 @@ import { describe, expect, it } from 'vitest'
 import { dataUriMediaType, imageCardToPart } from '../imageScale'
 import type { ContextCard } from '@shared/contextCards'
 
-// ---------------------------------------------------------------------------
-// imageScale pure helpers (WS10-3). The canvas-based downscale is exercised in
-// the app (jsdom has no real canvas); these cover the parse + card→part mapping
-// that build the persisted/inline image message part.
-// ---------------------------------------------------------------------------
+// imageScale pure helpers. The canvas-based downscale is exercised in the app (jsdom has no real
+// canvas); these cover the parse and card-to-part mapping that build the persisted and inline
+// image message part.
 
 function imageCard(overrides: Partial<ContextCard> = {}): ContextCard {
   return {

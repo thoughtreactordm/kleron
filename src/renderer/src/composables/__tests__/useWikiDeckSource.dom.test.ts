@@ -6,8 +6,8 @@ import { SPACE_GRID, type SpaceGrid } from '../spaceGrids'
 import { useWikiDeckSource } from '../useWikiDeckSource'
 import type { WikiDoc } from '@shared/wiki'
 
-// Q1 (spec-0-30-0-qol-and-fixes): a warm but hidden grid's wiki deck must not
-// list the shown space's docs, and showing its grid again reloads its own.
+// A warm but hidden grid's wiki deck must not list the shown space's docs, and showing its grid
+// again reloads its own.
 
 const doc = (name: string): WikiDoc => ({ name, title: name, updated: '2026-12-01' }) as WikiDoc
 const flush = (): Promise<void> => new Promise((r) => setTimeout(r, 0))

@@ -1,37 +1,13 @@
-/* Polish (spec-themes-2 TH5 / spec-ui-effects). Unlayered on purpose, so it sits over
-   Tailwind utilities the way bridge.css does. Originally designed in scripts/mocks/effects.
+/*
+ * Unlayered, so it sits over Tailwind utilities like `bridge.css`. One overhead light source (12
+ * o'clock) throughout. Roles are attached centrally in `scripts/nuxtUiOptions.ts`. With every
+ * polish off no rule matches, so the default look is unchanged.
+ */
 
-   One consistent overhead light source (12 o'clock) across every panel, tab, rail,
-   popover, and control:
-     data-fx-depth         surfaces stack: elevation shadows, recessed fields/wells, reactive edges
-     data-fx-sheen         subtle overhead catch-lights, restrained ambient washes, soft accent edges
-     data-fx-glass         frosted overlays and (when data-fx-glass-window='on') translucent canvas
-   Every value below is tuned once from theme tokens. Each pairing has its own section,
-   so all eight combinations are designed rather than summed.
-
-   Roles are attached centrally, not per screen:
-     Nuxt UI components get them in scripts/nuxtUiOptions.ts:
-       fx-control  any button                  fx-raised  a control with a body
-       fx-solid    filled in --fx-c            fx-face    takes the subtle own-color tone
-       fx-c-<color> sets --fx-c
-       fx-field    an input/composer, recessed fx-well    a container cut into the surface
-       fx-card     a card                      fx-overlay menus, popovers, dialogs, toasts
-       fx-scrim    modal/slideover/drawer backdrop
-       fx-scrim-custom keeps custom scrim tint under Glass blur and a11y fallbacks
-       fx-chip     a badge/pill                fx-kbd     a miniature keycap
-       fx-knob     a switch/slider thumb       fx-switch-track  full-bleed recessed switch body
-       fx-check/fx-radio  checkbox/radio box   fx-tab-pill  active pill tabs indicator
-       fx-progress-fill   progress bar fill    fx-tab-trigger open tab-joined trigger
-     Dockview panels/tabs/overflow, CodeMirror tooltips (.cm-tooltip), chat cards
-     (.chat-card), and code blocks (.chat-card-pre, .chat-markdown pre) are matched directly.
-     fx-panel marks Kleron's own panel-like cards (the Hub's). fx-join marks a tab-joined
-     sheet (TabJoinSeam), which stays solid under Glass because its seam, bridge, and flares
-     are, while still taking Depth and directional Depth×Glass float.
-   With every polish off, no rule here matches, so the default look is unchanged. */
-
-/* Lighting, derived from the theme rather than laid over it as white or black.
-   Specular light sits near peak luminance, kissed lightly with the theme's neutral hue
-   so thin hairlines stay clean and never collapse into dull mid-grey on dark surfaces. */
+/*
+ * Lighting is derived from the theme, not laid over it as white or black. Specular light sits near
+ * peak luminance, kissed with the theme's neutral hue so hairlines stay clean on dark surfaces.
+ */
 :root {
   --fx-light: oklch(from var(--ui-bg-elevated) 0.99 calc(min(c * 0.35, 0.01)) h);
   --fx-key: oklch(from var(--ui-primary) 0.965 calc(min(c * 0.22, 0.024)) h);
@@ -40,9 +16,9 @@
     --ui-bg-canvas
   ); /* carries the theme's neutral hue (unlike pure white --ui-bg) */
   --fx-shade-l: 0.36;
-  --fx-sk: 0.9; /* shadow strength */
+  --fx-sk: 0.9;
   --fx-rk: 0.42; /* softer recess/inset shadows against bright light surfaces */
-  --fx-c-rim-a: 0.3; /* chromatic non-solid hairline opacity */
+  --fx-c-rim-a: 0.3;
   --fx-face-hi-mix: 95%; /* protects AA white-text contrast on light-mode solid accent fills */
   --fx-hover-l: 0.015;
   --fx-glass-surface: var(--ui-bg);
@@ -157,9 +133,11 @@
   --fx-c: var(--ui-rose);
 }
 
-/* Shadows take the hue of the surface they fall on. In light mode `--ui-bg` is pure
-   white (hue 0, chroma 0), so we step to `--ui-bg-muted` which preserves the theme's
-   true neutral hue without injecting a phantom hue cast. */
+/*
+ * Shadows take the hue of the surface they fall on. In light mode `--ui-bg` is pure white (hue 0,
+ * chroma 0), so step to `--ui-bg-muted`, which keeps the theme's neutral hue without a phantom
+ * cast.
+ */
 .dockview-theme-kleron .dv-groupview > .dv-content-container > *,
 .dockview-theme-kleron .dv-tab.dv-active-tab > *,
 .dockview-theme-kleron .dv-tabs-overflow-container,
@@ -276,7 +254,6 @@
     var(--fx-halo), var(--fx-drop), var(--fx-float), var(--tw-shadow, 0 0 transparent);
 }
 
-/* ═══ Depth ══════════════════════════════════════════════════════════════════ */
 /* Light-mode panel surface step: gently tints Dockview and Hub panels off pure white
    so crisp white raised cards and controls separate cleanly without breaking the
    attached-tab illusion, and firms up inactive panel hairlines. Dark mode stays --ui-bg. */
@@ -333,12 +310,12 @@ html:not(.dark):is([data-fx-depth='on'], [data-fx-sheen='on'])
     0 1px 3px oklch(from var(--fx-shade) l c h / calc(0.13 * var(--fx-sk))),
     0 8px 22px -6px oklch(from var(--fx-shade) l c h / calc(0.22 * var(--fx-sk)));
 }
-/* Dockview clips split containers, view cells, and groups by default — and
-   `BasePanelView` sets inline `style="overflow: hidden"` on every `.dv-groupview`
-   in JS — slicing spaced panel drop/float shadows at the card bounding box.
-   `!important` is required to beat that inline style. Let visible layout
-   containers paint shadows into the canvas gaps while content, overlays, tabs,
-   and hidden zero-size `.dv-view:not(.visible)` cells remain clipped. */
+/*
+ * `BasePanelView` sets inline `overflow: hidden` on every `.dv-groupview`, which slices spaced
+ * shadows at the card edge, and Dockview clips containers too. `!important` is needed to beat that
+ * inline style. Visible layout containers paint shadows; content, overlays, tabs and hidden cells
+ * stay clipped.
+ */
 [data-panel-spacing='spaced'][data-fx-depth='on']
   .dockview-theme-kleron
   :is(
@@ -365,7 +342,6 @@ html:not(.dark):is([data-fx-depth='on'], [data-fx-sheen='on'])
     0 1px 1px oklch(from var(--fx-shade) l c h / calc(0.14 * var(--fx-sk))),
     0 1.5px 3px -1px oklch(from var(--fx-shade) l c h / calc(0.08 * var(--fx-sk)));
 }
-/* Miniature physical keycaps: subtle contact drop and bottom skirt bevel. */
 [data-fx-depth='on'] .fx-kbd {
   --fx-drop: 0 1px 1.5px oklch(from var(--fx-shade) l c h / calc(0.22 * var(--fx-sk)));
   --fx-under: inset 0 -1.5px 0 oklch(from var(--fx-shade) l c h / calc(0.26 * var(--fx-rk)));
@@ -409,8 +385,6 @@ html:not(.dark):is([data-fx-depth='on'], [data-fx-sheen='on'])
     0 -14px 24px -10px oklch(from var(--fx-shade) l c h / calc(0.24 * var(--fx-sk)));
 }
 
-/* Raised controls: clean contact shadow, calm shadow deepening + restrained reactive border
-   on hover, and grounded press settle. */
 [data-fx-depth='on'] .fx-raised {
   --fx-drop:
     0 1px 1px oklch(from var(--fx-shade) l c h / calc(0.18 * var(--fx-sk))),
@@ -460,7 +434,6 @@ html:not(.dark):is([data-fx-depth='on'], [data-fx-sheen='on'])
   --fx-recess: inset 0 1.5px 2.5px oklch(from var(--fx-shade) l c h / calc(0.24 * var(--fx-rk)));
 }
 
-/* Interactive uncolored cards and tiles react with a subtle secondary-tinted border + lift. */
 :is([data-fx-depth='on'], [data-fx-sheen='on'])
   :is(.fx-card:not(.fx-tab-trigger, .fx-solid), .chat-card, .fx-overlay:not(:has(.fx-join))) {
   --fx-edge: inset 0 0 0 1px color-mix(in oklab, var(--ui-border-accented) 62%, var(--fx-shade) 6%);
@@ -534,13 +507,12 @@ html:not(.dark):is([data-fx-depth='on'], [data-fx-sheen='on'])
     inset 0 2px 4px -1px oklch(from var(--fx-shade) l c h / calc(0.14 * var(--fx-rk)));
 }
 
-/* Switch track: full-bleed recessed body. Nuxt UI uses `border-2 border-transparent` as
-   an inner gutter, which shrinks inset shadows 2px inside the pill. Swapping to
-   `border-width: 0; padding: 2px` keeps identical dimensions and thumb travel while
-   recessing the entire switch body. Light mode puts the bottom highlight inside the
-   darker track via `--fx-rim` (above `--fx-recess`) so it stays visible on white panels;
-   dark mode uses an outer catch-lip below the recessed contour so it reads equally on
-   dark unchecked tracks and bright checked fills. */
+/*
+ * Nuxt UI's `border-2 border-transparent` gutter shrinks inset shadows 2px inside the pill.
+ * `border-width: 0` with `padding: 2px` keeps the same size and thumb travel while recessing the
+ * whole body. Light mode puts the bottom highlight inside the track via `--fx-rim`; dark mode uses
+ * an outer catch-lip.
+ */
 :is([data-fx-depth='on'], [data-fx-sheen='on']) .fx-switch-track {
   border-width: 0;
   padding: 2px;
@@ -560,14 +532,12 @@ html:not(.dark):is([data-fx-depth='on'], [data-fx-sheen='on'])
   --fx-lip: 0 1px 0 oklch(from var(--fx-light) l c h / 0.14);
 }
 
-/* Checked checkboxes and radios pop out of their recessed trough. */
 [data-fx-depth='on'] :is(.fx-check, .fx-radio)[data-state='checked'] {
   --fx-recess: 0 0 transparent;
   --fx-drop: 0 1px 1.5px oklch(from var(--fx-shade) l c h / calc(0.24 * var(--fx-sk)));
   --fx-under: inset 0 -1px 0 oklch(from var(--fx-shade) l c h / calc(0.22 * var(--fx-rk)));
 }
 
-/* Crisp beveled switch and slider knob under Depth. */
 [data-fx-depth='on'] .fx-knob {
   --tw-shadow: 0 0 transparent;
   --fx-drop:
@@ -605,11 +575,11 @@ html:not(.dark):is([data-fx-depth='on'], [data-fx-sheen='on'])
   --fx-under: 0 0 transparent;
 }
 
-/* Inset grooves (dark top/left, lit lip below/right) under overhead light.
-   Dockview's tab-strip seam (.dv-content-container border) is intentionally left
-   untouched so active tabs and scoop flares join cleanly. In flush mode, clear
-   Dockview's `.dv-view::before` separator inside split views so `.dv-sash::after`
-   owns the single pixel-aligned groove instead of doubling under the lit lip. */
+/*
+ * Dockview's tab-strip seam (`.dv-content-container` border) is left untouched so active tabs and
+ * scoop flares join cleanly. In flush mode, `.dv-view::before` separators are cleared so
+ * `.dv-sash::after` owns the single groove instead of doubling it.
+ */
 html:not([data-panel-spacing='spaced'])[data-fx-depth='on']
   .dockview-theme-kleron
   .dv-split-view-container {
@@ -702,7 +672,6 @@ html:not([data-panel-spacing='spaced'])[data-fx-depth='on'] .fx-footer:not(.bord
   box-shadow: inset 0 1px 0 var(--fx-groove-light);
 }
 
-/* ═══ Sheen ══════════════════════════════════════════════════════════════════ */
 /* Restrained overhead catch-lights. Filled and colored controls derive their rim from
    their own hue in oklab; neutral chrome uses subtle --fx-light with quiet ambient wash. */
 [data-fx-sheen='on'] .fx-solid {
@@ -817,7 +786,6 @@ html:not([data-panel-spacing='spaced'])[data-fx-depth='on'] .fx-footer:not(.bord
   --fx-under: 0 0 transparent;
   background-image: none;
 }
-/* Hub `.fx-panel` shares the same lit-crown + subtle downward tonal grounding as Dockview panels. */
 [data-fx-sheen='on'] .fx-panel {
   --fx-rim: inset 0 1px 0 oklch(from var(--fx-light) l c h / 0.9);
   --fx-under: inset 0 -1px 0 oklch(from var(--fx-shade) l c h / 0.07);
@@ -837,9 +805,6 @@ html:not([data-panel-spacing='spaced'])[data-fx-depth='on'] .fx-footer:not(.bord
   );
 }
 
-/* Restrained accent light sources on uncolored interactive surfaces:
-   - Subtle primary glint on raised neutral buttons, toggled buttons, and focused fields.
-   - Subtle secondary glint on ghost buttons and interactive cards/tiles. */
 [data-fx-sheen='on']
   .fx-control.fx-raised.fx-c-neutral:not(.fx-solid, .fx-tab-trigger):hover:not(
     :active,
@@ -965,10 +930,11 @@ html:not([data-panel-spacing='spaced'])[data-fx-depth='on'] .fx-footer:not(.bord
   );
 }
 
-/* Tab-joined sheets: drop the sheet's top rim when the open trigger sits above its
-   top edge (`bottom`). Side-joined sheets keep their overhead rim; when flush at the
-   top (`data-fx-join-start='true'`), the rim continues across the seam, bridge, and
-   open trigger as one unbroken line. */
+/*
+ * Tab-joined sheets drop their top rim when the open trigger sits above their top edge (`bottom`).
+ * Side-joined sheets keep it, and when flush at the top (`data-fx-join-start='true'`) the rim runs
+ * unbroken across the seam, bridge and open trigger.
+ */
 [data-fx-sheen='on'] .fx-overlay:has(.fx-join[data-fx-join-side='bottom']),
 .dark[data-fx-sheen='on'] .fx-overlay:has(.fx-join[data-fx-join-side='bottom']) {
   --fx-rim: 0 0 transparent;
@@ -1005,7 +971,6 @@ html:not([data-panel-spacing='spaced'])[data-fx-depth='on'] .fx-footer:not(.bord
   box-shadow: inset 0 1px 0 oklch(from var(--fx-light) l c h / 0.09);
 }
 
-/* Keycaps get a subtle top-to-bottom face gradient under Sheen. */
 [data-fx-sheen='on'] .fx-kbd:not(.fx-solid) {
   background-image: linear-gradient(
     to bottom in oklab,
@@ -1021,7 +986,6 @@ html:not([data-panel-spacing='spaced'])[data-fx-depth='on'] .fx-footer:not(.bord
   );
 }
 
-/* Checked checkboxes/radios and progress fills catch a crisp top edge under Sheen. */
 [data-fx-sheen='on'] :is(.fx-check, .fx-radio)[data-state='checked'] {
   --fx-rim: inset 0 1px 0 oklch(from var(--fx-light) l c h / 0.35);
 }
@@ -1032,7 +996,6 @@ html:not([data-panel-spacing='spaced'])[data-fx-depth='on'] .fx-footer:not(.bord
   --fx-rim: inset 0 1px 0 oklch(from var(--fx-light) l c h / 0.22);
 }
 
-/* Crisp beveled switch and slider knob under Sheen (also refines Depth×Sheen). */
 [data-fx-sheen='on'] .fx-knob {
   --fx-rim: inset 0 1px 0 oklch(from var(--fx-light) l c h / 1);
   --fx-under: inset 0 -1px 0 oklch(from var(--fx-shade) l c h / calc(0.36 * var(--fx-rk)));
@@ -1055,10 +1018,10 @@ html:not([data-panel-spacing='spaced'])[data-fx-depth='on'] .fx-footer:not(.bord
   );
 }
 
-/* Quiet own-color tonal lift on solid buttons/badges/keycaps/pill tabs: just enough vertical
-   falloff to feel lit from above, staying true to the theme hue. Hover lift and transitions are
-   scoped to interactive controls only so static badges/keycaps never shimmer and pill tab
-   indicators keep their `transition-[translate,width]` slide animation. */
+/*
+ * Hover lift and transitions are scoped to interactive controls, so static badges and keycaps
+ * never shimmer and pill tab indicators keep their `transition-[translate,width]` slide animation.
+ */
 @property --fx-hover {
   syntax: '<number>';
   inherits: false;
@@ -1092,13 +1055,11 @@ html:not([data-panel-spacing='spaced'])[data-fx-depth='on'] .fx-footer:not(.bord
   --fx-hover: 1;
 }
 
-/* Dockview panels: paint overhead Sheen on `::before` at z-index 2 (above panel
-   children like DocTabBar/CodeMirror/xterm, below the tab strip at z-index 3).
-   The upper crown stays transparent (pure `--ui-bg`) so attached top and side tabs
-   merge seamlessly with zero brightness step, while a crisp 1px overhead rim and
-   subtle downward tonal grounding give every panel clear dimensionality in both
-   light and dark themes. Bottom-strip panels omit bottom shading so bottom tabs
-   join `--ui-bg` seamlessly too. */
+/*
+ * Paints overhead Sheen on `::before` at z-index 2: above panel children, below the tab strip at
+ * z-index 3. The upper crown stays transparent so attached tabs merge with zero brightness step.
+ * Bottom-strip panels omit bottom shading so bottom tabs join `--ui-bg` seamlessly.
+ */
 [data-fx-sheen='on']
   .dockview-theme-kleron
   .dv-groupview:not(.dv-edge-collapsed)
@@ -1213,15 +1174,11 @@ html[data-panel-spacing='spaced'][data-fx-sheen='on']
   pointer-events: none;
 }
 
-/* Dockview tabs share ONE global overhead light (12 o'clock) and keep pure `--ui-bg`
-   fills (no separate tab body gradient) so attached tabs and panels read as one
-   continuous sheet:
-   - Top-strip active tabs and collapsed edge-rail pills render `--fx-tab-rim-shadow`
-     directly via `--fx-rim`, matching the panel's own overhead rim weight.
-   - Expanded left/right edge-rail tabs clear `--fx-rim` on `.dv-tab` and render
-     `var(--fx-tab-rim-shadow)` on `> .dv-vue-part > div::before`, masked to fade
-     smoothly to `transparent` over `--kleron-flare-size` before the top swoop.
-   - Bottom-strip tabs clear `--fx-rim` (keeping quiet underside shade under Depth × Sheen). */
+/*
+ * Dockview tabs share one overhead light and keep pure `--ui-bg` fills so attached tabs and panels
+ * read as one sheet. Expanded side-rail tabs draw their rim on `> .dv-vue-part > div::before`,
+ * masked to fade over `--kleron-flare-size`. Bottom-strip tabs clear `--fx-rim`.
+ */
 .dockview-theme-kleron {
   --fx-tab-rim: 0 1px;
 }
@@ -1303,8 +1260,6 @@ html[data-panel-spacing='spaced'][data-fx-sheen='on']
   --fx-rim: 0 0 transparent;
 }
 
-/* Halo: focused fields (including composite fields like UChatPrompt/UInputTags) get a
-   crisp primary inner edge and quiet primary glow. */
 [data-fx-sheen='on'] .fx-field:is(:focus-visible, :focus, :focus-within) {
   --fx-edge: inset 0 0 0 1px color-mix(in oklab, var(--ui-primary) 42%, transparent);
   --fx-halo:
@@ -1312,7 +1267,6 @@ html[data-panel-spacing='spaced'][data-fx-sheen='on']
     0 0 10px -2px color-mix(in oklab, var(--ui-primary) 28%, transparent);
 }
 
-/* ═══ Glass ══════════════════════════════════════════════════════════════════ */
 /* Leading `html` outranks CodeMirror's runtime-injected scoped `.ͼN .cm-tooltip` rule. */
 html[data-fx-glass='on']
   :is(
@@ -1333,9 +1287,10 @@ html.dark[data-fx-glass='on']
   --fx-rim: inset 0 0 0 1px oklch(from var(--fx-light) l c h / 0.08);
 }
 
-/* Modal, slideover, and drawer dimming scrims: frosted blur + lighter tint so the blur
-   reads cleanly. `.fx-scrim-custom` opts out of the tint override (e.g. BrutalOverlay's
-   theme-independent black break scrim) while still taking the Glass blur and a11y guards. */
+/*
+ * `.fx-scrim-custom` opts out of the tint override, for example BrutalOverlay's theme-independent
+ * black break scrim, while keeping the Glass blur and accessibility guards.
+ */
 html[data-fx-glass='on'] .fx-scrim {
   backdrop-filter: var(--fx-scrim-filter);
 }
@@ -1359,11 +1314,11 @@ html[data-fx-glass='on'][data-fx-glass-window='on']
   background-color: transparent;
 }
 
-/* Light-mode translucent window canvas drops in luminance over desktop wallpapers,
-   so opaque neutral-200 borders and high-alpha white groove lips flip into harsh white
-   stripes. Switch chrome hairlines and grooves to theme-tinted translucent dark ink
-   (which stays subtle on both frosted glass and white panels where sashes cross both)
-   and restrain specular groove catch-lights. */
+/*
+ * Light-mode translucent canvas drops in luminance over wallpapers, so opaque neutral-200 borders
+ * and high-alpha white groove lips turn into harsh white stripes. Dividers use theme-tinted
+ * translucent dark ink instead, which stays subtle on frosted glass and white panels alike.
+ */
 html:not(.dark)[data-fx-glass='on'][data-fx-glass-window='on'] {
   --fx-glass-divider: oklch(from var(--ui-border-inverted) l c h / 0.14);
   --fx-groove-dark: oklch(from var(--ui-border-inverted) l c h / 0.17);
@@ -1378,7 +1333,6 @@ html:not(.dark)[data-fx-glass='on'][data-fx-glass-window='on'] .dockview-theme-k
 html:not(.dark)[data-fx-glass='on'][data-fx-glass-window='on'] .fx-panel {
   border-color: var(--ui-border-accented);
 }
-/* Flat chrome hairlines on the translucent light canvas when Depth grooves are off. */
 html:not(.dark):not([data-panel-spacing='spaced']):not(
     [data-fx-depth='on']
   )[data-fx-glass='on'][data-fx-glass-window='on']
@@ -1420,7 +1374,6 @@ html:not(.dark)[data-fx-glass='on'][data-fx-glass-window='on']
   --tw-ring-color: var(--fx-glass-divider);
 }
 
-/* ═══ Depth × Sheen: subtle edge definition ══════════════════════════════════ */
 /* Overhead lighting never flips upside down on press: pressed solid buttons sink slightly
    darker under their recessed top bezel. */
 [data-fx-depth='on'][data-fx-sheen='on'] .fx-solid {
@@ -1465,7 +1418,6 @@ html:not(.dark)[data-fx-glass='on'][data-fx-glass-window='on']
   .dv-tab.dv-active-tab {
   --fx-under: inset 0 -1px 0 oklch(from var(--fx-shade) l c h / calc(0.18 * var(--fx-rk)));
 }
-/* Slightly crisper catch-light lip on etched grooves when Sheen accompanies Depth. */
 [data-fx-depth='on'][data-fx-sheen='on'] {
   --fx-groove-light: oklch(from var(--fx-light) l c h / 0.95);
   --fx-groove-light-v: oklch(from var(--fx-light) l c h / 0.72);
@@ -1481,7 +1433,6 @@ html:not(
   --fx-groove-light-v: oklch(from var(--fx-light) l c h / 0.12);
 }
 
-/* ═══ Depth × Glass: float ════════════════════════════════════════════════════ */
 /* Over a frosted window, panels and overlays lift clear of what is behind them.
    Tab-joined sheets float too, directionally so the shadow never crosses the tab. */
 [data-panel-spacing='spaced'][data-fx-depth='on'][data-fx-glass='on']
@@ -1513,7 +1464,6 @@ html:not(
   --fx-float: 0 -20px 36px -16px oklch(from var(--fx-shade) l c h / calc(0.2 * var(--fx-sk)));
 }
 
-/* ═══ Sheen × Glass: crisp glass edge ═════════════════════════════════════════ */
 /* Frosted surfaces get a razor-thin lit top edge and faint perimeter hairline. Panels
    stay clear so no rim runs across the open tab foot. */
 html[data-fx-sheen='on'][data-fx-glass='on']
@@ -1537,7 +1487,6 @@ html.dark[data-fx-sheen='on'][data-fx-glass='on']
     inset 0 0 0 1px oklch(from var(--fx-light) l c h / 0.09);
 }
 
-/* ═══ Accessibility ═══════════════════════════════════════════════════════════ */
 /* Respect reduced motion: keep static depth/rim styling while stopping transitions and hover shift. */
 @media (prefers-reduced-motion: reduce) {
   [data-fx-depth='on'] .fx-control.fx-raised,
@@ -1560,7 +1509,7 @@ html.dark[data-fx-sheen='on'][data-fx-glass='on']
   }
 }
 
-/* Respect the OS reduced-transparency preference (spec E17). */
+/* Respect the OS reduced-transparency preference. */
 @media (prefers-reduced-transparency: reduce) {
   html[data-fx-glass='on']
     :is(

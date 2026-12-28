@@ -1,11 +1,6 @@
-// =============================================================================
-// Browser Review Tray Store (WS66-4, BR6 & BR7)
-// =============================================================================
-// Per-space Pinia store holding the session Review Tray annotation items,
-// active annotate mode ('off' | 'dom' | 'text'), target multi-node group id,
-// and hover/active pin state. Uses `spaceSlots` (matching `insightsFeed.ts`)
-// so each live space keeps its own independent Review Tray.
-// =============================================================================
+// Per-space store for the session Review Tray: annotation items, annotate mode ('off' | 'dom' |
+// 'text'), multi-node target group id and pin state. Uses `spaceSlots` so each live space keeps
+// its own tray.
 
 import { defineStore } from 'pinia'
 import { computed } from 'vue'
@@ -197,7 +192,6 @@ export const useBrowserReviewTrayStore = defineStore('browserReviewTray', () => 
       }
     }
 
-    // Group additional clicks into the selected dom-nodes item when targeting it.
     if (!opts.id && !opts.a11y && slot.targetItemId) {
       const target = slot.items.find((i) => i.id === slot.targetItemId && i.kind === 'dom-nodes')
       if (target && target.kind === 'dom-nodes') {

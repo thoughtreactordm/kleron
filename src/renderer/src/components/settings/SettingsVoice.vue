@@ -198,8 +198,6 @@ const capStore = useCapabilitiesStore()
 
 const chatSpeechEnabled = settingModel('chat.speech.enabled')
 
-// ── Read aloud (TTS) ──────────────────────────────────────────────────────────
-
 const chatSpeechTtsEnabled = settingModel('chat.speech.tts.enabled')
 const chatSpeechTtsProvider = settingModel('chat.speech.tts.provider')
 
@@ -267,8 +265,6 @@ async function refreshVoices(): Promise<void> {
 }
 
 watch(chatSpeechTtsProvider, refreshVoices, { immediate: true })
-
-// ── Dictation (STT) ───────────────────────────────────────────────────────────
 
 const chatSpeechSttEnabled = settingModel('chat.speech.stt.enabled')
 const chatSpeechSttProvider = settingModel('chat.speech.stt.provider')

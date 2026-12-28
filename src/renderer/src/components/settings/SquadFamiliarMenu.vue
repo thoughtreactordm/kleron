@@ -1,6 +1,6 @@
 <template>
-  <!-- A Familiar page's header (spec-settings-squad SQ4): its on/off switch, then a ⋯ with
-       Open thread, Reset to built-in and Remove. A broken file gets only the ⋯. -->
+  <!-- A Familiar page's header: its on/off switch, then a ⋯ with Open thread, Reset to built-in and
+       Remove. A broken file gets only the ⋯. -->
   <div class="flex items-center gap-2 shrink-0">
     <UTooltip
       v-if="familiar"

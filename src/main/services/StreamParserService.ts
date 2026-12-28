@@ -1,9 +1,6 @@
-// ---------------------------------------------------------------------------
-// StreamParserService — singleton managing per-agent stream parsers
-// ---------------------------------------------------------------------------
-// One parser per terminal: `ClaudeStreamParser`, `CursorStreamParser` or
-// `CodexParser` by brand. Their events go out through the shared IPC batcher
-// (`queueBroadcast`), one `parser:event` array per frame.
+// One parser per terminal: `ClaudeStreamParser`, `CursorStreamParser` or `CodexParser` by brand.
+// Events go out through the shared IPC batcher (`queueBroadcast`), one `parser:event` array per
+// frame.
 
 import { broadcast, queueBroadcast } from './windowBroadcast'
 import { getDiagnosticsLog } from '../diagnostics/mainDiagnostics'
@@ -37,7 +34,7 @@ interface StreamParserAdapter {
   supersedeInterruptedTurn?(): void
 }
 
-/** One `compaction` diagnostics record per compaction phase (spec-chat-compaction CC10). */
+/** One `compaction` diagnostics record per compaction phase. */
 export function recordCompaction(
   tabId: string,
   brand: string | undefined,

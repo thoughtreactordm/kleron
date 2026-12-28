@@ -4,7 +4,6 @@
       A few quick comfort settings — all optional, and changeable anytime in Settings.
     </p>
 
-    <!-- Color mode -->
     <UFormField
       label="Color mode"
       description="Light, dark, or follow the operating system. Changeable anytime in Settings."
@@ -17,7 +16,6 @@
       />
     </UFormField>
 
-    <!-- Theme -->
     <UFormField
       label="Theme"
       description="Colors the app, plus the editor and terminal background. Every token is customizable in Settings."
@@ -27,7 +25,6 @@
 
     <USeparator />
 
-    <!-- Editor comfort -->
     <div class="space-y-5">
       <UFormField
         label="Editor font size"
@@ -85,8 +82,7 @@ const colorMode = computed({
   set: (v: ColorModePreference) => void settingsStore.set('appearance.colorMode', v)
 })
 
-// ── Editor comfort ───────────────────────────────────────────────────────
-// lineNumbers/wordWrap are enums in the schema; expose them as on/off switches.
+// `lineNumbers`/`wordWrap` are enums in the schema; expose them as on/off switches.
 const fontSize = computed({
   get: () => settingsStore.get('editor.fontSize'),
   set: (v: number | number[]) => settingsStore.set('editor.fontSize', Array.isArray(v) ? v[0] : v)

@@ -1,12 +1,7 @@
 import { ref, type Ref } from 'vue'
 
-// ---------------------------------------------------------------------------
-// Wiki search popover open-state (singleton)
-// ---------------------------------------------------------------------------
-// Decouples the trigger (WikiToolbar search button + `wiki:search` command)
-// from the popover (WikiSearchPopover.vue, mounted in WikiPanel). B3 fills the
-// popover internals; this shared open-state is the seam.
-// ---------------------------------------------------------------------------
+// Wiki search popover open state, a singleton. It decouples the trigger (WikiToolbar search button
+// and `wiki:search` command) from the popover, which WikiPanel mounts (WikiSearchPopover.vue).
 
 const open = ref(false)
 

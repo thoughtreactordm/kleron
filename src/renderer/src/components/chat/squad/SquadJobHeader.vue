@@ -1,5 +1,5 @@
 <template>
-  <!-- After Take over (U14): the chat is yours, and the header gives way to a note. -->
+  <!-- After Take over the chat is yours, and the header gives way to a note. -->
   <div
     v-if="jc.takenOver.value"
     class="type-supporting flex items-center gap-2 border-b border-default px-4 py-2 text-muted"
@@ -118,9 +118,8 @@
 
 <script setup lang="ts">
 /**
- * The top of a squad job's chat (WS37-13, spec-familiar-squad §4; mock
- * `scripts/mocks/squad2` tab C): whose job it is, where it runs, and Take
- * over, Stop and Open card. After Take over it is a one-line note.
+ * The top of a squad job's chat: whose job it is, where it runs, and Take over, Stop and Open
+ * card. After Take over it is a one-line note.
  */
 import { computed } from 'vue'
 import { useTimestamp } from '@vueuse/core'

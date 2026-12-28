@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { assertStoreValueSize } from './storeKeys'
 
-// WS31-1: per-folder worktree keys keep every value small, but the per-value
-// guard itself must survive unchanged.
+// Per-folder worktree keys keep every value small, but the per-value guard itself must keep
+// working.
 describe('assertStoreValueSize (WS31-1)', () => {
   it('rejects a value over 64 KB', () => {
     expect(() => assertStoreValueSize({ blob: 'x'.repeat(70 * 1024) })).toThrow(

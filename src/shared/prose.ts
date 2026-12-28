@@ -1,18 +1,7 @@
-// =============================================================================
-// Prose navigator state — `.kleron/prose.json` (WS27-2)
-// =============================================================================
-// Pins, favorites and per-folder manual order for the Prose navigator. The file
-// lives in the PM root and is git-tracked (spec D9, D10, D12). Recent docs are
-// local app state and never land here.
-//
-// Workspace folder ids are minted fresh every session (projectState), so they
-// can't be committed. On disk `rootId` is a portable root key: the folder's
-// path relative to the PM root, `.` for the PM root itself. The main process
-// translates keys to the session's folder ids before the renderer sees them,
-// so renderer code only ever deals in real workspace folder ids.
-//
-// Everything in this module is pure (no fs, no electron) so it stays testable.
-// =============================================================================
+// Prose navigator state (`.kleron/prose.json`), git-tracked in the PM root; recent docs stay
+// local. Folder ids change each session, so on disk `rootId` is the path relative to the PM root
+// (`.` for the root); main translates it before the renderer sees it. Keep this pure: no fs, no
+// electron.
 
 import { DETACHED_TASK_OWNER_PREFIX } from './streamEvents'
 
@@ -53,7 +42,7 @@ export interface ProseState {
   error: string | null
 }
 
-/** What the navigator's file operations return (WS27-6). Paths are absolute. */
+/** What the navigator's file operations return. Paths are absolute. */
 export interface ProseEntryResult {
   state: ProseState
   /** The created, moved or deleted entry. */
@@ -65,7 +54,7 @@ export interface ProseMoveResult extends ProseEntryResult {
   from: string
 }
 
-/** One doc found by `prose:search` (WS27-7). */
+/** One doc found by `prose:search`. */
 export interface ProseSearchResult {
   /** The innermost pin holding the doc; the breadcrumb starts at its label. */
   pinId: string
@@ -84,10 +73,10 @@ export const PROSE_SEARCH_LIMIT = 50
 /** Docs bigger than this are logs or exports, not prose: search and chat context skip them. */
 export const PROSE_MAX_DOC_BYTES = 1024 * 1024
 
-/** How many docs a folder context card lists (WS27-9). */
+/** How many docs a folder context card lists. */
 export const PROSE_CONTEXT_DOC_LIMIT = 200
 
-/** What `prose:list-docs` returns for a folder (WS27-9). */
+/** What `prose:list-docs` returns for a folder. */
 export interface ProseDocListing {
   /** Absolute, `/`-separated, in walk order; at most the requested limit. */
   paths: string[]
@@ -110,8 +99,8 @@ export function sameProseRef(a: ProseRef, b: ProseRef): boolean {
 }
 
 /**
- * Normalize a root-relative path to `/`-separated segments, `''` for the root.
- * Throws on absolute paths and `..` segments: pins stay inside their root (D10).
+ * Normalize a root-relative path to `/`-separated segments, `''` for the root. Throws on absolute
+ * paths and `..` segments: pins stay inside their root.
  */
 export function normalizeProseRelPath(relPath: string): string {
   const unified = relPath.replace(/\\/g, '/')
@@ -125,7 +114,6 @@ export function normalizeProseRelPath(relPath: string): string {
   return segments.join('/')
 }
 
-/** Join a folder's root-relative path with a child name. */
 export function joinProseRelPath(folderRelPath: string, name: string): string {
   return folderRelPath ? `${folderRelPath}/${name}` : name
 }
@@ -139,7 +127,6 @@ export function splitProseRef(ref: ProseRef): { folder: ProseRef; name: string }
   }
 }
 
-/** True when `ref` is `base` itself or lies inside it. */
 export function isProseRefWithin(ref: ProseRef, base: ProseRef): boolean {
   if (ref.rootId !== base.rootId) return false
   return (
@@ -192,9 +179,8 @@ export function proseNewDocName(input: string): { name: string; title: string | 
   return { name: `${slug || 'untitled'}.md`, title: typed }
 }
 
-// ── Images (WS27-13) ─────────────────────────────────────────────────────────
-// Pasted and dropped images land in an `assets/` folder beside the doc and are
-// linked relatively (spec D16), so the folder stays portable.
+// Pasted and dropped images land in an `assets/` folder beside the doc and are linked relatively,
+// so the folder stays portable.
 
 /** The folder beside a doc that its pasted and dropped images go into. */
 export const PROSE_ASSETS_DIR = 'assets'
@@ -286,9 +272,8 @@ export function placeInProseOrder(
 }
 
 /**
- * Sort a folder's children for display (D12): names listed in `order` come
- * first, in that order; the rest follow alphabetically. Order entries naming
- * missing children are ignored.
+ * Sort a folder's children for display: names listed in `order` come first, in that order; the
+ * rest follow alphabetically. Order entries naming missing children are ignored.
  */
 export function sortByProseOrder<T>(
   items: readonly T[],
@@ -310,8 +295,6 @@ export function sortByProseOrder<T>(
     return nameA.localeCompare(nameB, undefined, { numeric: true, sensitivity: 'base' })
   })
 }
-
-// ── Parse / serialize ─────────────────────────────────────────────────────────
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -380,9 +363,6 @@ export function serializeProseConfig(config: ProseConfig): string {
   return JSON.stringify(out, null, 2) + '\n'
 }
 
-// ── Root translation ──────────────────────────────────────────────────────────
-
-/** Split an order key into root and folder by matching a known root id. */
 function splitOrderKey(key: string, rootIds: Iterable<string>): ProseRef | null {
   let best: string | null = null
   for (const rootId of rootIds) {
@@ -418,8 +398,6 @@ export function translateProseRoots(
   return out
 }
 
-// ── Pruning ───────────────────────────────────────────────────────────────────
-
 export interface ProsePruneContext {
   /** Roots whose contents can be checked. Entries under any other root are kept as-is. */
   rootIds: readonly string[]
@@ -427,10 +405,9 @@ export interface ProsePruneContext {
 }
 
 /**
- * Drop stale order entries and favorites (D12). Only entries under a checkable
- * root are touched: a folder that's claimed by another window, or absent from
- * this workspace, keeps its entries. Pins are never pruned — a missing pinned
- * folder is something the navigator should show, not silently forget.
+ * Drop stale order entries and favorites. Only entries under a checkable root are touched: a
+ * folder claimed by another window, or absent from this workspace, keeps its entries. Pins are
+ * never pruned: a missing pinned folder is for the navigator to show, not silently forget.
  */
 export function pruneProseConfig(config: ProseConfig, ctx: ProsePruneContext): ProseConfig {
   const checkable = new Set(ctx.rootIds)
@@ -456,9 +433,8 @@ export function pruneProseConfig(config: ProseConfig, ctx: ProsePruneContext): P
   return out
 }
 
-// ── Mutations ─────────────────────────────────────────────────────────────────
-// Each returns a new config; an unchanged result serializes identically, which
-// is how the writer recognizes a no-op.
+// Each returns a new config; an unchanged result serializes identically, which is how the writer
+// recognizes a no-op.
 
 /** Pin a folder. Pinning an already-pinned folder returns the existing pin. */
 export function addProsePin(
@@ -478,7 +454,6 @@ export function removeProsePin(config: ProseConfig, pinId: string): ProseConfig 
   return { ...config, pins: config.pins.filter((p) => p.id !== pinId) }
 }
 
-/** Set or clear a pin's display label. */
 export function setProsePinLabel(
   config: ProseConfig,
   pinId: string,
@@ -536,10 +511,9 @@ export function relocateProseRef(ref: ProseRef, from: ProseRef, to: ProseRef): P
 }
 
 /**
- * Follow a rename or move of `from` to `to` (D12): pins, favorites and the
- * order maps of moved folders point at the new place. A rename inside one
- * folder keeps the entry's slot in that folder's order; a move drops it from
- * the old folder's order, and the caller places it in the new one.
+ * Follow a rename or move of `from` to `to`: pins, favorites and order maps of moved folders point
+ * at the new place. A rename inside one folder keeps the entry's slot; a move drops it from the
+ * old folder's order, and the caller places it in the new one.
  */
 export function moveProseRefs(config: ProseConfig, from: ProseRef, to: ProseRef): ProseConfig {
   const follow = <T extends ProseRef>(ref: T): T => {
@@ -607,12 +581,10 @@ export function pushProseRecent(
   return [entry, ...recent.filter((r) => !sameProseRef(r, ref))].slice(0, limit)
 }
 
-// ── Relative links on move ────────────────────────────────────────────────────
-// Moving a doc rewrites only its own relative links (images, `./other.md`) so
-// they keep pointing at the same files. Inbound links from other docs are left
-// alone (spec: backlog wikilinks card). Paths here are absolute and use `/`.
+// Moving a doc rewrites only its own relative links (images, `./other.md`) so they keep pointing
+// at the same files. Inbound links from other docs are left alone. Paths here are absolute and use
+// `/`.
 
-/** Resolve `.` and `..` segments of an absolute `/` path. */
 function normalizeAbs(p: string): string {
   const out: string[] = []
   for (const seg of p.split('/')) {
@@ -709,10 +681,9 @@ const CODE_SPAN_RE = /(`+)[\s\S]*?\1/g
 const FENCE_RE = /^\s{0,3}(`{3,}|~{3,})/
 
 /**
- * Rewrite a doc's relative links after a move so they still reach their
- * targets: links into whatever moved alongside it (`move`) follow it, links
- * to anything else are re-based on the doc's new folder. Code blocks and code
- * spans are untouched. Returns the input unchanged when nothing needs to move.
+ * Rewrite a doc's relative links after a move so they still reach their targets: links into
+ * whatever moved alongside it (`move`) follow it, others are re-based on the doc's new folder.
+ * Code blocks and code spans are untouched. Returns the input unchanged when nothing moves.
  */
 export function rewriteProseLinks(
   markdown: string,
@@ -781,12 +752,9 @@ function mapProseLinks(markdown: string, map: (dest: string, html: boolean) => s
     .join('\n')
 }
 
-// ── Promote to Wiki (WS27-15) ───────────────────────────────────────────────
-// A doc moves into `.kleron/wiki/` through the wiki's own create path. Images
-// in the `assets/` folder beside it go along, into an `assets/` folder beside
-// the wiki doc, so their links stay `assets/<name>`. Other relative links are
-// re-based so they still reach their files, but those files stay outside the
-// vault; the confirm dialog lists them.
+// Promoting moves a doc into `.kleron/wiki/` via the wiki's create path. Its `assets/` images move
+// with it, so links stay `assets/<name>`. Other relative links are re-based, but their files stay
+// outside the vault, which the confirm dialog lists.
 
 /** One front-matter key the promoted doc will carry. */
 export interface ProsePromoteKey {
@@ -834,8 +802,6 @@ export function validateProseWikiName(name: string): string {
   }
   return trimmed
 }
-
-// ── Inline AI actions (WS27-14) ─────────────────────────────────────────────
 
 export const PROSE_AI_ACTIONS = ['rewrite', 'expand', 'summarize', 'continue'] as const
 export type ProseAiAction = (typeof PROSE_AI_ACTIONS)[number]

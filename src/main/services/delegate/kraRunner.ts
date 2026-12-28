@@ -1,6 +1,6 @@
-// kraRunner.ts — the KRA bounded runner for every HTTP-agentic brand (Ollama,
-// OpenRouter, Vercel AI Gateway): one fresh `runLoop` with a text-collecting
-// emitter, a caller-built tool subset and its own run budget. Electron-free.
+// The KRA bounded runner for every HTTP-agentic brand (Ollama, OpenRouter, Vercel AI Gateway): one
+// fresh `runLoop` with a text-collecting emitter, a caller-built tool subset and its own run
+// budget. Electron-free.
 import {
   type LoopOutcome,
   runLoop,
@@ -107,19 +107,17 @@ export interface KraDelegateParams {
   /** Optional external abort, composed with the wall-clock timeout. */
   signal?: AbortSignal
   /**
-   * Forwards the delegate's own activity as it happens, as the same
-   * `SubagentStep` shape Claude-native and Antigravity children already emit —
-   * so a delegate's card fills its Activity section from the same store and
-   * renders through the same components, with no parallel pipeline.
+   * Forwards the delegate's activity as it happens, as the same `SubagentStep` shape Claude-native
+   * and Antigravity children emit, so the card fills its Activity section from the same store with
+   * no parallel pipeline.
    */
   onStep?: (step: SubagentStep) => void
 }
 
 /**
- * Run one bounded delegate turn over the http-agentic loop and return its
- * result. Never throws — an abort, timeout, or provider error becomes a
- * `{ success: false, error }`. Token totals (and any reported cost) are summed
- * across the loop's calls.
+ * Runs one bounded delegate turn over the http-agentic loop. Never throws: an abort, timeout or
+ * provider error becomes `{ success: false, error }`. Token totals and any reported cost are
+ * summed across the loop's calls.
  */
 export async function runKraDelegate(params: KraDelegateParams): Promise<DelegateRunResult> {
   const timeoutMs = resolveTimeoutMs(params.timeoutMs)
@@ -187,15 +185,9 @@ export async function runKraDelegate(params: KraDelegateParams): Promise<Delegat
   let timedInputTokens = 0
   let doneReason: string | undefined
 
-  // `TurnEmitter.text` fires per streamed token, but the established rail is one
-  // step per LOGICAL unit (Claude's stream-json blocks, Antigravity's planner
-  // responses), so deltas are coalesced and flushed only when a tool call ends
-  // the run of prose.
-  //
-  // The turn's FINAL prose is deliberately never flushed: it is what
-  // `lastAssistantText` returns as the run's `text`, which the card already
-  // renders under "Result". Flushing it here too would print the delegate's
-  // answer twice, once as its last activity and once as its result.
+  // Deltas are coalesced into one step per logical unit and flushed only when a tool call ends a
+  // run of prose. The final prose is never flushed, since it is returned as the run's `text`;
+  // flushing it too would print the answer twice.
   const onStep = params.onStep
   let pendingText = ''
   let pendingThinking = ''
@@ -252,11 +244,9 @@ export async function runKraDelegate(params: KraDelegateParams): Promise<Delegat
     }
   }
 
-  // Wraps the caller's dispatcher: the idle timer pauses while the tool runs,
-  // written paths are kept for a failure note, and (with `onStep`) the
-  // announce/result pair is emitted around the real call, sharing the
-  // provider's own `call.id` so the renderer joins them into one tool card
-  // exactly like any other subagent's.
+  // Wraps the caller's dispatcher: the idle timer pauses while a tool runs, written paths are kept
+  // for a failure note, and with `onStep` the announce and result pair share the provider's
+  // `call.id`, so the renderer joins them into one tool card.
   const writtenFiles: string[] = []
   let ranCommand = false
   const runTool = async (call: ToolCall): Promise<ToolResult> => {

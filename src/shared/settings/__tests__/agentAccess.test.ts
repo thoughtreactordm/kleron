@@ -10,11 +10,8 @@ import {
   type SettingAgentAccess
 } from '@shared/settings'
 
-// ---------------------------------------------------------------------------
-// WS64-4 (Q8–Q9): agentAccess governance & security invariants.
-// Mirrors `modes.test.ts`: guarantees every setting classifies its agent access
-// level and prevents secrets or permission-relaxing keys from becoming writable.
-// ---------------------------------------------------------------------------
+// Guarantees every setting classifies its agent access level, and that secrets or
+// permission-relaxing keys can never become writable. Mirrors `modes.test.ts`.
 
 const VALID_ACCESS_LEVELS: ReadonlySet<SettingAgentAccess> = new Set([
   'hidden',
@@ -28,7 +25,6 @@ const VALID_ACCESS_LEVELS: ReadonlySet<SettingAgentAccess> = new Set([
  * data without confirmation. None of these may ever be marked `'write-gated'`.
  */
 const NEVER_WRITABLE_KEYS = [
-  // Permission-relaxing / approval bypasses
   'agents.delegator.allowBash',
   'agents.delegator.commandAllowlist',
   'agents.mcp.alwaysAllow',
@@ -46,11 +42,9 @@ const NEVER_WRITABLE_KEYS = [
   'widgets.allowBackends',
   'widgets.devMode',
   'workstreams.allowProjectOverride',
-  // Sandboxes & secret storage
   'chat.codexSandbox',
   'chat.cursorSandbox',
   'secrets.allowPlaintextFallback',
-  // External hosts / network allowlists / binary execution
   'openrouter.baseUrl',
   'vercelGateway.baseUrl',
   'ollama.baseUrl',
@@ -61,7 +55,6 @@ const NEVER_WRITABLE_KEYS = [
   'terminal.defaultShell',
   'chat.speech.stt.binaryPath',
   'chat.speech.stt.modelPath',
-  // Destructive / confirmation bypasses / spend caps
   'general.skipDeleteConfirm',
   'general.confirmBeforeCheckout',
   'kanban.confirmCardDelete',
@@ -74,7 +67,6 @@ const NEVER_WRITABLE_KEYS = [
   'familiar.squad.allowanceUsdPerWeek'
 ] as const
 
-/** Key-name patterns that strongly signal secrets/credentials. */
 const SECRET_KEY_PATTERNS = [/apiKey/i, /\.token$/i, /password/i, /credential/i, /secret/i]
 
 /** Key-name patterns that strongly signal permission/security/endpoint/binary controls. */

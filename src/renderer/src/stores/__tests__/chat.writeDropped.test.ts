@@ -218,7 +218,7 @@ describe('chat store — dropped DB writes and project switch', () => {
     )
     const inflight = chat.persistMessage('space-1', msg('m-late', 'closing mid-write'))
 
-    // Main ends the space's agent sessions (WS35-15); the store only drops its state.
+    // Main ends the space's agent sessions; the store only drops its state.
     await lifecycle.emitClose('space:/projects/a')
 
     expect(chat.isReadOnlyFor('space-1')).toBe(true)

@@ -4,18 +4,9 @@ import { storeToRefs } from 'pinia'
 import { useLayoutStore } from '@renderer/stores/layout'
 
 /**
- * Swaps a live WebContentsView for a static screenshot when DOM overlays
- * (modals, dropdowns) or panel drags would be hidden underneath it.
- *
- * When an overlay opens: captures the current page via CDP, shows the
- * screenshot as an `<img>`, and hides the native view. When it closes:
- * restores the live view and discards the screenshot.
- *
- * **The swap is driven by the frame, not by the intent.** `isSwapped` only goes
- * true once a still frame is actually in hand, because hiding the view without
- * one leaves an empty rectangle — a permanently blank panel if the capture
- * happens to fail (debugger detached, session asleep). A dropdown drawn under
- * the artifact for the ~50ms a capture takes is the far cheaper failure.
+ * Swaps a live WebContentsView for a screenshot while DOM overlays or panel drags would hide
+ * underneath it. isSwapped waits for a real frame: hiding the view without one leaves a blank
+ * panel if the capture fails (debugger detached, session asleep).
  */
 export function useWebviewScreenSwap(
   sessionId: Ref<string | null>,
@@ -73,7 +64,7 @@ export function useWebviewScreenSwap(
   let swapToken = 0
 
   if (options.gridHidden) {
-    // Cancel any in-flight capture synchronously when leaving a warm space.
+    // Cancel any in-flight capture when leaving a warm space.
     watch(
       options.gridHidden,
       (hidden) => {

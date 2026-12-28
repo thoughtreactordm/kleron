@@ -446,8 +446,6 @@ describe('restoreWorkspace — rehydrate a persisted snapshot across reboot (WS1
   })
 })
 
-// ── Live spaces (WS35-9) ─────────────────────────────────────────────────────
-
 describe('space contexts — several live spaces, one visible', () => {
   const A = path.resolve('/work/a')
   const B = path.resolve('/work/b')

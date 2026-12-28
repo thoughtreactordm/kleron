@@ -15,11 +15,9 @@ import {
 import { notifyGitSyncFailure } from '@renderer/composables/gitSyncFailure'
 import { FOLDER_NOT_FILE_REASON } from '@shared/fileOps'
 
-// HEAD content of each changed file, valid for one HEAD commit. Review diffs are
-// re-queued after every git refresh, and each re-queue used to spawn one
-// `git show` per changed file. HEAD content only changes when HEAD moves, so a
-// new HEAD sha starts a fresh map. Module-level so every panel shares it. Null is
-// a blob over the review cap: the marker is cached, never the blob.
+// HEAD content of each changed file, valid for one HEAD commit; a new HEAD sha starts a fresh map.
+// Module-level so every panel shares it. Null is a blob over the review cap: the marker is cached,
+// never the blob.
 let headBlobs: { sha: string; byPath: Map<string, Promise<string | null>> } = {
   sha: '',
   byPath: new Map()
@@ -31,16 +29,11 @@ let reviewPass = 0
 let reviewSettled: Promise<void> = Promise.resolve()
 
 /**
- * Return shape for {@link useGitActions}.
- *
- * Owns the git panel's mutable action state (commit message, per-action
- * loading/error maps, GitHub remote base, draft loading, merge/rebase
- * selection targets) and exposes every git operation handler. All handlers
- * call `window.api.git*` and the git store exactly as the original
- * `VersionControlView.vue` did — behavior is preserved 1:1.
+ * Owns the git panel's action state (commit message, per-action loading and error maps, GitHub
+ * remote base, draft loading, merge and rebase targets) and every git operation handler. Each
+ * handler calls the `window.api` git bridge and the git store directly.
  */
 export interface UseGitActions {
-  // --- State ---
   commitMessage: Ref<string>
   draftLoading: Ref<boolean>
   refreshing: Ref<boolean>
@@ -50,13 +43,10 @@ export interface UseGitActions {
   mergeTarget: Ref<string | undefined>
   rebaseTarget: Ref<string | undefined>
 
-  // --- Derived ---
   commitUrl: (fullHash: string) => string | null
 
-  // --- Error helpers ---
   clearError: (action: string) => void
 
-  // --- Refresh ---
   /**
    * Open (or update) a review diff for every unstaged file. `announce` is for a
    * pass the user asked for: it reports files left out (binary or too large), once.
@@ -65,17 +55,14 @@ export interface UseGitActions {
   manualRefresh: () => Promise<void>
   loadGithubBase: () => Promise<void>
 
-  // --- Diff opening ---
   handleFileClick: (relativePath: string) => Promise<void>
 
-  // --- Staging / discard ---
   discardFile: (filepath: string) => Promise<void>
   stage: (filepath: string) => Promise<void>
   unstage: (filepath: string) => Promise<void>
   stageAll: () => Promise<void>
   unstageAll: () => Promise<void>
 
-  // --- Commit / push / pull ---
   commit: () => Promise<void>
   amendCommit: () => Promise<void>
   push: () => Promise<void>
@@ -84,23 +71,16 @@ export interface UseGitActions {
   fetch: () => Promise<void>
   primaryAction: () => Promise<void>
 
-  // --- Branch ops ---
   merge: (branch?: string) => Promise<void>
   rebase: (branch?: string) => Promise<void>
 
-  // --- Stash / discard all ---
   stash: () => Promise<void>
   stashPop: () => Promise<void>
   discardAll: () => Promise<void>
 
-  // --- AI draft ---
   draftCommitMessage: () => Promise<void>
 }
 
-/**
- * Composable encapsulating all git action handlers + their mutable state for
- * the Git panel. Extracted verbatim from `VersionControlView.vue`.
- */
 export function useGitActions(): UseGitActions {
   const store = useAppStore()
   const gitStore = useGitStore()
@@ -128,8 +108,6 @@ export function useGitActions(): UseGitActions {
 
   const githubBase = ref<string | null>(null)
 
-  // --- Error helpers ---
-
   function showError(action: string, msg: string): void {
     errors.value = { ...errors.value, [action]: msg }
   }
@@ -143,8 +121,6 @@ export function useGitActions(): UseGitActions {
   function errorMessage(e: unknown): string {
     return e instanceof Error ? e.message : String(e)
   }
-
-  // --- GitHub remote base ---
 
   function parseGithubBase(remoteUrl: string): string | null {
     const ssh = remoteUrl.match(/git@github\.com:([^/]+\/.+?)(?:\.git)?$/)
@@ -166,8 +142,6 @@ export function useGitActions(): UseGitActions {
   function commitUrl(fullHash: string): string | null {
     return githubBase.value ? `${githubBase.value}/commit/${fullHash}` : null
   }
-
-  // --- Review queueing ---
 
   /**
    * A file's content at HEAD, read once per HEAD commit (see `headBlobs`); null
@@ -203,11 +177,9 @@ export function useGitActions(): UseGitActions {
     const keepPaths = new Set(entries.map((e) => join(projectPath, e.path)))
     reviewStore.pruneExcept(keepPaths)
 
-    // One file at a time, and one pass at a time: a refresh fires after every
-    // agent edit, and each read is decoded whole in the main process, so reading
-    // every changed file at once ran main out of memory in a repo with large
-    // untracked binaries. A newer refresh abandons this pass, but only after the
-    // step in flight has settled, so reads never overlap.
+    // One file at a time, one pass at a time: a refresh fires after every agent edit, and reading
+    // every changed file at once ran main out of memory with large untracked binaries. A newer
+    // refresh abandons this pass only after the step in flight settles, so reads never overlap.
     const previous = reviewSettled
     reviewSettled = (async () => {
       await previous
@@ -220,9 +192,8 @@ export function useGitActions(): UseGitActions {
       let leftOut = 0
       for (const entry of ordered) {
         if (pass !== reviewPass || currentProjectPath() !== projectPath) return
-        // Collapsed untracked folders (`ws31-wt/`): no diff to queue, and a
-        // watcher pass runs on every change — reading one would toast the
-        // same folder error on every pass (the WS31 screenshot flood).
+        // Collapsed untracked folders (`ws31-wt/`) have no diff to queue; a watcher pass runs on
+        // every change, and reading one would toast the same folder error each time.
         if (entry.path.endsWith('/') || entry.path.endsWith('\\')) continue
         const abs = join(projectPath, entry.path)
         try {
@@ -264,8 +235,6 @@ export function useGitActions(): UseGitActions {
     })()
   }
 
-  // --- Refresh ---
-
   // A repo git can't read is reported by `gitStore.repoFailure` (set by the
   // store's status probe), so a failure here is only a transient blip.
   async function manualRefresh(): Promise<void> {
@@ -279,8 +248,6 @@ export function useGitActions(): UseGitActions {
       refreshing.value = false
     }
   }
-
-  // --- Diff opening ---
 
   async function handleFileClick(relativePath: string): Promise<void> {
     const projectPath = store.currentProject?.path.replace(/\\/g, '/')
@@ -314,8 +281,6 @@ export function useGitActions(): UseGitActions {
     })
     reviewStore.setActive(id)
   }
-
-  // --- Staging / discard ---
 
   async function discardFile(filepath: string): Promise<void> {
     try {
@@ -365,8 +330,6 @@ export function useGitActions(): UseGitActions {
       showError('unstage', errorMessage(e))
     }
   }
-
-  // --- Commit / push / pull ---
 
   async function commit(): Promise<void> {
     loading.value.commit = true
@@ -470,8 +433,6 @@ export function useGitActions(): UseGitActions {
     }
   }
 
-  // --- Branch ops ---
-
   async function merge(branch?: string): Promise<void> {
     const target = branch ?? mergeTarget.value
     if (!target) return
@@ -502,8 +463,6 @@ export function useGitActions(): UseGitActions {
     }
   }
 
-  // --- Stash / discard all ---
-
   async function stash(): Promise<void> {
     try {
       await window.api.gitStash()
@@ -530,8 +489,6 @@ export function useGitActions(): UseGitActions {
       showError('commit', errorMessage(e))
     }
   }
-
-  // --- AI draft ---
 
   async function draftCommitMessage(): Promise<void> {
     if (gitStore.stagedFiles.length === 0) return

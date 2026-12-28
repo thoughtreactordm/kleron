@@ -1,7 +1,3 @@
-// ---------------------------------------------------------------------------
-// Wellbeing Feature — shared types and constants
-// ---------------------------------------------------------------------------
-
 export type PresetTimerId = 'hydration' | 'posture' | 'getUp' | 'extremeUsage'
 
 export type AlertColor = 'info' | 'success' | 'warning' | 'error' | 'neutral'
@@ -42,7 +38,6 @@ export interface PresetTimerMeta {
   toastColor: AlertColor
   /** Toast duration in ms. 0 = permanent (must dismiss manually). */
   toastDuration: number
-  /** Whether the toast can be closed via the X button. */
   closeable: boolean
 }
 

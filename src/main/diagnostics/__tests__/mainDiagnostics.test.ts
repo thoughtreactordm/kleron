@@ -1,17 +1,6 @@
-// =============================================================================
-// installMainDiagnostics — settings-driven console tee gating.
-// =============================================================================
-// Mode resolution itself (`auto`/`on`/`off` × packaged/unpackaged) is pure and
-// covered directly against `resolveDiagnosticsConfig` in DiagnosticsLog.test.ts.
-// This file covers the one thing that needs the real wiring: that
-// `diagnostics.consoleTee` actually gates `console.*` mirroring once installed,
-// while explicit `record()` calls (crash hooks, structured reports) keep
-// working regardless.
-//
-// `electron` and SettingsService are mocked to the narrowest surface this
-// needs — see kleronMcpService.antigravityRouting.test.ts for the same
-// narrowest-module-mock precedent. `vi.resetModules()` per test works around
-// `installMainDiagnostics`'s own `installed` latch (see mainDiagnostics.ts).
+// Covers that `diagnostics.consoleTee` gates console mirroring once installed, while explicit
+// `record()` calls keep working. Mode resolution is tested in DiagnosticsLog.test.ts.
+// `vi.resetModules()` per test works around the `installed` latch in mainDiagnostics.ts.
 import fs from 'fs'
 import os from 'os'
 import path from 'path'

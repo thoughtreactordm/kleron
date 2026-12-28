@@ -15,9 +15,8 @@ export function workstreamColorName(token: string | undefined): string {
 }
 
 /**
- * English plural for a workstream type noun.
- * Story → Stories, Phase → Phases, Box → Boxes, Bus → Buses.
- * A trailing y becomes "ies" only after a consonant, so Key stays Keys.
+ * English plural for a workstream type noun. A trailing y becomes "ies" only after a consonant, so
+ * Key stays Keys.
  */
 export function pluralizeTypeName(name: string): string {
   const word = name.trim() || 'Workstream'
@@ -26,7 +25,6 @@ export function pluralizeTypeName(name: string): string {
   return `${word}s`
 }
 
-/** Numbering-model options whose examples use the configured tag prefix. */
 export function numberingModelItems(
   prefix: string
 ): { label: string; value: WorkstreamNumberingModel }[] {
@@ -60,7 +58,6 @@ export function previewNextWorkstreamTag(
   return generateWorkstreamTag(ordinal, { typeInitial: prefix, numberingModel })
 }
 
-/** User-action failure: what failed, the caught reason, and what to do next. */
 export function reportWorkstreamError(title: string, error: unknown, next: string): void {
   const why = error instanceof Error ? error.message : String(error)
   notifyError({

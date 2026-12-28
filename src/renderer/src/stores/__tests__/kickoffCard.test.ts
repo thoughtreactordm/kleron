@@ -16,11 +16,8 @@ import { useChatSend } from '../../composables/useChatSend'
 import type { AgentConfig, Project } from '../../types'
 import type { KanbanCard, TaskWorktreeBinding, Workstream } from '@shared/kanban'
 
-// ---------------------------------------------------------------------------
-// D3: card kickoff — payload assembler (with the no-op stub resolver) and the
-// orphan re-kickoff guard. These lock the two pieces of pure orchestration logic
-// the spec calls out for unit coverage.
-// ---------------------------------------------------------------------------
+// Card kickoff: the payload assembler (run with the no-op stub resolver) and the orphan re-kickoff
+// guard, the two pieces of pure orchestration logic under unit coverage.
 
 function makeCard(overrides: Partial<KanbanCard> = {}): KanbanCard {
   return {

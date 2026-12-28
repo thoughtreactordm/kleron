@@ -31,10 +31,6 @@ function writeLspJson(dir: string, entries: unknown[]): string {
   return filePath
 }
 
-// ---------------------------------------------------------------------------
-// Extension → language id
-// ---------------------------------------------------------------------------
-
 describe('extensionToLanguageId', () => {
   it('maps known extensions with dot prefix', () => {
     expect(extensionToLanguageId('.go')).toBe('go')
@@ -70,10 +66,6 @@ describe('extensionsToLanguageIds', () => {
     expect(ids).toEqual(['go', 'python', 'rust'])
   })
 })
-
-// ---------------------------------------------------------------------------
-// Schema validation
-// ---------------------------------------------------------------------------
 
 describe('loadLspJson', () => {
   it('returns empty for a missing file', () => {
@@ -160,8 +152,6 @@ describe('loadLspJson', () => {
     expect(result.configs).toHaveLength(1)
     expect(result.configs[0].languageIds).toEqual(['go'])
   })
-
-  // ── TCP transport (WS15-16) ───────────────────────────────────────────────
 
   it('accepts a tcp server with no command and does not mark it unavailable', () => {
     // A server we connect to has no local binary to find, so the missing
@@ -286,10 +276,6 @@ describe('loadLspJson', () => {
   })
 })
 
-// ---------------------------------------------------------------------------
-// Merge precedence (global < project)
-// ---------------------------------------------------------------------------
-
 describe('loadUserServers', () => {
   it('loads from project lsp.json', () => {
     const projectDir = path.join(root, 'project')
@@ -307,10 +293,6 @@ describe('loadUserServers', () => {
     expect(result.configs[0].source).toBe('user')
   })
 })
-
-// ---------------------------------------------------------------------------
-// Writing — add, edit, remove + undo (WS45-10)
-// ---------------------------------------------------------------------------
 
 describe('user server writes', () => {
   const deno = { id: 'deno', command: 'deno', args: ['lsp'], extensions: ['.ts'] }

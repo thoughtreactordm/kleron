@@ -1,6 +1,5 @@
-// Auto-allowed self-grouping MCP tools (WS57-3, spec-agents-panel-3 §4 & AP5).
-// All three omit `gateOr` so a chat can inspect groups, create a group, and
-// assign or ungroup its own `conversationId` without prompting.
+// Auto-allowed self-grouping MCP tools. All three omit `gateOr` so a chat can inspect groups,
+// create a group, and assign or ungroup its own `conversationId` without prompting.
 
 import { z } from 'zod'
 import {

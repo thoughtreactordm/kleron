@@ -5,8 +5,8 @@ import { useSettingsStore } from '../settings'
 import { initStdoutParser, destroyStdoutParser } from '../../utils/stdoutParser'
 import type { PermissionOption } from '@shared/permissions'
 
-// WS28-3: option-list permission requests (ACP) ride the same card + IPC as
-// Claude's allow/deny, and every decision path must echo an agent optionId.
+// Option-list permission requests (ACP) ride the same card and IPC as Claude's allow/deny, and
+// every decision path must echo an agent optionId.
 
 const OPTIONS: PermissionOption[] = [
   { optionId: 'opt-allow', name: 'Yes', kind: 'allow_once' },
@@ -114,8 +114,8 @@ describe('option-list permission requests', () => {
     })
   })
 
-  // WS35-22 (H36): the Hub's inbox answers off the card, so it needs to know
-  // whether the decision landed, came too late, or found no session.
+  // The Hub's inbox answers off the card, so it needs to know whether the decision landed, came
+  // too late, or found no session.
   it.each([
     [{ delivered: true, needsResume: false }, 'delivered'],
     [{ delivered: false, needsResume: true }, 'resume'],

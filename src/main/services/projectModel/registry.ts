@@ -1,13 +1,6 @@
-// =============================================================================
-// Project models — one ProjectModelService per live space's PM root
-// =============================================================================
-// pmWatchers.ts starts and stops a root's model alongside its kanban and wiki
-// watchers, so a hidden space keeps serving its widgets (spec-hub H2). This
-// module wires each service to the board and wiki behind the built-in types,
-// feeds it their kanban:changed and wiki:changed broadcasts, and sends its
-// `model:changed` batches tagged with the spaces whose PM root it is.
-// A service does no I/O until its first request.
-// =============================================================================
+// One ProjectModelService per live space's PM root, started by pmWatchers.ts. Feeds each service
+// the board and wiki change broadcasts, and sends `model:changed` batches tagged with the spaces
+// whose PM root it is. A service does no I/O until its first request.
 
 import { canonicalLocalPath } from '@shared/platform'
 import { KANBAN_CHANGED_CHANNEL } from '../../../shared/kanban'

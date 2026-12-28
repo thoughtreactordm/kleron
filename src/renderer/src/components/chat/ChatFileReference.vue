@@ -1,9 +1,7 @@
 <template>
-  <!-- Overlay card shown when a file reference is expanded from chat -->
   <div
     class="flex max-h-full min-h-0 w-full flex-col overflow-hidden rounded-lg border border-default bg-elevated dark:shadow-lg"
   >
-    <!-- Header row -->
     <div class="flex items-center justify-between gap-2 border-b border-muted bg-default px-3 py-2">
       <div class="flex min-w-0 flex-1 items-center gap-1.5">
         <UIcon
@@ -20,11 +18,8 @@
         >
       </div>
       <div class="flex shrink-0 items-center gap-0.5">
-        <!--
-          `i-tabler-code` is the Editor panel's own icon (see shared/panels.ts).
-          The external-link glyph this used to carry read as "opens outside the
-          app", which is the one thing this button does not do.
-        -->
+        <!-- `i-tabler-code` is the Editor panel's own icon (see shared/panels.ts). An external-link
+             glyph would read as opening outside the app, which this button does not do. -->
         <IconButton
           :label="loadError ? 'File could not be read' : 'Open in Editor panel'"
           size="xs"
@@ -45,7 +40,6 @@
       </div>
     </div>
 
-    <!-- Body: loading / error / code -->
     <div class="min-h-0 flex-1 overflow-y-auto">
       <div
         v-if="loading"
@@ -89,8 +83,6 @@ import { languageFromExt } from '@renderer/utils/languageFromExt'
 import { findExistingProjectFile } from '@renderer/utils/resolveProjectFilePath'
 import CodePreview from '@renderer/components/shared/CodePreview.vue'
 
-// ── Props & emits ─────────────────────────────────────────────────────────────
-
 const props = defineProps<{
   /** Absolute or project-relative file path */
   filePath: string
@@ -102,15 +94,11 @@ const emit = defineEmits<{
   (e: 'close'): void
 }>()
 
-// ── State ─────────────────────────────────────────────────────────────────────
-
 const loading = ref(false)
 const loadError = ref<string>('')
 const fileContent = ref<string>('')
 /** The file the preview actually read, so Open edits that same file. */
 const loadedPath = ref<string | null>(null)
-
-// ── Derived ───────────────────────────────────────────────────────────────────
 
 /** Show only the last two path segments to keep the header compact */
 const displayPath = computed(() => {
@@ -133,8 +121,6 @@ const previewEndLine = computed(() => {
   return props.line + CONTEXT_RADIUS
 })
 
-// ── Actions ───────────────────────────────────────────────────────────────────
-
 const { openChatFile } = useFileOpen()
 
 function handleOpen(): void {
@@ -143,11 +129,10 @@ function handleOpen(): void {
   // relative path can exist in both the worktree and the main checkout.
   void openChatFile(loaded ? loadedPath.value! : props.filePath, {
     line: props.line,
-    // Hand over the preview's copy only once it has actually loaded. `content`
-    // is checked for nullish, and `''` is not nullish — passing the empty
-    // string while the read is still in flight (or after it failed) opened a
-    // blank tab whose savedContent was empty, so a save would have truncated
-    // the file. Omitting it makes the editor read from disk itself.
+    // Hand over the preview's copy only once it has loaded. `content` is checked for nullish and
+    // `''` is not nullish, so passing the empty string while the read is in flight or after it
+    // failed opened a blank tab whose savedContent was empty, and a save would have truncated the
+    // file. Omitting it makes the editor read from disk.
     ...(loaded ? { content: fileContent.value } : {}),
     // An explicit Open is a deliberate open, not a hover-glance: pin the tab so
     // the next preview does not replace it, and put the caret in it.

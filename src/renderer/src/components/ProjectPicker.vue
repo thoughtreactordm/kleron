@@ -140,10 +140,9 @@ const workspaceName = computed(
   () => workspaceStore.name ?? appStore.currentProject?.name ?? 'No Folder'
 )
 
-// The folder the Picker currently targets (the active repo). Shown as a badge
-// beside the workspace name so a multi-folder workspace makes clear which folder
-// is active — the one the Preview/terminal/git operate on. For a worktree it's
-// the owning folder; single-root hides it (it equals the workspace name).
+// The active repo's folder, shown as a badge beside the workspace name so multi-folder workspaces
+// show which folder Preview, terminal and git operate on. For a worktree it's the owning folder;
+// single-root hides it since it equals the workspace name.
 const activeFolderName = computed<string | null>(() => {
   const ws = workspaceStore.workspace
   if (!ws) return null

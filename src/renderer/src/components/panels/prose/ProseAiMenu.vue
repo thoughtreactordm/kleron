@@ -65,7 +65,6 @@ const items: EditorToolbarItem[][] = [
   [{ slot: 'instruction' as const }]
 ]
 
-/** A text selection outside code, in a focused editor, with no suggestion already pending. */
 function shouldShow({
   view,
   state,

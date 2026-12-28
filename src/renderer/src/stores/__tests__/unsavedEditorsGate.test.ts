@@ -12,8 +12,8 @@ import {
 const notifyError = vi.hoisted(() => vi.fn())
 vi.mock('@renderer/utils/notifyError', () => ({ notifyError }))
 
-// The gate before a project switch, close or quit tears the editor down (WS35-5):
-// unsaved buffers used to be dropped without a word.
+// The gate before a project switch, close or quit tears the editor down; unsaved buffers are not
+// dropped without a word.
 describe('unsaved-editors gate', () => {
   let code: ReturnType<typeof useCodeStore>
 

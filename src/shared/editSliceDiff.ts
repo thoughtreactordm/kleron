@@ -1,11 +1,7 @@
 /**
- * Build a compact unified-diff slice from an agent file-edit tool invocation.
- *
- * Used by the chat renderer to show harness-grade per-edit diffs mid-stream.
- * Input shapes covered:
- *   - HTTP `edit_file` / Claude `Edit` — `old_string` + `new_string`
- *   - Claude `MultiEdit` — `edits: [{ old_string, new_string }]`
- *   - HTTP `write_file` (with `before_content` snapshot) / Claude `Write` — full content
+ * Builds a compact unified-diff slice from an agent file-edit tool call, for per-edit diffs shown
+ * mid-stream in the chat renderer. Input shapes: `old_string`/`new_string`, MultiEdit `edits`, and
+ * full-content writes (`before_content` snapshot when present).
  */
 
 export interface EditSliceFile {
@@ -154,14 +150,12 @@ export function buildEditSliceDiff(
 
   const name = toolName.toLowerCase()
 
-  // edit_file / Edit — string replacement
   const oldString = asString(toolInput.old_string) ?? asString(toolInput.oldString)
   const newString = asString(toolInput.new_string) ?? asString(toolInput.newString)
   if (oldString !== undefined && newString !== undefined) {
     return wrapPatch(filePath, hunkFromReplacement(oldString, newString))
   }
 
-  // MultiEdit — list of replacements
   const edits = toolInput.edits
   if (Array.isArray(edits) && edits.length > 0) {
     const hunks: string[] = []
@@ -176,7 +170,6 @@ export function buildEditSliceDiff(
     return wrapPatch(filePath, hunks)
   }
 
-  // write_file / Write — full content; prefer before_content snapshot when present
   const content = asString(toolInput.content)
   if (content === undefined) return null
 

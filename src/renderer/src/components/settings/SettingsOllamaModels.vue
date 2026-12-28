@@ -156,7 +156,7 @@
       </template>
     </InventoryList>
 
-    <!-- IN6: deleting can't be undone (the model has to be downloaded again), so confirm. -->
+    <!-- Deleting can't be undone (the model has to be downloaded again), so confirm. -->
     <UModal
       v-model:open="deleteOpen"
       title="Delete model"
@@ -289,8 +289,6 @@ function menuItems(row: ModelRow): DropdownMenuItem[] {
   return items
 }
 
-// ── Pull ────────────────────────────────────────────────────────────────────
-
 const pullInput = ref('')
 
 function pullSubmit(): void {
@@ -321,10 +319,6 @@ function pullLabel(pull: PullState): string {
   const n = (b: number): string => (b / unit).toFixed(gb ? 1 : 0)
   return `${n(p.received)} / ${n(p.total)} ${gb ? 'GB' : 'MB'} · ${Math.round(p.fraction * 100)}%`
 }
-
-// ── Rows ────────────────────────────────────────────────────────────────────
-
-// ── Runtime profiles (`ollama.modelProfiles`) ───────────────────────────────
 
 withDefaults(
   defineProps<{
@@ -370,8 +364,6 @@ function formatModified(value: string): string {
   if (Number.isNaN(date.getTime())) return value
   return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(date)
 }
-
-// ── Delete ──────────────────────────────────────────────────────────────────
 
 const deleteOpen = ref(false)
 const deleteTarget = ref('')

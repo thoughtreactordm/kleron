@@ -1,15 +1,7 @@
-// =============================================================================
-// Wiki scroll memory
-// =============================================================================
-// Per-project, per-doc scroll offsets for the wiki reader, backed by
-// localStorage. Scroll positions are transient view state, not user settings —
-// they belong here rather than in the settings schema (mirrors the wiki
-// "recently visited" list, which is keyed the same way).
-//
-// The map is bounded to the MAX_DOCS most-recently-touched docs per project so
-// it can never grow without limit. Cleared on project close by the wiki store
-// so one project's offsets never leak into another.
-// =============================================================================
+// Per-project, per-doc wiki scroll offsets in localStorage. These are transient view state, so
+// they stay out of the settings schema. Each project keeps its MAX_DOCS most recently touched
+// docs, and the wiki store clears a project's offsets on close so they never leak into another
+// project.
 
 /** localStorage key prefix; one entry per project path. */
 const KEY_PREFIX = 'kleron-wiki-scroll'

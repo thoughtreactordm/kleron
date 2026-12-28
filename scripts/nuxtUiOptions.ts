@@ -2,10 +2,9 @@ import type ui from '@nuxt/ui/vite'
 import { THEME_COLORS, PALETTE_COLOR_MAP } from '../src/shared/uiColors'
 
 /**
- * Polish roles (spec-themes-2 TH5 / spec-ui-effects), attached once here so every
- * Nuxt UI control in the app takes part. The classes do nothing until a polish is on:
- * theme/polish.css keys on the root flags. Nuxt UI extends its own theme with these,
- * so they add to the default classes rather than replacing them.
+ * Polish roles, attached once here so every Nuxt UI control takes part. The classes do nothing
+ * until a polish is on: theme/polish.css keys on the root flags. They add to Nuxt UI's default
+ * classes rather than replacing them.
  */
 const FIELD = 'fx-field'
 const OVERLAY = { slots: { content: 'fx-overlay' } }

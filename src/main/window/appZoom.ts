@@ -1,17 +1,7 @@
 /**
- * App UI scale as Chromium page zoom, owned by the main process.
- *
- * `appearance.uiScale` used to be a CSS `zoom` on `<html>`. Under CSS zoom,
- * `getBoundingClientRect` reports zoomed viewport coordinates, and Floating UI
- * (behind every Reka/Nuxt UI dropdown, popover, tooltip and menu) writes those
- * straight back as a `translate()` *inside* the zoomed root — so the offset was
- * zoomed twice. At 130% an anchor at x=520 put its menu at x=676 (probe-
- * verified), far enough at the edges to push menus off screen.
- *
- * Page zoom scales the whole coordinate space consistently, so positioning,
- * hit-testing, CodeMirror and xterm all agree. The one consumer that crosses
- * the CSS-px boundary is a `WebContentsView` overlay, whose `setBounds` takes
- * window DIP; `PreviewSessionManager` scales by the host zoom for that.
+ * App UI scale as Chromium page zoom. CSS `zoom` applied Floating UI offsets twice, pushing menus
+ * off screen at 130%. Page zoom keeps positioning, hit-testing, CodeMirror and xterm consistent;
+ * only a `WebContentsView` overlay, which takes DIP, scales by the host zoom.
  */
 
 import type { BrowserWindow } from 'electron'
@@ -38,10 +28,9 @@ function apply(win: BrowserWindow): boolean {
 }
 
 /**
- * Hold a window at the app scale. Re-applied after every load (a reload keeps
- * the per-host value, but a first launch after changing it elsewhere may not),
- * and after any zoom the app did not make — Ctrl+wheel, or a default menu
- * role — so the scale only ever moves through the setting.
+ * Holds a window at the app scale. Re-applied after every load (a first launch after a change
+ * elsewhere may not keep the per-host value) and after any zoom the app did not make, such as
+ * Ctrl+wheel.
  */
 export function installAppZoom(win: BrowserWindow): void {
   windows.add(win)

@@ -34,9 +34,9 @@
 </template>
 
 <script setup lang="ts">
-// OllamaModelRuntimePage — the drill page for one installed model's entry in
-// `ollama.modelProfiles`: the model-level values, then the chat and delegate
-// overrides. Every change saves at once, like the rest of Settings.
+// The drill page for one installed model's entry in `ollama.modelProfiles`: the model-level
+// values, then the chat and delegate overrides. Every change saves at once, like the rest of
+// Settings.
 import { computed, ref, watch } from 'vue'
 import type { TabsItem } from '@nuxt/ui'
 import {

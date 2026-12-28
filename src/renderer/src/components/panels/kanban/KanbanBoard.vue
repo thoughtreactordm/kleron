@@ -152,7 +152,6 @@ const MOVE_KEYS: [ShortcutAction, KanbanMoveDirection][] = [
   ['kanban.moveCardRight', 'right']
 ]
 
-/** The rendered cards of a column, top to bottom. */
 function columnCardEls(columnId: string): HTMLElement[] {
   const column = boardEl.value?.querySelector(`[data-column-id="${CSS.escape(columnId)}"]`)
   return Array.from(column?.querySelectorAll<HTMLElement>('[data-kanban-card]') ?? [])
@@ -210,9 +209,9 @@ function onCardKeydown(e: KeyboardEvent, card: KanbanCard): boolean {
   return false
 }
 
-// Board-level keyboard. A focused card takes its own keys first (above). Then
-// Enter opens the selected column's add-card input; Delete/Backspace deletes the
-// selected cards; Escape clears selection. Ignored while typing in an input.
+// A focused card handles its own keys first. Otherwise Enter opens the selected column's add-card
+// input, Delete/Backspace deletes the selected cards, and Escape clears selection. Ignored while
+// typing in an input.
 function onKeydown(e: KeyboardEvent): void {
   if (isTextEntry(e.target)) return
   const taskId = (e.target as HTMLElement).dataset?.kanbanCard

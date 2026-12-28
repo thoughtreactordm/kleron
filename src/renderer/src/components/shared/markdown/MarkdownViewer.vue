@@ -64,7 +64,7 @@ watch(html, () => {
   })
 })
 
-/** A middle-click on a wikilink (Q5): `meta.aux` carries the open intent. */
+/** A middle-click on a wikilink: `meta.aux` carries the open intent. */
 const wikilinkAuxOpen = delegatedAuxOpen(
   (el) => el.closest<HTMLElement>('[data-wikilink-target]'),
   (el, intent) => {
@@ -91,14 +91,11 @@ function onContentClick(event: MouseEvent | KeyboardEvent): void {
 </script>
 
 <style>
-/* ---------------------------------------------------------------------------
- * MarkdownViewer typography. Scoped CSS is intentionally NOT used here: the
- * markdown is injected via v-html, so styles must reach into raw generated
- * HTML (headings, lists, callouts, wikilink spans) which scoped data
- * attributes would not match. Kept on MarkdownViewer (not WikiReadView) so
- * every consumer — Wiki, Kanban cards, Workstream tickets — gets full prose
- * styling even when the Wiki panel has never been opened.
- * ------------------------------------------------------------------------- */
+/*
+ * Scoped CSS is not used: the markdown is injected via v-html, so these styles must reach raw
+ * generated HTML, which scoped data attributes would not match. Kept here, not in WikiReadView, so
+ * every consumer gets prose styling even if the Wiki panel was never opened.
+ */
 .wiki-prose {
   color: var(--ui-text);
   line-height: 1.7;
@@ -269,7 +266,6 @@ function onContentClick(event: MouseEvent | KeyboardEvent): void {
   object-fit: contain;
 }
 
-/* ── Wikilinks ───────────────────────────────────────────────────────────── */
 .wiki-prose .wiki-link {
   cursor: pointer;
   border-radius: 0.25rem;
@@ -301,7 +297,6 @@ function onContentClick(event: MouseEvent | KeyboardEvent): void {
   text-underline-offset: 2px;
 }
 
-/* ── Callouts ────────────────────────────────────────────────────────────── */
 .wiki-prose .wiki-callout {
   margin: 1rem 0;
   padding: 0.75rem 1rem;
@@ -336,7 +331,6 @@ function onContentClick(event: MouseEvent | KeyboardEvent): void {
   border-left-color: var(--ui-success);
 }
 
-/* ── Safe HTML inline & disclosure elements ─────────────────────────────── */
 .wiki-prose details {
   margin: 0.9rem 0;
   padding: 0.5rem 0.85rem;

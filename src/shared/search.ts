@@ -1,6 +1,4 @@
-// =============================================================================
-// Workspace search — ripgrep results shared by main and the renderer (WS29-4)
-// =============================================================================
+// Workspace search result shapes, shared by main (ripgrep) and the renderer.
 
 /** One Find-in-Files run. Globs are raw user text; the service normalizes them. */
 export interface SearchStartOptions {

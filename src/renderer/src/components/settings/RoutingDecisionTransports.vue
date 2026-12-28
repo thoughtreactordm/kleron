@@ -1,7 +1,7 @@
 <template>
-  <!-- Decision transports (spec-settings-routing RS12): the second ordered list, after the
-       tier ladder. Only the order of the transports that are on is stored, so those rows
-       drag; the ones that are off sit below until switched on. -->
+  <!-- Decision transports: the second ordered list, after the tier ladder. Only the order of the
+       transports that are on is stored, so those rows drag; the ones that are off sit below until
+       switched on. -->
   <div
     v-show="
       anyVis('decision.transports', 'typesafe.apiKey', 'decision.timeoutMs', 'decision.model')
@@ -80,7 +80,7 @@
                 :class="!row.enabled && 'text-muted'"
                 >{{ row.label }}</span
               >
-              <!-- Only problems show on the row, as on the ladder (RS9). -->
+              <!-- Only problems show on the row, as on the ladder. -->
               <UTooltip
                 v-if="!row.keyed"
                 text="Skipped until its key is set."
@@ -117,7 +117,7 @@
                 />
               </UDropdownMenu>
             </div>
-            <!-- TypeSafe's key lives on its transport row (spec-settings-providers PR10). -->
+            <!-- TypeSafe's key lives on its transport row. -->
             <div
               v-if="row.id === 'typesafe'"
               :id="settingRowId('typesafe.apiKey')"
@@ -277,8 +277,6 @@ function rowMenu(row: TransportRow): DropdownMenuItem[][] {
   ]
 }
 
-// ── Test ──────────────────────────────────────────────────────────────────
-
 const testing = ref<DecisionTransportId | 'all' | null>(null)
 const testResult = ref<{
   scope: DecisionTransportId | 'all'
@@ -344,8 +342,6 @@ const testView = computed(() => {
     ]
   }
 })
-
-// ── Timeout and model ─────────────────────────────────────────────────────
 
 const model = settingModel('decision.model')
 </script>

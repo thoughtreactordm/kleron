@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { DevServerRun, killProcessTree, type RunPty } from './devServerRun'
 
-/** A node-pty stand-in: emit output and exits by hand, record kills. */
 class FakePty implements RunPty {
   readonly pid: number
   killed = 0

@@ -2,12 +2,9 @@ import { IN_PROCESS_SHELL_GATE, NO_MCP_INJECTION, type KleronAgentAdapter } from
 import { KLERON_MARKER_GRAMMAR } from './markerGrammar'
 
 /**
- * Vercel AI Gateway — HTTP-agentic brand served by the in-process runtime
- * (`src/main/adapters/http-agentic/providers/vercelGateway.ts`), not a CLI
- * spawn, so MCP attachment doesn't apply. Same floor as OpenRouter: tool-capable
- * models gain the kleron_* tools via the OpenAI-compat tool-call API (probe
- * flips planFlow/taskSource/markerFallback in `resolveCapabilities`); tool-less
- * models stay on the marker grammar.
+ * HTTP-agentic brand run in-process, not a CLI spawn, so MCP attachment doesn't apply.
+ * Tool-capable models gain the kleron tools when the probe in `resolveCapabilities` flips
+ * planFlow, taskSource and markerFallback; tool-less models stay on the marker grammar.
  */
 export const VERCEL_GATEWAY_ADAPTER: KleronAgentAdapter = {
   brand: 'vercel-gateway',

@@ -254,10 +254,9 @@ function onPickerSelect(item: CommandPaletteItem): void {
   ;(item as CardPickerItem).action?.()
 }
 
-// Every kanban card owns a set of these, and a chat transcript can show dozens
-// of cards (WS25-21). A closed UModal still mounts its dialog root, portal and
-// teleport, so each one mounts the first time it opens and then stays, which
-// keeps its close animation.
+// Every kanban card owns a set of these, and a chat transcript can show dozens of cards. A closed
+// UModal still mounts its dialog root, portal and teleport, so each one mounts the first time it
+// opens and then stays, which keeps its close animation.
 function mountedOnceOpen(open: Ref<boolean>): Ref<boolean> {
   const mounted = ref(open.value)
   watch(open, (isOpen) => {

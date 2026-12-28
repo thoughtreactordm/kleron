@@ -10,10 +10,9 @@
 
 <script setup lang="ts">
 /**
- * Familiar's face (spec-familiar-avatar): a soft, flat witch's-familiar head
- * whose eyes, brows and mouth show what it's doing. Renders the kit SVG through
- * `renderAvatar`; a change of expression plays the kit's swap. Opt into 2.5D
- * proximity cursor gaze via `gaze`.
+ * A soft, flat familiar head whose eyes, brows and mouth show what it's doing. Renders the kit SVG
+ * through `renderAvatar`; a change of expression plays the kit's swap. Opt into 2.5D proximity
+ * cursor gaze via `gaze`.
  */
 import { computed, ref } from 'vue'
 import { DEFAULT_FAMILIAR_AVATAR } from '@shared/familiar/avatar'
@@ -33,7 +32,6 @@ const props = withDefaults(
     badge?: boolean | 'always'
     /** Draw a crisp circular ring + soft disc backdrop in badge mode. */
     ring?: boolean
-    /** Optional badge backdrop override. */
     backdrop?: AvatarOptions['backdrop']
     /** Enable 2.5D proximity cursor gaze (`true` picks a size-based radius, or pass px). Ignored for badges and sizes < 44px. */
     gaze?: boolean | number

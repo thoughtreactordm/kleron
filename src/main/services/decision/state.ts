@@ -1,8 +1,5 @@
-// decision/state.ts — state serialization, size estimate, head+tail truncation.
-//
-// Jev caps state at ~30–32k tokens (state + questions ≈ 64k). The service
-// enforces the budget client-side rather than trusting the server's size error:
-// Vercel masks `max_tokens_exceeded` as a 503 outage (WS23-1 findings).
+// Jev caps state at about 30–32k tokens (state plus questions about 64k). The service enforces the
+// budget client-side because Vercel masks its size error (`max_tokens_exceeded`) as a 503 outage.
 
 import { CHARS_PER_TOKEN, estimateTokens } from '../../../shared/chatTranscript'
 

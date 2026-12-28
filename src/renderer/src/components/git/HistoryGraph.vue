@@ -63,7 +63,6 @@ const strokes = computed(() =>
 
 const dots = computed(() =>
   props.rows.map((c, row) => {
-    // HEAD is a ring so the checked-out commit reads at a glance.
     const isHead = c.refs.some((r) => r.type === 'head')
     return {
       hash: c.hash,

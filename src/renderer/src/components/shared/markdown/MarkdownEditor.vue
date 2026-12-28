@@ -63,19 +63,16 @@ onMounted(() => {
 
   handle = createEditor({
     parent: container,
-    // A path makes the document registry-backed (shared with any other view on
-    // the same file, and surviving a close/reopen); the kanban card body passes
-    // none and gets a scratch buffer, exactly as it did under the previous engine.
+    // A path makes the document registry-backed, shared with any other view on the same file and
+    // surviving a close/reopen. The kanban card body passes none and gets a scratch buffer.
     path: props.filePath || undefined,
     doc: props.modelValue,
     // Forced rather than derived from the path: a card body has no path at all,
     // and both surfaces are markdown regardless.
     languageId: 'markdown',
     extensions: [
-      // Prose wraps unconditionally here — `editor.wordWrap` governs code, and
-      // the previous engine's options for this component hardcoded `wordWrap: 'on'` for the
-      // same reason. Harmless alongside the settings-driven wrap compartment:
-      // both feed the same facet.
+      // Prose wraps unconditionally here, since `editor.wordWrap` governs code. Harmless alongside
+      // the settings-driven wrap compartment, as both feed the same facet.
       EditorView.lineWrapping,
       props.enableWikiCompletion ? wikiCompletion(() => props.filePath) : [],
       props.extensions,

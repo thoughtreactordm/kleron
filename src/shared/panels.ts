@@ -5,19 +5,15 @@ import type { SettingsSchema } from './settings/types'
 
 export type PanelSlot = 'left' | 'right' | 'bottom' | 'center'
 
-// ── Workspace mode, layout roles, capability policy (WS17) ────────────────
-//
-// Chat's privilege is expressed through a layout *role*, not through the panel
-// id `'chat'` or a static `closeable`/`singleton` flag. A panel's capabilities
-// are derived from (role, mode): what it can do depends on whether it occupies
-// the protected chat zone and which workspace mode is active — nothing else.
+// Chat's privilege comes from a layout role, not the panel id `'chat'` or a static `closeable` or
+// `singleton` flag. A panel's capabilities derive from (role, mode) only: whether it occupies the
+// protected chat zone and which workspace mode is active.
 
 export type WorkspaceMode = 'chat' | 'editor'
 
 /**
- * A group's layout role. `chat-zone` is the single protected role: in Chat Mode
- * exactly one group holds it. Every other group is `standard`. Editor Mode has
- * no `chat-zone` group at all.
+ * A group's layout role. `chat-zone` is the one protected role: in Chat Mode exactly one group
+ * holds it, every other group is `standard`, and Editor Mode has no `chat-zone` group.
  */
 export type LayoutRole = 'chat-zone' | 'standard'
 
@@ -47,12 +43,9 @@ const OPEN_CAPABILITIES: PanelCapabilities = {
 }
 
 /**
- * Capability policy for a panel, derived purely from its layout role and the
- * current workspace mode — never from its id or a static metadata flag.
- *
- * The chat zone is the one protected role: in Chat Mode its occupant cannot be
- * closed, moved, edge-pinned, or popped out, and no foreign panel may stack into
- * its group. Everything else, in either mode, is a standard, fully-mutable panel.
+ * Derived purely from layout role and workspace mode, never from the panel id or a metadata flag.
+ * In Chat Mode the chat zone's occupant can't be closed, moved, edge-pinned or popped out, and no
+ * foreign panel may stack into its group.
  */
 export function panelCapabilities(role: LayoutRole, mode: WorkspaceMode): PanelCapabilities {
   if (role === 'chat-zone' && mode === 'chat') return { ...LOCKED_CAPABILITIES }
@@ -81,19 +74,17 @@ export interface PanelMeta {
   minWidth?: number
   minHeight?: number
   /**
-   * A generic host kind that exists only to keep its `<kind>:<subid>` panel ids
-   * legal for layout restore — never a concrete panel a user spawns or focuses.
-   * Excluded from the add-tab menu and focus/view command seeds. Used by the
-   * `widget` kind (WS3-4): the spawnable entries are seeded per enabled widget
-   * instead (WS3-5).
+   * A generic host kind that exists only so its `<kind>:<subid>` panel ids stay legal for layout
+   * restore, never a panel a user spawns or focuses. Excluded from the add-tab menu and focus
+   * seeds. The `widget` kind uses it; its spawnable entries are seeded per enabled widget.
    */
   internal?: boolean
   /** Search aliases for the add-panel picker (matched alongside the title). */
   keywords?: string[]
   /**
-   * The boolean setting that makes this panel available (WS24-2). Absent means
-   * always available. A panel whose flag resolves false can't be opened, isn't
-   * offered anywhere, and is closed when the flag flips off.
+   * The boolean setting that makes this panel available. Absent means always available. A panel
+   * whose flag resolves false can't be opened, isn't offered anywhere, and is closed when the flag
+   * flips off.
    */
   featureKey?: keyof SettingsSchema
   /**
@@ -283,9 +274,9 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
     singleton: true,
     minHeight: 160
   },
-  // Generic host kind for individual kanban cards docked as Dockview tabs
-  // (`kanbanCard:<taskId>`, WS51-4). Mirrors `widget`: `internal` keeps it out
-  // of the add-tab menu and focus seeds; `multiInstance` legalizes colon ids.
+  // Generic host kind for individual kanban cards docked as Dockview tabs (`kanbanCard:<taskId>`).
+  // Mirrors `widget`: `internal` keeps it out of the add-tab menu and focus seeds; `multiInstance`
+  // legalizes colon ids.
   kanbanCard: {
     id: 'kanbanCard',
     featureKey: 'kanban.enabled',
@@ -297,13 +288,9 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
     internal: true,
     minWidth: 360
   },
-  // Generic host kind for widgets docked as panels (`widget:<widgetId>`). It
-  // exists ONLY so `panelKind('widget:todo') === 'widget'` resolves here and
-  // `referencesUnknownPanel` (layout.ts) does not discard saved layouts that
-  // reference a widget panel. `multiInstance` legalizes the colon-form id; v1
-  // still uses stable `widget:<id>` ids (one panel per widget), not `widget-2`.
-  // `internal` keeps it out of the add-tab menu and focus seeds — spawnable
-  // entries are seeded per enabled widget in WS3-5. No `WidgetPanel.vue` yet.
+  // Host kind for widgets docked as panels (`widget:<widgetId>`). It exists so
+  // `panelKind('widget:todo')` resolves to `widget` and `referencesUnknownPanel` does not discard
+  // saved layouts that reference one. `internal` keeps it out of the add-tab menu and focus seeds.
   widget: {
     id: 'widget',
     featureKey: 'panels.enabled.widget',
@@ -318,9 +305,9 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
 }
 
 /**
- * Whether a panel may be opened given the resolved settings (WS24-2). Resolves
- * the base kind from `<kind>-<n>` / `<kind>:<subid>` ids. Ids with no metadata
- * (dynamic timer panels) are not gated here.
+ * Whether a panel may be opened given the resolved settings. Resolves the base kind from
+ * `<kind>-<n>` / `<kind>:<subid>` ids. Ids with no metadata (dynamic timer panels) are not gated
+ * here.
  */
 export function isPanelAvailable(
   panelId: string,

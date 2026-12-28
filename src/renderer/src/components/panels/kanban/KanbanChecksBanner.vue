@@ -20,10 +20,8 @@
 
 <script setup lang="ts">
 /**
- * The board's one-time "Set up checks" offer (WS43-3, spec-spec-to-ship K24).
- * Offers a 1-click preview when standard manifests auto-detect checks, and falls
- * back to agent-driven `.kleron/checks.json` generation for other projects
- * (e.g. Godot, .NET, custom toolchains, or open-ended folders).
+ * One-time offer to set up checks. Previews a detected `checks.json`; projects with no standard
+ * manifests (Godot, .NET, custom toolchains) can have an agent generate one instead.
  */
 import { computed, ref, watch } from 'vue'
 import type { ChecksSuggestion } from '@shared/checks'

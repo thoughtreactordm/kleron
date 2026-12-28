@@ -176,11 +176,9 @@ describe('FamiliarLibraryView (WS60-6)', () => {
 
     expect(visibleIds()).toEqual(['p-wiki', 's-wiki-a', 's-art-b'])
 
-    // Wikis filter
     await wrapper.find('[data-library-filter="wiki"]').trigger('click')
     expect(visibleIds()).toEqual(['p-wiki', 's-wiki-a'])
 
-    // Artifacts filter
     await wrapper.find('[data-library-filter="artifact"]').trigger('click')
     expect(visibleIds()).toEqual(['s-art-b'])
 
@@ -188,11 +186,9 @@ describe('FamiliarLibraryView (WS60-6)', () => {
     await wrapper.find('[data-library-filter="space"]').trigger('click')
     expect(visibleIds()).toEqual(['s-wiki-a'])
 
-    // Personal filter
     await wrapper.find('[data-library-filter="personal"]').trigger('click')
     expect(visibleIds()).toEqual(['p-wiki'])
 
-    // Back to All + search by tag
     await wrapper.find('[data-library-filter="all"]').trigger('click')
     const input = wrapper.find('input[aria-label="Search library"]')
     await input.setValue('design')
@@ -298,7 +294,6 @@ describe('FamiliarLibraryView (WS60-6)', () => {
     await settle()
     expect(promoteSpy).toHaveBeenCalledWith({ id: 'pw-1', spaceId: 'space-a' })
 
-    // Back returns to list
     await wrapper.find('[data-library-preview-back]').trigger('click')
     await settle()
     expect(wrapper.find('[data-library-item="pw-1"]').exists()).toBe(true)
@@ -345,14 +340,12 @@ describe('FamiliarLibraryView (WS60-6)', () => {
     wrapper = mounted.wrapper
     await settle()
 
-    // Missing badge and one-click cleanup cue are shown for the missing item.
     expect(wrapper.find('[data-library-missing-badge]').exists()).toBe(true)
     await wrapper.find('[data-library-cleanup="item-missing"]').trigger('click')
     await settle()
     expect(removeSpy).toHaveBeenCalledWith({ id: 'item-missing' })
     expect(wrapper.find('[data-library-item="item-missing"]').exists()).toBe(false)
 
-    // Open dropdown menu for the live item and test Pin + Ask Vivi to update.
     await wrapper.find('[data-library-menu="item-live"]').trigger('click')
     await settle()
     const menuEls = [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')]
@@ -367,7 +360,6 @@ describe('FamiliarLibraryView (WS60-6)', () => {
     await settle()
     expect(pinSpy).toHaveBeenCalledWith({ id: 'item-live', pinned: true })
 
-    // Open menu again and click "Ask Vivi to update"
     await wrapper.find('[data-library-menu="item-live"]').trigger('click')
     await settle()
     const menuEls2 = [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')]

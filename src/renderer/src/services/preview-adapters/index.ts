@@ -1,45 +1,6 @@
-// =============================================================================
-// Phase X — Preview Mode — Framework adapter seam (WS-C)
-// =============================================================================
-// The only place Vue-specific (or Astro-specific, or React-specific) logic
-// is permitted to live on the renderer side of WS-C. The store, the
-// composable, and the IPC layer MUST remain framework-agnostic — reviewers
-// should block any PR that threads a framework import into those files.
-//
-// # Why this seam exists
-//
-// Charter §6.4 and §8c lock in framework-agnostic from day one. Phase X v1.0
-// ships the Vue/Vite adapter only, but the seam must be shaped so Astro and
-// React adapters can land at v1.5 as additive registrations — not by
-// rewriting the picker path.
-//
-// # What an adapter does
-//
-// Given a `SelectedElement.source` emitted by the vite-plugin-source-map
-// plugin, an adapter fills in the human-readable `componentName` that the
-// picker HUD and downstream handoff payloads want to show. The plugin may
-// already populate `componentName` in its emitted attribute (Vue SFC
-// parsing case) — when it does, the adapter is a no-op passthrough. When it
-// doesn't (plain path-based lookup), the adapter derives the name from the
-// file path using framework conventions.
-//
-// Adapter resolution is **additive** — `resolveComponentName()` returns the
-// first non-null answer from the registered adapters, or `null` if nothing
-// claims the source. A null result is not an error; the UI just falls back
-// to showing the bare file path.
-//
-// # Registration
-//
-// Adapters register themselves via `registerPreviewAdapter()`. The Vue
-// adapter in `./vue.ts` is registered explicitly by `initPreviewAdapters()`
-// — we don't rely on module-side-effect registration because bundlers may
-// tree-shake unused modules and we want registration to be a deliberate,
-// greppable call site.
-//
-// References:
-//   - WS-C — CDP Bridge & Selection Store §Framework-agnostic from day one
-//   - Phase X Charter §6.4, §8c (framework-agnostic plugin contract)
-// =============================================================================
+// Framework adapter seam: keep the store, composable and IPC framework-agnostic, so framework
+// logic lives only in adapters. Adapters register explicitly via initPreviewAdapters(), not module
+// side effects, because bundlers may tree-shake unused modules.
 
 import type { SelectedElement } from '@shared/preview/types'
 import { vuePreviewAdapter } from './vue'
@@ -52,23 +13,17 @@ import { vuePreviewAdapter } from './vue'
 export type SourceBinding = NonNullable<SelectedElement['source']>
 
 /**
- * Framework adapter contract. Ships with `framework: 'vue'` at v1.0; the
- * shape is stable for Astro and React adapters to slot in at v1.5 without
- * touching the core seam.
- *
- * `resolveComponentName` is async even for the trivial path-based lookup
- * so future adapters that need to read an SFC / JSX file off disk can
- * slot in without a contract bump.
+ * Adapter contract: resolveComponentName is async so future adapters can read SFC or JSX files off
+ * disk without a contract bump. Astro and React adapters are added at v1.5 as additive
+ * registrations.
  */
 export interface PreviewFrameworkAdapter {
   /** Stable identifier. Used only for logging and adapter-registry debugging. */
   readonly framework: 'vue' | 'astro' | 'react'
 
   /**
-   * Cheap predicate — should return true when this adapter wants a chance
-   * to resolve the given binding. Non-exclusive: multiple adapters may
-   * return true for the same source; the registry tries them in
-   * registration order and takes the first non-null answer.
+   * Cheap predicate. Non-exclusive: several adapters may return true for one source, and the
+   * registry tries them in registration order and takes the first non-null name.
    */
   canHandle(source: SourceBinding): boolean
 
@@ -80,10 +35,8 @@ export interface PreviewFrameworkAdapter {
   resolveComponentName(source: SourceBinding): Promise<string | null>
 }
 
-// -----------------------------------------------------------------------------
-// Registry — module-scoped; intentionally not a Pinia store because adapters
-// have no reactive state and this avoids coupling the seam to Vue.
-// -----------------------------------------------------------------------------
+// Module-scoped registry, not a Pinia store: adapters have no reactive state, and this keeps the
+// seam free of Vue coupling.
 
 const adapters: PreviewFrameworkAdapter[] = []
 
@@ -106,26 +59,17 @@ export function clearPreviewAdapters(): void {
 }
 
 /**
- * Snapshot of currently registered adapters. Useful for diagnostics /
- * the "no adapter claimed this source" UI state.
+ * Returns the registered adapters as a read-only type over the live array, not a copy. Useful for
+ * diagnostics and the 'no adapter claimed this source' UI state.
  */
 export function listPreviewAdapters(): readonly PreviewFrameworkAdapter[] {
   return adapters
 }
 
-// -----------------------------------------------------------------------------
-// Resolution
-// -----------------------------------------------------------------------------
-
 /**
- * Resolve a component name for a source binding via the registered adapters.
- *
- * Order of precedence:
- *   1. `source.componentName` if the plugin already populated it — the
- *      plugin is always more authoritative than any post-hoc path lookup.
- *   2. First adapter whose `canHandle()` returns true and `resolveComponentName()`
- *      returns a non-null string.
- *   3. `null` — the UI falls back to showing the bare file path.
+ * Resolves a component name: source.componentName wins if the plugin set it, then the first
+ * adapter whose canHandle() is true and returns a non-null name. Returns null when none does, and
+ * the UI falls back to the bare file path.
  */
 export async function resolveComponentName(source: SourceBinding): Promise<string | null> {
   if (source.componentName) return source.componentName
@@ -138,13 +82,9 @@ export async function resolveComponentName(source: SourceBinding): Promise<strin
 }
 
 /**
- * Convenience: clone a `SelectedElement` with its `source.componentName`
- * filled in by the adapter seam. Used by the store bridge in
- * `usePreview.ts` so the rest of the renderer never has to think about
- * adapter lookup.
- *
- * Returns the original element unchanged if `source` is null or the
- * existing `componentName` is already populated.
+ * Returns the element with source.componentName filled in by the adapter seam, for the
+ * usePreview.ts store bridge. Returns the same element unchanged when source is null or
+ * componentName is already set.
  */
 export async function enrichSelectedElement(element: SelectedElement): Promise<SelectedElement> {
   if (!element.source) return element
@@ -157,18 +97,9 @@ export async function enrichSelectedElement(element: SelectedElement): Promise<S
   }
 }
 
-// -----------------------------------------------------------------------------
-// Initialisation
-// -----------------------------------------------------------------------------
-
 /**
- * Register the v1.0 adapter set (Vue only). Call once during renderer
- * bootstrap — `main.ts` or the `usePreview()` composable are the natural
- * spots. Calling multiple times is a no-op thanks to the dedupe in
- * `registerPreviewAdapter`.
- *
- * Astro / React adapters at v1.5 land here as additional registrations;
- * the rest of this file does not change.
+ * Registers the v1.0 adapter set (Vue only). Call once during renderer bootstrap; repeat calls are
+ * no-ops because registerPreviewAdapter dedupes. Astro and React adapters are added here at v1.5.
  */
 export function initPreviewAdapters(): void {
   registerPreviewAdapter(vuePreviewAdapter)

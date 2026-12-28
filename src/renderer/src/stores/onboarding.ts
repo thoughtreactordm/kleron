@@ -3,18 +3,11 @@ import { reactive, ref } from 'vue'
 import type { ExperienceMode } from '@shared/settings/schema'
 import { useSettingsStore } from './settings'
 
-// ---------------------------------------------------------------------------
-// Onboarding store
-// ---------------------------------------------------------------------------
-// Controls visibility of the first-run onboarding wizard and coordinates the
-// shared state steps need. The `onboarding.completed` settings flag is the
-// source of truth for *whether* the wizard auto-opens; this store only drives
-// the in-session open/close state plus per-step validity and any selections a
-// step wants the wizard to persist on completion.
-// ---------------------------------------------------------------------------
+// The `onboarding.completed` settings flag decides whether the wizard auto-opens. This store only
+// holds the in-session open/close state, per-step validity and the selections a step wants
+// persisted on completion.
 
 export const useOnboardingStore = defineStore('onboarding', () => {
-  /** Whether the onboarding wizard is currently open. */
   const isOpen = ref(false)
 
   /**
@@ -62,7 +55,6 @@ export const useOnboardingStore = defineStore('onboarding', () => {
     isOpen.value = false
   }
 
-  /** Register whether a step currently allows proceeding (gates Next). */
   function setStepValid(key: string, valid: boolean): void {
     stepValidity[key] = valid
   }
@@ -74,8 +66,8 @@ export const useOnboardingStore = defineStore('onboarding', () => {
   }
 
   /**
-   * The WS24 gate: true once an experience mode is picked. Until then it opens the
-   * wizard and returns false, so project opens and Settings route there instead.
+   * The gate: true once an experience mode is picked. Until then it opens the wizard and returns
+   * false, so project opens and Settings route there instead.
    */
   function requireMode(): boolean {
     if (useSettingsStore().mode !== 'unset') return true

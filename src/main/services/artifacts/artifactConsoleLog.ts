@@ -1,25 +1,7 @@
-// =============================================================================
-// artifactConsoleLog — what the artifact's page said, kept for the agent (WS14-9).
-// =============================================================================
-// Half of the self-review loop. A screenshot shows an agent that its layout is
-// wrong; the console tells it *why* — a 404'd CDN script, a TypeError in the
-// first `<script>`, a failed `fetch` the egress policy cancelled.
-//
-// Capture is wired to Electron's `console-message` on the artifact's webContents
-// rather than to CDP `Runtime.consoleAPICalled` (which the card sketched),
-// because of a timing fact: PreviewSessionManager attaches the debugger *after*
-// `loadURL` resolves. An artifact is a static page whose scripts all run during
-// that load, so a CDP subscription would reliably observe nothing at all — the
-// exact silence this card exists to remove. `console-message` binds at
-// `web-contents-created`, before the first byte is loaded, and Chromium routes
-// uncaught exceptions through it as `level: 'error'` alongside console API
-// calls, which covers both halves of the card's requirement.
-//
-// Everything here is bounded. Artifacts are agent-authored pages that can log in
-// a `requestAnimationFrame` loop, and this buffer is read into a model's context
-// window — so entries, per-entry text, and tracked artifacts all have hard caps,
-// and what was dropped is reported rather than hidden.
-// =============================================================================
+// Console capture uses Electron's console-message on the artifact's webContents, not CDP
+// Runtime.consoleAPICalled: PreviewSessionManager attaches the debugger after loadURL, so CDP
+// would miss scripts running during load. Buffers are capped: their text goes into a model's
+// context.
 
 /** Chromium's `console-message` severities, passed through unchanged. */
 export type ArtifactConsoleLevel = 'debug' | 'info' | 'warning' | 'error'
@@ -53,11 +35,9 @@ interface Buffer {
 }
 
 /**
- * Per-artifact console ring buffers.
- *
- * Keyed by artifact id, not by preview-session id: switching versions tears the
- * session down and mounts a fresh one (`ArtifactViewService.open`), and the
- * agent asks about "artifact X", not about whichever session happens to back it.
+ * Per-artifact console ring buffers, keyed by artifact id rather than preview session id:
+ * switching versions mounts a fresh session, and the agent asks about artifact X, not whichever
+ * session backs it.
  */
 class ArtifactConsoleLog {
   private readonly buffers = new Map<string, Buffer>()
@@ -136,10 +116,8 @@ function truncate(text: string): string {
 export const artifactConsoleLog = new ArtifactConsoleLog()
 
 /**
- * Render a snapshot into the compact shape the tool hands the model. Errors and
- * warnings are listed in full ahead of the rest: an agent reviewing its own page
- * cares about what broke, and a chatty `console.log` loop must not push the one
- * TypeError out of the part of the result the model actually reads.
+ * Renders a snapshot for the model. Errors and warnings come first, in full, so a chatty
+ * console.log loop cannot push a TypeError out of the part of the result the model reads.
  */
 export function summarizeConsole(snapshot: ArtifactConsoleSnapshot): {
   errorCount: number

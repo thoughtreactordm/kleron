@@ -1,6 +1,5 @@
-// taskToolPolicy.ts — whether a brand gets Kleron's kleron_task_* checklist
-// tools. Electron-free (the tool handler files are not), so the rule is unit-tested
-// against every adapter descriptor.
+// Electron-free, unlike the tool handler files, so this rule is unit-tested against every adapter
+// descriptor.
 
 import type { AdapterCapabilities } from '../../shared/adapters/types'
 

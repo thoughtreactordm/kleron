@@ -1,15 +1,6 @@
-// stream.ts — provider-agnostic streaming chunk parsers. The core reads the
-// HTTP response body as a byte stream and hands raw text chunks to the
-// provider's `parseStreamChunk()`, which delegates to one of these:
-//
-//   - OpenAI-compatible Server-Sent Events (`data: {json}\n`, `data: [DONE]`)
-//     — the primary path for all three providers (Ollama via its `/v1` shim,
-//     OpenRouter/Kimi natively).
-//   - Ollama-native NDJSON (`{...}\n` per line) — documented fallback for
-//     tool-capable Ollama models whose `/v1` tool support lags (Q1).
-//
-// Both buffer partial lines across network chunks in a StreamState and return a
-// single merged NormalizedDelta per raw chunk.
+// Provider-agnostic chunk parsers. OpenAI-compatible SSE is the primary path (Ollama's /v1 shim,
+// OpenRouter, Kimi); Ollama-native NDJSON is the fallback for tool models whose /v1 tool support
+// lags. Both buffer partial lines across chunks in a StreamState.
 
 import type { ToolCall } from './request'
 
@@ -53,7 +44,10 @@ export interface NormalizedDelta {
 export interface StreamState {
   /** Bytes received but not yet terminated by a newline. */
   buffer: string
-  /** Partial tool_call accumulator keyed by index — assembled by card 3. */
+  /**
+   * Partial tool_call accumulator keyed by index; drained into whole calls once the provider
+   * signals tool calls.
+   */
   toolCallParts: Map<number, { id?: string; name?: string; args: string }>
   /**
    * The turn's `reasoning_details` (OpenRouter / Vercel AI Gateway), merged from
@@ -70,10 +64,9 @@ export function createStreamState(): StreamState {
 const DETAIL_TEXT_FIELDS = ['text', 'summary', 'data'] as const
 
 /**
- * Fold one streamed `reasoning_details` fragment into the turn's list. Fragments
- * of one block share an `index`: their text fields concatenate, and later
- * values (the closing `signature`) win for everything else. A fragment with no
- * index is a whole block.
+ * Folds one streamed `reasoning_details` fragment into the turn's list. Fragments sharing an
+ * `index` concatenate their text fields; later values (the closing `signature`) win for the rest.
+ * A fragment with no index is a whole block.
  */
 function mergeReasoningDetail(state: StreamState, fragment: unknown): void {
   if (!fragment || typeof fragment !== 'object') return
@@ -182,7 +175,6 @@ function takeLines(raw: string, state: StreamState): string[] {
   return lines
 }
 
-/** Parse one raw network chunk of an OpenAI-compatible SSE stream. */
 export function parseOpenAiCompatChunk(raw: string, state: StreamState): NormalizedDelta {
   const merged: NormalizedDelta = {}
   for (const rawLine of takeLines(raw, state)) {
@@ -245,7 +237,6 @@ function chunkCostUsd(obj: OpenAiSseChunk): number | undefined {
   return typeof n === 'number' && Number.isFinite(n) ? n : undefined
 }
 
-/** Parse one raw network chunk of an Ollama-native NDJSON stream (fallback). */
 export function parseOllamaNdjsonChunk(raw: string, state: StreamState): NormalizedDelta {
   const merged: NormalizedDelta = {}
   for (const rawLine of takeLines(raw, state)) {

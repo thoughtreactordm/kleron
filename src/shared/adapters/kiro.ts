@@ -1,18 +1,9 @@
 import { IN_PROCESS_SHELL_GATE, NO_MCP_INJECTION, type KleronAgentAdapter } from './types'
 
 /**
- * Kiro CLI — driven over ACP (`kiro-cli acp --agent-engine=v3`), one persistent
- * process per conversation. ACP is JSON-RPC, so there is no text stream to
- * parse: `src/main/adapters/kiro/` synthesizes StreamEvents directly.
- *
- * The Kleron MCP endpoint is attached as an ACP `mcpServers` entry on
- * `session/new`, not through spawn argv/env, which is why `mcpInjection` is the
- * no-op recipe while `capabilities.mcp` stays `'streamable-http'`.
- *
- * Shell runs client-vended: Kleron advertises `terminal` (and the `fs`
- * capabilities), so Kiro routes `execute_bash` through `terminal/create` and
- * Kleron gates it in-process (WS28-1 locked decision 2, see the
- * `kiro-cli-acp-integration` spec).
+ * Kiro, driven over ACP (`kiro-cli acp --agent-engine=v3`), one process per conversation. MCP
+ * attaches as an ACP `mcpServers` entry, so `mcpInjection` is the no-op recipe. Shell runs
+ * client-vended via `terminal/create`, gated in-process.
  */
 export const KIRO_ADAPTER: KleronAgentAdapter = {
   brand: 'kiro',
@@ -23,8 +14,7 @@ export const KIRO_ADAPTER: KleronAgentAdapter = {
     mcp: 'streamable-http',
     planFlow: 'none',
     multiTurn: 'stream-session',
-    // 'plan' applies only when the live session advertises a `plan` mode;
-    // WS28-9 hides it otherwise.
+    // 'plan' applies only when the live session advertises a plan mode; otherwise it is hidden.
     permissionModes: ['default', 'auto', 'plan'],
     taskSource: 'mcp',
     usesMarkerFallback: false,

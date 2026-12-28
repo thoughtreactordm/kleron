@@ -1,10 +1,6 @@
-// ---------------------------------------------------------------------------
-// wavEncoder — recorded audio Blob → 16 kHz mono 16-bit PCM WAV bytes
-// ---------------------------------------------------------------------------
-//
-// All audio-format work happens here in the renderer via Web Audio, so the
-// main process only ever receives a ready-to-transcribe WAV — no native ffmpeg,
-// identical across every OS. whisper.cpp expects 16 kHz mono PCM.
+// Converts a recorded audio Blob to 16 kHz mono 16-bit PCM WAV, which whisper.cpp expects. All
+// work runs here in the renderer via Web Audio, so main receives a ready WAV with no native
+// ffmpeg, identical on every OS.
 
 const TARGET_SAMPLE_RATE = 16000
 
@@ -21,7 +17,6 @@ async function decodeToMono16k(blob: Blob): Promise<Float32Array> {
     decodeCtx.close()
   }
 
-  // Render through an OfflineAudioContext to resample + downmix to mono 16 kHz.
   const frames = Math.ceil((decoded.duration || 0) * TARGET_SAMPLE_RATE)
   if (frames <= 0) return new Float32Array(0)
 
@@ -34,7 +29,6 @@ async function decodeToMono16k(blob: Blob): Promise<Float32Array> {
   return rendered.getChannelData(0)
 }
 
-/** Pack mono float samples (-1..1) into a 16-bit PCM WAV byte array. */
 function encodeWav(samples: Float32Array, sampleRate: number): Uint8Array {
   const bytesPerSample = 2
   const dataSize = samples.length * bytesPerSample
@@ -45,20 +39,17 @@ function encodeWav(samples: Float32Array, sampleRate: number): Uint8Array {
     for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i))
   }
 
-  // RIFF header
   writeString(0, 'RIFF')
   view.setUint32(4, 36 + dataSize, true)
   writeString(8, 'WAVE')
-  // fmt chunk
   writeString(12, 'fmt ')
-  view.setUint32(16, 16, true) // PCM chunk size
-  view.setUint16(20, 1, true) // audio format = PCM
-  view.setUint16(22, 1, true) // channels = mono
+  view.setUint32(16, 16, true)
+  view.setUint16(20, 1, true)
+  view.setUint16(22, 1, true)
   view.setUint32(24, sampleRate, true)
-  view.setUint32(28, sampleRate * bytesPerSample, true) // byte rate
-  view.setUint16(32, bytesPerSample, true) // block align
-  view.setUint16(34, 16, true) // bits per sample
-  // data chunk
+  view.setUint32(28, sampleRate * bytesPerSample, true)
+  view.setUint16(32, bytesPerSample, true)
+  view.setUint16(34, 16, true)
   writeString(36, 'data')
   view.setUint32(40, dataSize, true)
 
@@ -72,7 +63,6 @@ function encodeWav(samples: Float32Array, sampleRate: number): Uint8Array {
   return new Uint8Array(buffer)
 }
 
-/** Convert a recorded audio Blob into 16 kHz mono 16-bit PCM WAV bytes. */
 export async function blobToWav16k(blob: Blob): Promise<Uint8Array> {
   const mono = await decodeToMono16k(blob)
   return encodeWav(mono, TARGET_SAMPLE_RATE)

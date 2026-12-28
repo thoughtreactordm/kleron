@@ -1,25 +1,7 @@
 /**
- * Ctrl-click (Cmd-click on macOS) a symbol to jump to its definition, plus the
- * underline that advertises the jump while the modifier is held.
- *
- * Three things are worth knowing about the shape of this:
- *
- *   - **The click is stolen, not shared.** CodeMirror's own `mousedown` would
- *     drag the caret to wherever was clicked, which is exactly the position you
- *     are navigating *away* from, so the handler returns true to claim the
- *     event. It only claims clicks `goToDefinitionAt` can act on, so a
- *     plaintext buffer or a diff pane keeps the stock behaviour. Multi-cursor
- *     is not in the way: `createEditor` moves that to Alt, precisely so this
- *     modifier is free.
- *   - **The underline waits for the server.** It marks the word under the
- *     pointer only once a `definition` request has confirmed there is somewhere
- *     to go. An underline that leads to "No definition found" is a worse lie
- *     than no underline at all, and the round trip is already warm from hover.
- *   - **The modifier is tracked at the window, not the content.** The pointer
- *     can rest over an unfocused editor while the key goes down, so keydown and
- *     keyup are listened for globally and gated on the pointer being inside
- *     this view — which is what makes the underline appear without having to
- *     jiggle the mouse first.
+ * Returns true to claim a modifier-click, so CodeMirror doesn't move the caret, but only when
+ * `goToDefinitionAt` can act. The underline waits for a `definition` probe to confirm a target.
+ * Keys are tracked at window level, so no mouse move is needed.
  */
 
 import { isPrimaryModifier } from '@shared/platform'
@@ -38,10 +20,6 @@ import { definitionsAt, goToDefinitionAt } from './navigation'
 export function definitionModifierHeld(event: MouseEvent | KeyboardEvent): boolean {
   return isPrimaryModifier(event)
 }
-
-// ---------------------------------------------------------------------------
-// The underline
-// ---------------------------------------------------------------------------
 
 interface LinkRange {
   from: number
@@ -81,19 +59,15 @@ const linkTheme = EditorView.theme({
   }
 })
 
-// ---------------------------------------------------------------------------
-// The plugin
-// ---------------------------------------------------------------------------
-
 class ClickToDefinition implements PluginValue {
   /** Last pointer position, or null while the pointer is outside this view. */
   private pointer: { x: number; y: number } | null = null
   private held = false
   private link: LinkRange | null = null
   /**
-   * The word last asked about, whatever the answer was. Without it a word the
-   * server has no definition for is re-requested on every pixel of pointer
-   * movement across it, since a negative answer leaves no `link` to compare to.
+   * The word last asked about, whatever the answer. Without it a word with no definition would be
+   * re-requested on every pointer move over it, since a negative answer leaves no `link` to
+   * compare against.
    */
   private probed: LinkRange | null = null
   /** Bumped per probe so a late answer for a word left behind is discarded. */
@@ -106,9 +80,9 @@ class ClickToDefinition implements PluginValue {
   }
 
   update(update: ViewUpdate): void {
-    // The text under the pointer is no longer what was asked about. Only the
-    // memo is dropped: dispatching during an update is forbidden, so the mark
-    // itself maps along and the next pointer or key event settles it.
+    // The text under the pointer changed, so the memo is dropped. Only the memo: dispatching
+    // during an update is forbidden, so the mark maps along and the next pointer or key event
+    // settles it.
     if (update.docChanged) this.probed = null
   }
 
@@ -117,8 +91,6 @@ class ClickToDefinition implements PluginValue {
     window.removeEventListener('keyup', this.onModifier, true)
     window.removeEventListener('blur', this.onWindowBlur)
   }
-
-  // ── DOM events on the editor ──────────────────────────────────────────────
 
   pointerMoved(event: MouseEvent): void {
     this.pointer = { x: event.clientX, y: event.clientY }
@@ -143,8 +115,6 @@ class ClickToDefinition implements PluginValue {
     return jumped
   }
 
-  // ── Modifier tracking ─────────────────────────────────────────────────────
-
   private readonly onModifier = (event: KeyboardEvent): void => {
     if (!this.pointer) return
     this.sync(definitionModifierHeld(event))
@@ -154,8 +124,6 @@ class ClickToDefinition implements PluginValue {
   private readonly onWindowBlur = (): void => {
     this.sync(false)
   }
-
-  // ── The underline state machine ───────────────────────────────────────────
 
   private sync(held: boolean): void {
     this.held = held

@@ -106,7 +106,7 @@
             </div>
           </div>
 
-          <!-- Hand-off (R32): filed, not messaged -->
+          <!-- Hand-off: filed, not messaged. -->
           <div
             class="ms-8 flex items-center gap-2 rounded-md border border-default bg-muted px-2.5 py-1.5"
           >
@@ -125,7 +125,7 @@
             />
           </div>
 
-          <!-- A hard line met (R14): refused in the job, handed back to you -->
+          <!-- A hard line met: refused in the job and handed back to you. -->
           <div
             class="ms-8 flex items-center gap-2 rounded-md border border-warning/30 bg-warning/5 px-2.5 py-1.5"
           >
@@ -150,7 +150,6 @@
             </div>
           </div>
 
-          <!-- You can steer a running job -->
           <div class="max-w-md self-end rounded-lg bg-accented px-3 py-2 text-sm text-default">
             Also keep the width when a tab is popped out and back.
           </div>
@@ -179,7 +178,6 @@
         </div>
       </section>
 
-      <!-- The stuck ending -->
       <section class="flex flex-col overflow-hidden rounded-xl border border-warning/30 bg-default">
         <header class="flex items-center gap-2.5 border-b border-default px-3 py-2">
           <FamiliarAvatar
@@ -234,7 +232,7 @@
           </div>
         </div>
       </section>
-      <!-- After Take over (U14): the same chat, now yours -->
+      <!-- After Take over, it is the same chat, now yours. -->
       <section class="flex flex-col overflow-hidden rounded-xl border border-default bg-default">
         <header class="flex items-center gap-2.5 border-b border-default px-3 py-2">
           <UIcon

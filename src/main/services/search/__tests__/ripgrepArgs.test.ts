@@ -14,7 +14,6 @@ function options(overrides: Partial<SearchStartOptions> = {}): SearchStartOption
   }
 }
 
-/** Values passed to `-g`, in order. */
 function globArgs(args: string[]): string[] {
   const globs: string[] = []
   for (let i = 0; i < args.length; i += 1) {

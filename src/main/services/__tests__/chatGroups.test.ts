@@ -5,7 +5,7 @@ import { join } from 'path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-// Migration 025 & ChatDatabase chat groups (WS57-1).
+// Migration 025 and ChatDatabase chat groups.
 
 const dir = mkdtempSync(join(tmpdir(), 'kleron-chat-groups-'))
 vi.mock('electron', () => ({ app: { getPath: () => dir } }))
@@ -160,7 +160,6 @@ describe('migration 025 and ChatDatabase groups', () => {
     expect(findGroupByName(PROJECT, 'FRONTEND')?.id).toBe(g2.id)
     expect(findGroupByName(PROJECT, 'missing')).toBeNull()
 
-    // Reorder reverses order
     reorderGroups(PROJECT, [g2.id, g1.id])
     expect(listGroups(PROJECT).map((g) => [g.id, g.sortOrder])).toEqual([
       [g2.id, 0],

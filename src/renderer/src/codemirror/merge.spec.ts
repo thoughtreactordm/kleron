@@ -3,10 +3,8 @@ import { Chunk } from '@codemirror/merge'
 import { chunkNear, collapseFor, indexOfChunkAt } from './merge'
 
 /**
- * `MergeView` itself needs real layout measurement, so what is tested here is
- * the logic Kleron adds on top: how a cursor position maps onto a chunk, which
- * is what makes the toolbar's accept/revert buttons act on the change the user
- * means.
+ * MergeView needs real layout, so these tests cover only the logic Kleron adds: mapping a cursor
+ * position to a chunk, which the toolbar's accept and revert buttons depend on.
  */
 
 /** A chunk covering the same offsets on both sides — enough for position logic. */

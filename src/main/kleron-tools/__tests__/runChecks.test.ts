@@ -9,9 +9,9 @@ import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 import { CHECK_DEFAULTS, type CheckDefinition } from '../../../shared/checks'
 import type { ChildProcess } from '../../platform/process'
 
-// kleron_run_checks (WS43-11) against a real CheckRunner running real
-// processes: the caller gets a status per check and the digest, never output,
-// and a run longer than the wait comes back as a runId to wait on.
+// kleron_run_checks against a real CheckRunner running real processes: the caller gets a status
+// per check and the digest, never output, and a run longer than the wait comes back as a runId to
+// wait on.
 
 vi.mock('electron', () => ({
   app: { getPath: () => tmpdir(), getVersion: () => '0.0.0-test' },

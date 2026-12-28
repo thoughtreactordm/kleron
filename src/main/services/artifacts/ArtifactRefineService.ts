@@ -1,26 +1,6 @@
-// =============================================================================
-// ArtifactRefineService — "Refine with…" cross-model regeneration (WS14-11).
-// =============================================================================
-// Hands an existing artifact to any configured model for a revision, whatever
-// agent happens to be driving chat. This is a CALLER, not new infrastructure:
-// dispatch goes through the shared `ExecutorRegistry`, so Local CLI / delegate /
-// Claude cloud / Codex cloud are all reachable on the one run path.
-//
-// Transport is a file, not the model's prose: the run stages a path under
-// `.kleron/tmp/`, asks the model to write the complete revised document there,
-// and ingests that file through `ArtifactStoreService.addVersion` — the same
-// append-only call an agent's own `kleron_create_artifact` makes, so the
-// version switcher and the diff work unchanged. A model that answers in text
-// instead of writing the file still lands, via a fenced-block fallback.
-//
-// Nothing touches the store until a run reaches `done`: a failed, cancelled or
-// empty run leaves the artifact exactly as it was.
-//
-// Electron-free — every dep is injected, so it is unit-testable in a node
-// environment (see [[vitest-no-electron-stub]]). Production wiring lives in
-// `artifactRefineHost.ts`; a lazy `require()` fallback is NOT an option here,
-// since relative requires do not survive the bundle into `out/main/index.js`.
-// =============================================================================
+// Revisions are staged as files under `.kleron/tmp/` and ingested via addVersion, with a fenced
+// block in the reply as fallback. Nothing touches the store until a run reaches `done`.
+// Electron-free: deps are injected, and a lazy require() does not survive the bundle.
 
 import fs from 'fs'
 import path from 'path'
@@ -107,8 +87,6 @@ export class ArtifactRefineService {
     this.deps = deps
   }
 
-  // ── Dependencies ───────────────────────────────────────────────────────────
-
   private get store(): ArtifactRefineStore {
     return this.deps.store
   }
@@ -139,8 +117,6 @@ export class ArtifactRefineService {
     if (this.deps.sleep) return this.deps.sleep(ms)
     return new Promise((resolve) => setTimeout(resolve, ms))
   }
-
-  // ── Public surface ─────────────────────────────────────────────────────────
 
   /** The run in flight for an artifact, if any. Survives a panel re-open. */
   activeRun(artifactId: string): ArtifactRefineRun | null {
@@ -214,8 +190,6 @@ export class ArtifactRefineService {
     }
     return true
   }
-
-  // ── Internals ──────────────────────────────────────────────────────────────
 
   private async execute(
     state: RunState,
@@ -372,8 +346,6 @@ export class ArtifactRefineService {
     this.emit(ARTIFACT_REFINE_CHANNEL, { ...run })
   }
 }
-
-// ── Module helpers ───────────────────────────────────────────────────────────
 
 /**
  * The one-shot prompt. Deliberately prescriptive about the shape of the answer:

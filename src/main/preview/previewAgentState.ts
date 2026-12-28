@@ -1,6 +1,5 @@
-// previewAgentState.ts — which session the agent tools act on, and the honest
-// error when it can't be used (WS18-7, spec D7 / B5 / B8). Electron-free so it
-// is unit-testable; kleron-tools/preview.ts feeds it the manager's list.
+// Which session the agent tools act on, and the honest error when it can't be used. Electron-free so
+// it is unit-testable; kleron-tools/preview.ts feeds it the manager's list.
 
 import type { PreviewSession, PreviewStatus } from '../../shared/preview/preview'
 
@@ -15,10 +14,8 @@ const STATUS_RANK: Record<PreviewStatus, number> = {
 }
 
 /**
- * The one session every agent tool targets: dev-server sessions in the target
- * root (all of them when no folder is open), preferring ready > starting >
- * sleeping, then the most recently active. Replaces the old disagreeing
- * first-ready / first-non-crashed lookups.
+ * The one session every agent tool targets: dev-server sessions in the target root (all of them
+ * when no folder is open), preferring ready > starting > sleeping, then the most recently active.
  */
 export function pickTargetSession(
   sessions: readonly PreviewSession[],

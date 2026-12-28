@@ -8,10 +8,9 @@ import type { OllamaStatus, OllamaInstallCommand } from '@shared/ollamaRegistry'
 const execFileAsync = promisify(execFile)
 
 /**
- * Probes the local machine for Ollama: whether the `ollama` binary is on PATH
- * (and its version), and whether the daemon is currently reachable. Mirrors the
- * PATH-resolution approach in CapabilityService — GUI-launched Electron does
- * not inherit the user's login-shell PATH.
+ * Probes the local machine for Ollama: whether the `ollama` binary is on PATH (and its version),
+ * and whether the daemon is reachable. Uses the login-shell PATH, since GUI-launched Electron does
+ * not inherit the user's.
  */
 export class OllamaDetectService {
   async detect(): Promise<OllamaStatus> {
@@ -55,10 +54,9 @@ export class OllamaDetectService {
 }
 
 /**
- * Returns the platform-appropriate Ollama install command. The renderer drops
- * it into a node-pty terminal tab (so the user sees and authorizes any sudo
- * prompt inline); Windows has no clean one-liner, so it falls back to opening
- * the download page.
+ * Returns the platform's Ollama install command. The renderer drops it into a node-pty terminal so
+ * the user sees and authorizes any sudo prompt inline. Windows has no clean one-liner, so it falls
+ * back to opening the download page.
  */
 export function buildInstallCommand(platform: NodeJS.Platform): OllamaInstallCommand {
   switch (platform) {

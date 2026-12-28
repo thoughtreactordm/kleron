@@ -48,9 +48,8 @@ export function maybeAutoInitKanban(root: string): void {
 }
 
 /**
- * Kanban IPC — thin pass-through to KanbanService (main owns the `.kleron/`
- * store). The renderer never touches the filesystem directly; the future board
- * panel drives the board through these channels.
+ * Thin pass-through to KanbanService: main owns the `.kleron/` store, and the renderer never
+ * touches the filesystem directly.
  */
 export function registerKanbanHandlers(): void {
   handleIpc('kanban:isInitialized', () => kanbanService.isInitialized())
@@ -72,8 +71,8 @@ export function registerKanbanHandlers(): void {
     kanbanService.createCard(input)
   )
 
-  // Moving a card into In Review runs checks in-place when checks.json exists (V11);
-  // while checks are configured, only a passing run releases the binding.
+  // Moving a card into In Review runs checks in-place when checks.json exists; while checks are
+  // configured, only a passing run releases the binding.
   const finishReviewWrite = (
     card: KanbanCard,
     previousStatus: string | undefined,
@@ -100,12 +99,12 @@ export function registerKanbanHandlers(): void {
     return finishReviewWrite(card, previousStatus, root)
   })
 
-  // A stuck chat card's ways out (K49): hint and retry, Take over, To Do.
+  // A stuck chat card's ways out: hint and retry, Take over, To Do.
   handleIpc('checks:verify-stuck', (_event, input: VerifyStuckInput) =>
     verifyFlow.resolveStuck(input)
   )
 
-  // Run chips and the log tab (WS43-11, K27): every run's changes go to the windows.
+  // Run chips and the Checks panel: every run's changes go to the windows.
   checkRunner.subscribe((run) => broadcast('checks:run-changed', summarizeRun(run)))
   checkRunner.subscribeDeleted((payload) => broadcast('checks:run-deleted', payload))
 
@@ -188,8 +187,7 @@ export function registerKanbanHandlers(): void {
     return checkRunner.deleteRun(pmRoot, runId)
   })
 
-  // Per-window pushed live log subscriptions (C11). Chunks are coalesced per window/run
-  // and flushed on a short timer so noisy test runners never flood renderer IPC.
+  // Log chunks are coalesced per window and run, so a noisy test runner can't flood the IPC.
   const LOG_FLUSH_MS = 80
   const LOG_FLUSH_CAP = 64 * 1024
   const logSubs = new Map<number, Map<string, () => void>>()
@@ -294,7 +292,6 @@ export function registerKanbanHandlers(): void {
   // Return the absolute path to a card file so the renderer can open it externally.
   handleIpc('kanban:getCardPath', (_event, taskId: string) => kanbanService.getCardPath(taskId))
 
-  // checks.json setup (WS43-3): the board banner's suggestion, accept and dismiss.
   handleIpc('kanban:getChecksSuggestion', (_event, opts?: { ignoreDismissed?: boolean }) => {
     const root = getPmRoot()
     if (!root) return null
@@ -321,7 +318,6 @@ export function registerKanbanHandlers(): void {
     }
   })
 
-  // Local / gitignored board (WS50-2, spec-kanban-v2 V6): status probe, opt-in migration, dismiss.
   handleIpc('kanban:getStorageStatus', async () => {
     const root = getPmRoot()
     if (!root) {

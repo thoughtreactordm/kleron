@@ -1,11 +1,6 @@
-// ---------------------------------------------------------------------------
-// Keyboard-shortcut matching & recording
-// ---------------------------------------------------------------------------
-// Single source of truth for turning KeyboardEvents into bindings and matching
-// them against underscore-notation shortcuts (`ctrl_shift_p`, `raw_ctrl_\``,
-// `alt_arrowleft`). Shared across App capture/bubble dispatch, panel-scoped
-// handlers, and Settings → Keyboard Shortcuts recording.
-// ---------------------------------------------------------------------------
+// Turns KeyboardEvents into bindings and matches them against underscore-notation shortcuts
+// (`ctrl_shift_p`, `raw_ctrl_\``, `alt_arrowleft`). Shared by App capture and bubble dispatch,
+// panel handlers and Settings → Keyboard Shortcuts recording.
 
 import { isMac } from '@shared/platform'
 import { parseShortcutSegment } from '@shared/shortcuts'
@@ -40,12 +35,10 @@ export function keyFromCode(code: string): string {
   return map[c] ?? c
 }
 
-/** True when the event is a bare modifier keydown (Shift, Control, Alt, Meta). */
 export function isModifierOnlyEvent(e: KeyboardEvent): boolean {
   return MODIFIER_KEYS.has(e.key.toLowerCase())
 }
 
-/** True when `target` is a text input/textarea/contentEditable that consumes plain typing. */
 export function isTextInputTarget(target: EventTarget | null): boolean {
   const el = target as HTMLElement | null
   if (!el) return false
@@ -63,15 +56,9 @@ function normalizeEventKey(e: KeyboardEvent): string {
 }
 
 /**
- * Convert a `KeyboardEvent` to our canonical single-segment binding grammar
- * (`ctrl`, `raw_ctrl`, `alt`, `shift`, plus key), or `''` for bare modifiers.
- *
- * - On macOS: `Cmd` (`metaKey`) records as `'ctrl'` (the primary modifier);
- *   physical `Control` (`ctrlKey`) records as `'raw_ctrl'`.
- * - On Windows/Linux: `Ctrl` (`ctrlKey`) records as `'ctrl'`.
- * - When `Alt` or `Shift` is held, resolves through `e.code` when present so
- *   macOS Option dead keys (`π`/`≠`/`Dead`) and Shift-shifted punctuation
- *   (`{`/`}`) produce stable bindings that match `matchesNuxtShortcut`.
+ * Converts a KeyboardEvent to one binding segment (`ctrl`, `raw_ctrl`, `alt`, `shift`, plus key),
+ * or `''` for bare modifiers. On macOS Cmd records as `ctrl` and Control as `raw_ctrl`. With Alt
+ * or Shift held it reads `e.code`, so Option dead keys and shifted punctuation stay stable.
  */
 export function keyboardEventToBinding(e: KeyboardEvent): string {
   const rawKey = normalizeEventKey(e)
@@ -98,7 +85,6 @@ export function keyboardEventToBinding(e: KeyboardEvent): string {
   return parts.join('_')
 }
 
-/** True when `e` matches a single-key `shortcut` (`ctrl_shift_p`, `raw_ctrl_\``). */
 export function matchesNuxtShortcut(e: KeyboardEvent, shortcut: string): boolean {
   if (!shortcut || shortcut.includes(' ')) return false
   const parsed = parseShortcutSegment(shortcut)

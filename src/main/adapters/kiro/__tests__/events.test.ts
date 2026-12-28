@@ -346,8 +346,7 @@ describe('normalizeKiroUpdate', () => {
     ]) {
       expect(normalizeKiroUpdate(update(u), state, ctx)).toEqual([])
     }
-    // Since the composer surface landed, an (empty) command list is an
-    // agent:commands clear, not a drop.
+    // An (empty) command list is an agent:commands clear, not a drop.
     expect(
       normalizeKiroUpdate(
         update({ sessionUpdate: 'available_commands_update', availableCommands: [] }),

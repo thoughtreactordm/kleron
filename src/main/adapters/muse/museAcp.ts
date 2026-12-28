@@ -1,25 +1,7 @@
 /**
- * Muse's `muse acp` server as Kleron sees it for one-shot use: the spawn, the
- * `initialize` → `session/new` handshake (no `authenticate` — chat never sends
- * one either; Muse's stored `muse login` is its own), model/mode selection
- * from `configOptions`, and the permission answer. The delegate runner
- * (`services/delegate/museRunner.ts`) and the model catalog (`museCatalog.ts`)
- * use the handshake; the chat (`museChat.ts`) runs the same steps inside
- * `AcpChatSession`.
- *
- * Contract: the probe recorded in `museChat.ts` (Muse 1.4.28): Muse reads,
- * edits and runs commands itself and never calls `fs/*`, its tool calls repeat
- * their name in a non-standard `name` field, and its ACP modes are approval
- * modes. Electron-free so vitest reaches it.
- *
- * Auth (Step 4 probe, 2026-12-16, Muse 1.5.0): `initialize` advertises
- * `authMethods: [{id: "muse-login", name: "Log in to Muse", description:
- * "Sign in with a device code shown in your browser."}]`, but Kleron never
- * sends `authenticate`; signed-out is detected from stderr
- * ({@link isMuseSignInFailure}) and surfaces as `MuseStartError` kind
- * `auth` with the `muse login` remedy. What `session/new` or
- * `authenticate` return while signed out was not probed (probing needs a
- * signed-out Muse), so no device-code UI is built on speculation.
+ * Muse's muse acp one-shot handshake: spawn, initialize, session/new, model and mode choice, and
+ * the permission answer. Kleron never sends authenticate; a signed-out Muse is detected from
+ * stderr and raised as MuseStartError kind auth. Stays Electron-free for vitest.
  */
 import {
   client,
@@ -127,13 +109,11 @@ export interface MuseSessionOptions {
   clientVersion?: string
 }
 
-/** A live `muse acp` session from {@link openMuseSession}. */
 export interface MuseApiSession {
   proc: AcpProcess
   conn: ClientConnection
   sessionId: string
   session: NewSessionResponse
-  /** Close the connection and end the process. */
   close(): Promise<void>
 }
 

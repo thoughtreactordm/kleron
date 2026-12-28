@@ -3,7 +3,6 @@ import { splitFrontmatter } from './frontmatter'
 
 export interface MarkdownHeading {
   text: string
-  /** 1–6. */
   level: number
   /** 1-based line in the whole file, frontmatter included. */
   line: number

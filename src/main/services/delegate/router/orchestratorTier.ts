@@ -1,6 +1,5 @@
-// orchestratorTier.ts — which tier is the agent calling `kleron_delegate`?
-// The peer cap keeps auto-routing one tier below it, so a Sonnet orchestrator
-// never auto-delegates to another Sonnet-class model.
+// Which tier the agent calling `kleron_delegate` is on. The peer cap keeps auto-routing one tier
+// below it, so a Sonnet orchestrator never auto-delegates to another Sonnet-class model.
 
 import { TIERS, type Tier, type TierLadder } from '../../../../shared/delegate/route'
 

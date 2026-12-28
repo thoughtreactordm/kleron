@@ -3,10 +3,9 @@
     id="terminal-panel"
     class="flex flex-col h-full overflow-hidden bg-elevated dark:bg-neutral-950/40 font-mono text-sm"
   >
-    <!-- The strip draws the line; the tablist inside holds terminal tabs only.
-         New terminal, the active tab's remote control, the group tools and
-         Close pane sit beside it, not in it: a tablist may only own tabs, and
-         nothing focusable may sit inside a tab. -->
+    <!-- The strip draws the line; the tablist holds terminal tabs only. New terminal, the active
+         tab's remote control, the group tools and Close pane sit beside it, because a tablist may
+         only own tabs and nothing focusable may sit inside a tab. -->
     <!-- eslint-disable-next-line kleron-a11y/no-static-element-interactions -- drop zone only -->
     <div
       v-if="pane && pane.tabs.length > 0"
@@ -14,12 +13,9 @@
       @dragover="onTabBarDragOver"
       @drop="onTabBarDrop"
     >
-      <!--
-        `activation-mode="manual"`: Reka selects a tab on focus by default, which
-        lets a stray focus on the strip switch the running terminal out from under
-        the user. Click and enter/space select regardless of the mode. F2 renames
-        and Delete closes the focused tab.
-      -->
+      <!-- `activation-mode="manual"`: Reka selects a tab on focus by default, which lets a stray
+           focus on the strip switch the running terminal out from under the user. Click and
+           enter/space select regardless of the mode. F2 renames and Delete closes the focused tab. -->
       <UTabs
         :items="tabItems"
         :model-value="pane.activeTabId ?? undefined"
@@ -113,11 +109,9 @@
       </div>
     </div>
 
-    <!-- Persistent terminal containers — rendered OUTSIDE UTabs (content=false)
-         so each xterm container is always a normal element in this component's
-         DOM, never subject to how UTabs lazily mounts per-item content slots
-         (which left every tab after the first with no container). Only the
-         pane's active tab is shown; the rest stay mounted but display:none. -->
+    <!-- Terminal containers render OUTSIDE UTabs (content=false): UTabs lazily mounts per-item
+         slots, which left every tab after the first with no container. Only the pane's active tab is
+         shown; the rest stay mounted with display:none. -->
     <div
       v-if="pane && pane.tabs.length > 0"
       class="flex-1 min-h-0 relative"
@@ -241,8 +235,8 @@ function onTabDeleteKey(e: KeyboardEvent): void {
 }
 
 function handleNewTerminal(): void {
-  // Opens in the active repo (per terminal.defaultCwd) and stays pending so the
-  // cwd is retargetable before the shell starts (WS19-14).
+  // Opens in the active repo (per terminal.defaultCwd) and stays pending so the cwd is
+  // retargetable before the shell starts.
   const cwd = terminalStore.resolveNewTerminalCwd()
   // Ensure the new tab opens in this pane by activating it first
   terminalStore.setActivePane(props.groupId, props.paneId)
@@ -285,8 +279,6 @@ function showRemoteControl(tabId: string): void {
 function onTabSelect(value: string | number): void {
   terminalStore.setActive(String(value))
 }
-
-// ── Tab drag-and-drop (move a tab between panes/panels, PTY kept alive) ──────
 
 function onTabDragStart(e: DragEvent, tabId: string): void {
   if (!e.dataTransfer) return

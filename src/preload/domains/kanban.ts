@@ -29,10 +29,9 @@ import type {
 } from '@shared/trackers'
 
 export const kanbanApi = {
-  // Jev decisions (WS23-3): one sample decision, all transports in order or just one.
+  // Jev decisions: one sample decision, sent to all transports in order or to just one.
   decisionTest: (transport?: DecisionTransportId) => invokeIpc('decision:test', transport),
 
-  // Kanban store (0.9 — .kleron/ project data layer)
   kanbanIsInitialized: () => invokeIpc('kanban:isInitialized'),
   kanbanInit: (options?: KanbanInitOptions) => invokeIpc('kanban:init', options),
   kanbanGetBoard: (root?: string) => invokeIpc('kanban:getBoard', root),
@@ -56,12 +55,11 @@ export const kanbanApi = {
   onKanbanChanged: (callback: (tag?: SpaceTag) => void): (() => void) =>
     onIpc('kanban:changed', callback),
 
-  // Verify flow (WS43-9): a chat card's bounce or stuck choices, and its ways out.
+  // Verify flow: a chat card's bounce or stuck choices, and its ways out.
   onVerifyChat: (callback: (event: VerifyChatEvent) => void): (() => void) =>
     onIpc('checks:verify-chat', callback),
   verifyStuckAction: (input: VerifyStuckInput) => invokeIpc('checks:verify-stuck', input),
 
-  // Checks panel, run chips & pushed live logs (WS43-11, WS70-5, C9-C11).
   checksRun: (start: CheckRunStart) => invokeIpc('checks:run', start),
   checksLatest: (pmRoot: string, dir: string | null) => invokeIpc('checks:latest', pmRoot, dir),
   checksCancel: (pmRoot: string, runId: string, opts?: CheckCancelOptions) =>
@@ -81,7 +79,7 @@ export const kanbanApi = {
   onCheckLogChunk: (callback: (payload: CheckLogChunk) => void): (() => void) =>
     onIpc('checks:log-chunk', callback),
 
-  // Workstreams (Phase W — .kleron/workstreams.json registry)
+  // Workstream registry in `.kleron/workstreams.json`.
   workstreamGetSnapshot: () => invokeIpc('workstream:getSnapshot'),
   workstreamList: () => invokeIpc('workstream:list'),
   workstreamGet: (tag: string) => invokeIpc('workstream:get', tag),
@@ -98,7 +96,7 @@ export const kanbanApi = {
   onWorkstreamsChanged: (callback: (tag?: SpaceTag) => void): (() => void) =>
     onIpc('workstreams:changed', callback),
 
-  // External trackers (WS50-8 — pull-only Jira / GitHub / Linear / Link-only)
+  // External trackers, pull-only: Jira, GitHub, Linear and link-only.
   trackerParseUrl: (url: string) => invokeIpc('tracker:parseUrl', url),
   trackerSearch: (provider: TrackerProvider, query: string) =>
     invokeIpc('tracker:search', provider, query),

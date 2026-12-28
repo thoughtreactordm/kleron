@@ -12,15 +12,10 @@ import type { Project } from '../types'
 const DECLINED_KEY = 'gitInitDeclined'
 
 /**
- * Forced isolation on non-git projects (WS24-12). With FAFO disallowed every
- * chat runs in a worktree, and worktrees need git. On open, a plain folder gets
- * a one-time offer to initialize. Declining still opens the project, but chat
- * sends stay blocked until git is initialized. Nothing ever silently falls back
- * to running in the project root.
- *
- * Only the project (PM) root is checked: multi-folder workspaces are gated off
- * wherever FAFO is disallowed by default (Lite), and a send into any other
- * non-git folder still fails closed in `resolveStreamCwd`.
+ * Non-git projects: with FAFO disallowed, every chat runs in a worktree, which needs git.
+ * Declining the init offer still opens the project, but sends stay blocked. Nothing falls back to
+ * the project root; only the PM root is checked here, and `resolveStreamCwd` fails closed
+ * elsewhere.
  */
 export const useProjectGitStore = defineStore('projectGit', () => {
   const appStore = useAppStore()

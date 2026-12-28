@@ -5,9 +5,9 @@ import CommandPalette from '@renderer/components/CommandPalette.vue'
 import { useCommandRegistry } from '@renderer/composables/useCommandRegistry'
 import { mountInApp, press, settle, stubWindowApi } from '@renderer/__tests__/mount'
 
-// The palette is a named modal dialog around a named listbox (WS49-1), driven
-// from its search input: a prefix picks the scope, arrows move the highlight,
-// Enter runs the highlighted item and Escape closes.
+// The palette is a named modal dialog around a named listbox, driven from its search input: a
+// prefix picks the scope, arrows move the highlight, Enter runs the highlighted item and Escape
+// closes.
 
 describe('CommandPalette', () => {
   let wrapper: VueWrapper

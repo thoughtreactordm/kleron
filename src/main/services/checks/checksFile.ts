@@ -1,11 +1,6 @@
-// =============================================================================
-// checks.json loader (WS43-3, spec-spec-to-ship §v1 F, K24)
-// =============================================================================
-// Reads `<pmRoot>/.kleron/checks.json` per call, so an edit applies on the
-// next read without a restart. The KanbanWatcher already watches `.kleron/`,
-// so a change to this file refreshes the board snapshot that carries its
-// state. Electron-free so the runner and tests can import it.
-// =============================================================================
+// Reads <pmRoot>/.kleron/checks.json on every call, so an edit applies without a restart.
+// KanbanWatcher already watches .kleron/, so a change refreshes the board snapshot. Electron-free
+// so the runner and tests can import it.
 
 import fs from 'fs'
 import path from 'path'
@@ -28,12 +23,11 @@ export function checksFilePath(root: string): string {
   return path.join(root, KLERON_DIR, CHECKS_FILE)
 }
 
-/** True when the project has a `checks.json`, valid or not (K45 keys the Verify column on this). */
+/** True when the project has a checks.json, valid or not; the Verify column keys on this. */
 export function hasChecksFile(root: string): boolean {
   return fs.existsSync(checksFilePath(root))
 }
 
-/** Load and validate the project's checks. */
 export function readChecks(root: string): ChecksState {
   let text: string
   try {

@@ -6,8 +6,8 @@ import { useProjectLifecycle } from '@renderer/composables/useProjectLifecycle'
 import { shownSpaceId } from '@renderer/composables/spaceScope'
 import type { ConversationSummary } from '@shared/chatDb'
 
-// The Hub chat keeps its own db, list and focus (spec-hub), whether or not a
-// space is open behind it, and going Hub ↔ space leaves each chat where it was.
+// The Hub chat keeps its own db, list and focus, whether or not a space is open behind it, and
+// going Hub to space leaves each chat where it was.
 
 const summary = (id: string): ConversationSummary =>
   ({ id, title: id, pinned: false, updatedAt: 1, messageCount: 0 }) as ConversationSummary

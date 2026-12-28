@@ -1,11 +1,7 @@
 /**
- * WS31-3/WS31-18: only the Muse delta of stale-model recovery stays here —
- * the stale id and a literal `'auto'` are never sent to Muse (unlike Kiro,
- * which sends then corrects), the fallback lands on the first offered
- * model, and a late-arriving model list still never sends the stale id.
- * Generic warn-once/log-once/happy-path coverage lives once in
- * KiroAcpSession.test.ts ('model and effort'). Session/fake wiring comes
- * from the shared `sessionHarness.ts`.
+ * Only the Muse delta of stale-model recovery is tested here: the stale id and a literal `'auto'`
+ * are never sent to Muse (unlike Kiro, which sends then corrects), the fallback lands on the first
+ * offered model, and a late model list never gets the stale id.
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import type { FixtureEntry } from '../../kiro/__tests__/fixtures'
@@ -99,10 +95,9 @@ afterEach(async () => {
 
 describe('Muse stale-model delta (WS31-18)', () => {
   it('never sends the stale id or a literal auto to Muse; falls back to the first offered model', async () => {
-    // No catalog default dep and no models.currentModelId: the preference
-    // chain reaches 'auto', which models.includes('auto') rejects (Muse
-    // never offers a model id `auto`), so the first offered model wins.
-    // Generic warn-once/log-once coverage lives in KiroAcpSession.test.ts.
+    // No catalog default and no models.currentModelId: the preference chain reaches `'auto'`,
+    // which `models.includes` rejects (Muse never offers a model id auto), so the first offered
+    // model wins.
     const h = (current = createMuseHarness(entries({})))
     await h.session.start({
       conversationId: 'c4',

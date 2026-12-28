@@ -73,7 +73,7 @@
           }"
         >
           <template #item-leading="{ item: raw }">
-            <!-- Lets a middle-click find its row (Q5); the palette renders no item attrs. -->
+            <!-- Lets a middle-click find its row; the palette renders no item attrs. -->
             <span
               v-if="deckItem(raw).aux"
               hidden
@@ -150,17 +150,10 @@
 
 <script setup lang="ts" generic="T">
 /**
- * A panel's Scope Deck: the Kanban deck's popover switcher, for the panels that
- * open things (Editor, Wiki, Artifacts, Media). With an empty query it shows
- * the panel's recent groups (numbered 1–9 for quick pick) and its "new"
- * actions; typing searches everything the panel can open. Each panel supplies
- * its own entries — the same `RecentGroup` rows its empty state draws — and
- * handles `open`. A panel lists `items` only while the deck is open (bind
- * `v-model:open`), since a listing can stat the whole project.
- *
- * Header triggers join the sheet like a tab; `cta` is the empty state's
- * primary button. Either way a command or shortcut opens it through
- * `requestScopeDeck(deckId)`.
+ * Popover switcher for panels that open things. With an empty query it shows recent groups
+ * (quick-pick 1–9) and new actions; typing searches everything the panel can open. Lists items
+ * only while open (bind v-model:open), since listing can stat the whole project. Commands open it
+ * via requestScopeDeck(deckId).
  */
 import { computed, ref, watch, type ComponentPublicInstance } from 'vue'
 import type { CommandPaletteGroup, CommandPaletteItem } from '@nuxt/ui'
@@ -179,7 +172,7 @@ interface DeckItem extends CommandPaletteItem {
   number?: number
   stamp?: string | number
   action: () => void
-  /** Middle-click on an entry row (Q5); actions have none. */
+  /** Middle-click on an entry row; actions have none. */
   aux?: (intent: OpenIntent) => void
 }
 
@@ -229,8 +222,8 @@ const props = withDefaults(
 )
 
 /**
- * `intent` is set for a middle-click (Q5): a plain one opens like a pick,
- * reusing a panel; with Shift the panel should open the entry in a new panel.
+ * `intent` is set for a middle-click: a plain one opens like a pick, reusing a panel; with Shift
+ * the panel should open the entry in a new panel.
  */
 const emit = defineEmits<{ open: [value: T, intent?: OpenIntent] }>()
 

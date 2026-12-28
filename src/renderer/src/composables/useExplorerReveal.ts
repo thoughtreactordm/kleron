@@ -16,7 +16,6 @@ export function isLiveReveal(
   return target !== null && Date.now() - target.at < REVEAL_WINDOW_MS
 }
 
-/** Show the Explorer panel and reveal `path` in its tree. */
 export function revealInExplorer(path: string): void {
   useLayoutStore().ensurePanel('explorer')
   explorerRevealTarget.value = { path: path.replace(/\\/g, '/'), at: Date.now() }

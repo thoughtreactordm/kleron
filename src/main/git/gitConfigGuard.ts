@@ -1,17 +1,6 @@
-// git/gitConfigGuard.ts — undo git settings a sandboxed agent planted to run
-// commands outside its sandbox (spec-agent-sandboxing S9).
-//
-// A sandboxed Codex must write the repo's git dirs to commit at all, and Codex
-// can't keep `.git/config` or `.git/hooks` read-only while it does. A command
-// key planted there (`core.fsmonitor`, `core.hooksPath`, a filter driver, a
-// hook script) runs unsandboxed the next time you or Kleron run git. So Kleron
-// snapshots those settings before the turn and puts them back after it.
-//
-// Key-level, not file-level: only keys that make git run a command are
-// restored. Everything else a turn or Kleron itself changes meanwhile
-// (upstream tracking, `extensions.worktreeConfig`, `user.email`) stays, so
-// nothing written for a legitimate reason is lost. A config file the turn
-// deleted outright comes back whole. Electron-free.
+// Codex can't keep `.git/config` or hooks read-only while it commits, so git settings and hooks
+// that run commands are snapshotted before a turn and restored after. Key-level, not file-level, so
+// other changes stay; a config file the turn deleted comes back whole. Electron-free.
 
 import { execFile } from '../platform/process'
 import fs from 'fs/promises'

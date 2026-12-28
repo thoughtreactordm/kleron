@@ -25,7 +25,6 @@ describe('deriveWidgetGrants (deny by default)', () => {
     expect(g.has('fs.read')).toBe(true)
     expect(g.has('fs.write')).toBe(true)
     expect(g.has('fs.list')).toBe(true)
-    // Not settings or shell.
     expect(g.has('settings.get')).toBe(false)
     expect(g.has('shell.openExternal')).toBe(false)
   })
@@ -70,7 +69,6 @@ describe('capability allowlists', () => {
   it('settings.read is restricted to non-sensitive keys', () => {
     expect(isSafeWidgetSetting('appearance.colorMode')).toBe(true)
     expect(isSafeWidgetSetting('editor.fontSize')).toBe(true)
-    // No secrets / paths / MCP.
     expect(isSafeWidgetSetting('chat.defaultModel')).toBe(false)
     expect(isSafeWidgetSetting('mcp.servers')).toBe(false)
     expect(isSafeWidgetSetting('openrouter.apiKey')).toBe(false)
@@ -278,10 +276,8 @@ describe('v3 grants, approval escalation & risk tiers (WS55-1)', () => {
     const baseBackend = { entry: 'server.js', runtime: 'node' as const, mcp: false }
     const approved = widgetPermissionList(basePerms, baseBackend)
 
-    // Unchanged stays approved
     expect(checkWidgetApproval(basePerms, approved, baseBackend)).toEqual({ state: 'approved' })
 
-    // Escalating maxTier triggers re-approval
     const tierUp = checkWidgetApproval(
       { ...basePerms, 'delegate.run': { maxTier: 'cheap' } },
       approved,
@@ -289,18 +285,15 @@ describe('v3 grants, approval escalation & risk tiers (WS55-1)', () => {
     )
     expect(tierUp.state).toBe('expanded')
 
-    // Switching runtime triggers re-approval
     const runtimeSwitch = checkWidgetApproval(basePerms, approved, {
       ...baseBackend,
       runtime: 'system-node'
     })
     expect(runtimeSwitch.state).toBe('expanded')
 
-    // Enabling MCP triggers re-approval
     const mcpOn = checkWidgetApproval(basePerms, approved, { ...baseBackend, mcp: true })
     expect(mcpOn.state).toBe('expanded')
 
-    // Changing backend entry triggers re-approval
     const entryChange = checkWidgetApproval(basePerms, approved, {
       ...baseBackend,
       entry: 'other.js'

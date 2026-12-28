@@ -8,11 +8,9 @@ export type PaletteMode = 'file' | 'command' | 'terminal' | 'chat' | 'wiki' | 'k
 export type PaletteItem = CommandPaletteItem
 export type PaletteGroup = CommandPaletteGroup<PaletteItem>
 
-/** What the palette shell hands every mode provider. */
 export interface PaletteContext {
   /** The open project's path, if any. Recents are keyed by it. */
   projectPath: () => string | undefined
-  /** The palette's search box. */
   searchTerm: Ref<string>
   /**
    * Close the palette. `handOffFocus` marks that the action is moving the caret

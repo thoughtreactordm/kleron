@@ -20,7 +20,7 @@ export interface CommandMode {
 export function useCommandMode(ctx: PaletteContext, git: GitMode): CommandMode {
   const { commands } = useCommandRegistry()
   const layoutStore = useLayoutStore()
-  // Commands for turned-off panels and Editor Mode aren't offered (WS24-2/3).
+  // Commands for turned-off panels and Editor Mode aren't offered.
   const offeredCommands = computed(() =>
     commands.value.filter((cmd) => layoutStore.isCommandOffered(cmd.id))
   )
@@ -81,7 +81,6 @@ export function useCommandMode(ctx: PaletteContext, git: GitMode): CommandMode {
 
     const result: PaletteGroup[] = []
 
-    // Show recent commands when query is empty
     if (!query) {
       const cmdMap = new Map(offeredCommands.value.map((c) => [c.id, c]))
       const recentItems = getRecents(ctx.projectPath(), 'command')

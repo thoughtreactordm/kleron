@@ -6,8 +6,8 @@ import type { ToolGateCall, ToolGateVerdict } from '../../../../shared/permissio
 import { hardLineVerdict, type HardLines } from '../hardLines'
 import { parseDeleteTarget, parsePostTarget, postCommand } from '../squadAsks'
 
-// WS37-4: the four things that wait for you (spec-familiar-squad §6.2, R14),
-// on the same gate as the hard lines, read with the shell and git parsers.
+// The four things that wait for you, on the same gate as the hard lines, read with the shell and
+// git parsers.
 
 let tmp: string
 let wt: string

@@ -1,7 +1,6 @@
-// utils/streamingMarkdown.ts — splits streaming markdown into stable blocks so
-// prose streams live while complex layout blocks (GFM tables, fenced code
-// blocks, blockquotes/callouts) hold off with a compact placeholder until
-// complete, then fade in once without layout thrash.
+// Splits streaming markdown into stable blocks so prose streams live while complex blocks (GFM
+// tables, fenced code, blockquotes and callouts) hold a compact placeholder until complete, then
+// fade in once without layout thrash.
 
 export type StreamingBlockKind = 'prose' | 'table' | 'code' | 'blockquote' | 'details'
 
@@ -168,13 +167,9 @@ function isFenceClose(line: string, ch: string, minLen: number): boolean {
 }
 
 /**
- * Split markdown into an ordered list of prose and complex blocks (fenced code
- * blocks, GFM tables, blockquotes/callouts).
- *
- * When `streaming` is `true`, an incomplete complex block at the tail is marked
- * `closed: false` with a `pending` placeholder descriptor so callers can avoid
- * rendering partial tables/fences/blockquotes until they close. When `streaming`
- * is `false`, every block is marked `closed: true`.
+ * When `streaming` is true, an incomplete complex block at the tail is marked `closed: false` with
+ * a `pending` placeholder, so partial tables, fences and blockquotes are not rendered. When false,
+ * every block is `closed: true`.
  */
 export function splitStreamingMarkdown(text: string, streaming: boolean): StreamingMarkdownBlock[] {
   if (!text) return []
@@ -223,7 +218,6 @@ export function splitStreamingMarkdown(text: string, streaming: boolean): Stream
       let summary = SUMMARY_INLINE_RE.exec(afterFirstOpen)?.[1]?.trim() || undefined
 
       if (DETAILS_CLOSE_RE.test(afterFirstOpen)) {
-        // Single-line `<details>...</details>`
         if (!streaming || line.hasNewline) {
           closed = true
         }
@@ -297,7 +291,6 @@ export function splitStreamingMarkdown(text: string, streaming: boolean): Stream
       continue
     }
 
-    // 1. Fenced code block (top-level: column 0, or indented 0-3 outside a list)
     const fence = isFenceOpen(line.text)
     if (fence && (fence.indent === 0 || !prevWasList)) {
       flushProse(true)
@@ -337,7 +330,6 @@ export function splitStreamingMarkdown(text: string, streaming: boolean): Stream
       continue
     }
 
-    // 2. GFM pipe table (leading `|`, or header containing `|` followed by delimiter row)
     const startsWithPipe = LEADING_PIPE_RE.test(line.text)
     const hasHeaderPipe = startsWithPipe || UNESCAPED_PIPE_RE.test(line.text)
     const nextLine = idx + 1 < lines.length ? lines[idx + 1] : null
@@ -409,7 +401,6 @@ export function splitStreamingMarkdown(text: string, streaming: boolean): Stream
       continue
     }
 
-    // 3. Blockquote / callout (`> ...`)
     if (BLOCKQUOTE_RE.test(line.text)) {
       flushProse(true)
       const blockStart = line.start
@@ -451,7 +442,6 @@ export function splitStreamingMarkdown(text: string, streaming: boolean): Stream
       continue
     }
 
-    // 4. Normal prose line
     pushProseLine(line)
     idx++
   }

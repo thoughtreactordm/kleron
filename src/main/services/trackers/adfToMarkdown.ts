@@ -1,10 +1,5 @@
-// =============================================================================
-// Jira ADF (Atlassian Document Format) & Server/DC Wiki Markup -> Markdown
-// =============================================================================
-// Pure, Electron-free converter used by JiraAdapter to turn Jira Cloud v3 ADF
-// JSON documents and Jira Server/DC wiki-markup strings into clean Markdown
-// for MarkdownViewer (spec-kanban-v2 §5.2).
-// =============================================================================
+// Pure, Electron-free converter from Jira Cloud ADF JSON and Server/DC wiki markup to Markdown for
+// MarkdownViewer, used by JiraAdapter.
 
 export interface AdfMark {
   type?: string
@@ -247,7 +242,6 @@ function renderInline(
         break
       }
       default: {
-        // Gracefully extract any nested inline content from unknown inline nodes
         const children = getChildren(node)
         if (children.length > 0) {
           out += renderInline(children, inTableCell, options)
@@ -320,7 +314,6 @@ function renderListItem(
           .join('\n')
   })
 
-  // Keep nested lists tight against their parent item; separate multi-paragraph items cleanly
   let combined = `${marker}${first}`
   for (let i = 0; i < rest.length; i++) {
     const child = children[i + 1]
@@ -505,13 +498,8 @@ function renderBlocks(nodes: AdfNode[], depth: number, options?: AdfToMarkdownOp
   return rendered.join('\n\n')
 }
 
-// -----------------------------------------------------------------------------
-// Jira Server / Data Center wiki-markup fallback normalizer
-// -----------------------------------------------------------------------------
-
 function convertWikiInline(line: string): string {
   let result = line
-  // {{monospace}} -> `monospace`
   result = result.replace(/\{\{([^}]+)\}\}/g, (_, inner: string) => formatInlineCode(inner))
   // [label|url] -> [label](url) (avoid touching markdown links or attachments with empty url)
   result = result.replace(/\[([^\]|]+)\|([^\]]+)\]/g, (_, label: string, url: string) => {
@@ -519,7 +507,6 @@ function convertWikiInline(line: string): string {
     const cleanLabel = label.trim()
     return cleanUrl ? `[${cleanLabel}](${cleanUrl})` : `[${cleanLabel}]`
   })
-  // [https://example.com] -> [https://example.com](https://example.com)
   result = result.replace(/\[(https?:\/\/[^\s\]]+)\](?!\()/g, '[$1]($1)')
   return result
 }
@@ -539,7 +526,6 @@ export function jiraWikiToMarkdown(input: string): string {
   let inQuoteBlock = false
 
   for (const rawLine of lines) {
-    // Handle closing of {code} / {noformat}
     if (inCodeBlock) {
       const closeMatch = /^(.*)\{(?:code|noformat)\}\s*$/.exec(rawLine)
       if (closeMatch) {
@@ -554,7 +540,6 @@ export function jiraWikiToMarkdown(input: string): string {
       continue
     }
 
-    // Handle single-line {code:...}content{code} or {noformat}content{noformat}
     const inlineCodeBlock = /^\s*\{(code|noformat)(?::([^}]*))?\}(.+)\{\1\}\s*$/.exec(rawLine)
     if (inlineCodeBlock) {
       const params = inlineCodeBlock[2] ?? ''
@@ -563,7 +548,6 @@ export function jiraWikiToMarkdown(input: string): string {
       continue
     }
 
-    // Handle opening {code} / {code:lang} / {code:title=...|language=ts} / {noformat}
     const openCode = /^\s*\{(code|noformat)(?::([^}]*))?\}\s*(.*)$/.exec(rawLine)
     if (openCode) {
       inCodeBlock = true
@@ -573,7 +557,6 @@ export function jiraWikiToMarkdown(input: string): string {
       continue
     }
 
-    // Handle {quote} toggles
     if (/^\s*\{quote\}\s*$/.test(rawLine)) {
       inQuoteBlock = !inQuoteBlock
       continue
@@ -585,7 +568,6 @@ export function jiraWikiToMarkdown(input: string): string {
       continue
     }
 
-    // Headings: h1. Title .. h6. Title
     const headingMatch = /^h([1-6])\.\s+(.*)$/.exec(rawLine)
     if (headingMatch) {
       const level = Number(headingMatch[1])
@@ -593,7 +575,6 @@ export function jiraWikiToMarkdown(input: string): string {
       continue
     }
 
-    // Horizontal rule: ----
     if (/^-{4,}\s*$/.test(rawLine)) {
       out.push('---')
       continue
@@ -607,9 +588,8 @@ export function jiraWikiToMarkdown(input: string): string {
       continue
     }
 
-    // Ordered lists: #, ##, ### (must be followed by space)
-    // Note: single `# Heading` is already Markdown if it looks like a heading? In Jira wiki,
-    // `# item` is an ordered list item; we convert `# ` / `## ` / `### ` to `1. ` with indent.
+    // Jira wiki `#` lines are ordered list items, converted to `1. ` with indent. The marker must
+    // be followed by a space.
     const orderedMatch = /^(#+)\s+(.*)$/.exec(rawLine)
     if (orderedMatch) {
       const indent = '  '.repeat(orderedMatch[1].length - 1)
@@ -617,7 +597,6 @@ export function jiraWikiToMarkdown(input: string): string {
       continue
     }
 
-    // Single-line blockquote: bq. text
     const bqMatch = /^bq\.\s+(.*)$/.exec(rawLine)
     if (bqMatch) {
       out.push(`> ${convertWikiInline(bqMatch[1])}`)
@@ -627,7 +606,6 @@ export function jiraWikiToMarkdown(input: string): string {
     out.push(convertWikiInline(rawLine))
   }
 
-  // Flush unclosed code block gracefully
   if (inCodeBlock) {
     out.push(formatCodeFence(codeLines.join('\n'), codeLang || undefined))
   }

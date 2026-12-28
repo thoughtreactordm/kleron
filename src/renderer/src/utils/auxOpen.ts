@@ -1,15 +1,7 @@
 /**
- * Middle-click open semantics (spec-0-30-0-qol-and-fixes, Q5).
- *
- * - **Middle-click** (`auxclick`, button 1) opens the target, reusing and
- *   focusing a panel or tab already showing it.
- * - **Shift+middle-click** forces a fresh panel beside the current one, where
- *   the target's panel supports several instances (Editor, Wiki, Artifact).
- *
- * These helpers only read the gesture; the open itself goes through the usual
- * open helpers (`useFileOpen`, `useWikiPanel`, `openArtifact`, the layout
- * store), which place every panel via `resolvePosition` and so stay off the
- * edge rails.
+ * Middle-click opens a target, reusing a panel already showing it. Shift+middle-click forces a
+ * fresh panel beside the current one where the target supports several. The open goes through the
+ * usual helpers, which place panels via `resolvePosition`, off the edge rails.
  */
 export interface OpenIntent {
   /** Open in a new panel (a split) rather than reusing one already showing the target. */

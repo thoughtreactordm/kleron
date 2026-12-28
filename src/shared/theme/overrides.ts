@@ -1,40 +1,23 @@
 /**
- * Validating the override map on its way in from storage.
- *
- * Every override is stored in one durable key as a JSON map, which means this
- * is the only gate between whatever is in the database and the theme layer. It
- * has to be forgiving in one specific direction and strict everywhere else:
- * **an entry naming a token the catalog does not define is kept**, because
- * themes gain and lose tokens and switching branches must not destroy an
- * user's work — the unknown-key rule the settings kernel already follows,
- * applied to custom properties.
- *
- * Everything that is not a plausible value is dropped, though. A `null`, a
- * number, a nested object that is not a ramp spec — those are corruption rather
- * than a token from the future, and keeping them would mean the editor has to
- * render something it cannot describe.
+ * Validates the override map read from storage, the only gate before the theme layer. Entries
+ * naming a token the catalog does not define are kept, since themes gain and lose tokens. A
+ * `null`, a number or a nested object that is not a ramp spec is corruption and is dropped.
  */
 
 import { RAMP_STEPS, isTailwindPalette, type RampSpec, type RampSteps } from './ramp'
 import type { ThemeOverrides } from './resolve'
 
 /**
- * The longest a literal token value may be.
- *
- * A font stack is the legitimate maximum and comfortably fits; anything past
- * this is a paste accident or a stylesheet someone tried to smuggle through the
- * editor. Bounded because this value reaches a `<style>` element.
+ * The longest a literal token value may be. A font stack is the legitimate maximum and fits
+ * comfortably; anything longer is a paste accident or a stylesheet someone tried to smuggle
+ * through the editor. Bounded because the value reaches a `<style>` element.
  */
 const MAX_VALUE_LENGTH = 512
 
 /**
- * A value that would let an override break out of the declaration it belongs
- * to. The bridge writes `--token: <value>` into a stylesheet, so a value
- * carrying `;` or a comment terminator could append rules of its own.
- *
- * This is a correctness guard, not a security boundary — the renderer has no
- * filesystem and the user is the only author. It exists so a stray
- * semicolon in a pasted value corrupts one token instead of the whole sheet.
+ * Stops a value from breaking out of its `--token: <value>` declaration, where a `;` or comment
+ * terminator could append rules of its own. A correctness guard rather than a security boundary: a
+ * stray semicolon should corrupt one token, not the whole sheet.
  */
 const UNSAFE = /[;{}]|<\/|\/\*|\*\//
 
@@ -73,12 +56,9 @@ export function readRampSpec(raw: Record<string, unknown>): RampSpec | null {
 }
 
 /**
- * Read the durable value into an override map, dropping what cannot be a token
- * value and keeping what merely names a token we do not know.
- *
- * Never throws and never returns null — a corrupt blob resolves to "no
- * overrides", which is a theme that renders, rather than to an error that takes
- * the window with it.
+ * Reads the stored value into an override map, dropping what cannot be a token value and keeping
+ * names of unknown tokens. Never throws or returns null: a corrupt blob becomes no overrides, so
+ * the theme still renders instead of an error taking the window down.
  */
 export function parseOverrides(raw: unknown): ThemeOverrides {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return {}

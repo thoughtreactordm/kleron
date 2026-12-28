@@ -1,7 +1,6 @@
 <template>
-  <!-- A per-space "Familiars work here" switch (follow-up to ws37/skip-non-git-spaces).
-       Left: the Hub's Active space cards, markup from HubSpacesColumn.vue, with the
-       switch in each card's menu. Right: the Squad box naming the spaces it skips. -->
+  <!-- A per-space "Familiars work here" switch. Left: the Hub's Active space cards, with the switch
+       in each card's menu. Right: the Squad box naming the spaces it skips. -->
   <div class="flex gap-10 p-8">
     <nav
       aria-label="Spaces"
@@ -38,7 +37,6 @@
                 aria-hidden="true"
               />
             </span>
-            <!-- 2: where it runs, which branch, and whether Familiars run here -->
             <span class="flex min-w-0 items-center gap-1.5 text-xs text-muted">
               <UIcon
                 name="i-tabler-device-laptop"
@@ -89,7 +87,6 @@
       </div>
     </nav>
 
-    <!-- The Squad box, trimmed to the lines around the new one (HubSquadBox.vue). -->
     <section
       class="flex h-fit w-80 shrink-0 flex-col gap-3 rounded-xl border border-default bg-default px-3 py-2.5"
       aria-label="Squad"
@@ -124,7 +121,7 @@
         />
         <span class="min-w-0 truncate">Next: Cid · Board sweep, tomorrow 09:00</span>
       </div>
-      <!-- New: the spaces automatic runs skip, so a quiet space is explained here too. -->
+      <!-- Lists the spaces automatic runs skip, so a quiet space is explained here too. -->
       <UTooltip
         v-if="skipped.length"
         :text="skipped.map((r) => `${r.space.name}: ${skipReason(r)}`).join(' · ')"
@@ -215,7 +212,7 @@ function menuItems(row: Row): DropdownMenuItem[][] {
       },
       { label: 'Close', description: 'Stops it.', icon: 'i-tabler-power' }
     ],
-    // New: one switch for automatic runs. You can still send a Familiar here yourself.
+    // One switch for automatic runs. You can still send a Familiar here yourself.
     [
       {
         type: 'checkbox',

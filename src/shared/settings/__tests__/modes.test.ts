@@ -12,10 +12,8 @@ import {
 } from '@shared/settings'
 import { PANEL_METADATA } from '@shared/panels'
 
-// ---------------------------------------------------------------------------
-// WS24-1: a mode is a default layer derived from per-key tiers. Advanced adds
-// nothing; Lite and Nimble only subtract (`min`) or alter (`values`).
-// ---------------------------------------------------------------------------
+// A mode is a default layer derived from per-key tiers. Advanced adds nothing; Lite and Nimble
+// only subtract (`min`) or alter (`values`).
 
 describe('resolveModeDefaults', () => {
   it('adds no layer for Advanced or an unset mode', () => {
@@ -71,11 +69,8 @@ describe('resolveModeDefaults', () => {
   })
 })
 
-// ---------------------------------------------------------------------------
-// Governance (spec D5): every feature flag declares how it behaves across
-// modes, so a new flag cannot silently ship in Lite. Panels declare theirs on
-// `PANEL_METADATA` (WS24-2).
-// ---------------------------------------------------------------------------
+// Every feature flag declares how it behaves across modes, so a new flag cannot silently ship in
+// Lite. Panels declare theirs on `PANEL_METADATA`.
 
 const GOVERNED = [/\.enabled$/, /^panels\.enabled\./, /^chat\.allow/, /^chat\.show/]
 
@@ -134,9 +129,7 @@ describe('experience mode governance', () => {
   })
 })
 
-// ---------------------------------------------------------------------------
-// WS24-6: the switch summary lists effective changes only, after overrides.
-// ---------------------------------------------------------------------------
+// The switch summary lists effective changes only, after overrides.
 
 /** Resolved getter for a stored mode plus overrides, as the store merges them. */
 function resolved(

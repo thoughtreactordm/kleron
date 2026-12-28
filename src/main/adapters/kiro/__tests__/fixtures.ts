@@ -1,12 +1,7 @@
 /**
- * Loader for the sanitized `kiro-cli acp` (V3) wire captures in `../__fixtures__/`.
- *
- * Each fixture is NDJSON recorded by `scripts/spike-kiro-acp-probe.mjs`:
- *   {"dir":"client"|"agent","t":ms,"msg":{...JSON-RPC...}}
- *   {"dir":"note","t":ms,"event":...}      probe annotations (timings, exit codes)
- *   {"dir":"stderr","t":ms,"line":"..."}   the child's stderr
- *
- * Electron-free on purpose: imported only by vitest.
+ * Loader for the sanitized Kiro V3 `kiro-cli acp` captures in `../__fixtures__/`, NDJSON recorded
+ * by `scripts/spike-kiro-acp-probe.mjs` as client and agent JSON-RPC, probe notes and stderr.
+ * Electron-free: imported only by vitest.
  */
 import { readFileSync, readdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'

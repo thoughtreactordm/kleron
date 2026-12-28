@@ -1,9 +1,5 @@
-// ---------------------------------------------------------------------------
-// External trackers — shared types & pure drift diff (spec-kanban-v2 §5.1, V17)
-// ---------------------------------------------------------------------------
-// Pull-only contract shared across main adapters, per-project SQLite snapshots,
-// Workstream bindings, typed IPC, and renderer UI.
-// ---------------------------------------------------------------------------
+// Pull-only tracker contract shared by main adapters, per-project SQLite snapshots, Workstream
+// bindings, typed IPC and the renderer. The drift diff in this file is pure.
 
 /** Supported external tracker providers (`link` is the zero-config URL fallback). */
 export const TRACKER_PROVIDERS = ['jira', 'github', 'linear', 'link'] as const
@@ -122,7 +118,6 @@ export interface TrackerRefreshResult {
   snapshot: TicketSnapshotView
   /** True when the remote tracker was queried; false when served from the TTL cache. */
   refreshed: boolean
-  /** True when `snapshot.drift.hasDrift` is true. */
   hasDrift: boolean
 }
 
@@ -164,10 +159,6 @@ export interface TicketSnapshotRecord {
   /** Epoch milliseconds when `baseline` was last set or marked reviewed. */
   reviewedAt: number
 }
-
-// ---------------------------------------------------------------------------
-// Ticket drift diff (V17 — quiet badge + structured before/after diff)
-// ---------------------------------------------------------------------------
 
 export interface TicketFieldChange<T = string> {
   before: T

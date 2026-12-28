@@ -19,13 +19,9 @@ import { wikiService } from './WikiService'
 import { getDiagnosticsLog } from '../diagnostics/mainDiagnostics'
 
 /**
- * Draft a wiki doc from a chat, or from the part of it a compaction checkpoint
- * covers (spec-chat-compaction CC8). Never writes: the renderer previews the
- * draft and saves it through `wiki:create` / `wiki:update`.
- *
- * Model order: a chat running on a local Ollama model distills on that model;
- * otherwise the cheap tier, then the local tier. When nothing answers, the
- * plain digest stands in so the user still gets an editable draft.
+ * Drafts a wiki doc from a chat. Never writes: the renderer previews and saves it. A chat on a
+ * local Ollama model distills on that model; otherwise the cheap tier, then the local tier. With
+ * no answer, the plain digest stands in so the user still gets an editable draft.
  */
 export async function distillChatToWiki(
   projectKey: string,

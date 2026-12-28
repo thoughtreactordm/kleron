@@ -1,32 +1,6 @@
-// =============================================================================
-// diagnostics/install — renderer half of the crash / reload diagnostics.
-// =============================================================================
-// Installed once per document from main.ts, before `app.mount`. It:
-//   - reports Vue errors (and, in dev, Vue warnings) with the component name
-//   - reports window `error` / `unhandledrejection`
-//   - reports every Vite HMR update, full reload, ws drop and compile error
-//   - after each HMR update, probes the DOM to say whether the dock survived
-//   - reports main-thread long tasks (≥50 ms) and keystrokes slow to reach the
-//     screen (≥100 ms), with what was going on at the time
-//   - exposes `window.__kleronDiag` for manual poking from DevTools
-//
-// Transport goes through typed `window.api.diag*` methods exposed by preload
-// (no raw `ipcRenderer` is exposed to the renderer). `window.api.
-// diagnosticsEnabled` is resolved synchronously at preload init from
-// `diagnostics.mode` against `app.isPackaged` (the renderer has no way to read
-// that itself); it gates the dock health probe and its auto-reload below.
-//
-// Uncaught errors, unhandled rejections and Vue errors also toast through
-// `notifyError` (WS26-1), at most TOAST_BURST_LIMIT different ones per
-// TOAST_BURST_WINDOW_MS, never for benign noise and never during an HMR update.
-// Toasts raised before mount wait in Nuxt UI's toast state and show once
-// `UApp` mounts its toaster.
-//
-// Deliberately imports nothing from stores or components. Anything imported
-// here joins main.ts's HMR chain, and main.ts cannot accept updates, so every
-// edit to that import would become a full page reload. `notifyError` and
-// `clipboard` are leaf utilities, so they are safe to import.
-// =============================================================================
+// Renderer half of the crash and reload diagnostics, installed once per document before
+// `app.mount`. Imports nothing from stores or components: anything imported here joins main.ts's
+// HMR chain, so every edit to that import would force a full page reload.
 
 import type { App, ComponentPublicInstance } from 'vue'
 import {
@@ -71,7 +45,6 @@ export interface KleronDiag {
   readonly epoch: string
   readonly kind: 'app' | 'popout'
   readonly hmr: number
-  /** Send an ad-hoc report. */
   report: (report: DiagReport) => void
   /** Reports this document has sent (last 200). */
   dump: () => DiagReport[]
@@ -215,10 +188,9 @@ function runProbes(): Record<string, unknown> {
   return probes
 }
 
-// ── Long tasks ──────────────────────────────────────────────────────────────
-// Records main-thread stalls of 50 ms or more (the browser's own threshold) so
-// input lag can be matched to what the app was doing. The observer callback
-// only buffers; context is sampled once per flush, so nothing runs per keystroke.
+// Records main-thread stalls of 50 ms or more (the browser's own threshold) so input lag can be
+// matched to what the app was doing. The observer callback only buffers; context is sampled once
+// per flush.
 
 /** Quiet period after the last sample before a burst is reported. */
 const BURST_FLUSH_MS = 2000
@@ -248,19 +220,16 @@ function longTaskContext(): Record<string, unknown> {
     hidden: document.visibilityState === 'hidden',
     // Page size: layout and style cost scale with it (sampled once per report).
     domElements: document.getElementsByTagName('*').length,
-    // WS31-10: recent startup spans, so a long-task/long-frame burst can be
-    // correlated with the milestone running at its `atMs` offsets.
+    // Recent startup spans, so a long-task or long-frame burst can be correlated with the
+    // milestone running at its `atMs` offsets.
     startupSpans: startupSpanLog.slice(-8),
     ...runProbes()
   }
 }
 
-// ── Startup spans (WS31-10) ──────────────────────────────────────────────────
-// Named durations for the startup suspects (worktree hydrate, chat mount,
-// dock restore, settings/layout/chat init). Long tasks carry no attribution
-// of their own, so these spans are the correlation record: each perf burst
-// report includes the recent spans, and a span of 50 ms or more (the long-task
-// threshold) also reports itself as `perf:startup-span`.
+// Named durations for the startup suspects. Long tasks carry no attribution, so these spans are
+// the correlation record: each perf burst includes the recent spans, and a span of 50 ms or more
+// also reports itself as `perf:startup-span`.
 
 export interface StartupSpan {
   label: string
@@ -314,12 +283,9 @@ const BURST_MAX_SAMPLES = 200
 const BURST_MAX_SPAN_MS = 10_000
 
 /**
- * Buffer performance entries of one type and hand each burst to `report` once
- * `BURST_FLUSH_MS` passes with no new entry. The observer callback only
- * buffers, so the cost per entry stays negligible. A burst that never goes
- * quiet (a long streaming turn, a held key during lag) is flushed early by
- * sample count or span, so it is reported while it lasts and the buffer
- * stays bounded.
+ * Buffers performance entries of one type and hands each burst to `report` once `BURST_FLUSH_MS`
+ * passes with no new entry. A burst that never goes quiet is flushed early by sample count or
+ * span, so it is reported while it lasts and the buffer stays bounded.
  */
 function observeBursts<S extends LongTaskSample>(
   init: PerformanceObserverInit & { durationThreshold?: number },
@@ -389,7 +355,6 @@ function sourceFile(url: string): string {
   return path.slice(path.lastIndexOf('/') + 1) || url
 }
 
-/** Split one long animation frame into script, forced layout and rendering time. */
 function longFrameParts(entry: LongFrameEntry): LongFrameParts {
   const end = entry.startTime + entry.duration
   let scriptMs = 0
@@ -412,10 +377,9 @@ function longFrameParts(entry: LongFrameEntry): LongFrameParts {
 }
 
 /**
- * Long animation frames (≥50 ms). Long tasks miss the rendering at the end of a
- * frame, so a keystroke delayed by style, layout or paint shows up as slow input
- * with no long task and no slow Vue render. This splits each frame's time and
- * names the scripts that ran, in production builds too (WS25-18).
+ * Long animation frames (50 ms or more). Long tasks miss the rendering at a frame's end, so
+ * keystrokes delayed by style, layout or paint show up as slow input with no long task. Runs in
+ * production builds too.
  */
 function installLongFrameObserver(): void {
   observeBursts(
@@ -497,14 +461,9 @@ function setAutoReloadCount(n: number): void {
 }
 
 /**
- * An HMR patch that leaves the dock unhealthy has been observed to never
- * self-heal (confirmed against the diagnostics log on 2026-09-16 — several
- * "dock has no panel content containers" and "#app has no children" reports
- * in a row, none recovering until a full reload), while a full reload is
- * already proven safe: TurnJournal replays the active turn, no data lost.
- * Auto-reload rather than leave the window silently grey until someone
- * notices — dev-only. The actual go/no-go call is `decideAutoReload` in
- * report.ts (pure, tested); this is just its side-effecting wrapper.
+ * Auto-reloads after an HMR update that leaves the dock unhealthy, dev-only: such patches were
+ * seen never to self-heal, while a full reload is safe because TurnJournal replays the active
+ * turn. The go/no-go call is `decideAutoReload` in report.ts.
  */
 function maybeAutoReload(reason: string, report: DiagReport): void {
   if (!import.meta.env.DEV || !diagnosticsEnabled()) return
@@ -540,11 +499,11 @@ function scheduleProbe(reason: string, delayMs: number): void {
   }, delayMs)
 }
 
-// ── Error toasts ────────────────────────────────────────────────────────────
-
-/** At most this many different error toasts... */
 const TOAST_BURST_LIMIT = 3
-/** ...per this window. Identical repeats are already deduped by notifyError. */
+/**
+ * At most TOAST_BURST_LIMIT different error toasts per TOAST_BURST_WINDOW_MS in this app window.
+ * Identical repeats are already deduped by notifyError.
+ */
 const TOAST_BURST_WINDOW_MS = 10_000
 const toastBudget = createReportBudget(TOAST_BURST_LIMIT, TOAST_BURST_WINDOW_MS)
 /** Quiet time after `vite:afterUpdate`, while patched components re-render. */

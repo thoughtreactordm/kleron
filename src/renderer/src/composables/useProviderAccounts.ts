@@ -15,11 +15,9 @@ import { useAntigravityModels } from './useAntigravityModels'
 import { useSecretsStatus } from './useSecretsStatus'
 
 /**
- * - `signed-out`: the only state that asks for attention (bottom bar, toast).
- * - `not-installed` / `no-key`: the brand isn't set up here, so it never nags.
- * - `reading-off`: the brand's plan-usage switch (`USAGE_LOGIN_SETTING`) is off, so Kleron doesn't look.
- * - `unchecked`: nothing fetched yet; brands are checked lazily (first turn,
- *   the Providers tab, or the cheap startup credential-file check).
+ * `signed-out` alone asks for attention (bottom bar, toast). `not-installed` and `no-key` never
+ * nag. `reading-off`: the plan-usage switch (`USAGE_LOGIN_SETTING`) is off, so Kleron doesn't read
+ * the login. `unchecked`: not fetched yet; brands are checked lazily.
  */
 export type AccountState =
   | 'signed-in'
@@ -49,10 +47,9 @@ export const READING_OFF_DETAIL =
 export const ACCOUNT_BRANDS = Object.keys(PROVIDER_SIGN_IN) as AgentBrand[]
 
 /**
- * Account-level sign-in state per agent brand, derived from the provider usage
- * snapshots (which already detect sign-out), the CLI capability probe, and the
- * secrets status, plus the sign-in shortcuts. Stateless: every caller reads
- * the same stores.
+ * Account-level sign-in state per agent brand, from the provider usage snapshots (which already
+ * detect sign-out), the CLI capability probe and the secrets status, plus the sign-in shortcuts.
+ * Stateless: every caller reads the same stores.
  */
 export function useProviderAccounts(): {
   accounts: ComputedRef<ProviderAccount[]>

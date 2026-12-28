@@ -3,9 +3,8 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import ExperienceModeSwitchModal from '@renderer/components/settings/ExperienceModeSwitchModal.vue'
 
 /**
- * Experience-mode switching after onboarding (WS24-6). Every switch goes
- * through the summary modal, mounted at the UApp root so the palette and the
- * settings slideover can both open it.
+ * Experience-mode switching after onboarding. Every switch goes through the summary modal, mounted
+ * at the UApp root so the palette and the settings slideover can both open it.
  */
 export function useModeSwitch(): {
   requestModeSwitch: (to: ExperienceMode) => Promise<boolean>

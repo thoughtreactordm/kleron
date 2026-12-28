@@ -1,10 +1,6 @@
-// ---------------------------------------------------------------------------
-// PiperTtsProvider — offline neural TTS via the bundled Piper binary
-// ---------------------------------------------------------------------------
-//
-// Spawns Piper, feeds text on stdin, writes a WAV to a temp file (preferred
-// over stdout — Windows binary-stdout is a footgun), reads the bytes back, and
-// deletes the temp file. Each call is tracked by `id` so it can be aborted.
+// Offline neural TTS via Piper. Text goes in on stdin and the WAV comes out to a temp file, not
+// stdout, because Windows binary stdout is a footgun. The temp file is deleted after reading;
+// calls are tracked by `id` for abort.
 
 import { spawn, type ChildProcess } from '../../../platform/process'
 import fs from 'fs'
@@ -87,7 +83,6 @@ export class PiperTtsProvider implements MainTtsProvider {
     }
   }
 
-  /** Spawn Piper, write `text` to stdin, resolve on clean exit. */
   private run(id: string, binary: string, args: string[], text: string): Promise<void> {
     return new Promise((resolve, reject) => {
       let proc: ChildProcess

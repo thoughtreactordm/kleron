@@ -1,6 +1,5 @@
-// transports/typesafe.ts — TypeSafe direct: `POST /v1/systemone`,
-// `Authorization: Bearer <key>` (verified live in WS23-1). Errors arrive as
-// `{ detail: { error_type, message } }`.
+// TypeSafe direct: `POST /v1/systemone` with `Authorization: Bearer <key>` (verified live). Errors
+// arrive as `{ detail: { error_type, message } }`.
 
 import {
   DecisionError,

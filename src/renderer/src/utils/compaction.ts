@@ -1,5 +1,5 @@
-// Labels for context compaction (spec-chat-compaction CC3), shared by the
-// timeline divider, its persisted row text and the usage HUD.
+// Labels for context compaction, shared by the timeline divider, its persisted row text and the
+// usage HUD.
 
 import type { CompactionTrigger } from '@shared/streamEvents'
 

@@ -1,25 +1,7 @@
 /**
- * `[[` wikilink completion.
- *
- * The CodeMirror half of what the previous engine's wiki completion provider
- * used to do. All the matching, filtering and insert-text logic still lives in
- * `wikiCompletionMatching.ts` — this module is only the adapter between that
- * pure logic and CodeMirror's completion protocol.
- *
- * Two things differ from the old provider, both because CodeMirror has no
- * equivalent concept:
- *
- *   - **The vault guard is per-view, not global.** The old engine registered one
- *     provider for the `markdown` language and re-checked `isVaultPath` against
- *     the model URI on every request. Here the extension is handed to the one
- *     view that wants it, so it carries a path getter and guards against that.
- *   - **`[[` opens the popup explicitly.** The old provider had
- *     `triggerCharacters: ['[']`
- *     with `suggestOnTriggerCharacters` hardcoded on for the wiki editor, so the
- *     list appeared whether or not `editor.quickSuggestions` was set. CodeMirror
- *     sources have no trigger characters — a source is simply asked, or not,
- *     depending on `activateOnTyping` — so the trigger is reproduced with an
- *     update listener that calls `startCompletion` on the second bracket.
+ * CodeMirror adapter for `[[` wikilink completion; matching lives in `wikiCompletionMatching.ts`.
+ * The vault guard is per view via a path getter, and `[[` opens the popup explicitly, since
+ * CodeMirror sources have no trigger characters.
  */
 
 import {
@@ -41,10 +23,9 @@ import {
 } from './wikiCompletionMatching'
 
 /**
- * Wiki docs above board cards, then by filename — the order the old provider's
- * `sortText` (`'0'|'1'` + name) produced. CodeMirror keeps an unfiltered
- * result's options in the order the source returned them, so the sort has to
- * happen here rather than through per-option scores.
+ * Wiki docs sort above board cards, then by filename. CodeMirror keeps an unfiltered result's
+ * options in the order the source returned them, so the sort has to happen here rather than
+ * through per-option scores.
  */
 function byKindThenName(a: WikiIndexEntry, b: WikiIndexEntry): number {
   if (a.kind !== b.kind) return a.kind === 'wiki' ? -1 : 1
@@ -61,10 +42,9 @@ function toCompletion(entry: WikiIndexEntry): Completion {
     // `File`/`Reference` kinds onto; `detail` carries the distinction instead.
     type: 'text',
     apply: (view, _completion, from, to) => {
-      // `closeBrackets` auto-closed the pair as it was typed, so the caret
-      // usually sits in `[[|]]` and the insert text brings its own `]]`.
-      // Swallowing the trailing pair is what stops an accepted completion from
-      // leaving `[[doc|Doc]]]]` behind.
+      // `closeBrackets` auto-closes the pair as it is typed, so the caret usually sits in `[[|]]`
+      // and the insert text brings its own `]]`. Swallowing the trailing pair stops an accepted
+      // completion leaving `[[doc|Doc]]]]` behind.
       const trailing = view.state.sliceDoc(to, Math.min(to + 2, view.state.doc.length)) === ']]'
       const end = trailing ? to + 2 : to
 
@@ -78,11 +58,9 @@ function toCompletion(entry: WikiIndexEntry): Completion {
 }
 
 /**
- * Completion source over the wiki index, active only inside the vault / board.
- *
- * `getPath` is read per request rather than captured, so a view whose file is
- * assigned after mount (a brand-new wiki doc gets its path on first save) picks
- * the completion up without being rebuilt.
+ * Completion source over the wiki index, active only inside the vault and board. `getPath` is read
+ * per request, not captured, so a view whose file is assigned after mount (a brand-new wiki doc
+ * gets its path on first save) still gets completion without a rebuild.
  */
 export function wikiCompletionSource(getPath: () => string): CompletionSource {
   const index = useWikiIndex()

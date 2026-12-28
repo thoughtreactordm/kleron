@@ -1,10 +1,7 @@
 /**
- * The Prose panel's node views for the rich blocks (WS27-17). The markdown side
- * lives in `proseRichBlocks`, which the fidelity guard runs headlessly; this
- * layer only changes how the blocks look and edit in the panel.
- *
- * Mermaid fences stay ordinary code blocks: a widget under each one previews
- * the diagram, so the source remains the thing you edit.
+ * Panel node views for the rich blocks. The markdown side lives in `proseRichBlocks`, which the
+ * fidelity guard runs headlessly. Mermaid fences stay ordinary code blocks: a widget under each
+ * one previews the diagram, so the source remains the thing you edit.
  */
 import { VueNodeViewRenderer } from '@tiptap/vue-3'
 import { Extension } from '@tiptap/core'
@@ -18,8 +15,6 @@ import { sanitizeArtifactSvg } from '@renderer/utils/artifactSvg'
 import { isLightColorMode } from '@renderer/codemirror/theme/selection'
 import ProseCalloutView from './ProseCalloutView.vue'
 import ProseMathView from './ProseMathView.vue'
-
-// ── Mermaid preview ─────────────────────────────────────────────────────────
 
 /** Rendered SVG (or the parse error) by theme + source, shared by every tab. */
 const diagrams = new Map<string, Promise<{ markup: string } | { error: string }>>()
@@ -98,8 +93,6 @@ export const MermaidPreview = Extension.create({
     ]
   }
 })
-
-// ── Node views ──────────────────────────────────────────────────────────────
 
 const VIEWS: AnyExtension[] = [
   Callout.extend({ addNodeView: () => VueNodeViewRenderer(ProseCalloutView) }),

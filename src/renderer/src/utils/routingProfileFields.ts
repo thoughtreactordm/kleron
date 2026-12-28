@@ -3,10 +3,9 @@ import { formatSettingValue } from '@renderer/composables/useSettingsFields'
 import { TIER_LABEL } from './delegateTier'
 
 /**
- * The per-profile settings on the Smart Routing page (spec-settings-routing RS7, RS14).
- * They live inside one record key, so they have no metadata of their own: this table is
- * their label and description for both the page and settings search, and `note` is the
- * "Peer Cap: On" text a search match shows on each profile row.
+ * The per-profile settings on the Smart Routing page. They sit in one record key, so they have no
+ * metadata: this table gives their label and description for the page and settings search. `note`
+ * is the "Peer Cap: On" text a search match shows on each profile row.
  */
 export interface ProfileField {
   field: Exclude<keyof RoutingProfile, 'name' | 'description'>

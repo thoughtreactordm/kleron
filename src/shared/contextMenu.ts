@@ -1,8 +1,7 @@
 /**
- * Edit context menu (WS12-1). Main forwards Chromium's `context-menu` params
- * so the renderer can draw the menu in Nuxt UI; the actions run back in main
- * as Chromium edit commands. Only the fields the menu uses cross the bridge.
- * The top Edit menu (WS12-2) runs the same commands.
+ * Main forwards Chromium's `context-menu` params so the renderer can draw the edit menu in Nuxt
+ * UI; the actions run back in main as Chromium edit commands. Only the fields the menu uses cross
+ * the bridge. The top Edit menu runs the same commands.
  */
 
 /** Chromium edit commands; the names double as Electron menu roles. */

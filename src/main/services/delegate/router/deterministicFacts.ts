@@ -1,6 +1,5 @@
-// deterministicFacts.ts — the flags the router can MEASURE rather than ask.
-// Jev is weak at arithmetic, so it is never asked size or count questions:
-// these facts override whatever it answers for the same flag.
+// The flags the router measures rather than asks. Jev is weak at arithmetic, so it is never asked
+// size or count questions, and these facts override whatever it answers for the same flag.
 
 import type { RouteHints } from '../../../../shared/delegate/route'
 import { estimateTokens } from '../../decision/state'

@@ -1,16 +1,6 @@
-// ---------------------------------------------------------------------------
-// Whisper path resolution — dev vs packaged, escape-hatch override, model dir
-// ---------------------------------------------------------------------------
-//
-// Mirrors piperPaths.ts. The whisper-cli binary is bundled (built/fetched by
-// scripts/fetch-whisper.cjs); GGML models download on demand into user-data.
-//
-//   Dev      → resources/whisper/<platform>-<arch>/whisper-cli(.exe)
-//   Packaged → process.resourcesPath/whisper/whisper-cli(.exe)
-//              (electron-builder copies the matching platform dir via extraResources)
-//
-// Models live under app.getPath('userData')/speech/whisper-models/ regardless
-// of dev/packaged. A user-provided binaryPath/modelPath always wins.
+// Whisper path resolution, mirroring `piperPaths.ts`. The whisper-cli binary is bundled by
+// `scripts/fetch-whisper.cjs`; GGML models live in userData whether dev or packaged. A
+// user-provided `binaryPath` or `modelPath` always wins.
 
 import { isWindows } from '@shared/platform'
 import { app } from 'electron'
@@ -48,14 +38,13 @@ export function resolveWhisperBinary(override?: string): string {
   return candidate
 }
 
-/** Per-user directory where downloaded GGML models are cached. */
 export function resolveModelDir(): string {
   return path.join(app.getPath('userData'), 'speech', 'whisper-models')
 }
 
 /**
- * Resolve the on-disk model path. A user-provided `override`
- * (chat.speech.stt.modelPath) wins; otherwise the cached `ggml-<id>.bin`.
+ * A user-provided `override` (chat.speech.stt.modelPath) wins; otherwise the cached file named
+ * `modelFile` in the model dir.
  */
 export function resolveModelPath(modelFile: string, override?: string): string {
   if (override?.trim()) return override.trim()

@@ -1,11 +1,6 @@
-// ---------------------------------------------------------------------------
-// useAudioRecorder — push-and-hold microphone capture via MediaRecorder
-// ---------------------------------------------------------------------------
-//
-// Records to whatever container the browser supports (webm/ogg/mp4); the WAV
-// conversion to 16 kHz mono happens later in wavEncoder. `start()` requests the
-// mic (throwing a typed MIC_UNAVAILABLE error if denied/absent) and `stop()`
-// resolves the recorded Blob. One recording at a time.
+// Records in whatever container the browser supports (webm, ogg or mp4); WAV conversion to 16 kHz
+// mono happens later in wavEncoder. `start()` throws a typed MIC_UNAVAILABLE error when the mic is
+// denied or absent. One recording at a time.
 
 import { ref, type Ref } from 'vue'
 

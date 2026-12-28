@@ -110,10 +110,9 @@
 </template>
 
 <script setup lang="ts">
-// "Make this a widget" (WS3-22): turns an HTML artifact into a panel widget.
-// The form drafts the widget in main; the consent step shows what it will be
-// allowed to do, and creating it is the consent, so it runs at once.
-// Opened through `useOverlay` by useWidgetCreation.
+// "Make this a widget": turns an HTML artifact into a panel widget. The form drafts the widget in
+// main; the consent step shows what it will be allowed to do, and creating it is the consent, so
+// it runs at once. Opened through `useOverlay` by useWidgetCreation.
 import { computed, ref, shallowRef } from 'vue'
 import type {
   WidgetScaffoldDraft,

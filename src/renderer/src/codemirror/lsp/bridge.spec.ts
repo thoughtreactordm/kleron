@@ -26,7 +26,6 @@ function status(serverId: string, root: string): LspServerStatus {
   return { serverId, root, languageIds: ['vue'], state: 'stopped', restarts: 0 }
 }
 
-/** Start the bridge against a fake preload and return its push channels. */
 function startWithFakeApi(): {
   publish: (payload: LspDiagnosticsPayload) => void
   setStatus: (status: LspServerStatus) => void

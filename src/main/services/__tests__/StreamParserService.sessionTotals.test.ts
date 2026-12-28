@@ -79,7 +79,6 @@ describe('AgentParser - session totals and frame deduplication', () => {
     expect(preResultCost.cacheReadTokens).toBe(25654)
     expect(preResultCost.outputTokens).toBe(0)
 
-    // Feed line 6 (result frame)
     parser.feed(fixture[6] + '\n')
     const postResultCost = costUpdates[costUpdates.length - 1]
     expect(postResultCost.inputTokens).toBe(preResultCost.inputTokens)
@@ -113,13 +112,11 @@ describe('AgentParser - session totals and frame deduplication', () => {
     const fixture = loadFixtureLines()
     const { costUpdates, events, parser } = createParser()
 
-    // Feed all 11 lines of the fixture (2 full turns)
     parser.feed(fixture.join('\n') + '\n')
 
     const turnEnds = events.filter((e) => e.type === 'turn:end')
     expect(turnEnds).toHaveLength(2)
 
-    // Turn 1 result
     expect(turnEnds[0]).toMatchObject({
       turnInputTokens: 18,
       turnOutputTokens: 259,
@@ -128,7 +125,6 @@ describe('AgentParser - session totals and frame deduplication', () => {
       turnCostUsd: 0.0799044
     })
 
-    // Turn 2 result carries per-turn usage and cumulative session totals
     expect(turnEnds[1]).toMatchObject({
       turnInputTokens: 10,
       turnOutputTokens: 52,
@@ -144,8 +140,8 @@ describe('AgentParser - session totals and frame deduplication', () => {
     expect(finalCost.cacheReadTokens).toBe(52678)
     expect(finalCost.costUsd).toBeCloseTo(0.0839188, 6)
 
-    // A persistent session sends `init` before every turn (WS9-24), so the
-    // init count is the turn count. `result.num_turns` is per prompt, not this.
+    // A persistent session sends `init` before every turn, so the init count is the turn count.
+    // `result.num_turns` is per prompt, not this.
     const usage = events.filter((e) => e.type === 'agent:usage')
     expect(usage[usage.length - 1].turnCount).toBe(2)
   })

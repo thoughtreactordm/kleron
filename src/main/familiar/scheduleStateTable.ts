@@ -1,7 +1,6 @@
-// familiar/scheduleStateTable.ts — the scheduler's per-source rows over a
-// table shaped like familiar 002_schedule_state.sql (+ 027's `paused`). The old
-// FamiliarStore keeps them in `schedule_state`, the squad in `squad_schedules`
-// on squad.db, so the old engine can go without taking the squad's with it.
+// The scheduler's per-source rows, in a table shaped like the old engine's `schedule_state` (plus
+// `paused`). The squad keeps its copy in `squad_schedules` on squad.db, so the old engine can be
+// deleted without touching it.
 
 import { emptyScheduleState, type ScheduleState, type ScheduleStateStore } from './scheduler'
 

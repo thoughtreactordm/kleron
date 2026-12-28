@@ -1,24 +1,7 @@
 /**
- * Headless search — CodeMirror's search *state*, Kleron's search *chrome*.
- *
- * `@codemirror/search` bundles two things that are worth separating: a query
- * model (the `SearchQuery`, the match highlighting, `findNext`/`replaceAll`)
- * which is good, and a panel of raw `<input>`/`<button>` DOM which looks
- * nothing like the rest of the app. Re-implementing the first would be silly;
- * skinning the second only ever gets us an approximation, because the controls
- * are browser defaults rather than Nuxt UI components.
- *
- * So we keep the model and replace the chrome. `headlessSearch` installs the
- * search extension with a `createPanel` that returns an empty, hidden element —
- * the panel is "open" as far as the state field is concerned, which is what
- * `searchHighlighter` keys its decorations off, but it draws nothing and steals
- * no focus (`openSearchPanel` only focuses a `[main-field]` child, and there
- * isn't one). The visible UI is `EditorFindWidget.vue`, floating over the
- * editor instead of a bar that shoves the document down.
- *
- * Surfaces that want the widget provide `editorOverlay`; surfaces that don't
- * (diff panes) fall through to CodeMirror's own panel, which is still themed by
- * `theme/chrome.ts`.
+ * Keeps CodeMirror's search model and replaces its DOM panel with an empty hidden one, so
+ * EditorFindWidget.vue draws the UI. Surfaces without `editorOverlay` (diff panes) fall back to
+ * CodeMirror's own panel, themed by theme/chrome.ts.
  */
 
 import {
@@ -37,10 +20,6 @@ import {
 import { EditorSelection, Facet, type Extension } from '@codemirror/state'
 import { EditorView, type Panel } from '@codemirror/view'
 
-// ---------------------------------------------------------------------------
-// The headless panel
-// ---------------------------------------------------------------------------
-
 function headlessPanel(): Panel {
   const dom = document.createElement('div')
   dom.className = 'cm-headlessSearchPanel'
@@ -48,18 +27,13 @@ function headlessPanel(): Panel {
 }
 
 /**
- * The search extension with its DOM removed. `.cm-panels` is hidden rather than
- * left empty because the container still paints the 1px separator the chrome
- * theme gives it, which would read as a stray rule above the first line.
+ * `.cm-panels` is hidden rather than left empty because the container still paints the 1px
+ * separator from the chrome theme, which would read as a stray rule above the first line.
  */
 export const headlessSearch: Extension = [
   search({ createPanel: headlessPanel }),
   EditorView.theme({ '.cm-panels': { display: 'none' } })
 ]
-
-// ---------------------------------------------------------------------------
-// The bridge to the Vue chrome
-// ---------------------------------------------------------------------------
 
 /** One row in a quick pick — a reference, a document symbol. */
 export interface QuickPickItem {
@@ -90,24 +64,22 @@ export interface EditorOverlayHandlers {
   /** Reveal the go-to-line dialog. */
   openGotoLine: () => void
   /**
-   * Present a list to choose from — LSP references and document symbols
-   * (WS15-6). Same division of labour as the two above: the command decides
-   * what goes in the list, the surface decides what it looks like.
+   * Present a list to choose from, such as LSP references and document symbols. The command
+   * decides what goes in the list, and the surface decides what it looks like.
    */
   openQuickPick: (request: QuickPickRequest) => void
   /**
-   * A transient message with nowhere better to go — "No definition found".
-   * Routed through the surface rather than a toast because this module is
-   * plain TypeScript and the toast composable is a renderer auto-import.
+   * A transient message with nowhere better to go, such as "No definition found". Routed through
+   * the surface rather than a toast because this module is plain TypeScript and the toast
+   * composable is a renderer auto-import.
    */
   notify: (message: string) => void
 }
 
 /**
- * Provided by the editing surface that renders the widgets. Same shape as
- * `formatDocumentHandler`: the registry owns the command and its keybinding,
- * the surface owns the UI, and a view without a provider reports the command as
- * unhandled so the caller can fall back.
+ * Provided by the editing surface that renders the widgets. A view without a provider reports the
+ * command as unhandled so the caller can fall back. The registry owns the command and its
+ * keybinding, as with `formatDocumentHandler`.
  */
 export const editorOverlay = Facet.define<EditorOverlayHandlers, EditorOverlayHandlers | null>({
   combine: (values) => values[0] ?? null
@@ -131,11 +103,9 @@ export function openFindOverlay(replace: boolean) {
     const handlers = view.state.facet(editorOverlay)
     if (!handlers) return openSearchPanel(view)
 
-    // Snapshot first: opening the panel runs CodeMirror's `defaultQuery`, which
-    // rebuilds the query from the selection and drops the replace text on the
-    // floor — so reopening find would silently clear a replacement the user had
-    // typed. Highlighting is gated on the panel being open, which is why it has
-    // to open at all.
+    // Snapshot first: opening the panel runs CodeMirror's `defaultQuery`, which rebuilds the query
+    // from the selection and drops the replace text, so reopening find would silently clear a
+    // typed replacement. Highlighting only runs while the panel is open, so it must open.
     const previous = readSearchQuery(view)
     const seed = selectionSeed(view)
     openSearchPanel(view)
@@ -155,10 +125,6 @@ export function openGotoLineOverlay(view: EditorView): boolean {
   handlers.openGotoLine()
   return true
 }
-
-// ---------------------------------------------------------------------------
-// Query manipulation
-// ---------------------------------------------------------------------------
 
 export interface SearchQueryPatch {
   search?: string
@@ -190,7 +156,6 @@ export function readSearchQuery(view: EditorView): SearchQuerySpec {
   }
 }
 
-/** Merge `patch` into the live query and dispatch it. */
 export function applySearchQuery(view: EditorView, patch: SearchQueryPatch): SearchQuerySpec {
   const current = getSearchQuery(view.state)
   const next = new SearchQuery({
@@ -212,10 +177,9 @@ export function applySearchQuery(view: EditorView, patch: SearchQueryPatch): Sea
 }
 
 /**
- * Counting matches is ours to do — CodeMirror tracks the query but never the
- * match total, so "3 of 17" means walking the document. `MATCH_LIMIT` keeps a
- * one-character query in a 50k-line file from freezing the frame; past it the
- * widget shows "500+" rather than a wrong number.
+ * CodeMirror tracks the query but never the match total, so counting walks the document.
+ * `MATCH_LIMIT` keeps a one-character query in a 50k-line file from freezing the frame; past it
+ * the widget shows '500+' rather than a wrong number.
  */
 const MATCH_LIMIT = 500
 
@@ -245,10 +209,6 @@ export function countMatches(view: EditorView): SearchMatchCount {
   return { total, current, capped: false }
 }
 
-// ---------------------------------------------------------------------------
-// Actions the widget drives
-// ---------------------------------------------------------------------------
-
 export const searchActions = {
   findNext,
   findPrevious,
@@ -261,18 +221,13 @@ export const searchActions = {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Go to line
-// ---------------------------------------------------------------------------
-
 /** `120`, `120:8`, `+20`, `-20` — the notation CodeMirror's own panel accepts. */
 const LINE_SPEC = /^([+-])?(\d+)(?::(\d+))?$/
 
 /**
- * Document offset `spec` points at, or null when it does not parse. Relative
- * specs resolve against the caret, and out-of-range lines clamp rather than
- * fail — typing `9` on the way to `900` should preview the last line, not
- * blank out.
+ * Document offset `spec` points at, or null when it does not parse. Relative specs resolve against
+ * the caret. Out-of-range lines clamp rather than fail, so typing `9` on the way to `900` previews
+ * the last line instead of blanking out.
  */
 export function resolveLinePosition(view: EditorView, spec: string): number | null {
   const match = LINE_SPEC.exec(spec.trim())

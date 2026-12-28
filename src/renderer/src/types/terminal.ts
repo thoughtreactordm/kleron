@@ -22,9 +22,9 @@ export interface TerminalGroup {
 }
 
 /**
- * `pending` — a user-created terminal whose PTY has not spawned yet, so its
- *   `cwd` is still retargetable (WS19-14). Spawns on first use, pinning cwd.
- * `running` — PTY is live. `exited` — PTY has exited.
+ * `pending`: a user-created terminal whose PTY has not spawned, so its `cwd` is still
+ * retargetable; it spawns on first use, pinning cwd. `running`: PTY is live. `exited`: PTY has
+ * exited.
  */
 export type TerminalTabStatus = 'pending' | 'running' | 'exited'
 

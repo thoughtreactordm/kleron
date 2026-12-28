@@ -1,46 +1,7 @@
 /**
- * Curated syntax palettes — the single source of truth for token colour.
- *
- * The design system, in one paragraph
- * ----------------------------------
- * Hue encodes a token's **role family**, not its token type; *value* separates
- * members within a family. There are four families plus an alert channel:
- *
- *   - **inert** — comments, punctuation, brackets. Lowest chroma, lowest
- *     contrast. Present when you look for it, invisible when you don't.
- *   - **structure** — keywords, operators, control flow. The grammar of the
- *     language. Carries each palette's anchor hue.
- *   - **naming** — functions, types, properties. What the author named.
- *   - **literal** — strings, numbers, booleans, regex. Data baked into source.
- *   - **alert** — invalid and deleted. Red in every palette on purpose: "this
- *     is broken" must never depend on which palette you picked.
- *
- * Why this and not a colour per token type: Kleron's editor is disproportionately
- * a *reading* surface — you review agent-written code far more than you type
- * greenfield. Families that read as families let you scan structure without
- * decoding a dozen arbitrary hues.
- *
- * The one deliberate inversion: **strings are the quietest literal, not the
- * loudest.** Most themes make strings a bright green or orange even though they
- * are often the largest blocks of text on screen. The brightest token here is
- * the function call, because "what does this call" is what the eye hunts for in
- * a diff.
- *
- * Variants
- * --------
- * Roles are authored as Tailwind `{color, shade}` references rather than raw
- * hex, matching how `buildMatchUIColors` and `buildXtermTheme` already work
- * (direct palette lookup, no runtime oklch resolution). A variant is then a
- * *shade shift*, which rides Tailwind's perceptually-tuned ramps instead of
- * hand-authoring 4 palettes × 4 variants × 20 roles by eye:
- *
- *   - `dark`   — the authored base.
- *   - `dim`    — background drops to neutral-950; inert roles lift one step so
- *                comments do not sink into it.
- *   - `oled`   — background is pure black; inert lifts two steps and the
- *                brightest roles pull back one to cut halation.
- *   - `light`  — the ramp mirrors (300 ↔ 700), because a shade that reads as
- *                "bright" on black reads as "washed out" on white.
+ * Curated syntax palettes, the single source of truth for token colour. Hue encodes a role family
+ * (inert, structure, naming, literal), with alert red in every palette. Strings are the quietest
+ * literal and function calls the brightest naming token, on purpose.
  */
 
 import type { Shade } from '@renderer/utils/cssColor'
@@ -48,7 +9,10 @@ import { twHex } from '@renderer/utils/cssColor'
 
 export type ThemeVariant = 'light' | 'dark' | 'dim' | 'oled'
 
-/** A Tailwind palette reference, resolved to hex at build time. */
+/**
+ * A Tailwind palette reference: a colour family and shade, resolved to hex through `twHex` when
+ * colours are needed.
+ */
 export interface Swatch {
   color: string
   shade: Shade
@@ -108,12 +72,10 @@ const ROLE_SHADES: Record<
   SyntaxRole,
   { family: keyof PaletteDefinition['families']; shade: Shade }
 > = {
-  // Inert — recedes.
   comment: { family: 'inert', shade: 500 },
   punctuation: { family: 'inert', shade: 400 },
   bracket: { family: 'inert', shade: 400 },
 
-  // Structure — present, never shouting.
   keyword: { family: 'structure', shade: 400 },
   operator: { family: 'structure', shade: 600 },
 
@@ -132,14 +94,12 @@ const ROLE_SHADES: Record<
   escape: { family: 'literal', shade: 300 },
   regexp: { family: 'literal', shade: 400 },
 
-  // Markup.
   tag: { family: 'structure', shade: 400 },
   attribute: { family: 'naming', shade: 300 },
   heading: { family: 'naming', shade: 300 },
   link: { family: 'literal', shade: 400 },
   quote: { family: 'inert', shade: 400 },
 
-  // Alert channel.
   invalid: { family: 'alert', shade: 400 },
   inserted: { family: 'literal', shade: 400 },
   deleted: { family: 'alert', shade: 400 }
@@ -217,8 +177,6 @@ export function getPalette(id: string): PaletteDefinition {
   return PALETTES.find((palette) => palette.id === id) ?? PALETTES[0]
 }
 
-// ── Variant shade shifting ─────────────────────────────────────────────────
-
 const SHADES: Shade[] = [50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950]
 
 /** Move `steps` along the Tailwind ramp; negative is lighter. Clamps at the ends. */
@@ -258,11 +216,9 @@ function shadeForVariant(shade: Shade, family: string, variant: ThemeVariant): S
 }
 
 /**
- * Resolve every role to a Tailwind swatch for a palette + variant.
- *
- * Kept separate from `resolveRoleColors` because this half is pure: `twHex`
- * needs a canvas, so the design system's own rules (which family a role belongs
- * to, how a variant shifts it) are only testable on this side of the boundary.
+ * Resolves every role to a Tailwind swatch. Kept separate from `resolveRoleColors` because this
+ * half is pure: `twHex` needs a canvas, so these rules can be tested only on this side of the
+ * boundary.
  */
 export function resolveRoleSwatches(
   paletteId: string,
@@ -286,12 +242,11 @@ export function resolveRoleSwatches(
   return swatches
 }
 
-/** The family each role belongs to. Exposed for tests and for later cards. */
+/** The family each role belongs to, exposed for tests. */
 export function familyForRole(role: SyntaxRole): keyof PaletteDefinition['families'] {
   return ROLE_SHADES[role].family
 }
 
-/** Resolve every role to a hex colour for a palette + variant. */
 export function resolveRoleColors(
   paletteId: string,
   variant: ThemeVariant

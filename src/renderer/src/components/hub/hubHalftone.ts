@@ -1,9 +1,6 @@
 /**
- * Hex Halftone Hub backdrop engine (Canvas 2D, zero WebGL contexts).
- *
- * Rasterizes Kleron's geometric logo mark once into a 256×308 signed distance
- * field and builds a pointy-top hexagonal lattice over the two `HubBackdrop`
- * placements. Colours are resolved dynamically from the active theme tokens.
+ * Hex Halftone Hub backdrop, drawn on Canvas 2D with zero WebGL contexts. Colours are resolved
+ * dynamically from the active theme tokens.
  */
 
 import { themeHex, type ResolvedTokens } from '@shared/theme'
@@ -70,7 +67,6 @@ const MAX_EXT_DIST = 9.0
 const VIEWPORT_MARGIN = 24
 const POINTER_RADIUS = 165
 
-// Precomputed unit vertex offsets for a pointy-top hexagon.
 const HEX_VERTS: readonly (readonly [number, number])[] = Array.from({ length: 6 }, (_, k) => {
   const a = Math.PI / 6 + (k * Math.PI) / 3
   return [Math.cos(a), Math.sin(a)] as const
@@ -78,7 +74,6 @@ const HEX_VERTS: readonly (readonly [number, number])[] = Array.from({ length: 6
 
 let cachedSampler: LogoSampler | null | undefined
 
-/** Resolve active theme tokens into hex strings for Canvas 2D drawing. */
 export function resolveHalftonePalette(tokens: ResolvedTokens, isLight: boolean): HalftonePalette {
   const hex = themeHex(tokens)
   return {
@@ -251,7 +246,6 @@ export function getLogoSampler(): LogoSampler | null {
   return cachedSampler
 }
 
-/** Build the visible pointy-top hex lattice sites across both Hub marks. */
 export function buildHexSites(width: number, height: number, sampler: LogoSampler): HalftoneSite[] {
   const marks = computeHubMarks(width, height)
   const dx = 1.18 / HEX_COLS
@@ -307,7 +301,6 @@ export function buildHexSites(width: number, height: number, sampler: LogoSample
   return sites
 }
 
-/** Render a single frame of the Hex Halftone backdrop onto a Canvas 2D context. */
 export function renderHalftoneFrame(
   ctx: CanvasRenderingContext2D,
   sites: readonly HalftoneSite[],

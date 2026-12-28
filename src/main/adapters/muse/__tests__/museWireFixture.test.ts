@@ -1,14 +1,7 @@
 /**
- * Muse ACP wire contract (WS31-5), pinned inline.
- *
- * These shapes were recorded on Muse 1.5.0 with a local probe recorder
- * (raw captures stay local in probe-tmp/recorded/). The ndjson captures
- * were stripped from the repo: frozen blobs drift silently out of date
- * against the installed Muse and are unreviewable in diffs. Re-run a local
- * capture after a Muse update to refresh them; the shapes this adapter
- * depends on are pinned here as code — built through `wireShapes.ts`, the
- * single home shared with `museChat.test.ts` (WS31-15, option B) — and
- * replayed through `MuseAcpSession` on the shared Kiro fake-agent harness.
+ * Muse 1.5.0 wire shapes, pinned inline. The raw captures were stripped from the repo because
+ * frozen blobs drift out of date; re-capture locally after a Muse update. Shapes are built through
+ * wireShapes.ts and replayed through MuseAcpSession.
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { client, PROTOCOL_VERSION } from '@agentclientprotocol/sdk'
@@ -323,9 +316,9 @@ describe('Muse declared-MCP notice (WS31-19)', () => {
 })
 
 /**
- * Workflow launch in the prompt exchange; the idle progress + completed
- * terminal are pushed by the test after the launching turn settles (the
- * Linux capture shape, WS31-11/12: no completion prose ever follows).
+ * Workflow launch in the prompt exchange; the idle progress and completed terminal are pushed by
+ * the test after the launching turn settles (the Linux capture shape: no completion prose ever
+ * follows).
  */
 function workflowIdleEntries(): FixtureEntry[] {
   return [
@@ -406,7 +399,7 @@ describe('Muse idle workflow completion (WS31-12)', () => {
     expect(lateResult).toBeGreaterThan(firstTurnEnd)
     expect(done).toBeGreaterThan(lateResult)
     expect(backgroundComplete).toBeGreaterThan(done)
-    expect(syntheticReasoning).toBe(-1) // No synthetic reasoning
+    expect(syntheticReasoning).toBe(-1)
     expect(h.events.filter((e) => e.type === 'agent:error')).toEqual([])
   })
 
@@ -461,7 +454,7 @@ describe('Muse idle workflow completion (WS31-12)', () => {
     )
 
     const backgroundComplete = h.events.findIndex((e) => e.type === 'agent:background-complete')
-    expect(backgroundComplete).toBe(-1) // No background complete
+    expect(backgroundComplete).toBe(-1)
     expect(h.events.filter((e) => e.type === 'agent:error')).toEqual([])
   })
 
@@ -595,11 +588,10 @@ describe('Muse idle workflow completion (WS31-12)', () => {
       )
     )
 
-    // Complete Turn 2
     await turn2Promise
 
     const backgroundComplete = h.events.findIndex((e) => e.type === 'agent:background-complete')
-    expect(backgroundComplete).toBe(-1) // No background complete injected into Turn 2
+    expect(backgroundComplete).toBe(-1)
     expect(h.events.filter((e) => e.type === 'agent:error')).toEqual([])
   })
 

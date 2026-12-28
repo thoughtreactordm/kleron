@@ -16,7 +16,7 @@ import { resolveAgentCwd } from '../../util/resolveCwd'
 import { createKiroCatalogStore, discoverKiroCatalog } from './catalog'
 import { KiroAcpSession } from './KiroAcpSession'
 
-/** Locked by WS28-1: V3 engine, and the wrapper answers auth from its own store. */
+/** Locked: V3 engine, and the wrapper answers auth from its own store. */
 const KIRO_ACP_ARGV = ['acp', '--agent-engine=v3', '--auth-method=cli']
 
 /** One `kiro-cli acp` child process and its NDJSON ACP stream. */
@@ -73,9 +73,8 @@ export const kiroAcpSession = new KiroAcpSession({
   clientVersion: () => app.getVersion(),
   spawnEnv: buildAgentSpawnEnv,
   requestDecision: requestKleronDecision,
-  // Declared per process as an ACP HTTP server: Kiro's own MCP config is
-  // never written. The name maps Kiro's `@kleron/<tool>` titles onto the
-  // `mcp__kleron__<tool>` names the chat already renders.
+  // Declared per process as an ACP HTTP server, so Kiro's own MCP config is never written. The name
+  // maps Kiro's `@kleron/<tool>` titles onto the `mcp__kleron__<tool>` names the chat renders.
   attachMcp: (opts) => bindAcpSessionMcp({ ...opts, brand: 'kiro' }),
   additionalDirectories: getAdditionalWorkspaceDirs,
   modeSteer: (cwd, conversationId, projectRoot, roots) =>

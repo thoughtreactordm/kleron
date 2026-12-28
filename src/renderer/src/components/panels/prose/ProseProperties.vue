@@ -199,8 +199,8 @@ import { notifyError } from '@renderer/utils/notifyError'
 import FrontmatterValue from '../_shared/FrontmatterValue.vue'
 
 /**
- * Editable YAML frontmatter above a WYSIWYG doc (WS27-10). Each edit rewrites
- * only the changed entry; untouched lines, and the body, stay byte-identical.
+ * Editable YAML frontmatter above a WYSIWYG doc. Each edit rewrites only the changed entry;
+ * untouched lines, and the body, stay byte-identical.
  */
 const props = defineProps<{ tab: ProseTab }>()
 

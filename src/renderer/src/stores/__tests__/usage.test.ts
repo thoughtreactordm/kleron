@@ -45,10 +45,8 @@ describe('usage store & stdoutParser replay gating (F14)', () => {
     const convId = 'conv-replay-1'
     const terminalId = streamTerminal(convId)
 
-    // Mark history replay active for this conversation
     chatStore.beginReplay(terminalId)
 
-    // Emit an agent:usage event during history replay
     mock.emitParserEvent(
       streamEvent('agent:usage', terminalId, {
         costUsd: 0.1234,
@@ -61,7 +59,6 @@ describe('usage store & stdoutParser replay gating (F14)', () => {
     // Live snapshot must NOT be stamped or mutated by replay events
     expect(usageStore.get(terminalId)).toBeNull()
 
-    // Replay cost figure receives the reconstruction metrics
     const replayCost = usageStore.getReplayCost(convId)
     expect(replayCost).not.toBeNull()
     expect(replayCost?.costUsd).toBe(0.1234)
@@ -73,10 +70,8 @@ describe('usage store & stdoutParser replay gating (F14)', () => {
     const convId = 'conv-live-1'
     const terminalId = streamTerminal(convId)
 
-    // Ensure replay is inactive
     chatStore.endReplay()
 
-    // Emit live usage event
     mock.emitParserEvent(
       streamEvent('agent:usage', terminalId, {
         costUsd: 0.05,
@@ -86,7 +81,6 @@ describe('usage store & stdoutParser replay gating (F14)', () => {
       })
     )
 
-    // Live snapshot is updated as normal
     const snapshot = usageStore.get(terminalId)
     expect(snapshot).not.toBeNull()
     expect(snapshot?.costUsd).toBe(0.05)
@@ -94,7 +88,6 @@ describe('usage store & stdoutParser replay gating (F14)', () => {
     expect(snapshot?.inputTokens).toBe(500)
     expect(snapshot?.cacheReadTokens).toBe(200)
 
-    // Replay cost remains null for normal turns
     expect(usageStore.getReplayCost(convId)).toBeNull()
   })
 
@@ -102,7 +95,6 @@ describe('usage store & stdoutParser replay gating (F14)', () => {
     const convId = 'conv-isolation-1'
     const terminalId = streamTerminal(convId)
 
-    // Phase 1: History replay pass
     chatStore.beginReplay(terminalId)
 
     mock.emitParserEvent(
@@ -116,7 +108,6 @@ describe('usage store & stdoutParser replay gating (F14)', () => {
     expect(usageStore.getReplayCost(convId)?.costUsd).toBe(0.5)
     expect(usageStore.getReplayCost(convId)?.turnCount).toBe(10)
 
-    // Phase 2: Replay completes, user sends new message
     chatStore.endReplay()
 
     // The CLI process reports cumulative total (0.50 replay + 0.05 live) and turnCount 11
@@ -128,12 +119,10 @@ describe('usage store & stdoutParser replay gating (F14)', () => {
       })
     )
 
-    // Live snapshot receives the process cumulative snapshot
     const snap = usageStore.get(terminalId)
     expect(snap?.costUsd).toBe(0.55)
     expect(snap?.turnCount).toBe(11)
 
-    // Replay reconstruction metrics remain intact and isolated
     const replay = usageStore.getReplayCost(convId)
     expect(replay?.costUsd).toBe(0.5)
     expect(replay?.turnCount).toBe(10)
@@ -153,11 +142,9 @@ describe('usage store & stdoutParser replay gating (F14)', () => {
 
     chatStore.beginReplay(terminalId)
 
-    // Seed prior replay cost
     usageStore.ingestReplayCost(terminalId, 0.25, 2)
     expect(usageStore.getReplayCost(convId)?.costUsd).toBe(0.25)
 
-    // Fresh session started resets previous replay cost
     mock.emitParserEvent(streamEvent('agent:started', terminalId))
     expect(usageStore.getReplayCost(convId)).toBeNull()
   })

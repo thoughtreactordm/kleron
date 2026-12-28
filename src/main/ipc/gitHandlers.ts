@@ -2,9 +2,9 @@ import * as git from '../git/gitService'
 import { handleIpc } from './typedIpc'
 
 /**
- * The `git:*` channels. Each adapts the IPC payload onto an operation in
- * git/gitService.ts, which owns the git logic (status parsing, ref safety,
- * the panel's one-status summary, the diff card's patches).
+ * Each `git:*` channel adapts its IPC payload onto an operation in git/gitService.ts, which owns
+ * the git logic: status parsing, ref safety, the panel's one-status summary, and the diff card's
+ * patches.
  */
 export function registerGitHandlers(): void {
   handleIpc('git:status', () => git.probeStatus())

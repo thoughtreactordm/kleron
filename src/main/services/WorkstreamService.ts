@@ -1,24 +1,6 @@
-// =============================================================================
-// WorkstreamService — the `.kleron/workstreams.json` registry (main process).
-// =============================================================================
-// Workstreams are a higher-order grouping bucket for kanban cards (JIRA
-// Epic/Story style). This service owns:
-//   <project>/.kleron/workstreams.json   registry + per-stream card counters
-//
-// Modelled on KanbanService:
-//  - Paths resolve against the OPEN PROJECT ROOT (injected resolver), never an
-//    agent cwd.
-//  - Writes are atomic (tmp + rename); the file is lazy-created on first write.
-//  - Intentionally free of Electron imports so it is unit-testable in node. The
-//    chokidar watcher + `workstreams:changed` broadcast live in WorkstreamWatcher.
-//
-// Effective-config resolution: when global `allowProjectOverride` is true, any
-// fields set in the project's partial `config` override the global defaults.
-// Legacy v1 files with a full 4-field `config` migrate on read by dropping any
-// field equal to the current global value. The global config is injected
-// (defaults to the built-in spec defaults) so this module never imports the
-// settings layer.
-// =============================================================================
+// Owns `.kleron/workstreams.json` (registry and card counters). Paths resolve against the open
+// project root, never an agent's cwd; writes are atomic. No Electron imports, so it runs in node.
+// Project config overrides apply only when `allowProjectOverride` is true.
 
 import fs from 'fs'
 import path from 'path'
@@ -74,10 +56,9 @@ export class WorkstreamService {
   ) {}
 
   /**
-   * Replace the global-config resolver after construction. Main wires this to
-   * the live `workstreams.*` settings here so the service stays free of any
-   * Electron / settings imports (the built-in {@link DEFAULT_WORKSTREAM_CONFIG}
-   * remains the fallback for tests and pre-wire reads).
+   * Replaces the global-config resolver after construction. Main wires it to the live
+   * `workstreams.*` settings so this service imports no Electron or settings code;
+   * DEFAULT_WORKSTREAM_CONFIG is the fallback for tests and pre-wire reads.
    */
   setGlobalConfigResolver(resolver: () => GlobalWorkstreamConfig): void {
     this.resolveGlobalConfig = resolver
@@ -101,8 +82,6 @@ export class WorkstreamService {
     )
   }
 
-  // ── Path helpers ─────────────────────────────────────────────────────────
-
   private root(): string {
     const root = this.resolveRoot()
     if (!root) throw new Error('No project is open in Kleron.')
@@ -112,8 +91,6 @@ export class WorkstreamService {
   private storeFilePath(): string {
     return path.join(this.root(), KLERON_DIR, WORKSTREAMS_FILE)
   }
-
-  // ── Store read/write ─────────────────────────────────────────────────────
 
   /**
    * Read and normalize `workstreams.json`. Lazy: returns an empty registry
@@ -190,8 +167,8 @@ export class WorkstreamService {
       workstreams: normalized
     }
 
-    // Migrate legacy v1 files that carried a full `config` block by dropping any
-    // field equal to the current global value (spec-settings-overrides Storage).
+    // Migrate legacy v1 files that carried a full `config` block by dropping any field equal to
+    // the current global value.
     if (rawVersion < WORKSTREAM_STORE_VERSION && obj.config !== undefined) {
       const reduced = stripMatchingGlobalWorkstreamConfig(
         rawConfig,
@@ -229,10 +206,9 @@ export class WorkstreamService {
   }
 
   /**
-   * Last-resort recovery invoked when `board.json` itself vanished alongside
-   * `workstreams.json` and no mirror exists yet: rebuild minimal workstream
-   * entries from surviving `.kleron/board/*.md` frontmatter so existing
-   * workstream groupings and counters never disappear silently.
+   * Last-resort recovery when `board.json` vanished alongside `workstreams.json` and no mirror
+   * exists yet: rebuild minimal workstream entries from the surviving .md card files in
+   * `.kleron/board`, so groupings and counters never disappear silently.
    */
   recoverFromBoardCardsIfMissing(): WorkstreamStore | null {
     if (fs.existsSync(this.storeFilePath())) return null
@@ -299,8 +275,6 @@ export class WorkstreamService {
     })
     return store
   }
-
-  // ── Config resolution ────────────────────────────────────────────────────
 
   /**
    * Resolve the global config with auto-derived `typeInitial` filled in when
@@ -383,9 +357,6 @@ export class WorkstreamService {
     return counts
   }
 
-  // ── Snapshot / queries ─────────────────────────────────────────────────────
-
-  /** The effective registry: resolved config, raw project overrides, and workstreams. */
   getSnapshot(): WorkstreamSnapshot {
     const store = this.readStore()
     const config = this.resolveConfigFor(store)
@@ -417,14 +388,10 @@ export class WorkstreamService {
     return this.readStore().workstreams.some((w) => w.tag === tag)
   }
 
-  // ── Tag generation ───────────────────────────────────────────────────────
-
   /** Tag = `typeInitial` + a suffix derived from the 1-based ordinal. */
   generateTag(ordinal: number, config: WorkstreamConfig): string {
     return generateWorkstreamTag(ordinal, config)
   }
-
-  // ── Mutations ──────────────────────────────────────────────────────────────
 
   /** Create a workstream; auto-generates a strictly monotonic tag unless one is supplied. */
   createWorkstream(input: WorkstreamCreate): Workstream {
@@ -549,10 +516,9 @@ export class WorkstreamService {
   }
 
   /**
-   * Remove a workstream from the registry, preserving the monotonic high-water
-   * mark and scrubbing `tag` from remaining workstreams' `dependsOn[]`.
-   * Refuses if any board card still references `tag` so callers can never
-   * silently orphan cards (WS53-16).
+   * Remove a workstream from the registry, preserving the monotonic high-water mark and scrubbing
+   * `tag` from remaining workstreams' `dependsOn[]`. Refuses if any board card still references
+   * `tag`, so callers can never silently orphan cards.
    */
   removeWorkstream(tag: string): { removed: boolean; scrubbedWorkstreams: number } {
     const store = this.readStore()
@@ -602,10 +568,9 @@ export class WorkstreamService {
   }
 
   /**
-   * Set or clear the per-project partial `config` override. Passing `null` (or
-   * a partial whose fields all match global / are empty) removes the override
-   * so global defaults apply. Gating (whether the project is permitted to
-   * override) is enforced by the caller (settings/MCP layer).
+   * Sets or clears the per-project partial `config` override. Passing `null`, or a partial whose
+   * fields all match global or are empty, removes the override. The caller (settings/MCP layer)
+   * enforces whether the project may override.
    */
   setProjectConfig(config: Partial<WorkstreamConfig> | null): void {
     const store = this.readStore()
@@ -626,13 +591,10 @@ export class WorkstreamService {
     this.writeStore(store)
   }
 
-  // ── Counter allocation ─────────────────────────────────────────────────────
-
   /**
-   * Allocate the next static id for a workstream and persist the bumped counter.
-   * Throws if the workstream does not exist. Counters are monotonic and never
-   * reused — reassigning a card pulls the TARGET stream's next counter and the
-   * source is left untouched.
+   * Allocates the next static id for a workstream and persists the bumped counter; throws if the
+   * workstream does not exist. Counters are monotonic and never reused: reassigning a card takes
+   * the target stream's next counter and leaves the source untouched.
    */
   allocateCardId(tag: string): string {
     const store = this.readStore()
@@ -643,8 +605,6 @@ export class WorkstreamService {
     return `${ws.tag}-${ws.cardCounter}`
   }
 }
-
-// ── Module-level helpers ─────────────────────────────────────────────────────
 
 /** Trim, drop empties, and de-dupe a tag list; returns undefined when empty. */
 function normalizeTags(tags?: string[]): string[] | undefined {
@@ -693,7 +653,6 @@ function requireValidTicketBinding(raw: unknown): WorkstreamTicketBinding {
   return normalized
 }
 
-/** Write `content` to `filePath` atomically via a same-directory temp + rename. */
 function atomicWrite(filePath: string, content: string): void {
   const dir = path.dirname(filePath)
   fs.mkdirSync(dir, { recursive: true })

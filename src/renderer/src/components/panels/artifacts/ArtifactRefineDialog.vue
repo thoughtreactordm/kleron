@@ -129,7 +129,7 @@ const emit = defineEmits<{
   submit: [payload: ArtifactRefineTarget & { instruction: string }]
 }>()
 
-/** Reka's Select reserves '' for the placeholder state — see [[reka-select-no-empty-value]]. */
+/** Reka's Select reserves '' for the placeholder state. */
 const NONE = '__none__'
 
 const settingsStore = useSettingsStore()

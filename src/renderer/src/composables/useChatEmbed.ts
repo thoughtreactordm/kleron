@@ -2,18 +2,15 @@ import { inject, provide, type ComputedRef, type InjectionKey } from 'vue'
 import type { FamiliarExpression } from '@renderer/components/panels/familiar/avatar/kit'
 
 /**
- * Context describing how the chat component is embedded.
- *
- * `embedded` is set by the project-less welcome-screen chat, which renders
- * `Chat.vue` outside of Dockview. It drives a streamlined chrome (no
- * conversation sidebar, no usage HUD, no FAFO/Fresh toggles). In-panel usage
- * provides nothing, so the injected default keeps the full chrome.
+ * `embedded` marks the project-less welcome-screen chat, which renders `Chat.vue` outside Dockview
+ * and gets streamlined chrome: no conversation sidebar, usage HUD or FAFO/Fresh toggles. The
+ * injected default keeps the full chrome.
  */
 export interface ChatEmbedContext {
   embedded: boolean
   /**
-   * A popover hosts it (a Familiar's thread over a space, WS37-10): the host
-   * draws the thread's header, and the messages get a narrow column's padding.
+   * A popover hosts it (a Familiar's thread over a space): the host draws the thread's header, and
+   * the messages get a narrow column's padding.
    */
   popover?: boolean
   /**

@@ -12,7 +12,7 @@ const entry = (id: string, name: string): SpaceEntry => ({
 
 const entries = [entry('id-k', 'Kleron'), entry('id-o1', 'Oscine'), entry('id-o2', 'oscine')]
 
-// spec-hub H30: a Hub-chat tool names its space by id or name.
+// A Hub-chat tool names its space by id or name.
 describe('resolveSpaceQuery', () => {
   it('finds a space by id', () => {
     expect(resolveSpaceQuery(entries, 'id-o2')).toEqual({ ok: true, entry: entries[2] })

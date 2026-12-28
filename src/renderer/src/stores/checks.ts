@@ -1,6 +1,5 @@
-// stores/checks.ts — check runs for the Checks panel, run chips, and chat cards
-// (WS43-11, WS70-5, C9-C11). Main pushes every run change; live logs stream via
-// pushed `checks:log-chunk` IPC events only while subscribed (zero polling).
+// Main pushes every check-run change. Live logs stream through `checks:log-chunk` only while
+// subscribed, so nothing polls.
 
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
@@ -24,9 +23,9 @@ import { useLayoutStore } from './layout'
 
 /** Board edits come in bursts; one re-read after them is enough. */
 const REHYDRATE_DEBOUNCE_MS = 500
-/** Max historical runs retained in the panel list (matches SqliteCheckRunStore). */
+/** Matches SqliteCheckRunStore. */
 const MAX_HISTORY_RUNS = 200
-/** Small LRU cap for cached CheckRunDetail payloads used by synchronous drag-to-chat. */
+/** Drag-to-chat needs the detail synchronously, so recent ones are cached. */
 const MAX_CACHED_DETAILS = 30
 
 const cardKey = (pmRoot: string, cardId: string): string => `${pmRoot}\n${cardId}`
@@ -46,9 +45,8 @@ export const useChecksStore = defineStore('checks', () => {
   const byDir = ref<Record<string, string>>({})
   /** PM roots that have a `checks.json`, as of their last read. */
   const withChecks = ref<Record<string, boolean>>({})
-  /** Currently selected run id in the Checks panel. */
   const selectedRunId = ref<string | null>(null)
-  /** Ordered runs for the active space (in-flight + historical, up to 200). */
+  /** The visible space's runs, in flight and finished. */
   const history = ref<CheckRunSummary[]>([])
   const historyLoading = ref(false)
   const detailCache = new Map<string, CheckRunDetail>()
@@ -155,7 +153,6 @@ export const useChecksStore = defineStore('checks', () => {
     forgetRun(payload.pmRoot, payload.runId)
   })
 
-  // Single window-level listener for pushed live log chunks, dispatched by runId.
   type ChunkListener = (payload: CheckLogChunk) => void
   const chunkListeners = new Map<string, Set<ChunkListener>>()
   useIpcListener(window.api.onCheckLogChunk, (payload) => {
@@ -164,7 +161,6 @@ export const useChecksStore = defineStore('checks', () => {
     for (const fn of [...listeners]) fn(payload)
   })
 
-  /** Read the visible space's newest runs and whether it has checks. */
   async function hydrate(): Promise<void> {
     const root = pmRoot.value
     if (!root) return
@@ -177,7 +173,6 @@ export const useChecksStore = defineStore('checks', () => {
     if (snap.dir) take(snap.dir)
   }
 
-  /** Load active/queued + historical runs for the visible space (up to 200). */
   async function loadHistory(opts?: CheckRunListOptions): Promise<CheckRunSummary[]> {
     const root = pmRoot.value
     if (!root) {
@@ -227,7 +222,6 @@ export const useChecksStore = defineStore('checks', () => {
     rehydrate = setTimeout(() => void hydrate(), REHYDRATE_DEBOUNCE_MS)
   })
 
-  /** In-flight (running + queued) runs for the visible space. */
   const inFlightRuns = computed<CheckRunSummary[]>(() => {
     const root = pmRoot.value
     if (!root) return []
@@ -244,7 +238,7 @@ export const useChecksStore = defineStore('checks', () => {
     })
   })
 
-  /** Completed/cancelled historical runs for the visible space, newest first. */
+  /** Newest first. */
   const historyRuns = computed<CheckRunSummary[]>(() => {
     const root = pmRoot.value
     if (!root) return []
@@ -304,7 +298,6 @@ export const useChecksStore = defineStore('checks', () => {
     })
   }
 
-  /** In-flight (running + queued) runs belonging to a conversation or its bound cards. */
   function inFlightRunsForConversation(
     conversationId: string | null,
     boundCardIds?: ReadonlySet<string>
@@ -318,8 +311,7 @@ export const useChecksStore = defineStore('checks', () => {
   }
 
   /**
-   * Hydrate a single historical or in-flight run by id into `runs` so chat cards
-   * and deep-links keep full metadata across app restarts without re-querying.
+   * Chat cards and deep links can name a run from before a restart, which `runs` doesn't hold.
    */
   async function ensureRunLoaded(runId: string): Promise<CheckRunSummary | null> {
     const existing = runs.value[runId]
@@ -353,7 +345,6 @@ export const useChecksStore = defineStore('checks', () => {
     return load
   }
 
-  /** Select a run and open/focus the dedicated Checks bottom panel (C9). */
   function openRun(runOrId: CheckRunSummary | string): void {
     if (typeof runOrId === 'string') {
       selectedRunId.value = runOrId
@@ -389,10 +380,7 @@ export const useChecksStore = defineStore('checks', () => {
     return window.api.checksKickBack(targetPmRoot, runId)
   }
 
-  /**
-   * Subscribe to pushed live output chunks for `runId` (optionally scoped to `checkName`).
-   * Returns the initial snapshot plus an `unsubscribe` handle that stops IPC traffic.
-   */
+  /** Main keeps pushing chunks to this window until `unsubscribe` is called. */
   async function subscribeLog(
     targetPmRoot: string,
     runId: string,

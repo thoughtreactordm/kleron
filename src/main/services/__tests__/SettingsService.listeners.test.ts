@@ -4,9 +4,9 @@ vi.mock('electron', () => ({ app: { getPath: () => '/tmp' } }))
 
 import { SettingsService } from '../SettingsService'
 
-// WS31-7: the service legitimately carries 14 startup 'changed' subscribers,
-// past Node's default cap of 10. The constructor raises the cap deliberately
-// (counted set + headroom, minimum 25) instead of silencing it with Infinity.
+// The service legitimately carries 14 startup 'changed' subscribers, past Node's default cap of
+// 10. The constructor raises the cap deliberately (counted set + headroom, minimum 25) instead of
+// silencing it with Infinity.
 describe('SettingsService listener cap (WS31-7)', () => {
   it('allows the counted subscriber set without a MaxListenersExceededWarning', () => {
     const service = new SettingsService()

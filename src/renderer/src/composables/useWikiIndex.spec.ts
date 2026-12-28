@@ -2,16 +2,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import type { WikiIndexEntry } from '@shared/wiki'
 
-// ---------------------------------------------------------------------------
-// useWikiIndex — render-time styling resolver
-// ---------------------------------------------------------------------------
-// Regression coverage for the client⇄server resolver divergence: a title-form
-// wikilink (`[[Kleron Overview]]`) resolves authoritatively on the server (which
-// normalizes the target to the filename key `kleron-overview`) but the renderer
-// mirror once did exact string lookups and rendered the same link broken/red.
-// Both sides now share `normalizeWikiKey`; these tests pin the mirror to the
-// server's precedence so they can't drift again.
-// ---------------------------------------------------------------------------
+// Pins the renderer wiki-link mirror to the server's resolution: a title-form link like `[[Kleron
+// Overview]]` normalizes to the filename key on both sides, via the shared `normalizeWikiKey`, so
+// the two can't drift again.
 
 const ENTRIES: WikiIndexEntry[] = [
   { name: 'kleron-overview', title: 'Kleron Overview', kind: 'wiki' },
@@ -52,7 +45,7 @@ describe('useWikiIndex.resolveSync', () => {
     const mirror = useWikiIndex()
     await mirror.refresh()
 
-    expect(mirror.resolveSync('kleron-overview')).toBe('wiki') // filename form
+    expect(mirror.resolveSync('kleron-overview')).toBe('wiki')
     expect(mirror.resolveSync('Wire up search')).toBe('card') // card title (tier 3)
     expect(mirror.resolveSync('Nonexistent Page')).toBe('broken')
   })

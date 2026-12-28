@@ -1,9 +1,6 @@
-// shared/delegate/commandAllowlist.ts — the delegate shell allowlist, shared by
-// main (where `commandPolicy.ts` enforces it) and the renderer (where the
-// Delegator settings tab edits it). The policy's other tiers — the character
-// allowlist, the hard denials and the path confinement — are not configurable:
-// they are what makes an allowlist entry mean what it says, so loosening them
-// would not widen risk tolerance, it would make the allowlist decorative.
+// Shared by main (`commandPolicy.ts` enforces it) and the Delegator settings tab. The character
+// allowlist, hard denials and path confinement are fixed: they make an entry mean what it says, so
+// loosening them would make the allowlist decorative.
 
 /**
  * Checks that cover the whole project. They take minutes on a large one and run
@@ -18,13 +15,9 @@ const WHOLE_PROJECT_CHECKS: ReadonlySet<string> = new Set([
 ])
 
 /**
- * The verify-and-report commands a Familiar run may use without asking.
- * Entries are matched as a token-boundary prefix of the command, so trailing
- * paths and flags are permitted.
- *
- * Deliberately absent: `npm test` and `npm run test` (vitest watch mode, which
- * never exits), and every `npm run build*` / `dev*` script (they spawn electron
- * and run `postinstall`).
+ * Verify commands a Familiar run may use without asking, matched as a token-boundary prefix.
+ * Absent on purpose: `npm test` and `npm run test` (vitest watch mode never exits), and every npm
+ * script starting with build or dev (they spawn electron and run postinstall).
  */
 export const VERIFY_COMMAND_ALLOWLIST: readonly string[] = [
   'npm run lint',
@@ -50,11 +43,9 @@ export const DEFAULT_DELEGATE_COMMAND_ALLOWLIST: readonly string[] =
   VERIFY_COMMAND_ALLOWLIST.filter((entry) => !WHOLE_PROJECT_CHECKS.has(entry))
 
 /**
- * Coerce a stored `agents.delegator.commandAllowlist` value into a usable
- * list: only strings, trimmed, inner whitespace collapsed (the policy matches
- * on collapsed spaces), empties dropped, duplicates removed, order kept. A
- * non-array (older settings file, hand edit) yields `null` so the caller can
- * fall back to the default rather than silently allowing nothing.
+ * Coerces a stored `agents.delegator.commandAllowlist` into a usable list: strings only, trimmed,
+ * inner spaces collapsed (the policy matches collapsed spaces), empties and duplicates dropped. A
+ * non-array yields `null`, so callers fall back to the default instead of allowing nothing.
  */
 export function normalizeCommandAllowlist(raw: unknown): string[] | null {
   if (!Array.isArray(raw)) return null

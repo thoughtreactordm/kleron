@@ -5,7 +5,6 @@ import type { ConversationRunGroup } from '@shared/agents/run'
 import type { ChatGroup, ConversationSummary } from '@shared/chatDb'
 import { mountInApp, settle, stubWindowApi } from '@renderer/__tests__/mount'
 
-// ── Reactive mock store state ───────────────────────────────────────────────
 const needsInputGroups = ref<ConversationRunGroup[]>([])
 const runningGroups = ref<ConversationRunGroup[]>([])
 const idleGroups = ref<ConversationRunGroup[]>([])
@@ -136,7 +135,6 @@ vi.mock('@renderer/stores/worktrees', () => ({
 import AgentsPanel from '../AgentsPanel.vue'
 import AgentRunTable from '@renderer/components/agents/AgentRunTable.vue'
 
-// ── Test factories ──────────────────────────────────────────────────────────
 function makeGroup(overrides: Partial<ChatGroup> = {}): ChatGroup {
   return {
     id: 'grp-1',
@@ -269,18 +267,15 @@ describe('AgentsPanel 3.0', () => {
     ;({ wrapper } = mountInApp(AgentsPanel))
     await settle()
 
-    // + Group IconButton sits in the header beside search
     const newGroupBtn = wrapper.find('[data-agents-new-group]')
     expect(newGroupBtn.exists()).toBe(true)
     expect(newGroupBtn.attributes('aria-label')).toBe('New group')
 
-    // Section order: needs-input -> groups -> ungrouped
     const sectionKeys = wrapper
       .findAll('[data-agents-section]')
       .map((el) => el.attributes('data-agents-section'))
     expect(sectionKeys).toEqual(['needs-input', 'groups', 'ungrouped'])
 
-    // Blocked grouped chat appears in Needs input with its group pill and is NOT duplicated
     const needsInputSection = wrapper.find('[data-agents-section="needs-input"]')
     const needsInputRows = needsInputSection.findAll('[data-agent-run-row]')
     expect(needsInputRows.map((r) => r.attributes('data-conversation-id'))).toEqual(['c-blocked'])
@@ -288,14 +283,12 @@ describe('AgentsPanel 3.0', () => {
     expect(pill.exists()).toBe(true)
     expect(pill.text()).toContain('Auth')
 
-    // Group body has within-section pin sorting (pinned first) and excludes blocked chat
     const groupBody = wrapper.find('[data-agents-group-body][data-chat-group-id="grp-auth"]')
     const groupRowIds = groupBody
       .findAll('[data-agent-run-row]')
       .map((r) => r.attributes('data-conversation-id'))
     expect(groupRowIds).toEqual(['c-grp-old', 'c-grp-new'])
 
-    // Ungrouped section has within-section pin sorting and excludes grouped chats
     const ungroupedSection = wrapper.find('[data-agents-section="ungrouped"]')
     const ungroupedRowIds = ungroupedSection
       .findAll('[data-agent-run-row]')
@@ -317,13 +310,11 @@ describe('AgentsPanel 3.0', () => {
     ;({ wrapper } = mountInApp(AgentsPanel))
     await settle()
 
-    // Group body is not rendered when collapsed
     expect(wrapper.find('[data-agents-group-body][data-chat-group-id="grp-col"]').exists()).toBe(
       false
     )
     expect(wrapper.findAll('[data-agent-run-row]')).toHaveLength(0)
 
-    // Header shows live pulsing "2 running" pill
     const runningPill = wrapper.find('[data-chat-group-running-pill]')
     expect(runningPill.exists()).toBe(true)
     expect(runningPill.text()).toContain('2 running')
@@ -371,7 +362,6 @@ describe('AgentsPanel 3.0', () => {
     ;({ wrapper } = mountInApp(AgentsPanel))
     await settle()
 
-    // 1. Drag ungrouped row onto grp-a header
     const ungroupedRow = wrapper.find('[data-agent-run-row][data-conversation-id="c-ung"]')
     const headerA = wrapper.find('[data-chat-group-header][data-chat-group-id="grp-a"]')
     ungroupedRow.element.dispatchEvent(makeDragEvent('dragstart'))
@@ -380,7 +370,6 @@ describe('AgentsPanel 3.0', () => {
     await settle()
     expect(setConversationGroup).toHaveBeenCalledWith('c-ung', 'grp-a')
 
-    // 2. Drag c-ung onto grp-b body
     setConversationGroup.mockClear()
     const rowAfterMove = wrapper.find('[data-agent-run-row][data-conversation-id="c-ung"]')
     const bodyB = wrapper.find('[data-agents-group-body][data-chat-group-id="grp-b"]')
@@ -390,7 +379,6 @@ describe('AgentsPanel 3.0', () => {
     await settle()
     expect(setConversationGroup).toHaveBeenCalledWith('c-ung', 'grp-b')
 
-    // 3. Drag grouped row c-in-a onto Ungrouped zone to clear groupId
     setConversationGroup.mockClear()
     const groupedRow = wrapper.find('[data-agent-run-row][data-conversation-id="c-in-a"]')
     groupedRow.element.dispatchEvent(makeDragEvent('dragstart'))
@@ -421,7 +409,6 @@ describe('AgentsPanel 3.0', () => {
     ;({ wrapper } = mountInApp(AgentsPanel))
     await settle()
 
-    // Open row menu and pick Rename
     const menuTrigger = wrapper.find('button[aria-label="Run actions"]')
     await menuTrigger.trigger('click')
     await settle()
@@ -504,14 +491,11 @@ describe('AgentRunTable grouped table', () => {
     }))
     await settle()
 
-    // 6-stat strip is intact
     expect(wrapper.findAll('dl > div')).toHaveLength(6)
 
-    // No redundant Group column header when rows are grouped
     const headers = wrapper.findAll('th')
     expect(headers.find((h) => h.text().trim() === 'Group')).toBeUndefined()
 
-    // Group headers render with ChatGroupHeader and Ungrouped header
     const groupHeaders = wrapper.findAll('[data-chat-group-header]')
     expect(groupHeaders).toHaveLength(2)
     expect(groupHeaders[0].text()).toContain('🚀')
@@ -519,16 +503,13 @@ describe('AgentRunTable grouped table', () => {
     expect(groupHeaders[1].text()).toContain('Auth')
     expect(wrapper.find('[data-agents-ungrouped-header]').text()).toContain('Ungrouped')
 
-    // Group filter button is present
     expect(wrapper.find('[data-agents-group-filter]').exists()).toBe(true)
 
-    // Clicking a grouped leaf row invokes openConversationInGroup
     const launchRow = wrapper.find('[data-agent-run-row][data-conversation-id="c-1"]')
     expect(launchRow.exists()).toBe(true)
     await launchRow.trigger('click')
     expect(openConversationInGroup).toHaveBeenCalledWith('c-1', 'grp-emoji')
 
-    // Clicking an ungrouped leaf row invokes showConversationPanel
     const soloRow = wrapper.find('[data-agent-run-row][data-conversation-id="c-3"]')
     expect(soloRow.exists()).toBe(true)
     await soloRow.trigger('click')
@@ -556,21 +537,18 @@ describe('AgentRunTable grouped table', () => {
     }))
     await settle()
 
-    // Collapsed group hides its child row and shows the running pill on its header
     expect(wrapper.find('[data-agent-run-row][data-conversation-id="c-open"]').exists()).toBe(true)
     expect(wrapper.find('[data-agent-run-row][data-conversation-id="c-shut"]').exists()).toBe(false)
     const shutHeader = wrapper.find('[data-chat-group-header][data-chat-group-id="grp-shut"]')
     expect(shutHeader.attributes('data-chat-group-collapsed')).toBe('true')
     expect(shutHeader.find('[data-chat-group-running-pill]').text()).toContain('1 running')
 
-    // Toggling the open group header calls chatStore.toggleGroupCollapsed
     const openToggle = wrapper.find(
       '[data-chat-group-header][data-chat-group-id="grp-open"] [data-chat-group-toggle]'
     )
     await openToggle.trigger('click')
     expect(toggleGroupCollapsed).toHaveBeenCalledWith('grp-open', 'space')
 
-    // Toggling Ungrouped collapses its child row locally and restores on second click
     expect(wrapper.find('[data-agent-run-row][data-conversation-id="c-solo"]').exists()).toBe(true)
     const ungroupedToggle = wrapper.find('[data-agents-ungrouped-header] [data-chat-group-toggle]')
     await ungroupedToggle.trigger('click')
@@ -633,7 +611,6 @@ describe('AgentRunTable grouped table', () => {
 
     expect(wrapper.findAll('[data-agent-run-row]')).toHaveLength(3)
 
-    // Filter by Group via the Group filter dropdown ("Zeta")
     await wrapper.find('[data-agents-group-filter]').trigger('click')
     await settle()
     const zetaItem = Array.from(document.body.querySelectorAll('[role="menuitemcheckbox"]')).find(
@@ -645,7 +622,6 @@ describe('AgentRunTable grouped table', () => {
     expect(wrapper.findAll('[data-agent-run-row]')).toHaveLength(1)
     expect(wrapper.find('[data-agent-run-row]').text()).toContain('Zeta task')
 
-    // Reset filter to All groups
     await wrapper.find('[data-agents-group-filter]').trigger('click')
     await settle()
     const allItem = Array.from(document.body.querySelectorAll('[role="menuitemcheckbox"]')).find(

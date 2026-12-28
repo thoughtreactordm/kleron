@@ -5,7 +5,7 @@ import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { notifyError } from '@renderer/utils/notifyError'
 import { pathContextCard } from '@renderer/utils/pathContextCard'
 
-/** A navigator doc or folder headed for the chat (WS27-9). Paths are absolute, `/`-separated. */
+/** A navigator doc or folder headed for the chat. Paths are absolute, `/`-separated. */
 export interface ProseContextTarget {
   kind: 'file' | 'dir'
   path: string
@@ -75,9 +75,8 @@ function reportTruncation(target: ProseContextTarget, listing: ProseDocListing |
 }
 
 /**
- * Prose docs and folders as chat context cards (WS27-9). A doc is a plain file
- * card, like an Explorer drag; a folder is one file card listing its markdown
- * docs so the agent can read them.
+ * Prose docs and folders as chat context cards. A doc is a plain file card, like an Explorer drag;
+ * a folder is one file card listing its markdown docs so the agent can read them.
  */
 export function useProseContext(): {
   addToChat: (target: ProseContextTarget) => Promise<void>

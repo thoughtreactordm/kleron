@@ -1,6 +1,6 @@
 <template>
-  <!-- Run chip (spec-spec-to-ship K27, C9): a check run's state on a kanban card
-       and in the bottom bar. Clicking it opens the run in the Checks panel. -->
+  <!-- Run chip: a check run's state on a kanban card and in the bottom bar. Clicking it opens the
+       run in the Checks panel. -->
   <UTooltip
     :text="tooltip"
     disable-hoverable-content

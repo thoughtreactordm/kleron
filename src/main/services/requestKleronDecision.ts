@@ -131,12 +131,9 @@ export async function requestKleronDecision(opts: {
 }
 
 /**
- * Raise a question card the agent already ended its turn on, whose answer it
- * reads from its next user turn (agy's native `ask_question`). Nothing awaits
- * the decision: the broker reports it `detached`, so the renderer sends the
- * answers as that turn. Aborting `signal` (the user sent something else, or
- * the session ended) drops the card. False when the conversation already has
- * a live card, which then stays the one shown.
+ * Raises a question card the agent already ended its turn on; its answer comes back as the next
+ * user turn. Nothing awaits it, so the card reports `detached`. Aborting `signal` drops the card.
+ * False when the conversation already has a live card.
  */
 export function raiseTurnQuestion(opts: {
   conversationId: string

@@ -1,20 +1,5 @@
-// =============================================================================
-// Phase X — Preview Mode — Source Binding Helpers (WS-C)
-// =============================================================================
-// Tiny shared helpers used by the CDP wrappers. Scoped deliberately small:
-//
-//   1. `Rect` — the content-quad bounding box shape shared between the
-//      screenshot and inspect wrappers.
-//   2. `parseSourceBinding` — parse the `data-kleron-source` attribute
-//      emitted by `@kleron/vite-plugin-source-map` into the shape the
-//      charter §3.4 `SelectedElement.source` field expects.
-//
-// The resolver (editable-ancestor walk) and the picker are separate cards and
-// do NOT live here. This file exists only so the wrappers don't have to carry
-// the parse inline.
-//
-// Reference: WS-C — CDP Bridge & Selection Store §CDP wrapper functions.
-// =============================================================================
+// The `Rect` shape the CDP wrappers share, and the parser for the `data-kleron-source` attribute that
+// `@kleron/vite-plugin-source-map` emits. The resolver and the picker don't belong here.
 
 import path from 'node:path'
 import { PREVIEW_SOURCE_BINDING_VERSION, type SelectedElement } from '@shared/preview/types'
@@ -33,19 +18,9 @@ export interface Rect {
 }
 
 /**
- * Source-binding attribute format emitted by `@kleron/vite-plugin-source-map`:
- *
- *   data-kleron-source="<version>:<absPath>:<line>:<column>[:<componentName>]"
- *
- * The leading version is bumped in lockstep with
- * `PREVIEW_SOURCE_BINDING_VERSION` (resolved OQ#6 — one format version at a
- * time, no per-attribute tag). Unknown versions are treated as "no binding"
- * so a half-upgraded project surfaces as unbindable rather than crashing.
- *
- * Returns `null` on any parse failure — the charter contract is
- * `SelectedElement.source: … | null`, and callers must NOT raise
- * `no_source_binding` from the inspect path (per WS-C §Error handling, the
- * resolver owns that code).
+ * Parses `data-kleron-source="<version>:<absPath>:<line>:<column>[:<componentName>]"`, emitted by
+ * `@kleron/vite-plugin-source-map`. An unknown version returns null, so a half-upgraded project is
+ * unbindable rather than crashing. Callers must not raise `no_source_binding`; the resolver owns it.
  */
 export function parseSourceBinding(
   raw: string | null | undefined

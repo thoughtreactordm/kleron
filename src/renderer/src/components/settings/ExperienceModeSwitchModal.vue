@@ -103,10 +103,9 @@ import { formatSettingValue, settingLabel } from '@renderer/composables/useSetti
 import { notifyError } from '@renderer/utils/notifyError'
 
 /**
- * Summary shown before an experience-mode switch (WS24-6): the effective
- * changes after overrides, the open panels that close, and whether the user's
- * customizations survive. Opened through `useModeSwitch` via `useOverlay`.
- * Resolves `true` once the switch is applied.
+ * Summary shown before an experience-mode switch: the effective changes after overrides, the open
+ * panels that close, and whether the user's customizations survive. Opened through `useModeSwitch`
+ * via `useOverlay`. Resolves `true` once the switch is applied.
  */
 const props = defineProps<{
   to: ExperienceMode

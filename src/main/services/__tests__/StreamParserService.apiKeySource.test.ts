@@ -19,7 +19,7 @@ function parse(lines: object[]): StreamEvent[] {
   return events
 }
 
-// WS31-25: an API-billed Familiar run checks where the CLI's credentials came from.
+// An API-billed Familiar run checks where the CLI's credentials came from.
 describe('AgentParser - init apiKeySource', () => {
   const init = { type: 'system', subtype: 'init', model: 'claude-opus-5-5', session_id: 's1' }
 

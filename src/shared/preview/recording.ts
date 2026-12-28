@@ -1,9 +1,4 @@
-// =============================================================================
-// Browser Micro-Recording Contracts & Pure Helpers (WS66-5, BR8)
-// =============================================================================
-// Shared across main, preload, and renderer. Implements `spec-browser-panel`
-// §3.5 micro-recording capture, scrubber, correlation, and IPC surface.
-// =============================================================================
+// Shared across main, preload and renderer for micro-recording capture, scrubbing and correlation.
 
 import type {
   AnnotationOverlayTheme,
@@ -11,10 +6,6 @@ import type {
   BrowserAnnotationMicroRecordingItem,
   BrowserAnnotationRect
 } from './annotations'
-
-// -----------------------------------------------------------------------------
-// Constants
-// -----------------------------------------------------------------------------
 
 export const MICRO_RECORDING_FPS_VALUES = [10, 15] as const
 export const MICRO_RECORDING_DEFAULT_FPS = 10
@@ -30,10 +21,6 @@ export const MICRO_RECORDING_MAX_CORRELATED_EVENTS = 50
 export const MICRO_RECORDING_CONTACT_SHEET_COUNTS = [6, 9, 12, 16] as const
 export const MICRO_RECORDING_MAX_CONTACT_SHEET_BYTES = 4 * 1024 * 1024
 export const RECORDING_ID_REGEX = /^[a-zA-Z0-9_-]{8,64}$/
-
-// -----------------------------------------------------------------------------
-// Core types
-// -----------------------------------------------------------------------------
 
 export type MicroRecordingFps = (typeof MICRO_RECORDING_FPS_VALUES)[number]
 export type MicroRecordingScope = 'viewport' | 'region'
@@ -101,10 +88,6 @@ export interface MicroRecordingKeyframeInput {
   frameIndex: number
   caption: string
 }
-
-// -----------------------------------------------------------------------------
-// IPC channels & payloads
-// -----------------------------------------------------------------------------
 
 export const RECORDING_CHANNELS = {
   START_REGION_SELECT: 'preview:recording:startRegionSelect',
@@ -208,10 +191,6 @@ export interface RecordingStoppedEvent {
   clip: MicroRecordingClip | null
 }
 
-// -----------------------------------------------------------------------------
-// Pure helpers
-// -----------------------------------------------------------------------------
-
 export function clampMicroRecordingFps(raw: unknown): MicroRecordingFps {
   return Number(raw) === 15 ? 15 : MICRO_RECORDING_DEFAULT_FPS
 }
@@ -246,11 +225,9 @@ export function normalizePinnedKeyframes(
 }
 
 /**
- * Resolve final keyframes for a committed micro-recording:
- *   - If valid pinned keyframes exist, deduplicate by frameIndex (last wins),
- *     sort ascending, and supply a fallback caption when blank.
- *   - If none are pinned, auto-sample Start / Middle / End (capped to available
- *     frame count) so vision payloads stay crisp and compact.
+ * Resolve final keyframes: valid pinned keyframes are deduplicated by frameIndex (last wins),
+ * sorted and given a fallback caption when blank. With none pinned, Start, Middle and End are
+ * auto-sampled, capped to the frame count, to keep vision payloads compact.
  */
 export function selectRecordingKeyframes(
   frameCount: number,

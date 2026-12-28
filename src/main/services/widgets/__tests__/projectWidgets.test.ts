@@ -3,10 +3,9 @@ import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 
-// Project-local widgets (WS3-20, spec W4): discovery in a live space's
-// `.kleron/widgets/`, trust pinned to a content hash, symlink confinement.
-// `home` doubles as userData (trust and approvals land there) and holds the
-// fake project.
+// Project-local widgets: discovery in a live space's `.kleron/widgets/`, trust pinned to a content
+// hash, symlink confinement. `home` doubles as userData (trust and approvals land there) and holds
+// the fake project.
 const h = vi.hoisted(() => ({
   home: '',
   spaces: [] as { id: string; kind: string; pmRoot: string | null; visible: boolean }[]
@@ -71,7 +70,6 @@ function writeWidget(dir: string, id: string, permissions: Record<string, unknow
   fs.writeFileSync(path.join(dir, 'index.js'), 'kleron.ready()')
 }
 
-// What the trust prompt shows and sends back: the grants and the folder hash.
 function trust(
   result: WidgetDiscoveryResult,
   hash = result.project?.hash

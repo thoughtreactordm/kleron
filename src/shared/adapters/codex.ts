@@ -8,16 +8,9 @@ import { codexTransport } from '../agentImages'
 import { isWindows } from '../platform'
 
 /**
- * Codex (OpenAI) — first non-Claude brand with full parity. No native
- * interaction tools, so Kleron registers the `kleron_*` parity tools; the
- * native `todo_list` stream items map to TaskCreate/TaskUpdate in the parser
- * (Phase 2).
- *
- * MCP attachment is ephemeral via `-c` TOML config overrides (verified on
- * codex-cli 0.137.0: streamable HTTP MCP is native, no experimental flag).
- * Values are TOML — string values need embedded quotes. `'default'` mode is
- * omitted from permissionModes: `codex exec` is non-interactive, so per-tool
- * CLI-side gating can't be enforced.
+ * No native interaction tools, so Kleron registers the `kleron_*` parity tools. MCP attaches via
+ * `-c` TOML overrides, where string values need embedded quotes. `'default'` mode is omitted
+ * outside App Server, because `codex exec` can't gate tools per call.
  */
 export const CODEX_ADAPTER: KleronAgentAdapter = {
   brand: 'openai',
@@ -48,9 +41,8 @@ export const CODEX_ADAPTER: KleronAgentAdapter = {
   },
   mcpInjection: {
     kind: 'codex-config-overrides',
-    // The URL carries no token: Codex sends `Authorization: Bearer` from the
-    // env var (verified on 0.168.0), and `/proc/<pid>/environ` is owner-only
-    // where argv is world-readable (WS38-4).
+    // The URL carries no token: Codex sends `Authorization: Bearer` from the env var (verified on
+    // 0.168.0), and `/proc/<pid>/environ` is owner-only where argv is world-readable.
     buildArgs: (endpoint: KleronMcpEndpoint): string[] => {
       const args = [
         '-c',
@@ -78,12 +70,9 @@ export const CODEX_ADAPTER: KleronAgentAdapter = {
       KLERON_MCP_TOKEN: endpoint.bearerToken
     })
   },
-  // Codex speaks Claude's PreToolUse wire (shell calls arrive as `Bash`, writes
-  // as `apply_patch`, MCP calls as `mcp__<server>__<tool>`), but a
-  // `-c`-injected hook is SILENTLY skipped until it has persisted trust — so the
-  // bypass flag is required (verified on 0.153.2). It also runs the user's own
-  // enabled-but-untrusted hooks for that invocation. App Server ignores the
-  // flag and trusts the hook by its hash instead (`adapters/codex/hookTrust.ts`).
+  // A `-c` hook is silently skipped until it has persisted trust, so the bypass flag is required
+  // (verified on 0.153.2). It also runs the user's enabled-but-untrusted hooks for that call. App
+  // Server trusts the hook by hash instead (`adapters/codex/hookTrust.ts`).
   shellGate: {
     wire: 'pretooluse-hook',
     buildArgs: (hook): string[] => ['--dangerously-bypass-hook-trust', ...codexHookOverride(hook)]
@@ -91,16 +80,18 @@ export const CODEX_ADAPTER: KleronAgentAdapter = {
 }
 
 /**
- * Codex executes `PreToolUse` hooks via PowerShell on Windows, where a leading
- * double-quoted executable path (`"C:\..." "..."`) fails with exit code 1 unless
- * prefixed with the call operator `&`.
+ * Codex runs `PreToolUse` hooks through PowerShell on Windows, where a command that starts with a
+ * quoted path fails unless the call operator `&` comes first.
  */
 export function codexHookCommand(hook: ShellHookInvocation): string {
   const cmd = hook.command('pretooluse-hook')
   return isWindows() && cmd.startsWith('"') ? `& ${cmd}` : cmd
 }
 
-/** The `-c` override that registers Kleron's gate as Codex's one session-flag `PreToolUse` hook. */
+/**
+ * Codex speaks Claude's PreToolUse wire: shell calls arrive as `Bash`, writes as `apply_patch` and
+ * MCP calls as `mcp__<server>__<tool>`.
+ */
 export function codexHookOverride(hook: ShellHookInvocation): string[] {
   return [
     '-c',

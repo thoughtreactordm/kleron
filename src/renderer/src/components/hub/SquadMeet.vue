@@ -1,6 +1,6 @@
 <template>
-  <!-- "Meet your squad" (spec-familiar-squad U10): the onboarding step and the
-       Hub's Activate Familiars modal. Its picks stay in the draft until Start. -->
+  <!-- "Meet your squad": the onboarding step and the Hub's Activate Familiars modal. Its picks stay
+       in the draft until Start. -->
   <div class="flex flex-col gap-5">
     <p class="type-supporting text-muted">
       Familiars work on their own, each in its domain. They notice work, do it in a worktree, open a

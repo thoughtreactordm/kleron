@@ -3,10 +3,9 @@ import type { ExecHandle, ExecStatus, Executor, ExecutionRequest } from '../../.
 import { ExecutorRegistry, createExecutorRegistry } from './ExecutorRegistry'
 
 /**
- * In-memory fake used only by LM-06 tests.
- * - `mode: 'sync'` — first poll returns `done`
- * - `mode: 'async'` — dispatch returns a pending-capable handle; first poll
- *   is `pending`, second is `done` (cloud-shaped)
+ * In-memory fake for the registry tests. In `mode: 'sync'` the first poll returns `done`; in
+ * `mode: 'async'` dispatch returns a cloud-shaped handle whose first poll is `pending` and second
+ * is `done`.
  */
 function createFakeExecutor(
   id: string,

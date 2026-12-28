@@ -1,14 +1,6 @@
-// =============================================================================
-// The warm set of grids (WS35-12, spec-hub H21)
-// =============================================================================
-// The shown space and the most recently shown ones keep their panel grid
-// mounted (`hub.warmSpaces`), so going back to one is a show, not a rebuild.
-// Older grids unmount and are rebuilt from their stores when their space is
-// shown again. Each mounted grid is one `PanelHost` with its own Dockview API;
-// the layout store points `dockviewApi` at the shown one.
-//
-// Kept free of Pinia and .vue imports so node-only unit tests can use it.
-// =============================================================================
+// The shown space and the most recent ones keep their grid mounted (`hub.warmSpaces`), so
+// returning is a show, not a rebuild. Older grids unmount and rebuild from their stores. Kept free
+// of Pinia and .vue imports so node-only tests can use it.
 
 import {
   inject,
@@ -51,10 +43,9 @@ export function useSpaceGrid(): SpaceGrid | null {
 }
 
 /**
- * A `setInterval` that only runs while `veiled` is false, cleared with the
- * caller's scope. Hidden grids are frozen, but a frozen scope doesn't stop a
- * timer: this does. The watcher is sync so the timer stops as the veil rises,
- * before the freeze would hold it.
+ * A `setInterval` that runs only while `veiled` is false and is cleared with the caller's scope. A
+ * frozen scope doesn't stop a timer, so this does. The watcher is sync so the timer stops as the
+ * veil rises, before the freeze would hold it.
  */
 export function useUnveiledInterval(
   veiled: Readonly<Ref<boolean>>,

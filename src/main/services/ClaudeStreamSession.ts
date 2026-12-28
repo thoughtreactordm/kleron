@@ -1,6 +1,4 @@
-// ClaudeStreamSession — registry of long-lived Claude stream-json processes
-// keyed by conversationId. Spawns `claude` with streamInputFlags, attaches
-// StreamParserService, and keeps stdin open for multi-turn NDJSON input.
+// Sessions are keyed by conversationId, and stdin stays open for multi-turn NDJSON input.
 
 import { spawn, type ChildProcess } from '../platform/process'
 import { streamParserService } from './StreamParserService'
@@ -40,38 +38,33 @@ import { answerToolHook } from './delegate/shellGate'
 import { toolGatePermissionHandler } from './toolGate'
 import type { PermissionRequest } from '@shared/streamEvents'
 
-// ---------------------------------------------------------------------------
-// Types
-// ---------------------------------------------------------------------------
-
 export interface StreamSessionStartOpts {
   conversationId: string
   cwd: string
   /**
-   * Binds the session's Kleron tools to this PM root instead of the window's
-   * open project (WS31-5). Unset for every interactive chat.
+   * Binds the session's Kleron tools to this PM root instead of the window's open project. Unset
+   * for every interactive chat.
    */
   projectRoot?: string
   model?: string
   effort?: string
   resumeSessionId?: string
   /**
-   * With `resumeSessionId`: fork that session instead of continuing it. The new
-   * session gets the history under a new id; the original is left as it was
-   * (Continue in chat, spec-familiar §13 Q6). Claude and Kiro only.
+   * With `resumeSessionId`: fork that session instead of continuing it. The new session gets the
+   * history under a new id and the original is left as it was (Continue in chat). Claude and Kiro
+   * only.
    */
   forkSession?: boolean
   /**
-   * Answers every permission request main-side (WS31-8). The session then
-   * never broadcasts a card, refuses renderer replies and refuses any mode
-   * that skips the host. Only Claude and Kiro sessions accept one.
+   * Answers every permission request main-side. The session then never broadcasts a card, refuses
+   * renderer replies and refuses any mode that skips the host. Only Claude and Kiro sessions
+   * accept one.
    */
   permissionHandler?: PermissionHandler
   /**
-   * Routes every tool call through this gate before it runs (a Familiar run,
-   * WS31-9): a PreToolUse hook with matcher `*` is the primary check, and the
-   * session's `can_use_tool` requests are answered from the same gate as the
-   * backup. A gate that cannot be attached fails `start`.
+   * Routes every tool call through this gate before it runs: a PreToolUse hook with a wildcard
+   * matcher is the primary check, and the session's `can_use_tool` requests are answered from the
+   * same gate as the backup. A gate that cannot be attached fails `start`.
    */
   toolGate?: ToolGate
 }
@@ -97,12 +90,9 @@ interface SessionEntry extends SessionEntryBase {
   /** Kleron MCP bridge session token — revoked when the session ends. */
   mcpToken: string | undefined
   /**
-   * Armed by `interrupt()` only while work is in flight (see `hasWorkInFlight`):
-   * SIGINTs the process if the in-band control request didn't end the turn in
-   * time. Cleared when the turn's `result` arrives, on exit/error and on `stop()`,
-   * and by `sendUser` when no turn is in flight (a Stop on a session parked on
-   * background tasks, which no `result` disarms). Never armed for an idle
-   * session, since no `result` would ever disarm it.
+   * Armed by `interrupt()` only while work is in flight: SIGINTs the process if the in-band
+   * request does not end the turn. Cleared by `result`, exit, `stop()`, or `sendUser` with no turn
+   * in flight. Never armed when idle: no `result` would disarm it.
    */
   interruptFallback: ReturnType<typeof setTimeout> | null
   /**
@@ -144,34 +134,13 @@ function slog(event: string, conversationId: string, meta?: Record<string, unkno
   )
 }
 
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
+// Delegator guidance (`delegate/delegatorGuidance.ts`) is injected only with the delegator on and
+// the MCP bridge attached. Claude weights system-prompt steers over tool descriptions. It scales
+// with `agents.delegator.assertiveness`; `force` also disables the native `Task` tool at spawn.
 
-// Claude weights a system-prompt instruction far more than a lone MCP tool
-// description, and left to its own priors it reads large content itself or
-// spawns a native subagent instead of the (cheaper) Kleron delegator. So when
-// the delegator is enabled we inject this via `--append-system-prompt` — the only
-// Kleron-side steer strong enough to redirect that behavior. Injected ONLY when
-// the Kleron MCP bridge attached (the delegate tools exist); delegator is
-// opt-in (default off), so this reaches only users who asked for it.
-// The steer scales with `agents.delegator.assertiveness` (Claude has strong
-// native priors — reading content itself or spawning a subagent — so soft
-// wording under-lands; `insist`/`force` are the rungs that actually redirect
-// it). `suggest` injects nothing (tool descriptions only); `force` additionally
-// disables the native `Task` tool at spawn (see the spawn path) so delegation
-// is the ONLY offload path left. The guidance text itself lives in
-// `delegate/delegatorGuidance.ts`, shared with the Antigravity session so the
-// assertiveness setting steers every brand consistently, not just Claude.
-
-// Tools existing is not the same as Claude using them: it ignores MCP tool
-// descriptions and, left to its priors, edits UI and calls it done without ever
-// looking at the result. The system-prompt steer is the real lever (same reason
-// as DELEGATOR_GUIDANCE), so we make the self-review loop a standing instruction
-// (WS18-5). Injected only when the MCP bridge attached AND agents may drive the
-// preview — off → the tools aren't advertised, so we don't steer toward a
-// half-state. Failure honesty is part of the steer: a confident wrong "looks
-// good" is worse than an admitted "couldn't verify".
+// Injected only when the bridge attached and agents may drive the preview. Claude ignores MCP tool
+// descriptions and otherwise edits UI without checking it, so this is a standing self-review
+// instruction. An admitted "couldn't verify" beats a confident wrong "looks good".
 const PREVIEW_GUIDANCE =
   "This session can drive a live preview of the user's running app through the Kleron preview " +
   'tools (kleron_preview_start, kleron_preview_screenshot, kleron_preview_snapshot, ' +
@@ -187,11 +156,6 @@ function makeTerminalId(conversationId: string): string {
   return `stream:${conversationId}`
 }
 
-// ---------------------------------------------------------------------------
-// ClaudeStreamSessionService
-// ---------------------------------------------------------------------------
-
-// Moved to src/shared/permissions.ts; re-exported so existing importers stay put.
 // Claude's control protocol has no option list, so `optionId` is ignored here.
 export type { ClaudePermissionMode, PermissionDecision } from '@shared/permissions'
 
@@ -276,9 +240,8 @@ export class ClaudeStreamSessionService {
     entry.idle.reset()
 
     if (resumeSessionId && !(await this.confirmResume(entry, handleStdout))) {
-      // The session to resume is gone (deleted transcript, moved cwd) and the
-      // CLI has exited. Forget the spawn quietly: with the entry gone, `close`
-      // neither finalizes the parser into the chat nor broadcasts an exit. The
+      // The resumed session is gone and the CLI exited. Forget the spawn quietly: with the entry
+      // gone, `close` neither finalizes the parser into the chat nor broadcasts an exit, and the
       // renderer sees isAlive() false and starts fresh with injected history.
       slog('replay-failed', conversationId, { resumeSessionId, reason: 'no-handshake' })
       entry.dead = true
@@ -290,10 +253,9 @@ export class ClaudeStreamSessionService {
   }
 
   /**
-   * The CLI's argv: stream flags, model and resume, the tool gate's hook
-   * (attached before anything else is issued, so a gate that can't be set up
-   * fails the start with nothing to clean up), the Kleron MCP bridge and the
-   * system-prompt steers.
+   * The CLI's argv: stream flags, model and resume, the tool gate's hook (attached before anything
+   * else, so a gate that cannot be set up fails the start with nothing to clean up), the Kleron
+   * MCP bridge and the system-prompt steers.
    */
   private async spawnArgs(
     opts: StreamSessionStartOpts,
@@ -335,11 +297,9 @@ export class ClaudeStreamSessionService {
       if (settingsService.get('agents.mcp.strictClaudeConfig')) {
         args.push('--strict-mcp-config')
       }
-      // System-prompt steers — the real lever for redirecting Claude's priors
-      // (it weights these far above tool descriptions). Only with the bridge, so
-      // they never reference tools that aren't exposed. Collected into ONE
-      // --append-system-prompt because a repeated flag keeps only its last
-      // value, which would drop whichever steer was pushed first.
+      // Steers go in ONE `--append-system-prompt`, since a repeated flag keeps only its last value
+      // and would drop the earlier steers. Only with the bridge, so they never reference tools
+      // that aren't exposed.
       const steers = this.systemPromptSteers(cwd, conversationId, projectRoot, args)
       if (steers.length) args.push('--append-system-prompt', steers.join('\n\n'))
     }
@@ -359,11 +319,9 @@ export class ClaudeStreamSessionService {
     // chat also gets the squad's (a Familiar's thread runs as that Familiar).
     const modeSteer = sessionSteer(cwd, conversationId)
     if (modeSteer) steers.push(modeSteer)
-    // Workspace awareness (WS19-15): only when the workspace is multi-root, so
-    // single-folder sessions are unchanged. Combines with the other steers in
-    // the one --append-system-prompt below (a repeated flag drops all but its
-    // last value), so it never clobbers the delegator/preview steers. A bound
-    // session skips it: the window's folders aren't the ones it works in.
+    // Workspace awareness, only for a multi-root workspace. Joins the one `--append-system-prompt`
+    // with the other steers, since a repeated flag drops all but its last value. A bound session
+    // skips it: the window's folders aren't the ones it works in.
     const workspaceSteer = projectRoot ? null : getWorkspaceSteer()
     if (workspaceSteer) steers.push(workspaceSteer)
     // Delegator: strength user-tunable via agents.delegator.assertiveness —
@@ -378,11 +336,9 @@ export class ClaudeStreamSessionService {
       if (delegatorSteer) steers.push(delegatorSteer)
       if (this.delegatorAssertiveness() === 'force') args.push('--disallowedTools', 'Task')
     }
-    // Preview self-review loop (WS18-5): standing instruction to verify
-    // user-visible changes, only when agents may actually drive the preview
-    // AND the target folder is a web app or has a saved config (WS18-6 D3).
-    // Computed at spawn, so a later repo switch can make it stale; the start
-    // tool's refusal is the backstop.
+    // Standing instruction to verify user-visible changes, only when agents may drive the preview
+    // and the target folder is a web app or has a saved config. Computed at spawn, so a later repo
+    // switch can make it stale; the start tool's refusal is the backstop.
     if (this.previewControlEnabled() && this.previewTargetTrusted()) {
       steers.push(PREVIEW_GUIDANCE)
     }
@@ -417,10 +373,10 @@ export class ClaudeStreamSessionService {
         slog('init', conversationId, { spawnToInitMs: entry.initAt - entry.startedAt })
       }
 
-      // Timing: sendUser → result ≈ model round-trip for that turn. Cheap
-      // substring/regex check per chunk (not per-char); cleared after first hit.
-      // `result` is also the turn-ended signal, so an in-flight interrupt landed
-      // in-band — disarm its SIGINT fallback and keep the session alive.
+      // Timing: sendUser to result is the model round-trip for that turn, cleared after the first
+      // hit. A cheap substring check per chunk, not per char. `result` is also the turn-ended
+      // signal, so an in-flight interrupt landed in-band: disarm its SIGINT fallback and keep the
+      // session alive.
       if (/"type"\s*:\s*"result"/.test(data)) {
         if (entry.lastSendAt != null) {
           slog('result', conversationId, { sendToResultMs: Date.now() - entry.lastSendAt })
@@ -472,7 +428,6 @@ export class ClaudeStreamSessionService {
       entry.permissionGate?.abort.abort()
       if (entry.mcpToken) kleronMcpService.revoke(entry.mcpToken)
       void entry.gateHook?.close()
-      // Only clean up if this entry is still the active session
       if (this.sessions.get(conversationId) === entry) {
         streamParserService.detach(terminalId)
         this.sessions.delete(conversationId)
@@ -568,13 +523,9 @@ export class ClaudeStreamSessionService {
   }
 
   /**
-   * Confirm a `--resume` spawn loaded its session before anything is sent. The
-   * CLI emits `system/init` only after it reads a user message, so init can't
-   * be the signal (waiting on it timed out, and the renderer then replayed the
-   * whole history into a session that already had it). An `initialize` control
-   * request is answered once the session is loaded, while a missing session
-   * makes the CLI exit before it reads stdin. Stdout is held meanwhile and
-   * replayed through `handleStdout` on success.
+   * Confirms a `--resume` spawn loaded its session before anything is sent. `system/init` only
+   * follows a user message, so it can't signal this; `initialize` is answered once the session
+   * loads, and a missing session exits first. Held stdout is replayed through `handleStdout`.
    */
   private confirmResume(
     entry: SessionEntry,
@@ -659,12 +610,9 @@ export class ClaudeStreamSessionService {
   }
 
   /**
-   * Switch the live session's permission mode via the stream-json control
-   * protocol. This is how plan mode is driven: send `plan` to gate the agent
-   * (it researches read-only, writes a plan file, then calls ExitPlanMode and
-   * yields), and `acceptEdits` / `default` to release it once the plan is
-   * approved. Verified to override `--dangerously-skip-permissions` on a
-   * running session.
+   * Switches the live permission mode through the control protocol, which drives plan mode: `plan`
+   * gates the agent until the plan is approved, then `acceptEdits` or `default` releases it.
+   * Verified to override `--dangerously-skip-permissions` on a running session.
    */
   setPermissionMode(conversationId: string, mode: ClaudePermissionMode): boolean {
     const entry = this.sessions.get(conversationId)
@@ -704,8 +652,8 @@ export class ClaudeStreamSessionService {
       })
       return false
     }
-    // Only denials are logged: allows are the bulk of permission traffic and
-    // drowned the diagnostics log (WS25-16).
+    // Only denials are logged: allows are the bulk of permission traffic and drowned the
+    // diagnostics log.
     if (decision.behavior !== 'allow') {
       slog('respondToPermission', conversationId, {
         requestId: decision.requestId,
@@ -767,35 +715,9 @@ export class ClaudeStreamSessionService {
   }
 
   /**
-   * Halt the in-flight turn WITHOUT tearing down the session.
-   *
-   * The stream-json control protocol has a first-class `interrupt` subtype —
-   * the CLI stops the turn and emits a `result`, leaving the process (and its
-   * conversation state) alive so the very next `sendUser` continues the same
-   * session. That is what makes "push a queued message" work: the turn is cut
-   * short and the pushed prompt lands on the same agent, no history replay.
-   *
-   * SIGINT is kept only as a fallback for a CLI that ignores the request: it
-   * kills the process, and the renderer recovers by replaying history into a
-   * fresh session (see `stopCurrentTurn` / `streamSessionKickoff`).
-   *
-   * The fallback is armed only while work is in flight (`hasWorkInFlight`: a
-   * sent message awaiting its `result`, an open parser turn, or a session parked
-   * on background tasks). With none of those there is nothing to interrupt and
-   * no `result` will come to disarm it, so the control request is still written
-   * but no timer is armed.
-   * `sendUser` disarms it only when no turn is in flight (`hasTurnInFlight`):
-   * a Stop on a session parked on background tasks gets no `result`, so the
-   * timer would otherwise SIGINT the next message. While a turn is in flight it
-   * stays armed: a pushed message is sent right after the interrupt, before the
-   * interrupted turn's `result`, and a CLI that ignored the interrupt must still
-   * be SIGINTed.
-   *
-   * With a turn in flight (`hasTurnInFlight`) the parser also drops that turn's
-   * remaining start and content through its `result` (`markTurnInterrupted`).
-   * The chat has already closed the turn, and the CLI may start it only now: a
-   * late `turn:start` would open a phantom bubble. Its closing events pass
-   * unless `sendUser` sends a newer message first, whose bubble they would close.
+   * Halts the turn but keeps the session: `interrupt` makes the CLI emit a `result`. SIGINT is the
+   * fallback for a CLI that ignores it, armed only with work in flight and kept armed while that
+   * turn runs, even after a new send. A late `turn:start` is dropped, or it opens a phantom bubble.
    */
   interrupt(conversationId: string): void {
     const entry = this.sessions.get(conversationId)
@@ -836,13 +758,9 @@ export class ClaudeStreamSessionService {
   }
 
   /**
-   * Is there anything an `interrupt` could act on? True when any of:
-   * - a message was sent and its `result` has not been seen (`lastSendAt`; covers
-   *   the window between `sendUser` and the CLI's `system/init`);
-   * - the parser has an open turn (covers turns the CLI starts by itself after a
-   *   background task finishes);
-   * - the session is parked on background tasks (Stop there ends the process via
-   *   the fallback; the idle timer uses the same check).
+   * Is there anything an `interrupt` could act on: a sent message awaiting its `result`
+   * (`lastSendAt`, which covers the window before `system/init`), an open parser turn (turns the
+   * CLI starts itself after a background task), or a session parked on background tasks.
    */
   private hasWorkInFlight(entry: SessionEntry): boolean {
     return (
@@ -850,7 +768,6 @@ export class ClaudeStreamSessionService {
     )
   }
 
-  /** A sent message awaits its `result`, or the parser has an open turn. */
   private hasTurnInFlight(entry: SessionEntry): boolean {
     return entry.lastSendAt != null || streamParserService.hasOpenTurn(entry.terminalId)
   }
@@ -868,10 +785,9 @@ export class ClaudeStreamSessionService {
     entry.endRequested = true
     entry.idle.clear()
     this.clearInterruptFallback(entry)
-    // Session end: revoke the bridge AND drop per-conversation tool state
-    // (bound card, task counter, preview grants, delegate jobs), like http-agentic.
-    // Here, not on process close: a superseded process can close after a
-    // replacement session for the same conversation has already started.
+    // Session end: drops the bridge and per-conversation tool state (bound card, task counter,
+    // preview grants, delegate jobs). It happens here, not on process close, since a superseded
+    // process can close after its replacement has started.
     releaseSessionMcp(conversationId)
 
     if (!entry.dead) {
@@ -909,11 +825,6 @@ export class ClaudeStreamSessionService {
     for (const conversationId of this.sessions.ids()) this.stop(conversationId, 'app-quit')
   }
 
-  // -------------------------------------------------------------------------
-  // Idle timer
-  // -------------------------------------------------------------------------
-
-  /** Whether the Delegator is enabled (guards the append-system-prompt steer). */
   private delegatorEnabled(): boolean {
     try {
       return settingsService.get('agents.delegator.enabled') as boolean
@@ -945,7 +856,6 @@ export class ClaudeStreamSessionService {
     }
   }
 
-  /** Whether agents may drive the preview (guards the self-review steer). */
   private previewControlEnabled(): boolean {
     try {
       return settingsService.get('agents.preview.control') as boolean
@@ -955,7 +865,6 @@ export class ClaudeStreamSessionService {
     }
   }
 
-  /** Whether the preview target folder is one an agent may start (see previewTarget). */
   private previewTargetTrusted(): boolean {
     try {
       const root = getPreviewTargetRoot()
@@ -971,10 +880,9 @@ export class ClaudeStreamSessionService {
     const timeoutMinutes = (): number => settingsService.get('chat.claudeSessionIdleTimeoutMinutes')
     return this.sessions.idleTimer(conversationId, {
       timeoutMs: () => timeoutMinutes() * 60 * 1000,
-      // A session parked on background work (a run_in_background Bash / sub-agent)
-      // is silent — no stdout — but the CLI will auto-resume when the task
-      // completes. Reaping it here would destroy that recovery, so defer: re-arm
-      // the timer and let the task's completion stdout reset it normally.
+      // A session parked on background work (a `run_in_background` Bash or sub-agent) is silent,
+      // but the CLI auto-resumes when the task completes. Reaping it would destroy that recovery,
+      // so the timer is re-armed.
       busy: () => streamParserService.hasPendingBackgroundTasks(terminalId),
       onDeferred: () =>
         slog('idle-timeout-deferred', conversationId, {

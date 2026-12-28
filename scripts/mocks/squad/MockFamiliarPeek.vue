@@ -1,6 +1,4 @@
 <template>
-  <!-- SpacePeek's layout for a Familiar: header and status, what waits on you,
-       the running job, what's next, a three-up tally, then the footer actions. -->
   <div class="flex flex-col gap-3 p-3">
     <div class="flex items-start justify-between gap-2">
       <div class="flex min-w-0 items-center gap-2">

@@ -2,15 +2,15 @@ import { computed, reactive, ref, type Ref } from 'vue'
 import type { ButtonProps } from '@nuxt/ui'
 
 /**
- * State behind `InventoryList` (spec-settings-inventories IN1–IN6): grouping, the filter,
- * collapsible groups and the one open row. Kept out of the SFC so it can be unit-tested.
+ * State behind `InventoryList`: grouping, the filter, collapsible groups and the one open row.
+ * Kept out of the SFC so it can be unit-tested.
  */
 
 export interface InventoryItem {
   id: string
 }
 
-/** A `UEmpty` (IN4) for the whole list or one group. */
+/** A `UEmpty` for the whole list or one group. */
 export interface InventoryEmpty {
   icon: string
   title: string

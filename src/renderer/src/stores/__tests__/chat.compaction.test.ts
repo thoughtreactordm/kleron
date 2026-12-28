@@ -5,8 +5,8 @@ import { useUsageStore } from '../usage'
 import { initStdoutParser, destroyStdoutParser } from '../../utils/stdoutParser'
 import type { ChatMessage } from '../../types'
 
-// spec-chat-compaction CC2, CC3, CC9: compaction state, the persisted divider
-// row and the usage-drop fallback, through the real stdoutParser.
+// Compaction state, the persisted divider row and the usage-drop fallback, through the real
+// stdoutParser.
 
 /** Let the divider's hydrate → persist → count chain settle. */
 async function settle(): Promise<void> {
@@ -287,8 +287,8 @@ describe('chat compaction', () => {
   })
 
   it('counts a Codex compaction closed at turn end once, with no inferred drop after it', async () => {
-    // The Codex app-server shape: started, completed without postTokens at the
-    // turn's end, then the next turn's usage shows the drop (WS62-7).
+    // The Codex app-server shape: started, completed without postTokens at the turn's end, then
+    // the next turn's usage shows the drop.
     h.emitParserEvent(
       streamEvent('agent:usage', term, { usageSource: 'codex', contextUsedTokens: 150_000 })
     )

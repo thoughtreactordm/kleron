@@ -125,7 +125,6 @@ describe('migrateBuiltInFamiliars (filesystem)', () => {
 
     await migrateBuiltInFamiliars(dir)
 
-    // Old files removed, new files created
     expect(fs.existsSync(path.join(dir, 'vivi.md'))).toBe(false)
     expect(fs.existsSync(path.join(dir, 'cid.md'))).toBe(false)
     expect(fs.existsSync(path.join(dir, 'rydia.md'))).toBe(false)
@@ -151,24 +150,20 @@ describe('migrateBuiltInFamiliars (filesystem)', () => {
     expect(sageRaw).toContain('personal/sage-quiz-log')
     expect(sageRaw).not.toContain('rydia')
 
-    // .seeded.json migrated with marker
     const seeded = JSON.parse(fs.readFileSync(path.join(dir, '.seeded.json'), 'utf8'))
     expect(seeded.seeded).toEqual(['pip', 'orin', 'nora', 'maren', 'sage'])
     expect(seeded.builtInsRenamed).toBe(true)
 
-    // Memory folder and note scope migrated
     expect(fs.existsSync(oldMemDir)).toBe(false)
     const migratedNote = fs.readFileSync(path.join(dir, 'memory', 'pip', 'note-1.md'), 'utf8')
     expect(migratedNote).toContain('scope: pip')
     expect(migratedNote).not.toContain('scope: vivi')
 
-    // SquadRoster.prepare() loads cleanly without duplicating or re-seeding removed built-ins
     const roster = new SquadRoster(dir)
     const snap = await roster.prepare()
     expect(snap.familiars.map((f) => f.id)).toEqual(['pip', 'orin', 'sage'])
     expect(snap.removedBuiltIns).toEqual(['nora', 'maren'])
 
-    // Running migration a second time is an idempotent no-op
     await migrateBuiltInFamiliars(dir)
     expect(fs.readFileSync(path.join(dir, 'pip.md'), 'utf8')).toBe(pipRaw)
   })
@@ -184,13 +179,11 @@ describe('migrateBuiltInFamiliars (filesystem)', () => {
 
     await migrateBuiltInFamiliars(dir)
 
-    // Custom name & custom line preserved in migrated pip.md
     const pipRaw = fs.readFileSync(path.join(dir, 'pip.md'), 'utf8')
     expect(pipRaw).toContain('id: pip')
     expect(pipRaw).toContain('name: Frogbot')
     expect(pipRaw).toContain('custom smoke tests before pushing.')
 
-    // Existing destination orin.md was not overwritten
     expect(fs.readFileSync(path.join(dir, 'orin.md'), 'utf8')).toContain('Keep me.')
     expect(fs.existsSync(path.join(dir, 'cid.md'))).toBe(true)
   })
@@ -208,7 +201,6 @@ describe('013_rename_builtin_familiars.sql', () => {
     const db = new DatabaseSync(':memory:')
     applySqlUpTo(db, '012_')
 
-    // Seed pre-migration rows with old built-in IDs
     db.prepare(
       `INSERT INTO squad_jobs (id, familiar, space_id, trigger, title, brief, branch, state, created_at)
        VALUES ('j1', 'vivi', 's1', '"agent-todo"', 'Fix', 'b', 'vivi/fix', 'done', 1),
@@ -254,7 +246,6 @@ describe('013_rename_builtin_familiars.sql', () => {
               ('discord', 'ch1', 'eiko', 'w3', 'tok3')`
     ).run()
 
-    // Apply migration 013
     const mig013 = Object.entries(squadSql).find(([k]) =>
       k.endsWith('013_rename_builtin_familiars.sql')
     )![1]
@@ -292,7 +283,6 @@ describe('013_rename_builtin_familiars.sql', () => {
       { familiar: 'pip', webhook_id: 'w2' }
     ])
 
-    // Re-running 013 is idempotent
     expect(() => db.exec(mig013)).not.toThrow()
     db.close()
   })

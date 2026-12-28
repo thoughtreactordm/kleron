@@ -1,7 +1,6 @@
 <template>
   <SettingsSection section="terminal">
     <div class="space-y-8">
-      <!-- Font -->
       <div v-show="fontGroupVisible">
         <p class="type-section-label text-muted mb-4">Font &amp; Colors</p>
         <div class="space-y-4">
@@ -37,7 +36,6 @@
         </div>
       </div>
 
-      <!-- Cursor -->
       <div v-show="cursorGroupVisible">
         <p class="type-section-label text-muted mb-4">Cursor</p>
         <div class="space-y-4">
@@ -62,7 +60,6 @@
         </div>
       </div>
 
-      <!-- Rendering -->
       <div v-show="renderingGroupVisible">
         <p class="type-section-label text-muted mb-4">Rendering</p>
         <div class="space-y-4">
@@ -76,7 +73,6 @@
         </div>
       </div>
 
-      <!-- Behavior -->
       <div v-show="behaviorGroupVisible">
         <p class="type-section-label text-muted mb-4">Behavior</p>
         <div class="space-y-4">

@@ -8,50 +8,37 @@ export interface CodeTab {
   isDirty: boolean
   preview: boolean
   /**
-   * Optional line/column the editor should jump to as soon as the view mounts
-   * for this tab. Set when opening a file from a source-jump action (e.g.
-   * the preview picker's editable target). Consumed once by
-   * `onEditorMount` / `setActive`, then cleared via
+   * Line and column the editor jumps to once the view mounts, set when a source-jump action opens
+   * a file. Consumed once by `onEditorMount` / `setActive`, then cleared via
    * `codeStore.consumePendingReveal`.
    */
   pendingReveal?: { line: number; column: number } | null
   /**
-   * Take keyboard focus as soon as the view mounts. Set by open paths the user
-   * drove from somewhere else in the UI — the command palette, most visibly —
-   * where landing in the editor ready to type is the whole point. A pending
-   * reveal focuses on its own, so this only matters for a plain open. Consumed
-   * once via `codeStore.consumePendingFocus`.
+   * Take keyboard focus once the view mounts. Set by opens driven from elsewhere, such as the
+   * command palette, where landing ready to type is the point. A pending reveal focuses on its
+   * own, so this matters only for a plain open. Consumed once via `codeStore.consumePendingFocus`.
    */
   pendingFocus?: boolean
 }
 
 /**
- * A diff tab shows a before/after comparison on `@codemirror/merge`.
- * `original` is the baseline content (e.g. HEAD), `modified` is the new
- * version (e.g. working copy or agent-proposed change).
- *
- * `readOnly: false` turns it into a review surface: the modified side is
- * editable and each chunk can be accepted (keep modified) or reverted (restore
- * original). Defaults to true — a diff you can only read.
+ * A diff tab compares `original` (e.g. HEAD) with `modified` (working copy or agent proposal) on
+ * `@codemirror/merge`. `readOnly: false` makes the modified side editable with per-chunk accept or
+ * revert. Defaults to true.
  */
 export interface DiffTab {
   id: string
-  /** Discriminator so components can branch on tab kind */
   kind: 'diff'
   filepath: string
   title: string
   language: string
   original: string
   modified: string
-  /** When true the modified pane is read-only and chunk controls are hidden */
   readOnly: boolean
   /**
-   * Where the modified side can be written. Defaults to `filepath`.
-   *
-   * `null` marks a buffer-only diff — one where `filepath` is a *label* rather
-   * than a location (artifact version comparisons, a before/after reconstructed
-   * from a patch). Those have nothing to apply to, so the apply action is
-   * withheld instead of silently writing to a path that does not exist.
+   * Where the modified side is written; defaults to `filepath`. `null` marks a buffer-only diff,
+   * where `filepath` is a label rather than a location (artifact versions, reconstructed patches),
+   * so the apply action is withheld instead of writing to a path that does not exist.
    */
   applyPath?: string | null
   /**
@@ -67,11 +54,9 @@ export interface DiffTab {
    */
   modifiedFromBuffer: boolean
   /**
-   * Set when this diff stands in for an editor tab while an outside change to
-   * the file is reviewed. The editor tab is removed for the duration, so there
-   * is never a second, stale copy of the file to save over the change; closing
-   * or applying the diff swaps the editor back with the modified side as its
-   * buffer.
+   * Set when this diff stands in for an editor tab while an outside change is reviewed. The editor
+   * tab is removed meanwhile, so no stale copy can be saved over the change; closing or applying
+   * the diff restores the editor with the modified side as its buffer.
    */
   review?: {
     /** What is on disk now; the restored editor is dirty when it differs. */

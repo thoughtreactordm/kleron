@@ -1,7 +1,6 @@
-// familiar/squad/jobBrief.ts — the prompt a job runs on (spec-familiar-squad
-// §4, U16): the Familiar's playbook, then the card, message or schedule slot.
-// Shared `you.md` (`## About you`, FP5) and the Familiar Library index (`## Your Library`, FP4)
-// join it when the job first launches. The job chat shows it as the collapsed job brief (WS37-13).
+// Builds the prompt a job runs on: the Familiar's playbook, then the card, message or schedule
+// slot. The shared `you.md` (`## About you`) and the Library index (`## Your Library`) join it
+// when the job first launches. The job chat shows it as the collapsed job brief.
 
 import { HANDOFF_MAX_DEPTH, type Familiar, type Job } from '../../../shared/familiar/squad'
 import {
@@ -10,9 +9,8 @@ import {
 } from '../../../shared/familiar/library'
 import { formatAboutYouForPrompt } from './aboutYou'
 
-/** Where a hand-off card came from (R34): who filed it, from what, and where that job had got to. */
+/** Where a hand-off card came from: who filed it, from what, and where that job had got to. */
 export interface JobOrigin {
-  /** The filing Familiar's name. */
   by: string
   from: string
   summary?: string
@@ -29,12 +27,12 @@ export type JobSubject =
       origin?: JobOrigin
       /** The workstream's integration branch: the job is cut from it and lands on it. */
       base?: string
-      /** Whether the space has `.kleron/checks.json` verify checks (SH2). */
+      /** Whether the space has `.kleron/checks.json` verify checks. */
       hasChecks?: boolean
     }
   | { kind: 'message'; text: string }
   | { kind: 'schedule'; schedule: string; section?: string; space: string }
-  /** Orin's morning pass as the cross-space brief (U34): one Hub job for every space. */
+  /** Orin's morning pass as the cross-space brief: one Hub job for every space. */
   | { kind: 'brief'; schedule: string; section: string }
 
 /** The playbook section card jobs work, by convention (`draftFamiliar` asks for it). */
@@ -67,11 +65,9 @@ const sameName = (a: string, b: string): boolean =>
   a.trim().toLowerCase() === b.trim().toLowerCase()
 
 /**
- * The part of the playbook this job works: a card job leaves out the sections
- * its schedules work; a scheduled job keeps only its own section and "Hand
- * back when"; a message keeps it all. Sections are demoted to `###` so they
- * read as the playbook's, not the brief's. A slot whose section isn't in the
- * playbook gets the whole playbook rather than none.
+ * A card job drops the sections its schedules work; a scheduled job keeps its own section and
+ * "Hand back when"; a message keeps all. Sections are demoted to `###`. A slot whose section is
+ * missing gets the whole playbook.
  */
 export function playbookFor(familiar: Familiar, subject: JobSubject): string {
   const { intro, sections } = splitPlaybook(familiar.playbook)
@@ -92,7 +88,7 @@ export function playbookFor(familiar: Familiar, subject: JobSubject): string {
   return [intro, ...keep.map((s) => s.text.replace(/^## /gm, '### '))].filter(Boolean).join('\n\n')
 }
 
-/** A scheduled job's task (WS37-18): its playbook section, in this one space. */
+/** A scheduled job's task: its playbook section, in this one space. */
 function scheduleSection(s: Extract<JobSubject, { kind: 'schedule' }>): string[] {
   return [
     `## Scheduled: ${s.section ?? 'your scheduled work'} (${s.schedule})`,
@@ -107,8 +103,8 @@ function scheduleSection(s: Extract<JobSubject, { kind: 'schedule' }>): string[]
 }
 
 /**
- * The brief job's task (U34, U35): every space at once, from the Hub, and a
- * last message in two parts only, which Kleron pins and posts as it stands.
+ * The brief job's task: every space at once, from the Hub, and a last message in two parts only,
+ * which Kleron pins and posts as it stands.
  */
 function briefSection(s: Extract<JobSubject, { kind: 'brief' }>): string[] {
   return [
@@ -129,7 +125,7 @@ function briefSection(s: Extract<JobSubject, { kind: 'brief' }>): string[] {
   ]
 }
 
-/** The receiving job's view of the job that filed its card (R34). */
+/** The receiving job's view of the job that filed its card. */
 function originSection(origin: JobOrigin): string[] {
   const summary = origin.summary?.trim()
   return [
@@ -152,7 +148,7 @@ function originSection(origin: JobOrigin): string[] {
 const CHECKS_FIRST_RULE =
   '- Do not run project-wide lint, typecheck, or test suites at the end of your turn: Kleron runs .kleron/checks.json automatically when your card enters In Review and will return any failures to you to fix.'
 
-/** Shared conversational-voice rule for Familiar job updates and thread replies (spec-familiar-polish-2 FP1). */
+/** Shared conversational-voice rule for Familiar job updates and thread replies. */
 export const CONVERSATIONAL_VOICE_GUIDANCE =
   'Write in concise, natural first-person prose as a teammate catching the owner up (usually 2–4 plain sentences leading with what happened, what you found, or what needs a call). Skip `# Summary` banners, boilerplate `Status: Done` headers, and repeating card titles verbatim.'
 
@@ -179,14 +175,14 @@ function codeRules(familiar: Familiar, base?: string, hasChecks?: boolean): stri
   ]
 }
 
-/** A Familiar whose file says `code: false` (R35): it reads, and reports. */
+/** A Familiar whose file says `code: false`: it reads, and reports. */
 const READ_ONLY_RULES = [
   '- You run unattended. Nobody answers questions mid-job: decide, or stop and say what you need.',
   '- You never change code or files: Kleron refuses every write. Read the repo, its history and pull requests, the board and the wiki. Write only wiki docs, with the Kleron wiki tools, when your playbook says to.',
   `- Your last message is what the owner sees in your thread when the job ends. ${CONVERSATIONAL_VOICE_GUIDANCE}`
 ]
 
-/** A Hub job (the brief): no worktree, no space, and it only reads (U34). */
+/** A Hub job (the brief): no worktree, no space, and it only reads. */
 const HUB_JOB_RULES = [
   '- You run unattended, in a Hub chat: no space, no worktree and no branch. Nobody answers questions mid-job: decide, or say in your last message what you need.',
   '- You never change code or files: Kleron refuses every write. Read the boards, the wiki, pull requests and job chats across the spaces. Propose board moves in your last message rather than make them.',
@@ -246,12 +242,9 @@ export function jobBrief(familiar: Familiar, subject: JobSubject): string {
   ].join('\n')
 }
 
-// ── About you & Library index (FP4 §6.3, FP5 §7.1) ──────────────────────────
-
 /**
- * The brief's `## About you` section from shared `~/.kleron/familiars/you.md`
- * (spec-familiar-polish-2 §7.1). Omitted when empty or starter-only; capped at
- * `ABOUT_YOU_MAX_CHARS` with a clean truncation notice.
+ * The brief's `## About you` section from shared `~/.kleron/familiars/you.md`. Omitted when empty
+ * or starter-only; capped at `ABOUT_YOU_MAX_CHARS` with a clean truncation notice.
  */
 export function aboutYouSection(raw: string): string[] {
   const body = formatAboutYouForPrompt(raw)
@@ -260,9 +253,8 @@ export function aboutYouSection(raw: string): string[] {
 }
 
 /**
- * Compact `## Your Library (N items)` section (spec-familiar-polish-2 §6.3):
- * lists title and key only for the top 15 pinned/recent items so a Familiar
- * updates existing docs in place instead of creating duplicates.
+ * Compact `## Your Library (N items)` section: lists title and key only for the top 15
+ * pinned/recent items so a Familiar updates existing docs in place instead of creating duplicates.
  */
 export function libraryIndexSection(
   library: FamiliarLibraryIndex | undefined,
@@ -304,10 +296,9 @@ export function withSection(brief: string, section: readonly string[]): string {
 }
 
 /**
- * The prompt for a job's next attempt. Check/CI failures get a dedicated
- * `## Checks failed` section with the full digest (SH10, SH11); other resumed
- * attempts (cut off by a quit, a pause or a failed turn) pick up in the same
- * worktree, told where they got to.
+ * The prompt for a job's next attempt. Check/CI failures get a dedicated `## Checks failed`
+ * section with the full digest; other resumed attempts (cut off by a quit, a pause or a failed
+ * turn) pick up in the same worktree, told where they got to.
  */
 export function jobPrompt(job: Job): string {
   if (job.verifyFailure) {

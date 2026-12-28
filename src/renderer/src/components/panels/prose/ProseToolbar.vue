@@ -116,7 +116,6 @@ const { resolve } = useShortcuts()
 const { inPin } = useProsePins()
 const { canPromote } = useProsePromote()
 
-/** Untitled, or a file outside every pin (spec D13). */
 const loose = computed(() => !props.tab.filepath || !inPin(props.tab.filepath))
 
 // Docs with frontmatter add properties from the block itself.

@@ -1,7 +1,6 @@
-// Soft gradient fade on the bottom edge of a scroll area, shown only while
-// there's more to scroll — it signals overflow and softens the hard cut-off
-// without dimming the last content once you've reached the bottom. Shared by
-// KanbanColumn and SubagentModal.
+// Soft gradient fade on the bottom edge of a scroll area, shown only while there's more to scroll.
+// It softens the hard cut-off without dimming the last content once you've reached the bottom.
+// Shared by KanbanColumn and SubagentModal.
 
 import { nextTick, onBeforeUnmount, ref, watch, type Ref } from 'vue'
 
@@ -33,9 +32,8 @@ export function scrollEdgeFadeMask(top: boolean, bottom: boolean): string {
 }
 
 /**
- * Tracks whether `scrollEl` can scroll further down. Bind `update` to the
- * element's `@scroll`. Resizing `scrollEl` re-checks on its own; pass
- * `contentEl` (its inner wrapper) too when content grows in place, as a
+ * Tracks whether `scrollEl` can scroll further down. Bind `update` to its `@scroll`. Resizing
+ * re-checks on its own; pass `contentEl` (its inner wrapper) too when content grows in place, as a
  * streaming transcript does, or call `update` yourself after list changes.
  */
 export function useScrollFade(

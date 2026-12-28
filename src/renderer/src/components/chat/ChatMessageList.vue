@@ -35,14 +35,9 @@
 </template>
 
 <script setup lang="ts">
-// Isolates the message-thread render from the chat composer. Because this
-// component's only reactive dependency is `messages`, a keystroke in the prompt
-// (which re-renders the parent Chat.vue) leaves this child's props referentially
-// unchanged, so Vue skips it entirely — avoiding O(messages) vnode work per
-// keystroke. The thread still re-renders when messages mutate (e.g. streaming).
-//
-// It mounts newest-first (WS25-21): the latest rows at once, the older ones in
-// idle chunks, so opening a thread is never one long mount.
+// Isolates the thread from the composer: a keystroke re-renders the parent Chat.vue but leaves
+// these props unchanged, so Vue skips this child, avoiding O(messages) work per keystroke. It
+// mounts newest-first, older rows in idle chunks, so opening a thread is never one long mount.
 import { computed } from 'vue'
 import { useChatConversation } from '@renderer/composables/useChatConversation'
 import { useTranscriptBackfill } from '@renderer/composables/useTranscriptBackfill'

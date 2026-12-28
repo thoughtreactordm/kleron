@@ -6,10 +6,9 @@ import TerminalPanel from '@renderer/components/TerminalPanel.vue'
 import { useTerminalStore } from '@renderer/stores/terminal'
 import { mountInApp, press, settle, stubWindowApi } from '@renderer/__tests__/mount'
 
-// The terminal strip's tablist holds terminal tabs only (axe nested-interactive /
-// aria-required-children): New terminal, the group tools and Close pane sit
-// beside it, the close "x" is a mouse target, and the keyboard closes (Delete)
-// and renames (F2) the focused tab.
+// The strip's tablist holds terminal tabs only (axe nested-interactive / aria-required-children):
+// New terminal, group tools and Close pane sit beside it. The close "x" is a mouse target; Delete
+// closes and F2 renames the focused tab.
 
 const GROUP = 'term-group-1'
 

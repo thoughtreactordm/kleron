@@ -8,17 +8,9 @@ import { createProjectRecents } from '@renderer/composables/useProjectRecents'
 import { panelKind } from '@shared/panelId'
 
 /**
- * Media panel routing (WS9-3).
- *
- * A multi-instance panel: each opened media file gets its own dockview tab
- * (filename + media icon), and re-opening the same file activates the existing
- * tab. Files are read as raw bytes over IPC and held as in-memory blob URLs —
- * format support is bounded by Electron/Chromium codecs, so playback failures
- * degrade to a graceful message in the panel rather than a blank pane.
- *
- * A panel spawned empty (picker "New Media", or restored without a `path`)
- * offers recent media and accepts an Explorer drop; the next Explorer open
- * fills it in place rather than spawning another tab (WS9-14).
+ * Each opened media file gets its own dockview tab, and reopening a file activates it. Files are
+ * read over IPC into blob URLs, so format support is bounded by Chromium codecs. An empty panel
+ * fills in place on the next Explorer open.
  */
 
 export type MediaKind = 'image' | 'audio' | 'video'
@@ -139,7 +131,6 @@ async function readMedia(resolved: string): Promise<MediaEntry | null> {
   return { path: resolved, name: basename(resolved), kind, url, error }
 }
 
-/** Store `entry` under `instanceId`, revoking any URL that instance held. */
 function commit(instanceId: string, entry: MediaEntry): void {
   const prev = entries.get(instanceId)
   if (prev?.url) URL.revokeObjectURL(prev.url)
@@ -151,7 +142,6 @@ async function loadInto(instanceId: string, resolved: string): Promise<void> {
   if (entry) commit(instanceId, entry)
 }
 
-/** The instance already showing `resolved`, if any. */
 function instanceShowing(resolved: string): string | null {
   for (const [id, entry] of entries) {
     if (entry.path === resolved) return id
@@ -179,10 +169,9 @@ function emptyInstances(api: DockviewApi): string[] {
 }
 
 /**
- * Load `resolved` into an existing panel and bind it there: title, persisted
- * `path` (so layout restore rehydrates it) and focus. With `forgetOnError` a
- * read failure leaves the panel as it was and drops the path from recents —
- * the empty state's rows must not turn into error screens.
+ * Loads `resolved` into an existing panel and binds it: title, persisted `path` (so layout restore
+ * rehydrates it) and focus. With `forgetOnError`, a read failure leaves the panel as it was and
+ * drops the path from recents, so the empty state's rows never turn into error screens.
  */
 async function fillInstance(
   instanceId: string,
@@ -238,7 +227,6 @@ export async function ensureMediaLoaded(instanceId: string, path: string): Promi
   await loadInto(instanceId, path)
 }
 
-/** Tear down a media instance — revokes its object URL and drops the entry. */
 export function disposeMediaInstance(instanceId: string): void {
   const entry = entries.get(instanceId)
   if (entry?.url) URL.revokeObjectURL(entry.url)
@@ -294,7 +282,6 @@ export function useMediaPanel(): {
       error: null
     }
 
-    // Reuse an existing tab showing the same transient key.
     const showing = instanceShowing(opts.key)
     if (showing) {
       commit(showing, entry)
@@ -335,7 +322,6 @@ export function useMediaPanel(): {
     const resolved = resolveProjectFilePath(filepath, appStore.currentProject?.path)
     if (!isMediaPath(resolved)) return
 
-    // Reuse an existing tab for the same file.
     const showing = instanceShowing(resolved)
     if (showing) {
       api.getPanel(showing)?.api.setActive()

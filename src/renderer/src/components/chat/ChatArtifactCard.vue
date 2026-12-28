@@ -72,11 +72,10 @@ import {
 } from '@renderer/composables/useArtifactPanel'
 
 /**
- * Inline transcript reference to a published artifact (WS14-7) — the in-chat
- * half of the artifact experience. Clicking opens the artifact in a panel
- * beside chat, or refocuses the panel already showing it. The card pins the
- * version it was emitted at, so reopening an old reference brings back *that*
- * revision rather than whatever the latest happens to be.
+ * Inline transcript reference to a published artifact, the in-chat half of the artifact
+ * experience. Clicking opens it in a panel beside chat, or refocuses the panel already showing it.
+ * The card pins the version it was emitted at, so reopening an old reference brings back that
+ * revision, not the latest.
  */
 const props = defineProps<{
   artifactId: string
@@ -119,6 +118,6 @@ function open(intent?: OpenIntent): void {
   )
 }
 
-// Middle-click (Q5) opens like a click; Shift+middle-click opens a second panel.
+// Middle-click opens like a click; Shift+middle-click opens a second panel.
 const artifactAuxOpen = auxOpenListeners((intent) => open(intent))
 </script>

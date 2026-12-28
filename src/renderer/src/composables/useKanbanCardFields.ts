@@ -14,11 +14,8 @@ import {
 } from '@renderer/utils/kanbanMeta'
 
 /**
- * Select lists shared by the card read view and the card editor.
- *
- * reka-ui reserves `''` for the cleared state, so "no workstream", "default
- * agent", "default effort", and "no repo" use sentinels. Callers map those
- * back to `''` before writing the card.
+ * reka-ui reserves `''` for the cleared state, so "no workstream", "default agent", "default
+ * effort" and "no repo" use sentinels. Callers map those back to `''` before writing the card.
  */
 export const NO_WORKSTREAM = '__none__'
 export const NO_AGENT = '__default__'
@@ -298,9 +295,8 @@ export function useKanbanCardFields(source: KanbanCardFieldSource) {
   }
 
   /**
-   * Workspace folders for the Repo selector (spec-kanban-v2 V10). Preserves any
-   * already-stored repo value not present in the active workspace so editing a
-   * card never silently clears it.
+   * Workspace folders for the Repo selector. Keeps any already-stored repo value that is not in
+   * the active workspace, so editing a card never silently clears it.
    */
   const repoItems = computed<RepoFieldItem[]>(() => {
     const items: RepoFieldItem[] = [{ label: 'No repo', value: NO_REPO }]

@@ -43,7 +43,6 @@
           </span>
         </UButton>
 
-        <!-- Quick action buttons on hover -->
         <div
           class="absolute -top-7 left-1/2 -translate-x-1/2 flex items-center gap-0.5 rounded-md border border-default bg-default px-1 py-0.5 shadow-sm opacity-0 transition-opacity group-hover/chip:opacity-100 pointer-events-none group-hover/chip:pointer-events-auto focus-within:opacity-100 focus-within:pointer-events-auto"
         >
@@ -74,7 +73,7 @@
       </template>
     </UPopover>
 
-    <!-- WS10-5: editable intent hint (per-type default; silent on send unless customized) -->
+    <!-- Editable intent hint (per-type default; silent on send unless customized). -->
     <div class="mt-0.5 flex max-w-[160px] items-center gap-0.5 px-0.5">
       <input
         v-if="editingHint"

@@ -7,10 +7,9 @@
     class="relative flex h-full min-h-0 overflow-hidden"
     @keydown="onPanelKeydown"
   >
-    <!-- Overlay ChatSidebar (WS57-6, AP6): scoped inside this container instead of
-         USlideover so it never locks document.body across Dockview panels or fights
-         portalled useOverlay() group modals and UContextMenu / ChatGroupIconPicker.
-         Zero horizontal reflow of the message thread or composer. -->
+    <!-- Overlay ChatSidebar, scoped here instead of USlideover so it never locks document.body
+         across Dockview panels or fights portalled useOverlay() group modals and UContextMenu /
+         ChatGroupIconPicker. No horizontal reflow of the thread or composer. -->
     <Transition
       enter-active-class="transition-opacity duration-150 ease-out"
       enter-from-class="opacity-0"
@@ -52,7 +51,6 @@
       </div>
     </Transition>
 
-    <!-- Main chat area -->
     <div
       class="flex flex-1 min-w-0 min-h-0 flex-col overflow-hidden relative"
       @dragenter="onFileDragEnter"
@@ -111,8 +109,8 @@
         </UChip>
       </DefineSidebarTrigger>
 
-      <!-- A Familiar's Hub thread owns its full-width tab/action bar + identity strip,
-           hosting the Chats trigger on the leading edge of the tab bar (WS37-8, WS60-6). -->
+      <!-- A Familiar's Hub thread owns its full-width tab/action bar and identity strip, hosting the
+           Chats trigger on the leading edge of the tab bar. -->
       <SquadThreadHeader
         v-if="hasSquadThreadHeader && threadFamiliar"
         :key="threadFamiliar.id"
@@ -140,27 +138,27 @@
           <ReuseSidebarTrigger :integrated="true" />
         </div>
         <div class="min-w-0 flex-1 [&>*]:border-b-0 [&>*]:bg-transparent">
-          <!-- A squad job's chat says whose job it is (WS37-13). -->
+          <!-- A squad job's chat says whose job it is. -->
           <SquadJobHeader
             v-if="jobChat"
             :key="jobChat.jobId"
             :job-chat="jobChat"
           />
-          <!-- Stage 2 isolated Bug Diagnosis / Fix session header (WS56-10). -->
+          <!-- Stage 2 isolated Bug Diagnosis / Fix session header. -->
           <BugDiagnosisSessionHeader
             v-else-if="bugDiagnosisOrigin"
             :key="`${bugDiagnosisOrigin.issueNumber}:${bugDiagnosisOrigin.workspacePath}`"
             :origin="bugDiagnosisOrigin"
             :streaming="convIsStreaming"
           />
-          <!-- Stage 1 & Stage 2 opt-in actions for Bug Report chats (WS56-10). -->
+          <!-- Stage 1 & Stage 2 opt-in actions for Bug Report chats. -->
           <BugReportDiagnosisBar
             v-else-if="bugReportHeader && effectiveConvId"
             :conversation-id="effectiveConvId"
             :repo="bugReportHeader.repo"
             :streaming="convIsStreaming"
           />
-          <!-- A spin-off links back to the chat it came from (WS65-3). -->
+          <!-- A spin-off links back to the chat it came from. -->
           <ChatSpinOffHeader
             v-else-if="spinOffParent"
             :parent="spinOffParent"
@@ -168,7 +166,7 @@
         </div>
       </div>
 
-      <!-- Familiar Library tab in Hub Familiar thread view (WS60-6). -->
+      <!-- Familiar Library tab in Hub Familiar thread view. -->
       <FamiliarLibraryView
         v-if="showThreadLibrary && threadFamiliar"
         :familiar="threadFamiliar"
@@ -187,10 +185,9 @@
             <ReuseSidebarTrigger />
           </div>
 
-          <!-- Message thread. Size containment stops the column's flex pass from
-             measuring the whole thread on every layout: each composer keystroke
-             cost ~25 ms per layout on a 17k-node chat (×3 with autoresize), now
-             <1 ms. -->
+          <!-- Size containment stops the column's flex pass from measuring the whole thread on every
+               layout: each composer keystroke cost ~25 ms per layout on a 17k-node chat (×3 with
+               autoresize), now <1 ms. -->
           <!-- Chat Rolodex: jump-to dots beside the scroller (not over its scrollbar). -->
           <ChatRolodex
             v-if="showRolodex"
@@ -220,8 +217,8 @@
                 showPerchedCompanion ? 'pb-16' : ''
               ]"
             >
-              <!-- WS20-9: only the tail window is mounted; older pages load on
-               demand, anchored so the viewport doesn't jump. -->
+              <!-- Only the tail window is mounted; older pages load on demand, anchored so the
+                   viewport doesn't jump. -->
               <div
                 v-if="convHasMoreOlder"
                 class="flex justify-center py-2"
@@ -252,10 +249,10 @@
                   v-if="convMessages.length === 0"
                   #default
                 >
-                  <!-- WS20-3: cold hydrate in flight — paint the already-loaded
-                   summary (title + last preview) plus shimmer bubbles so the
-                   panel is never a dead void. Cached conversations never turn
-                   the flag on (hydrated short-circuit), so no skeleton flash. -->
+                  <!-- Cold hydrate in flight: paint the already-loaded summary (title + last
+                       preview) plus shimmer bubbles so the panel is never a dead void. Cached
+                       conversations never turn the flag on (hydrated short-circuit), so no skeleton
+                       flash. -->
                   <div
                     v-if="convIsHydrating"
                     class="flex w-full flex-col gap-4 py-6"
@@ -346,13 +343,12 @@
                   />
                 </template>
               </UChatMessages>
-              <!-- A stuck job ends with its ways out (WS37-13, U17). -->
+              <!-- A stuck job ends with its ways out. -->
               <SquadJobStuck
                 v-if="jobChat?.current.value && jobChat.job.value?.state === 'stuck'"
                 :job="jobChat.job.value"
                 :familiar="jobChat.familiar.value"
               />
-              <!-- D2: Replay status indicator -->
               <div
                 v-if="chatStore.isReplayingHistory"
                 class="flex items-center gap-2 px-8 py-3 text-sm text-muted"
@@ -367,7 +363,6 @@
           </div>
         </div>
 
-        <!-- Sticky prompt area -->
         <div
           class="relative shrink-0 w-full"
           data-tour-id="chat-bar"
@@ -420,7 +415,6 @@
               @action="onContextCardAction"
             />
             <ChatUsageHUD :conversation-id="effectiveConvId" />
-            <!-- Session timed-out indicator -->
             <div
               v-if="currentSessionStatus === 'timed-out'"
               class="mb-2 flex items-center gap-2 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-warning"
@@ -434,7 +428,6 @@
                 <code class="font-mono">--resume</code></span
               >
             </div>
-            <!-- Slash command typeahead -->
             <Transition
               enter-active-class="transition duration-100 ease-out"
               enter-from-class="opacity-0 translate-y-1"
@@ -493,7 +486,6 @@
               </div>
             </Transition>
 
-            <!-- @ File mention typeahead -->
             <Transition
               enter-active-class="transition duration-100 ease-out"
               enter-from-class="opacity-0 translate-y-1"
@@ -764,8 +756,8 @@
 </template>
 
 <script lang="ts">
-// WS31-10: record `chat.mount` only once during initial startup so later chat
-// panel mounts do not evict cold-startup spans from the 32-entry ring buffer.
+// Record `chat.mount` only once during initial startup so later chat panel mounts do not evict
+// cold-startup spans from the 32-entry ring buffer.
 let firstChatMountSpanRecorded = false
 </script>
 
@@ -860,8 +852,8 @@ const props = defineProps<{
   showSidebar?: boolean
 }>()
 
-// WS31-10: setup → mounted duration, so startup perf bursts can attribute
-// time to a chat transcript's first mount (recorded once per app boot).
+// Setup to mounted duration, so startup perf bursts can attribute time to a chat transcript's
+// first mount (recorded once per app boot).
 const endMountSpan = firstChatMountSpanRecorded
   ? null
   : ((firstChatMountSpanRecorded = true), startStartupSpan('chat.mount'))
@@ -920,7 +912,7 @@ const effectiveConvId = computed(
     (embedded ? chatStore.hubConversationId : chatStore.currentConversationId)
 )
 
-/** The squad job this chat is, if it is one (WS37-13): its header, brief and stuck ending. */
+/** The squad job this chat is, if it is one: its header, brief and stuck ending. */
 const jobChat = provideSquadJobChat(effectiveConvId)
 
 /**
@@ -946,10 +938,10 @@ watch([convIsStreaming, effectiveConvId], ([streaming, conv], [wasStreaming, pre
   else if (streaming !== wasStreaming)
     turnAnnouncement.value = streaming ? 'Agent is responding' : 'Agent finished responding'
 })
-// WS20-3: cold-hydrate loading state for THIS panel's conversation (per-conv
-// projection — a background panel's load must not skeleton this one).
+// Cold-hydrate loading state for THIS panel's conversation (per-conv projection: a background
+// panel's load must not skeleton this one).
 const convIsHydrating = computed(() => chatStore.isHydratingFor(effectiveConvId.value))
-// WS20-9: windowed rendering — is there an older page to reveal, and is one loading?
+// Windowed rendering: is there an older page to reveal, and is one loading?
 const convHasMoreOlder = computed(() => chatStore.hasMoreOlderFor(effectiveConvId.value))
 const convLoadingOlder = computed(() => chatStore.loadingOlderFor(effectiveConvId.value))
 // Perceived speed: the summaries list is loaded at init, so the title + last
@@ -982,10 +974,9 @@ const convChatSession = computed(() => chatStore.getChatSessionFor(effectiveConv
 const convPermissions = computed(() => chatStore.getPermissionsFor(effectiveConvId.value))
 const convTasks = computed(() => chatStore.getTasksFor(effectiveConvId.value))
 const convWaitingTasks = computed(() => chatStore.getWaitingTasksFor(effectiveConvId.value))
-// The bar above the composer lists background work whether the turn is parked
-// on it (`turn:waiting` snapshot) or still live with subagents/commands in
-// flight (running-only registry). Claude's foreground `Agent` calls never park
-// the turn, so without the live list they'd only ever show as transcript cards.
+// The bar above the composer lists background work: parked on it (`turn:waiting` snapshot) or live
+// with subagents or commands in flight (running-only registry). Claude's foreground `Agent` calls
+// never park the turn, so without the live list they only show as transcript cards.
 const backgroundTasksStore = useBackgroundTasksStore()
 const convRunningTasks = computed(() => backgroundTasksStore.tasksFor(effectiveConvId.value))
 const convQueue = computed(() => chatStore.getQueueFor(effectiveConvId.value))
@@ -998,12 +989,9 @@ const convSessionStatus = computed(() =>
   effectiveConvId.value ? chatStore.getSessionStatus(effectiveConvId.value) : null
 )
 
-// WS20-1 perf harness: message-list first paint. Opens a span the moment a
-// thread's messages become visible to the template (boot hydrate, or a
-// conversation switch swapping the array) and closes it after a double rAF —
-// i.e. once the rendered frame has been committed. Dev builds only; the whole
-// watcher is dead code in production. Streaming appends to an already-rendered
-// thread don't retrigger (same conversation, length stays > 0).
+// Message-list first-paint perf harness, dev builds only (dead code in production): opens a span
+// when a thread's messages become visible (boot hydrate or conversation switch) and closes it
+// after a double rAF, once the frame is committed. Streaming appends don't retrigger.
 if (import.meta.env.DEV) {
   watch(
     () => [effectiveConvId.value, convMessages.value.length] as const,
@@ -1018,10 +1006,9 @@ if (import.meta.env.DEV) {
   )
 }
 
-// The message subtree (ChatMessageList → AgentMessage → MessageParts) is too
-// deep to thread a prop through, but its retry and choice/plan affordances still
-// have to answer "is THIS panel's thread streaming?" rather than the focused
-// one's. Provided once here; injected where it's needed.
+// The message subtree (ChatMessageList → AgentMessage → MessageParts) is too deep to pass a prop
+// through, yet its retry and choice/plan affordances must answer 'is THIS panel's thread
+// streaming?', not the focused one's. Provided once here; injected where needed.
 provideChatConversation(effectiveConvId)
 
 // The Hub chat's empty state fills the thread so it can sit against the composer.
@@ -1029,7 +1016,7 @@ const showHubWelcome = computed(
   () => embedded && convMessages.value.length === 0 && !convIsHydrating.value
 )
 
-// A Hub starter (WS35-26) fills the composer; the user can edit before sending.
+// A Hub starter fills the composer; the user can edit before sending.
 function applySuggestion(prompt: string): void {
   input.value = prompt
 }
@@ -1055,21 +1042,15 @@ const { retryPayload, retryLastMessage } = useChatRetry({
   submit: () => onSubmit()
 })
 /**
- * Nuxt UI's textarea autoresize lays out the whole draft twice per keystroke
- * (reset rows, read scrollHeight), so typing lags in proportion to draft
- * length: a held key fell ~2 s behind with a large paste (2026-09-25). Past
- * this length the box is already at `maxrows`, so there is nothing to resize.
- *
- * With autoresize off the textarea keeps whatever rows it last had, so a long
- * draft set from an empty composer (switching chats, edit, retry) would sit
- * in a one-row box. `rows` pins it to the full height instead.
+ * Nuxt UI autoresize lays out the draft twice per keystroke, so a held key fell ~2 s behind on a
+ * large paste. Past COMPOSER_AUTORESIZE_MAX_CHARS the box is already at `maxrows`, so autoresize
+ * is off and `rows` pins the full height, so a long draft never sits in a one-row box.
  */
 const COMPOSER_MAX_ROWS = 12
 const COMPOSER_AUTORESIZE_MAX_CHARS = 4000
 const composerAutoresize = computed(() => input.value.length < COMPOSER_AUTORESIZE_MAX_CHARS)
 const projectFiles = ref<string[]>([])
 
-// ── Overlay ChatSidebar a11y (focus trap, Escape, focus return) ──────────
 const [DefineSidebarTrigger, ReuseSidebarTrigger] = createReusableTemplate<{
   integrated?: boolean
 }>()
@@ -1198,7 +1179,7 @@ function onSidebarDrawerKeydown(e: KeyboardEvent): void {
 const convPinnedCards = computed(() => contextCardsStore.pinnedCardsFor(effectiveConvId.value))
 const convCardCount = computed(() => convPinnedCards.value.length)
 
-/** Empty composer is enough when pins carry the prompt (WS10-5). */
+/** Empty composer is enough when pins carry the prompt. */
 const canSubmitWithoutText = computed(() => convCardCount.value > 0)
 const convReadOnly = computed(() => chatStore.isReadOnlyFor(effectiveConvId.value))
 const canSubmit = computed(
@@ -1215,7 +1196,7 @@ const promptPlaceholder = computed(() => {
     const other = mentionFamiliars.value.find((f) => f.id !== threadFamiliar.value?.id)
     return `Message ${threadFamiliar.value.name}…${other ? `  (!${other.id} to ask ${other.name})` : ''}`
   }
-  // Typing into a running job steers it (U15): it lands at the turn's end.
+  // Typing into a running job steers it: it lands at the turn's end.
   if (jobChat.value?.running.value) {
     return `Steer ${jobChat.value.name.value}… it reads this at its next step`
   }
@@ -1260,7 +1241,6 @@ function openHandoffPreview(): void {
   )
 }
 
-// ── Dictation (speech-to-text) ──────────────────────────────────────────
 const dictation = useSpeechToText()
 let unregisterDictation: (() => void) | null = null
 
@@ -1287,8 +1267,6 @@ const micTitle = computed(() => {
   }
 })
 
-// ── OS file drop + paste handling ────────────────────────────────────────
-
 const {
   isFileDragOver,
   onFileDragEnter,
@@ -1299,9 +1277,7 @@ const {
   openFilePicker
 } = useFileDrop({ conversationId: () => effectiveConvId.value })
 
-// ── Typeahead menus (/ commands, @ file mentions) ────────────────────────
-
-/** The Familiar whose thread this is, or null for any other chat (WS37-8). */
+/** The Familiar whose thread this is, or null for any other chat. */
 const threadFamiliar = computed(() => {
   const id = squadThreads.familiarOfThread(effectiveConvId.value)
   return id ? (squadThreads.entry(id) ?? null) : null
@@ -1328,7 +1304,7 @@ watch(
   { immediate: true }
 )
 
-/** Familiars `!name` can address: the switched-on ones, in a Hub chat (WS37-8). */
+/** Familiars `!name` can address: the switched-on ones, in a Hub chat. */
 const mentionFamiliars = computed(() => {
   const id = effectiveConvId.value
   const hub = id ? chatStore.inHub(id) : atHub.value
@@ -1439,12 +1415,9 @@ async function loadProjectFiles(): Promise<void> {
   }
 }
 
-// ── Prompt keydown handling ─────────────────────────────────────────────
-
 /**
- * WS10-5: UChatPrompt silently no-ops submit when the textarea is empty.
- * Pin-only sends bypass that guard via the type=button
- * submit click and this Enter handler.
+ * UChatPrompt silently no-ops submit when the textarea is empty. Pin-only sends bypass that guard
+ * via the type=button submit click and this Enter handler.
  */
 function onPromptKeydown(e: KeyboardEvent): void {
   if (onTypeaheadKeydown(e)) return
@@ -1491,7 +1464,6 @@ function onPromptKeydown(e: KeyboardEvent): void {
   }
 }
 
-// ── Thread scrolling ────────────────────────────────────────────────────
 const spaceGrid = useSpaceGrid()
 const {
   showJumpToLatest,
@@ -1510,7 +1482,6 @@ const {
   visible: computed(() => !(spaceGrid?.veiled.value ?? false))
 })
 
-// ── Chat Rolodex ────────────────────────────────────────────────────────
 const toast = useToast()
 const rolodex = useChatRolodex({ messages: convMessages, container: scrollContainerRef })
 // A popover's column is too narrow to spare the strip; one mark has nowhere to jump.
@@ -1567,17 +1538,14 @@ watch(
   () => loadProjectFiles()
 )
 
-// ── Agent selection and submission ──────────────────────────────────────
-
 function onAgentChange(id: string): void {
   applyAgentSwitch(id)
 }
 
 function applyAgentSwitch(id: string): void {
-  // Switching to a different model mid-conversation ends the previous agent's
-  // live session — its run finalizes to 'done' and the new model starts a fresh
-  // run on its next turn (see the agentRuns store). No-op when nothing changed
-  // or the conversation has no live session.
+  // Switching model mid-conversation ends the previous agent's live session: its run finalizes to
+  // 'done' and the new model starts a fresh run on its next turn (see the agentRuns store). No-op
+  // when nothing changed or there is no live session.
   const currentId = composerAgent.value?.id ?? null
   const convId = effectiveConvId.value
   if (convId && id !== currentId) {
@@ -1618,11 +1586,9 @@ async function submitBinaryChoice(
 }
 
 /**
- * Deliver a permission decision the agent's tool call could no longer receive.
- * Agent CLIs abandon an MCP tool call after 60s — shorter than anyone takes to
- * answer a planning question — so the answer travels as a plain user turn
- * instead. Routed through onSubmit for a reason: it restarts a reaped session,
- * re-injects context, and queues if a turn happens to still be running.
+ * Agent CLIs abandon an MCP tool call after 60s, shorter than anyone takes to answer a planning
+ * question, so the answer travels as a plain user turn. It goes through onSubmit: that restarts a
+ * reaped session, re-injects context, and queues if a turn is still running.
  */
 async function resumeAfterInteraction(text: string): Promise<void> {
   input.value = text
@@ -1633,11 +1599,9 @@ async function approvePlan(part: Extract<ChatMessagePart, { type: 'plan' }>): Pr
   if (convIsStreaming.value) return
   if (!chatStore.isPlanPartLive(effectiveConvId.value, part)) return
   part.status = 'approved'
-  // Plain "yes" while the session is still in plan mode just makes the agent
-  // re-plan. Release it from plan mode first (verified to execute), then tell
-  // it to proceed. Routing through the store toggle keeps the composer's
-  // permission-mode indicator in sync; the control request is written to stdin
-  // before the user message that onSubmit sends, so ordering is preserved.
+  // A plain 'yes' in plan mode makes the agent re-plan. Release plan mode first (verified to
+  // execute), then send the proceed message. The store toggle keeps the permission-mode indicator
+  // in sync; the control request reaches stdin before the user message onSubmit sends.
   chatStore.setPermissionModeFor(effectiveConvId.value, 'auto')
   input.value = 'Approved — proceed with the plan.'
   await onSubmit()
@@ -1661,7 +1625,7 @@ async function openPlanInMarkdown(part: Extract<ChatMessagePart, { type: 'plan' 
 async function onConversationSelect(conversationId: string): Promise<void> {
   chatStore.setSidebarOpen(false)
   const leaving = effectiveConvId.value
-  // Switching away with unapplied worktree changes prompts first (WS24-13).
+  // Switching away with unapplied worktree changes prompts first.
   if (leaving && leaving !== conversationId && !(await confirmLeaveChat(leaving))) return
   const viaZone = !!props.conversationId && workspaceMode.value === 'chat'
   traceChatZone({
@@ -1716,8 +1680,8 @@ async function openNewChat(): Promise<void> {
 }
 
 function onStopTurn(): void {
-  // A running job's stop is the job's (WS37-13): it ends stuck, not "done" with
-  // half the work, so the card isn't sent to review.
+  // A running job's stop is the job's: it ends stuck, not 'done' with half the work, so the card
+  // isn't sent to review.
   const job = jobChat.value
   if (job?.running.value) {
     job.stop().catch((err) => notifyError({ title: "Couldn't stop the job", error: err }))
@@ -1734,14 +1698,9 @@ const ROLODEX_STEP_KEYS = [
 ] as const
 
 /**
- * Panel-scoped keys. Alt+↑/↓ step this panel's Rolodex (`chat.rolodex.*`),
- * passing the key on when there's no mark to go to.
- *
- * Escape stops the turn in the conversation this panel is showing.
- *
- * Deliberately narrow: it only acts while that conversation is streaming, so
- * Escape keeps its usual dismiss meaning the rest of the time. Bound through
- * the normal shortcut map (`chat.stopTurn`), so it can be rebound or cleared.
+ * Alt+↑/↓ step this panel's Rolodex and pass the key on when there is no mark. Escape stops the
+ * turn only while this panel's conversation streams; otherwise it keeps its dismiss meaning. Bound
+ * via `chat.stopTurn` in the shortcut map, so it can be rebound or cleared.
  */
 function onPanelKeydown(e: KeyboardEvent): void {
   if (isSidebarVisible.value && e.key === 'Escape' && !e.defaultPrevented) {
@@ -1783,8 +1742,8 @@ async function clearChatThread(): Promise<void> {
 
 async function detachToFreshChat(): Promise<void> {
   const oldId = effectiveConvId.value
-  // Clear detaches to a fresh conversation and the worktree stays with the old
-  // one, so unapplied changes get the leave prompt first (WS24-13).
+  // Clear detaches to a fresh conversation and the worktree stays with the old one, so unapplied
+  // changes get the leave prompt first.
   if (!(await confirmLeaveChat(oldId))) return
 
   // An empty / fresh thread is already "cleared" — nothing to preserve and no
@@ -1795,17 +1754,9 @@ async function detachToFreshChat(): Promise<void> {
     return
   }
 
-  // Clear must yield a genuinely fresh session with ZERO carryover, while the
-  // thread we're leaving stays intact and resumable from the sidebar. Since
-  // panel binding (d31fd74b) every ChatPanel renders a FIXED conversation id, so
-  // blanking it in place re-targets the SAME conversation on the next turn —
-  // which either reuses its still-alive CLI process (claudeStreamIsAlive stays
-  // true during the graceful-kill window) or, after any re-hydrate, resumes its
-  // persisted `claudeSessionId`. Both drag the old context back in. So instead of
-  // blanking, DETACH: end the old live process (no lingering multi-hour run; the
-  // SQLite thread + session id are untouched, so it still --resumes from the
-  // sidebar) and move THIS panel onto a brand-new conversation. This restores the
-  // pre-binding behavior where Clear fell through to a fresh draft.
+  // Clear must give a fresh session with zero carryover. Panels bind a fixed conversation id, so
+  // blanking it in place would reuse the old CLI (it counts as alive during a graceful kill) or
+  // resume its claudeSessionId. Instead, end that process and move the panel to a new conversation.
   chatStore.endSession(oldId, 'cleared')
 
   // The welcome-screen chat is not a bound panel (no `conversationId` prop), so
@@ -1840,12 +1791,9 @@ function onContextCardAction(action: string, card: ContextCard): void {
 }
 
 /**
- * Resolve the composer's current state into a sendable message.
- *
- * Everything context-dependent — pinned cards, a retry payload — is baked in HERE, at the moment the user hit Enter.
- * That matters for queued messages: what the agent eventually receives is what
- * was on screen when it was typed, not whatever the context tray holds by the
- * time the queue drains. Consumes the composer (input, cards).
+ * Resolve the composer's state into a sendable message. Pinned cards and a retry payload are baked
+ * in here, at Enter, so a queued message carries what was on screen when typed, not what the tray
+ * holds when the queue drains. Consumes the composer (input, cards).
  */
 /** User-bubble / title label when sending with pins and no typed text. */
 function pinOnlyLabel(): string {
@@ -1866,13 +1814,13 @@ function pinOnlyLabel(): string {
 async function composeQueued(typedText: string): Promise<QueuedChatMessage> {
   const retry = retryPayload.value
   retryPayload.value = null
-  // Capture before auto-dismiss clears the tray (WS10-5 pin-only send).
+  // Capture before auto-dismiss clears the tray (pin-only send).
   const uiText = typedText || (convCardCount.value > 0 ? pinOnlyLabel() : '')
   if (typedText) promptHistory.addEntry(typedText)
 
-  // Resolve how pinned images reach the agent (WS10-3). Vision-capable Claude and Codex
-  // stream sessions take them as inline content blocks; every other transport
-  // gets a persisted temp-file path baked into the prompt text and Reads it.
+  // Resolve how pinned images reach the agent. Vision-capable Claude and Codex stream sessions
+  // take them as inline content blocks; every other transport gets a persisted temp-file path
+  // baked into the prompt text and Reads it.
   const agent = composerAgent.value
   const imageCards = convPinnedCards.value.filter((c) => c.type === 'image')
   const useNativeImages =
@@ -1915,12 +1863,9 @@ async function composeQueued(typedText: string): Promise<QueuedChatMessage> {
     }
   }
 
-  // Serialize pinned context cards and prepend to the agent-facing prompt.
-  // The UI always shows the original text; the prefixed version is only
-  // sent to the agent (via `content` for Ollama, via `prompt` for CLI agents).
-  // WS10-5: default intents stay in the formatted context blocks (silent);
-  // only user-customized hints are prepended as an explicit instruction line.
-  // Pin-only send: typedText is empty — agentPrompt is context (+ custom hints).
+  // Serialize pinned context cards and prepend them to the agent prompt (`content` for Ollama,
+  // `prompt` for CLI agents); the UI shows only the original text. Default intents stay silent in
+  // the context blocks; only user-customized hints become an explicit instruction line.
   const convKey = effectiveConvId.value
   const contextPrefix = contextCardsStore.serialize(serializeOpts, convKey)
   const customHintPrefix = contextCardsStore.customHintPrefix(convKey)
@@ -1969,12 +1914,9 @@ async function dispatchNow(queued: QueuedChatMessage): Promise<void> {
   await sendMessage(effectiveConvId.value, queued, { onRetry: retryReported })
 }
 
-// One click on Submit calls `onSubmit` twice: `UChatPromptSubmit` renders
-// `type="submit"` whatever it is passed, so the form's own submit follows the
-// click handler. (The click handler has to stay: the form does not submit an
-// empty prompt, and a pin-only send has one.) The second call used to find the
-// text still in the box whenever composing waited on IPC for a pinned image,
-// and queued a copy of the message being sent.
+// Submit fires `onSubmit` twice: UChatPromptSubmit forces type="submit" whatever it is passed, so
+// the form's submit follows the click handler. Keep the click handler: the form skips an empty
+// prompt, and a pin-only send has one. The second call must not re-queue the message being sent.
 let composing = false
 
 async function onSubmit(): Promise<void> {
@@ -1988,8 +1930,8 @@ async function onSubmit(): Promise<void> {
     return
   }
 
-  // `/compact [focus]` compacts the agent's context instead of sending a turn
-  // (spec-chat-compaction CC4). The welcome draft has no session to compact.
+  // `/compact [focus]` compacts the agent's context instead of sending a turn. The welcome draft
+  // has no session to compact.
   const compact = /^\/compact(?:\s+([\s\S]*))?$/.exec(text)
   if (compact && effectiveConvId.value) {
     input.value = ''
@@ -2084,8 +2026,8 @@ async function onSubmit(): Promise<void> {
   }
   followThread({ smooth: true })
 
-  // A Familiar's thread with a running job steers that job, and `!name …` in a
-  // Hub chat goes to that Familiar (WS37-8): neither runs this chat's turn.
+  // A Familiar's thread with a running job steers that job, and `!name …` in a Hub chat goes to
+  // that Familiar: neither runs this chat's turn.
   const convKey = effectiveConvId.value
   try {
     if (await squadThreads.intercept(convKey, queued)) return
@@ -2094,12 +2036,9 @@ async function onSubmit(): Promise<void> {
     return
   }
 
-  // The composer never disables (WS10-4). A submit that lands mid-turn joins the
-  // queue instead of being rejected, and drains when the turn ends. So does one
-  // that lands while a queued message is mid-dispatch: holding the claim for an
-  // immediate send keeps it from racing the drain or jumping the queue.
-  // The welcome draft has no queue to race, and its state (claim included)
-  // moves into the conversation `ensureConversation` creates, so it never claims.
+  // The composer never disables: a submit mid-turn or mid-dispatch queues, and holding the claim
+  // stops an immediate send racing the drain. The welcome draft never claims: it has no queue, and
+  // its state, claim included, moves into the conversation `ensureConversation` creates.
   if (!convKey) {
     await dispatchNow(queued)
     return
@@ -2116,14 +2055,9 @@ async function onSubmit(): Promise<void> {
 }
 
 /**
- * Promote a queued message past the running turn (WS10-6).
- *
- * The transport can't inject text into a turn already in flight, so "push"
- * means: interrupt the turn, then send this message to the same session. On
- * Claude that interrupt is an in-band control request and the session survives
- * intact; other brands stop the turn through their own abort path and resume on
- * the next prompt. Either way the action is the agent-agnostic
- * `stopCurrentTurn` → `dispatch` pair, not a Claude-only code path.
+ * Promote a queued message past the running turn. Text can't be injected into a turn in flight, so
+ * this interrupts it and sends the message to the same session. Claude's interrupt is in-band and
+ * keeps the session; other brands abort and resume on the next prompt.
  */
 async function pushQueued(id: string): Promise<void> {
   if (!chatStore.beginQueueDispatch(effectiveConvId.value)) return

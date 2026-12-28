@@ -1,11 +1,6 @@
-// =============================================================================
-// Browser Annotation Overlay Theme Builder (WS66-4)
-// =============================================================================
-// Projects Kleron's resolved theme tokens into literal hex/RGB values for the
-// isolated Browser WebContentsView Shadow DOM overlay, Chrome inspect overlay
-// `highlightConfig`, and temporary `::selection` stylesheet — with zero
-// hardcoded palette colours (passes `audit:colours`).
-// =============================================================================
+// Builds literal hex and RGB values from Kleron's resolved theme tokens for the Browser annotation
+// overlay, the Chrome inspect highlightConfig and the temporary ::selection stylesheet. It holds
+// no hardcoded palette colours, so it passes audit:colours.
 
 import { contrastRatio, parseColor, themeHex, type SelectedTheme } from '../theme'
 import type { AnnotationOverlayTheme, AnnotationRgb } from './annotations'

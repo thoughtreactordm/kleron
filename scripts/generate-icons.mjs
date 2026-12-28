@@ -1,16 +1,9 @@
 #!/usr/bin/env node
 /* eslint-disable @typescript-eslint/explicit-function-return-type -- plain JS script, no type annotations */
 /**
- * Generates Kleron's OS app icons (B · Smoked Glass) from the canonical hex
- * logomark geometry in `src/renderer/src/components/layout/logoPaths.ts`.
- *
- * Outputs:
- *   - resources/icon.svg                  (1024×1024 master vector)
- *   - resources/icon.png                  (1024×1024 master raster)
- *   - resources/icons/{16..1024}x*.png    (platform icon size ladder)
- *
- * Uses `rsvg-convert` (preferred), `inkscape`, or headless Chrome/Edge to
- * rasterize the SVG. Run with: `npm run icons`
+ * Generates the OS app icons from the logomark geometry in
+ * `src/renderer/src/components/layout/logoPaths.ts`, rasterized with rsvg-convert, inkscape or
+ * headless Chrome/Edge. Run with `npm run icons`.
  */
 import { execFileSync } from 'node:child_process'
 import {
@@ -388,7 +381,7 @@ function downsampleLanczos(src, dstSize) {
   const scale = sw / dstSize
   const support = 3 * scale
 
-  // Work in premultiplied linear-alpha space so transparent edges stay crisp without dark fringes.
+  // Work in premultiplied alpha so transparent edges stay crisp without dark fringes.
   const premul = new Float32Array(sw * sh * 4)
   for (let i = 0; i < sw * sh; i++) {
     const o = i * 4
@@ -415,7 +408,6 @@ function downsampleLanczos(src, dstSize) {
     weights.push({ left, ws })
   }
 
-  // Horizontal pass: sw × sh -> dstSize × sh
   const tmp = new Float32Array(dstSize * sh * 4)
   for (let y = 0; y < sh; y++) {
     const srcRow = y * sw * 4
@@ -442,7 +434,6 @@ function downsampleLanczos(src, dstSize) {
     }
   }
 
-  // Vertical pass: dstSize × sh -> dstSize × dstSize
   const out = new Uint8Array(dstSize * dstSize * 4)
   for (let y = 0; y < dstSize; y++) {
     const { left, ws } = weights[y]

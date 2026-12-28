@@ -1,13 +1,6 @@
-// familiar/squad/handBacks.ts — the four things that wait for you
-// (spec-familiar-squad §6.2, R14), caught on the same tool gate as the hard
-// lines (`hardLines.ts`). Merging, posting as you, deleting and spending past
-// the allowance are refused with a hand-back: the agent files it with
-// `kleron_squad_ask` (a merge needs no ask: its PR is already in In Review),
-// and the job carries on (R13). You do the thing with one click.
-//
-// Reads calls with `policy/git.ts`, `policy/shell.ts` (through `hardLines.ts`)
-// and the connector table. Like the hard lines, it is best effort: a hook that
-// times out lets a call through. Electron-free.
+// Merging, posting as you, deleting and spending past the allowance are refused with a hand-back
+// filed with `kleron_squad_ask` (a merge needs none: its PR is already in In Review), and the job
+// carries on. Best effort: a hook that times out lets a call through.
 
 import os from 'os'
 import path from 'path'
@@ -53,7 +46,7 @@ export function handBack(kind: AskKind, why: string, target?: string): ToolGateV
   }
 }
 
-/** A merge is the owner's, and the PR already waits for it in In Review (R27), so no ask. */
+/** A merge is the owner's, and the PR already waits for it in In Review, so no ask. */
 export function mergeHandBack(why: string): ToolGateVerdict {
   return {
     allow: false,
@@ -101,7 +94,7 @@ export function toolHandBack(
   kleron: string | null,
   lines: HardLines
 ): ToolGateVerdict | null {
-  // A card for Agent To Do is a hand-off (R32): its tool records provenance and the depth (R33).
+  // A card for Agent To Do is a hand-off: its tool records provenance and the depth.
   if (KANBAN_WRITES.has(kleron ?? '') && field(call.input, 'status') === AGENT_TODO_STATUS) {
     return {
       allow: false,

@@ -1,78 +1,21 @@
-// =============================================================================
-// Phase X — Preview Mode — resolveEditableAncestor (WS-C)
-// =============================================================================
-// Implements the charter §V3 two-element selection rule: given the element the
-// user visually pointed at, walk up the DOM tree to the nearest ancestor that
-// carries a `data-kleron-source` attribute. That ancestor is the editable
-// target — the place where model-proposed edits can actually land in source.
-//
-// # Algorithm
-//
-// The walk runs in the page's JS context via `Runtime.callFunctionOn`. Doing
-// it in-page is both faster (one round-trip instead of N) and simpler than
-// chaining `DOM.describeNode` / `DOM.pushNodesByBackendIdsToFrontend` — CDP
-// doesn't expose a `DOM.getParent`, and the flattened-document approach
-// forces us to materialise a tree we mostly throw away.
-//
-// 1. `DOM.resolveNode({backendNodeId})` gets a JS object handle for the
-//    pointed element.
-// 2. `Runtime.callFunctionOn` runs the walk function with that handle as
-//    `this`. The walk:
-//      a. Normalises text nodes to their parent element.
-//      b. Checks the current node's `data-kleron-source` attribute.
-//      c. Walks `parentElement` up to MAX=50 steps.
-//      d. Stores walk metadata (depth, hadAnyBinding, overCap) on a
-//         `window.__kleronLastResolve` slot because the function's return
-//         value must remain the found Element (to convert back to a
-//         backendNodeId — we can't mix object handles and POJOs in one
-//         Runtime return).
-// 3. A second `Runtime.evaluate` picks up the metadata by value.
-// 4. If a hit was found, `DOM.describeNode({objectId})` returns the node
-//    with its `backendNodeId` in one call — we deliberately do NOT use
-//    `DOM.requestNode` because that requires the frontend node map to
-//    have been populated via `DOM.getDocument` first and fails with
-//    "Could not find node with given id" on a fresh session.
-//
-// # Edge cases
-//
-//   - **Converged** (pointed has its own source binding): depth=0,
-//     converged=true, hadAnyBinding=true.
-//   - **Normal divergence** (some ancestor has it): depth=N, converged=false,
-//     hadAnyBinding=true. Typical range 1–4 for authored Vue; up to ~20 for
-//     library-internal clicks.
-//   - **Root reached without a hit** (third-party HTML, detached DOM, etc.):
-//     returns `{ editableBackendNodeId: pointedBackendNodeId, converged: true,
-//     depth: 0, hadAnyBinding: false }`. Callers treat `hadAnyBinding === false`
-//     as an unbindable selection — the store still records the pointed
-//     element (inspect remains usable), but source jump and downstream edits
-//     are blocked. The `depth: 0 / converged: true` collapse matches the
-//     WS-C spec verbatim — do not "fix" it to report the actual walk length.
-//   - **Hard cap** (>50 ancestors walked): throws a tagged `PreviewError` with
-//     code `'node_gone'`. Pathological trees are treated as transient — the
-//     user can re-pick.
-//   - **Text-node click** (rare but possible through picker): normalised to
-//     `parentElement` at the start of the walk.
-//
-// References:
-//   - WS-C — CDP Bridge & Selection Store §Ancestor walk-up resolver
-//   - Phase X Charter §V3 (two-element selection rule)
-// =============================================================================
+// Walks up in-page to the nearest `data-kleron-source` ancestor; over 50 ancestors it throws
+// node_gone. An unbindable root reports depth 0 and converged true on purpose. Uses
+// DOM.describeNode because DOM.requestNode fails on a fresh session.
 
 import type { CdpSession } from './cdp-wrappers'
 import { toPreviewError } from './cdp-wrappers'
 
 /**
- * Hard cap on ancestor walk depth. Typical walks are 0–4; library-internal
- * clicks can reach 10–20. 50 is the honest worst-case bound — beyond that
- * we assume a pathological DOM and bail with `node_gone` rather than hang
- * the IPC bus.
+ * Hard cap on ancestor walk depth. Typical walks are 0–4 and library-internal clicks reach 10–20.
+ * Beyond 50 the DOM is assumed pathological, so bail with `node_gone` rather than hang the IPC
+ * bus.
  */
 export const MAX_ANCESTOR_WALK_DEPTH = 50
 
 export interface ResolveResult {
   /** May equal `pointedBackendNodeId` when converged or when walk reached root. */
   editableBackendNodeId: number
-  /** True when editable === pointed. Also true in the unbindable (`hadAnyBinding=false`) case per spec. */
+  /** True when editable === pointed, and also in the unbindable (`hadAnyBinding=false`) case. */
   converged: boolean
   /** Number of ancestors walked (0 = converged or unbindable-root). */
   depth: number
@@ -80,14 +23,9 @@ export interface ResolveResult {
   hadAnyBinding: boolean
 }
 
-// -----------------------------------------------------------------------------
-// In-page walk function (stringified — injected via Runtime.callFunctionOn)
-// -----------------------------------------------------------------------------
-//
-// NOTE: template string, not a real function. Runtime.callFunctionOn takes a
-// *source text* for the function, which is parsed and bound inside the page
-// context. We cannot reference any main-process symbols from inside this
-// string. The constant is read only during string interpolation below.
+// Walk function is a template string, not a real function: Runtime.callFunctionOn parses it inside
+// the page, so it cannot reference main-process symbols. The constant is read only during string
+// interpolation.
 
 const WALK_FUNCTION_SOURCE = `
 function __kleronResolveEditableAncestor() {
@@ -121,11 +59,8 @@ function __kleronResolveEditableAncestor() {
 }
 `
 
-// -----------------------------------------------------------------------------
-// Narrow local CDP call-shape types — mirror protocol definitions 1:1, only
-// the fields we actually read. Kept local to avoid dragging a full CDP type
-// package into main.
-// -----------------------------------------------------------------------------
+// Narrow local CDP call-shape types that mirror the protocol 1:1, with only the fields read. Kept
+// local to avoid pulling a full CDP type package into main.
 
 interface RemoteObject {
   type: string
@@ -165,22 +100,10 @@ const DEFAULT_WALK_META: WalkMetadata = {
   hadAnyBinding: false
 }
 
-// -----------------------------------------------------------------------------
-// Public API
-// -----------------------------------------------------------------------------
-
 /**
- * Walk up from `pointedBackendNodeId` to the nearest ancestor carrying a
- * `data-kleron-source` attribute. See the file header for the full
- * algorithm and edge-case table.
- *
- * Throws a `PreviewTaggedError` with:
- *   - `'node_gone'` — the pointed node could not be resolved to a JS handle,
- *     or the walk exceeded the 50-ancestor cap.
- *   - `'cdp_error'` — any other CDP failure along the way.
- *
- * The caller (IPC layer) unwraps `.previewError` into a `PreviewIpcResult`
- * before crossing the main→renderer boundary.
+ * Throws a PreviewTaggedError: `node_gone` when the pointed node can't be resolved to a JS handle
+ * or the walk exceeds the 50-ancestor cap, `cdp_error` for any other CDP failure. The IPC layer
+ * unwraps `.previewError`.
  */
 export async function resolveEditableAncestor(
   session: CdpSession,
@@ -201,7 +124,6 @@ export async function resolveEditableAncestor(
       )
     }
 
-    // 2. Run the walk in-page with the pointed element as `this`.
     const call = await session.sendCommand<RuntimeCallFunctionOnResult>('Runtime.callFunctionOn', {
       objectId: pointedObjectId,
       functionDeclaration: WALK_FUNCTION_SOURCE,
@@ -217,13 +139,11 @@ export async function resolveEditableAncestor(
       throw toPreviewError(new Error(`resolveEditableAncestor: ${exMessage}`), 'cdp_error')
     }
 
-    // 3. Fetch walk metadata from the window slot by value.
     const walkMeta = await readWalkMetadata(session)
 
-    // Cap hit: treat as a transient failure so the user can re-pick. The
-    // spec's justification is that anything beyond 50 is almost certainly
-    // a pathological DOM (detached chain, shadow root oddity, measurement
-    // bug) rather than a legitimate authored structure.
+    // Cap hit is treated as transient so the user can re-pick. Anything beyond 50 is almost
+    // certainly a pathological DOM (detached chain, shadow root oddity, measurement bug), not
+    // authored structure.
     if (walkMeta.overCap) {
       throw toPreviewError(
         new Error(
@@ -233,11 +153,9 @@ export async function resolveEditableAncestor(
       )
     }
 
-    // 4a. Walk reached document root without finding a source binding.
-    //     The selection is unbindable — store it as pointed-only, source jump
-    //     and downstream edits are blocked by the store consumer.
-    //     Per WS-C spec, report depth:0 / converged:true in this case, NOT
-    //     the actual walk length. `hadAnyBinding: false` is the signal.
+    // Walk reached the document root with no source binding: the selection is unbindable, so the
+    // store keeps it pointed-only and blocks source jump and edits. Report depth 0 and converged
+    // true, not the real walk length; `hadAnyBinding: false` is the signal.
     if (!walkMeta.hadAnyBinding) {
       return {
         editableBackendNodeId: pointedBackendNodeId,
@@ -247,11 +165,9 @@ export async function resolveEditableAncestor(
       }
     }
 
-    // 4b. Walk found a source-bound element. Convert its JS handle back to a
-    //     backendNodeId via `DOM.describeNode({objectId})` — one round-trip,
-    //     no `DOM.requestNode` / `DOM.getDocument` prerequisite. The frontend
-    //     node map is not populated on a fresh session, so the requestNode
-    //     path fails with "Could not find node with given id".
+    // Converts the found element's JS handle back to a backendNodeId with
+    // `DOM.describeNode({objectId})`, one round-trip. `DOM.requestNode` is avoided: the frontend
+    // node map is empty on a fresh session, so it fails with "Could not find node with given id".
     const foundObjectId = call.result?.objectId
     if (!foundObjectId) {
       throw toPreviewError(
@@ -281,11 +197,8 @@ export async function resolveEditableAncestor(
 }
 
 /**
- * Pull walk metadata off the `window.__kleronLastResolve` slot. We can't
- * return this from the main walk function because that return slot is
- * reserved for the found Element handle. Kept separate so the failure mode
- * is isolated — a missing window slot collapses to a zero metadata shape
- * instead of throwing.
+ * Walk metadata is read from `window.__kleronLastResolve` because the walk function's return slot
+ * holds the found Element handle. A missing slot collapses to zero metadata instead of throwing.
  */
 async function readWalkMetadata(session: CdpSession): Promise<WalkMetadata> {
   try {

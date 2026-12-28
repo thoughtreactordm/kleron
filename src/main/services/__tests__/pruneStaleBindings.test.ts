@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-// WS16-25: a project switch during the prune's git work closes that project's
-// chat.db. The prune must neither use the closed handle nor reopen the db.
+// A project switch during the prune's git work closes that project's chat.db. The prune must
+// neither use the closed handle nor reopen the db.
 
 vi.mock('electron', () => ({
   app: { getPath: () => '/tmp', getVersion: () => '0.0.0-test' },

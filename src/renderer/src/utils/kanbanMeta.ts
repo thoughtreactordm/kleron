@@ -3,12 +3,9 @@ import { isValidPrUrl, prPillLabel, resolveWorkspaceFolder } from '@shared/kanba
 export { isValidPrUrl, prPillLabel }
 
 /**
- * Shared presentation for kanban statuses and priorities.
- *
- * Statuses that carry a meaning (blocked, in progress, done, triage) use the
- * theme's semantic colours. `in-review` has no semantic role and stays a fixed
- * violet. Priority is a deliberate low→urgent ramp, fixed on purpose so the
- * four steps stay distinct in every theme.
+ * Status and priority presentation for kanban. Blocked, in progress, done and triage use theme
+ * semantic colours; `in-review` stays a fixed violet because no theme role fits. Priorities are a
+ * fixed ramp so the four steps stay distinct in every theme.
  */
 
 export interface KanbanStatusMeta {

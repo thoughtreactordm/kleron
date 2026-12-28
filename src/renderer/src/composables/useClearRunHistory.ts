@@ -2,8 +2,8 @@ import { useAgentRunsStore } from '@renderer/stores/agentRuns'
 import ClearRunHistoryModal from '@renderer/components/agents/ClearRunHistoryModal.vue'
 
 /**
- * Confirm, then clear the Agents panel's History section (D13). Shared by the
- * panel's Clear button and the `agents:clear-run-history` palette command.
+ * Confirm, then clear the Agents panel's History section. Shared by the panel's Clear button and
+ * the `agents:clear-run-history` palette command.
  */
 export function useClearRunHistory(): { requestClearHistory: () => Promise<void> } {
   const agentRunsStore = useAgentRunsStore()

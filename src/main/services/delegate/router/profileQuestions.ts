@@ -1,5 +1,5 @@
-// profileQuestions.ts — the Jev profile questions (spec D2), the state they
-// are asked against, and the mapping from answers to a RouteProfile.
+// The Jev profile questions, the state they are asked against, and the mapping from answers to a
+// RouteProfile.
 
 import type { DecisionAnswer, DecisionQuestion } from '../../../../shared/decision/types'
 import {
@@ -97,10 +97,9 @@ export function buildState(
 const NOUL_YES = 0.5
 
 /**
- * Map validated Jev answers to a profile. Confidence is the lowest of the
- * taskClass and complexity confidences (the flags don't bear on the tier).
- * Returns null when an expected answer is missing or malformed, so the
- * caller falls back to the heuristic.
+ * Confidence is the lowest of the taskClass and complexity confidences (the flags don't bear on
+ * the tier). Returns null when an expected answer is missing or malformed, so the caller falls
+ * back to the heuristic.
  */
 export function profileFromAnswers(
   answers: Record<string, DecisionAnswer>,

@@ -1,4 +1,4 @@
-// SQLite persistence, hydration, windowing and LRU eviction (WS47-6).
+// SQLite persistence, hydration, windowing and LRU eviction.
 import { dockviewApi } from '../dockviewApi'
 import { parsePanelId } from '@shared/panelId'
 import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'

@@ -120,9 +120,9 @@
 </template>
 
 <script setup lang="ts">
-// The plain-language, risk-grouped permission list for a widget (W5, WS55),
-// shared by the Settings → Widgets row and the consent modal. `added` marks
-// grants new since the last approval; `removed` lists the ones the manifest dropped.
+// The plain-language, risk-grouped permission list for a widget, shared by the Settings → Widgets
+// row and the consent modal. `added` marks grants new since the last approval; `removed` lists the
+// ones the manifest dropped.
 import { computed } from 'vue'
 import {
   describeWidgetPermission,

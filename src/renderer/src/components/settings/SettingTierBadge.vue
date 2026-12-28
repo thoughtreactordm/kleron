@@ -30,9 +30,9 @@ import { formatSettingValue, settingLabel } from '@renderer/composables/useSetti
 import { notifyError } from '@renderer/utils/notifyError'
 
 /**
- * WS24-6: marks a mode-governed setting the user has overridden, with a
- * "Reset to <Mode> default" action. Renders nothing for ungated keys and for
- * values that still follow the mode. Drop it into a UFormField `#hint` slot.
+ * Marks a mode-governed setting the user has overridden, with a "Reset to <Mode> default" action.
+ * Renders nothing for ungated keys and for values that still follow the mode. Drop it into a
+ * UFormField `#hint` slot.
  */
 const props = defineProps<{
   settingKey: keyof SettingsSchema

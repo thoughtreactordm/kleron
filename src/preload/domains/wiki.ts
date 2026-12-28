@@ -4,7 +4,7 @@ import type { SpaceTag } from '@shared/spaces'
 import type { WikiDocCreate, WikiDocUpdate } from '@shared/wiki'
 
 export const wikiApi = {
-  // Wiki store (0.9 — .kleron/wiki project knowledge base)
+  // Wiki store: the `.kleron/wiki` project knowledge base.
   wikiList: () => invokeIpc('wiki:list'),
   wikiRead: (name: string) => invokeIpc('wiki:read', name),
   wikiCreate: (input: WikiDocCreate) => invokeIpc('wiki:create', input),
@@ -16,7 +16,7 @@ export const wikiApi = {
   wikiGetIndex: () => invokeIpc('wiki:getIndex'),
   onWikiChanged: (callback: (tag?: SpaceTag) => void): (() => void) =>
     onIpc('wiki:changed', callback),
-  // Prose navigator state (WS27-2 — .kleron/prose.json + local Recent)
+  // Prose navigator state: `.kleron/prose.json` plus local Recent.
   proseGetConfig: () => invokeIpc('prose:get-config'),
   prosePin: (ref: ProseRef, label?: string) => invokeIpc('prose:pin', ref, label),
   proseUnpin: (pinId: string) => invokeIpc('prose:unpin', pinId),
