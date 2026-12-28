@@ -349,6 +349,32 @@ describe('WS51-4 Unified USplitter Card Inspector, Workstream Peek & Dockview ta
     expect(picker.props('selectedId')).toBe('agent-c')
   })
 
+  it('keeps text typed in a property field through a board refresh, and resets it for another card', async () => {
+    const card1 = makeCard('c1', 'todo', 0)
+    const props = shallowReactive({ card: card1, columns: COLUMNS, mode: 'bottom' })
+    const mounted = mountInApp(KanbanCardInspector, {
+      props,
+      global: { provide: { [KANBAN_CARD_MENU as symbol]: makeFakeCardMenu() } }
+    })
+    wrapper = mounted.wrapper
+    seedStores([card1])
+    await settle()
+
+    const field = (name: string): HTMLInputElement =>
+      wrapper.find<HTMLInputElement>(`input[data-kanban-prop-${name}]`).element
+    await wrapper.find('input[data-kanban-prop-wave]').setValue('Wave 2')
+
+    props.card = { ...card1, branch: 'feat/login' }
+    await settle()
+    expect(field('wave').value).toBe('Wave 2')
+    expect(field('branch').value).toBe('feat/login')
+
+    props.card = makeCard('c2', 'todo', 1)
+    await settle()
+    expect(field('wave').value).toBe('')
+    expect(field('branch').value).toBe('')
+  })
+
   it('KanbanWorkstreamPeek opens UPopover with progress, metadata rows, and scope/edit actions', async () => {
     const mounted = mountInApp(KanbanWorkstreamPeek, {
       props: { workstream: WORKSTREAMS[0] }
