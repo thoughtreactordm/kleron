@@ -1,8 +1,5 @@
 <template>
-  <div
-    class="h-full flex flex-col items-center justify-center gap-2 p-4"
-    :class="containerClass"
-  >
+  <div class="h-full flex flex-col items-center justify-center gap-2 p-4">
     <template v-if="timer">
       <UIcon
         name="i-tabler-stopwatch"
@@ -38,7 +35,6 @@ const props = defineProps<{
   params: {
     api?: { id: string; title: string }
     params?: { timerId?: string }
-    containerApi?: unknown
   }
 }>()
 
@@ -74,21 +70,8 @@ const COLOR_MAP: Record<AlertColor, string> = {
   neutral: 'text-muted'
 }
 
-const BORDER_MAP: Record<AlertColor, string> = {
-  info: 'border-info/20',
-  success: 'border-success/20',
-  warning: 'border-warning/20',
-  error: 'border-error/20',
-  neutral: 'border-default'
-}
-
 const colorClass = computed(() => {
   if (!timer.value) return 'text-muted'
   return COLOR_MAP[timer.value.color] ?? 'text-muted'
-})
-
-const containerClass = computed(() => {
-  if (!timer.value) return ''
-  return BORDER_MAP[timer.value.color] ?? ''
 })
 </script>

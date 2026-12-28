@@ -145,7 +145,6 @@ const props = defineProps<{
       onDidActiveChange?: (cb: (e: { isActive: boolean }) => void) => { dispose: () => void }
     }
     params?: { instanceId?: string }
-    containerApi?: unknown
   }
 }>()
 
