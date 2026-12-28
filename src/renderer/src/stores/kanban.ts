@@ -1377,10 +1377,10 @@ export const useKanbanStore = defineStore('kanban', () => {
     resetForProjectSwitch()
   })
   lifecycle.onSpaceShow((next) => {
-    // Only re-fetch when the panel is actively subscribed (init() ran). An
-    // un-instantiated board stays cold until something opens it, then loads B —
-    // matching cold-start laziness.
-    if (next && unsubscribe) {
+    // Only re-fetch when the panel is actively subscribed (init() ran) or a chat widget asked for
+    // the board, whose init() may still be loading. An un-instantiated board stays cold until
+    // something opens it, then loads B — matching cold-start laziness.
+    if (next && (unsubscribe || retained)) {
       loadRecentWorkstreams()
       void Promise.all([load(), loadWorkstreams(), loadTicketSnapshots()])
     }

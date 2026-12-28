@@ -230,4 +230,21 @@ describe('kanban per-space view state', () => {
     expect(kanban.ticketSnapshotFor('WS1')?.ticketKey).toBe('from B')
     expect(kanban.isTicketRefreshing('WS1')).toBe(false)
   })
+
+  it('loads the next space when the first board load for a chat widget was still running', async () => {
+    let finishA!: (board: KanbanBoardSnapshot) => void
+    ;(h.api.kanbanGetBoard as Mock).mockReturnValueOnce(
+      new Promise<KanbanBoardSnapshot>((resolve) => (finishA = resolve))
+    )
+    await app.openProject(A)
+    const loadingA = kanban.ensureLoaded()
+
+    await app.openProject(B)
+    finishA(boardA)
+    await loadingA
+    await kanban.ensureLoaded()
+
+    await vi.waitFor(() => expect(kanban.cardByTaskId('card-b1')).toBeDefined())
+    expect(kanban.cardByTaskId('card-a1')).toBeUndefined()
+  })
 })
