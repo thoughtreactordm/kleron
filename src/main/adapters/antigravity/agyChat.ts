@@ -146,6 +146,34 @@ export function stripAgyTimestamps(text: string): string {
   return out
 }
 
+/** Parse an `MCP Tool <name>` title when agy omits the non-standard `name` field. */
+function agyMcpFromTitle(
+  title: string | undefined,
+  knownServers?: readonly string[],
+  rawInput?: unknown
+): { server: string; tool: string } | undefined {
+  const m = /^MCP Tool\s+(.+)$/i.exec(title?.trim() ?? '')
+  if (!m) return undefined
+  const raw = m[1].trim()
+  if (!raw) return undefined
+  const parsed = agyMcpTool(raw, knownServers, rawInput)
+  if (parsed) return { server: parsed.server, tool: parsed.tool }
+  if (raw.startsWith('kleron_')) return { server: 'kleron', tool: raw }
+  if (knownServers?.length) {
+    const sorted = [...knownServers].sort((a, b) => b.length - a.length)
+    for (const server of sorted) {
+      for (const sep of ['_', '/', ':']) {
+        if (server && raw.startsWith(`${server}${sep}`) && raw.length > server.length + 1) {
+          return { server, tool: raw.slice(server.length + 1) }
+        }
+      }
+    }
+  }
+  const split = /^([^/:]+)[/:](.+)$/.exec(raw)
+  if (split) return { server: split[1], tool: split[2] }
+  return { server: 'mcp', tool: raw }
+}
+
 export const AGY_EVENT_DIALECT: AcpEventDialect = {
   agentName: 'Antigravity',
   usageSource: 'antigravity',
@@ -162,22 +190,40 @@ export const AGY_EVENT_DIALECT: AcpEventDialect = {
     // merged name when a follow-up patch supplies rawInput without repeating `name`.
     const updateName = (update as { name?: unknown }).name
     const name = typeof updateName === 'string' && updateName ? updateName : call.rawName
-    if (!name) return
-    call.rawName = name
-    const mcp = agyMcpTool(name, ctx.mcpServers, rawInput)
-    if (mcp) {
-      call.serverName = mcp.server
-      call.mcpTool = mcp.tool
-      return
+    if (name) {
+      call.rawName = name
+      const mcp = agyMcpTool(name, ctx.mcpServers, rawInput)
+      if (mcp) {
+        call.serverName = mcp.server
+        call.mcpTool = mcp.tool
+        return
+      }
+      const canonical = AGY_CANONICAL_TOOLS[name]
+      if (canonical) {
+        call.canonicalName = canonical
+        if (canonical === 'AskUserQuestion') call.awaitsUserTurn = true
+        return
+      }
     }
-    const canonical = AGY_CANONICAL_TOOLS[name]
-    if (canonical) call.canonicalName = canonical
-    if (canonical === 'AskUserQuestion') call.awaitsUserTurn = true
+    if (!call.serverName) {
+      const lazy = agyMcpTool('call_mcp_tool', ctx.mcpServers, rawInput)
+      if (lazy) {
+        call.rawName = 'call_mcp_tool'
+        call.serverName = lazy.server
+        call.mcpTool = lazy.tool
+        return
+      }
+      const fromTitle = agyMcpFromTitle(call.title, ctx.mcpServers, rawInput)
+      if (fromTitle) {
+        call.serverName = fromTitle.server
+        call.mcpTool = fromTitle.tool
+      }
+    }
   },
   toolInput(input, call) {
     if (call.canonicalName === 'AskUserQuestion') return agyQuestionsInput(input)
     if (call.canonicalName === 'TodoWrite') return agyTodosInput(input)
-    if (call.rawName === 'call_mcp_tool') {
+    if (call.rawName === 'call_mcp_tool' || call.serverName) {
       const unwrapped = agyMcpTool('call_mcp_tool', undefined, input)?.args
       if (unwrapped) {
         const out: Record<string, unknown> = {}

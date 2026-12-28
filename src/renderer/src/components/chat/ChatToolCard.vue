@@ -30,49 +30,48 @@
         <!-- Without a body the summary itself opens the file, so it takes focus and
              Enter/Space; with one, the header row is the control. -->
         <span
-          class="text-sm text-muted truncate"
-          :class="{ 'cursor-pointer hover:text-default transition-colors': opensFile }"
+          class="text-muted truncate"
+          :class="[
+            isShellCommand ? 'font-mono text-xs' : 'text-sm',
+            { 'cursor-pointer hover:text-default transition-colors': opensFile }
+          ]"
+          :title="displaySummaryTitle"
           :role="opensFile ? 'button' : undefined"
           :tabindex="opensFile ? 0 : undefined"
           @click.stop="toolUse.filePath && openFile(toolUse.filePath)"
           @keydown.enter.stop.prevent="opensFile && openFile(toolUse.filePath!)"
           @keydown.space.stop.prevent="opensFile && openFile(toolUse.filePath!)"
         >
-          {{ toolUse.summary }}
+          {{ displaySummary }}
         </span>
-        <UBadge
+        <span
           v-if="toolUse.count && toolUse.count > 1"
-          :label="`×${toolUse.count}`"
-          size="sm"
-          variant="subtle"
-          color="neutral"
-          class="ml-0.5 shrink-0 self-center tabular-nums"
-        />
+          class="shrink-0 text-xs tabular-nums text-dimmed"
+        >
+          ×{{ toolUse.count }}
+        </span>
         <!-- Result facts sit right-justified; takes no room once the row overflows. -->
         <span
           class="-ms-2 flex-1"
           aria-hidden="true"
         />
-        <!-- Hover-only action leads the trailing cluster so its hidden slot merges
-             into the spacer; h-5 keeps the baseline row's height at 20px. -->
-        <span
-          v-if="spinOffAvailable"
-          class="inline-flex h-5 shrink-0 self-center items-center"
-        >
-          <IconButton
-            label="Spin off side chat"
-            icon="i-tabler-layout-board-split"
-            size="xs"
-            variant="ghost"
-            :color="result?.isError ? 'error' : 'neutral'"
-            class="opacity-0 transition-opacity group-hover/card:opacity-100 focus-visible:opacity-100"
-            @click.stop="spinOffResult"
-          />
-        </span>
         <template
           v-for="(fact, i) in facts"
           :key="i"
         >
+          <span
+            v-if="
+              fact.kind === 'text' &&
+              !fact.mono &&
+              i > 0 &&
+              facts[i - 1]?.kind === 'text' &&
+              !facts[i - 1]?.mono
+            "
+            class="shrink-0 text-xs text-dimmed"
+            aria-hidden="true"
+          >
+            ·
+          </span>
           <UBadge
             v-if="fact.kind === 'badge'"
             :label="fact.label || undefined"
@@ -82,10 +81,24 @@
             variant="subtle"
             class="shrink-0 self-center tabular-nums"
           />
-          <!-- Trailing detail (last output line, card title) gives way first. -->
+          <span
+            v-else-if="fact.mono"
+            class="shrink-0 font-mono text-xs tabular-nums"
+            :class="
+              fact.color === 'success'
+                ? 'text-success'
+                : fact.color === 'error'
+                  ? 'text-error'
+                  : 'text-muted'
+            "
+            :title="fact.title"
+          >
+            {{ fact.label }}
+          </span>
+          <!-- Trailing detail (card title, model, status) gives way first. -->
           <span
             v-else
-            class="min-w-0 shrink-[4] truncate text-xs text-muted"
+            class="min-w-0 shrink-[4] truncate text-xs tabular-nums text-muted"
             :title="fact.title"
           >
             {{ fact.label }}
@@ -94,7 +107,7 @@
       </div>
       <div
         v-if="hasTrailing"
-        class="flex items-center gap-1 shrink-0"
+        class="flex items-center gap-1.5 shrink-0"
       >
         <button
           v-if="cardId"
@@ -120,6 +133,12 @@
           />
           Open doc
         </button>
+        <span
+          v-if="durationLabel"
+          class="text-xs tabular-nums text-dimmed"
+        >
+          {{ durationLabel }}
+        </span>
         <UBadge
           v-if="running"
           :label="runningBadgeLabel"
@@ -131,22 +150,34 @@
           class="shrink-0 tabular-nums"
         />
         <UBadge
-          v-else-if="terminalBadge"
-          :label="terminalBadge.label"
-          :icon="terminalBadge.icon"
-          :color="terminalBadge.color"
+          v-else-if="statusBadge"
+          :label="statusBadge.label"
+          :icon="statusBadge.icon"
+          :color="statusBadge.color"
           variant="subtle"
           size="sm"
           class="shrink-0 tabular-nums"
         />
-        <UBadge
-          v-else-if="showErrorBadge"
-          label="Error"
-          size="sm"
-          variant="subtle"
-          color="error"
-          class="shrink-0"
+        <UIcon
+          v-else-if="showSuccessIcon"
+          name="i-tabler-check"
+          class="size-3.5 shrink-0 text-success"
+          aria-label="Succeeded"
         />
+        <!-- Hover-only action collapses to 0px at rest so it never steals width from the title. -->
+        <span
+          v-if="spinOffAvailable"
+          class="inline-flex h-5 w-0 shrink-0 items-center overflow-hidden opacity-0 transition-[width,opacity] group-hover/card:w-5 group-hover/card:overflow-visible group-hover/card:opacity-100 focus-within:w-5 focus-within:overflow-visible focus-within:opacity-100"
+        >
+          <IconButton
+            label="Spin off side chat"
+            icon="i-tabler-layout-board-split"
+            size="xs"
+            variant="ghost"
+            :color="result?.isError ? 'error' : 'neutral'"
+            @click.stop="spinOffResult"
+          />
+        </span>
         <UIcon
           v-if="toolUse.filePath && !hasBody"
           name="i-tabler-external-link"
@@ -252,13 +283,22 @@ import { useChatStore } from '@renderer/stores/chat'
 import { useChatConversation } from '@renderer/composables/useChatConversation'
 import { useChatSpinOff } from '@renderer/composables/useChatSpinOff'
 import type { ChatToolAutoExpandMode } from '@shared/settings/schema'
-import { toolIcon, toolHue, toolCardId, toolDocRef } from '@renderer/utils/toolPartUi'
+import {
+  kleronOp,
+  toolCategory,
+  toolIcon,
+  toolHue,
+  toolCardId,
+  toolDocRef
+} from '@renderer/utils/toolPartUi'
 import { toolFacts } from '@renderer/utils/toolFacts'
 import { parseToolResult } from '@renderer/utils/toolResultBlocks'
 import { extractExitCode, isBackgroundPendingResult } from '@renderer/utils/toolResultAttribution'
 import { resolveKleronWidget } from '@renderer/utils/kleronToolWidget'
+import { formatMs } from '@renderer/components/agents/runFormat'
 import { TOOL_RESULT_MAX_CHARS } from '@shared/streamEvents'
 import { formatElapsedTimer } from '@shared/chat/liveActivity'
+import { formatShellSummary, stripShellPrefix, unwrapShellCommand } from '@shared/chat/shellCommand'
 import { useSharedNow } from '@renderer/composables/useSubagentStatus'
 import ToolResultBody from './ToolResultBody.vue'
 import { auxOpenListeners } from '@renderer/utils/auxOpen'
@@ -293,11 +333,40 @@ const autoExpandMode = computed(
 
 const thinking = computed(() => props.thinking ?? [])
 
+const category = computed(() => toolCategory(props.toolUse.toolName))
+
 /** Category hue; an error result overrides it so failures read at a glance. */
 const hue = computed(() =>
   props.result?.isError ? 'var(--ui-error)' : toolHue(props.toolUse.toolName)
 )
-/** Text facts lead and badges trail, so the status icon lands rightmost. */
+
+/** Clean one-line shell header: prefers description, else unwraps shell wrappers (including legacy rows). */
+const shellHeader = computed<{ text: string; title?: string; isCommand: boolean } | null>(() => {
+  if (category.value !== 'exec') return null
+  const input = props.toolUse.toolInput
+  const desc = typeof input?.description === 'string' ? input.description.trim() : ''
+  const rawCmd = typeof input?.command === 'string' ? input.command.trim() : ''
+  if (desc) {
+    const unwrapped = rawCmd ? unwrapShellCommand(rawCmd) : undefined
+    return { text: formatShellSummary(rawCmd, desc, 120), title: unwrapped, isCommand: false }
+  }
+  if (rawCmd) {
+    const unwrapped = unwrapShellCommand(rawCmd)
+    return { text: formatShellSummary(rawCmd, undefined, 120), title: unwrapped, isCommand: true }
+  }
+  const cleaned = stripShellPrefix(props.toolUse.summary)
+  return {
+    text: cleaned || props.toolUse.summary,
+    title: cleaned && cleaned !== props.toolUse.summary ? cleaned : undefined,
+    isCommand: true
+  }
+})
+
+const displaySummary = computed(() => shellHeader.value?.text ?? props.toolUse.summary)
+const displaySummaryTitle = computed(() => shellHeader.value?.title)
+const isShellCommand = computed(() => shellHeader.value?.isCommand ?? false)
+
+/** Text facts lead and badges trail, so the status indicator lands rightmost. */
 const isPendingBackground = computed(() => isBackgroundPendingResult(props.result))
 const resultExitCode = computed(() => extractExitCode(props.result))
 
@@ -335,33 +404,58 @@ function spinOffResult(): void {
   })
 }
 
-/** Explicit terminal badge when a backgrounded tool call reconciles to Done or Failed. */
-const terminalBadge = computed<{
+const hasErrorFact = computed(() => facts.value.some((f) => f.color === 'error'))
+const isDelegateAwait = computed(() => kleronOp(props.toolUse.toolName) === 'delegate_await')
+
+/** Muted duration outside the status badge; sub-second runs stay quiet (no `0:00` noise). */
+const durationLabel = computed<string | null>(() => {
+  if (running.value || !props.result || isPendingBackground.value) return null
+  // `delegate_await` already carries the delegate's own duration in `facts`.
+  if (isDelegateAwait.value && facts.value.length > 0) return null
+  const ms = props.result.durationMs
+  if (typeof ms !== 'number' || !Number.isFinite(ms) || ms < 1000) return null
+  return formatMs(ms)
+})
+
+/** Single status badge reserved for failures or non-zero exits; resting successes stay unboxed. */
+const statusBadge = computed<{
   label: string
-  color: 'success' | 'error'
+  color: 'error' | 'neutral'
   icon: string
 } | null>(() => {
-  if (!props.result || isPendingBackground.value) return null
-  if (!props.result.taskId && props.result.durationMs === undefined) return null
-  const duration =
-    typeof props.result.durationMs === 'number' && props.result.durationMs >= 0
-      ? formatElapsedTimer(props.result.durationMs)
-      : undefined
+  if (running.value || !props.result || isPendingBackground.value) return null
   if (props.result.isError) {
-    const status =
-      resultExitCode.value !== undefined ? `Failed · exit ${resultExitCode.value}` : 'Failed'
+    if (hasErrorFact.value) return null
     return {
-      label: [status, duration].filter(Boolean).join(' · '),
+      label: resultExitCode.value !== undefined ? `exit ${resultExitCode.value}` : 'Failed',
       color: 'error',
-      icon: 'i-tabler-circle-x'
+      icon: 'i-tabler-x'
     }
   }
-  return {
-    label: ['Done', duration].filter(Boolean).join(' · '),
-    color: 'success',
-    icon: 'i-tabler-circle-check'
+  if (resultExitCode.value !== undefined && resultExitCode.value !== 0) {
+    return {
+      label: `exit ${resultExitCode.value}`,
+      color: 'neutral',
+      icon: 'i-tabler-alert-triangle'
+    }
   }
+  return null
 })
+
+/** Quiet unboxed check for completed shell, background, and delegate-await calls. */
+const showSuccessIcon = computed(
+  () =>
+    !running.value &&
+    !!props.result &&
+    !isPendingBackground.value &&
+    !props.result.isError &&
+    !statusBadge.value &&
+    !hasErrorFact.value &&
+    (category.value === 'exec' ||
+      !!props.result.taskId ||
+      props.result.durationMs !== undefined ||
+      isDelegateAwait.value)
+)
 const runningStartedAt = ref(Date.now())
 const now = useSharedNow()
 watch(
@@ -468,20 +562,15 @@ function toggleExpanded(): void {
 
 const cardId = computed(() => toolCardId(props.toolUse.toolName, props.toolUse.toolInput))
 const docRef = computed(() => toolDocRef(props.toolUse.toolName, props.toolUse.toolInput))
-const showErrorBadge = computed(
-  () =>
-    !running.value &&
-    !terminalBadge.value &&
-    !!props.result?.isError &&
-    !facts.value.some((f) => f.color === 'error')
-)
 const hasTrailing = computed(
   () =>
     !!cardId.value ||
     (!!docRef.value && widget.value?.kind !== 'doc') ||
+    !!durationLabel.value ||
     running.value ||
-    !!terminalBadge.value ||
-    showErrorBadge.value ||
+    !!statusBadge.value ||
+    showSuccessIcon.value ||
+    spinOffAvailable.value ||
     (!!props.toolUse.filePath && !hasBody.value) ||
     hasBody.value
 )

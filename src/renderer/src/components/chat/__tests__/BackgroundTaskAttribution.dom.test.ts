@@ -58,7 +58,7 @@ describe('Background task attribution and failure tail', () => {
     expect(card.result?.taskId).toBe('task-730')
   })
 
-  it('ChatToolCard transitions from pending Running pill to terminal headers', () => {
+  it('ChatToolCard transitions from pending Running pill to unified non-duplicated terminal headers', () => {
     const toolUse = {
       type: 'tool-use' as const,
       callId: 'c1',
@@ -93,8 +93,13 @@ describe('Background task attribution and failure tail', () => {
         }
       }
     })
-    expect(failed.wrapper.text()).not.toContain('Running')
-    expect(failed.wrapper.text()).toContain('Failed · exit 2 · 0:52')
+    const failedText = failed.wrapper.text()
+    expect(failedText).not.toContain('Running')
+    expect(failedText).not.toContain('Shell:')
+    expect(failedText).toContain('npx eslint')
+    expect(failedText).toContain('52s')
+    // Exit code appears once — never doubled as `exit 2` + `Failed · exit 2`.
+    expect(failedText.match(/exit 2/g)).toHaveLength(1)
     failed.wrapper.unmount()
 
     const done = mountInApp(ChatToolCard, {
@@ -111,9 +116,42 @@ describe('Background task attribution and failure tail', () => {
         }
       }
     })
-    expect(done.wrapper.text()).not.toContain('Running')
-    expect(done.wrapper.text()).toContain('Done · 0:45')
+    const doneText = done.wrapper.text()
+    expect(doneText).not.toContain('Running')
+    expect(doneText).not.toContain('Done')
+    expect(doneText).toContain('45s')
+    expect(done.wrapper.find('[aria-label="Succeeded"]').exists()).toBe(true)
     done.wrapper.unmount()
+
+    const fastDone = mountInApp(ChatToolCard, {
+      props: {
+        toolUse: {
+          type: 'tool-use' as const,
+          callId: 'c2',
+          toolName: 'command_execution',
+          summary: 'Shell: "C:\\\\Windows\\\\System32\\\\WindowsPowerShell\\\\v1.0\\\\powersh…',
+          toolInput: {
+            command:
+              '"C:\\\\Windows\\\\System32\\\\WindowsPowerShell\\\\v1.0\\\\powershell.exe" -NoProfile -Command "git status --short"'
+          }
+        },
+        result: {
+          type: 'tool-result',
+          callId: 'c2',
+          content: 'M src/app.ts',
+          isError: false,
+          exitCode: 0,
+          durationMs: 240
+        }
+      }
+    })
+    const fastText = fastDone.wrapper.text()
+    expect(fastText).toContain('git status --short')
+    expect(fastText).not.toContain('WindowsPowerShell')
+    expect(fastText).not.toContain('0:00')
+    expect(fastText).not.toContain('0s')
+    expect(fastText).not.toContain('M src/app.ts')
+    fastDone.wrapper.unmount()
   })
 
   it('RoundGroupView renders an attributed header for a standalone background-task result', () => {

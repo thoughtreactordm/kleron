@@ -7,6 +7,7 @@ import type {
 } from '../../shared/streamEvents'
 import { clipToolResult } from '../../shared/streamEvents'
 import { extractChecklistSnapshot } from '../../shared/chat/checklist'
+import { formatShellSummary } from '../../shared/chat/shellCommand'
 import { LineFramer, parseJsonLine } from '../util/ndjson'
 import { createRepeatCollapser } from '../../shared/diagnostics'
 import { recordDiagnostic } from '../diagnostics/record'
@@ -382,16 +383,12 @@ export class CodexParser {
         }
         const cmd = item.command ?? ''
         return [
-          this.makeEvent(
-            'agent:shell-cmd',
-            `Shell: ${cmd.slice(0, 80)}${cmd.length > 80 ? '\u2026' : ''}`,
-            {
-              callId,
-              toolName: 'command_execution',
-              toolInput: { command: item.command },
-              content: item.aggregated_output?.slice(0, 500)
-            }
-          )
+          this.makeEvent('agent:shell-cmd', formatShellSummary(cmd, undefined, 80), {
+            callId,
+            toolName: 'command_execution',
+            toolInput: { command: item.command },
+            content: item.aggregated_output?.slice(0, 500)
+          })
         ]
       }
 

@@ -4,6 +4,7 @@
  * Electron-free.
  */
 import type { StreamEventType } from '../../../shared/streamEvents'
+import { formatShellSummary } from '../../../shared/chat/shellCommand'
 import { widgetIdFromMcpServerName, widgetMcpAttribution } from '../../../shared/widgets'
 
 export const FILE_EDIT_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit'])
@@ -28,8 +29,9 @@ export function formatToolMessage(
     return `${name}: ${filePath || 'file'}`
   }
   if (SHELL_CMD_TOOLS.has(name)) {
-    const cmd = (input?.command ?? '') as string
-    return `Shell: ${clipText(cmd, 80)}`
+    const cmd = str(input?.command)
+    const desc = cleanSummary || str(input?.description)
+    return formatShellSummary(cmd, desc, 80)
   }
   if (name.startsWith(KLERON_TOOL_PREFIX)) {
     return formatKleronTool(name, input)

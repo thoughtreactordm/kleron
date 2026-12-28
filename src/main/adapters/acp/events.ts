@@ -20,6 +20,7 @@ import {
   type StreamEvent,
   type UsageSource
 } from '../../../shared/streamEvents'
+import { formatShellSummary } from '../../../shared/chat/shellCommand'
 import { formatToolMessage } from '../../services/streamParser/toolMessages'
 
 export type AcpUpdate = SessionNotification['update']
@@ -420,43 +421,47 @@ function toolUseEvent(call: AcpToolCall, ctx: AcpEventContext): AcpEvent {
   const file = (): string =>
     displayPath(str(input.path) ?? str(input.targetFile) ?? call.locations[0]?.path, ctx)
 
-  switch (call.kind) {
-    case 'execute': {
-      const command = str(input.command) ?? call.title ?? ''
-      const cwd = str(input.cwd)
-      return {
-        ...base,
-        type: 'agent:shell-cmd',
-        toolName: 'Bash',
-        message: `Shell: ${clip(command, 80)}`,
-        toolInput: {
-          command,
-          ...(str(input.description) ? { description: str(input.description) } : {}),
-          ...(cwd ? { cwd: displayPath(cwd, ctx) } : {})
+  const mcp = mcpToolName(call)
+  // MCP calls take precedence over ACP `kind` (agy tags MCP tools with `kind: 'execute'`).
+  if (!mcp) {
+    switch (call.kind) {
+      case 'execute': {
+        const command = str(input.command) ?? call.title ?? ''
+        const description = str(input.description) ?? call.summary
+        const cwd = str(input.cwd)
+        return {
+          ...base,
+          type: 'agent:shell-cmd',
+          toolName: 'Bash',
+          message: formatShellSummary(command, description, 80),
+          toolInput: {
+            command,
+            ...(description ? { description } : {}),
+            ...(cwd ? { cwd: displayPath(cwd, ctx) } : {})
+          }
         }
       }
-    }
-    case 'edit':
-      return { ...base, ...editEvent(call, input, ctx) }
-    case 'read':
-    case 'delete': {
-      const toolName = call.kind === 'read' ? 'Read' : 'Delete'
-      const path = file()
-      return {
-        ...base,
-        type: 'agent:tool-use',
-        toolName,
-        message: path ? `${toolName}: ${path}` : (call.summary ?? call.title ?? toolName),
-        toolInput: {
-          ...(path ? { file_path: path } : {}),
-          ...(typeof input.offset === 'number' ? { offset: input.offset } : {}),
-          ...(typeof input.limit === 'number' ? { limit: input.limit } : {})
+      case 'edit':
+        return { ...base, ...editEvent(call, input, ctx) }
+      case 'read':
+      case 'delete': {
+        const toolName = call.kind === 'read' ? 'Read' : 'Delete'
+        const path = file()
+        return {
+          ...base,
+          type: 'agent:tool-use',
+          toolName,
+          message: path ? `${toolName}: ${path}` : (call.summary ?? call.title ?? toolName),
+          toolInput: {
+            ...(path ? { file_path: path } : {}),
+            ...(typeof input.offset === 'number' ? { offset: input.offset } : {}),
+            ...(typeof input.limit === 'number' ? { limit: input.limit } : {})
+          }
         }
       }
     }
   }
 
-  const mcp = mcpToolName(call)
   const toolName =
     mcp ??
     call.canonicalName ??
@@ -582,7 +587,9 @@ function toolResultEvent(
 
 /** Shell output first (its content is only a terminal reference), then text content, then rawOutput. */
 function resultText(call: AcpToolCall, output: Record<string, unknown>): string {
-  if (call.kind === 'execute' && typeof output.output === 'string') return output.output
+  if (call.kind === 'execute' && !call.serverName && typeof output.output === 'string') {
+    return output.output
+  }
   const texts = call.content.flatMap((c) =>
     c.type === 'content' && c.content.type === 'text' ? [c.content.text] : []
   )
