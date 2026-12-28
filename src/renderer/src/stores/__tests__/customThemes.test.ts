@@ -404,6 +404,26 @@ describe('customThemes store', () => {
     })
   })
 
+  it('marks a glass canvas change as unsaved, and reverts it, when the theme was saved at the defaults', async () => {
+    themesList.mockResolvedValue([
+      makeTheme({ id: 'frosted', polish: { depth: false, sheen: false, glass: true } })
+    ])
+    const settings = useSettingsStore()
+    const store = useCustomThemesStore()
+    await store.hydrate()
+    await store.activateTheme('frosted')
+    expect(store.isDirty).toBe(false)
+
+    await settings.set('appearance.polish.glassCanvasOpacity', 40)
+    expect(store.isDirty).toBe(true)
+    await store.revertActiveTheme()
+    expect(settings.get('appearance.polish.glassCanvasOpacity')).toBe(70)
+    expect(store.isDirty).toBe(false)
+
+    await settings.set('appearance.polish.glassCanvas', false)
+    expect(store.isDirty).toBe(true)
+  })
+
   it('syncs theme.customCss across activate, dirty tracking, save, export, revert, built-in switch, and CodeMirror open (WS67-4)', async () => {
     const theme = makeTheme({
       id: 'midnight',
