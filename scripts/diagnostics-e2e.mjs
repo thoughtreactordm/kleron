@@ -331,7 +331,7 @@ if (
     [
       '-a',
       '-s',
-      `${VIEWPORT.width}x${VIEWPORT.height}x24`,
+      `-screen 0 ${VIEWPORT.width}x${VIEWPORT.height}x24`,
       process.execPath,
       ...process.argv.slice(1)
     ],
