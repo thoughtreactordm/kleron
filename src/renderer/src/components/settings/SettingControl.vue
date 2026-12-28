@@ -37,13 +37,13 @@
       @keydown.escape.prevent="cancelSliderInput"
     >
       <template
-        v-if="resolvedUnit"
+        v-if="unitText"
         #trailing
       >
         <span
           class="select-none"
           data-setting-unit
-          >{{ resolvedUnit }}</span
+          >{{ unitText }}</span
         >
       </template>
     </UInput>
@@ -231,6 +231,11 @@ const formattedReadout = computed(() => {
     displayStep.value
   )
 })
+
+/** The unit, or the word a formatter gives a value in place of a number, such as Off for 0. */
+const unitText = computed(() =>
+  /\d/.test(formattedReadout.value) ? resolvedUnit.value : formattedReadout.value
+)
 
 const displayMin = computed(() =>
   resolvedMin.value !== undefined ? cleanScaledNumber(resolvedMin.value * scale.value) : undefined

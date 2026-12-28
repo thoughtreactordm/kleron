@@ -84,6 +84,18 @@ describe('SettingControl — declarative bounded settings controls (WS64-3)', ()
     expect(input.element.value).toBe('18')
   })
 
+  it('shows the word a formatter gives a value, such as Off for 0', async () => {
+    const settingKey = 'agents.delegator.idleTimeoutSeconds'
+    const formatValue = (v: number): string => (v === 0 ? 'Off' : `${v}s`)
+    wrapper = mountInApp(SettingControl, { props: { settingKey, formatValue } }).wrapper
+    void useSettingsStore().set(settingKey, 0)
+    await settle()
+    expect(wrapper.find('[data-setting-unit]').text()).toBe('Off')
+    void useSettingsStore().set(settingKey, 60)
+    await settle()
+    expect(wrapper.find('[data-setting-unit]').text()).toBe('s')
+  })
+
   it('renders a segmented toggle group with ARIA radio semantics and keyboard navigation for concise enums', async () => {
     const mounted = mountInApp(SettingControl, {
       props: {
