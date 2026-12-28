@@ -95,7 +95,11 @@ export function createPopoutWindow(
   win.webContents.setWindowOpenHandler((details) => {
     try {
       const parsed = new URL(details.url)
-      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      if (
+        parsed.protocol === 'http:' ||
+        parsed.protocol === 'https:' ||
+        parsed.protocol === 'mailto:'
+      ) {
         void shell.openExternal(parsed.toString())
       }
     } catch {
