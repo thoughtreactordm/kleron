@@ -316,17 +316,19 @@ function createSplitMerge(options: CreateMergeEditorOptions, languageId: Languag
   observer.observe(options.parent)
 
   /**
-   * Copies one chunk between panes from the cursor, matching MergeView's own revert quirks. The
-   * range stops one character short of to, since that newline belongs to the next line, and the
-   * line break is re-added only when the destination is not at document end.
+   * Copies one chunk between panes, matching MergeView's own revert quirks. It defaults to the one
+   * at the modified pane's cursor, which navigation and the counter follow too. The range stops
+   * one character short of to, since that newline belongs to the next line, and the line break is
+   * re-added only when the destination is not at document end.
    */
-  function copyChunk(direction: 'a-to-b' | 'b-to-a'): boolean {
-    if (!merge) return false
+  function copyChunk(
+    direction: 'a-to-b' | 'b-to-a',
+    chunk = merge && chunkNear(merge.chunks, merge.b.state.selection.main.head, 'b')
+  ): boolean {
+    if (!merge || !chunk) return false
     const toB = direction === 'a-to-b'
     const source = toB ? merge.a : merge.b
     const dest = toB ? merge.b : merge.a
-    const chunk = chunkNear(merge.chunks, dest.state.selection.main.head, toB ? 'b' : 'a')
-    if (!chunk) return false
 
     const [srcFrom, srcTo, destFrom, destTo] = toB
       ? [chunk.fromA, chunk.toA, chunk.fromB, chunk.toB]
@@ -349,17 +351,7 @@ function createSplitMerge(options: CreateMergeEditorOptions, languageId: Languag
       if (merge.chunks.length === 0) break
       // Aim at the first remaining chunk rather than the cursor, so the loop
       // walks the document instead of re-resolving whatever is under the caret.
-      const chunk = merge.chunks[0]
-      const dest = direction === 'a-to-b' ? merge.b : merge.a
-      dest.dispatch({
-        selection: {
-          anchor: Math.min(
-            direction === 'a-to-b' ? chunk.fromB : chunk.fromA,
-            dest.state.doc.length
-          )
-        }
-      })
-      if (!copyChunk(direction)) break
+      if (!copyChunk(direction, merge.chunks[0])) break
       acted = true
     }
     return acted
