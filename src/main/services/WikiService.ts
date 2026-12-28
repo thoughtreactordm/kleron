@@ -11,7 +11,7 @@ import { KanbanService } from './KanbanService'
 import { archiveFile } from './archiveFile'
 import { atomicWriteFile as atomicWrite, statOrNull } from './fileOps'
 import { createKeyedSerial } from '../util/serialByKey'
-import { KLERON_DIR, KANBAN_CARDS_DIR, type KanbanCard } from '../../shared/kanban'
+import type { KanbanCard } from '../../shared/kanban'
 import {
   WIKI_DIR,
   PERSONAL_WIKI_FOLDER,
@@ -116,10 +116,6 @@ export class WikiService {
   /** `<project>/.kleron/wiki` for the open project, or the root directly when `vaultSubdir` is empty. */
   vaultDir(): string {
     return this.vaultSubdir ? path.join(this.root(), this.vaultSubdir) : this.root()
-  }
-
-  private boardDir(): string {
-    return path.join(this.root(), KLERON_DIR, KANBAN_CARDS_DIR)
   }
 
   /**
@@ -331,9 +327,8 @@ export class WikiService {
   }
 
   /**
-   * Incrementally re-index a single changed file (wiki doc or board card). The
-   * watcher calls this on every add/change so the index never needs a full
-   * rescan. A vanished file is removed.
+   * Incrementally re-index a single changed wiki doc. The watcher calls this on every
+   * add/change so the index never needs a full rescan. A vanished file is removed.
    */
   async indexFile(absPath: string): Promise<void> {
     const id = this.idForPath(absPath)
@@ -452,18 +447,13 @@ export class WikiService {
     return entries
   }
 
-  /** Node id for an absolute path (wiki doc or board card), or null if neither. */
+  /** Node id for an absolute wiki doc path, or null if it is outside the vault. */
   private idForPath(absPath: string): string | null {
     const abs = path.resolve(absPath)
     const vault = path.resolve(this.vaultDir())
     if (abs.startsWith(vault + path.sep)) {
       if (hasDotSegment(vault, abs)) return null
       return `wiki:${this.nameForPath(abs)}`
-    }
-    const board = path.resolve(this.boardDir())
-    if (abs.startsWith(board + path.sep) && abs.endsWith('.md')) {
-      if (hasDotSegment(board, abs)) return null
-      return `card:${this.taskIdForCardPath(abs)}`
     }
     return null
   }
@@ -481,36 +471,7 @@ export class WikiService {
         return null
       }
     }
-    const board = path.resolve(this.boardDir())
-    if (abs.startsWith(board + path.sep)) {
-      const taskId = await this.taskIdForCardPath(abs)
-      const card = await this.kanban.getCard(taskId)
-      if (!card) return null
-      return {
-        node: {
-          id: `card:${card.taskId}`,
-          kind: 'card',
-          name: path.basename(abs, '.md'),
-          title: card.title,
-          taskId: card.taskId,
-          path: abs,
-          updated: card.updated
-        },
-        body: card.body
-      }
-    }
     return null
-  }
-
-  /** A card's taskId — frontmatter first, falling back to the filename prefix. */
-  private async taskIdForCardPath(absPath: string): Promise<string> {
-    try {
-      const { data } = parseFrontmatter(await fs.readFile(absPath, 'utf8'))
-      if (typeof data.taskId === 'string') return data.taskId
-    } catch {
-      // Fall back to the filename prefix below.
-    }
-    return path.basename(absPath).split('-')[0]
   }
 
   /**
