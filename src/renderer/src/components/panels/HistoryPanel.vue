@@ -229,6 +229,8 @@ async function load(): Promise<void> {
     } finally {
       loading.value = false
       inFlight = null
+      // A failed load leaves the loop before its queued pass.
+      if (queued) void load()
     }
   })()
   return inFlight
