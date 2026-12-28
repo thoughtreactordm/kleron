@@ -111,10 +111,10 @@ export const useAppStore = defineStore('app', () => {
           // main is re-synced above and no leave/show transition is needed.
           return { status: 'shown', prev, project: project() }
         }
+        // Past this point a newer switch waits: `prev` is already frozen and cleared, and only a
+        // finished transition lets it be shown again.
         if (prev) await lifecycle.emitLeave(prev)
-        if (seq !== presentSeq) return { status: 'superseded' }
         await useWorkspaceStore().refresh(id)
-        if (seq !== presentSeq) return { status: 'superseded' }
         const shown = project()
         slots.for(id).project = shown
         shownSpaceId.value = id

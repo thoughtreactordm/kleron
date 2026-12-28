@@ -292,6 +292,33 @@ describe('openJobChat & cross-space chat guards (WS53-3)', () => {
     expect(a.panelIds()).not.toContain(chatPanelId('hub-thread-1'))
   })
 
+  it('shows a space again when the user returns while it is still being left', async () => {
+    await app.openProject(B)
+    const gridB = makeGrid(ID_B)
+    attach(gridB, fakeApi().api)
+    await app.openProject(A)
+    atHub.value = false
+    const gridA = makeGrid(ID_A)
+    const a = fakeApi()
+    attach(gridA, a.api)
+    await settle()
+
+    let answerWorkspace!: (workspace: null) => void
+    ;(h.api.workspaceGet as Mock).mockReturnValueOnce(
+      new Promise((resolve) => (answerWorkspace = resolve))
+    )
+    const away = app.showSpace(ID_B)
+    await vi.waitFor(() => expect(gridA.shown.value).toBe(false))
+    const back = app.showSpace(ID_A)
+    answerWorkspace(null)
+    await Promise.all([away, back])
+
+    expect(shownSpaceId.value).toBe(ID_A)
+    expect(gridA.shown.value).toBe(true)
+    expect(gridB.shown.value).toBe(false)
+    expect(dockviewApi.value).toBe(a.api)
+  })
+
   it('serializes rapid warm-space toggles without leaving the final shown grid frozen', async () => {
     await app.openProject(A)
     atHub.value = false
