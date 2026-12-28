@@ -133,7 +133,9 @@ function parseGraphLog(raw: string): RawGraphCommit[] {
 /**
  * `-z` ends each entry with NUL and prints paths as they are. Without it git quotes any path
  * with a space, a quote or a non-ASCII character and escapes the bytes (`"caf\303\251.txt"`),
- * and Windows adds a `\r` to every line.
+ * and Windows adds a `\r` to every line. Git emits `!!` lines only with `--ignored`; `traditional`
+ * collapses an ignored directory to one trailing-slash entry (`node_modules/`), which the tree
+ * relies on to dim the folder.
  */
 const FILE_STATUS_ARGS = ['status', '--porcelain=v1', '-z', '--ignored=traditional']
 
@@ -355,18 +357,6 @@ export async function remoteUrl(): Promise<string | null> {
   } catch (err) {
     gitDrop('gitService.ts:find', err)
     return null
-  }
-}
-
-export async function fileStatuses(): Promise<FileStatus[]> {
-  try {
-    // Git emits `!!` lines only with `--ignored`. `traditional` mode collapses an ignored directory
-    // to one trailing-slash entry (`node_modules/`), which the tree relies on to dim the folder.
-    const output = await getGit().raw(FILE_STATUS_ARGS)
-    return parseFileStatuses(output)
-  } catch (err) {
-    gitDrop('gitService.ts:parseFileStatuses', err)
-    return []
   }
 }
 

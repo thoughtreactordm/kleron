@@ -417,7 +417,6 @@ export interface IpcInvokeMap {
   'git:branches': () => GitBranchList
   'git:createBranch': (payload: { name: string; checkout?: boolean; folderPath?: string }) => void
   'git:checkoutBranch': (payload: { name: string }) => void
-  'git:fileStatuses': () => { filepath: string; status: string }[]
   'git:statusesForRoots': (
     roots: string[]
   ) => Record<string, { filepath: string; status: string }[]>
