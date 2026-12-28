@@ -120,14 +120,6 @@ export const useWellbeingStore = defineStore('wellbeing', () => {
     }
 
     watch(
-      () => settings.get('wellbeing.extremeUsage.enabled'),
-      () => {
-        // Extreme usage is driven by the heartbeat, not its own interval timer.
-        // No start/stop needed — the heartbeat checks the flag each tick.
-      }
-    )
-
-    watch(
       () => settings.get('wellbeing.dynamicTimers'),
       (next, prev) => {
         if (!settings.get('wellbeing.enabled')) return
@@ -452,18 +444,11 @@ export const useWellbeingStore = defineStore('wellbeing', () => {
     isEnabled,
     activeTimerCount,
     hydrate,
-    installWatchers,
-    startAllTimers,
     stopAllTimers,
-    startTimer,
     stopTimer,
-    fireAlert,
     previewTimer,
     acknowledgeBrutal,
     incrementHydration,
-    dismissGetUp,
-    schedulePersist,
-    persistStats,
     flushPersist,
     dispose
   }
