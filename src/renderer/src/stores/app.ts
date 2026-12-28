@@ -211,6 +211,9 @@ export const useAppStore = defineStore('app', () => {
       throw new Error('The space closed while it was opening.')
     }
     await recordShown(open, result.project)
+    // The space is shown, so it is no longer waiting for its first show. Leaving
+    // it in `unopened` would have the next `showSpace` emit a second open for it.
+    unopened.delete(id)
     if (result.project) await useProjectLifecycle().emitOpen(result.project, id)
   }
 
