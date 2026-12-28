@@ -331,10 +331,6 @@ export interface StreamEvent {
   turnInputTokens?: number
   /** Per-turn output tokens. */
   turnOutputTokens?: number
-  /** Per-turn cache creation tokens. */
-  turnCacheCreateTokens?: number
-  /** Per-turn cache read tokens. */
-  turnCacheReadTokens?: number
   /** Per-turn cost in USD. */
   turnCostUsd?: number
   /** Metered usage (session-wide) for brands billed in credits, not USD (Kiro). */
@@ -463,8 +459,6 @@ export interface AgentCostData {
   cacheReadTokens: number
   turnInputTokens?: number
   turnOutputTokens?: number
-  turnCacheCreateTokens?: number
-  turnCacheReadTokens?: number
   turnCostUsd?: number
 }
 

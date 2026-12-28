@@ -1387,8 +1387,6 @@ export class ClaudeStreamParser {
       ...this.cost,
       turnInputTokens: this.turn.inputTokens,
       turnOutputTokens: this.turn.outputTokens,
-      turnCacheCreateTokens: this.turn.cacheCreateTokens,
-      turnCacheReadTokens: this.turn.cacheReadTokens,
       turnCostUsd: this.turn.costUsd
     }
   }
