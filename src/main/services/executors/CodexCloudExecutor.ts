@@ -347,6 +347,7 @@ export class CodexCloudExecutor extends CloudCliExecutor<JobState> {
     const handleId = job.handle.id
     const row = await this.fetchTaskRow(job, remoteId)
     if (!row) {
+      if (job.status.status === 'failed') return { ...job.status }
       // Transient list/status miss — stay pending so the runtime keeps polling.
       job.status = {
         handleId,
@@ -424,7 +425,8 @@ export class CodexCloudExecutor extends CloudCliExecutor<JobState> {
     if (job.envId) listArgs.push('--env', job.envId)
     const list = await this.cli.run(listArgs, { cwd: job.cwd, timeoutMs: 30_000 })
 
-    if (isCodexQuotaExhaustion(`${list.stdout}\n${list.stderr}`)) {
+    // A successful list holds task titles, which may mention quotas or rate limits themselves.
+    if (list.exitCode !== 0 && isCodexQuotaExhaustion(`${list.stdout}\n${list.stderr}`)) {
       this.finish(
         job,
         'failed',
