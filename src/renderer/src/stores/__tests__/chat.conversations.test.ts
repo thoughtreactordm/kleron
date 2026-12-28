@@ -586,6 +586,20 @@ describe('chat store — delete conversation', () => {
     expect(chat.getMessagesFor('conv-gone')).toEqual([])
     expect(chat.currentConversationId).toBeNull()
   })
+
+  it('deleteConversation drops a waiting permission card', async () => {
+    chat.ensureConvState('conv-gone')
+    chat.ingestPermissionRequest('stream:conv-gone', {
+      requestId: 'req-1',
+      toolName: 'Bash',
+      toolInput: { command: 'ls' }
+    })
+    expect(chat.conversationsNeedingInput).toEqual(['conv-gone'])
+
+    await chat.deleteConversation('conv-gone')
+
+    expect(chat.conversationsNeedingInput).toEqual([])
+  })
 })
 
 describe('chat store — session id persistence (resume binding)', () => {

@@ -171,6 +171,21 @@ describe('two live spaces side by side', () => {
     expect(terminal.allTabs.map((t) => t.id)).toEqual([tabB])
   })
 
+  it('closing a space drops the permission cards of its chats only', async () => {
+    await aThenB()
+    for (const conv of ['conv-a', 'conv-b']) {
+      chat.ingestPermissionRequest(streamTerminal(conv), {
+        requestId: `perm-${conv}`,
+        toolName: 'Bash',
+        toolInput: { command: 'ls' }
+      })
+    }
+    expect([...chat.conversationsNeedingInput].sort()).toEqual(['conv-a', 'conv-b'])
+
+    await app.closeSpace(ID_A)
+    expect(chat.conversationsNeedingInput).toEqual(['conv-b'])
+  })
+
   it('closing the shown space lands in the Hub with nothing shown', async () => {
     await aThenB()
     await app.closeProject()
