@@ -69,6 +69,7 @@ import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { useSettingsStore, settingsFilePath } from '@renderer/stores/settings'
 import {
   createEditor,
+  docToFileText,
   editorOverlay,
   formatDocumentHandler,
   headlessSearch,
@@ -182,7 +183,7 @@ async function doSave(): Promise<void> {
   const handle = editorHandle
   if (!handle || !props.tab.isDirty) return
 
-  const content = handle.getValue()
+  const content = docToFileText(handle.view.state.doc, props.tab.savedContent)
   if (!(await writeToDisk(content))) return
   codeStore.markSaved(props.tab.id, content)
 
@@ -246,7 +247,7 @@ async function runFormatPass(resave: boolean): Promise<void> {
     applyFormatted(view, formatted)
 
     if (resave) {
-      const content = view.state.doc.toString()
+      const content = docToFileText(view.state.doc, props.tab.savedContent)
       if (await writeToDisk(content)) codeStore.markSaved(props.tab.id, content)
     }
   } finally {
@@ -486,7 +487,7 @@ onMounted(() => {
     // rest of the app (tab dirty dot, close-confirm, selection cards) stays in
     // sync. No value is ever pushed back into the view, so there is no loop.
     onChange: (doc) => {
-      codeStore.markDirty(props.tab.id, doc.toString())
+      codeStore.markDirty(props.tab.id, docToFileText(doc, props.tab.savedContent))
       if (props.tab.preview) codeStore.pinTab(props.tab.id)
       if (!applyingFormat) scheduleAutoSave()
     }

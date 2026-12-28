@@ -3,7 +3,7 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { stubWindowApi } from '@renderer/__tests__/mount'
-import { createMergeEditor, type MergeHandle } from './merge'
+import { createMergeEditor, type CreateMergeEditorOptions, type MergeHandle } from './merge'
 
 const lines = (...changed: number[]): string =>
   Array.from({ length: 30 }, (_, i) => (changed.includes(i) ? `changed ${i}` : `line ${i}`)).join(
@@ -12,21 +12,44 @@ const lines = (...changed: number[]): string =>
 
 let merge: MergeHandle
 
-beforeEach(() => {
-  setActivePinia(createPinia())
-  stubWindowApi({})
+function open(options: Partial<CreateMergeEditorOptions>): void {
   merge = createMergeEditor({
     parent: document.body.appendChild(document.createElement('div')),
     original: lines(),
     modified: lines(5, 15, 25),
     layout: 'split',
-    languageId: 'plaintext'
+    languageId: 'plaintext',
+    ...options
   })
+}
+
+beforeEach(() => {
+  setActivePinia(createPinia())
+  stubWindowApi({})
 })
 
 afterEach(() => merge.destroy())
 
+describe('line endings', () => {
+  it.each(['split', 'unified'] as const)('keeps CRLF on the modified side (%s)', (layout) => {
+    const changes: string[] = []
+    open({
+      layout,
+      original: 'a\nb\n',
+      modified: 'a\r\nc\r\n',
+      onModifiedChange: (text) => changes.push(text)
+    })
+    expect(merge.getModified()).toBe('a\r\nc\r\n')
+    merge.view.dispatch({ changes: { from: 0, insert: 'x' } })
+    expect(changes).toEqual(['xa\r\nc\r\n'])
+    merge.setModified('a\nd\n')
+    expect(merge.getModified()).toBe('a\nd\n')
+  })
+})
+
 describe('side-by-side diff', () => {
+  beforeEach(() => open({}))
+
   it('accepts and reverts the change that navigation stopped at', () => {
     merge.goToNext()
     merge.goToNext()
