@@ -149,7 +149,8 @@ import StepperModal, {
 } from '@renderer/components/shared/StepperModal.vue'
 
 interface OnboardingStep extends StepperModalStep {
-  body: string
+  /** Shown when the step has no component of its own. */
+  body?: string
   skippable?: boolean
   /** Next-button tooltip while the step blocks proceeding. */
   blockedHint?: string
@@ -167,7 +168,6 @@ const ALL_STEPS: OnboardingStep[] = [
     title: 'Welcome to Kleron',
     description: 'Choose your experience mode',
     icon: 'i-tabler-sparkles',
-    body: '',
     blockedHint: 'Choose a mode to continue'
   },
   {
@@ -176,7 +176,6 @@ const ALL_STEPS: OnboardingStep[] = [
     title: 'Agents & Models',
     description: 'Connect at least one coding agent',
     icon: 'i-tabler-robot',
-    body: 'Model and CLI configuration will live here.\n\n(Coming soon — set up later from Settings → Providers.)',
     blockedHint: 'Connect at least one agent to continue'
   },
   {
@@ -186,7 +185,6 @@ const ALL_STEPS: OnboardingStep[] = [
     title: 'Meet your squad',
     description: 'Familiars that work while you are busy',
     icon: 'i-tabler-paw',
-    body: '',
     skippable: true,
     nextLabel: 'Start the squad',
     skipLabel: 'Not now'
@@ -197,7 +195,6 @@ const ALL_STEPS: OnboardingStep[] = [
     title: 'Appearance & Editor',
     description: 'Make it yours',
     icon: 'i-tabler-palette',
-    body: 'Theme and basic editor preferences will live here.\n\n(Coming soon — adjust later from Settings → Appearance.)',
     skippable: true
   },
   {

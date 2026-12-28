@@ -131,7 +131,6 @@ interface HeadlineItem {
 
 interface UsageChip {
   brand: AgentBrand
-  label: string
   icon: string
   provider: ProviderUsageSnapshot
   windows: ProviderUsageWindow[]
@@ -189,7 +188,6 @@ const chips = computed<UsageChip[]>(() =>
     return [
       {
         brand,
-        label: account.label,
         icon: account.icon,
         provider,
         windows: sortWindowsByPressure(windows),

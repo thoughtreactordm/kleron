@@ -10,7 +10,6 @@
         'w-[min(56rem,calc(100vw-2rem))] max-w-none h-[min(42rem,calc(100dvh-2rem))] divide-y-0'
     }"
     @update:open="emit('update:open', $event)"
-    @after:leave="emit('after:leave')"
   >
     <template #content>
       <div class="relative flex h-full min-h-0">
@@ -143,8 +142,6 @@ const props = defineProps<{
 const emit = defineEmits<{
   'update:open': [open: boolean]
   select: [index: number]
-  /** The close animation ended; `useOverlay` unmounts a caller it opened on this. */
-  'after:leave': []
 }>()
 
 defineSlots<{
