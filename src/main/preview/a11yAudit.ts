@@ -667,6 +667,12 @@ export async function runA11yAudit(sessionId: string): Promise<A11yAuditResult> 
     } catch (axeErr) {
       console.warn('[a11yAudit] axe-core failed; falling back to CDP AX checks:', axeErr)
       const axNodes = await axNodesPromise
+      // Every page has at least a root node, so an empty tree means it could not be read.
+      if (axNodes.length === 0) {
+        throw new Error('The page did not answer the audit. Reload it and run the audit again.', {
+          cause: axeErr
+        })
+      }
       engine = 'cdp-fallback'
       findings = runCdpFallbackChecks(axNodes)
     }
