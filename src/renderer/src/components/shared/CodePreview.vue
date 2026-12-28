@@ -172,7 +172,8 @@ watch(
   position: relative;
   overflow: auto;
   background: var(--ui-bg-elevated);
-  border-radius: 6px;
+  border: 1px solid var(--ui-border-muted);
+  border-radius: var(--radius-lg);
   font-family: var(--kleron-type-mono-family);
   font-size: 0.875rem;
   line-height: 1.6;

@@ -73,7 +73,7 @@
   background: var(--ui-primary);
   color: var(--ui-bg);
   padding: 0 0.2em;
-  border-radius: 2px;
+  border-radius: var(--radius-xs);
 }
 
 .chat-markdown sub,
@@ -101,7 +101,7 @@
   padding: 0.1em 0.45em;
   border: 1px solid var(--ui-border);
   border-bottom-width: 2px;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   background: var(--ui-bg-elevated);
   color: var(--ui-text-highlighted);
 }
@@ -121,13 +121,13 @@
 .chat-markdown a:focus-visible {
   outline: 1px solid var(--ui-primary);
   outline-offset: 1px;
-  border-radius: 2px;
+  border-radius: var(--radius-xs);
 }
 
 .chat-markdown img {
   max-width: 100%;
   height: auto;
-  border-radius: var(--ui-radius);
+  border-radius: var(--radius-lg);
   border: 1px solid var(--ui-border-muted);
   margin: 0.5em 0;
 }
@@ -140,7 +140,7 @@
 
 .chat-markdown code {
   background: var(--ui-bg-elevated);
-  border-radius: var(--ui-radius);
+  border-radius: var(--radius-sm);
   padding: 0.15em 0.4em;
   font-weight: 500;
   font-family: var(--kleron-type-mono-family);
@@ -150,7 +150,8 @@
 
 .chat-markdown pre {
   background: var(--ui-bg-elevated);
-  border-radius: var(--ui-radius);
+  border: 1px solid var(--ui-border-muted);
+  border-radius: var(--radius-lg);
   padding: 1.25em 1.5em;
   overflow-x: auto;
   margin: calc(1em * var(--chat-space, 1)) 0;
@@ -346,7 +347,7 @@
   overflow-y: hidden;
   overscroll-behavior-x: contain;
   border: 1px solid var(--ui-border);
-  border-radius: calc(var(--ui-radius) * 1.5);
+  border-radius: var(--radius-lg);
   background: var(--ui-bg);
   scrollbar-width: thin;
 }
@@ -360,7 +361,7 @@
   font-size: 0.9rem;
   line-height: calc(var(--chat-leading, 1.65) - 0.15);
   border: 1px solid var(--ui-border);
-  border-radius: calc(var(--ui-radius) * 1.5);
+  border-radius: var(--radius-lg);
   overflow: hidden;
   table-layout: auto;
 }
@@ -455,7 +456,7 @@
   margin: 1em 0;
   padding: 0.5em 0.85em;
   border: 1px solid var(--ui-border-muted);
-  border-radius: var(--ui-radius);
+  border-radius: var(--radius-lg);
   background: var(--ui-bg-elevated);
 }
 
@@ -499,7 +500,9 @@
 
 .chat-markdown .code-block-wrapper {
   position: relative;
-  margin: 1em 0;
+  margin: calc(1em * var(--chat-space, 1)) 0;
+  border-radius: var(--radius-lg);
+  overflow: hidden;
 }
 
 /* Remove the margin from <pre> itself since the wrapper carries it */
@@ -518,7 +521,7 @@
   justify-content: center;
   width: 1.75rem;
   height: 1.75rem;
-  border-radius: var(--ui-radius);
+  border-radius: var(--radius-sm);
   border: 1px solid transparent;
   background: transparent;
   color: var(--ui-text-muted);
@@ -576,7 +579,7 @@
   align-items: center;
   gap: 0.2em;
   padding: 0.1em 0.5em;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   font-family: var(--kleron-type-mono-family);
   font-size: 0.85em;
   font-weight: 500;
@@ -704,7 +707,7 @@
    user bubble) keeps it, so its shape doesn't jump when the highlight starts
    and ends. */
 .chat-reveal-round {
-  border-radius: calc(var(--ui-radius) * 2);
+  border-radius: var(--radius-lg);
 }
 
 /*

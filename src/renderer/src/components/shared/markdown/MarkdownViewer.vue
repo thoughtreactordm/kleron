@@ -234,12 +234,13 @@ function onContentClick(event: MouseEvent | KeyboardEvent): void {
   font-size: 0.85em;
   background: var(--ui-bg-elevated);
   padding: 0.1rem 0.35rem;
-  border-radius: 0.3rem;
+  border-radius: var(--radius-sm);
 }
 .wiki-prose pre {
   margin: 0.9rem 0;
   padding: 0.9rem 1rem;
-  border-radius: 0.5rem;
+  border: 1px solid var(--ui-border-muted, var(--ui-border));
+  border-radius: var(--radius-lg);
   overflow-x: auto;
   font-size: 0.85rem;
 }
@@ -259,7 +260,7 @@ function onContentClick(event: MouseEvent | KeyboardEvent): void {
 }
 .wiki-prose img {
   max-width: 100%;
-  border-radius: 0.4rem;
+  border-radius: var(--radius-lg);
 }
 .wiki-prose--compact img {
   max-height: 20rem;
@@ -268,7 +269,7 @@ function onContentClick(event: MouseEvent | KeyboardEvent): void {
 
 .wiki-prose .wiki-link {
   cursor: pointer;
-  border-radius: 0.25rem;
+  border-radius: var(--radius-sm);
   padding: 0 0.15rem;
   text-decoration: none;
   transition:
@@ -300,7 +301,7 @@ function onContentClick(event: MouseEvent | KeyboardEvent): void {
 .wiki-prose .wiki-callout {
   margin: 1rem 0;
   padding: 0.75rem 1rem;
-  border-radius: 0.5rem;
+  border-radius: var(--radius-lg);
   border: 1px solid var(--ui-border);
   border-left: 4px solid var(--ui-primary);
   background: var(--ui-bg-elevated);
@@ -335,7 +336,7 @@ function onContentClick(event: MouseEvent | KeyboardEvent): void {
   margin: 0.9rem 0;
   padding: 0.5rem 0.85rem;
   border: 1px solid var(--ui-border-muted, var(--ui-border));
-  border-radius: var(--ui-radius);
+  border-radius: var(--radius-lg);
   background: var(--ui-bg-elevated);
 }
 .wiki-prose details > summary {
@@ -356,7 +357,7 @@ function onContentClick(event: MouseEvent | KeyboardEvent): void {
   padding: 0.1rem 0.4rem;
   border: 1px solid var(--ui-border);
   border-bottom-width: 2px;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   background: var(--ui-bg-elevated);
   color: var(--ui-text-highlighted);
 }
@@ -364,7 +365,7 @@ function onContentClick(event: MouseEvent | KeyboardEvent): void {
   background: var(--ui-primary);
   color: var(--ui-bg);
   padding: 0 0.2em;
-  border-radius: 2px;
+  border-radius: var(--radius-xs);
 }
 .wiki-prose sub,
 .wiki-prose sup {
