@@ -48,6 +48,7 @@
           v-show="vis('chat.speech.tts.voice')"
           :label="label('chat.speech.tts.voice')"
           :description="desc('chat.speech.tts.voice')"
+          :error="voicesError"
         >
           <USelectMenu
             v-model="chatSpeechTtsVoice"
@@ -178,6 +179,7 @@
 
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue'
+import { errorMessage } from '@shared/errorStrategy'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useCapabilitiesStore } from '@renderer/stores/capabilities'
 import { useSpeech } from '@renderer/composables/useSpeech'
@@ -239,10 +241,12 @@ const { listVoices } = useSpeech()
 const voiceItems = ref<Array<{ label: string; description?: string; value: string }>>([
   { label: 'Default', description: 'Provider default voice', value: DEFAULT_VOICE }
 ])
+const voicesError = ref<string>()
 
 async function refreshVoices(): Promise<void> {
   try {
     const voices = await listVoices()
+    voicesError.value = undefined
     voiceItems.value = [
       { label: 'Default', description: 'Provider default voice', value: DEFAULT_VOICE },
       ...voices.map((v) => {
@@ -257,7 +261,9 @@ async function refreshVoices(): Promise<void> {
         }
       })
     ]
-  } catch {
+  } catch (err) {
+    console.warn('[speech] could not list the voices', err)
+    voicesError.value = `Couldn't list the voices: ${errorMessage(err)}`
     voiceItems.value = [
       { label: 'Default', description: 'Provider default voice', value: DEFAULT_VOICE }
     ]
