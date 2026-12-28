@@ -171,6 +171,27 @@ describe('useFindInFiles.replace', () => {
     }
   }
 
+  it('leaves a file that could not be written out of the undo snapshot', async () => {
+    files['/repo/ok.ts'] = 'const foo = 1\n'
+    files['/repo/readonly.ts'] = 'const foo = 2\n'
+    vi.mocked(window.api.fsWriteFile).mockImplementation(async (path, content) => {
+      if (path === '/repo/readonly.ts') throw new Error('EACCES')
+      files[path] = content
+    })
+    findQuery.value = 'foo'
+    replaceText.value = 'bar'
+    findGroups.value = ['ok.ts', 'readonly.ts'].map(groupFor)
+
+    await replaceAllMatches()
+    expect(lastReplaceSnapshot.value).toMatchObject({ totalMatches: 1, fileCount: 1 })
+
+    const group = groupFor('readonly.ts')
+    const before = lastReplaceSnapshot.value
+    const match = { ...group, line: 1, column: 7, preview: 'const foo = 2', ranges: [] }
+    expect(await replaceSingleMatch(group, match)).toBe(false)
+    expect(lastReplaceSnapshot.value).toBe(before)
+  })
+
   it('undo skips a file deleted since the replace, and restores the rest', async () => {
     files['/repo/kept.ts'] = 'const foo = 1\n'
     files['/repo/deleted.ts'] = 'const foo = 2\n'
