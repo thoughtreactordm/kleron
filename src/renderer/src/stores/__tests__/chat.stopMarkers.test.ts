@@ -81,6 +81,19 @@ describe('stopping a turn: cancelled and stopped markers', () => {
     expect(rows.some((m) => m.content === NO_OUTPUT_PLACEHOLDER)).toBe(false)
   })
 
+  it("drops the CLI's own permission cards, and leaves the ones main brokers to main", () => {
+    startTurn()
+    const ask = (requestId: string, toolName: string): void =>
+      chat.ingestPermissionRequest(TERM, { requestId, toolName, toolInput: {} })
+    ask('req-1', 'Bash')
+    ask('req-2', 'AskUserQuestion')
+    ask('kleron-mcp:1-abc', 'Write')
+
+    chat.stopCurrentTurn(CONV, { reason: 'user' })
+
+    expect(chat.getPermissionsFor(CONV).map((r) => r.requestId)).toEqual(['kleron-mcp:1-abc'])
+  })
+
   it('a late turn:end after the stop adds no bubble and no completed text', async () => {
     startTurn()
     chat.stopCurrentTurn(CONV, { reason: 'user' })

@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { KLERON_MCP_REQUEST_PREFIX } from '../../shared/permissions'
 import { INTERACTION_BUSY_MESSAGE } from '../../shared/streamEvents'
 import {
   InteractionBusyError,
   InteractionDetachedError,
-  KLERON_MCP_REQUEST_PREFIX,
   KleronMcpInteractionBroker
 } from './KleronMcpInteractionBroker'
 
