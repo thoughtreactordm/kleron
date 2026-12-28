@@ -1,38 +1,19 @@
-// =============================================================================
-// Phase X — Preview Mode — shared Insights types (WS-E)
-// =============================================================================
-// Imported by main, preload, and renderer. Source of truth for the InsightEvent
-// shape and the CDP → InsightEvent normalization contract.
-//
-// The unified event shape underpins the entire Insights Strip feed. All four
-// categories normalize into this shape at the main-process bridge layer
-// (InsightsBridge), so the renderer sees one chronologically sorted feed.
-//
-// Reference: WS-E — Insights Strip §Architecture (InsightEvent shape).
-// =============================================================================
-
-// -----------------------------------------------------------------------------
-// Category & severity discriminants
-// -----------------------------------------------------------------------------
+// All four insight categories are normalized into InsightEvent at the main-process bridge
+// (`InsightsBridge`), so the renderer receives one chronologically sorted feed.
 
 export type InsightCategory = 'error' | 'network' | 'console' | 'a11y'
 
 export type InsightSeverity = 'info' | 'warn' | 'error'
 
-/** Single source of truth for where Insights is mounted per space (BR2). */
+/** Single source of truth for where Insights is mounted per space. */
 export type InsightsHostMode = 'closed' | 'docked' | 'panel'
 
-/** Edge inside the Browser panel where docked Insights attaches (BR2). */
+/** Edge inside the Browser panel where docked Insights attaches. */
 export type InsightsDockEdge = 'bottom' | 'right'
 
-// -----------------------------------------------------------------------------
-// Per-category detail payloads (discriminated by `category`)
-// -----------------------------------------------------------------------------
-
 /**
- * Minimal CDP stack-trace representation. Matches the subset of
- * `Runtime.StackTrace` that the bridge preserves — full protocol fidelity
- * is deliberately not a goal (§2.10: abstract, don't clone).
+ * Minimal CDP stack-trace representation: the subset of `Runtime.StackTrace` that the bridge
+ * preserves. Full protocol fidelity is deliberately not a goal; abstract, don't clone.
  */
 export interface CdpStackFrame {
   functionName: string
@@ -96,10 +77,6 @@ export interface A11yDetail {
 
 export type InsightDetail = ConsoleDetail | ErrorDetail | NetworkDetail | A11yDetail
 
-// -----------------------------------------------------------------------------
-// InsightEvent — the unified event shape
-// -----------------------------------------------------------------------------
-
 export interface InsightEvent {
   /** Monotonic, bridge-assigned id. Stable across the session. */
   id: string
@@ -107,19 +84,18 @@ export interface InsightEvent {
   timestamp: number
   category: InsightCategory
   severity: InsightSeverity
-  /** Preview session this event came from (matches WS-C session id). */
+  /**
+   * Preview session this event came from. Its id matches the session id of the preview session
+   * layer.
+   */
   sessionId: string
-  /** Browser tab this event came from (WS66-2). */
+  /** Browser tab this event came from. */
   tabId?: string
   /** Short, feed-row-sized summary. One line, no formatting. */
   summary: string
   /** Category-specific payload. Discriminated by `category`. */
   detail: InsightDetail
 }
-
-// -----------------------------------------------------------------------------
-// Accessibility audit contracts (BR5)
-// -----------------------------------------------------------------------------
 
 export type A11yImpact = 'critical' | 'serious' | 'moderate' | 'minor'
 
@@ -218,10 +194,6 @@ export function classifyA11yCategory(ruleId: string, tags: readonly string[] = [
   }
   return 'other'
 }
-
-// -----------------------------------------------------------------------------
-// IPC channel constants & payload contracts (preview:insights:*)
-// -----------------------------------------------------------------------------
 
 export const INSIGHTS_CHANNELS = {
   /**

@@ -21,10 +21,9 @@ export function focusKanbanCard(card: KanbanCard, root: ParentNode): void {
 }
 
 /**
- * Keyboard card moves for the board and the palette: plan the move, write it
- * through the store's optimistic `moveCard`, and announce the result in the
- * board's live region. Focus follows the card to where it landed, looked up
- * under `root` (the board) or, from the palette, the whole document.
+ * Keyboard card moves for the board and palette. They write through the store's optimistic
+ * `moveCard` and announce in the board's live region. Focus follows the card under `root` (the
+ * board) or, from the palette, the whole document.
  */
 export function useKanbanCardMoves(): {
   moveCardBy: (

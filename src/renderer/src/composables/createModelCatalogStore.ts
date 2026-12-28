@@ -31,12 +31,9 @@ export interface ModelCatalogStore {
 }
 
 /**
- * The shared shape behind the renderer's model catalogs (Antigravity, Ollama,
- * Kiro, the key-gated HTTP brands): one in-flight load at a time, a `loading`
- * flag, a freshness check for unforced loads, and one failure path. A failed
- * IPC call is a transient poll failure (`errorStrategy`): logged at debug, and
- * surfaced through the catalog's own state rather than a toast, since every
- * picker open retries it.
+ * Shared shape of the model catalogs: one in-flight load, a `loading` flag, a freshness check and
+ * one failure path. A failed IPC call is transient (`errorStrategy`): logged at debug and shown in
+ * the catalog's state, not a toast, since each picker open retries it.
  */
 export function createModelCatalogStore<R>(spec: ModelCatalogSpec<R>): ModelCatalogStore {
   const loading = ref(false)

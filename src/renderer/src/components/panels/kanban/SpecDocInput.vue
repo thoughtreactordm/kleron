@@ -21,8 +21,8 @@ import { computed } from 'vue'
 import { useWikiIndex } from '@renderer/composables/useWikiIndex'
 
 /**
- * A wiki doc picker (spec-spec-to-ship K5): searches the vault's docs by title
- * and name, and models the doc name. An empty string means none.
+ * A wiki doc picker: searches the vault's docs by title and name, and models the doc name. An
+ * empty string means none.
  */
 withDefaults(
   defineProps<{

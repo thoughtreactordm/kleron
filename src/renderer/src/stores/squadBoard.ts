@@ -1,7 +1,6 @@
-// stores/squadBoard.ts — what the shown space's board shows for the squad
-// (spec-familiar-squad §3, U4): each touched card's route, Familiar and job,
-// read from main and refetched on `squad:changed`. The drop on an avatar (R9)
-// and the pick on a route ask (R10) go back through here.
+// Holds what the shown space's board shows for the squad: each touched card's route, Familiar and
+// job, read from main and refetched on `squad:changed`. Drops on avatars and route answers go back
+// through here.
 
 import { defineStore } from 'pinia'
 import { ref, watch } from 'vue'

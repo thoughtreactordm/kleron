@@ -33,6 +33,7 @@ import type {
 import { isHttpUrl, PreviewViewHost } from './PreviewViewHost'
 import { PreviewServerLifecycle } from './PreviewServerLifecycle'
 import {
+  CACHE_DOMAIN_OWNER,
   PREVIEW_NAV_TIMEOUT_MS,
   buildDeviceMetricsOverrideParams,
   fallbackTabTitle,
@@ -86,14 +87,10 @@ function safeRecordDiagnostic(
 }
 
 /**
- * Owns all preview sessions in the main process. One instance is constructed
- * at app startup; downstream code holds a reference and calls into it.
- *
- * The class extends EventEmitter so consumers can subscribe to lifecycle
- * events (`session:changed`, `session:url-detected`, `session:failed`,
- * `session:crashed`, `session:tab-switched`) plus the CDP lifecycle events:
- * `session:debugger-attached`, `session:navigated`, `session:view-disposed`,
- * and `session:surface`.
+ * One instance is built at startup and owns all preview sessions. Extends EventEmitter for
+ * session:changed, session:url-detected, session:failed, session:crashed, session:tab-switched,
+ * and the CDP events session:debugger-attached, session:navigated, session:view-disposed and
+ * session:surface.
  */
 export class PreviewSessionManager extends EventEmitter {
   private records = new Map<string, InternalPreviewSessionRecord>()
@@ -102,6 +99,7 @@ export class PreviewSessionManager extends EventEmitter {
   /** Recent link-to-tab opens keyed by `${sessionId}::${url}` to dedupe auxclick + windowOpen. */
   private readonly recentLinkOpens = new Map<string, number>()
   private lastMaxWarmTabs: number
+  private lastDisableCache: boolean
   private readonly unsubSettingsChange: (() => void) | null
   private readonly view = new PreviewViewHost({
     emit: (event, payload) => this.emit(event, payload),
@@ -111,7 +109,8 @@ export class PreviewSessionManager extends EventEmitter {
       void this.openLinkInNewTab(sessionId, url, opts).catch((err) => {
         previewDrop('PreviewSessionManager.ts:openLinkInNewTab', err, { sessionId })
       })
-    }
+    },
+    isCacheDisabled: () => this.getCacheDisabled()
   })
   private readonly lifecycle = new PreviewServerLifecycle(this.records, this.view, {
     emit: (event, payload) => this.emit(event, payload),
@@ -121,19 +120,26 @@ export class PreviewSessionManager extends EventEmitter {
   constructor() {
     super()
     this.lastMaxWarmTabs = this.getMaxWarmTabs()
+    this.lastDisableCache = this.getCacheDisabled()
     this.unsubSettingsChange =
       typeof settingsService?.onChange === 'function'
         ? settingsService.onChange((settings) => {
-            const next = clampMaxWarmTabs(settings?.['browser.maxWarmTabs'])
-            if (next === this.lastMaxWarmTabs) return
-            this.lastMaxWarmTabs = next
-            for (const record of this.records.values()) {
-              if (record.session.kind === 'static' || record.session.status !== 'ready') continue
-              void this.enforceWarmTabCap(record.session.id).catch((err) => {
-                previewDrop('PreviewSessionManager.ts:enforceWarmTabCap', err, {
-                  sessionId: record.session.id
+            const nextWarmTabs = clampMaxWarmTabs(settings?.['browser.maxWarmTabs'])
+            if (nextWarmTabs !== this.lastMaxWarmTabs) {
+              this.lastMaxWarmTabs = nextWarmTabs
+              for (const record of this.records.values()) {
+                if (record.session.kind === 'static' || record.session.status !== 'ready') continue
+                void this.enforceWarmTabCap(record.session.id).catch((err) => {
+                  previewDrop('PreviewSessionManager.ts:enforceWarmTabCap', err, {
+                    sessionId: record.session.id
+                  })
                 })
-              })
+              }
+            }
+            const nextDisableCache = settings?.['browser.disableCache'] === true
+            if (nextDisableCache !== this.lastDisableCache) {
+              this.lastDisableCache = nextDisableCache
+              void this.syncDisableCache(nextDisableCache)
             }
           })
         : null
@@ -153,11 +159,49 @@ export class PreviewSessionManager extends EventEmitter {
     }
   }
 
+  private getCacheDisabled(): boolean {
+    try {
+      return settingsService.get('browser.disableCache') === true
+    } catch {
+      // Fallback when SettingsService is unavailable in isolated tests.
+      return false
+    }
+  }
+
+  private async syncDisableCache(disabled: boolean): Promise<void> {
+    for (const record of this.records.values()) {
+      if (record.session.status === 'stopped') continue
+      const sessionId = record.session.id
+      try {
+        if (disabled) {
+          await this.enableDomain(sessionId, 'Network', CACHE_DOMAIN_OWNER)
+          if (this.lastDisableCache !== true) return
+          const view = record.view
+          if (view && !view.webContents.isDestroyed() && view.webContents.debugger.isAttached()) {
+            await view.webContents.debugger.sendCommand('Network.setCacheDisabled', {
+              cacheDisabled: true
+            })
+          }
+        } else {
+          const view = record.view
+          if (view && !view.webContents.isDestroyed() && view.webContents.debugger.isAttached()) {
+            await view.webContents.debugger.sendCommand('Network.setCacheDisabled', {
+              cacheDisabled: false
+            })
+          }
+          if (this.lastDisableCache !== false) return
+          await this.disableDomain(sessionId, 'Network', CACHE_DOMAIN_OWNER)
+        }
+      } catch (err) {
+        previewDrop('PreviewSessionManager.ts:syncDisableCache', err, { sessionId })
+      }
+    }
+  }
+
   /**
-   * Inject the BrowserWindow whose `contentView` will host the preview's
-   * `WebContentsView`. Per WS-A §Architecture, this is passed in (not grabbed
-   * globally) so the manager has no implicit dependency on app singletons.
-   * Called once at startup, before any session is started.
+   * Inject the BrowserWindow whose contentView hosts the preview's WebContentsView. It is passed
+   * in, not grabbed globally, so the manager has no implicit app singleton dependency. Call once
+   * at startup, before any session starts.
    */
   attachWindow(window: BrowserWindow): void {
     this.view.attachWindow(window)
@@ -253,16 +297,11 @@ export class PreviewSessionManager extends EventEmitter {
     return this.lifecycle.wake(sessionId)
   }
 
-  // ---------------------------------------------------------------------------
-  // In-panel Browser tabs & warm-tab hibernation (WS66-2 / BR3)
-  // ---------------------------------------------------------------------------
-
   /** Active tab id for `sessionId`, or null when no tab is mounted. */
   getActiveTabId(sessionId: string): string | null {
     return this.records.get(sessionId)?.activeTabId ?? null
   }
 
-  /** Resolve the owning session/tab for an embedded WebContents (e.g. auxclick IPC). */
   findSessionByWebContents(wc: WebContents): { sessionId: string; tabId: string } | null {
     for (const record of this.records.values()) {
       for (const tab of record.tabs) {
@@ -274,7 +313,6 @@ export class PreviewSessionManager extends EventEmitter {
     return null
   }
 
-  /** Open a new Browser tab inside a ready non-static session. */
   async createTab(sessionId: string, opts?: CreateBrowserTabOptions): Promise<BrowserTab> {
     const record = this.records.get(sessionId)
     if (!record) throw new Error(`[PreviewSessionManager.createTab] no session id="${sessionId}"`)
@@ -310,7 +348,8 @@ export class PreviewSessionManager extends EventEmitter {
       canGoForward: false,
       view: null,
       cdpMessageListener: null,
-      cdpDetachListener: null
+      cdpDetachListener: null,
+      loadedWithoutCdp: false
     }
 
     const cap = this.getMaxWarmTabs()
@@ -582,7 +621,6 @@ export class PreviewSessionManager extends EventEmitter {
     return toBrowserTabSnapshot(nextTab)
   }
 
-  /** Close a tab; closing the last tab stops the session cleanly. */
   async closeTab(sessionId: string, tabId: string): Promise<void> {
     const record = this.records.get(sessionId)
     if (!record) return
@@ -612,7 +650,6 @@ export class PreviewSessionManager extends EventEmitter {
     await this.switchTab(sessionId, replacement.id, { previousTabId: removed.id })
   }
 
-  /** Reorder a tab inside the session's ordered tab list. */
   reorderTab(sessionId: string, tabId: string, toIndex: number): BrowserTab[] {
     const record = this.records.get(sessionId)
     if (!record) return []
@@ -680,10 +717,6 @@ export class PreviewSessionManager extends EventEmitter {
       this.emitChanged(record.session)
     }
   }
-
-  // ---------------------------------------------------------------------------
-  // Queries
-  // ---------------------------------------------------------------------------
 
   list(): PreviewSession[] {
     return Array.from(this.records.values()).map((r) => r.session)
@@ -1098,17 +1131,10 @@ export class PreviewSessionManager extends EventEmitter {
     return img.isEmpty() ? null : img
   }
 
-  // ---------------------------------------------------------------------------
-  // CDP escape hatch
-  // ---------------------------------------------------------------------------
-
   /**
-   * Raw passthrough to `webContents.debugger.sendCommand`. WS-C will build
-   * typed wrappers (`preview:inspect:*`) on top; WS-A only owns the primitive.
-   *
-   * Throws if the session has no view, the view has been destroyed, or the
-   * debugger isn't attached. The renderer is expected to wait for
-   * `session:changed` → status === 'ready' before calling this.
+   * Raw passthrough to webContents.debugger.sendCommand. Throws if the session has no view, the
+   * view is destroyed, or the debugger is not attached. The renderer should wait for
+   * session:changed with status ready before calling this.
    */
   async sendCommand<T = unknown>(sessionId: string, method: string, params?: object): Promise<T> {
     const record = this.records.get(sessionId)

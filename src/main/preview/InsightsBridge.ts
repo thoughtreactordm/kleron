@@ -107,7 +107,7 @@ interface SessionBridgeState {
   pendingNetwork: Map<string, { eventId: string; startMonotonic: number }>
   /** Whether the strip wants this session's events (pushed via IPC batch). */
   uiEnabled: boolean
-  /** In-process observers (e.g. BR8 micro-recording correlation). */
+  /** In-process observers, such as micro-recording correlation. */
   observers: Set<(item: InsightBatchItem) => void>
 }
 
@@ -158,9 +158,9 @@ export class InsightsBridge {
   }
 
   /**
-   * Subscribe an in-process listener (used by BR8 micro-recordings) to live
-   * console/network/error events even when the Insights UI panel is closed.
-   * Returns an idempotent async unsubscribe function.
+   * Subscribes an in-process listener, used by micro-recordings, to live console, network and
+   * error events even when the Insights UI panel is closed. Returns an idempotent async
+   * unsubscribe function.
    */
   async subscribeRecording(
     sessionId: string,
@@ -471,11 +471,9 @@ export class InsightsBridge {
     this.enqueue(sessionId, { kind: 'update', update })
   }
 
-  // A chatty page logs or fetches far faster than the strip can usefully
-  // repaint, and each network request alone produces up to three messages.
-  // Coalesce everything over a short window into one IPC send. Items carry
-  // their own sessionId, so one bridge-wide FIFO keeps ordering across
-  // sessions and keeps each update behind the event it patches.
+  // A chatty page floods faster than the strip repaints, so messages are coalesced over a short
+  // window into one IPC send. Items carry their sessionId, so one bridge-wide FIFO keeps ordering
+  // across sessions and each update behind the event it patches.
   private enqueue(sessionId: string, item: InsightBatchItem): void {
     const state = this.sessions.get(sessionId)
     if (state && state.observers.size > 0) {

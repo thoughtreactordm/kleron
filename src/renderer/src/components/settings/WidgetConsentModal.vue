@@ -33,11 +33,9 @@
 </template>
 
 <script setup lang="ts">
-// The consent step for a custom widget (W5): shows what it may do in plain
-// language before it runs. For a widget whose manifest grew, the new grants
-// are flagged and the dropped ones listed. A project-local widget (W4) is
-// trusted rather than approved: trust pins its files, so a changed one asks
-// again with the diff against what was trusted.
+// Consent step for a custom widget, shown before it runs. New grants from a grown manifest are
+// flagged and dropped ones listed. A project-local widget is trusted, not approved: trust pins its
+// files, so a changed one asks again, with the diff against what was trusted.
 import { computed } from 'vue'
 import type { WidgetBackendConfig } from '@shared/widgets'
 import WidgetPermissionList from './WidgetPermissionList.vue'
@@ -48,7 +46,7 @@ const props = defineProps<{
   author: string
   /** Every grant the manifest asks for now. */
   grants: readonly string[]
-  /** Companion backend details for the Local Process warning alert (WS55). */
+  /** Companion backend details for the Local Process warning alert. */
   backend?: WidgetBackendConfig
   /** Whether global companion backends are enabled. */
   allowBackends?: boolean

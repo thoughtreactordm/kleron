@@ -68,37 +68,56 @@ describe('confineRealPath (symlink-aware jail)', () => {
     expect(confineRealPath(widget, '', '../../outside/secret')).toBeNull()
   })
 
-  it('rejects an asset symlinked to a file outside the widget', () => {
-    fs.symlinkSync(path.join(outside, 'secret'), path.join(widget, 'assets', 'leak'))
+  it('rejects an asset symlinked to a file outside the widget', (ctx) => {
+    try {
+      fs.symlinkSync(path.join(outside, 'secret'), path.join(widget, 'assets', 'leak'), 'file')
+    } catch {
+      // Windows without Developer Mode cannot create file symlinks.
+      ctx.skip()
+    }
     expect(confineRealPath(widget, '', 'assets/leak')).toBeNull()
   })
 
   it('rejects a data dir that is itself a link out of the widget', () => {
     fs.rmSync(path.join(widget, 'data'), { recursive: true })
-    fs.symlinkSync(outside, path.join(widget, 'data'))
+    fs.symlinkSync(outside, path.join(widget, 'data'), 'junction')
     expect(confineRealPath(widget, 'data', 'secret')).toBeNull()
     expect(confineRealPath(widget, 'data', 'fresh.txt')).toBeNull()
   })
 
   it('rejects a data dir linked elsewhere inside the widget', () => {
     fs.rmSync(path.join(widget, 'data'), { recursive: true })
-    fs.symlinkSync(widget, path.join(widget, 'data'))
+    fs.symlinkSync(widget, path.join(widget, 'data'), 'junction')
     expect(confineRealPath(widget, 'data', 'manifest.json')).toBeNull()
   })
 
-  it('rejects a dangling link, which a write would follow', () => {
-    fs.symlinkSync(path.join(outside, 'not-yet'), path.join(widget, 'data', 'trap'))
+  it('rejects a dangling link, which a write would follow', (ctx) => {
+    try {
+      fs.symlinkSync(path.join(outside, 'not-yet'), path.join(widget, 'data', 'trap'), 'file')
+    } catch {
+      // Windows without Developer Mode cannot create file symlinks.
+      ctx.skip()
+    }
     expect(confineRealPath(widget, 'data', 'trap')).toBeNull()
   })
 
-  it('allows links that stay inside the jail', () => {
-    fs.symlinkSync(path.join(widget, 'assets', 'app.js'), path.join(widget, 'assets', 'alias.js'))
+  it('allows links that stay inside the jail', (ctx) => {
+    try {
+      fs.symlinkSync(
+        path.join(widget, 'assets', 'app.js'),
+        path.join(widget, 'assets', 'alias.js'),
+        'file'
+      )
+    } catch {
+      // Windows without Developer Mode cannot create file symlinks.
+      ctx.skip()
+    }
     expect(confineRealPath(widget, '', 'assets/alias.js')).toBe(path.join(widget, 'assets/app.js'))
   })
 
   it('trusts a widget folder that is itself a symlink (developed elsewhere)', () => {
     const linked = path.join(tmp, 'widgets', 'linked')
-    fs.symlinkSync(widget, linked)
+    fs.symlinkSync(widget, linked, 'junction')
     expect(confineRealPath(linked, '', 'assets/app.js')).toBe(path.join(widget, 'assets/app.js'))
   })
 

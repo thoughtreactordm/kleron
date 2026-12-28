@@ -143,7 +143,6 @@ function formatA11yFindingMarkdown(finding: A11yFinding, pageUrl?: string | null
     .join('\n')
 }
 
-/** Convert a single accessibility audit finding into a pinned Chat context card. */
 export function a11yFindingToContextCard(
   finding: A11yFinding,
   pageUrl?: string | null

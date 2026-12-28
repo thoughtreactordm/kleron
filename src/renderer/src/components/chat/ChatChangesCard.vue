@@ -167,10 +167,9 @@ import type { WorktreeApplyResult, WorktreeFileChange } from '@shared/worktree'
 import CodePreview from '../shared/CodePreview.vue'
 
 /**
- * The chat's single action surface for its worktree's accumulated changes
- * (WS24-13): pinned above the composer while there is anything to land. Apply
- * stages them in the project (WS24-11); Discard drops them. The end-of-turn
- * diff cards in the thread stay as history.
+ * The chat's single action surface for its worktree's accumulated changes, pinned above the
+ * composer while there is anything to land. Apply stages them in the project; Discard drops them.
+ * The end-of-turn diff cards in the thread stay as history.
  */
 const props = defineProps<{
   conversationId: string
@@ -237,7 +236,7 @@ async function apply(): Promise<void> {
   refusal.value = null
   try {
     const result = await worktrees.applyForConversation(props.conversationId)
-    if (result.ok) notifyStaged()
+    if (result.ok) notifyStaged(result.kept)
     else refusal.value = result
   } catch (err) {
     notifyError({ title: "Couldn't apply changes", error: err })

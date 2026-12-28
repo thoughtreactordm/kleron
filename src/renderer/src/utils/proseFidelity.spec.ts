@@ -14,7 +14,7 @@ const IDENTICAL: Record<string, string> = {
   'task list': '- [ ] todo\n- [x] done\n  - [ ] nested\n'
 }
 
-// Rich blocks (WS27-17): each opens in WYSIWYG and writes back byte-identical.
+// Rich blocks: each opens in WYSIWYG and writes back byte-identical.
 const RICH_IDENTICAL: Record<string, string> = {
   table: '| a | b |\n| --- | --- |\n| 1 | *2* |\n',
   'aligned table': '| a | b | c | d |\n| :--- | :---: | ---: | --- |\n| 1 | 2 | 3 | 4 |\n',

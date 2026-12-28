@@ -43,17 +43,16 @@
 import { computed } from 'vue'
 
 /**
- * The one override row (spec-settings-overrides OV1). The control goes in the
- * default slot, which gets `inherited` so it can render the inherited value
- * muted. Inherited rows name their source in the trailing gutter; overridden
- * rows show a revert there. Dropping an override equal to what it inherits
- * (OV2) is the caller's job — see `withOverride` in `utils/overrideValue`.
+ * The control goes in the default slot, which gets `inherited` to render it muted. Inherited rows
+ * name their source in the trailing gutter; overridden rows show a revert there. Dropping an
+ * override equal to what it inherits is the caller's job (`withOverride` in
+ * `utils/overrideValue`).
  */
 const props = defineProps<{
   label: string
   description?: string
   error?: string
-  /** Where the inherited value comes from: "Default" or "Global". */
+  /** Where the inherited value comes from: "Default", "Global" or "Theme". */
   source: 'Default' | 'Global' | 'Theme'
   /** The value this row inherits, named in the revert tooltip. */
   inherited: string

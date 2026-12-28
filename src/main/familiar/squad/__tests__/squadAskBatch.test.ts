@@ -1,6 +1,6 @@
-// squadAskBatch.test.ts — WS52-5 (SH8): shared ask grouping helpers, open-ask
-// deduplication (delete, handoff, memory), multi-target fileAsks, sequential
-// actOnAsks with partial failures, and thread AskLineCoalescer.
+// Covers the shared ask grouping helpers, open-ask deduplication (delete, handoff, memory),
+// multi-target fileAsks, sequential actOnAsks with partial failures, and the thread
+// AskLineCoalescer.
 
 import { DatabaseSync } from 'node:sqlite'
 import fs from 'fs/promises'
@@ -280,7 +280,6 @@ describe('open-ask deduplication (SH8)', () => {
       expect(second.id).toBe(first.id)
       expect(host.asks()).toHaveLength(1)
 
-      // Different content is distinct.
       const distinct = await host.proposeDocEdit(j.id, {
         target: 'you',
         op: 'append',
@@ -290,7 +289,6 @@ describe('open-ask deduplication (SH8)', () => {
       expect(distinct.id).not.toBe(first.id)
       expect(host.asks()).toHaveLength(2)
 
-      // Group doc-edit asks by target.
       const grouped = groupAsks(host.asks(), (r) => ({ familiar: r.familiar, ask: r.ask }))
       expect(grouped).toHaveLength(1)
       expect(grouped[0].kind).toBe('batch')
@@ -366,12 +364,10 @@ describe('fileAsks & actOnAsks (SH8)', () => {
     })
     expect(onChange).toHaveBeenCalledTimes(1)
 
-    // Only the failed ask stays open, carrying its error message.
     const remaining = host.asks()
     expect(remaining).toHaveLength(1)
     expect(remaining[0]).toMatchObject({ id: b.id, state: 'open', error: 'remote ref protected' })
 
-    // Dismissing the remaining ask closes it cleanly.
     const dismissed = await host.actOnAsks([b.id], 'dismiss')
     expect(dismissed).toEqual({ succeeded: [b.id], failed: [] })
     expect(host.asks()).toHaveLength(0)

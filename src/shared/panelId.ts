@@ -1,24 +1,8 @@
 /**
- * Canonical panel-id parsing (WS17).
- *
- * Dockview panel ids come in three shapes and the renderer must read all of
- * them the same way instead of scattering `replace(/-\d+$/, '')` around:
- *
- *  - `chat:<conversationId>` — a conversation-bound chat panel. The kind is
- *    `chat` and the conversation id is carried through for restore/pop-out.
- *    (Introduced by WS17-3; a bare `chat` remains valid legacy/compat input.)
- *  - `widget:<widgetId>`    — an external/builtin widget docked as a panel. The
- *    kind is `widget` (one generic `PANEL_METADATA.widget` host) and the widget
- *    id is carried through so restore can re-open the right widget (WS3-4).
- *  - `kanbanCard:<taskId>`  — a kanban card opened in its own native Dockview
- *    tab. The kind is `kanbanCard` and the task id is carried through (WS51-4).
- *  - `widget:<widgetId>:<n>` — a further instance of a `singleton: false`
- *    widget (WS3-18, W7). Widget ids never contain a colon.
- *  - `<kind>-<n>`            — a numeric multi-instance panel (`editor-2`).
- *  - `<kind>`               — a singleton / primary panel (`explorer`, `chat`).
- *
- * `replace(/-\d+$/, '')` is insufficient because `chat:<conversationId>` is not
- * a numeric suffix, and a conversation id may itself contain `-<digits>`.
+ * Parses Dockview panel ids: `chat:<conversationId>`, `widget:<widgetId>`,
+ * `widget:<widgetId>:<n>`, `kanbanCard:<taskId>`, `<kind>-<n>` and bare `<kind>`. Widget ids never
+ * contain a colon. Don't strip a numeric suffix with a regex: a conversation id may itself end in
+ * -digits.
  */
 
 /** A panel-kind metadata key (a key of `PANEL_METADATA`). */
@@ -46,7 +30,6 @@ export interface ParsedPanelId {
   taskId?: string
 }
 
-/** Parse a Dockview panel id into its kind, instance id, and optional sub-id. */
 export function parsePanelId(id: string): ParsedPanelId {
   const colon = id.indexOf(':')
   if (colon !== -1) {
@@ -69,7 +52,6 @@ export function panelKind(id: string): PanelKind {
   return parsePanelId(id).kind
 }
 
-/** The canonical panel id for a conversation. */
 export function chatPanelId(conversationId: string): string {
   return `chat:${conversationId}`
 }
@@ -79,7 +61,6 @@ export function isChatPanelId(id: string): boolean {
   return panelKind(id) === 'chat'
 }
 
-/** The canonical Dockview panel id for a widget docked as a panel. */
 export function widgetPanelId(widgetId: string): string {
   return `widget:${widgetId}`
 }
@@ -94,36 +75,31 @@ export function isWidgetInstancePanelId(id: string): boolean {
   return /^widget:[^:]+:\d+$/.test(id)
 }
 
-/** True when `id` names a widget panel (`widget:<widgetId>`). */
 export function isWidgetPanelId(id: string): boolean {
   return parsePanelId(id).kind === 'widget'
 }
 
-/** The canonical Dockview panel id for a kanban card docked as a tab (WS51-4). */
 export function kanbanCardPanelId(taskId: string): string {
   return `kanbanCard:${taskId}`
 }
 
-/** True when `id` names a docked kanban card panel (`kanbanCard:<taskId>`). */
 export function isKanbanCardPanelId(id: string): boolean {
   return parsePanelId(id).kind === 'kanbanCard'
 }
 
 /**
- * Panel ids retired by a rename, mapped to their successor (WS27: Markdown →
- * Prose). Saved layouts, custom presets and shortcut overrides written before
- * the rename still name the old id; they are rewritten on read, not discarded.
+ * Panel ids retired by a rename, mapped to their successor (Markdown → Prose). Saved layouts,
+ * custom presets and shortcut overrides written before the rename still name the old id; they are
+ * rewritten on read, not discarded.
  */
 export const RENAMED_PANELS: Record<string, { id: string; component: string; title: string }> = {
   markdown: { id: 'prose', component: 'prosePanel', title: 'Prose' }
 }
 
 /**
- * A copy of a serialized dockview layout with every renamed panel moved to its
- * new id, component and title. Group ids, view lists, active views and tab
- * groups all reference panels by id, so every exact-match string is rewritten;
- * `params` is left alone because it is panel payload, not layout. Returns the
- * input itself when nothing was renamed.
+ * Moves renamed panels to their new id, component and title in a serialized dockview layout.
+ * Groups, views and tab groups reference panels by id, so every exact-match string is rewritten;
+ * `params` is payload and stays. Returns the input itself when nothing was renamed.
  */
 export function renameLegacyPanels<T>(state: T): T {
   let changed = false

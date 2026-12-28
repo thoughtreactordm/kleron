@@ -1,14 +1,12 @@
 <template>
-  <!-- The right-click `menu` wraps the whole trigger from outside, on a real
-       element. Nested between UPopover/UTooltip and the button it broke them:
-       UContextMenu renders a fragment and doesn't forward $attrs, so the
-       popover's click handler and the tooltip's hover handlers were dropped. -->
+  <!-- The right-click `menu` wraps the whole trigger from outside, on a real element. Nested between
+       UPopover/UTooltip and the button, it broke them: UContextMenu renders a fragment and doesn't
+       forward $attrs, so those handlers were dropped. -->
   <UContextMenu
     :items="menuItems"
     :disabled="menuItems.length === 0"
   >
     <span class="inline-flex">
-      <!-- Rich widget: trigger + popover flyout -->
       <UPopover
         v-if="widget.manifest.type === 'rich'"
         :open="isOpen"

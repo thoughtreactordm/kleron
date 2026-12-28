@@ -1,13 +1,6 @@
-// =============================================================================
-// KanbanWatcher — watches `<project>/.kleron/` and broadcasts `kanban:changed`.
-// =============================================================================
-// Kept separate from KanbanService so the service stays Electron-free and unit-
-// testable. One instance per watched PM root: every live space's board is
-// watched (pmWatchers.ts, WS35-10), and each event is tagged with the spaces
-// whose PM root it is. Fires on
-// external edits too (Obsidian, a teammate's `git pull`), which is the whole
-// point of the git-tracked store — the future board panel re-reads on the event.
-// =============================================================================
+// Kept separate from KanbanService so the service stays Electron-free and unit-testable. One
+// instance per PM root; events are tagged with the spaces that own it. Also fires on external
+// edits (Obsidian, a teammate's git pull).
 
 import path from 'path'
 import chokidar, { type FSWatcher } from 'chokidar'
@@ -37,7 +30,6 @@ export class KanbanWatcher {
     return () => this.listeners.delete(listener)
   }
 
-  /** Watch the `.kleron/` directory of `projectPath`. Replaces any prior watch. */
   start(projectPath: string): void {
     this.stop()
     this.root = projectPath
@@ -93,9 +85,9 @@ export class KanbanWatcher {
   }
 
   private async healAndDeliver(root: string, gen: number): Promise<void> {
-    // If an external git checkout/merge/pull deleted excluded board files, heal
-    // them from the git-immune mirror BEFORE notifying the renderer so the UI
-    // never flashes "Initialize Board" or loses cards/workstreams.
+    // Heal from the git-immune mirror before notifying the renderer, so a git checkout or pull
+    // that deleted excluded board files never flashes 'Initialize Board' or loses cards and
+    // workstreams.
     const healed = await detectAndHealGitWipe(root).catch(() => null)
     if (this.generation !== gen || this.root !== root) return
     this.deliverChange(root, Boolean(healed?.restoredWorkstreams))

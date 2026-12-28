@@ -1,27 +1,6 @@
-// =============================================================================
-// Project ignore rules — one shared answer to "should we walk/watch this path?"
-// =============================================================================
-// Every unbounded traversal of an opened project (the file watcher, the file
-// listing fallback) funnels through here so a directory excluded for one is
-// excluded for all. Two layers, deliberately redundant:
-//
-//   1. `ALWAYS_IGNORED` — a floor of build/tooling output that holds even in a
-//      project with no .gitignore, or one that tracks its build output.
-//   2. The project's own `.gitignore` (plus `.git/info/exclude`), which is the
-//      only rule set that knows about a given project's real output dirs.
-//
-// Beyond the obvious cost of walking build output, this carries a correctness
-// requirement on Windows. Electron patches `fs` to be asar-aware, and a patched
-// `fs.stat`/`fs.lstat` on ANY path ending in `.asar` opens the archive and
-// caches its file descriptor in a process-global cache that is never evicted.
-// A walker that stats a vendored `default_app.asar` therefore pins that file for
-// the lifetime of the Kleron process, and the project's own `electron-builder`
-// run then fails with EBUSY when it tries to move its output into place.
-//
-// See `scripts/check-asar-lock.cjs` for the executable proof of that mechanism,
-// and the note on `.asar` in ALWAYS_IGNORED for why excluding the ARCHIVE is not
-// sufficient — only excluding an ancestor DIRECTORY is.
-// =============================================================================
+// Shared walk/watch exclusion: built-in `ALWAYS_IGNORED`, then the project's `.gitignore` and
+// `.git/info/exclude`. On Windows a stat of any `.asar` pins it for the process lifetime (EBUSY on
+// electron-builder), so skip the ancestor directory; see scripts/check-asar-lock.cjs.
 
 import fs from 'fs'
 import path from 'path'
@@ -29,20 +8,15 @@ import ignore, { type Ignore } from 'ignore'
 import { isWithinProjectRoot } from './pathConfinement'
 
 /**
- * Directory names never worth walking, whatever `.gitignore` says. Gitignore
- * syntax, so each matches at any depth unless anchored with a leading slash.
- *
- * `dist`, `build` and `out` were already excluded by the file watcher before
- * this module existed; the rest close the same hole for other toolchains.
+ * Directory names never worth walking, whatever `.gitignore` says. Gitignore syntax, so each
+ * matches at any depth unless anchored with a leading slash.
  */
 export const ALWAYS_IGNORED: readonly string[] = [
-  // VCS + package manager
   '.git',
   '.hg',
   '.svn',
   'node_modules',
   'vendor',
-  // JS/TS build output
   'dist',
   'build',
   'out',
@@ -54,25 +28,20 @@ export const ALWAYS_IGNORED: readonly string[] = [
   '.angular',
   '.expo',
   'storybook-static',
-  // Other toolchains
   'target',
   '.gradle',
   '__pycache__',
   '.venv',
   'venv',
-  // Caches and reports
   '.cache',
   '.turbo',
   '.vite',
   '.parcel-cache',
   'coverage',
   '.nyc_output',
-  // Asar archives. NOTE: this stops a walker DESCENDING into an archive (which
-  // Electron's shim otherwise presents as a real directory, so a watcher
-  // registers a watch on every file inside it). It does NOT stop the archive
-  // being pinned — by the time any filter runs, the entry has already been
-  // stat'd by the directory read that discovered it. Only excluding an ancestor
-  // directory prevents that. Kept because the descent is a real cost of its own.
+  // Stops a walker descending into an archive, which Electron's shim otherwise presents as a
+  // directory. It does not stop the archive being pinned, since the directory read that found it
+  // already stat'd it; only excluding an ancestor directory prevents that.
   '*.asar'
 ]
 
@@ -87,11 +56,8 @@ export interface ProjectIgnore {
 }
 
 /**
- * Build the ignore predicate for `projectPath`.
- *
- * The rules are read once. A `.gitignore` edited while the project is open does
- * not take effect until the project is reopened, which is the same staleness
- * the hard-coded list always had.
+ * The rules are read once: a `.gitignore` edited while the project is open takes effect only after
+ * it is reopened.
  */
 export function createProjectIgnore(projectPath: string): ProjectIgnore {
   const root = path.resolve(projectPath)
@@ -135,5 +101,4 @@ export function hasAsarSegment(filePath: string): boolean {
   return filePath.split(/[/\\]/).some((segment) => segment.toLowerCase().endsWith('.asar'))
 }
 
-/** Lives in pathConfinement (the leaf of the pair) — re-exported here. */
 export { withoutAsar } from './pathConfinement'

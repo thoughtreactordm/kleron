@@ -63,19 +63,16 @@ describe('AgentSelector — Quick page, inline star, and recent recording (WS58-
     })
     await settle()
 
-    // Quick rail item is pinned in its own nav above the Providers nav
     const quickNav = document.body.querySelector('nav[aria-label="Quick access"]')
     const providersNav = document.body.querySelector('nav[aria-label="Providers"]')
     expect(quickNav).not.toBeNull()
     expect(providersNav).not.toBeNull()
     expect(quickNav?.textContent).toContain('Quick')
 
-    // Lands on selected model's brand (OpenAI), not Quick
     expect(findOptionByLabel('GPT 6.3 Astra')).toBeDefined()
     expect(findGroupHeadings()).not.toContain('Favorites')
     expect(findGroupHeadings()).not.toContain('Recent')
 
-    // Clicking Quick when empty shows the dedicated empty state
     const quickBtn = quickNav?.querySelector<HTMLButtonElement>('button')
     quickBtn?.click()
     await settle()
@@ -103,12 +100,10 @@ describe('AgentSelector — Quick page, inline star, and recent recording (WS58-
     const headings = findGroupHeadings()
     expect(headings).toEqual(['Favorites', 'Recent'])
 
-    // Every item rendered once — claude-opus-5.5 appears ONLY in Favorites, not Recent
     const options = Array.from(document.body.querySelectorAll<HTMLElement>('[role="option"]'))
     const opusRows = options.filter((el) => el.textContent?.includes('Opus 5.5'))
     expect(opusRows).toHaveLength(1)
 
-    // Cross-brand suffix labels appear on Quick page
     expect(opusRows[0]?.textContent).toContain('Claude')
     const astraRow = findOptionByLabel('GPT 6.3 Astra')
     expect(astraRow?.textContent).toContain('OpenAI')
@@ -146,7 +141,6 @@ describe('AgentSelector — Quick page, inline star, and recent recording (WS58-
     })
     await settle()
 
-    // Falls back to first visible brand (Claude) with a status cue for hidden OpenAI
     expect(findOptionByLabel('Opus 5.5')).toBeDefined()
     const cue = document.body.querySelector<HTMLElement>('[role="status"]')
     expect(cue?.textContent).toContain('Current model is from hidden brand')
@@ -205,7 +199,6 @@ describe('AgentSelector — Quick page, inline star, and recent recording (WS58-
     await settle()
     expect(onSelect).not.toHaveBeenCalled()
 
-    // Click again to unstar
     updatedStarBtn?.click()
     await settle()
 
@@ -235,7 +228,6 @@ describe('AgentSelector — Quick page, inline star, and recent recording (WS58-
     const searchInput = document.body.querySelector<HTMLInputElement>('input')
     expect(searchInput).not.toBeNull()
     searchInput?.focus()
-    // Move highlight to an item via ArrowDown
     press('ArrowDown', {}, searchInput)
     await settle()
 
@@ -247,7 +239,6 @@ describe('AgentSelector — Quick page, inline star, and recent recording (WS58-
       ?.getAttribute('data-favorite-id')
     expect(highlightedId).toBeTruthy()
 
-    // Press Ctrl+D to star the highlighted row
     press('d', { ctrlKey: true }, searchInput)
     await settle()
 
@@ -255,7 +246,6 @@ describe('AgentSelector — Quick page, inline star, and recent recording (WS58-
     expect(openState.value).toBe(true)
     expect(settings.get(MODEL_PICKER_SETTING_KEYS.favorites)).toEqual([highlightedId])
 
-    // Press Meta+D to unstar it
     press('d', { metaKey: true }, searchInput)
     await settle()
 
@@ -328,12 +318,10 @@ describe('AgentSelector — Quick page, inline star, and recent recording (WS58-
     })
     await settle()
 
-    // Starred hidden-brand model stays visible in Favorites with hidden cue
     const astraRow = findOptionByLabel('GPT 6.3 Astra')
     expect(astraRow).toBeDefined()
     expect(astraRow?.textContent).toContain('OpenAI · hidden')
 
-    // Non-starred hidden-brand recent is excluded, while visible-brand recent stays
     expect(findOptionByLabel('GPT 5.4')).toBeUndefined()
     expect(findOptionByLabel('Haiku')).toBeDefined()
   })
@@ -482,7 +470,6 @@ describe('AgentSelector — Rail drag-reorder, hide context menu & hidden-brand 
     cursorTile.dispatchEvent(mousedownEvent)
     expect(mousedownEvent.defaultPrevented).toBe(false)
 
-    // Clicking a brand tile switches brand and returns focus to the search input
     const searchInput = document.body.querySelector<HTMLInputElement>('input')!
     const cursorBtn = cursorTile.querySelector<HTMLButtonElement>('button')!
     cursorBtn.focus()
@@ -530,7 +517,6 @@ describe('AgentSelector — Rail drag-reorder, hide context menu & hidden-brand 
 
     expect(railBrandOrder()).toEqual(['claude', 'openai'])
 
-    // Context menu on first brand: Move up disabled, Move down enabled, Hide Anthropic enabled
     openBrandContextMenu('claude')
     await settle()
 
@@ -546,13 +532,11 @@ describe('AgentSelector — Rail drag-reorder, hide context menu & hidden-brand 
     expect(moveDown?.getAttribute('aria-disabled')).not.toBe('true')
     expect(hideAnthropic?.getAttribute('aria-disabled')).not.toBe('true')
 
-    // Move down swaps claude below openai and persists models.brandOrder
     moveDown?.click()
     await settle()
     expect(railBrandOrder()).toEqual(['openai', 'claude'])
     expect(settings.get(MODEL_PICKER_SETTING_KEYS.brandOrder)).toEqual(['openai', 'claude'])
 
-    // Hide OpenAI via context menu
     openBrandContextMenu('openai')
     await settle()
     findMenuItem('Hide OpenAI')?.click()
@@ -573,7 +557,6 @@ describe('AgentSelector — Rail drag-reorder, hide context menu & hidden-brand 
     expect(settings.get(MODEL_PICKER_SETTING_KEYS.hiddenBrands)).toEqual(['openai'])
     expect(railBrandOrder()).toEqual(['claude'])
 
-    // Manage brands… closes the picker and opens Settings -> Providers
     openBrandContextMenu('claude')
     await settle()
     findMenuItem('Manage brands…')?.click()
@@ -608,7 +591,6 @@ describe('AgentSelector — Rail drag-reorder, hide context menu & hidden-brand 
     expect(hiddenTrigger).not.toBeNull()
     expect(hiddenTrigger?.textContent?.trim()).toBe('+2 hidden')
 
-    // Click to open quick unhide popover
     hiddenTrigger?.click()
     await settle()
 
@@ -618,7 +600,6 @@ describe('AgentSelector — Rail drag-reorder, hide context menu & hidden-brand 
     )
     expect(showOpenAi).not.toBeNull()
 
-    // Unhiding OpenAI removes it from hiddenBrands, updates badge to +1 hidden, and keeps picker open
     showOpenAi?.click()
     await settle()
 
@@ -805,7 +786,6 @@ describe('AgentSelector — Rail drag-reorder, hide context menu & hidden-brand 
       expect(effortTabLabels()).toContain('Ultracode')
       expect(effortTabLabels()).toContain('Max')
 
-      // The row stays toggleable and the pick lands on the committed model.
       pickTab('Ultracode')
       await settle()
       expect(chatStore.effortFor(null)).toBe('ultracode')

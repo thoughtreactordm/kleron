@@ -1,4 +1,3 @@
-// KanbanService: reads and writes the `.kleron/` board as frontmatter-markdown cards.
 // Paths resolve against the PM root, never an agent's cwd, so worktree agents don't write boards
 // into their worktrees.
 import fs from 'fs/promises'

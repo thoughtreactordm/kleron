@@ -42,6 +42,8 @@ export interface ReplaceSnapshotEntry {
   absPath: string
   file: string
   previousContent: string
+  /** What the replace wrote. Undo leaves the file alone once it holds anything else. */
+  replacedContent: string
   wasDirty: boolean
 }
 
@@ -94,7 +96,6 @@ async function writeFileOrDirtyBuffer(
   codeStore.adoptExternalWrite(absPath, content)
 }
 
-/** Expand the replace pane, optionally seed the query, and ask for focus. */
 export function focusReplaceInFiles(initialQuery?: string): void {
   replaceExpanded.value = true
   if (initialQuery !== undefined && initialQuery.length > 0) {
@@ -104,7 +105,6 @@ export function focusReplaceInFiles(initialQuery?: string): void {
   replaceFocusRequest.value++
 }
 
-/** Drop the single-undo snapshot for Replace-in-Files. */
 export function clearReplaceSnapshot(): void {
   lastReplaceSnapshot.value = null
 }
@@ -138,6 +138,7 @@ export async function replaceSingleMatch(
           absPath: group.absPath,
           file: group.file,
           previousContent: content,
+          replacedContent: nextContent,
           wasDirty
         }
       ]
@@ -157,14 +158,9 @@ export async function replaceSingleMatch(
 }
 
 /**
- * Replace every match across the current result groups. Groups are deduplicated
- * by absolute path so a file with multiple groups (shouldn't happen, but) is
- * only read/written once. Returns the recorded undo snapshot on success, or
- * `null` when nothing changed / the operation was refused.
- *
- * On failure, if any entries were already written to disk, the snapshot for
- * those entries is preserved in `lastReplaceSnapshot` so the user can still
- * undo the partial replace.
+ * Replaces every match in the result groups, each file read and written once. Returns the undo
+ * snapshot, or `null` when nothing changed or the run was refused. On failure, entries already
+ * written stay in `lastReplaceSnapshot` so the partial replace can be undone.
  */
 export async function replaceAllMatches(): Promise<ReplaceSnapshot | null> {
   if (replaceBusy.value || !findQuery.value || findGroups.value.length === 0) return null
@@ -188,6 +184,7 @@ export async function replaceAllMatches(): Promise<ReplaceSnapshot | null> {
         absPath: group.absPath,
         file: group.file,
         previousContent: content,
+        replacedContent: nextContent,
         wasDirty
       })
       totalMatches += count
@@ -204,7 +201,6 @@ export async function replaceAllMatches(): Promise<ReplaceSnapshot | null> {
     void runFind()
     return snapshot
   } catch (err) {
-    // Preserve partial progress in the undo snapshot so the user can revert.
     if (entries.length > 0) {
       lastReplaceSnapshot.value = {
         totalMatches,
@@ -223,18 +219,17 @@ export async function replaceAllMatches(): Promise<ReplaceSnapshot | null> {
   }
 }
 
-/** Restore the previous content of every file in the last Replace snapshot. */
 export async function undoLastReplace(): Promise<boolean> {
   const snapshot = lastReplaceSnapshot.value
   if (!snapshot || replaceBusy.value) return false
   replaceBusy.value = true
   const skipped: string[] = []
   try {
-    const codeStore = useCodeStore()
     for (const entry of snapshot.entries) {
-      if (entry.wasDirty && codeStore.unsavedBufferFor(entry.absPath) === null) {
-        // The dirty tab was saved or closed since Replace All; overwriting disk
-        // would clobber newer edits, so leave it untouched.
+      // A read fails when the file is gone, which is also a change since the replace.
+      const now = await readFileOrDirtyBuffer(entry.absPath).catch(() => null)
+      if (now?.wasDirty !== entry.wasDirty || now.content !== entry.replacedContent) {
+        // Edited, saved or closed since the replace: writing the old text would lose newer edits.
         skipped.push(entry.file)
         continue
       }
@@ -244,8 +239,8 @@ export async function undoLastReplace(): Promise<boolean> {
     void runFind()
     if (skipped.length > 0) {
       notifyError({
-        title: 'Some dirty tabs were skipped on undo',
-        description: `Closed or already-saved buffers were left untouched to avoid overwriting newer edits: ${skipped.join(', ')}`
+        title: 'Some files were skipped on undo',
+        description: `Files edited, saved or closed since the replace were left as they are: ${skipped.join(', ')}`
       })
     }
     return true
@@ -386,7 +381,6 @@ export function clearFind(): void {
   findStatus.value = 'idle'
 }
 
-/** Seed the query from the first trimmed line (max 200), focus, and run. */
 export function prefillFind(text: string): void {
   const firstLine = (text.split(/\r?\n/, 1)[0] ?? '').trim().slice(0, 200)
   if (firstLine) findQuery.value = firstLine
@@ -394,7 +388,6 @@ export function prefillFind(text: string): void {
   void runFind()
 }
 
-/** Ask the pane to focus its query input. */
 export function requestFindFocus(): void {
   findFocusRequest.value++
 }

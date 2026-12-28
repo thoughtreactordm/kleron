@@ -12,16 +12,14 @@ import { createDropRecorder } from '../diagnostics/record'
 
 const gitDrop = createDropRecorder('git:probe')
 
-// A machine-level `core.autocrlf=true` makes the whole tree look modified on Windows, so line
-// endings are left to .gitattributes.
-// `core.fsmonitor=false` because git runs that command on every status: a sandboxed agent that
-// can write `.git/config` could use it to run code outside the sandbox.
+// A machine-level `core.autocrlf=true` marks the whole tree modified on Windows, so line endings
+// are left to .gitattributes. `core.fsmonitor=false` because git runs it on every status: a
+// sandboxed agent that can write `.git/config` could use it to run code outside the sandbox.
 const GIT_CONFIG: string[] = ['core.autocrlf=false', 'core.quotepath=false', 'core.fsmonitor=false']
 
-// `GIT_OPTIONAL_LOCKS=0` stops polled status/diff from taking `.git/index.lock`, which made the
-// user's own git commands fail with "File exists".
-// `.env()` replaces `process.env`, and simple-git throws on guarded keys (`EDITOR`, `PAGER`,
-// `GIT_*`) passed explicitly, so those are stripped first.
+// `.env()` replaces `process.env`, so the rest of it is copied, minus the guarded keys (`EDITOR`,
+// `PAGER`, any `GIT_*`) that make simple-git throw. `GIT_OPTIONAL_LOCKS=0` stops polled status and
+// diff taking `.git/index.lock`, which made the user's own git commands fail.
 const GUARDED_AMBIENT_ENV = new Set(['editor', 'visual', 'pager', 'prefix', 'ssh_askpass'])
 
 function buildGitEnv(baseEnv: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {

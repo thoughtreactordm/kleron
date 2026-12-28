@@ -4,10 +4,9 @@ import { settingsService } from '../services/SettingsService'
 import { handleIpc } from './typedIpc'
 
 /**
- * Create `root`'s vault when its space opens IF the user opted into it
- * (`wiki.enabled` + `wiki.autoCreateVault`) — the wiki counterpart of
- * maybeAutoInitKanban, called from the same place.
- * Best-effort: a failure here must never block opening the project.
+ * Creates `root`'s vault when its space opens, if the user opted in (`wiki.enabled` and
+ * `wiki.autoCreateVault`); the wiki counterpart of maybeAutoInitKanban. Best-effort: a failure
+ * here must never block opening the project.
  */
 export function maybeAutoInitWiki(root: string): void {
   try {
@@ -22,7 +21,6 @@ export function maybeAutoInitWiki(root: string): void {
   }
 }
 
-/** Register the renderer-facing CRUD, search, and link-index wiki channels. */
 export function registerWikiHandlers(): void {
   handleIpc('wiki:list', () => wikiService.list())
 

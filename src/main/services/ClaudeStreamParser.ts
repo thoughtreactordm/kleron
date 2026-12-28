@@ -1,4 +1,4 @@
-// Per-terminal parser turning Claude CLI stream-json output into StreamEvents.
+// One instance per terminal.
 import { stripAnsi } from '../../shared/stripAnsi'
 import type {
   StreamEvent,
@@ -40,10 +40,9 @@ const streamParseDrops = createRepeatCollapser(60_000)
 const TURN_CLOSERS = new Set<string>(['turn:end', 'turn:waiting', 'agent:error', 'agent:complete'])
 
 /**
- * Dropped events of an interrupted turn: its start and content, plus `agent:error`, which would
- * end the whole chat session.
- * Session facts pass: `agent:started` (carries the session id), usage, task events and
- * permission requests (the CLI waits on an answer).
+ * Drops an interrupted turn's start and content, plus `agent:error`, which would end the whole
+ * chat session. Session facts still pass: `agent:started` (carries the session id), usage, task
+ * events and permission requests, since the CLI waits on an answer.
  */
 const INTERRUPTED_TURN_EVENTS = new Set<string>([
   'turn:start',
@@ -1071,10 +1070,10 @@ export class ClaudeStreamParser {
     const parentToolUseId = obj.parent_tool_use_id as string | null | undefined
     const msg = obj.message as { content?: unknown } | undefined
 
-    // Local commands run by Claude CLI without the model (e.g. `/context`,
-    // `/usage` on older CLI builds or replayed frames) return string content
-    // wrapped in `<local-command-stdout>` / `<local-command-stderr>`. Skip
-    // `/compact`: `system/compact_boundary` already renders its divider.
+    // Local commands run without the model (e.g. `/context`, or `/usage` on older CLI builds or
+    // replayed frames) return string content wrapped in `<local-command-stdout>` or
+    // `<local-command-stderr>`. Skip `/compact`: `system/compact_boundary` already renders its
+    // divider.
     if (typeof msg?.content === 'string') {
       if (parentToolUseId) return []
       const localRun = obj.local_command_run as { command?: unknown } | undefined

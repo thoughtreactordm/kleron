@@ -1,8 +1,6 @@
-// connectors/discord/rest.ts — Discord's REST API over the global `fetch`
-// (spec-familiar-connectors C5, §3.4). Each route runs one request at a time
-// and waits on its `X-RateLimit-*` bucket; a 429 is waited out (`retry_after`)
-// and tried again. Errors name the route with interaction and webhook tokens
-// redacted: they travel in the URL and are credentials for 15 minutes (§2.1).
+// Discord's REST API over global `fetch`. Each route runs one request at a time and waits on its
+// X-RateLimit bucket; a 429 is waited out (`retry_after`) and retried. Errors name the route with
+// interaction and webhook tokens redacted: they are credentials for 15 minutes.
 
 import { errorMessage } from '../../../../shared/errorStrategy'
 
@@ -32,8 +30,6 @@ export class DiscordHttpError extends Error {
 
 export const isHttpError = (err: unknown, status?: number): err is DiscordHttpError =>
   err instanceof DiscordHttpError && (status === undefined || err.status === status)
-
-// ── The slices of Discord's objects Kleron reads ──────────────────────────────
 
 export interface DiscordUser {
   id: string
@@ -218,8 +214,6 @@ export class DiscordRest {
     this.routeBuckets.set(route, id)
     this.buckets.set(bucketKey(id, route), { remaining: 0, resetAt: this.now() + ms })
   }
-
-  // ── Endpoints ───────────────────────────────────────────────────────────────
 
   gatewayBot(): Promise<{ url: string }> {
     return this.request('GET', '/gateway/bot')

@@ -20,10 +20,9 @@ const TITLE_OWNER = `${DETACHED_TASK_OWNER_PREFIX}chat-title`
 const TITLE_TIMEOUT_SECONDS = 30
 
 /**
- * Name a chat with one tool-less call to the cheapest model of the chat's own
- * brand, in an empty scratch folder. Null when the setting is off, the brand
- * has no delegate, it lists no cheap model, or the call fails: the renderer
- * then names the chat from the agent's first reply.
+ * Name a chat with one tool-less call to the cheapest model of the chat's own brand, in an empty
+ * scratch folder. Null when the setting is off, the brand has no delegate, it lists no cheap
+ * model, or the call fails; the renderer then names the chat from the agent's first reply.
  */
 async function titleFromModel(brand: string, text: string): Promise<string | null> {
   if (settingsService.get('chat.autoTitleRemote') === false || !text.trim()) return null
@@ -45,8 +44,8 @@ async function titleFromModel(brand: string, text: string): Promise<string | nul
 }
 
 /**
- * Router settings (WS23-11): ladder row status, "Suggest from catalog", and
- * the Gemini key session's models for the ladder picker (WS40-3).
+ * Router settings: ladder row status, "Suggest from catalog", and the Gemini key session's models
+ * for the ladder picker.
  */
 export function registerDelegatorHandlers(): void {
   handleIpc('delegator:ladderStatus', (_event, raw: unknown) => {
@@ -64,7 +63,7 @@ export function registerDelegatorHandlers(): void {
   handleIpc('chat:titleFromModel', (_event, input: { brand: string; text: string }) =>
     titleFromModel(String(input?.brand ?? ''), String(input?.text ?? ''))
   )
-  // Distill to Wiki (spec-chat-compaction CC8): a draft only; the renderer saves it.
+  // Distill to Wiki: a draft only; the renderer saves it.
   handleIpc('chat:distillToWiki', (_event, input: ChatDistillInput) => {
     const projectKey = chatDbRouter.projectFor(input.conversationId) ?? chatDbRouter.visibleKey()
     return distillChatToWiki(projectKey, input)

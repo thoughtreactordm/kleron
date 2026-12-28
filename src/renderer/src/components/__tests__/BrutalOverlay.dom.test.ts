@@ -4,8 +4,8 @@ import BrutalOverlay from '@renderer/components/BrutalOverlay.vue'
 import { useWellbeingStore } from '@renderer/stores/wellbeing'
 import { mountInApp, press, settle, stubWindowApi } from '@renderer/__tests__/mount'
 
-// The break overlay is a non-dismissible alert dialog (WS49-1): named, modal,
-// focus moves into it, Escape doesn't close it, and only the button does.
+// The break overlay is a non-dismissible alert dialog: named, modal, focus moves into it, Escape
+// doesn't close it, and only the button does.
 
 describe('BrutalOverlay', () => {
   let wrapper: VueWrapper

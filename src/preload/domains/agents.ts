@@ -7,10 +7,10 @@ import type { OllamaPullProgress } from '@shared/ollamaRegistry'
 import type { ProviderUsageSnapshot } from '@shared/providerUsage'
 
 export const agentsApi = {
-  // Delegator router settings (WS23-11): ladder row status + "Suggest from catalog".
+  // Delegator router settings: ladder row status and "Suggest from catalog".
   delegatorLadderStatus: (ladder: TierLadder) => invokeIpc('delegator:ladderStatus', ladder),
   delegatorSuggestLadder: () => invokeIpc('delegator:suggestLadder'),
-  // Gemini models an API key or Vertex `agy acp` session lists (WS40-3); [] without one.
+  // Gemini models an API key or Vertex `agy acp` session lists; [] without one.
   delegatorGeminiModels: () => invokeIpc('delegator:geminiModels'),
   // A chat title from the chat brand's cheapest model, when no Ollama model can name it; null when none.
   chatTitleFromModel: (input: { brand: string; text: string }) =>
@@ -19,7 +19,6 @@ export const agentsApi = {
   // MCP library (configured servers available to agents)
   mcpLibraryList: () => invokeIpc('mcpLibrary:list'),
 
-  // Ollama IPC (OLLA-01)
   ollamaGenerate: (prompt: string, model: string, format?: 'json', images?: string[]) =>
     invokeIpc('ollama:generate', { prompt, model, format, images }),
   ollamaChat: (
@@ -39,7 +38,6 @@ export const agentsApi = {
   ): (() => void) => onIpc('ollama:chatToken', callback),
   ollamaListModels: () => invokeIpc('ollama:listModels'),
   ollamaModelCapabilities: (model: string) => invokeIpc('ollama:modelCapabilities', { model }),
-  // Ollama models (install / update / delete / detect)
   ollamaPull: (model: string) => invokeIpc('ollama:pull', { model }),
   ollamaPullAbort: (model: string) => sendIpc('ollama:pullAbort', { model }),
   onOllamaPullProgress: (callback: (payload: OllamaPullProgress) => void): (() => void) =>
@@ -77,7 +75,6 @@ export const agentsApi = {
   onKiroCatalogChanged: (callback: (result: KiroCatalogResult) => void): (() => void) =>
     onIpc('kiro:catalogChanged', callback),
 
-  // Kleron MCP bridge (0.9 — runtime adapter)
   kleronMcpIssueSession: (opts: {
     conversationId: string
     brand: AgentBrand

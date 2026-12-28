@@ -1,12 +1,6 @@
-// =============================================================================
-// Zod schemas for the artifact tools (WS14-2 create, WS14-9 screenshot).
-// =============================================================================
-// Kept out of `artifacts.ts` so it stays importable without the Electron
-// runtime. Mirrors
-// `ArtifactIngestInput` in `src/shared/artifacts.ts`, and is the schema the
-// `create_artifact` marker verb's payload mirrors in turn: MCP tool schema,
-// http-agentic catalog and marker grammar all read from this one shape.
-// =============================================================================
+// Kept out of `artifacts.ts` to stay importable without Electron. It mirrors `ArtifactIngestInput`
+// in `src/shared/artifacts.ts`, and the `create_artifact` marker payload mirrors it in turn; the
+// MCP tool schema, http-agentic catalog and marker grammar all read this one shape.
 
 import { z } from 'zod'
 import { ARTIFACT_TYPES } from '../../shared/artifacts'
@@ -36,12 +30,9 @@ export const createArtifactShape = {
 }
 
 /**
- * The tool's description, shared with the marker-grammar prompt so a tool-less
- * model is taught the same contract a tool-calling one reads.
- *
- * The two-step (write the file, then publish the path) is the whole point:
- * inline content was rejected because a full HTML document JSON-escaped onto
- * one line is exactly where small local models fall apart.
+ * Shared with the marker-grammar prompt, so a tool-less model gets the same contract. The two
+ * steps (write the file, then publish its path) are the point: inline content was rejected because
+ * a full HTML document JSON-escaped onto one line is where small local models fall apart.
  */
 export const CREATE_ARTIFACT_DESCRIPTION =
   'Publish a self-contained document you have already written to disk as a Kleron artifact, ' +
@@ -62,12 +53,9 @@ export const screenshotArtifactShape = {
 }
 
 /**
- * Shared with the marker-grammar prompt, like `CREATE_ARTIFACT_DESCRIPTION`.
- *
- * The "html only" limit is stated up front rather than left to a runtime
- * refusal: an SVG or Markdown artifact never mounts a web view, so an agent that
- * reaches for a screenshot of one has misunderstood the tool, and the cheapest
- * place to correct that is before the call.
+ * Shared with the marker-grammar prompt. The "html only" limit is stated up front, not left to a
+ * runtime refusal: an SVG or Markdown artifact never mounts a web view, so screenshotting one
+ * means the tool was misunderstood.
  */
 export const SCREENSHOT_ARTIFACT_DESCRIPTION =
   'Look at an "html" artifact you published and read back everything its page logged. Returns a ' +

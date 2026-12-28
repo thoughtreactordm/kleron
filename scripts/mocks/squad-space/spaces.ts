@@ -1,4 +1,4 @@
-// Two spaces in the registry, so the job lines' chips have names (WS37 thread fix).
+// Two spaces in the registry, so the job lines' chips have names.
 const now = new Date().toISOString()
 const entry = (id: string, name: string): Record<string, unknown> => ({
   id,

@@ -1,4 +1,3 @@
-// ProviderUsageService.ts — one poller for every brand's account-level usage.
 import { recordDiagnostic } from '../../diagnostics/record'
 import { homedir } from 'node:os'
 import type { AgentBrand } from '@shared/adapters/types'

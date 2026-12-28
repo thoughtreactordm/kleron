@@ -1,9 +1,8 @@
 <template>
-  <!-- The maker's glyph at full size (Anthropic for Claude), with the brand that
-       serves it (Google, for Antigravity) as a small badge in the bottom-right
-       corner. The chip's ring in the background colour cuts the badge out of
-       the main glyph. The default slot replaces the main glyph (a Familiar's
-       avatar, with its model as the badge). -->
+  <!-- The maker's glyph at full size (Anthropic for Claude), with the serving brand (Google, for
+       Antigravity) as a corner badge. The chip's background-coloured ring cuts the badge out of the
+       glyph. The default slot replaces the glyph, e.g. a Familiar's avatar with its model as the
+       badge. -->
   <UChip
     position="bottom-right"
     inset

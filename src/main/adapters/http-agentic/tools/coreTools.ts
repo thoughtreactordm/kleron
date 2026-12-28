@@ -1,16 +1,6 @@
-// tools/coreTools.ts — the Kleron-owned core agentic tools (read_file,
-// write_file, edit_file, list_dir, bash), cwd-scoped and — for the mutating /
-// executing ones — permission-gated by the session via the
-// KleronMcpInteractionBroker. These are what make a tool-capable model an agent
-// (Q5). The Kleron MCP tool family (kanban/wiki/…) layers on in card 5.
-//
-// Each tool declares its JSON-Schema `parameters` (the source of truth the
-// catalog renders into the provider's native `tools[]`), whether it `mutating`s
-// the workspace (→ permission gate), and which rich-UI surface its invocation
-// maps to (`file-edit` → diff card, `shell-cmd` → shell card). Implementations
-// are pure executors: given a resolved cwd + parsed input they do the work and
-// return the result text (or throw, which the dispatcher turns into an error
-// result the model sees).
+// Core agentic tools (read_file, write_file, edit_file, list_dir, bash), cwd-scoped; mutating or
+// executing ones are permission-gated through the KleronMcpInteractionBroker. Executors are pure:
+// they return result text, and a throw becomes an error result the model sees.
 
 import { promises as fs } from 'fs'
 import { spawn } from '../../../platform/process'
@@ -69,14 +59,9 @@ function requireString(input: Record<string, unknown>, key: string): string {
 }
 
 /**
- * Resolve a model-supplied path against the project cwd and confine it to the
- * session's roots — an absolute path or `../` escape outside them is rejected. Returns the
- * absolute path on success.
- *
- * Writes must also stay inside once symlinks and junctions are resolved, so a
- * link in the project cannot carry a write out of it. Reads pass on either
- * check: a worktree's junctioned `node_modules` stays readable, and so does a
- * macOS `/private/var` alias of the root.
+ * Confines a model-supplied path to the session's roots after resolving it against cwd. Writes
+ * must stay inside once symlinks and junctions resolve; reads pass either check, so a worktree's
+ * junctioned node_modules and a macOS /private/var alias stay readable.
  */
 function resolveInRoots(
   { cwd, extraRoots = [] }: Pick<ToolExecContext, 'cwd' | 'extraRoots'>,
@@ -112,10 +97,8 @@ const readFile: CoreTool = {
 }
 
 /**
- * Attach a pre-write snapshot for inline diff slices. Sets `before_content` to
- * the existing UTF-8 body, or `null` when the file is new / unreadable.
- * Safe to call before the file-edit StreamEvent is emitted (session does this
- * so the renderer can show a true before/after without a second round-trip).
+ * Sets `before_content` to the existing UTF-8 body, or null when the file is new or unreadable, so
+ * the renderer can show a before/after diff before the file-edit event is emitted.
  */
 export async function attachWriteFileBeforeSnapshot(
   input: Record<string, unknown>,
@@ -196,7 +179,7 @@ const editFile: CoreTool = {
     }
     const updated = replaceAll
       ? original.split(oldString).join(newString)
-      : original.replace(oldString, newString)
+      : original.replace(oldString, () => newString)
     await fs.writeFile(abs, updated, 'utf8')
     return `Edited ${rawPath} (${occurrences} replacement${occurrences === 1 ? '' : 's'})`
   }
@@ -458,5 +441,5 @@ const bash: CoreTool = {
   }
 }
 
-/** The core tool set, in catalog order. Card 5 appends the Kleron MCP tools. */
+/** The core tool set, in catalog order. */
 export const CORE_TOOLS: CoreTool[] = [readFile, writeFile, editFile, listDir, grep, bash]

@@ -91,7 +91,7 @@ describe('kleron_delegate_cancel', () => {
       alreadyFinished: []
     })
     expect(h.signals[1].aborted).toBe(true)
-    expect(h.signals[2].aborted).toBe(false) // only the named job
+    expect(h.signals[2].aborted).toBe(false)
     h.resolvers[1](cancelled)
     expect(await delegateJobService.await(c, live)).toMatchObject({ success: false })
 

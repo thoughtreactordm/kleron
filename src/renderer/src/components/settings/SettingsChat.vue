@@ -354,11 +354,96 @@
     <div
       v-show="
         anyVis(
-          'chat.queue.autoSend',
-          'chat.warnOnAgentSwitch',
-          'contextCards.maxPinned',
-          'contextCards.autoDismissOnSend'
+          'chat.handoff.enabled',
+          'chat.handoff.mode',
+          'chat.handoff.verbatimTokenBudget',
+          'chat.handoff.keepRecentTurns'
         )
+      "
+      class="mt-8"
+    >
+      <p class="type-section-label text-muted mb-4">Agent Handoff</p>
+      <div class="space-y-6">
+        <UFormField
+          v-show="vis('chat.handoff.enabled')"
+          :label="label('chat.handoff.enabled')"
+          :description="desc('chat.handoff.enabled')"
+        >
+          <template #hint>
+            <SettingTierBadge setting-key="chat.handoff.enabled" />
+          </template>
+          <USwitch v-model="chatHandoffEnabled" />
+        </UFormField>
+        <UCollapsible
+          v-if="
+            chatHandoffEnabled &&
+            anyVis(
+              'chat.handoff.mode',
+              'chat.handoff.verbatimTokenBudget',
+              'chat.handoff.keepRecentTurns'
+            )
+          "
+          :open="handoffTuningOpen || handoffTuningFiltered"
+          @update:open="handoffTuningOpen = $event"
+        >
+          <UButton
+            label="Advanced handoff tuning"
+            color="neutral"
+            variant="ghost"
+            size="xs"
+            icon="i-tabler-adjustments-horizontal"
+            :trailing-icon="
+              handoffTuningOpen || handoffTuningFiltered
+                ? 'i-tabler-chevron-up'
+                : 'i-tabler-chevron-down'
+            "
+            class="text-muted"
+          />
+          <template #content>
+            <div class="mt-4 space-y-6 border-l border-default pl-4">
+              <UFormField
+                v-show="vis('chat.handoff.mode')"
+                :label="label('chat.handoff.mode')"
+                :description="desc('chat.handoff.mode')"
+              >
+                <template #hint>
+                  <SettingTierBadge setting-key="chat.handoff.mode" />
+                </template>
+                <SettingControl
+                  v-model="chatHandoffMode"
+                  setting-key="chat.handoff.mode"
+                  :items="HANDOFF_MODE_ITEMS"
+                />
+              </UFormField>
+              <UFormField
+                v-show="vis('chat.handoff.verbatimTokenBudget')"
+                :label="label('chat.handoff.verbatimTokenBudget')"
+                :description="desc('chat.handoff.verbatimTokenBudget')"
+              >
+                <SettingControl
+                  v-model="chatHandoffVerbatimTokenBudget"
+                  setting-key="chat.handoff.verbatimTokenBudget"
+                />
+              </UFormField>
+              <UFormField
+                v-show="vis('chat.handoff.keepRecentTurns')"
+                :label="label('chat.handoff.keepRecentTurns')"
+                :description="desc('chat.handoff.keepRecentTurns')"
+              >
+                <SettingControl
+                  v-model="chatHandoffKeepRecentTurns"
+                  setting-key="chat.handoff.keepRecentTurns"
+                />
+              </UFormField>
+            </div>
+          </template>
+        </UCollapsible>
+      </div>
+    </div>
+
+    <div
+      v-show="
+        anyVis('chat.queue.autoSend', 'contextCards.maxPinned', 'contextCards.autoDismissOnSend')
       "
       class="mt-8"
     >
@@ -370,13 +455,6 @@
           :description="desc('chat.queue.autoSend')"
         >
           <USwitch v-model="chatQueueAutoSend" />
-        </UFormField>
-        <UFormField
-          v-show="vis('chat.warnOnAgentSwitch')"
-          :label="label('chat.warnOnAgentSwitch')"
-          :description="desc('chat.warnOnAgentSwitch')"
-        >
-          <USwitch v-model="chatWarnOnAgentSwitch" />
         </UFormField>
         <UFormField
           v-show="vis('contextCards.maxPinned')"
@@ -398,7 +476,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useSettingsFields, settingModel } from '@renderer/composables/useSettingsFields'
 import { ROLODEX_KIND_CLASS } from '@renderer/composables/useChatRolodex'
@@ -408,6 +486,7 @@ import {
   type ChatRolodexKind,
   type ChatVerbosityMode,
   type ChatEffortCeiling,
+  type HandoffModeSetting,
   type LastComposerSelection
 } from '@shared/settings/schema'
 import SettingsSection from './SettingsSection.vue'
@@ -485,7 +564,26 @@ const chatAutoTitleRemote = settingModel('chat.autoTitleRemote')
 const chatHudProviderUsage = settingModel('chat.hud.providerUsage')
 const chatHudBottomBarUsage = settingModel('chat.hud.bottomBarUsage')
 const chatCompactionHttpEnabled = settingModel('chat.compaction.httpEnabled')
-const chatWarnOnAgentSwitch = settingModel('chat.warnOnAgentSwitch')
+const chatHandoffEnabled = settingModel('chat.handoff.enabled')
+const chatHandoffMode = settingModel('chat.handoff.mode')
+const chatHandoffVerbatimTokenBudget = settingModel('chat.handoff.verbatimTokenBudget')
+const chatHandoffKeepRecentTurns = settingModel('chat.handoff.keepRecentTurns')
+
+const HANDOFF_MODE_ITEMS: Array<{ label: string; value: HandoffModeSetting }> = [
+  { label: 'Auto', value: 'auto' },
+  { label: 'Verbatim', value: 'verbatim' },
+  { label: 'Summary', value: 'summary' }
+]
+const handoffTuningOpen = ref(false)
+const handoffTuningFiltered = computed(() => {
+  const f = props.filter
+  if (!f) return false
+  return (
+    f.has('chat.handoff.mode') ||
+    f.has('chat.handoff.verbatimTokenBudget') ||
+    f.has('chat.handoff.keepRecentTurns')
+  )
+})
 
 const permissionModeItems = [
   { label: 'Default', value: 'default' },
@@ -557,8 +655,6 @@ const rolodexMarkRows = SETTINGS_METADATA.filter((m) =>
   return { kind, key }
 })
 const ROLODEX_MARK_KEYS = rolodexMarkRows.map((row) => row.key)
-
-// ── Context cards ─────────────────────────────────────────────────────────────
 
 const autoDismissOnSend = settingModel('contextCards.autoDismissOnSend')
 </script>

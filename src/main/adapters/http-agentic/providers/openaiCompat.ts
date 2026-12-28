@@ -1,9 +1,6 @@
-// providers/openaiCompat.ts — generic OpenAI-compatible HttpProvider. All three
-// WS2 providers speak (or shim) OpenAI `/chat/completions`, so the core uses ONE
-// chat path across them (Q1). This generic provider supplies base URL + auth +
-// the shared SSE parser; per-provider files override probe/list: Ollama native
-// `/api/show` + `/api/tags`, OpenRouter `GET /models` (`supported_parameters`),
-// Kimi routing (later card). `probeModel`/`listModels` here are floor stubs.
+// Generic OpenAI-compatible HttpProvider: providers speak or shim OpenAI `/chat/completions`, so
+// the core uses one chat path. This supplies base URL, auth and the shared SSE parser; providers
+// override probe and list. `probeModel`/`listModels` here are floor stubs.
 
 import { buildChatBody, type NormalizedRequest } from '../request'
 import { parseOpenAiCompatChunk, type NormalizedDelta, type StreamState } from '../stream'

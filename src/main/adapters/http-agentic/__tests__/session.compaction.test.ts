@@ -5,9 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { StreamEvent } from '../../../../shared/streamEvents'
 import { buildChatBody, type ChatMessage } from '../request'
 
-// The session's side of spec-chat-compaction CC5/CC6: resume hydration from
-// the latest checkpoint, Stage 2 at the trigger ratio, manual /compact, and
-// checkpoint edits reaching the live history.
+// The session's side of chat compaction: resume hydration from the latest checkpoint, Stage 2 at
+// the trigger ratio, manual /compact, and checkpoint edits reaching the live history.
 
 const h = vi.hoisted(() => ({
   events: [] as StreamEvent[],
@@ -249,5 +248,72 @@ describe('HttpAgenticSession compaction', () => {
 
     h.store.editCheckpoint.mockReturnValueOnce(null as never)
     expect(session.updateCheckpoint('edit', 'gone', 'x')).toBe(false)
+  })
+
+  it('preserves CLI tool, diff, plan, and artifact context when hydrating non-HTTP assistant turns (AH6)', async () => {
+    const giantStdout = 'VERBOSE_STDOUT\n'.repeat(500)
+    h.store.loadForResume.mockReturnValue({
+      stored: [
+        { id: 'm1', role: 'user', content: 'Implement auth middleware', timestamp: '' },
+        {
+          id: 'm2',
+          role: 'agent',
+          content: '',
+          agentBrand: 'claude',
+          agentLabel: 'Claude Opus',
+          timestamp: '',
+          parts: [
+            { type: 'thinking', text: 'PRIVATE_CLI_THINKING' },
+            {
+              type: 'tool-use',
+              callId: 't1',
+              toolName: 'Edit',
+              summary: 'Edit: src/auth.ts',
+              filePath: 'src/auth.ts'
+            },
+            { type: 'tool-result', callId: 't1', content: giantStdout },
+            {
+              type: 'diff-card',
+              baselineSha: 'abc',
+              cwd: '/repo',
+              files: [
+                { filePath: 'src/auth.ts', patch: '@@ full patch @@', additions: 12, deletions: 2 }
+              ]
+            },
+            {
+              type: 'plan',
+              status: 'approved',
+              content: '# Auth Plan\n- [x] Add middleware\n- [ ] Add tests'
+            },
+            {
+              type: 'artifact',
+              artifactId: '01auth-seq',
+              artifactType: 'mermaid',
+              title: 'Auth Sequence',
+              version: 1
+            }
+          ]
+        }
+      ],
+      checkpoint: null
+    })
+
+    const session = await startSession('cli-to-http')
+    expect(session.lostResume('cli-to-http')).toBe(false)
+    await turn(session, 'cli-to-http', 'Now write the tests')
+
+    const sent = h.requests[0]
+    const hydratedAssistant = sent.find((m) => m.role === 'assistant')
+    expect(hydratedAssistant).toBeDefined()
+    expect(hydratedAssistant!.content).toContain('[tool: Edit src/auth.ts → ok]')
+    expect(hydratedAssistant!.content).toContain('[diff: modified src/auth.ts (+12/-2)]')
+    expect(hydratedAssistant!.content).toContain('[plan (approved): Auth Plan]')
+    expect(hydratedAssistant!.content).toContain('- [x] Add middleware')
+    expect(hydratedAssistant!.content).toContain(
+      '[artifact: Auth Sequence at .kleron/artifacts/01auth-seq/v1.mmd]'
+    )
+    expect(hydratedAssistant!.content).not.toContain('PRIVATE_CLI_THINKING')
+    expect(hydratedAssistant!.content).not.toContain('VERBOSE_STDOUT')
+    expect(hydratedAssistant!.content).not.toContain('@@ full patch @@')
   })
 })

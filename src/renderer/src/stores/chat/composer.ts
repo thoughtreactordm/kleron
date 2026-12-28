@@ -1,4 +1,4 @@
-// Composer selection: agent, effort and FAFO per conversation (WS47-6).
+// Composer selection: agent, effort and FAFO per conversation.
 
 import type { AgentConfig, EffortLevel } from '../../types'
 import type { AgentBrand } from '@shared/adapters/types'
@@ -118,11 +118,9 @@ export function createComposer(c: ComposerContext) {
     set: (effort) => writeComposerEffort(_currentConvId.value, effort)
   })
 
-  // Dependency detection resolves AFTER the store is constructed (it's hydrated
-  // fire-and-forget). If a conversation's selection's CLI turns out to be missing
-  // — or the user uninstalls it mid-session — bump that conversation to a
-  // runnable agent so chat never sits on a non-executable selection. Runs across
-  // ALL conversations, not just the focused one.
+  // Dependency detection resolves after this store is constructed. If a conversation's CLI is
+  // missing, or is uninstalled mid-session, that conversation moves to a runnable agent. Runs
+  // across all conversations, not just the focused one.
   watch(availableAgents, () => {
     if (availableAgents.value.length === 0) return
     const fallbackId = defaultAgent.value?.id ?? null
@@ -154,9 +152,8 @@ export function createComposer(c: ComposerContext) {
       })
     }
   })
-  /** Focused conversation's FAFO toggle (per-chat). */
-  // Chat bounds (WS24-9). FAFO reads as off when disallowed, so every kickoff
-  // path runs in a worktree without checking the setting itself.
+  // FAFO reads as off when disallowed, so every kickoff path runs in a worktree without checking
+  // the setting itself.
   const fafoAllowed = computed(() => settingsStore.get('chat.allowFafo') !== false)
   const fafoMode = computed<boolean>({
     get: () => fafoAllowed.value && readState(_currentConvId.value).fafoMode,
@@ -165,11 +162,9 @@ export function createComposer(c: ComposerContext) {
     }
   })
 
-  // ── Conversation-scoped composer accessors ──────────────────────────────
-  // The `selectedAgent`/`selectedEffort`/`fafoMode` computeds above
-  // always track the FOCUSED conversation. Spawned chat panels (Chat.vue) drive
-  // their own conversation independently of focus, so they must address the
-  // composer selection by explicit convId — exactly like `getMessagesFor` et al.
+  // The `selectedAgent`, `selectedEffort` and `fafoMode` computeds always track the focused
+  // conversation. Spawned Chat panels drive their own conversation, so they must address the
+  // composer by explicit convId, like `getMessagesFor`.
   function effortFor(convId: string | null): EffortLevel | null {
     return readState(convId).effort
   }
@@ -177,10 +172,9 @@ export function createComposer(c: ComposerContext) {
     return fafoAllowed.value && readState(convId).fafoMode
   }
   /**
-   * The effort a send path uses for `requested` on `agent`, clamped to
-   * `chat.effortCeiling` (WS24-9). `fromPicker` marks a composer selection, which
-   * a hidden picker drops in favour of the ceiling; card and task efforts are
-   * explicit and only clamped.
+   * The effort a send path uses for `requested` on `agent`, clamped to `chat.effortCeiling`.
+   * `fromPicker` marks a composer selection, which a hidden picker drops in favour of the ceiling;
+   * card and task efforts are explicit and only clamped.
    */
   function boundedEffort(
     agent: AgentConfig | null | undefined,
@@ -192,7 +186,6 @@ export function createComposer(c: ComposerContext) {
       pickerShown: !fromPicker || settingsStore.get('chat.showEffortPicker') !== false
     })
   }
-  /** The effort a conversation's next send uses (its composer selection, bounded). */
   function effectiveEffortFor(convId: string | null): EffortLevel | null {
     return boundedEffort(agentConfigFor(convId), effortFor(convId), true)
   }
@@ -214,10 +207,9 @@ export function createComposer(c: ComposerContext) {
     ensureViewState(convId).fafoMode = v
   }
 
-  // ── Effort cycle (keyboard / palette) ────────────────────────────────────
-  // Richest → leanest ring, filtered per the selected agent exactly like the
-  // effort picker (AgentSelectorBar): max/ultracode stay Claude-only and 'none'
-  // only appears when an agent lists it in `validEfforts`.
+  // Richest-to-leanest effort ring, filtered per the selected agent exactly like the effort picker
+  // in AgentSelectorBar: max and ultracode stay Claude-only, and 'none' only appears when an agent
+  // lists it in `validEfforts`.
   const EFFORT_CYCLE: (EffortLevel | null)[] = [
     null,
     'low',
@@ -246,9 +238,9 @@ export function createComposer(c: ComposerContext) {
   }
 
   /**
-   * Efforts the composer offers for `agent`: its brand's levels at or below
-   * `chat.effortCeiling`, plus Default (null) only while the ceiling is
-   * unlimited — under a ceiling, Default would hand the level to the CLI (WS24-9).
+   * Efforts the composer offers for `agent`: its brand's levels at or below `chat.effortCeiling`,
+   * plus Default (null) only while the ceiling is unlimited. Under a ceiling, Default would hand
+   * the level to the CLI.
    */
   function effortOptionsFor(agent: AgentConfig | null): (EffortLevel | null)[] {
     const levels = brandEfforts(agent)
@@ -258,7 +250,6 @@ export function createComposer(c: ComposerContext) {
     return ceiling === 'unlimited' ? [null, ...bounded] : bounded
   }
 
-  /** Whether the focused conversation's agent exposes adjustable reasoning effort. */
   const canCycleEffort = computed(() => effortCycleFor(selectedAgent.value).length > 0)
 
   /**
@@ -276,7 +267,6 @@ export function createComposer(c: ComposerContext) {
     return { effort: next, label: EFFORT_LABELS[next ?? ''] ?? 'Default' }
   }
 
-  /** Flip the focused conversation's FAFO toggle. Returns the new value. */
   function toggleFafo(): boolean {
     if (!fafoAllowed.value) return false
     const next = !fafoMode.value
@@ -284,18 +274,16 @@ export function createComposer(c: ComposerContext) {
     return next
   }
 
-  // ── Agent picker (keyboard) ──────────────────────────────────────────────
-  // A shortcut can't reach into a specific AgentSelectorBar's popover, so it
-  // bumps this nonce carrying the target composer key; the bar whose thread
-  // matches opens its own keyboard-navigable picker. Targets the focused chat.
+  // A shortcut can't reach into a specific AgentSelectorBar popover, so it bumps this nonce with
+  // the target composer key; the bar whose thread matches opens its own keyboard-navigable picker.
+  // Targets the focused chat.
   const agentPickerRequest = ref<{ key: string | null; nonce: number }>({ key: null, nonce: 0 })
   function requestAgentPicker(convId: string | null): void {
     agentPickerRequest.value = { key: convId, nonce: agentPickerRequest.value.nonce + 1 }
   }
 
-  // ── Composer focus ───────────────────────────────────────────────────────
-  // Same nonce pattern: the Chat panel bound to `key` focuses its own prompt
-  // (a spin-off opens its chat and lands the cursor there, WS65-3).
+  // Same nonce pattern: the Chat panel bound to `key` focuses its own prompt (a spin-off opens its
+  // chat and lands the cursor there).
   const composerFocusRequest = ref<{ key: string | null; nonce: number }>({ key: null, nonce: 0 })
   function requestComposerFocus(convId: string | null): void {
     composerFocusRequest.value = { key: convId, nonce: composerFocusRequest.value.nonce + 1 }
@@ -308,11 +296,10 @@ export function createComposer(c: ComposerContext) {
   }
 
   /**
-   * Point the conversation's icon at the agents that actually replied. It is
-   * seeded at creation from the composer's agent then, which a switch before
-   * the first send leaves wrong (a Kiro chat showing Claude). One agent → its
-   * icon; several → the multi-agent icon, which never reverts, since a
-   * windowed message list may not hold the older agents' replies.
+   * The icon follows the agents that actually replied. It is seeded from the composer agent at
+   * creation, which a switch before the first send leaves wrong. One agent gives its icon; several
+   * give the multi-agent icon, which never reverts because a windowed message list may not hold
+   * older replies.
    */
   async function syncConversationIcon(conversationId: string): Promise<void> {
     const state = convStates.get(conversationId)

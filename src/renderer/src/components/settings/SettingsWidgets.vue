@@ -163,14 +163,12 @@
               color="primary"
               variant="subtle"
               size="sm"
-              class="font-mono"
             />
             <UBadge
               :label="item.mcp.serverName"
               color="neutral"
               variant="outline"
               size="sm"
-              class="font-mono"
             />
             <UBadge
               :label="mcpStatusLabel(item.mcp.state)"
@@ -336,11 +334,11 @@ interface WidgetRow {
   /** Folder name under ~/.kleron/widgets/ (custom and skipped). */
   folder?: string
   url?: string
-  /** Custom widgets: the permission grants its manifest asks for (W5). */
+  /** Custom widgets: the permission grants its manifest asks for. */
   grants?: string[]
-  /** Custom v3 widgets: companion backend config for the Local Process alert (WS55). */
+  /** Custom v3 widgets: companion backend config for the Local Process alert. */
   backend?: WidgetBackendConfig
-  /** Custom v3 widgets with `backend.mcp`: managed MCP server attribution & status (WS55-7). */
+  /** Custom v3 widgets with `backend.mcp`: managed MCP server attribution and status. */
   mcp?: {
     serverName: string
     attribution: string
@@ -349,9 +347,9 @@ interface WidgetRow {
   }
   /** Custom widgets awaiting approval or re-approval. */
   approval?: WidgetInstance['approval']
-  /** A project-local widget (W4): the space whose `.kleron/widgets/` it's in. */
+  /** A project-local widget: the space whose `.kleron/widgets/` it's in. */
   project?: WidgetProjectInfo
-  /** A dev-linked widget (WS55-4): watched dist/ or Vite HMR server. */
+  /** A dev-linked widget: watched dist/ or Vite HMR server. */
   devLink?: WidgetDevLink
 }
 
@@ -475,8 +473,8 @@ function reviewAlert(row: WidgetRow): { title: string; description: string } | n
   }
 }
 
-// Search (WS45-6): a match on 'widgets.enabled' or the tab lists every widget; otherwise
-// only the widgets whose name matched (SettingsContent feeds their names to search).
+// Search: a match on 'widgets.enabled' or the tab lists every widget; otherwise only the widgets
+// whose name matched. SettingsContent feeds their names to search.
 const matched = computed(() =>
   props.filter?.has('widgets.enabled') ? null : itemsMatching(props.filter, 'widgets')
 )
@@ -505,7 +503,7 @@ const groups = computed<InventoryGroup<WidgetRow>[]>(() => {
     .filter(shown)
   const all: InventoryGroup<WidgetRow>[] = [
     { id: 'builtin', label: 'Built-in', items: rows.filter((r) => r.kind === 'builtin') },
-    // Project-local widgets (W4): only while a live space ships some.
+    // Project-local widgets: only while a live space ships some.
     ...(rows.some((r) => r.project)
       ? [{ id: 'project', label: 'From projects', items: rows.filter((r) => r.project) }]
       : []),
@@ -615,8 +613,8 @@ async function openLinkDevModal(): Promise<void> {
   }
 }
 
-// Turning a custom widget on is a consent step (W5): its permissions show in a
-// modal first. Builtins are trusted in-process code and toggle directly.
+// Turning a custom widget on is a consent step: its permissions show in a modal first. Builtins
+// are trusted in-process code and toggle directly.
 const consent = ref<WidgetRow | null>(null)
 const consentOpen = ref(false)
 const approving = ref(false)

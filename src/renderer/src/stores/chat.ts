@@ -1,5 +1,5 @@
-// Chat store facade (WS47-6). The domains live in ./chat/*; this file wires them
-// together and keeps `useChatStore`'s public surface unchanged.
+// Facade over the ./chat/* domain modules: it wires them together and must keep `useChatStore`'s
+// public surface unchanged.
 
 import { defineStore } from 'pinia'
 import { createChatState } from './chat/state'
@@ -187,6 +187,9 @@ export const useChatStore = defineStore('chat', () => {
     selectedAgent,
     selectedEffort,
     setBackgroundWaiting,
+    markTurnAccepted,
+    advanceSyncWatermark,
+    recordHandoffDivider,
     setClaudeSessionId,
     setComposerAgent,
     setComposerEffort,
@@ -290,6 +293,9 @@ export const useChatStore = defineStore('chat', () => {
     bindChatWorktree,
     unbindChatWorktree,
     recordPlacement,
+    markTurnAccepted,
+    advanceSyncWatermark,
+    recordHandoffDivider,
     setClaudeSessionId,
     clearChat,
     removeLastTurn,
@@ -371,7 +377,6 @@ export const useChatStore = defineStore('chat', () => {
     getPermissionsFor,
     getTasksFor,
     addMessageTo,
-    // Message queue (WS10-4)
     getQueueFor,
     enqueueMessage,
     isQueuePaused,

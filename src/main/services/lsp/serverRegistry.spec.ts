@@ -57,7 +57,6 @@ afterEach(() => {
   fs.rmSync(root, { recursive: true, force: true })
 })
 
-/** Create `relative` (a directory path) and drop `files` into it. */
 function scaffold(relative: string, files: string[] = []): string {
   const dir = path.join(root, relative)
   fs.mkdirSync(dir, { recursive: true })

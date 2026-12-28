@@ -1,4 +1,3 @@
-// TurnJournal tests — turn open/replay/terminal behavior and drop recording.
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 
 const diag = vi.hoisted(() => ({

@@ -96,17 +96,9 @@ const lastBroadcast = new Map<string, string>()
 const reportedError = new Map<string, string>()
 
 /**
- * Reads and writes `.kleron/prose.json` in a PM root (WS27-2): pins, favorites
- * and manual order for the Prose navigator, plus the local-only Recent list.
- *
- * The root resolves per call (WS35-10). The `proseConfigService` singleton
- * serves the renderer's calls on the visible space (getPmRoot); each live
- * space's `prose.json` is watched by an instance bound to its PM root
- * (pmWatchers.ts), whose broadcasts are tagged with that root's spaces.
- *
- * The file is read fresh on every call — it is tiny, and that leaves no cache to
- * go stale under external edits. Writes are idempotent: a mutation that leaves
- * the canonical text unchanged touches nothing, so git never sees churn.
+ * Reads and writes `.kleron/prose.json` (Recent is local). The singleton serves the visible space;
+ * live spaces get instances bound to their roots (pmWatchers.ts). No cache, so external edits can't
+ * go stale; unchanged writes touch nothing, so git sees no churn.
  */
 export class ProseConfigService {
   private watcher: FSWatcher | null = null
@@ -116,7 +108,6 @@ export class ProseConfigService {
 
   constructor(private readonly resolveRoot: () => string | null = getPmRoot) {}
 
-  /** Watch this instance's root's `prose.json` and replace any prior watch. */
   start(): void {
     this.stop()
     const pm = this.requireProject()
@@ -201,8 +192,7 @@ export class ProseConfigService {
     return this.notify()
   }
 
-  // ── File operations (WS27-6) ───────────────────────────────────────────────
-  // Real files and folders (D8). Each one keeps prose.json in step, so a move
+  // File operations on real files and folders. Each one keeps prose.json in step, so a move
   // carries its pins, favorites and order with it.
 
   /** Create a doc in `folder` from a typed title (slugified, seeds `# Title`) or a file name. */
@@ -289,8 +279,6 @@ export class ProseConfigService {
     return { state: this.mutate((config) => forgetProseRef(config, target)), path: abs }
   }
 
-  // ── Search (WS27-7) ────────────────────────────────────────────────────────
-
   /**
    * Search the docs under every pin. A newer search from the same window
    * cancels this one, which then resolves to null; a blank query just cancels.
@@ -310,8 +298,6 @@ export class ProseConfigService {
     return searchProsePins(pins, query, () => this.searchSeq.get(windowId) !== seq)
   }
 
-  // ── Chat context (WS27-9) ──────────────────────────────────────────────────
-
   /** The markdown docs under a folder, for a chat context card. */
   async listDocs(ref: ProseRef, limit: number): Promise<ProseDocListing> {
     const bindings = this.bindings()
@@ -321,8 +307,6 @@ export class ProseConfigService {
     }
     return listProseDocs(abs, limit)
   }
-
-  // ── Images (WS27-13) ───────────────────────────────────────────────────────
 
   /**
    * Store an image in the `assets/` folder beside `doc`, creating it on demand,
@@ -356,8 +340,6 @@ export class ProseConfigService {
     )
   }
 
-  // ── Promote to Wiki (WS27-15) ──────────────────────────────────────────────
-
   /** What promoting `ref` will do, for the confirm dialog. */
   promotePlan(ref: ProseRef): ProsePromotePlan {
     const doc = this.promoteSource(ref)
@@ -389,10 +371,9 @@ export class ProseConfigService {
   }
 
   /**
-   * Move a doc into the wiki as `name` through the wiki's create path, keeping
-   * its properties and `created`. Images from its `assets/` folder go into an
-   * `assets/` folder beside the wiki doc: moved, or copied when a sibling doc
-   * links them too. The doc leaves `prose.json` and Recent.
+   * Moves a doc into the wiki as `name` through the wiki's create path, keeping its properties and
+   * `created`. Its `assets/` images move beside the wiki doc, or are copied when a sibling doc
+   * still links them. The doc leaves `prose.json` and Recent.
    */
   async promote(ref: ProseRef, name: string): Promise<ProsePromoteResult> {
     this.assertConfigWritable()
@@ -533,8 +514,6 @@ export class ProseConfigService {
     all[pm] = all[pm].filter((r) => !sameProseRef(r, ref))
     store.set('proseRecent', all)
   }
-
-  // ── internals ──────────────────────────────────────────────────────────────
 
   /** Absolute path for a new entry `name` inside an existing workspace folder. */
   private childPath(folder: ProseRef, name: string): string {
@@ -686,7 +665,7 @@ function toPosix(p: string): string {
   return p.split(path.sep).join('/')
 }
 
-/** A doc being promoted to the wiki (WS27-15). */
+/** A doc being promoted to the wiki. */
 interface PromoteSource {
   /** On-disk ref, by root key. */
   src: ProseRef

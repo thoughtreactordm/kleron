@@ -1,11 +1,6 @@
-// ---------------------------------------------------------------------------
-// WS9-27: Agents-panel tool counts. `tallyToolEvent` must match a hand count
-// of recorded Claude, Codex, and Kiro lines — one call per distinct callId
-// across tool-use / file-edit / shell-cmd / tool-result, one error per
-// distinct callId whose tool-result has isError. Events with no callId count
-// only as a tool-result (Codex). The numbers below are read off the raw
-// lines, not derived from the parser output.
-// ---------------------------------------------------------------------------
+// `tallyToolEvent` must match a hand count of the raw Claude, Codex and Kiro lines: one call per
+// distinct callId across tool-use, file-edit, shell-cmd and tool-result, one error per callId
+// whose result has isError. Events without a callId count only as tool-results (Codex).
 
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -113,23 +108,18 @@ describe('tallyToolEvent on recorded fixtures (WS9-27)', () => {
 
   it('counts Codex tool calls in codex-tool-calls.jsonl', () => {
     const tally = fold(parse(CodexParser, 'Codex', 'codex-tool-calls.jsonl'))
-    // Codex sets no callId, so only completed results count. Three
-    // command_execution items complete: item_1 `cat notes.txt` (exit 0),
-    // item_2 `ls does-not-exist` (exit 2) and item_3 `echo ok` (exit 0). Their
-    // item.started lines and the agent_message items add nothing.
-    // → 3 calls, 1 error.
+    // Codex sets no callId, so only completed results count. Three command_execution items
+    // complete: item_1 `cat notes.txt` (exit 0), item_2 `ls does-not-exist` (exit 2) and item_3
+    // `echo ok` (exit 0). item.started and agent_message lines add nothing. → 3 calls, 1 error.
     expect(tally.calls).toBe(3)
     expect(tally.errors).toBe(1)
   })
 
   it('counts Kiro tool calls in permission-reject.ndjson', () => {
     const tally = fold(replayKiro('permission-reject'))
-    // Two prompts, one tool call each, both status failed:
-    // tooluse_0MhlCUOwlldjIWzIrLi8tZ (Write File, rejected) and
-    // run_command_tooluse_P4Vj4CrZKkJzWQJo9bRldP (touch denied-shell.txt,
-    // rejected). Each is announced once and closed by its failed update, so
-    // turn-end settle adds no further result.
-    // → 2 calls, 2 errors.
+    // Two prompts, one tool call each, both failed: tooluse_0MhlCUOwlldjIWzIrLi8tZ (Write File,
+    // rejected) and run_command_tooluse_P4Vj4CrZKkJzWQJo9bRldP (touch denied-shell.txt, rejected).
+    // Each failed update closes its call, so turn-end settle adds no result. → 2 calls, 2 errors.
     expect(tally.calls).toBe(2)
     expect(tally.errors).toBe(2)
   })

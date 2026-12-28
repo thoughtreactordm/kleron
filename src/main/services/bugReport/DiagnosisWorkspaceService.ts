@@ -1,17 +1,6 @@
-// =============================================================================
-// DiagnosisWorkspaceService — explicit opt-in Fork & Draft PR helper (WS56-10)
-// =============================================================================
-// Manages Stage 2 of Agent Diagnosis (`spec-0-29-0-qol-and-fixes` §6.2 / Q5):
-// - Checks `gh auth status` with actionable error messaging.
-// - Detects a usable local Kleron repo (`bugReport.localRepoPath` or current
-//   space) vs. an explicit fork-clone into `<userData>/diagnosis-workspaces/issue-<N>`.
-// - Creates an isolated `fix/issue-<N>` worktree or fork clone ONLY when called
-//   with `confirmed: true`.
-// - Summarizes the workspace diff for user review before any push/PR.
-// - Pushes to the user's fork and opens a Draft PR (`gh pr create --draft`)
-//   referencing `Fixes #<N>` with the Kleron disclosure footer ONLY when called
-//   with `approved: true`.
-// =============================================================================
+// Stage 2 of Agent Diagnosis: the opt-in Fork & Draft PR helper. It creates a fix/issue-N worktree
+// or fork clone only when called with confirmed: true, and pushes and opens a Draft PR only with
+// approved: true.
 
 import fs from 'fs'
 import path from 'path'
@@ -35,7 +24,12 @@ import {
 } from '../../../shared/bugReport'
 import { worktreeDirFor } from '../../../shared/familiar/squad'
 import { createGit } from '../../git/gitService'
-import { createWorktree, isGitWorkTree, type WorktreeInfo } from '../../git/WorktreeService'
+import {
+  createWorktree,
+  isGitWorkTree,
+  nestedWorktreesReason,
+  type WorktreeInfo
+} from '../../git/WorktreeService'
 import { ghError, runGh, type RunGhFn } from '../../util/ghCli'
 import { settingsService } from '../SettingsService'
 
@@ -591,15 +585,21 @@ export class DiagnosisWorkspaceService {
       return
     }
 
-    if (!input.localRepoPath) {
+    const repo = input.localRepoPath
+    if (!repo) {
       throw new Error('localRepoPath is required to remove a diagnosis worktree.')
     }
-    const worktreesRoot = path.join(path.resolve(input.localRepoPath), '.claude', 'worktrees')
+    const worktreesRoot = path.join(path.resolve(repo), '.claude', 'worktrees')
     if (!isInsideDir(resolvedTarget, worktreesRoot)) {
       throw new Error(`Refusing to remove worktree outside ${worktreesRoot}`)
     }
+    const nested = await nestedWorktreesReason(
+      (args) => this.deps.gitRaw(repo, args),
+      resolvedTarget
+    )
+    if (nested) throw new Error(nested)
     try {
-      await this.deps.gitRaw(input.localRepoPath, ['worktree', 'remove', '--force', resolvedTarget])
+      await this.deps.gitRaw(repo, ['worktree', 'remove', '--force', resolvedTarget])
     } catch {
       // Worktree already unregistered in git metadata; clean up remaining directory.
       await this.deps.rmRecursive(resolvedTarget)

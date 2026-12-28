@@ -1,18 +1,6 @@
-// PerTurnCliSession — shared base for agent CLIs with NO live process between
-// turns (Codex `codex exec resume`, Cursor `agent --resume`). Turn 1 spawns
-// the CLI and captures a resume id from its JSONL output; later turns spawn it
-// again against that id, which persists in-memory for the session's lifetime.
-//
-// The session presents the SAME surface as ClaudeStreamSessionService so the
-// AgentSessionService facade can route to any brand transparently. The parser
-// is attached ONCE at the stable `stream:<convId>` terminal id and fed across
-// every turn's process — it emits turn:start/turn:end per turn (never a
-// per-turn agent:complete) so the renderer's stream-session pipeline renders
-// these turns identically to Claude's.
-//
-// The base owns the Kleron MCP bridge lifecycle (issue on start, per-turn
-// injection, revoke on stop) so a new brand can't forget any step of it.
-// Subclasses supply argv, resume-id capture, and optional hooks.
+// Shared base for agent CLIs with no live process between turns (Codex, Cursor): turn 1 captures a
+// resume id and later turns spawn against it. The parser attaches once and spans every turn, so
+// never emit a per-turn `agent:complete`. The base owns the Kleron MCP bridge lifecycle.
 
 import { LineFramer, parseJsonLine } from '../util/ndjson'
 import { spawn, type ChildProcess } from '../platform/process'
@@ -34,6 +22,7 @@ import type { AgentBrand, KleronMcpEndpoint } from '../../shared/adapters/types'
 import { STREAM_TERMINAL_PREFIX } from '../../shared/streamEvents'
 import { getAdditionalWorkspaceDirs } from '../services/projectState'
 import { openGateHook, type OpenGateHook } from '../services/gateHook'
+import { openChatShellCheckHook } from '../services/checks/shellCheckGuard'
 import { answerToolHook } from '../services/delegate/shellGate'
 import type { StreamSessionStartOpts, ClaudePermissionMode } from '../services/ClaudeStreamSession'
 
@@ -68,9 +57,9 @@ export interface PerTurnSessionEntry extends SessionEntryBase {
   /** The experience-mode steer this CLI conversation last received, if any. */
   modeSteerSent: string | undefined
   /**
-   * The tool gate's hook (a Familiar run, WS31-9), opened once for the session
-   * and registered on every turn's spawn: subclasses put `gateArgs` among the
-   * options, the base merges its env. Closed on stop.
+   * The tool gate's hook (a Familiar run), opened once for the session and registered on every
+   * turn's spawn: subclasses put gateArgs among the options, the base merges its env. Closed on
+   * stop.
    */
   gateHook: OpenGateHook | undefined
   gateArgs: string[]
@@ -89,6 +78,8 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
   /** True when the prompt goes to stdin; false when `buildTurnArgs` carries it. */
   protected abstract readonly promptViaStdin: boolean
   protected readonly usesCliParser: boolean = true
+  /** Opt-in: interactive chats without a `toolGate` attach a fail-open C7 shell check hook. */
+  protected readonly attachChatShellHook: boolean = false
 
   /** Build argv for one turn (resume when `entry.resumeId` is set). */
   protected abstract buildTurnArgs(entry: E, prompt: string): string[]
@@ -131,11 +122,9 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
   }
 
   /**
-   * Prefix the turn with the experience-mode steer (WS24-4) when it differs from
-   * what this CLI conversation last received. These CLIs take no system prompt,
-   * and a resumed conversation keeps the earlier prefix, so it is resent only on
-   * the first turn and after a mode or feature change. MCP-gated like the steers
-   * on the other brands: it names Kleron tools.
+   * Sends the experience-mode steer with the turn only when it differs from the last one this CLI
+   * conversation received. These CLIs take no system prompt and resumes keep the earlier prefix,
+   * so it is resent after a mode or feature change. MCP-gated: it names Kleron tools.
    */
   protected withModeSteer(entry: E, text: string): string {
     if (!entry.mcpToken) return text
@@ -189,8 +178,9 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
       idle: this.idleTimerFor(conversationId, terminalId)
     } as PerTurnSessionEntry as E
 
-    // Attached first and NOT best-effort: a gate that can't be set up fails
-    // the start, so no turn of a gated session ever spawns without its hook.
+    // Attached first and NOT best-effort for Familiar runs: a toolGate that can't
+    // be set up fails the start. Interactive chats opt in to a fail-open C7 shell
+    // check hook instead.
     const { toolGate } = opts
     if (toolGate) {
       entry.gateHook =
@@ -202,6 +192,15 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
         })) ?? undefined
       if (!entry.gateHook) throw new Error(`${this.brand} declares no gate hook`)
       entry.gateArgs = entry.gateHook.args
+    } else if (this.attachChatShellHook && (this.brand === 'openai' || this.brand === 'cursor')) {
+      entry.gateHook =
+        (await openChatShellCheckHook({
+          brand: this.brand,
+          conversationId,
+          projectRoot: opts.projectRoot,
+          cwd
+        })) ?? undefined
+      entry.gateArgs = entry.gateHook?.args ?? []
     }
 
     // Kleron MCP bridge — issued once for the session, reused on every turn's
@@ -244,11 +243,9 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
       return false
     }
     if (entry.proc || entry.spawning) {
-      // A turn is still running (or about to spawn), or its process is still
-      // exiting after its result (when a Familiar run's steer arrives). These
-      // CLIs take one prompt at a time, so this one waits and spawns as the next turn when
-      // the process exits, never as a racing process. Chat never gets here:
-      // the renderer doesn't send during a turn.
+      // A turn is still running, or its process is still exiting after a result (a Familiar run's
+      // steer can arrive then). These CLIs take one prompt at a time, so this one waits and spawns
+      // as the next turn, never as a racing process.
       entry.queued.push(text)
       this.slog('sendUser', conversationId, { status: 'queued', reason: 'turn-in-flight' })
       return true
@@ -279,7 +276,6 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
     return true
   }
 
-  /** Spawn the turn's process and wire its output into the parser. */
   private spawnTurn(entry: E, text: string): void {
     const { conversationId } = entry
     const prompt = this.withModeSteer(entry, text)
@@ -294,7 +290,7 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
     const wrapped = wrapAgentSpawn(target, {
       role: this.brand,
       sessionKey: conversationId,
-      gated: Boolean(entry.gateHook)
+      gated: entry.gated
     })
     const proc = spawn(wrapped.command, wrapped.args, {
       cwd: entry.cwd,
@@ -330,11 +326,9 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
       spawnError = err.message
     })
 
-    // The turn process exits between turns; the SESSION stays alive (parser
-    // attached, resume id retained) so the next sendUser can resume. Flush
-    // the parser buffer and ensure the turn bubble is completed — the process
-    // may exit without emitting its completion event (crash, API error,
-    // missing trailing newline on the last JSONL line).
+    // The turn process exits between turns but the session stays alive, so the next sendUser can
+    // resume. Flush the parser and complete the turn bubble: the process may exit without its
+    // completion event (crash, API error, missing trailing newline).
     proc.on('close', (code, signal) => {
       if (!entry.resumeId) this.captureResumeId(entry, [resumeLines.flush()])
       const reason = spawnError ?? signal ?? `exit code ${code}`
@@ -400,7 +394,6 @@ export abstract class PerTurnCliSession<E extends PerTurnSessionEntry = PerTurnS
     entry.idle.reset()
   }
 
-  /** Close out a finished turn, then spawn the next queued one. */
   private nextTurn(entry: E, reason: string, errorOverride?: StreamErrorOverride): void {
     const { conversationId } = entry
     if (this.sessions.get(conversationId) !== entry) return

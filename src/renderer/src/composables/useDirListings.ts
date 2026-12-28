@@ -1,7 +1,6 @@
 import { reactive } from 'vue'
 import { useIpcListener } from '@renderer/composables/useIpcListener'
 
-/** A file or a folder, as a file tree lists it. */
 export interface DirEntry {
   name: string
   /** Absolute, `/`-separated. */

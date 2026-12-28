@@ -20,7 +20,6 @@
         dropPosition === 'after' && 'shadow-[inset_0_-2px_0_var(--ui-primary)]'
       ]"
     >
-      <!-- Collapse chevron (matches fixed History section header) -->
       <UButton
         variant="link"
         color="neutral"
@@ -38,7 +37,6 @@
         />
       </UButton>
 
-      <!-- Tabler / Emoji badge (also anchors the Icon & color picker) -->
       <ChatGroupIconPicker
         v-model:open="iconPickerOpen"
         size="2xs"
@@ -49,7 +47,6 @@
         @select="(selection) => emit('update-icon', selection)"
       />
 
-      <!-- Group name & chat count (styled like fixed category section labels) -->
       <button
         type="button"
         :aria-expanded="!isCollapsed"
@@ -78,7 +75,6 @@
         </span>
       </button>
 
-      <!-- Live status indicators (especially informative when collapsed) -->
       <div
         v-if="needsInputCount > 0 || runningCount > 0"
         class="flex shrink-0 items-center gap-1"
@@ -122,7 +118,6 @@
         </UTooltip>
       </div>
 
-      <!-- Hover / focus overflow menu -->
       <UDropdownMenu
         :items="menuItems"
         :modal="false"
@@ -153,10 +148,7 @@ import { chatGroupColorMeta } from '@renderer/utils/chatGroupPresentation'
 
 defineOptions({ inheritAttrs: false })
 
-/**
- * Shared collapsible group header reused by `AgentsPanel` and `ChatSidebar`
- * (spec-agents-panel-3 §6.1, AP2, AP3).
- */
+/** Shared collapsible group header, reused by `AgentsPanel` and `ChatSidebar`. */
 const props = withDefaults(
   defineProps<{
     group: ChatGroup

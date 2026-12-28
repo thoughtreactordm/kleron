@@ -12,6 +12,13 @@ vi.mock('../../services/SettingsService', () => ({
   }
 }))
 
+import {
+  CHECK_BLOCKING,
+  CHECK_PARSERS,
+  CHECK_STAGES,
+  REPORT_DIR_TOKEN,
+  parseChecksFile
+} from '../../../shared/checks'
 import { PANEL_METADATA } from '../../../shared/panels'
 import { SETTINGS_SECTIONS } from '../../../shared/settings'
 import { KLERON_TOOLS, type KleronToolContext } from '../index'
@@ -103,6 +110,38 @@ describe('kleron_help (WS64-4 / Q10)', () => {
     expect(
       panelData.matchedShortcuts.some((s: { action: string }) => s.action === 'terminal.toggle')
     ).toBe(true)
+  })
+
+  it('documents the .kleron/checks.json schema with valid examples under the checks topic', async () => {
+    const res = await kleronHelp.handler({ topic: 'checks.json' }, ctx)
+    expect(res.isError).toBe(false)
+    const data = JSON.parse(res.content)
+    expect(data.topic).toBe('checks')
+    for (const parser of CHECK_PARSERS) {
+      expect(data.content, `missing parser ${parser}`).toContain(`"${parser}"`)
+    }
+    for (const stage of CHECK_STAGES) {
+      expect(data.content, `missing stage ${stage}`).toContain(`"${stage}"`)
+    }
+    for (const blocking of CHECK_BLOCKING) {
+      expect(data.content, `missing blocking ${blocking}`).toContain(`"${blocking}"`)
+    }
+    expect(data.content).toContain(REPORT_DIR_TOKEN)
+    expect(data.content).toContain('timeoutSec')
+    expect(data.content).toContain('(?<message>...)')
+
+    // Every JSON example in the help output must pass the real checks.json validator.
+    const jsonBlocks = [...(data.content as string).matchAll(/```json\n([\s\S]*?)```/g)]
+    expect(jsonBlocks.length).toBeGreaterThanOrEqual(2)
+    for (const match of jsonBlocks) {
+      const parsed = parseChecksFile(match[1])
+      expect(parsed.ok, parsed.ok ? '' : parsed.error).toBe(true)
+    }
+
+    // Searching by schema keywords surfaces the checks topic directly.
+    const searchRes = await kleronHelp.handler({ query: 'checks.json schema' }, ctx)
+    const searchData = JSON.parse(searchRes.content)
+    expect(searchData.sections.some((s: { topic: string }) => s.topic === 'checks')).toBe(true)
   })
 
   it('returns an error with availableTopics for an unmatchable topic', async () => {

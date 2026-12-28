@@ -2,9 +2,9 @@ import { vi, type Mock } from 'vitest'
 import type { DecisionQuestion } from '../../../../shared/decision/types'
 
 /**
- * Rebuild the WS23-1 probe's wire questions as DecisionQuestions (score
- * `criteria: [...]` → `levels`, Vercel `boolean` → `noul`) so a transport's
- * serialization must round-trip to the fixture exactly.
+ * Rebuild the probe's wire questions as DecisionQuestions (score `criteria: [...]` → `levels`,
+ * Vercel `boolean` → `noul`) so a transport's serialization must round-trip to the fixture
+ * exactly.
  */
 export function questionsFromWire(
   wire: Record<string, Record<string, unknown>>

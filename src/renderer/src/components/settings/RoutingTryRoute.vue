@@ -74,7 +74,7 @@
           :class="result.pick ? 'text-primary' : 'text-error'"
         />
         <template v-if="result.pick">
-          <span class="font-mono text-sm text-highlighted">{{ result.pick.model }}</span>
+          <span class="type-item-title text-highlighted">{{ result.pick.model }}</span>
           <UBadge
             :color="TIER_COLOR[result.pick.tier]"
             variant="subtle"
@@ -91,7 +91,7 @@
         <span
           v-if="result.fallback"
           class="text-xs text-muted"
-          >on failure → <span class="font-mono">{{ result.fallback }}</span></span
+          >on failure → <span class="font-medium text-default">{{ result.fallback }}</span></span
         >
       </div>
     </template>
@@ -104,9 +104,9 @@
 </template>
 
 <script setup lang="ts">
-// Try a route (spec-settings-routing RS10): the router's pure decision
-// (`decideRoute`, the same code `kleron_delegate_route` runs after profiling),
-// fed a profile built from the inputs and the ladder status main already reports.
+// Try a route: the router's pure decision (`decideRoute`, the same code `kleron_delegate_route`
+// runs after profiling), fed a profile built from the inputs and the ladder status main already
+// reports.
 
 import { computed, ref } from 'vue'
 import {

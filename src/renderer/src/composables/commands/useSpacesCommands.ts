@@ -19,10 +19,9 @@ const ICONS: Partial<Record<SpacesMenuItemKind, string>> = {
 }
 
 /**
- * The palette's Spaces commands (WS35-8): Go to Hub or Back to <space>, the
- * strip toggle, and Switch to Space: <name>. They follow the Spaces menu's
- * model, so labels swap with Hub ↔ space and the list follows the registry,
- * the way widget commands follow the widget registry.
+ * The palette's Spaces commands: Go to Hub or Back to <space>, the strip toggle, and Switch to
+ * Space: <name>. They follow the Spaces menu's model, so labels swap with Hub ↔ space and the list
+ * follows the registry.
  */
 export function useSpacesCommands(): void {
   const { registerCommand, unregisterCommand } = useCommandRegistry()

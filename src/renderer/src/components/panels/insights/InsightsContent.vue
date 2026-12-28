@@ -78,7 +78,6 @@
       </div>
     </div>
 
-    <!-- Empty state: no active session -->
     <PanelEmpty
       v-if="!activeSessionId"
       icon="i-tabler-activity"
@@ -86,7 +85,6 @@
       description="Start a Browser session to see insights"
     />
 
-    <!-- Active tab content -->
     <div
       v-else
       class="flex-1 min-h-0 overflow-hidden"

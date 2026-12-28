@@ -66,7 +66,6 @@ const PERMISSION_MODE_TOAST: Record<'default' | 'auto' | 'plan', { label: string
     }
   }
 
-/** How long a chord leader waits for its second key. */
 const CHORD_TIMEOUT_MS = 1500
 
 const PALETTE_ACTIONS = new Set<ShortcutAction>(COMMAND_PALETTE_MODES.map(([action]) => action))
@@ -75,7 +74,6 @@ const PALETTE_ACTIONS = new Set<ShortcutAction>(COMMAND_PALETTE_MODES.map(([acti
 export const DIRECT_GLOBAL_SHORTCUT_ACTIONS: ReadonlySet<ShortcutAction> = new Set<ShortcutAction>([
   ...PALETTE_ACTIONS,
   'settings.toggle',
-  // Chord-family actions
   'terminal.newPanel',
   'panel.addToGroup',
   'preview.togglePicker',
@@ -96,7 +94,6 @@ export const DIRECT_GLOBAL_SHORTCUT_ACTIONS: ReadonlySet<ShortcutAction> = new S
   'spaces.toggleStrip',
   'spaces.suspendSpace',
   'spaces.closeSpace',
-  // Capture-phase single keys
   'contextCards.clearAll',
   'contextCards.pinSelection',
   'editor.goToDefinition',
@@ -119,6 +116,7 @@ export const DIRECT_GLOBAL_SHORTCUT_ACTIONS: ReadonlySet<ShortcutAction> = new S
   'chat.speech.stop',
   'chat.speech.dictate',
   'preview.reload',
+  'preview.hardReload',
   'preview.zoomIn',
   'preview.zoomOut',
   'preview.zoomReset',
@@ -127,6 +125,7 @@ export const DIRECT_GLOBAL_SHORTCUT_ACTIONS: ReadonlySet<ShortcutAction> = new S
   'panel.nextGroup',
   'panel.previousGroup',
   'terminal.toggle',
+  'checks.toggle',
   'fileExplorer.toggle',
   'fileExplorer.toggleAlt',
   'agents.toggle',
@@ -136,7 +135,6 @@ export const DIRECT_GLOBAL_SHORTCUT_ACTIONS: ReadonlySet<ShortcutAction> = new S
   'editor.toggle',
   'preview.toggle',
   'insights.toggle',
-  // Bubble-phase actions
   'explorer.findInFiles',
   'project.open',
   'project.openAlt',
@@ -183,10 +181,9 @@ export interface AppShortcuts {
 }
 
 /**
- * The main window's keyboard layer. Every shortcut — capture, chord, bubble,
- * and command-registry fallback — routes through `shortcutMatch.ts` so macOS
- * primary modifier normalization, `raw_ctrl`, and Option dead keys (`e.code`
- * fallback) behave uniformly everywhere.
+ * Every shortcut (capture, chord, bubble and command-registry fallback) routes through
+ * `shortcutMatch.ts`, so macOS primary modifier normalization, `raw_ctrl` and Option dead keys
+ * (`e.code` fallback) behave the same everywhere.
  */
 export function useAppShortcuts(): AppShortcuts {
   const store = useAppStore()
@@ -221,7 +218,7 @@ export function useAppShortcuts(): AppShortcuts {
     }
   }
 
-  // WS3-22: "New widget…" and "Customize view" open a modal, so set up here.
+  // "New widget…" and "Customize view" open a modal, so set up here.
 
   function toggleSetting(
     key: 'preview.captureScreenshots' | 'explorer.hideIgnoredFiles' | 'widgets.devMode'
@@ -229,10 +226,8 @@ export function useAppShortcuts(): AppShortcuts {
     settingsStore.set(key, !(settingsStore.get(key) as boolean))
   }
 
-  // ── Chords ───────────────────────────────────────────────────────────────
-  // Space-separated bindings (e.g. "ctrl_k ctrl_p"). The first key arms
-  // `chordPending`; the next key fires. These actions also work when the user
-  // rebinds them to a single key.
+  // Space-separated bindings (e.g. "ctrl_k ctrl_p"). The first key arms `chordPending`; the next
+  // key fires. These actions also work when the user rebinds them to a single key.
 
   const chordActionHandlers: Partial<Record<ShortcutAction, () => void>> = {
     'terminal.newPanel': () => layoutStore.addTerminalGroupPanel(),
@@ -253,19 +248,17 @@ export function useAppShortcuts(): AppShortcuts {
     'explorer.revealActive': () => void revealActiveInExplorer(),
     'projectPicker.open': () => useProjectPicker().toggleProjectPicker(),
     'workspace.addFolder': () => void addFolderToWorkspace(),
-    // WS43-11: reports its own failures.
+    // Reports its own failures.
     'checks.run': () => void useChecksStore().runAndReport(),
-    // Spaces (WS35-8): single keys by default, here so a chord rebinding works too.
-    // Straight to the destination, in the Hub as in a space.
+    // Spaces: single keys by default, here so a chord rebinding works too. Straight to the
+    // destination, in the Hub as in a space.
     'spaces.goToHub': () => spacesStrip.toggleHub(),
     'spaces.backToLast': () => spacesStrip.backToLast(),
     'spaces.toggleStrip': () => spacesStrip.toggle(),
-    // WS35-15: the space on screen, as the Spaces menu's items (no-ops in the Hub).
+    // The space on screen, as the Spaces menu's items (no-ops in the Hub).
     'spaces.suspendSpace': () => spacesStrip.runMenuAction('spaces:suspend'),
     'spaces.closeSpace': () => spacesStrip.runMenuAction('spaces:close')
   }
-
-  // ── Capture-phase single keys ────────────────────────────────────────────
 
   function cycleEffort(step: 1 | -1): void {
     const result = chatStore.cycleEffort(step)
@@ -295,7 +288,7 @@ export function useAppShortcuts(): AppShortcuts {
   const togglePanel = (panelId: string): (() => boolean) =>
     inDock(() => layoutStore.togglePanel(panelId))
 
-  /** Gated on the matching palette command being offered in this mode (WS24-2/3). */
+  /** Gated on the matching palette command being offered in this mode. */
   const ifOffered =
     (commandId: string, fn: () => void): (() => boolean) =>
     () => {
@@ -318,7 +311,6 @@ export function useAppShortcuts(): AppShortcuts {
     ['contextCards.clearAll', () => contextCardsStore.clearAll()],
     ['contextCards.pinSelection', () => contextCardsStore.pinCurrentSelection()],
 
-    // Editor code navigation.
     ['editor.goToDefinition', inEditor('go:definition')],
     ['editor.findReferences', inEditor('go:references')],
 
@@ -464,7 +456,25 @@ export function useAppShortcuts(): AppShortcuts {
       () => {
         const projectRoot = resolvePreviewRoot()
         const session = projectRoot ? previewSessionsStore.sessionForProject(projectRoot) : null
-        if (session?.status === 'ready') window.api.previewSendCommand(session.id, 'Page.reload')
+        if (session?.status === 'ready') {
+          void window.api.previewSendCommand(session.id, 'Page.reload').catch((err) => {
+            notifyError({ title: "Couldn't reload the Browser", error: err })
+          })
+        }
+      }
+    ],
+    [
+      'preview.hardReload',
+      () => {
+        const projectRoot = resolvePreviewRoot()
+        const session = projectRoot ? previewSessionsStore.sessionForProject(projectRoot) : null
+        if (session?.status === 'ready') {
+          void window.api
+            .previewSendCommand(session.id, 'Page.reload', { ignoreCache: true })
+            .catch((err) => {
+              notifyError({ title: "Couldn't hard reload the Browser", error: err })
+            })
+        }
       }
     ],
     ['preview.zoomIn', () => zoomPreview('in')],
@@ -495,6 +505,7 @@ export function useAppShortcuts(): AppShortcuts {
       })
     ],
     ['fileExplorer.toggle', togglePanel('explorer')],
+    ['checks.toggle', togglePanel('checks')],
     ['fileExplorer.toggleAlt', togglePanel('explorer')],
     ['agents.toggle', togglePanel('agents')],
     ['git.toggle', togglePanel('git')],
@@ -536,8 +547,6 @@ export function useAppShortcuts(): AppShortcuts {
     ]
   ]
 
-  // ── Generic command-registry fallback ────────────────────────────────────
-
   function runCommandFallback(action: ShortcutAction): boolean {
     const commandId = SHORTCUT_COMMAND_MAP[action]
     if (!commandId || !layoutStore.isCommandOffered(commandId)) return false
@@ -571,8 +580,6 @@ export function useAppShortcuts(): AppShortcuts {
     }
     return false
   }
-
-  // ── Chord state & matching (unified through matchesNuxtShortcut) ─────────
 
   let chordPending: {
     candidates: ChordCandidate[]
@@ -657,12 +664,9 @@ export function useAppShortcuts(): AppShortcuts {
     }
   }
 
-  // ── Bubble phase ─────────────────────────────────────────────────────────
-
-  // After panels: Ctrl+Shift+F means the Prose navigator's search inside Prose
-  // (which claims it with preventDefault), Find in Files elsewhere. Then
-  // bubble-phase actions and bound command-registry fallback actions run here
-  // (all through `matchesNuxtShortcut` so macOS Cmd/Option/raw_ctrl work).
+  // Ctrl+Shift+F goes to the Prose navigator's search when Prose claims it with preventDefault,
+  // else Find in Files. Bubble-phase and bound command-registry fallback actions run after that,
+  // all through `matchesNuxtShortcut` so macOS Cmd/Option/raw_ctrl work.
   function handleBubbleKeydown(e: KeyboardEvent): void {
     if (e.defaultPrevented || isModifierOnlyEvent(e)) return
 

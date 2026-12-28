@@ -55,7 +55,6 @@
       "
     />
 
-    <!-- Feed -->
     <div
       v-else
       ref="feedEl"
@@ -98,7 +97,7 @@
           >
             <span
               v-if="sourceLabel(entry.event)"
-              class="type-micro min-w-0 truncate font-mono tabular-nums text-dimmed"
+              class="text-xs min-w-0 truncate font-mono tabular-nums text-dimmed"
               >{{ sourceLabel(entry.event) }}</span
             >
             <span class="type-micro shrink-0 whitespace-nowrap tabular-nums text-dimmed">
@@ -121,7 +120,6 @@
       </button>
     </div>
 
-    <!-- Detail -->
     <InsightsDetailPane
       v-if="selected"
       @close="feedStore.select(null)"
@@ -149,7 +147,6 @@
         </UTooltip>
       </template>
 
-      <!-- Console detail -->
       <template v-if="selected.detail.category === 'console'">
         <div class="flex items-center gap-2">
           <UBadge
@@ -160,13 +157,13 @@
           />
           <span
             v-if="sourceLabel(selected)"
-            class="type-micro truncate font-mono text-muted"
+            class="text-xs truncate font-mono text-muted"
           >
             {{ sourceLabel(selected) }}
           </span>
         </div>
         <pre
-          class="type-micro whitespace-pre-wrap wrap-break-word rounded-md bg-muted p-2 font-mono leading-relaxed text-default"
+          class="text-xs whitespace-pre-wrap wrap-break-word rounded-md bg-muted p-2 font-mono leading-relaxed text-default"
           >{{ selected.detail.args.join(' ') }}</pre>
         <StackTrace
           v-if="selected.detail.stackTrace"
@@ -174,7 +171,6 @@
         />
       </template>
 
-      <!-- Error detail -->
       <template v-else-if="selected.detail.category === 'error'">
         <div class="flex flex-wrap items-center gap-2">
           <UBadge
@@ -186,7 +182,7 @@
           />
           <span
             v-if="sourceLabel(selected)"
-            class="type-micro truncate font-mono text-muted"
+            class="text-xs truncate font-mono text-muted"
           >
             {{ sourceLabel(selected)
             }}<template v-if="selected.detail.columnNumber !== undefined"
@@ -195,7 +191,7 @@
           </span>
         </div>
         <pre
-          class="type-micro whitespace-pre-wrap wrap-break-word rounded-md bg-muted p-2 font-mono leading-relaxed text-error"
+          class="text-xs whitespace-pre-wrap wrap-break-word rounded-md bg-muted p-2 font-mono leading-relaxed text-error"
           >{{ selected.detail.message }}</pre>
         <StackTrace
           v-if="selected.detail.stackTrace"
@@ -204,7 +200,6 @@
       </template>
     </InsightsDetailPane>
 
-    <!-- Evaluate -->
     <div class="shrink-0 border-t border-default px-2 py-1">
       <UInput
         v-model="inputValue"
@@ -243,9 +238,7 @@ const props = defineProps<{
 const feedStore = useInsightsFeedStore()
 const contextCardsStore = useContextCardsStore()
 
-// ---------------------------------------------------------------------------
-// Level filter (persisted in feedStore across dock <-> undock)
-// ---------------------------------------------------------------------------
+// Level filter, persisted in feedStore across dock and undock.
 
 interface LevelDef {
   id: ConsoleLevel
@@ -273,9 +266,7 @@ function toggleLevel(level: ConsoleLevel): void {
   feedStore.toggleConsoleLevel(level)
 }
 
-// ---------------------------------------------------------------------------
-// Visible events — consoleEvents from store, filtered by local level toggles
-// ---------------------------------------------------------------------------
+// Visible events: consoleEvents from the store, filtered by local level toggles.
 
 // The header search, shared with Network through the store.
 const search = computed({
@@ -296,9 +287,7 @@ const visibleEvents = computed(() => {
   })
 })
 
-// ---------------------------------------------------------------------------
-// Coalescing — consecutive identical messages collapse with a count badge
-// ---------------------------------------------------------------------------
+// Consecutive identical messages collapse into one row with a count badge.
 
 interface CoalescedEntry {
   event: InsightEvent
@@ -333,10 +322,6 @@ const coalescedEvents = computed<CoalescedEntry[]>(() => {
   groups.push(current)
   return groups
 })
-
-// ---------------------------------------------------------------------------
-// Row rendering helpers
-// ---------------------------------------------------------------------------
 
 function effectiveLevel(event: InsightEvent): ConsoleLevel {
   if (event.detail.category === 'error') return 'error'
@@ -376,10 +361,6 @@ function sourceLabel(event: InsightEvent): string {
   return ''
 }
 
-// ---------------------------------------------------------------------------
-// Detail panel helpers
-// ---------------------------------------------------------------------------
-
 const selected = computed(() => {
   const event = feedStore.selectedEvent
   return event && (event.category === 'console' || event.category === 'error') ? event : null
@@ -395,17 +376,9 @@ function detailTitle(event: InsightEvent): string {
   return event.category
 }
 
-// ---------------------------------------------------------------------------
-// Context card pinning
-// ---------------------------------------------------------------------------
-
 function pinEvent(event: InsightEvent): void {
   contextCardsStore.add(insightToContextCard(event))
 }
-
-// ---------------------------------------------------------------------------
-// Auto-scroll feed to bottom when new events arrive
-// ---------------------------------------------------------------------------
 
 const feedEl = ref<HTMLDivElement | null>(null)
 
@@ -422,10 +395,6 @@ watch(
     }
   }
 )
-
-// ---------------------------------------------------------------------------
-// Console input + history
-// ---------------------------------------------------------------------------
 
 const inputValue = ref('')
 

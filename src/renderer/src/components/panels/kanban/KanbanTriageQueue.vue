@@ -3,7 +3,6 @@
     class="flex flex-1 min-h-0 flex-col overflow-hidden"
     data-kanban-triage-queue
   >
-    <!-- Sub-bar: kind filters on the left, Back to All Work on the right -->
     <div
       class="flex flex-wrap items-center justify-between gap-2 border-b border-default bg-elevated/30 px-4 py-1.5 shrink-0"
     >
@@ -37,7 +36,6 @@
       />
     </div>
 
-    <!-- Body -->
     <div class="flex-1 min-h-0 overflow-y-auto p-4">
       <div
         v-if="cards.length === 0"

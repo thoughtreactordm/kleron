@@ -1,7 +1,6 @@
-// providers/types.ts — the HttpProvider seam: the ONLY per-provider surface in
-// the HTTP-agentic runtime. The core owns request shaping, streaming, the tool
-// loop, abort, and StreamEvent emission; the provider owns base URL, auth, the
-// chat/probe/list endpoints, and wire quirks. See [[kra-runtime-design]] Q1.
+// The HttpProvider seam, the only per-provider surface in the HTTP-agentic runtime. The core owns
+// request shaping, streaming, the tool loop, abort and StreamEvent emission; the provider owns
+// base URL, auth, chat/probe/list endpoints and wire quirks.
 
 import type { NormalizedRequest } from '../request'
 import type { NormalizedDelta, StreamState } from '../stream'
@@ -27,15 +26,13 @@ export interface HttpProvider {
   parseStreamChunk(raw: string, state: StreamState): NormalizedDelta
   /** Per-model capability probe (native `tools[]` support). */
   probeModel(model: string): Promise<ModelCapabilities>
-  /** List selectable models from the provider catalog. */
   listModels(): Promise<ModelInfo[]>
   /** Drop any cached catalog so the next probe/list hits the network. */
   invalidateCatalog?(): void
   /**
-   * An upstream rejected native tool calling for `model` despite the catalog
-   * advertising it. Adjust routing (e.g. pin to other upstreams) and resolve
-   * true when re-sending the same request may succeed; false to give up (the
-   * session then drops to the marker grammar).
+   * An upstream rejected native tools for `model` despite the catalog advertising them. Adjust
+   * routing (e.g. pin to other upstreams) and resolve true if re-sending may succeed; false gives
+   * up, and the session drops to the marker grammar.
    */
   recoverToolRejection?(model: string, err: ProviderHttpError): Promise<boolean>
 }

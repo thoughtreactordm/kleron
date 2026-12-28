@@ -1,6 +1,5 @@
 <template>
   <div class="max-h-80 w-80 overflow-auto p-3">
-    <!-- Header -->
     <div class="mb-2 flex items-center gap-2">
       <UIcon
         :name="typeIcon"
@@ -29,7 +28,6 @@
       </UTooltip>
     </div>
 
-    <!-- Summary -->
     <p
       v-if="card.summary"
       class="mb-2 text-xs text-muted leading-relaxed"
@@ -37,7 +35,6 @@
       {{ card.summary }}
     </p>
 
-    <!-- Element screenshot -->
     <div
       v-if="screenshotUrl"
       class="mb-2 rounded-md border border-default overflow-hidden"
@@ -49,7 +46,6 @@
       />
     </div>
 
-    <!-- Image content -->
     <div
       v-if="imageUrl"
       class="rounded-md border border-default overflow-hidden"
@@ -61,7 +57,6 @@
       />
     </div>
 
-    <!-- Text/code content -->
     <div
       v-else-if="contentText"
       class="rounded-md border border-default overflow-hidden"

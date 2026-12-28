@@ -88,12 +88,9 @@ export interface AgentSelectorTrailingMeta {
   available: boolean
   unavailableHint?: string
   /**
-   * Non-blocking degraded-health hint (e.g. Antigravity discovery falling back
-   * to a seed catalog, or a version gate). Unlike `unavailableHint` this does
-   * NOT imply `available: false` — the agent may still work, it's just
-   * unverified. It takes the trailing icon slot instead of the selected
-   * checkmark when both would otherwise apply; selection is still visible via
-   * the row's own `active` highlighting in the command palette.
+   * Non-blocking degraded-health hint (e.g. Antigravity discovery falling back to a seed catalog,
+   * or a version gate). Unlike `unavailableHint`, it does NOT imply `available: false`; the agent
+   * may still work, just unverified. It takes the trailing icon slot instead of the checkmark.
    */
   healthHint?: string
 }

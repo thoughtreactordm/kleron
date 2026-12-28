@@ -1,4 +1,4 @@
-// Conversation create, load, rename, pin, delete and switch (WS47-6).
+// Conversation create, load, rename, pin, delete and switch.
 
 import type {
   ChatScope,
@@ -59,7 +59,6 @@ export function createConversations(c: ConversationsContext) {
     unfocus
   } = c
 
-  // ── Conversation persistence ────────────────────────────────────────────
   async function ensureConversation(firstMessageText: string): Promise<string> {
     if (_currentConvId.value) return _currentConvId.value
 
@@ -73,10 +72,9 @@ export function createConversations(c: ConversationsContext) {
     const focus =
       scope === 'hub' ? _hubConvId : toRef(spaceSlotsByChat.for(shownSpaceId.value), 'focus')
 
-    // Pin the working directory at creation: a composer override on the draft
-    // wins, else the live default (active repo per chat.defaultCwd; none in the
-    // Hub). Persisted so a later Picker switch never redirects this
-    // conversation (WS19-14).
+    // Pin the working directory at creation: a composer override on the draft wins, else the live
+    // default (active repo per chat.defaultCwd; none in the Hub). Persisted so a later Picker
+    // switch never redirects this conversation.
     const pinnedCwd = draft.cwd ?? (scope === 'hub' ? null : resolveDefaultCwd())
     draft.cwd = pinnedCwd
 
@@ -92,10 +90,9 @@ export function createConversations(c: ConversationsContext) {
     )
     if (scope === 'hub') hubConvIds.add(id)
 
-    // Adopt the draft thread (any messages already sent) as this conversation's
-    // state by re-keying it, then start a fresh draft for the next new chat.
-    // Memory is authoritative here (it may hold not-yet-persisted messages), so
-    // mark it hydrated to keep a later hydrate from clobbering it with the DB.
+    // Adopt the draft thread, including messages already sent, by re-keying its state, then start
+    // a fresh draft. Memory is authoritative here (it may hold unsaved messages), so mark it
+    // hydrated or a later hydrate would overwrite it with the DB.
     draft.hydrated = true
     convStates.set(id, draft)
     convStates.set(DRAFT_KEY, newConversationState())
@@ -133,21 +130,18 @@ export function createConversations(c: ConversationsContext) {
       /** Seed the brand-keyed resume slots, e.g. a session to fork (see `resumeSessionFor`). */
       sessionIds?: Record<string, string>
       /**
-       * Create it in this live space, shown or not, instead of the shown one: a
-       * Hub dispatch (spec-hub H35). Pass its `cwd` too, since the default is
-       * the shown space's.
+       * Create it in this live space, shown or not, instead of the shown one: a Hub dispatch. Pass
+       * its `cwd` too, since the default is the shown space's.
        */
       spaceId?: SpaceId
-      /** Create it in the Hub's db, with no pinned cwd: a Familiar's thread (spec-familiar-squad R25). */
+      /** Create it in the Hub's db, with no pinned cwd: a Familiar's thread. */
       hub?: boolean
       origin?: ConversationOrigin
       /** Keep `title` as given: auto-titling leaves it alone. */
       fixedTitle?: boolean
-      /** Optional chat group id (WS57-1). */
       groupId?: string | null
-      /** Parent conversation id for handoffs/spin-offs (WS65-1). */
+      /** Parent conversation id for handoffs and spin-offs. */
       handoffFromId?: string | null
-      /** Element-level spin-off provenance metadata (WS65-1). */
       spinOffSource?: ChatSpinOffSource | null
     } = {}
   ): Promise<string> {
@@ -222,12 +216,9 @@ export function createConversations(c: ConversationsContext) {
   }
 
   /**
-   * Threads left open across a PM-root change. Their rows stay in the old root's
-   * chat.db and main keeps routing their writes there, but while they are open
-   * their summaries stay in the list: the tab title, header, rename, pin, the
-   * per-message summary patch and PanelHost's re-add check all look them up
-   * there. Once a thread is no longer held, the next reload drops it and it is
-   * found under its own root again.
+   * Threads open across a PM-root change keep their rows in the old root's chat.db, and main
+   * routes their writes there. While open, their summaries stay in the list, since the tab title,
+   * rename and pin look them up there. The next reload after they close drops them.
    */
   const carriedOverIds = new Set<string>()
 
@@ -243,7 +234,6 @@ export function createConversations(c: ConversationsContext) {
     return [...fetched, ...current.filter((c) => carriedOverIds.has(c.id))]
   }
 
-  /** Fetch one db's summaries, pruning it to `chat.maxConversations` first. */
   async function fetchSummaries(scope: ChatScope): Promise<ConversationSummary[]> {
     const fetched = await window.api.chatListConversationSummaries(scope)
     const maxConversations = settingsStore.get('chat.maxConversations') as number
@@ -340,7 +330,6 @@ export function createConversations(c: ConversationsContext) {
   async function deleteConversation(conversationId: string): Promise<void> {
     const callEpoch = spaceEpochNow()
     const hadLocalConv = convStates.has(conversationId) || summaryOf(conversationId) !== undefined
-    // Tear down any live stream/terminal session for this conversation.
     const state = convStates.get(conversationId)
     if (state) {
       if (state.activeTerminalId) {
@@ -363,10 +352,9 @@ export function createConversations(c: ConversationsContext) {
     // store and the HUD timer keeps ticking from it under a fresh chat.
     useUsageStore().clearForConversation(conversationId)
 
-    // Deleting the chat zone's own conversation closes its panel, which is the
-    // one layout event that can hand the zone role (history sidebar) to another
-    // group — see chatZoneTrace.ts. Record the delete before anything moves.
-    // The layout store traces it (its listener runs synchronously, here).
+    // Deleting the chat zone's own conversation closes its panel, which can hand the zone role to
+    // another group (see chatZoneTrace.ts). Record the delete before anything moves; the layout
+    // store's listener runs synchronously here.
     emitAppEvent('chat:conversation-deleting', {
       convId: conversationId,
       wasFocused: conversationId === _currentConvId.value
@@ -392,7 +380,6 @@ export function createConversations(c: ConversationsContext) {
     await emitAppEvent('chat:conversation-deleted', { convId: conversationId })
   }
 
-  /** Set of conversation IDs that currently have active streams or persistent sessions. */
   const streamingConversationIds = computed(() => {
     const ids = new Set<string>()
     for (const [key, state] of convStates) {
@@ -415,10 +402,8 @@ export function createConversations(c: ConversationsContext) {
     _currentConvId.value = conversationId
     notifyScroll()
     rememberFocus(conversationId)
-    // A focus flip during the await (going to the Hub from a space) sweeps
-    // `evictStaleConversations` before this target is anyone's focus, so a
-    // thread only a popover had loaded can be dropped mid-switch. Now that it
-    // is focused it's safe from the sweep: load it again if it went.
+    // A focus flip during the await can let `evictStaleConversations` drop a thread only a popover
+    // had loaded. Once focused it is safe from the sweep, so load it again if it went.
     if (!convStates.get(conversationId)?.hydrated) await hydrateConversation(conversationId)
   }
 

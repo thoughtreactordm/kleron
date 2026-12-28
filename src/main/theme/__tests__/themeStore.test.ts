@@ -216,7 +216,6 @@ describe('themeStore', () => {
     expect(updated?.customCss).toBe('/* v2 */')
     expect(cssEvents.at(-1)).toEqual({ id: 'styled', path: cssPath, css: '/* v2 */' })
 
-    // Oversized CSS edit should emit an error and leave the saved JSON untouched.
     await fs.writeFile(cssPath, 'a'.repeat(MAX_THEME_CSS_BYTES + 1), 'utf8')
     await store.syncCssFromDisk(filename)
     expect(cssEvents.at(-1)?.css).toBeNull()

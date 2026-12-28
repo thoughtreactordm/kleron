@@ -2,14 +2,12 @@ import { describe, expect, it, vi } from 'vitest'
 import type { StreamEvent } from '../../../shared/streamEvents'
 import { buildEditSliceDiff } from '../../../shared/editSliceDiff'
 
-// The parser module's only Electron-bound import is `broadcast` (used by the
-// manager class, not AgentParser). Stub it so importing the module stays
-// Electron-free ([[vitest-no-electron-stub]]).
+// The parser module's only Electron-bound import is `broadcast` (used by the manager class, not
+// AgentParser). Stub it so importing the module stays Electron-free.
 vi.mock('../windowBroadcast', () => ({ broadcast: () => {}, onBroadcast: () => () => {} }))
 
 const { CursorStreamParser: AgentParser } = await import('../CursorStreamParser')
 
-/** Drive an AgentParser with raw NDJSON frames and collect every StreamEvent. */
 function run(frames: object[]): StreamEvent[] {
   const events: StreamEvent[] = []
   const parser = new AgentParser(
@@ -23,11 +21,8 @@ function run(frames: object[]): StreamEvent[] {
   return events
 }
 
-// ---------------------------------------------------------------------------
-// Captured verbatim from `cursor-agent -p --output-format stream-json`
-// (cursor-agent editing / creating a file). Do not hand-edit — these are the
-// real frame shapes the parser must handle.
-// ---------------------------------------------------------------------------
+// Captured verbatim from `cursor-agent -p --output-format stream-json` (editing and creating a
+// file). Do not hand-edit: these are the real frame shapes the parser must handle.
 
 const EDIT_STARTED = {
   type: 'tool_call',
@@ -129,7 +124,6 @@ describe('AgentParser — Cursor file edits → inline diff slices (WS16-13)', (
     // Exactly one file-edit is emitted, from the completed frame.
     const edits = events.filter((e) => e.type === 'agent:file-edit')
     expect(edits).toHaveLength(1)
-    // No orphan tool-result for the edit (it's replaced by the file-edit).
     expect(events.map((e) => e.type)).not.toContain('agent:tool-result')
   })
 
@@ -176,7 +170,7 @@ describe('AgentParser — Cursor file edits → inline diff slices (WS16-13)', (
   })
 })
 
-// Shapes from a gated Familiar run on Cursor 2026.10.22 (WS31-82).
+// Shapes from a gated Familiar run on Cursor 2026.10.22.
 const completed = (key: string, result: object): object => ({
   type: 'tool_call',
   subtype: 'completed',

@@ -1,18 +1,6 @@
-// =============================================================================
-// Phase X — Preview Mode — Insights IPC handlers (WS-E)
-// =============================================================================
-// Registers the `preview:insights:*` channels that control the InsightsBridge
-// lifecycle (enable/disable CDP domains) from the renderer.
-//
-// Push events (preview:insights:event, preview:insights:event:update) are
-// emitted directly by InsightsBridge — they don't need handler registration
-// here because they flow main → renderer only.
-//
-//   preview:insights:enable   — request → void
-//   preview:insights:disable  — request → void
-//
-// Reference: WS-E — Insights Strip §Architecture (InsightsBridge).
-// =============================================================================
+// Registers the `preview:insights:*` enable and disable channels that control the InsightsBridge's
+// CDP domains. Push events (`preview:insights:event`, `preview:insights:event:update`) come
+// straight from InsightsBridge, so they need no handler here.
 
 import { ipcMain } from 'electron'
 import {
@@ -28,10 +16,6 @@ import {
 import { getInsightsBridge } from '../preview/InsightsBridge'
 import { highlightA11yTarget, runA11yAudit } from '../preview/a11yAudit'
 import { toPreviewError } from '../preview/cdp-wrappers'
-
-// -----------------------------------------------------------------------------
-// Envelope helper (same pattern as previewInspectorIpc)
-// -----------------------------------------------------------------------------
 
 async function runEnvelope<TReq, TRes>(
   channel: string,
@@ -54,10 +38,6 @@ async function runEnvelope<TReq, TRes>(
     }
   }
 }
-
-// -----------------------------------------------------------------------------
-// Registration
-// -----------------------------------------------------------------------------
 
 let registered = false
 

@@ -1,12 +1,7 @@
 // @vitest-environment node
-//
-// Preload contract tests (WS47-1, spec-codebase-hardening D10). The compiler
-// already ties each side to src/shared/ipc/contract.ts: main registers through
-// `handleIpc`/`onIpcMessage`/`handleSyncIpc`, and the preload domains call
-// `invokeIpc`/`sendIpc`/`onIpc`/`sendSyncIpc`. These tests check what types
-// can't: every contract channel is registered in main exactly once and reached
-// from `window.api`, each method forwards its arguments onto the wire, and
-// each method hands main's result back unchanged.
+// Preload contract tests. Types tie each side to `src/shared/ipc/contract.ts`; these check the
+// rest: every contract channel is registered in main exactly once and reached from `window.api`,
+// each method forwards its arguments onto the wire, and each returns main's result unchanged.
 import path from 'path'
 import ts from 'typescript'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
@@ -56,7 +51,6 @@ vi.mock('electron', () => ({
 const ROOT = path.resolve(__dirname, '../../..')
 const CONTRACT = path.join(ROOT, 'src/shared/ipc/contract.ts')
 
-/** Map name → channels, read from the contract's interfaces. */
 function contractChannels(program: ts.Program): Record<string, Set<string>> {
   const sf = program.getSourceFile(CONTRACT)!
   const out: Record<string, Set<string>> = {}
@@ -69,7 +63,6 @@ function contractChannels(program: ts.Program): Record<string, Set<string>> {
   return out
 }
 
-/** Every channel main registers through the typed wrappers, by wrapper. */
 function mainRegistrations(program: ts.Program): Record<string, string[]> {
   const checker = program.getTypeChecker()
   const out: Record<string, string[]> = { handleIpc: [], onIpcMessage: [], handleSyncIpc: [] }

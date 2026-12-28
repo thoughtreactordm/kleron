@@ -20,7 +20,6 @@ describe('svgMask', () => {
 
     expect(masked).not.toContain('data-icon-plate')
     expect(masked).not.toContain('filter="url(#mark-shadow)"')
-    // Only the two hex mark paths remain outside <defs>
     const doc = new DOMParser().parseFromString(masked, 'image/svg+xml')
     for (const defs of doc.querySelectorAll('defs')) defs.remove()
     expect(doc.querySelectorAll('circle, ellipse, rect')).toHaveLength(0)

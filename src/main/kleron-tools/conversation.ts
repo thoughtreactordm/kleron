@@ -1,36 +1,41 @@
-// conversation.ts — conversation-scoped module state (the bound card, the task
-// counter) and the nudges appended to successful tool results.
+// Conversation-scoped module state (the bound card and the task counter) and the nudges appended
+// to successful tool results.
 
 import { clearPreviewGrants, hasAnyPreviewGrant } from '../preview/previewGrants'
 import { broadcastPreviewControl } from '../preview/previewAgentControl'
 import { delegateJobService } from '../services/delegate'
 import { earlierJobsLine } from '../services/delegate/jobSummary'
 import { getBindingForConversation } from '../services/TaskWorktreeService'
+import { SHELL_CHECKS_NUDGE } from '../../shared/checks'
 import type { KanbanCard } from '../../shared/kanban'
 import { boundRoot, kanbanFor, toolRoot, type KleronTool, type KleronToolContext } from './core'
 import { safeBool } from './gate'
 import { readyPreviewSession } from './preview'
 
-/** The context fields the card-binding lookups need. */
 type CardCtx = Pick<KleronToolContext, 'conversationId' | 'projectRoot' | 'spaceRoot'>
-
-// ── Card-binding + nudge + task counters (conversation-scoped module state) ──
 
 /**
  * taskId of the card a conversation is working, once resolved (stable for the
  * session). kanban_assign_to_me / kanban_unassign update it directly.
  */
 export const boundTaskIdCache = new Map<string, string>()
+
+/** Drop any cached binding pointing at `taskId` (or for `conversationId`). */
+export function invalidateBoundTaskCache(taskId: string, conversationId?: string | null): void {
+  if (conversationId) boundTaskIdCache.delete(conversationId)
+  for (const [convId, boundId] of boundTaskIdCache) {
+    if (boundId === taskId) boundTaskIdCache.delete(convId)
+  }
+}
 /** Sequential task ids per conversation — mirrors "the Nth TaskCreate is id N". */
 const taskCounters = new Map<string, number>()
 
-/** Drop a conversation's cached binding + task counter (on revoke / session end). */
 export function clearKleronToolConversation(conversationId: string): void {
   boundTaskIdCache.delete(conversationId)
   taskCounters.delete(conversationId)
   delegateJobService.sessionEnded(conversationId)
-  // Tell the renderer when this drops a live grant, or a cleared chat leaves
-  // "An agent is controlling this preview" up (WS18-7 B9).
+  // Tells the renderer when this drops a live grant, or a cleared chat leaves "An agent is
+  // controlling this preview" up.
   const hadPreviewControl = hasAnyPreviewGrant(conversationId)
   clearPreviewGrants(conversationId)
   if (hadPreviewControl) broadcastPreviewControl(conversationId)
@@ -43,11 +48,9 @@ export function nextTaskId(conversationId: string): number {
 }
 
 /**
- * Resolve the kanban card a chat is working, via the D1 card↔worktree binding
- * (keyed by conversationId) in the session's project. Cached once found — the
- * taskId mapping is stable for the session (the card's *status* is not, so
- * callers re-read the card). Returns null for non-task chats; retries until a
- * binding exists.
+ * Resolves the card a chat is working through its card-to-worktree binding in the session's
+ * project. Cached once found, since the taskId is stable but the card's status is not; returns
+ * null for non-task chats and retries until a binding exists.
  */
 export function resolveBoundTaskId(ctx: CardCtx): string | null {
   const cached = boundTaskIdCache.get(ctx.conversationId)
@@ -77,11 +80,9 @@ export async function boundCard(ctx: CardCtx): Promise<KanbanCard | null> {
 }
 
 /**
- * A one-line lifecycle reminder for the bound card, keyed off its current status.
- * Piggybacks on tool results the agent already reads (board/card reads, progress
- * notes) so the kickoff lifecycle rules stay salient as the transcript grows.
- * Null for non-task chats and terminal (done) states. Consumed by the adapters,
- * which append it to a successful result for tools flagged `appendNudge`.
+ * A one-line lifecycle reminder for the bound card, keyed off its status, so the kickoff rules
+ * stay salient on reads the agent already makes. Null for non-task chats and terminal (done)
+ * states. Adapters append it to a successful result for tools flagged `appendNudge`.
  */
 export async function lifecycleNudge(ctx: CardCtx): Promise<string | null> {
   const card = await boundCard(ctx)
@@ -96,7 +97,8 @@ export async function lifecycleNudge(ctx: CardCtx): Promise<string | null> {
       return (
         `You're working card ${ref} ("${card.title}"). When your branch is pushed, call ` +
         `kleron_task_in_review to move it to In Review — never set it Done yourself. ` +
-        `If you get stuck, call kleron_task_blocked with a reason.`
+        `If you get stuck, call kleron_task_blocked with a reason.\n` +
+        SHELL_CHECKS_NUDGE
       )
     case 'in-review':
       return `Card ${ref} is In Review awaiting human sign-off — no further board action needed.`
@@ -105,7 +107,8 @@ export async function lifecycleNudge(ctx: CardCtx): Promise<string | null> {
     default:
       return (
         `Heads up: you're working card ${ref} ("${card.title}") but it's still in ` +
-        `"${card.status}". Move it to In Progress with kleron_kanban_move_card while you work it.`
+        `"${card.status}". Move it to In Progress with kleron_kanban_move_card while you work it.\n` +
+        SHELL_CHECKS_NUDGE
       )
   }
 }
@@ -133,13 +136,9 @@ export async function nudgeBlocks(tool: KleronTool, ctx: CardCtx): Promise<strin
 }
 
 /**
- * Self-review reminder (WS18-5): when a live preview is running and agents are
- * allowed to drive it, nudge toward verifying user-visible changes rather than
- * asserting them. Rides the same `appendNudge` results the lifecycle nudge does
- * — the progress notes and board reads the agent already makes — so the loop
- * stays discoverable without a second prompt-injection path. Null when preview
- * control is off (the tools aren't advertised → no broken half-state) or nothing
- * is live.
+ * Nudges the agent to verify user-visible changes in a live preview rather than assert them. Rides
+ * the `appendNudge` results it already reads, so there is no second prompt path. Null when preview
+ * control is off (tools not advertised) or nothing is live.
  */
 export function previewNudge(): string | null {
   if (!safeBool('agents.preview.control', true)) return null

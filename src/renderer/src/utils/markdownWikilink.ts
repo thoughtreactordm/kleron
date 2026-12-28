@@ -1,26 +1,13 @@
-// ---------------------------------------------------------------------------
-// markdown-it wikilink plugin (B2)
-// ---------------------------------------------------------------------------
-// Renders Obsidian-style `[[target]]` / `[[target#heading]]` / `[[target|alias]]`
-// links as interactive spans carrying data attributes the read view delegates
-// click handling off of. Resolution for STYLING (resolved-wiki / resolved-card /
-// broken) is synchronous and pure: a markdown-it renderer rule must not await,
-// so the resolver is threaded through markdown-it's `env` (mirroring how
-// `markdownFileRef.ts` carries link-depth state). For AUTHORITATIVE navigation
-// (which needs the on-disk path + collision handling) the view calls
-// `window.api.wikiResolveLink(target)` at click time — never here.
-//
-// The wikilink syntax is NEVER re-derived locally: the regex source lives in
-// `@shared/wiki` and is the single source of truth shared with the watcher and
-// MCP tools.
-// ---------------------------------------------------------------------------
+// Renders [[target]], [[target#heading]] and [[target|alias]] as spans with data-wikilink
+// attributes. Styling resolves synchronously through env, since a renderer rule can't await.
+// Navigation calls window.api.wikiResolveLink at click time, never here. The syntax comes only
+// from @shared/wiki.
 
 import type MarkdownIt from 'markdown-it'
 import { WIKILINK_PATTERN } from '@shared/wiki'
 import type { WikiNodeKind } from '@shared/wiki'
 import type { OpenIntent } from './auxOpen'
 
-/** Styling state for a wikilink span at render time. */
 export type WikilinkStyle = WikiNodeKind | 'broken' | 'unknown'
 
 /** Synchronous render-time resolver: target → styling state. */
@@ -31,7 +18,7 @@ export interface WikilinkClickMeta {
   heading?: string
   /** Ctrl/Cmd held: open in a new tab. */
   ctrlKey: boolean
-  /** Set for a middle-click (Q5): reuse a panel, or open a new one with Shift. */
+  /** Set for a middle-click: reuse a panel, or open a new one with Shift. */
   aux?: OpenIntent
 }
 

@@ -129,7 +129,6 @@ describe('formatWorkstreamStatusSummary', () => {
     )
     expect(md).toContain('**Progress:** 1/4 done · Ticket: In Progress')
 
-    // Wave order: Wave 1 -> Wave 2 -> Unassigned wave
     const wave1Idx = md.indexOf('### Wave 1')
     const wave2Idx = md.indexOf('### Wave 2')
     const unassignedIdx = md.indexOf('### Unassigned wave')
@@ -137,13 +136,11 @@ describe('formatWorkstreamStatusSummary', () => {
     expect(wave2Idx).toBeGreaterThan(wave1Idx)
     expect(unassignedIdx).toBeGreaterThan(wave2Idx)
 
-    // Within Wave 1: Done before In Review
     const doneIdx = md.indexOf('#### Done', wave1Idx)
     const reviewIdx = md.indexOf('#### In Review', wave1Idx)
     expect(doneIdx).toBeGreaterThan(wave1Idx)
     expect(reviewIdx).toBeGreaterThan(doneIdx)
 
-    // Bullet details: checkbox, id, ticketKey, repo, clickable PR links
     expect(md).toContain(
       '- [x] **WS50-1** API cursor endpoint · `api` · [#412](https://github.com/acme/api/pull/412)'
     )

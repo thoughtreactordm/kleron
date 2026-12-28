@@ -64,10 +64,9 @@ watch(
   { immediate: true }
 )
 
-// The history sidebar rides on the chat-zone role. Trace every hand-over from
-// the panel's own point of view, so the diagnostics log names the panel (and
-// the group it sits in) that gained or lost the sidebar — the symptom the
-// `chat-zone` sync entries explain.
+// The history sidebar rides on the chat-zone role. Trace every hand-over from this panel's point
+// of view, so the diagnostics log names the panel (and the group it sits in) that gained or lost
+// the sidebar, the symptom the `chat-zone` sync entries explain.
 watch(
   isChatZone,
   (now, before) => {

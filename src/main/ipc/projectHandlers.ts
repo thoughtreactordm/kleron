@@ -1,4 +1,3 @@
-// Project IPC — space lifecycle channels, workspace folder mutations, and folder/workspace dialogs.
 import { app, dialog } from 'electron'
 import { sameLocalPath } from '@shared/platform'
 import { findSpaceIcon } from '../services/spaceIcon'

@@ -1,12 +1,10 @@
 <template>
-  <!-- Inline quick-reply action chips for open Familiar asks in a thread
-       (spec-familiar-conversational-feed CF5). Disappears automatically once
-       the ask is resolved via squadStatus.actOnAsk / actOnAsks. -->
+  <!-- Inline quick-reply action chips for open Familiar asks in a thread. They disappear once the
+       ask is resolved via `squadStatus.actOnAsk` / `actOnAsks`. -->
   <div
     v-if="asks.length"
     class="flex flex-col gap-1.5 pt-0.5"
   >
-    <!-- Compact detail preview for single asks -->
     <template v-if="single">
       <blockquote
         v-if="quote"
@@ -34,9 +32,7 @@
       </p>
     </template>
 
-    <!-- Action chips -->
     <div class="flex flex-wrap items-center gap-1.5">
-      <!-- Coalesced batch of asks -->
       <template v-if="batchCopy">
         <UButton
           :icon="batchCopy.doIcon"
@@ -59,7 +55,6 @@
         />
       </template>
 
-      <!-- Single ask chips -->
       <template v-else-if="single">
         <template v-if="single.ask.kind === 'post'">
           <UButton

@@ -3,10 +3,9 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 /**
- * True when `candidate` (absolute or relative to `root`) resolves inside
- * `root`. Case-insensitive on win32. Purely lexical: the cheap check behind
- * `.kleronignore` matching, and the read-side check for delegate file tools.
- * Anything that writes should use `isRealPathWithinRoot` as well.
+ * Lexical check that `candidate` (absolute or relative to `root`) resolves inside `root`,
+ * case-insensitive on win32. Behind `.kleronignore` matching and delegate read checks. Writers
+ * should also use `isRealPathWithinRoot`.
  */
 export function isWithinProjectRoot(root: string, candidate: string): boolean {
   if (!candidate.trim()) return true
@@ -24,13 +23,9 @@ export function isWithinProjectRoot(root: string, candidate: string): boolean {
 const MAX_LINK_HOPS = 40
 
 /**
- * The real path of `p` with symlinks and junctions resolved. A path that does
- * not exist yet (a file about to be written) resolves through its nearest
- * existing ancestor, with the missing tail re-appended.
- *
- * A dangling link is followed, not treated as missing: writing through
- * `link -> /outside/new.txt` creates `/outside/new.txt`, so that is where it
- * resolves. A link loop resolves to `null`, which callers treat as outside.
+ * Real path of `p` with symlinks and junctions resolved. A missing path resolves through its
+ * nearest existing ancestor. A dangling link resolves to its target, since writing through the link
+ * creates it there. A link loop returns `null`, which callers treat as outside.
  */
 export function realpathOrAncestor(p: string): string | null {
   // With Electron's asar shim disabled, so neither `fs.realpathSync.native`
@@ -44,7 +39,6 @@ export function realpathOrAncestor(p: string): string | null {
       try {
         return path.join(fs.realpathSync.native(current), ...missing.reverse())
       } catch {
-        // Missing, or a link whose target is missing: follow a link one hop.
         const target = readLinkOrNull(current)
         if (target !== null) {
           if (++hops > MAX_LINK_HOPS) return null
@@ -70,18 +64,9 @@ function readLinkOrNull(p: string): string | null {
 }
 
 /**
- * Run `fn` with Electron's asar `fs` patching disabled, restoring the previous
- * value afterwards.
- *
- * Use this around code that STATS arbitrary project paths. A stat of a `.asar`
- * path is what pins the archive (see the note in projectIgnore.ts); with the
- * shim off, the same call reports the archive as the plain file it is on disk
- * and opens nothing.
- *
- * Deliberately narrow and synchronous: `process.noAsar` is process-global, so
- * holding it across an `await` would expose unrelated main-process code — the
- * language-server loader reading out of Kleron's own `app.asar`, for one — to a
- * window where its reads fail.
+ * Runs `fn` with Electron's asar `fs` patching off, then restores it. Wrap code that stats project
+ * paths, since a stat of a `.asar` pins the archive. Keep it synchronous: `process.noAsar` is
+ * process-global, so holding it across an `await` breaks other main-process reads.
  */
 export function withoutAsar<T>(fn: () => T): T {
   const previous = process.noAsar
@@ -109,10 +94,9 @@ export function isRealPathWithinRoot(root: string, candidate: string): boolean {
 const loggedLinkReads = new Set<string>()
 
 /**
- * The read-side check for delegate file tools: inside on either the lexical or
- * the real path. Lenient on purpose, so a worktree's junctioned `node_modules`
- * stays readable. A read that passes only lexically goes through a link that
- * leaves the root, so it is logged once per path for review.
+ * Read-side check for delegate file tools: inside on either the lexical or the real path, so a
+ * worktree's junctioned `node_modules` stays readable. A read that passes only lexically goes
+ * through a link leaving the root, so it is logged once per path.
  */
 export function isReadableWithinRoot(root: string, candidate: string): boolean {
   const real = isRealPathWithinRoot(root, candidate)

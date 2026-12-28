@@ -1,4 +1,3 @@
-// PreviewServerLifecycle — preview dev-server spawn, mount, and session-cap lifecycle.
 import path from 'node:path'
 import { sameLocalPath } from '@shared/platform'
 import { isWithinProjectRoot } from '../util/pathConfinement'
@@ -287,10 +286,9 @@ export class PreviewServerLifecycle {
   }
 
   /**
-   * Idempotent: window close and before-quit can fire back to back, and `stopping` makes the
-   * teardown run once.
-   * The order matters: stop the capture loop, release the run, dispose the view, kill the dev
-   * server, then broadcast `stopped`.
+   * Idempotent: window close and before-quit can fire back to back, and stopping makes teardown
+   * run once. Order matters: stop the capture loop, release the run, dispose the view, kill the
+   * dev server, then broadcast stopped.
    */
   async stop(sessionId: string): Promise<void> {
     const record = this.records.get(sessionId)
@@ -475,9 +473,8 @@ export class PreviewServerLifecycle {
   }
 
   /**
-   * Only `dev-server` sessions count toward the cap, on either side. A `static` session owns no
-   * server, and nothing wakes a slept one, so counting them left open artifact panels blank for
-   * good.
+   * Only dev-server sessions count toward the cap, on either side. A static session owns no server
+   * and nothing wakes a slept one, so counting it left open artifact panels blank for good.
    */
   private async enforceSessionCap(excludeSessionId?: string): Promise<void> {
     const cap = 1

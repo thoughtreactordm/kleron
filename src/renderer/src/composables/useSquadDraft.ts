@@ -1,6 +1,5 @@
-// The first-run card's choices (spec-familiar-squad U10, U12): which Familiars
-// start on and the weekly allowance, held until "Start the squad". The
-// onboarding step and the Hub's Activate Familiars modal each hold one.
+// The first-run card's choices: which Familiars start on and the weekly allowance, held until
+// "Start the squad". The onboarding step and the Hub's Activate Familiars modal each hold one.
 // Nothing is written before start(), so "Not now" leaves everything as it was.
 import { computed, ref, type ComputedRef } from 'vue'
 import type { FamiliarId, SquadListEntry } from '@shared/familiar/squad'
@@ -14,7 +13,7 @@ export interface SquadDraft {
   loaded: ComputedRef<boolean>
   isOn: (familiar: FamiliarId) => boolean
   setOn: (familiar: FamiliarId, on: boolean) => void
-  /** Switching this one on would pass the domain cap (R7). */
+  /** Switching this one on would pass the domain cap. */
   atCap: (familiar: FamiliarId) => boolean
   allowance: ComputedRef<number>
   setAllowance: (usd: number) => void

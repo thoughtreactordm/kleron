@@ -13,14 +13,9 @@ import {
   workspaceMode
 } from '../layout'
 
-// ---------------------------------------------------------------------------
-// 2026-10-09 edge-rail placement rule: an edge rail holds only what a preset
-// seeded there (Explorer, Agents, Git) plus what the user placed there
-// deliberately — a rail's own `+` picker, or a drag. Every programmatic open
-// must land in the main grid instead. This fixture mirrors the bug report
-// exactly: an ACTIVE left rail seeded like a built-in preset, plus one
-// ordinary main-grid group.
-// ---------------------------------------------------------------------------
+// Edge rails hold only what a preset seeded (Explorer, Agents, Git) plus what the user placed
+// there with a rail's `+` or a drag. Every programmatic open must land in the main grid. The
+// fixture is an active left rail seeded like a preset, plus one main-grid group.
 
 interface FakeGroup {
   api: {
@@ -77,14 +72,9 @@ function makeEdgeApi(id: string): {
 }
 
 /**
- * An active left rail seeded like a preset would (Explorer, Agents, Git) plus
- * one main-grid group (Terminal) — the exact shape from the bug report. `omit`
- * drops the occupant that collides with the kind under test and swaps in a
- * neutral filler, so each kind in `KINDS` exercises the same "not yet open"
- * add path instead of the unrelated focus-if-open branch (in Orchestration,
- * explorer and agents are rail-seeded and covered by the preset-reopen suite
- * instead). `noGrid` drops the main-grid group entirely, for the root-fallback
- * case.
+ * An active left rail seeded like a preset (Explorer, Agents, Git) plus one main-grid group, as in
+ * the bug report. `omit` swaps the kind under test's occupant for a neutral filler, so the add
+ * path runs rather than focus-if-open. `noGrid` drops the main-grid group.
  */
 function makeFakeApi(opts?: { omit?: string; noGrid?: boolean }): {
   api: DockviewApi
@@ -134,9 +124,8 @@ function makeFakeApi(opts?: { omit?: string; noGrid?: boolean }): {
         target = allPanels().find((p) => p.id === call.position!.referencePanel)?.group
       }
       if (!target) {
-        // Faithful to Dockview: an unpositioned add goes to the ACTIVE group,
-        // which in this fixture is the rail. (This is what put Prose into the
-        // rail on alpha13 when the main grid was empty.)
+        // Faithful to Dockview: an unpositioned add goes to the ACTIVE group, which in this
+        // fixture is the rail. This is how Prose landed in the rail when the main grid was empty.
         target = rail
       } else if (!groups.includes(target)) {
         groups.push(target)
@@ -178,11 +167,9 @@ function makeFakeApi(opts?: { omit?: string; noGrid?: boolean }): {
 }
 
 /**
- * Assert that a recorded `addPanel` position lands in the main grid — whichever
- * shape won: tabbed/split directly off the grid group, split off a panel that
- * itself lives in the grid group, or tabbed into a grid group the ladder opened
- * itself when none existed. An unpositioned add is always a failure: Dockview
- * would send it to the active group, the rail.
+ * Asserts a recorded `addPanel` position lands in the main grid: off the grid group, off a
+ * grid-resident panel, or in a grid group the ladder opened. An unpositioned add always fails,
+ * since Dockview sends it to the active group, the rail.
  */
 function expectLandsInGrid(
   api: DockviewApi,
@@ -290,10 +277,9 @@ describe('edge-rail placement — programmatic opens stay in the main grid', () 
   })
 
   it('a rail-only dock opens a fresh main-grid group for the panel, never the active rail (alpha13 Prose regression)', () => {
-    // 2026-10-10 on alpha13: Editor Mode, every main-grid panel closed, a
-    // markdown click from the Explorer rail put Prose INTO the rail. The old
-    // step 4 returned no position and Dockview sent the add to the active
-    // group, which was the rail.
+    // With Editor Mode on and every main-grid panel closed, a markdown click from the Explorer
+    // rail put Prose into the rail. The old fallback returned no position, so Dockview sent the
+    // add to the active group, the rail.
     const { api, rail, adds } = makeFakeApi({ noGrid: true })
     dockviewApi.value = api
     allow(PANEL_METADATA.prose)

@@ -62,7 +62,6 @@ async function runAll() {
     )
   )
 
-  // Replay captured output in check order.
   for (const r of results) {
     if (r.stdout.trim() || r.stderr.trim()) {
       console.error(`\n--- ${r.name} ---\n`)

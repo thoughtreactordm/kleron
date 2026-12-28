@@ -72,7 +72,6 @@
             size="sm"
           />
         </div>
-        <!-- Vivi speaking -->
         <div
           v-else-if="item.kind === 'vivi'"
           class="flex max-w-2xl gap-2.5"
@@ -84,7 +83,6 @@
           />
           <div class="rounded-lg bg-elevated px-3 py-2 text-sm text-default">{{ item.text }}</div>
         </div>
-        <!-- You -->
         <div
           v-else
           class="max-w-xl self-end rounded-lg bg-accented px-3 py-2 text-sm text-default"

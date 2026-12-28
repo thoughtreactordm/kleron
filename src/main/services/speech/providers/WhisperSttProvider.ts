@@ -1,14 +1,6 @@
-// ---------------------------------------------------------------------------
-// WhisperSttProvider — offline speech-to-text via the bundled whisper-cli
-// ---------------------------------------------------------------------------
-//
-// The renderer records audio and converts it to 16 kHz mono WAV (Web Audio),
-// so main only ever writes pre-formatted WAV bytes to a temp file and runs
-// whisper-cli on it — zero native audio handling, identical across OSes.
-//
-//   transcribe(id, opts) → writes <tmp>/<id>.wav, runs whisper-cli with
-//   `-otxt -of <base>`, reads <base>.txt, returns the text. Temp files are
-//   always cleaned up. Each call is tracked by `id` so it can be aborted.
+// Offline speech-to-text via whisper-cli. The renderer converts audio to 16 kHz mono WAV, so main
+// only writes WAV bytes to a temp file and runs the binary, with no native audio code. Temp files
+// are always cleaned up; calls are tracked by `id` for abort.
 
 import { spawn, type ChildProcess } from '../../../platform/process'
 import fs from 'fs'
@@ -110,7 +102,6 @@ export class WhisperSttProvider implements MainSttProvider {
     }
   }
 
-  /** Spawn whisper-cli, resolve on clean exit. */
   private run(id: string, binary: string, args: string[]): Promise<void> {
     return new Promise((resolve, reject) => {
       let proc: ChildProcess

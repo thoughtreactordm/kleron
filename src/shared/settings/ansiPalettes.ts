@@ -1,11 +1,6 @@
-// ---------------------------------------------------------------------------
-// Curated ANSI 16-color palette presets for the terminal
-// ---------------------------------------------------------------------------
-// Each named palette has a dark and a light variant. The 16 ANSI slots are
-// not a mechanical invert of each other — yellow that reads on stone-900
-// washes out on stone-50 — so the light sets are designed, not derived.
-// Solarized is the exception: the official 16-color table is shared, and
-// only the terminal chrome (background / foreground) changes with the mode.
+// Each palette has a dark and a light table, designed separately: yellow that reads on stone-900
+// washes out on stone-50. Solarized is the exception: one shared 16-color table, with only
+// background and foreground changing by mode.
 
 /** The 16 standard ANSI terminal colors. All values are hex strings (#rrggbb). */
 export interface AnsiPalette {
@@ -187,7 +182,6 @@ const ANSI_PALETTES_LIGHT: Record<string, AnsiPalette> = {
 /** Dark variants — the historical export. Prefer `resolveAnsiPalette`. */
 export const ANSI_PALETTES: Record<string, AnsiPalette> = ANSI_PALETTES_DARK
 
-/** Pick the light or dark 16-color table for a named palette. */
 export function resolveAnsiPalette(id: string, isLight = false): AnsiPalette {
   const table = isLight ? ANSI_PALETTES_LIGHT : ANSI_PALETTES_DARK
   return table[id] ?? table['default']

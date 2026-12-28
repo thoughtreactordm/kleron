@@ -25,8 +25,7 @@
       </div>
 
       <template v-else-if="entry?.meta">
-        <!-- Header — title, type, version switcher (WS14-8). Its height feeds
-             the native view's rect, measured from the view area below. -->
+        <!-- Its height feeds the native view's rect, measured from the view area below. -->
         <PanelHeader>
           <div class="flex flex-1 items-center gap-2 min-w-0">
             <!-- The title is the Scope Deck trigger: switch to another artifact here. -->
@@ -65,7 +64,7 @@
                   variant="ghost"
                   color="neutral"
                   trailing-icon="i-tabler-chevron-down"
-                  class="shrink-0 font-mono"
+                  class="shrink-0 tabular-nums"
                 />
               </UTooltip>
 
@@ -109,7 +108,7 @@
             </UPopover>
             <span
               v-else
-              class="shrink-0 font-mono text-xs text-dimmed"
+              class="shrink-0 text-xs tabular-nums text-dimmed"
               >{{ versionLabel }}</span
             >
 
@@ -130,8 +129,7 @@
             </UTooltip>
 
             <div class="ml-auto flex items-center gap-0.5">
-              <!-- Hand this artifact to any configured model, whatever agent is
-                 driving chat (WS14-11). -->
+              <!-- Hand this artifact to any configured model, whatever agent is driving chat. -->
               <UTooltip text="Refine with…">
                 <UButton
                   icon="i-tabler-wand"
@@ -210,14 +208,15 @@
           </div>
         </PanelHeader>
 
-        <!-- Refinement run state. The artifact underneath stays live and
-             unchanged throughout — a new version only appears once the run
-             lands, and a failure says so instead of no-op'ing (WS14-11). -->
+        <!-- Refinement run state. The artifact underneath stays live and unchanged throughout; a new
+             version only appears once the run lands, and a failure says so instead of no-op'ing. -->
         <UAlert
           v-if="refineRun"
           :icon="refineNotice.icon"
           :color="refineNotice.color"
-          :description="refineNotice.description"
+          :description="
+            [refineNotice.description, refineRun.unmergedWork].filter(Boolean).join(' ')
+          "
           variant="subtle"
           :ui="{ root: 'rounded-none border-x-0 border-t-0', description: 'text-xs' }"
           :actions="refineNotice.actions"
@@ -275,9 +274,8 @@
           />
         </div>
 
-        <!-- svg / markdown / mermaid render inline, straight in the renderer —
-             no WebContentsView, so every one of them is sanitized or parsed
-             before it reaches the DOM (WS14-6). -->
+        <!-- svg, markdown and mermaid render inline, straight in the renderer with no
+             WebContentsView, so every one is sanitized or parsed before it reaches the DOM. -->
         <div
           v-else-if="contentLoading"
           class="flex flex-1 items-center justify-center"
@@ -321,9 +319,8 @@
         />
       </template>
 
-      <!-- Nothing bound (e.g. spawned without an artifactId param) — the empty
-           state doubles as the artifact browser, so the panel is a way *in*
-           rather than a dead end (WS14-10). -->
+      <!-- Nothing bound (e.g. spawned without an artifactId param): the empty state doubles as the
+           artifact browser, so the panel is a way in rather than a dead end. -->
       <ArtifactEmptyState
         v-else
         :instance-id="instanceId"
@@ -425,30 +422,23 @@ const { onKeydown: onDeckKey, hint: deckKeyHint } = useScopeDeckKey(
 )
 const hydrating = ref(false)
 
-/** Only `html` mounts a web view; the rest render in the renderer (WS14-6). */
+/** Only `html` mounts a web view; the rest render in the renderer. */
 const isHtml = computed(() => entry.value?.meta?.type === 'html')
 
 const viewAreaRef = ref<HTMLElement | null>(null)
 
 /**
- * Hidden while this panel is an inactive tab in its group — otherwise the
- * overlay would paint straight over whichever sibling panel is showing.
- *
- * `isVisible`, **not** `isActive`. Dockview defines active as
- * `group.api.isActive && isPanelVisible` (dockviewPanel.ts `runEvents`), so
- * `isActive` goes false the moment focus lands in any other group — clicking a
- * terminal would blank the artifact until you clicked back into it. `isVisible`
- * is the selected-tab-in-its-group signal this actually wants, and it is
- * indifferent to focus.
+ * Hidden while this panel is an inactive tab in its group, so the overlay doesn't paint over a
+ * sibling. Use `isVisible`, not `isActive`: Dockview's active also needs group focus, so
+ * `isActive` goes false when focus moves to another group and would blank the artifact.
  */
 const panelVisible = ref(props.params?.api?.isVisible ?? true)
 let disposeVisibilityWatch: { dispose: () => void } | null = null
 
 /**
- * The controller registers watchers and window listeners, so it is created
- * unconditionally in setup rather than lazily once the type resolves. It only
- * mounts a view while `artifactId` is non-null, which the `isHtml` guard below
- * ensures for every other artifact type.
+ * The controller registers watchers and window listeners, so it is created unconditionally in
+ * setup rather than lazily. It only mounts a view while `artifactId` is non-null, which the
+ * `isHtml` guard ensures for every other artifact type.
  */
 const view = useArtifactView({
   artifactId: computed(() => (isHtml.value ? (entry.value?.artifactId ?? null) : null)),
@@ -461,9 +451,9 @@ const { ready: viewReady, error: viewError, lastBlocked: blocked, screenshotUri 
 const capturing = ref(false)
 
 /**
- * Inline types need the source text itself. `html` is excluded: its bytes go
- * straight to the web view over `kleron-artifact://` and pulling them into the
- * renderer would be a pointless copy of a whole page.
+ * Inline types need the source text itself. `html` is excluded: its bytes go straight to the web
+ * view over the `kleron-artifact` scheme, and pulling them into the renderer would be a pointless
+ * copy of a whole page.
  */
 const {
   content,
@@ -481,8 +471,6 @@ function reload(): void {
   else void reloadContent()
 }
 
-// ── Version history (WS14-8) ────────────────────────────────────────────────
-
 /**
  * Newest first — the switcher is overwhelmingly used to step *back* from the
  * latest, and a long history should not push v1 off the top of the menu.
@@ -498,7 +486,6 @@ function selectVersion(version: number): void {
   setArtifactVersion(instanceId.value, version)
 }
 
-/** A bare list of version numbers says nothing about which one you want. */
 function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes < 0) return ''
   if (bytes < 1024) return `${bytes} B`
@@ -630,7 +617,7 @@ const actionItems = computed<DropdownMenuItem[][]>(() => {
     ]
   ]
 
-  // §4.6 item 1: the artifact is the authoring loop; a widget keeps the result.
+  // The artifact is the authoring loop; a widget keeps the result.
   if (current.meta?.type === 'html' && layout.isPanelAvailable('widget')) {
     groups.push([
       {
@@ -665,8 +652,6 @@ const actionItems = computed<DropdownMenuItem[][]>(() => {
   return groups
 })
 
-// ── Refine with… (WS14-11) ──────────────────────────────────────────────────
-
 const refineOpen = ref(false)
 const starting = ref(false)
 
@@ -674,9 +659,8 @@ const refine = useArtifactRefine(computed(() => entry.value?.artifactId ?? null)
 const { run: refineRun, running: refineRunning } = refine
 
 /**
- * One alert covering the whole lifecycle. The failure and cancellation copy is
- * the point of it: a run that produced nothing has to say so, since the panel
- * otherwise looks identical either way.
+ * One alert covers the whole refine lifecycle. The failure and cancellation copy matters: a run
+ * that produced nothing must say so, since the panel otherwise looks identical either way.
  */
 const refineNotice = computed(
   (): {
@@ -726,8 +710,8 @@ const refineNotice = computed(
       }
     }
     return {
-      icon: 'i-tabler-check',
-      color: 'success',
+      icon: current?.unmergedWork ? 'i-tabler-alert-triangle' : 'i-tabler-check',
+      color: current?.unmergedWork ? 'warning' : 'success',
       description: `${current?.target ?? 'The model'} produced v${current?.version ?? ''}.`
     }
   }
@@ -782,8 +766,6 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   disposeVisibilityWatch?.dispose()
 })
-
-// ── Toolbar actions ─────────────────────────────────────────────────────────
 
 type ToolbarResult = { saved: boolean; path?: string; error?: string }
 

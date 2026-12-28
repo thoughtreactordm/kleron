@@ -1,6 +1,6 @@
-// The Familiars' Discord webhook tokens at rest in squad.db (WS38-1): kept as
-// SecretsService `enc:v1:` blobs, read back decrypted, and plaintext rows from
-// before encrypted in place on the first launch with a keyring.
+// The Familiars' Discord webhook tokens at rest in squad.db: kept as SecretsService `enc:v1:`
+// blobs, read back decrypted, and plaintext rows from before are encrypted in place on the first
+// launch with a keyring.
 
 import { DatabaseSync } from 'node:sqlite'
 import type Database from 'better-sqlite3'

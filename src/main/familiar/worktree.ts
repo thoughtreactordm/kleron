@@ -1,9 +1,6 @@
-// familiar/worktree.ts — the git side of a Familiar run (spec-familiar D15): one
-// long-lived worktree per project at `.claude/worktrees/familiar`, a fresh
-// `wt/familiar-<card>` branch per card. The `wt/` prefix keeps the branch in
-// `listWorktrees`, so card bindings survive the project-open prune and the
-// merge/discard handlers find them. Every command runs against the access's
-// project, never the window's active repo.
+// The `wt/` prefix keeps the branch in `listWorktrees`, so card bindings survive the project-open
+// prune and the merge/discard handlers find them. Every command runs against the access's project,
+// never the window's active repo.
 
 import fs from 'fs'
 import path from 'path'
@@ -24,11 +21,10 @@ export class DirtyWorktreeError extends Error {
   }
 }
 
-/** Git, always against the access's project (see `worktree.ts`). */
+/** Git, always against the access's project. */
 export interface FamiliarGit {
   /** Create the project's Familiar worktree if it's missing; returns its path. */
   ensureWorktree(projectRoot: string): Promise<string>
-  /** The main checkout's HEAD commit. */
   head(projectRoot: string): Promise<string>
   /** The branch the main checkout has checked out; null on a detached HEAD. */
   checkedOutBranch(projectRoot: string): Promise<string | null>
@@ -69,7 +65,7 @@ export interface FamiliarGit {
   fastForward(worktree: string, target: string, branch: string): Promise<string>
   /** Delete a local branch no worktree has out. A missing one is fine. */
   deleteBranch(projectRoot: string, branch: string): Promise<void>
-  /** Whether `commit` is an ancestor of (or is) `ref`: `git merge-base --is-ancestor`. */
+  /** Whether `commit` is an ancestor of (or is) `ref`: true when it is the merge base of the two. */
   isAncestor(projectRoot: string, commit: string, ref: string): Promise<boolean>
   /**
    * Merge `commit` into `branch` in a clean worktree that ends detached. On a
@@ -80,7 +76,6 @@ export interface FamiliarGit {
   writeGitFile(worktree: string, name: string, content: string): Promise<string>
 }
 
-/** A merge's outcome: the branch's new tip, or the files that conflicted. */
 export type MergeResult = { ok: true; sha: string } | { ok: false; conflicts: string[] }
 
 export const FAMILIAR_WORKTREE_DIR = path.join('.claude', 'worktrees', 'familiar')
@@ -110,13 +105,11 @@ export async function branchExists(cwd: string, branch: string): Promise<boolean
   // `--quiet` writes nothing: a missing branch resolves with empty output.
   const out = await createGit(cwd)
     .raw(['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`])
-    .catch(() => '') // a missing branch reads as empty: it doesn't exist
+    .catch(() => '')
   return out.trim() !== ''
 }
 
-/** A project's default branch: its name and the ref its tip is read from. */
 export interface DefaultBranch {
-  /** `main`. */
   name: string
   /** `refs/heads/main`, or `refs/remotes/origin/main` when there's no local branch. */
   ref: string
@@ -125,7 +118,7 @@ export interface DefaultBranch {
 async function refExists(cwd: string, ref: string): Promise<boolean> {
   const out = await createGit(cwd)
     .raw(['rev-parse', '--verify', '--quiet', ref])
-    .catch(() => '') // a missing ref reads as empty: it doesn't exist
+    .catch(() => '')
   return out.trim() !== ''
 }
 

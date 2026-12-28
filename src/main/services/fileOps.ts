@@ -1,10 +1,6 @@
-// =============================================================================
-// File operations (WS29-2) — move, copy and staged delete for the Explorer, and
-// the move/trash/collision core Prose layers its prose.json bookkeeping on.
-// =============================================================================
-// Deliberately electron-free so Vitest can reach it: `shell.trashItem` and the
-// holding folder under userData are injected by the IPC layer.
-// =============================================================================
+// Move, copy and staged delete for the Explorer, plus the move, trash and collision core Prose
+// builds on. Electron-free so Vitest can reach it: `shell.trashItem` and the holding folder under
+// userData are injected by the IPC layer.
 
 import fs from 'fs'
 import path from 'path'
@@ -18,8 +14,6 @@ import type {
 } from '../../shared/fileOps'
 import { isRealPathWithinRoot, realpathOrAncestor } from '../util/pathConfinement'
 import { isAlive } from './ProjectClaimRegistry'
-
-// ── Shared core ─────────────────────────────────────────────────────────────
 
 export async function statOrNull(p: string): Promise<fs.Stats | null> {
   try {
@@ -92,7 +86,6 @@ export function describeFsError(
   }
 }
 
-/** `child` is `parent` or somewhere under it. */
 function isInside(child: string, parent: string): boolean {
   return child === parent || child.startsWith(parent + path.sep)
 }
@@ -163,6 +156,16 @@ export async function freeSiblingName(
   }
 }
 
+/** The copy is complete, but removing the source failed and may have taken part of it. */
+class SourceRemovalError extends Error {
+  readonly code: string | undefined
+
+  constructor(cause: unknown) {
+    super(errorText(cause), { cause })
+    this.code = (cause as NodeJS.ErrnoException | null)?.code
+  }
+}
+
 /** Rename, falling back to copy + remove when the two paths are on different drives. */
 async function moveAcrossDevices(from: string, to: string): Promise<void> {
   try {
@@ -176,11 +179,14 @@ async function moveAcrossDevices(from: string, to: string): Promise<void> {
       preserveTimestamps: true,
       verbatimSymlinks: true
     })
-    await fs.promises.rm(from, { recursive: true, force: true })
+    try {
+      await fs.promises.rm(from, { recursive: true, force: true })
+    } catch (rmErr) {
+      throw new SourceRemovalError(rmErr)
+    }
   }
 }
 
-/** The paths, resolved and de-duplicated, minus any inside another one. */
 function topLevel(paths: string[]): string[] {
   const resolved = [...new Set(paths.map((p) => path.resolve(p)))]
   return resolved.filter((p) => !resolved.some((other) => other !== p && isInside(p, other)))
@@ -189,8 +195,6 @@ function topLevel(paths: string[]): string[] {
 function errorText(err: unknown): string {
   return err instanceof Error ? err.message : String(err)
 }
-
-// ── Service ─────────────────────────────────────────────────────────────────
 
 export interface FileOpsDeps {
   /** Folders this window may write under. */
@@ -266,10 +270,9 @@ export class FileOpsService {
   }
 
   /**
-   * Copy `sources` into `targetDir`. Sources may be in any workspace folder or
-   * outside the workspace (an OS drop-in); only the target is confined. A
-   * source copied into its own folder clashes with itself, so `keepBoth` there
-   * is a duplicate.
+   * Copy `sources` into `targetDir`. Sources may come from any workspace folder or from outside
+   * the workspace (an OS drop-in); only the target is confined. Copying into its own folder
+   * clashes with itself, so `keepBoth` there makes a duplicate.
    */
   async copy(
     sources: string[],
@@ -347,6 +350,20 @@ export class FileOpsService {
         moved.push(entry)
       } catch (err) {
         const stuck: string[] = []
+        if (err instanceof SourceRemovalError) {
+          try {
+            // `force: false` skips what is still there, so only the removed files come back.
+            await fs.promises.cp(staged, entry.origin, {
+              recursive: true,
+              force: false,
+              preserveTimestamps: true,
+              verbatimSymlinks: true
+            })
+          } catch {
+            // surfaced: the stage is kept and named in the error thrown below
+            stuck.push(entry.origin)
+          }
+        }
         for (const done of moved.reverse()) {
           try {
             await moveAcrossDevices(path.join(dir, done.staged), done.origin)
@@ -458,8 +475,6 @@ export class FileOpsService {
       }
     }
   }
-
-  // ── internals ──────────────────────────────────────────────────────────────
 
   /**
    * Resolve collisions for `items` going into `target`. With `fail`, every clash

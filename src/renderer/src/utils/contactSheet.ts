@@ -1,11 +1,6 @@
-// =============================================================================
-// Browser Micro-Recording Contact Sheet Renderer
-// =============================================================================
-// Stitches sampled frames from a micro-recording into a single timestamped JPEG
-// storyboard grid on an offscreen HTML5 canvas so any vision model can inspect
-// full motion inside one image attachment without hitting `maxPinned`.
-// Uses only `AnnotationOverlayTheme` tokens — zero hardcoded palette colours.
-// =============================================================================
+// Stitches a micro-recording's sampled frames into one timestamped JPEG storyboard on an offscreen
+// canvas, so a vision model sees the motion in a single attachment without hitting `maxPinned`.
+// Colours come only from `AnnotationOverlayTheme` tokens.
 
 import type { AnnotationOverlayTheme } from '@shared/preview/annotations'
 import { computeContactSheetLayout, type MicroRecordingFrameMeta } from '@shared/preview/recording'
@@ -116,11 +111,9 @@ export async function renderRecordingContactSheet(
   const headerFontSize = Math.max(16, Math.min(24, Math.round(layout.canvasWidth * 0.015)))
   const pillFontSize = Math.max(14, Math.min(22, Math.round(layout.cellWidth * 0.052)))
 
-  // Background
   ctx.fillStyle = theme.surfaceHex
   ctx.fillRect(0, 0, layout.canvasWidth, layout.canvasHeight)
 
-  // Header strip
   ctx.fillStyle = theme.surfaceElevatedHex
   ctx.fillRect(0, 0, layout.canvasWidth, layout.headerHeight)
   ctx.strokeStyle = theme.borderHex
@@ -135,7 +128,6 @@ export async function renderRecordingContactSheet(
   ctx.textBaseline = 'middle'
   ctx.fillText(opts.headerLabel, layout.padding, layout.headerHeight / 2)
 
-  // Decode all sampled frame images in parallel.
   const images = await Promise.all(
     opts.frames.map((frame) => {
       const src = opts.frameDataUris.get(frame.frameIndex) ?? frame.thumbDataUri
@@ -166,7 +158,6 @@ export async function renderRecordingContactSheet(
     ctx.lineWidth = isError || isPinned ? 2 : 1.5
     ctx.strokeRect(x + 0.75, y + 0.75, layout.cellWidth - 1.5, layout.cellHeight - 1.5)
 
-    // Top-left frame index + relative timestamp pill
     drawPill(
       ctx,
       `#${frame.frameIndex + 1} · +${frame.timestampMs}ms`,
@@ -182,7 +173,6 @@ export async function renderRecordingContactSheet(
       }
     )
 
-    // Top-right PIN badge
     if (isPinned && layout.cellWidth >= pillFontSize * 9) {
       drawPill(ctx, 'PIN', x + layout.cellWidth - pillInset, y + pillInset, {
         bg: theme.primaryHex,
@@ -193,7 +183,6 @@ export async function renderRecordingContactSheet(
       })
     }
 
-    // Bottom-right ERR badge
     if (isError && layout.cellWidth >= pillFontSize * 7) {
       drawPill(ctx, 'ERR', x + layout.cellWidth - pillInset, y + layout.cellHeight - pillInset, {
         bg: errorColor,
@@ -208,7 +197,6 @@ export async function renderRecordingContactSheet(
 
   const dataUri = canvas.toDataURL('image/jpeg', SHEET_JPEG_QUALITY)
 
-  // Compact thumbnail for the Review Tray card
   const thumbScale = Math.min(1, THUMB_MAX_WIDTH / layout.canvasWidth)
   const thumbCanvas = document.createElement('canvas')
   thumbCanvas.width = Math.max(1, Math.round(layout.canvasWidth * thumbScale))

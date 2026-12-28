@@ -3,7 +3,7 @@ import { setupHarness } from './_harness'
 import { registerProseFidelityChecker, useProseStore } from '../prose'
 import { checkFidelity } from '../../utils/proseFidelity'
 
-// Live reload and conflicts (WS27-11): what an outside write does to an open tab.
+// Live reload and conflicts: what an outside write does to an open tab.
 
 function open(content: string): ReturnType<typeof useProseStore> {
   const prose = useProseStore()

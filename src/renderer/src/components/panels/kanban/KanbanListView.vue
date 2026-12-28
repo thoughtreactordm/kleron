@@ -3,7 +3,6 @@
     class="relative flex flex-1 min-h-0 flex-col overflow-hidden"
     data-kanban-list-view
   >
-    <!-- Quiet sub-bar: summary count on the left, grouping & collapse controls on the right -->
     <div
       class="flex items-center justify-between gap-2 border-b border-default bg-elevated/20 px-4 py-1.5 shrink-0"
     >
@@ -60,7 +59,6 @@
         @dragleave="onListDragLeave"
         @keydown="onKeydown"
       >
-        <!-- Empty states -->
         <div
           v-if="flatItems.length === 0"
           class="mx-auto flex max-w-md flex-col items-center justify-center py-16 text-center"
@@ -106,7 +104,6 @@
             class="absolute inset-x-0 top-0"
             :style="{ transform: `translateY(${vRow.start}px)` }"
           >
-            <!-- Group header -->
             <div
               v-if="item.kind === 'header'"
               class="flex items-center gap-2 border-b border-default/60 px-2 pb-1.5 rounded-md transition-colors"
@@ -134,14 +131,13 @@
                   aria-hidden="true"
                 />
 
-                <!-- Workstream group header -->
                 <template v-if="item.group.kind === 'workstream' && item.group.workstream">
                   <span
                     class="size-2 shrink-0 rounded-full ring-1 ring-inset ring-default"
                     :style="workstreamDotStyle(item.group.workstream.color)"
                     aria-hidden="true"
                   />
-                  <span class="type-micro shrink-0 font-mono font-semibold text-toned">
+                  <span class="text-xs shrink-0 font-semibold text-toned tabular-nums">
                     {{ item.group.workstream.tag }}
                   </span>
                   <span class="type-item-title truncate text-highlighted">
@@ -157,7 +153,6 @@
                   />
                 </template>
 
-                <!-- Unassigned workstream header -->
                 <template v-else-if="item.group.kind === 'workstream'">
                   <UIcon
                     name="i-tabler-circle-dashed"
@@ -174,7 +169,6 @@
                   />
                 </template>
 
-                <!-- Status group header -->
                 <template v-else>
                   <UIcon
                     :name="kanbanStatusMeta(item.group.key).icon"
@@ -194,7 +188,6 @@
                 </template>
               </button>
 
-              <!-- Workstream header progress + ticket + drift + copy summary -->
               <div
                 v-if="item.group.kind === 'workstream' && item.group.workstream"
                 class="flex shrink-0 items-center gap-2"
@@ -223,7 +216,7 @@
                   variant="soft"
                   size="sm"
                   :label="item.group.workstream.ticket?.key ?? item.group.workstream.ticketKey"
-                  class="font-mono"
+                  class="tabular-nums"
                   data-list-group-ticket
                 />
 
@@ -250,7 +243,6 @@
               </div>
             </div>
 
-            <!-- Card row -->
             <div
               v-else-if="item.kind === 'card'"
               class="py-0.5"
@@ -281,7 +273,6 @@
               />
             </div>
 
-            <!-- Empty expanded group placeholder -->
             <p
               v-else
               class="type-micro px-8 py-2 text-dimmed rounded-md transition-colors"
@@ -483,7 +474,6 @@ const groups = computed<ListGroup[]>(() => {
     return result
   }
 
-  // Group by Status
   const byStatus = new Map<string, KanbanCard[]>()
   for (const col of props.columns) byStatus.set(col.id, [])
   for (const card of props.cards) {
@@ -515,9 +505,8 @@ const groupNoun = computed(() => {
   return n === 1 ? 'group' : 'groups'
 })
 
-// ── Collapse state ───────────────────────────────────────────────────────────
-// Workstream collapses persist in `workstreams.streamsCollapsed` so chat widget
-// jumps (`openWorkstream`) and sessions preserve which streams are open.
+// Workstream collapses persist in `workstreams.streamsCollapsed` so chat widget jumps
+// (`openWorkstream`) and sessions preserve which streams are open.
 const collapsedStreams = computed<Set<string>>(
   () => new Set(settingsStore.get('workstreams.streamsCollapsed') ?? [])
 )
@@ -554,7 +543,6 @@ function toggleAll(): void {
   }
 }
 
-// ── Flat virtualized stream ──────────────────────────────────────────────────
 type FlatListItem =
   | { kind: 'header'; key: string; group: ListGroup; groupIndex: number }
   | {
@@ -591,7 +579,6 @@ const flatItems = computed<FlatListItem[]>(() => {
   return out
 })
 
-// ── Drag-and-drop (status moves/reorders + unassigned → workstream) ─────────
 interface ListDropTarget {
   groupKey: string
   index: number
@@ -797,7 +784,6 @@ function measureRow(el: unknown): void {
   if (el instanceof HTMLElement) rowVirtualizer.value.measureElement(el)
 }
 
-// ── Jump to stream from chat widgets (`kanban.focusedStream`) ────────────────
 watch(
   [() => kanban.focusedStream, flatItems, effectiveGroupBy, scrollParent],
   ([tag]) => {
@@ -829,7 +815,6 @@ watch(
   { immediate: true }
 )
 
-// ── Selection & context menu ─────────────────────────────────────────────────
 function onRowSelect(card: KanbanCard, mode: 'replace' | 'toggle' | 'range'): void {
   kanban.selectCard(card.taskId, mode, orderedCardIds.value)
 }
@@ -859,7 +844,6 @@ function onMenuOpen(open: boolean): void {
   if (!open) menuItems.value = []
 }
 
-// ── Keyboard accessibility ───────────────────────────────────────────────────
 function isTextEntry(el: EventTarget | null): boolean {
   const node = el as HTMLElement | null
   return (

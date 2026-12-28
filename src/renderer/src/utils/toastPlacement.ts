@@ -1,12 +1,9 @@
 import type { SettingsSchema } from '@shared/settings/schema'
 
 /**
- * Where the toaster sits when native views cover part of the window
- * (spec-notifications §3.5, N8).
- *
- * Preview and Artifact `WebContentsView`s paint above the DOM, so a toast
- * under one is invisible. The toaster moves to the first corner none of them
- * covers; freezing the overlapped view is the fallback for when all are covered.
+ * Where the toaster sits when native views cover part of the window. Preview and Artifact
+ * `WebContentsView`s paint above the DOM, hiding a toast under them. The toaster takes the first
+ * corner none covers; if all are covered, the overlapped view freezes.
  */
 export type ToastPosition = SettingsSchema['notifications.toastPosition']
 
@@ -44,7 +41,6 @@ export function toastPositionCandidates(preferred: ToastPosition): ToastPosition
   return [...new Set([preferred, horizontal, vertical, mirrorVertical(horizontal)])]
 }
 
-/** The screen area a stack of toasts at `position` can occupy. */
 export function toastRegion(
   position: ToastPosition,
   viewport: { width: number; height: number }

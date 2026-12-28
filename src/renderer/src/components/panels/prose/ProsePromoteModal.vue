@@ -159,7 +159,6 @@ const name = ref('')
 const taken = ref(false)
 const promoting = ref(false)
 
-// Fresh plan each time it opens.
 watch(
   () => proseStore.promotePath,
   async (path) => {

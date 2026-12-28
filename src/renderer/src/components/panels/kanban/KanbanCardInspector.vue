@@ -6,11 +6,9 @@
     data-kanban-card-inspector
     :data-inspector-mode="docked ? 'docked' : mode"
   >
-    <!-- Inspector header -->
     <div
       class="flex shrink-0 items-center justify-between gap-2 border-b border-default bg-elevated/30 px-3 py-1.5"
     >
-      <!-- Left: Back (Canvas Push), Workstream Peek breadcrumb, Card ID -->
       <div class="flex min-w-0 items-center gap-1.5">
         <UButton
           v-if="!docked && mode === 'push'"
@@ -50,20 +48,18 @@
           :label="card.workstreamId"
           variant="subtle"
           color="neutral"
-          size="xs"
-          class="shrink-0 font-mono"
+          size="sm"
+          class="shrink-0 tabular-nums"
         />
         <span
           v-else-if="!cardWorkstream"
-          class="type-micro text-dimmed font-mono truncate max-w-32"
+          class="type-supporting text-muted truncate max-w-32 tabular-nums"
         >
           {{ card.taskId }}
         </span>
       </div>
 
-      <!-- Right: Card steppers, Dock tab, Push/Split toggle, File/Pin/Menu, Close -->
       <div class="flex shrink-0 items-center gap-1">
-        <!-- Card steppers (`[` / `]`) -->
         <div
           v-if="!docked && cardTotal > 0"
           class="flex items-center gap-0.5"
@@ -172,13 +168,11 @@
       :ui="{ handle: panelSashClass('horizontal') }"
       @layout="onHorizontalLayout"
     >
-      <!-- Left Pane: Editorial (inline title, execution/kickoff bar, description) -->
       <template #editorial>
         <div
           class="flex h-full min-h-0 flex-col overflow-hidden bg-default"
           data-kanban-inspector-editorial
         >
-          <!-- Title + Execution Bar -->
           <div class="shrink-0 space-y-2.5 px-4 pt-3 pb-2.5">
             <UInput
               ref="titleInputRef"
@@ -198,12 +192,10 @@
               @keydown.escape.stop.prevent="revertTitle"
             />
 
-            <!-- Direct Execution / Kickoff Bar -->
             <div
               class="flex flex-wrap items-center gap-2 rounded-lg border border-default bg-elevated/40 px-2.5 py-1.5"
               data-kanban-inspector-execution
             >
-              <!-- Unbound: AgentSelector + Effort + Assign/Kick off -->
               <template v-if="cw.state.value === 'unbound'">
                 <AgentSelector
                   :selected-id="kickoffAgentId"
@@ -251,7 +243,6 @@
                 />
               </template>
 
-              <!-- Bound: Status badge + branch + Open chat / Preview / Merge / Discard -->
               <template v-else>
                 <UBadge
                   v-if="cw.badge.value"
@@ -331,7 +322,6 @@
             </div>
           </div>
 
-          <!-- Description sub-header -->
           <div
             class="flex shrink-0 items-center justify-between gap-2 border-y border-default px-4 py-1.5"
           >
@@ -390,7 +380,6 @@
             </div>
           </div>
 
-          <!-- Description body: MarkdownViewer or CodeMirror 6 MarkdownEditor -->
           <div class="relative flex min-h-0 flex-1 flex-col overflow-hidden">
             <template v-if="editingBody">
               <div
@@ -441,13 +430,12 @@
         </div>
       </template>
 
-      <!-- Right Pane: Properties (100% Nuxt UI primitives) -->
+      <!-- Properties pane uses only Nuxt UI primitives. -->
       <template #properties>
         <div
           class="h-full min-h-0 overflow-y-auto bg-muted/20 px-3 py-3 space-y-3"
           data-kanban-inspector-properties
         >
-          <!-- Status & Priority -->
           <div class="grid grid-cols-2 gap-2">
             <UFormField
               label="Status"
@@ -512,7 +500,6 @@
             </UFormField>
           </div>
 
-          <!-- Workstream -->
           <UFormField
             v-if="workstreamsEnabled"
             :label="workstreamConfig.typeName"
@@ -545,7 +532,6 @@
             </USelectMenu>
           </UFormField>
 
-          <!-- Wired #parent-ticket parent story strip -->
           <slot name="parent-ticket">
             <div
               v-if="
@@ -585,7 +571,7 @@
                     size="xs"
                     trailing-icon="i-tabler-external-link"
                     :label="cardWorkstream.ticket.key || cardWorkstream.ticket.url"
-                    class="min-w-0 max-w-full px-0 font-mono"
+                    class="min-w-0 max-w-full px-0 font-medium tabular-nums"
                     :ui="{ label: 'truncate' }"
                     @click="void openExternal(cardWorkstream.ticket.url)"
                   />
@@ -603,20 +589,19 @@
                   :label="cardWorkstream.ticketKey"
                   color="neutral"
                   variant="subtle"
-                  size="xs"
-                  class="font-mono"
+                  size="sm"
+                  class="tabular-nums"
                 />
               </div>
               <p
                 v-if="parentTicketSnapshot?.title"
-                class="type-micro text-muted line-clamp-2 break-words"
+                class="type-supporting text-muted line-clamp-2 break-words"
               >
                 {{ parentTicketSnapshot.title }}
               </p>
             </div>
           </slot>
 
-          <!-- Blocked switch + conditional reason -->
           <div class="space-y-1.5">
             <div class="flex items-center justify-between gap-2">
               <span class="text-xs font-medium text-default">Blocked</span>
@@ -647,7 +632,6 @@
             />
           </div>
 
-          <!-- Labels -->
           <UFormField
             label="Labels"
             size="xs"
@@ -665,7 +649,6 @@
             />
           </UFormField>
 
-          <!-- Agent & Effort -->
           <div class="grid grid-cols-2 gap-2">
             <UFormField
               label="Agent"
@@ -734,7 +717,6 @@
 
           <USeparator />
 
-          <!-- Branch (inline input + Create + Copy) -->
           <UFormField
             label="Branch"
             size="xs"
@@ -776,7 +758,6 @@
             </div>
           </UFormField>
 
-          <!-- Pull Request (inline input + Open pill + Copy meta) -->
           <UFormField
             label="Pull request"
             size="xs"
@@ -828,7 +809,6 @@
             </div>
           </UFormField>
 
-          <!-- Wave & Ticket key -->
           <div class="grid grid-cols-2 gap-2">
             <UFormField
               label="Wave"
@@ -858,7 +838,7 @@
                 icon="i-tabler-ticket"
                 placeholder="e.g. PROJ-124"
                 size="xs"
-                class="w-full font-mono"
+                class="w-full"
                 data-kanban-prop-ticket
                 @blur="commitTicketKey"
                 @keydown.enter.prevent="commitTicketKey"
@@ -871,7 +851,6 @@
 
           <USeparator />
 
-          <!-- Card Dependencies -->
           <UFormField
             label="Depends on cards"
             size="xs"
@@ -935,14 +914,13 @@
                     variant="subtle"
                     color="neutral"
                     size="xs"
-                    class="font-mono text-dimmed"
+                    class="text-muted tabular-nums"
                   />
                 </template>
               </div>
             </div>
           </UFormField>
 
-          <!-- Workstream Dependencies -->
           <UFormField
             v-if="workstreamsEnabled && dependsOnItems.length > 0"
             :label="`Depends on ${pluralTypeName}`"
@@ -972,13 +950,12 @@
 
           <USeparator />
 
-          <!-- Timestamps & ID -->
           <dl class="space-y-1 text-xs text-dimmed">
             <div class="flex min-w-0 items-baseline gap-2">
               <dt class="w-16 shrink-0">ID</dt>
               <dd class="min-w-0 flex-1">
                 <UTooltip :text="card.taskId">
-                  <span class="block truncate font-mono">{{ card.taskId }}</span>
+                  <span class="block truncate tabular-nums">{{ card.taskId }}</span>
                 </UTooltip>
               </dd>
             </div>
@@ -987,7 +964,7 @@
               class="flex min-w-0 items-baseline gap-2"
             >
               <dt class="w-16 shrink-0">Key</dt>
-              <dd class="min-w-0 font-mono text-muted">{{ card.workstreamId }}</dd>
+              <dd class="min-w-0 font-medium text-toned tabular-nums">{{ card.workstreamId }}</dd>
             </div>
             <div class="flex items-baseline gap-2">
               <dt class="w-16 shrink-0">Created</dt>
@@ -1133,7 +1110,6 @@ const cardMenu = inject(KANBAN_CARD_MENU)!
 const { openDoc } = useWikiPanel()
 const toast = useToast()
 
-// ── Horizontal USplitter sizing (persisted, percentage-only) ───────────────
 function clampEditorialSize(value: number): number {
   return Math.min(MAX_EDITORIAL_SIZE, Math.max(MIN_EDITORIAL_SIZE, Math.round(value)))
 }
@@ -1183,7 +1159,6 @@ onUnmounted(() => {
   if (splitSaveTimer) clearTimeout(splitSaveTimer)
 })
 
-// ── Shared card fields composable ──────────────────────────────────────────
 const {
   statusItems,
   statusMeta,
@@ -1210,7 +1185,6 @@ const {
   repo: () => props.card.repo ?? ''
 })
 
-// ── Worktree / Kickoff bar ─────────────────────────────────────────────────
 const cw = useCardWorktree(toRef(() => props.card.taskId))
 const worktreeActionDisabled = computed(
   () => !cw.worktree.value || cw.worktree.value.status === 'discarding'
@@ -1265,7 +1239,6 @@ watch(
   }
 )
 
-// ── Serialized inline commit helper ────────────────────────────────────────
 let queue: Promise<void> = Promise.resolve()
 
 function commit(title: string, run: () => Promise<unknown>): void {
@@ -1282,7 +1255,6 @@ function commit(title: string, run: () => Promise<unknown>): void {
   })
 }
 
-// ── Inline Title editing ───────────────────────────────────────────────────
 const titleDraft = ref(props.card.title)
 const titleFocused = ref(false)
 const titleInputRef = ref<{ inputRef?: HTMLInputElement } | null>(null)
@@ -1334,7 +1306,6 @@ function revertTitle(): void {
   blurToInspector(titleInputRef.value?.inputRef)
 }
 
-// ── Description: MarkdownViewer ↔ CodeMirror MarkdownEditor + Dirty Guard ──
 const editingBody = ref(Boolean(props.initialEditBody))
 const bodyDraft = ref(props.card.body)
 const savingBody = ref(false)
@@ -1433,7 +1404,7 @@ function onWikilinkClick(target: string, meta?: WikilinkClickMeta): void {
     kanban.cardByTaskId(target) ??
     kanban.allCards.find((c) => c.workstreamId?.toLowerCase() === target.toLowerCase())
   if (byId) {
-    // Middle-click (Q5) opens the card as its own tab instead of swapping this one.
+    // Middle-click opens the card as its own tab instead of swapping this one.
     if (meta?.aux) layout.openKanbanCardPanel(byId.taskId, byId.title)
     else emit('open-card', byId.taskId)
     return
@@ -1458,7 +1429,6 @@ defineExpose({
   isDirty: bodyDirty
 })
 
-// ── Properties state & handlers ────────────────────────────────────────────
 const cardWorkstream = computed(() => kanban.workstreamByTag(props.card.workstream))
 const parentTicketSnapshot = computed(() =>
   cardWorkstream.value ? kanban.ticketSnapshotFor(cardWorkstream.value.tag)?.current : undefined

@@ -1,7 +1,6 @@
 <template>
   <DockviewProviders>
     <div class="h-full flex flex-col overflow-hidden">
-      <!-- Disabled state -->
       <PanelEmpty
         v-if="!wellbeingStore.isEnabled"
         icon="i-tabler-heart-off"
@@ -9,12 +8,10 @@
         description="Enable them in Settings."
       />
 
-      <!-- Enabled content -->
       <div
         v-else
         class="flex-1 overflow-y-auto p-3 space-y-4"
       >
-        <!-- Active Timers section -->
         <section>
           <div class="flex items-center gap-2 mb-2">
             <h2 class="type-section-label text-muted">Active Timers</h2>
@@ -46,7 +43,7 @@
                 class="text-base text-muted shrink-0"
               />
               <span class="text-sm text-highlighted truncate flex-1">{{ timer.name }}</span>
-              <span class="text-xs font-mono text-muted tabular-nums">
+              <span class="text-xs text-muted tabular-nums">
                 {{ formatCountdown(timer.seconds) }}
               </span>
               <IconButton
@@ -63,7 +60,6 @@
           </div>
         </section>
 
-        <!-- Today's Stats section -->
         <UContextMenu :items="statsContextItems">
           <section>
             <h2 class="type-section-label text-muted mb-2">Today's Stats</h2>

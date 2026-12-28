@@ -1,34 +1,7 @@
 /* eslint-disable @typescript-eslint/no-require-imports, @typescript-eslint/explicit-function-return-type */
-// ---------------------------------------------------------------------------
-// fetch-whisper — produce the pinned whisper.cpp CLI binary for a target
-// ---------------------------------------------------------------------------
-//
-// whisper.cpp ships a prebuilt CLI only for Windows; Linux/macOS must be built
-// from source. This script populates the per-platform tree that
-// electron-builder bundles via `extraResources` (see electron-builder.yml),
-// mirroring fetch-piper.cjs:
-//
-//   resources/whisper/<platform>-<arch>/whisper-cli(.exe)   the executable
-//   resources/whisper/win32-x64/*.dll                       bundled GGML libs (win only)
-//
-// GGML models are NOT fetched here — they download on demand from Hugging Face
-// at runtime (WhisperModelInstaller) into the user-data dir.
-//
-// Strategy per target:
-//   - win32  → download the official prebuilt zip, extract whisper-cli.exe + dlls
-//   - linux/darwin → download the source tarball and build a static whisper-cli
-//                    via CMake (BUILD_SHARED_LIBS=OFF, GGML_OPENMP=OFF for max
-//                    portability — no libgomp/libomp runtime dependency).
-//
-// Run BEFORE electron-builder, on a host matching the target OS (CI matrix).
-// Defaults to the host platform/arch; override with --platform / --arch.
-// These outputs are gitignored — this script is the source of truth for the
-// pinned whisper.cpp version.
-//
-// Usage:
-//   node scripts/fetch-whisper.cjs                 # host platform/arch
-//   node scripts/fetch-whisper.cjs --platform win32 --arch x64
-//   node scripts/fetch-whisper.cjs --force         # re-download/rebuild
+// Produces the pinned whisper.cpp CLI for one target. Windows takes the official prebuilt zip;
+// Linux and macOS build a static whisper-cli from source with GGML_OPENMP off, so there is no
+// libgomp or libomp runtime dependency. Run on a host matching the target OS.
 
 const fs = require('fs')
 const os = require('os')
@@ -37,7 +10,6 @@ const https = require('https')
 const crypto = require('crypto')
 const { execFileSync } = require('child_process')
 
-// ── Pinned release ─────────────────────────────────────────────────────────
 const WHISPER_VERSION = 'v1.8.6'
 const REPO = 'https://github.com/ggml-org/whisper.cpp'
 const SRC_TARBALL = `${REPO}/archive/refs/tags/${WHISPER_VERSION}.tar.gz`
@@ -49,7 +21,6 @@ const SHA256 = {
   // Source tarball — platform-agnostic (used for linux + darwin builds).
   [`whisper-${WHISPER_VERSION}-src.tar.gz`]:
     'f8e632016ceae556f3132a16c7f704be1e7715595041f474fa81a2b64c1abf7c',
-  // Windows prebuilt zip.
   'whisper-bin-x64.zip': 'b07ea0b1b4115a38e1a7b07debf581f0b77d999925f8acb8f39d322b0ba0a822'
 }
 
@@ -62,7 +33,6 @@ const WIN_ARTIFACTS = [
   'ggml-cpu.dll'
 ]
 
-// ── CLI args ───────────────────────────────────────────────────────────────
 function parseArgs() {
   const args = process.argv.slice(2)
   const out = { platform: process.platform, arch: process.arch, force: false }
@@ -74,7 +44,6 @@ function parseArgs() {
   return out
 }
 
-// ── Helpers ────────────────────────────────────────────────────────────────
 function download(url, dest) {
   return new Promise((resolve, reject) => {
     const file = fs.createWriteStream(dest)
@@ -125,7 +94,6 @@ function run(cmd, args, opts) {
   execFileSync(cmd, args, { stdio: 'inherit', ...opts })
 }
 
-// ── Build paths ────────────────────────────────────────────────────────────
 const ROOT = path.join(__dirname, '..')
 
 function outDir(platform, arch) {
@@ -201,7 +169,6 @@ async function fetchWindowsPrebuilt(arch, work) {
   console.log(`✓ ${dest}`)
 }
 
-// ── Main ───────────────────────────────────────────────────────────────────
 async function main() {
   const { platform, arch, force } = parseArgs()
   const dest = outDir(platform, arch)

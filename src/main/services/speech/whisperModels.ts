@@ -1,16 +1,10 @@
-// ---------------------------------------------------------------------------
-// Whisper model registry — the GGML models offered for on-demand download
-// ---------------------------------------------------------------------------
-//
-// Models are NOT bundled (they range 75 MB → 488 MB); only the whisper-cli
-// binary ships in the installer. The selected model downloads on demand from
-// Hugging Face into the user-data dir, SHA256-verified against these pins.
-// SHA256 values come from each file's Git-LFS pointer on Hugging Face.
+// Whisper GGML models offered for on-demand download; only the whisper-cli binary ships in the
+// installer. Models range from 75 MB to 488 MB, download from Hugging Face into user data, and are
+// verified against the SHA256 pins, taken from each file's Git-LFS pointer.
 
 export interface WhisperModelSpec {
   /** Settings value / stable id. */
   id: string
-  /** Human-facing label for the settings dropdown. */
   label: string
   /** Hugging Face filename (`ggml-<id>.bin`). */
   file: string

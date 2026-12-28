@@ -1,21 +1,7 @@
 /**
- * `editor.*` settings → CodeMirror extensions.
- *
- * Settings are read once into a flat snapshot (`readEditorSettings`) and then
- * split across the compartment clusters `createEditor` reconfigures
- * independently: **display**, **behavior** and **wrap**. Nothing here recreates
- * a view.
- *
- * Since WS15-9 the `editor.*` schema is CodeMirror-shaped rather than shaped
- * around the previous engine, so this is a straight read: every key here is consumed, and
- * every consumed key exists. The only remaining translation is cosmetic —
- * `wordWrap` and `cursorBlinking` are enums in the schema because that is how
- * they read in settings.json, and booleans here because that is what the
- * extensions take.
- *
- * The `editor.lsp.*` cluster lives here too, because completion and hover are
- * settings-driven and belong in a compartment that can reconfigure without
- * rebuilding the view. Document sync does not — `createEditor` owns that.
+ * Reads `editor.*` settings into a snapshot split across the display, behavior and wrap
+ * compartments, so no setting recreates the view. `editor.lsp.*` lives here so completion and
+ * hover reconfigure in place; document sync stays in `createEditor`.
  */
 
 import {
@@ -161,9 +147,8 @@ function relativeLineNumbers(): Extension {
 }
 
 /**
- * Font, gutters, whitespace, cursor — everything that changes how the editor
- * *looks* without changing how it edits. Colours are not here; they belong to
- * the theme compartment (WS15-2).
+ * Font, gutters, whitespace, cursor: everything that changes how the editor looks without changing
+ * how it edits. Colours are not here; they belong to the theme compartment.
  */
 export function displayExtensions(s: EditorSettings): Extension {
   const extensions: Extension[] = [

@@ -36,7 +36,6 @@
         class="w-80 max-w-[calc(100vw-2rem)] p-3 space-y-2.5 overflow-hidden rounded-[inherit]"
         data-kanban-workstream-peek-content
       >
-        <!-- Header & progress -->
         <div class="space-y-1.5">
           <div class="flex items-center gap-2 min-w-0">
             <span
@@ -63,7 +62,6 @@
           </div>
         </div>
 
-        <!-- Description snippet -->
         <p
           v-if="descriptionSnippet"
           class="type-supporting text-muted line-clamp-3 break-words"
@@ -71,7 +69,6 @@
           {{ descriptionSnippet }}
         </p>
 
-        <!-- Clickable metadata rows: Spec / Integration branch / Linked ticket -->
         <div
           v-if="hasMetadata"
           class="space-y-1 border-t border-default pt-2"
@@ -136,7 +133,7 @@
                   size="xs"
                   trailing-icon="i-tabler-external-link"
                   :label="workstream.ticket.key || workstream.ticket.url"
-                  class="min-w-0 max-w-full px-0 font-mono"
+                  class="min-w-0 max-w-full px-0 font-medium tabular-nums"
                   :ui="{ label: 'truncate' }"
                   data-kanban-peek-ticket
                   @click="onOpenTicket"
@@ -158,14 +155,13 @@
                 :label="workstream.ticketKey"
                 color="neutral"
                 variant="subtle"
-                size="xs"
-                class="font-mono"
+                size="sm"
+                class="tabular-nums"
               />
             </div>
           </div>
         </div>
 
-        <!-- Explicit actions -->
         <div class="border-t border-default pt-2 flex flex-col gap-0.5">
           <UButton
             block

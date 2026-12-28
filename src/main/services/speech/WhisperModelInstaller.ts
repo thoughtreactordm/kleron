@@ -1,18 +1,6 @@
-// ---------------------------------------------------------------------------
-// WhisperModelInstaller — on-demand, atomic, SHA-verified GGML model download
-// ---------------------------------------------------------------------------
-//
-// The whisper-cli binary is bundled; the (large) model downloads on first use
-// from Hugging Face into app.getPath('userData')/speech/whisper-models/.
-//
-//   ensureModel(id, { modelPath, onProgress }) → absolute path to a ready model
-//
-// Guarantees:
-//   - idempotent: a present, checksum-valid file is returned immediately
-//   - atomic: download to <file>.<rand>.part → verify SHA256 → rename into place
-//             (a crash mid-download never leaves a corrupt model)
-//   - de-duplicated: concurrent calls for the same model share one download
-//   - escape hatch: a user-provided modelPath bypasses download entirely
+// Downloads the GGML model on first use into `userData/speech/whisper-models`, from Hugging Face.
+// Writes to a .part file, verifies SHA256, then renames into place, so a crash never leaves a
+// corrupt model. Concurrent calls share one download; a user `modelPath` skips it.
 
 import crypto from 'crypto'
 import fs from 'fs'
@@ -24,7 +12,6 @@ import { getWhisperModel, whisperModelUrl, type WhisperModelSpec } from './whisp
 
 export interface InstallProgress {
   model: string
-  /** Bytes written so far. */
   received: number
   /** Total bytes (Content-Length), or 0 if unknown. */
   total: number
@@ -60,7 +47,6 @@ export class WhisperModelInstaller {
     const spec = getWhisperModel(id)
     if (!spec) throw new WhisperModelNotFoundError(id)
 
-    // Escape hatch: a user-provided path is used verbatim, no download.
     if (opts.modelPath?.trim()) {
       const p = opts.modelPath.trim()
       if (!fs.existsSync(p)) {
@@ -135,7 +121,6 @@ function sha256File(file: string): Promise<string> {
   })
 }
 
-/** Download `url` to `dest`, following redirects and reporting byte progress. */
 function fetchToFile(
   url: string,
   dest: string,

@@ -20,10 +20,9 @@ const editorRefs = new Map<string, EditorView>()
 const diffEditorRefs = new Map<string, MergeHandle>()
 
 /**
- * The CodeMirror verbs this store runs against registered views. The store
- * loads at boot (the shortcut layer reaches it), so it must not import
- * CodeMirror itself: `codemirror/storeVerbs` binds these when the editor bundle
- * loads, which always happens before a view can be registered.
+ * CodeMirror verbs run against registered views. The store loads at boot, so it must not import
+ * CodeMirror itself; `codemirror/storeVerbs` binds these when the editor bundle loads, before any
+ * view can register.
  */
 export interface EditorVerbs {
   /** Move the cursor to 1-based `line`/`column`, centre it, and focus the view. */
@@ -60,12 +59,10 @@ function getTitle(filepath: string): string {
 }
 
 export const useCodeStore = defineStore('code', () => {
-  // Each live space keeps its own editor instances, tabs and recents (WS35-11).
-  // Every space has an instance with the fixed PRIMARY_EDITOR_INSTANCE_ID, so
-  // instance ids are only unique within a space; tab ids are unique across
-  // them, which is what the editor/save registries above are keyed by. The
-  // refs below are the shown space's. A hidden space's tabs keep their
-  // `content`, so they come back as they were left, unsaved edits included.
+  // Instance ids are unique only within a space, since each has the fixed
+  // `PRIMARY_EDITOR_INSTANCE_ID`; tab ids are unique across spaces and key the editor and save
+  // registries. The refs below are the shown space's. A hidden space's tabs keep `content`,
+  // unsaved edits included.
   const slots = spaceSlots(() => ({
     instances: [] as EditorInstance[],
     activeInstanceId: PRIMARY_EDITOR_INSTANCE_ID as string,
@@ -74,11 +71,8 @@ export const useCodeStore = defineStore('code', () => {
   const instances = slots.field('instances')
   const activeInstanceId = slots.field('activeInstanceId')
 
-  // ── Recently-opened files (per project, persisted) ────────────────────
-  //
-  // Absolute paths, newest first. Drives the editor's empty state, which is the
-  // only thing that reads it — a closed tab leaves no other trace, and "what was
-  // I last in" is the question that watermark answers.
+  // Absolute paths, newest first. Drives the editor's empty state, the only reader: a closed tab
+  // leaves no other trace, and this list is what answers "what was I last in".
 
   const recents = slots.field('recents')
 
@@ -119,8 +113,6 @@ export const useCodeStore = defineStore('code', () => {
     recents.value = recents.value.filter((p) => p !== filepath)
     persistRecents()
   }
-
-  // ── Instance helpers ──────────────────────────────────────────────────
 
   function getInstance(id: string): EditorInstance | undefined {
     return instances.value.find((i) => i.id === id)
@@ -181,8 +173,6 @@ export const useCodeStore = defineStore('code', () => {
     return ensureInstance(instanceId ?? activeInstanceId.value)
   }
 
-  // ── Backward-compatible sugar (delegates to active instance) ────────
-
   const tabs = computed<CodeTab[]>(() => {
     const inst = getInstance(activeInstanceId.value)
     return inst ? inst.tabs : []
@@ -215,8 +205,6 @@ export const useCodeStore = defineStore('code', () => {
     return inst.diffTabs.find((t) => t.id === inst.activeTabId) ?? null
   })
 
-  // ── Tab lookups (cross-instance) ────────────────────────────────────
-
   function getTab(id: string): CodeTab | null {
     for (const inst of instances.value) {
       const tab = inst.tabs.find((t) => t.id === id)
@@ -232,8 +220,6 @@ export const useCodeStore = defineStore('code', () => {
     }
     return null
   }
-
-  // ── File / tab operations ───────────────────────────────────────────
 
   function openFile(
     filepath: string,
@@ -270,7 +256,6 @@ export const useCodeStore = defineStore('code', () => {
       return review.tab.id
     }
 
-    // Cross-instance dedup: if the file is already open anywhere, focus it
     const existing = findTabAcrossInstances(filepath)
     if (existing) {
       if (!existing.tab.preview) {
@@ -281,7 +266,6 @@ export const useCodeStore = defineStore('code', () => {
         if (focus) focusIn(existing.tab.id)
         return existing.tab.id
       }
-      // Preview tab in another instance — promote if opening as pinned
       if (!preview) existing.tab.preview = false
       activeInstanceId.value = existing.instance.id
       existing.instance.activeTabId = existing.tab.id
@@ -293,7 +277,6 @@ export const useCodeStore = defineStore('code', () => {
 
     const inst = resolveInstance(options?.instanceId)
 
-    // Opening as preview: replace any existing preview tab in this instance
     if (preview) {
       const idx = inst.tabs.findIndex((t) => t.preview)
       if (idx !== -1) {
@@ -396,11 +379,9 @@ export const useCodeStore = defineStore('code', () => {
   }
 
   /**
-   * A frame late, deliberately. Every caller arrives here from an overlay the
-   * user just dismissed — the command palette above all — and those restore
-   * focus to whatever held it when they opened. Focusing synchronously would
-   * lose that race and drop the caret back in the chat composer, which is the
-   * long-standing "opened a file, still can't type" complaint.
+   * A frame late, deliberately. Callers come from overlays such as the command palette, which
+   * restore focus to the previous element when they close. Focusing synchronously loses that race
+   * and drops the caret back in the chat composer.
    */
   function focusOnNextFrame(tabId: string): void {
     requestAnimationFrame(() => {
@@ -448,8 +429,8 @@ export const useCodeStore = defineStore('code', () => {
   }
 
   /**
-   * A tab in any live space. A save can finish after its space is left, and
-   * Save all before a Suspend or Close saves a hidden space's tabs (WS35-15).
+   * A tab in any live space. A save can finish after its space is left, and Save all before a
+   * Suspend or Close saves a hidden space's tabs.
    */
   function tabInAnySpace(id: string): CodeTab | null {
     for (const [, slot] of slots.each()) {
@@ -477,11 +458,9 @@ export const useCodeStore = defineStore('code', () => {
   }
 
   /**
-   * The live text for `filepath` when an open editor holds unsaved edits for
-   * it, or null when every editor on that file is in step with disk.
-   *
-   * This is the truer "current" version of a file: it is what a save would put
-   * on disk a moment from now.
+   * The live text for `filepath` when an open editor holds unsaved edits for it, or null when
+   * every editor on that file is in step with disk. It is what a save would write a moment from
+   * now.
    */
   function unsavedBufferFor(filepath: string): string | null {
     const target = normalizePath(filepath)
@@ -494,17 +473,9 @@ export const useCodeStore = defineStore('code', () => {
   }
 
   /**
-   * Adopt content that something other than the owning editor just wrote to
-   * `filepath`.
-   *
-   * The diff surface's apply action writes straight to disk. Without this, an
-   * editor tab already open on that file keeps the pre-apply text and — being
-   * clean — sits one keystroke away from saving it back over whatever was just
-   * applied, silently undoing the review.
-   *
-   * A tab with unsaved edits is deliberately left alone and reported instead:
-   * overwriting it would trade one kind of data loss for another. The caller
-   * decides how to say so.
+   * Adopts content another writer put on `filepath`, such as the diff apply action. Without it, a
+   * clean editor tab keeps the pre-apply text and can save it back, undoing the review. A dirty
+   * tab is left alone and reported, since overwriting it would lose its unsaved edits.
    */
   /** Replace a mounted CodeMirror view's full document while keeping undo, caret, and scroll. */
   function dispatchFullContent(tabId: string, content: string): void {
@@ -539,9 +510,8 @@ export const useCodeStore = defineStore('code', () => {
         if (normalizePath(tab.filepath) !== target) continue
 
         if (tab.content === content) {
-          // Already in step. A *dirty* tab matching exactly means this write
-          // came from its own buffer — the diff was seeded from it — so this
-          // is that tab's save, not a conflict with it.
+          // A dirty tab matching exactly means this write came from its own buffer (the diff was
+          // seeded from it), so it is that tab's save, not a conflict with it.
           if (tab.isDirty) {
             tab.savedContent = content
             tab.isDirty = false
@@ -578,11 +548,9 @@ export const useCodeStore = defineStore('code', () => {
   }
 
   /**
-   * Apply a programmatic edit (e.g. Replace in Files) to any open *dirty* tab
-   * matching `filepath`, updating both the CodeMirror view (preserving undo
-   * history, caret, and scroll) and `tab.content` while keeping `tab.isDirty`
-   * true so unsaved edits are never silently flushed to disk.
-   * Returns true if at least one dirty tab was updated.
+   * Applies a programmatic edit (e.g. Replace in Files) to open dirty tabs on `filepath`, keeping
+   * undo, caret and scroll. `isDirty` stays true so unsaved edits are never flushed to disk.
+   * Returns true if any dirty tab was updated.
    */
   function applyBufferEdit(filepath: string, content: string): boolean {
     const target = normalizePath(filepath)
@@ -603,8 +571,6 @@ export const useCodeStore = defineStore('code', () => {
 
     return updated
   }
-
-  // ── Review in place (an outside change to an open file) ─────────────
 
   function findReviewDiff(filepath: string): { tab: DiffTab; instance: EditorInstance } | null {
     const target = normalizePath(filepath)
@@ -666,7 +632,6 @@ export const useCodeStore = defineStore('code', () => {
     tab.review.savedContent = savedContent
   }
 
-  /** Put the editor tab a review diff stood in for back where it was. */
   function restoreFromReview(inst: EditorInstance, diff: DiffTab, wasActive: boolean): void {
     if (!diff.review) return
     const { savedContent, slot } = diff.review
@@ -686,8 +651,6 @@ export const useCodeStore = defineStore('code', () => {
       inst.activeTabKind = 'editor'
     }
   }
-
-  // ── Editor / save-fn registries (keyed by tab id, instance-agnostic) ─
 
   function registerEditor(id: string, view: EditorView): void {
     editorRefs.set(id, view)
@@ -712,12 +675,21 @@ export const useCodeStore = defineStore('code', () => {
     if (fn) await fn()
   }
 
-  /** The dirty tabs of one space, or of every live space (`'all'`: quitting ends them all). */
-  function dirtyTabsIn(scope: SlotKey | 'all'): CodeTab[] {
+  function instancesIn(scope: SlotKey | 'all'): EditorInstance[] {
     const inScope =
       scope === 'all' ? [...slots.each()].map(([, slot]) => slot) : [slots.peek(scope)]
-    return inScope.flatMap((slot) =>
-      (slot?.instances ?? []).flatMap((inst) => inst.tabs.filter((t) => t.isDirty))
+    return inScope.flatMap((slot) => slot?.instances ?? [])
+  }
+
+  /** The dirty tabs of one space, or of every live space (`'all'`: quitting ends them all). */
+  function dirtyTabsIn(scope: SlotKey | 'all'): CodeTab[] {
+    return instancesIn(scope).flatMap((inst) => inst.tabs.filter((t) => t.isDirty))
+  }
+
+  /** Review diffs whose text is not on disk. The editor tab is gone, so nothing else holds it. */
+  function unsavedReviewsIn(scope: SlotKey | 'all'): DiffTab[] {
+    return instancesIn(scope).flatMap((inst) =>
+      inst.diffTabs.filter((d) => d.review && d.modified !== d.review.savedContent)
     )
   }
 
@@ -738,7 +710,16 @@ export const useCodeStore = defineStore('code', () => {
     )
   }
 
-  // ── Diff operations ─────────────────────────────────────────────────
+  /** Apart from `saveAllDirty`, so the Save All command never writes over a change under review. */
+  async function saveUnsavedReviews(scope: SlotKey | 'all'): Promise<void> {
+    await Promise.all(
+      unsavedReviewsIn(scope).map(async (diff) => {
+        const { filepath, modified } = diff
+        await window.api.fsWriteFile(filepath, modified)
+        if (diff.review) diff.review.savedContent = modified
+      })
+    )
+  }
 
   function openDiff(
     filepath: string,
@@ -750,12 +731,9 @@ export const useCodeStore = defineStore('code', () => {
       /** Explicit write target; `null` for buffer-only diffs. Defaults to `filepath`. */
       applyPath?: string | null
       /**
-       * `modified` was read off the working tree, so an editor holding unsaved
-       * edits for the same file has a newer version of it.
-       *
-       * Only the callers that actually read the file pass this. An
-       * agent-proposed diff must never be substituted — its modified side is a
-       * proposal, not a picture of the file.
+       * Set only by callers that read the file, since `modified` came off the working tree and an
+       * editor with unsaved edits for the same file holds a newer copy. An agent-proposed diff
+       * must never be substituted: its modified side is a proposal, not a picture of the file.
        */
       modifiedFromDisk?: boolean
     }
@@ -764,15 +742,15 @@ export const useCodeStore = defineStore('code', () => {
     const applyPath = options && 'applyPath' in options ? (options.applyPath ?? null) : filepath
     const inst = resolveInstance(options?.instanceId)
 
-    // Reviewing HEAD against a stale copy of the working tree is worse than
-    // useless: the chunks are wrong, so every accept/revert decision is made
-    // about text the file does not contain, and applying writes that stale
-    // text back — discarding the unsaved edits without ever showing them.
+    // Reviewing HEAD against a stale working-tree copy is worse than useless: the chunks are
+    // wrong, and applying writes that stale text back, discarding unsaved edits without ever
+    // showing them.
     const buffer = options?.modifiedFromDisk ? unsavedBufferFor(filepath) : null
     const effectiveModified = buffer ?? modified
     const modifiedFromBuffer = buffer !== null
 
-    const existing = inst.diffTabs.find((t) => t.filepath === filepath)
+    // A review tab holds the only copy of its unsaved text, so it is never reused.
+    const existing = inst.diffTabs.find((t) => t.filepath === filepath && !t.review)
     if (existing) {
       existing.original = original
       existing.modified = effectiveModified
@@ -805,11 +783,9 @@ export const useCodeStore = defineStore('code', () => {
   }
 
   /**
-   * Mirror an in-editor edit of the modified side back into the tab.
-   *
-   * One-way, like `markDirty`: the merge view's document is the source of truth
-   * while the tab is open, and `DiffTab` only pushes store values back into the
-   * view when they change *at the store* (an agent refreshing the diff).
+   * One-way, like `markDirty`: while the tab is open the merge view's document is the source of
+   * truth. `DiffTab` only pushes store values back into the view when they change at the store,
+   * such as an agent refreshing the diff.
    */
   function updateDiffModified(id: string, modified: string): void {
     const inst = findInstanceOfTab(id)
@@ -879,8 +855,6 @@ export const useCodeStore = defineStore('code', () => {
     return diffEditorRefs.get(inst.activeTabId)?.view ?? null
   }
 
-  // ── Global editor operations (active instance) ──────────────────────
-
   function getActiveEditorInstance(): EditorView | null {
     const inst = getInstance(activeInstanceId.value)
     if (!inst || !inst.activeTabId || inst.activeTabKind !== 'editor') return null
@@ -888,16 +862,10 @@ export const useCodeStore = defineStore('code', () => {
   }
 
   /**
-   * Run a registered editor command (see `codemirror/commandRegistry`) against
-   * the focused view. This is the dispatch path for the menu bar, the command
-   * palette and app-level shortcuts; in-editor keystrokes go through the
-   * generated keymap instead and never reach here.
-   *
-   * The view is focused first because the palette and menus steal focus to open,
-   * and commands that raise a panel (`gotoLine`) or extend a selection are
-   * meaningless against a blurred editor.
-   *
-   * Returns false when no editor is focused or the command declined the call.
+   * Runs a `codemirror/commandRegistry` command against the focused view, for menus, the palette
+   * and app shortcuts; in-editor keys use the generated keymap. Focuses the view first, since
+   * opening the palette or a menu steals focus. Returns false when no editor is focused or the
+   * command declines.
    */
   function runEditorCommand(id: string): boolean {
     // A diff's modified pane is a real editor and carries the same keymap, so
@@ -947,8 +915,6 @@ export const useCodeStore = defineStore('code', () => {
     }
   }
 
-  // ── Cross-instance tab movement ─────────────────────────────────────
-
   function moveTabToInstance(tabId: string, toInstanceId: string): void {
     const fromInst = findInstanceOfTab(tabId)
     if (!fromInst) return
@@ -995,8 +961,6 @@ export const useCodeStore = defineStore('code', () => {
     }
   }
 
-  // ── Lifecycle ───────────────────────────────────────────────────────
-
   /**
    * Drop a closed space's editors. Its recents are in-memory only here — the
    * persisted list is what the next open of the project reads back.
@@ -1012,7 +976,6 @@ export const useCodeStore = defineStore('code', () => {
     slots.drop(spaceId)
   }
 
-  /** Re-read the recents list for whichever project is now open. */
   function reloadRecents(): void {
     loadRecents()
   }
@@ -1023,7 +986,6 @@ export const useCodeStore = defineStore('code', () => {
   loadRecents()
 
   return {
-    // Instance management
     instances,
     activeInstanceId,
     getInstance,
@@ -1042,7 +1004,6 @@ export const useCodeStore = defineStore('code', () => {
     activeTab,
     activeDiffTab,
 
-    // Tab operations
     getTab,
     getDiffTab,
     openFile,
@@ -1064,6 +1025,7 @@ export const useCodeStore = defineStore('code', () => {
     unregisterSaveFn,
     saveActiveTab,
     saveAllDirty,
+    saveUnsavedReviews,
     openDiff,
     findReviewDiff,
     reviewInPlace,
@@ -1081,18 +1043,18 @@ export const useCodeStore = defineStore('code', () => {
     activeEditorHasFocus,
     getActiveSelectionCard,
 
-    // Recently-opened files
     recents,
     forgetRecent,
     reloadRecents,
 
     dirtyTabsIn,
+    unsavedReviewsIn,
     clearSpace
   }
 })
 
-// A switch keeps every space's editors (H21); a space's close drops its own.
-// A space opens shown, so its recents load from the shown project's key.
+// A switch keeps every space's editors; a space's close drops its own. A space opens shown, so its
+// recents load from the shown project's key.
 const lifecycle = useProjectLifecycle()
 lifecycle.onSpaceClose((spaceId) => {
   useCodeStore().clearSpace(spaceId)

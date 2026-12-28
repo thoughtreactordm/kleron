@@ -1,6 +1,6 @@
 <template>
-  <!-- Build config environment (WS45-5 PV6): KEY = value rows. Values of secret-looking
-       keys are masked with a show/hide toggle; blank keys are dropped on save. -->
+  <!-- Build config environment: KEY = value rows. Values of secret-looking keys are masked with a
+       show/hide toggle; blank keys are dropped on save. -->
   <div class="space-y-2">
     <div
       v-for="(row, i) in rows"

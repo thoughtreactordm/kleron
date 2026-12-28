@@ -6,13 +6,9 @@ import { useSettingsStore } from '../settings'
 import { useUsageStore } from '../usage'
 import { initStdoutParser, destroyStdoutParser } from '../../utils/stdoutParser'
 
-// ---------------------------------------------------------------------------
-// Characterization: StreamEvent ingestion through the real stdoutParser into
-// the chat store. Locks the *single-stream / foreground* behavior that the
-// per-conversation refactor (B2) must preserve. Multi-stream concurrency
-// correctness is intentionally NOT asserted here — that's the bug B2 fixes,
-// and its guards land as new tests in that card.
-// ---------------------------------------------------------------------------
+// Characterization of StreamEvent ingestion through the real stdoutParser into the chat store,
+// locking single-stream foreground behavior. Multi-stream concurrency is not asserted here; the
+// per-conversation refactor adds its guards as new tests.
 
 describe('stdoutParser → chat ingestion (single foreground stream)', () => {
   let h: ApiMock
@@ -219,10 +215,10 @@ describe('stdoutParser → chat ingestion (single foreground stream)', () => {
   })
 
   it('a new turn on a soft-stopped stream terminal is not discarded as the old turn tail', async () => {
-    // Stop, then send again before the interrupted turn's turn:end arrives.
-    // The session queues the new turn and suppresses the old turn:end (the
-    // only other thing that clears the soft-stop flag), so startAgentMessage
-    // must clear it or the new reply is dropped and closes as "no text output".
+    // Stop, then send again before the interrupted turn's turn:end arrives. The session queues the
+    // new turn and suppresses the old turn:end, the only other thing that clears the soft-stop
+    // flag, so startAgentMessage must clear it or the new reply is dropped and closes as 'no text
+    // output'.
     const convId = 'conv-S'
     const term = streamTerminal(convId)
     chat.currentConversationId = convId
@@ -274,9 +270,9 @@ describe('stdoutParser → chat ingestion (single foreground stream)', () => {
     expect(msg.content).toBe('Agent completed with no text output.')
   })
 
-  // The bubble shows the no-output note for this turn (useMessageSegments), but
-  // the stored content stays empty: written as NO_OUTPUT_PLACEHOLDER it would be
-  // replayed to the agent as "output lost by client", which is untrue here.
+  // The bubble shows the no-output note for this turn (useMessageSegments), but the stored content
+  // stays empty. Written as NO_OUTPUT_PLACEHOLDER, it would be replayed to the agent as 'output
+  // lost by client', which is untrue here.
   it('completion with only thinking keeps empty content and sets no placeholder', async () => {
     const convId = 'conv-T'
     const term = streamTerminal(convId)
@@ -295,10 +291,9 @@ describe('stdoutParser → chat ingestion (single foreground stream)', () => {
   })
 
   it('a stream turn in a non-focused conversation streams live and finalizes by terminal', () => {
-    // A stream terminal is owned by the conversation encoded in `stream:{convId}`,
-    // independent of UI focus. So a turn in a background conversation both streams
-    // content live into its own message AND finalizes on completion — the events
-    // route by the emitting terminal, never by `currentConversationId`.
+    // A stream terminal belongs to the conversation encoded in `stream:{convId}`, independent of
+    // UI focus. A background turn therefore streams into its own message and finalizes on
+    // completion; events route by the emitting terminal, never by `currentConversationId`.
     const fg = 'conv-foreground'
     chat.currentConversationId = fg
     chat.startAgentMessage(streamTerminal(fg), 'Claude')
@@ -417,7 +412,7 @@ describe('stdoutParser → chat ingestion (single foreground stream)', () => {
         artifact: { id: '01abc-sales-chart', type: 'svg', title: 'Sales chart', version: 2 }
       })
     )
-    // Buffered deltas flush + flat content is built at completion (WS20-5).
+    // Buffered deltas flush and flat content is built at completion.
     h.emitParserEvent(streamEvent('agent:complete', term))
 
     const msg = chat.messages.find((m) => m.id === msgId)!
@@ -618,7 +613,6 @@ describe('stdoutParser → chat ingestion (single foreground stream)', () => {
     h.emitParserEvent(streamEvent('turn:end', term, {}))
     await flushFrame()
 
-    // Should not create a new message
     h.emitParserEvent(streamEvent('agent:reasoning', term, { content: 'late trailing text' }))
     await flushFrame()
     expect(chat.messages).toHaveLength(1)
@@ -630,7 +624,6 @@ describe('stdoutParser → chat ingestion (single foreground stream)', () => {
     h.emitParserEvent(streamEvent('agent:reasoning', term, { content: 'trailing after stop' }))
     await flushFrame()
 
-    // Should not create a new message or start streaming
     expect(chat.messages).toHaveLength(2) // original + new message from startAgentMessage
     expect(chat.isStreaming).toBe(false)
   })
@@ -641,7 +634,6 @@ describe('stdoutParser → chat ingestion (single foreground stream)', () => {
     const termA = streamTerminal(convA)
     const termB = streamTerminal(convB)
 
-    // Setup conversation A
     chat.currentConversationId = convA
     const msgIdA = chat.startAgentMessage(termA, 'Muse', 'simple-icons:muse')
     h.emitParserEvent(streamEvent('turn:start', termA, { sessionId: 'sess-A' }))
@@ -671,7 +663,6 @@ describe('stdoutParser → chat ingestion (single foreground stream)', () => {
     h.emitParserEvent(streamEvent('turn:end', termB, {}))
     await flushFrame()
 
-    // Verify both messages are complete and have only tool-use
     const msgA = chat.getMessagesFor(convA).find((m) => m.id === msgIdA)!
     const msgB = chat.getMessagesFor(convB).find((m) => m.id === msgIdB)!
     expect(msgA.streaming).toBe(false)
@@ -685,13 +676,11 @@ describe('stdoutParser → chat ingestion (single foreground stream)', () => {
     )
     await flushFrame()
 
-    // Verify message in conv-A is updated and remains markRaw-frozen
     const updatedMsgA = chat.getMessagesFor(convA).find((m) => m.id === msgIdA)!
     expect(updatedMsgA.parts?.map((p) => p.type)).toEqual(['tool-use', 'tool-result'])
     expect((updatedMsgA.parts![1] as { content: string }).content).toBe('late outcome')
     expect(isReactive(updatedMsgA)).toBe(false)
 
-    // Verify message in conv-B is unchanged
     const unchangedMsgB = chat.getMessagesFor(convB).find((m) => m.id === msgIdB)!
     expect(unchangedMsgB.parts?.map((p) => p.type)).toEqual(['tool-use'])
 
@@ -710,7 +699,6 @@ describe('stdoutParser → chat ingestion (single foreground stream)', () => {
         .parts?.map((p) => p.type)
     ).toEqual(['tool-use'])
 
-    // Verify persistence for updated message
     await vi.waitFor(() => expect(h.api.chatUpdateMessage).toHaveBeenCalled())
     const calls = (h.api.chatUpdateMessage as ReturnType<typeof vi.fn>).mock.calls
     expect(calls.some((call) => call[0] === convA && call[1] === msgIdA)).toBe(true)
@@ -735,7 +723,6 @@ describe('stdoutParser → chat ingestion (single foreground stream)', () => {
     h.emitParserEvent(backgroundComplete)
     await flushFrame()
 
-    // Should be a standalone completed bubble
     expect(chat.messages).toHaveLength(2) // original + background complete
     const completion = chat.messages[chat.messages.length - 1]!
     expect(completion.id).not.toBe(msgId)
@@ -745,15 +732,12 @@ describe('stdoutParser → chat ingestion (single foreground stream)', () => {
       'Workflow trivial-return-one finished'
     )
 
-    // Verify it's frozen
     const { isReactive } = await import('vue')
     expect(isReactive(completion)).toBe(false)
 
-    // Verify persistence
     await vi.waitFor(() => expect(h.api.chatAddMessage).toHaveBeenCalled())
     expect((h.api.chatAddMessage as ReturnType<typeof vi.fn>).mock.calls[0][0]).toBe(convId)
 
-    // Should not be streaming anymore
     expect(chat.isStreaming).toBe(false)
 
     // MCQ injection should NOT occur for background complete

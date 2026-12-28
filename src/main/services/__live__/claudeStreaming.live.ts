@@ -1,14 +1,7 @@
-// Live probe: does Claude's reply text reach the chat as it is generated?
-//
-// Spawns the real `claude` CLI with the exact base flags ClaudeStreamSession
-// uses (STREAM_INPUT_FLAGS), sends one no-tools turn asking for about 250 words,
-// and feeds stdout through the real ClaudeStreamParser. With `--include-partial-messages`
-// the first `agent:reasoning` must arrive before the whole-block `assistant` text
-// line, and the streamed text must add up to exactly that line's text. A control
-// run drops the flag to prove the probe can tell the two apart: one
-// `agent:reasoning` per text block, emitted only once the whole block is done.
-// Spends real (Haiku) quota, so it only runs via `npm run probe:claude`.
-// Override the model with KLERON_PROBE_CLAUDE_MODEL.
+// Live probe: does reply text reach the chat as it is generated? With
+// `--include-partial-messages`, the first `agent:reasoning` must arrive before the whole-block
+// text line; the control run drops the flag. Spends real Haiku quota: run only via `npm run
+// probe:claude`.
 
 import { spawn } from 'child_process'
 import { mkdtempSync, rmSync } from 'fs'

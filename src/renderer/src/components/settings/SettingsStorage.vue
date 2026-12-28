@@ -125,7 +125,7 @@
           >
             <template #name-cell="{ row: model }">
               <div class="flex min-w-0 items-center gap-2">
-                <span class="truncate font-mono text-xs">{{ model.original.id }}</span>
+                <span class="truncate text-xs">{{ model.original.id }}</span>
                 <UBadge
                   v-if="model.original.id === voiceModelFile"
                   label="Used by Voice"

@@ -81,7 +81,6 @@
 
     <WikiSearchPopover v-model:open="searchOpen" />
 
-    <!-- Dirty-navigation guard: Save / Discard / Cancel -->
     <UModal
       v-model:open="guardOpen"
       title="Unsaved changes"
@@ -184,12 +183,9 @@ const tocVisible = ref<boolean>(settingsStore.get('wiki.showToc') as boolean)
 const metaVisible = ref<boolean>(settingsStore.get('wiki.showMeta') as boolean)
 const showBacklinks = computed(() => settingsStore.get('wiki.showBacklinks') as boolean)
 
-// ── Instance lifecycle ───────────────────────────────────────────────
-
-// Whether this panel is the active Dockview tab in its group. Drives the read
-// view's scroll restore: switching dockview tabs detaches/re-attaches the panel
-// DOM (resetting scroll) without unmounting, so the read view can't rely on a
-// remount to know it became visible again.
+// Whether this panel is the active Dockview tab in its group. Drives the read view's scroll
+// restore: a tab switch detaches and re-attaches the panel DOM (resetting scroll) without
+// unmounting, so the read view can't use a remount to know it became visible again.
 const isPanelActive = ref(true)
 
 let disposeActiveWatch: { dispose: () => void } | null = null
@@ -213,7 +209,6 @@ onUnmounted(() => {
   }
 })
 
-// ── Dirty-navigation guard ────────────────────────────────────────────────
 type GuardChoice = 'save' | 'discard' | 'cancel'
 const guardOpen = ref(false)
 let guardResolve: ((v: GuardChoice) => void) | null = null
@@ -277,7 +272,6 @@ function onOpenSearch(): void {
   openSearch()
 }
 
-// ── Panel-scoped back/forward (Alt+Left / Alt+Right, rebindable) ───────────
 function onKeydown(e: KeyboardEvent): void {
   if (!activeTab.value) return
   const backKey = resolve('wiki.back')

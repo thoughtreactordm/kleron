@@ -1,16 +1,7 @@
 /**
- * Writing the resolved theme onto the document.
- *
- * The only module that writes theme custom properties, kept trivial on purpose:
- * everything worth testing is the pure resolver in `@shared/theme`.
- *
- * Properties go on `documentElement` as inline styles rather than into an
- * injected `<style>` sheet. Inline properties beat any `:root` rule regardless
- * of stylesheet order, so the bridge cannot accidentally win against the values
- * it is supposed to be reading — and removing a property is a real removal
- * rather than a cascade question.
- *
- * The `.dark` class is not written here: VueUse owns it (see `useThemeSync`).
+ * The only module that writes theme custom properties. They go on `documentElement` as inline
+ * styles, which beat any `:root` rule regardless of stylesheet order, and removing one is a real
+ * removal. The `.dark` class is not written here: VueUse owns it (see `useThemeSync`).
  */
 
 import { lengthPx, panelGapPx, type SelectedTheme } from '@shared/theme'
@@ -39,11 +30,9 @@ function iconScale(baseSize: string | undefined): string {
 }
 
 /**
- * `--kleron-panel-gap-px` is the gap after `panelGapPx` has parsed and clamped
- * it, so CSS and Dockview agree on one number even when the raw token is junk.
- * The `data-panel-spacing` attribute drives the `spaced:` variant. The replay
- * script in `index.html` rebuilds the attribute from the cached variable, so
- * both are right on first paint without a second storage key.
+ * `--kleron-panel-gap-px` is the gap after `panelGapPx` parses and clamps it, so CSS and Dockview
+ * agree even on junk tokens. `data-panel-spacing` drives the `spaced:` variant; the `index.html`
+ * replay rebuilds it from the cached variable, so first paint is right without a second key.
  */
 const PANEL_GAP_VAR = '--kleron-panel-gap-px'
 

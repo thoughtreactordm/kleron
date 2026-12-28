@@ -6,7 +6,6 @@ describe('CdpDomainRefs', () => {
     const refs = new CdpDomainRefs()
     expect(refs.acquire('Network', 'readback')).toBe(true)
     expect(refs.acquire('Network', 'insights')).toBe(false)
-    // Re-claiming by the same owner is idempotent.
     expect(refs.acquire('Network', 'insights')).toBe(false)
   })
 

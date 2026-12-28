@@ -1,7 +1,6 @@
 <template>
   <DockviewProviders>
     <div class="size-full overflow-hidden flex flex-col">
-      <!-- In-panel Browser tab strip (WS66-2 / BR3) -->
       <BrowserTabBar
         v-if="
           activeSession &&
@@ -17,11 +16,10 @@
         @reorder="handleReorderTab"
       />
 
-      <!-- Toolbar. Its height feeds the native view's rect, which
-           useNativeViewOverlay measures from the preview area below. -->
+      <!-- Its height feeds the native view's rect, which useNativeViewOverlay measures from the
+           preview area below. -->
       <PanelHeader>
         <div class="flex flex-1 items-center gap-1 min-w-0">
-          <!-- Navigation buttons -->
           <IconButton
             label="Back"
             icon="i-tabler-arrow-left"
@@ -40,17 +38,41 @@
             :disabled="!hasActiveSession || !canGoForward"
             @click="goForward"
           />
-          <IconButton
-            label="Reload"
-            icon="i-tabler-refresh"
-            size="xs"
-            variant="ghost"
-            color="neutral"
-            :disabled="!hasActiveSession"
-            @click="reload"
-          />
+          <UFieldGroup size="xs">
+            <UChip
+              :show="disableCache"
+              color="warning"
+              size="2xs"
+              position="top-right"
+              inset
+            >
+              <IconButton
+                :label="disableCache ? 'Reload (cache disabled)' : 'Reload'"
+                icon="i-tabler-refresh"
+                size="xs"
+                :variant="disableCache ? 'soft' : 'ghost'"
+                :color="disableCache ? 'warning' : 'neutral'"
+                :disabled="!hasActiveSession"
+                data-testid="browser-reload"
+                @click="reload"
+              />
+            </UChip>
+            <UDropdownMenu
+              :items="reloadMenuItems"
+              :content="{ align: 'start' }"
+            >
+              <IconButton
+                label="Reload and cache options"
+                icon="i-tabler-chevron-down"
+                size="xs"
+                :variant="disableCache ? 'soft' : 'ghost'"
+                :color="disableCache ? 'warning' : 'neutral'"
+                class="px-0.5"
+                data-testid="browser-reload-menu"
+              />
+            </UDropdownMenu>
+          </UFieldGroup>
 
-          <!-- URL bar -->
           <UInput
             ref="urlBarRef"
             v-model="urlInput"
@@ -65,7 +87,6 @@
             @keydown.enter="navigateToUrl"
           />
 
-          <!-- Build config dropdown -->
           <USelectMenu
             v-model="selectedConfigId"
             aria-label="Run configuration"
@@ -81,7 +102,6 @@
             class="w-40 shrink-0"
           />
 
-          <!-- Page zoom -->
           <UDropdownMenu
             :items="zoomItems"
             :content="{ align: 'end' }"
@@ -98,7 +118,6 @@
             </UTooltip>
           </UDropdownMenu>
 
-          <!-- Responsive viewport toolbar toggle -->
           <IconButton
             label="Toggle Responsive Toolbar"
             :aria-pressed="showViewportBar"
@@ -111,7 +130,6 @@
             @click="showViewportBar = !showViewportBar"
           />
 
-          <!-- Picker toggle -->
           <IconButton
             label="Pick an element"
             :aria-pressed="previewStore.pickerActive"
@@ -123,7 +141,6 @@
             @click="togglePicker"
           />
 
-          <!-- Annotate Mode toggle (BR7) -->
           <IconButton
             label="Annotate page (DOM / Text)"
             :aria-pressed="annotateMode !== 'off'"
@@ -143,7 +160,6 @@
             @click="toggleAnnotateButton"
           />
 
-          <!-- Micro-Recording controls (BR8) -->
           <UButton
             v-if="recordingPhase === 'recording'"
             :label="`Stop ${recordingElapsedLabel}s`"
@@ -182,7 +198,6 @@
             />
           </UDropdownMenu>
 
-          <!-- Review Tray toggle (BR6) -->
           <UTooltip
             v-if="reviewItems.length > 0"
             text="Toggle Review Tray"
@@ -213,7 +228,6 @@
             @click="toggleReviewTray"
           />
 
-          <!-- Screenshot capture toggle -->
           <IconButton
             label="Capture screenshots"
             :aria-pressed="captureScreenshots"
@@ -225,7 +239,6 @@
             @click="captureScreenshots = !captureScreenshots"
           />
 
-          <!-- Insights docked toggle -->
           <IconButton
             v-if="insightsPanelEnabled"
             :label="isInsightsDocked ? 'Hide Insights' : 'Open Insights'"
@@ -239,7 +252,6 @@
             @click="toggleDockedInsights"
           />
 
-          <!-- Play / Stop toggle -->
           <IconButton
             :label="hasActiveSession ? 'Stop Browser' : 'Start Browser'"
             :icon="hasActiveSession ? 'i-tabler-square' : 'i-tabler-player-play'"
@@ -251,7 +263,6 @@
         </div>
       </PanelHeader>
 
-      <!-- Responsive viewport & DPR toolbar (BR4) -->
       <BrowserViewportBar
         v-if="hasActiveSession && showViewportBar && !inPopout"
         :viewport="activeViewport"
@@ -260,7 +271,6 @@
         @update:viewport="handleUpdateViewport"
       />
 
-      <!-- Multi-DOM-node / Highlighted-text annotate mode bar (BR7) -->
       <BrowserAnnotateBar
         v-if="hasActiveSession && annotateMode !== 'off' && !inPopout"
         :mode="annotateMode"
@@ -271,7 +281,6 @@
         @done="setAnnotateMode('off')"
       />
 
-      <!-- Micro-recording active / marquee guidance bar (BR8) -->
       <BrowserRecordingBar
         v-if="
           hasActiveSession &&
@@ -291,8 +300,8 @@
         @switch-to-viewport="handleStartViewportRecording"
       />
 
-      <!-- Agent-control indicator (WS18-2): an agent is driving this preview.
-           Always visible while a grant is live; the Stop button revokes it. -->
+      <!-- Agent-control indicator: an agent is driving this preview. Always visible while a grant is
+           live; the Stop button revokes it. -->
       <div
         v-if="previewSessionsStore.isAgentControlling"
         class="shrink-0 flex items-center justify-between gap-2 px-3 py-1.5 border-b border-default bg-warning/10 text-warning"
@@ -323,8 +332,8 @@
         description="Dock this panel back into the main window to see the live Browser."
       />
 
-      <!-- Browser area. The web content is an OS-level WebContentsView overlay
-           managed by main; this div is its positioning reference. -->
+      <!-- The web content is an OS-level WebContentsView overlay managed by main; this div is its
+           positioning reference. -->
       <template v-else>
         <DefineBrowserSurface>
           <div
@@ -402,8 +411,8 @@
                         </div>
                       </template>
                     </PanelEmpty>
-                    <!-- Native (Electron/Tauri) or command-less folder with no saved
-                   config: there is no web page to run (WS18-12 G2). -->
+                    <!-- Native (Electron/Tauri) or command-less folder with no saved config: there
+                         is no web page to run. -->
                     <PanelEmpty
                       v-else-if="nothingToPreview"
                       icon="i-tabler-device-desktop-off"
@@ -735,8 +744,6 @@ const props = defineProps<{
   }
 }>()
 
-// ── Stores ────────────────────────────────────────────────────────────────
-
 const previewSessionsStore = usePreviewSessionsStore()
 const previewStore = usePreviewStore()
 const reviewTrayStore = useBrowserReviewTrayStore()
@@ -752,8 +759,6 @@ const [DefineBrowserSurface, ReuseBrowserSurface] = createReusableTemplate()
 // The preview targets the active repo (Picker) by default, like the terminal —
 // so a multi-folder workspace runs the dev server in the selected folder.
 const { previewRoot } = usePreviewRoot()
-
-// ── Refs ──────────────────────────────────────────────────────────────────
 
 const stageRef = ref<HTMLElement | null>(null)
 const previewAreaRef = ref<HTMLElement | null>(null)
@@ -772,8 +777,6 @@ const startError = ref<string | null>(null)
  */
 const panelVisible = ref(props.params?.api?.isVisible ?? true)
 let disposeVisibilityWatch: { dispose: () => void } | null = null
-
-// ── Computed ──────────────────────────────────────────────────────────────
 
 const projectRoot = previewRoot
 const hasProject = computed(() => projectRoot.value !== null)
@@ -822,8 +825,8 @@ const configItems = computed(() =>
 const projectSupport = computed(() => previewSessionsStore.currentProjectSupport)
 
 /**
- * The folder has no web page to run and the user hasn't chosen a command
- * (WS18-12 G2). A saved config means they did, so the normal state returns.
+ * The folder has no web page to run and the user hasn't chosen a command. A saved config means
+ * they did, so the normal state returns.
  */
 const nothingToPreview = computed(() => {
   const previewable = projectSupport.value?.previewable
@@ -841,8 +844,6 @@ const selectedConfigId = computed({
   }
 })
 
-// ── Page zoom ─────────────────────────────────────────────────────────────
-
 const { resolve: resolveShortcut } = useShortcuts()
 
 /** Single (non-chord) binding → UDropdownMenu `kbds`, honoring user overrides. */
@@ -850,6 +851,49 @@ function shortcutKbds(action: ShortcutAction): string[] | undefined {
   const binding = resolveShortcut(action)
   return binding && !binding.includes(' ') ? bindingToKbds(binding) : undefined
 }
+
+const disableCache = computed(() => settingsStore.get('browser.disableCache') === true)
+
+async function toggleDisableCache(): Promise<void> {
+  try {
+    await settingsStore.set('browser.disableCache', !disableCache.value)
+  } catch (err) {
+    notifyError({ title: "Couldn't update cache setting", error: err })
+  }
+}
+
+const reloadMenuItems = computed<DropdownMenuItem[][]>(() => [
+  [
+    {
+      label: 'Reload',
+      icon: 'i-tabler-refresh',
+      kbds: shortcutKbds('preview.reload'),
+      disabled: !hasActiveSession.value,
+      onSelect: () => {
+        void reload()
+      }
+    },
+    {
+      label: 'Hard reload',
+      icon: 'i-tabler-refresh-alert',
+      kbds: shortcutKbds('preview.hardReload'),
+      disabled: !hasActiveSession.value,
+      onSelect: () => {
+        void hardReload()
+      }
+    }
+  ],
+  [
+    {
+      label: 'Disable cache',
+      type: 'checkbox' as const,
+      checked: disableCache.value,
+      onUpdateChecked: () => {
+        void toggleDisableCache()
+      }
+    }
+  ]
+])
 
 const zoomFactor = computed(() => activeSession.value?.zoomFactor ?? 1)
 const zoomLabel = computed(() => formatPreviewZoom(zoomFactor.value))
@@ -934,10 +978,9 @@ const activeChromeMeta = computed(() => {
   return parts.join(' · ')
 })
 
-// ── Native view overlay (bounds, visibility, screen swap, pop-out) ───────
-// Shared with the Artifact panel (WS18-9): the single visibility writer, with
-// bounds dedupe + rAF settle + heartbeat, and the old view hidden whenever the
-// bound session changes (stop, removal, repo switch).
+// Shared with the Artifact panel: the single visibility writer, with bounds dedupe, rAF settle and
+// heartbeat, and the old view hidden whenever the bound session changes (stop, removal, repo
+// switch).
 
 const dockedSplitRef = ref<HTMLElement | null>(null)
 const reviewSplitRef = ref<HTMLElement | null>(null)
@@ -1311,17 +1354,12 @@ watch(
   { immediate: true }
 )
 
-// ── Preview composable (picker event subscription + CDP bridge wiring) ───
-
-// Wire the usePreview composable so picker hover/pick events are properly
-// subscribed with epoch checks. This replaces the need for manual
-// setActiveSession calls — the composable watches activeSessionId and
-// syncs it to the store automatically.
+// usePreview subscribes to picker hover and pick events with epoch checks. It replaces manual
+// setActiveSession calls: the composable watches activeSessionId and syncs it to the store
+// automatically.
 const { captureScreenshot } = usePreview({
   activeSessionId: computed(() => activeSession.value?.id ?? null)
 })
-
-// ── Review Tray & multi-DOM / text annotations (WS66-4, BR6 & BR7) ───────
 
 const activePageUrl = computed(() => activeTab.value?.url ?? activeSession.value?.url ?? null)
 const reviewItems = computed(() => reviewTrayStore.itemsFor(insightsSpaceId.value))
@@ -1339,8 +1377,6 @@ const targetItemIndex = computed(() => {
 
 const sendingReviewToChat = ref(false)
 const creatingReviewKanban = ref(false)
-
-// ── Micro-recordings (WS66-5, BR8) ───────────────────────────────────────
 
 const committingRecording = ref(false)
 const recordingState = computed(() => recordingStore.stateFor(insightsSpaceId.value))
@@ -1541,16 +1577,12 @@ watch(isReviewTrayOpen, () => {
   void nextTick(() => scheduleSync())
 })
 
-// ── Screenshot capture toggle ──────────────────────────────────────────
-
 const captureScreenshots = computed({
   get: () => settingsStore.get('preview.captureScreenshots') as boolean,
   set: (v: boolean) => {
     void settingsStore.set('preview.captureScreenshots', v)
   }
 })
-
-// ── Context card creation from picker selection ──────────────────────────
 
 /** Key computed-style properties to include in context card preview text. */
 const PREVIEW_STYLE_KEYS = [
@@ -1614,7 +1646,6 @@ function buildPreviewText(pointed: SelectedElement, editable: SelectedElement): 
 function selectionToContextCard(sel: PreviewSelection): ContextCard {
   const { pointed, editable } = sel
 
-  // Title: use the DOM path of the pointed element
   const title = pointed.domPath || 'Unknown element'
 
   // Summary: source binding if available, otherwise DOM path
@@ -1682,8 +1713,6 @@ watch(
   }
 )
 
-// ── Session lifecycle ─────────────────────────────────────────────────────
-
 async function startSession(): Promise<void> {
   if (!projectRoot.value) {
     notifyError({
@@ -1693,7 +1722,6 @@ async function startSession(): Promise<void> {
     return
   }
   startError.value = null
-  // Use a simple worktreeId derived from the project path
   const worktreeId = projectRoot.value
   try {
     await previewSessionsStore.createFromActiveConfig(projectRoot.value, worktreeId)
@@ -1703,7 +1731,7 @@ async function startSession(): Promise<void> {
   }
 }
 
-/** Attach to a server the user already runs (manual URL, WS18-12 G1). */
+/** Attach to a server the user already runs (manual URL). */
 async function attachToUrl(url: string): Promise<void> {
   if (!projectRoot.value) return
   startError.value = null
@@ -1749,7 +1777,6 @@ async function wakeSession(): Promise<void> {
 async function switchConfig(): Promise<void> {
   if (!activeSession.value || !projectRoot.value) return
   try {
-    // Stop the current session, then start a new one with the new config
     await previewSessionsStore.stop(activeSession.value.id)
   } catch (err) {
     notifyError({ title: "Couldn't switch the build config", error: err })
@@ -1759,8 +1786,6 @@ async function switchConfig(): Promise<void> {
   await nextTick()
   await startSession()
 }
-
-// ── Navigation ────────────────────────────────────────────────────────────
 
 /** Send a CDP command to the bound session, reporting a failure as `what`. */
 async function sendPageCommand(what: string, method: string, params?: object): Promise<void> {
@@ -1797,25 +1822,24 @@ function reload(): Promise<void> {
   return sendPageCommand('reload the Browser', 'Page.reload')
 }
 
+function hardReload(): Promise<void> {
+  return sendPageCommand('hard reload the Browser', 'Page.reload', { ignoreCache: true })
+}
+
 async function navigateToUrl(): Promise<void> {
   if (!urlInput.value.trim()) return
   let url = urlInput.value.trim()
-  // Auto-prepend http:// if no protocol
   if (!/^https?:\/\//i.test(url)) {
     url = `http://${url}`
   }
   await sendPageCommand(`open ${url}`, 'Page.navigate', { url })
 }
 
-// ── URL bar focus (invoked via 'preview:focus-url-bar' window event) ──────
-
 function focusUrlBar(): void {
   const input = urlBarRef.value?.$el?.querySelector('input') as HTMLInputElement | null
   input?.focus()
   input?.select()
 }
-
-// ── On-demand screenshot capture ─────────────────────────────────────────
 
 async function handleCaptureScreenshot(): Promise<void> {
   const sel = previewStore.selection
@@ -1839,8 +1863,6 @@ async function handleCaptureScreenshot(): Promise<void> {
   }
   contextCardsStore.patchMetadata(card.id, patch)
 }
-
-// ── Picker ────────────────────────────────────────────────────────────────
 
 async function togglePicker(): Promise<void> {
   if (previewStore.pickerActive) {
@@ -1895,8 +1917,6 @@ function handleEscapeKey(event: KeyboardEvent): void {
     void previewStore.exitPickerMode()
   }
 }
-
-// ── Browser tab handlers (WS66-2 / BR3) ───────────────────────────────────
 
 async function handleSelectTab(tabId: string): Promise<void> {
   const session = activeSession.value
@@ -1956,8 +1976,6 @@ async function handleReorderTab(tabId: string, toIndex: number): Promise<void> {
   }
 }
 
-// ── URL sync ──────────────────────────────────────────────────────────────
-
 watch(
   () => activeTab.value?.url ?? activeSession.value?.url,
   (url) => {
@@ -1966,8 +1984,6 @@ watch(
   },
   { immediate: true }
 )
-
-// ── Docked Insights (BR2) ─────────────────────────────────────────────────
 
 const insightsPanelEnabled = computed(() => layoutStore.isPanelAvailable('insights'))
 const isInsightsDocked = computed(
@@ -1995,11 +2011,9 @@ watch(isInsightsDocked, () => {
   endInsightsSplitterDrag(false)
 })
 
-// ── Lifecycle ─────────────────────────────────────────────────────────────
-
-// Classify the folder (web / native / none) for the empty state — only while
-// this panel's space is the shown one so a warm background space never
-// overwrites the shown space's detection result, and returning refreshes it.
+// Classify the folder (web / native / none) for the empty state, only while this panel's space is
+// the shown one, so a warm background space never overwrites the shown space's detection result.
+// Returning refreshes it.
 watch(
   [projectRoot, () => spaceGrid?.shown.value ?? true],
   ([root, shown]) => {

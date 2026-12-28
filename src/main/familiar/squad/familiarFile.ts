@@ -1,6 +1,5 @@
-// familiar/squad/familiarFile.ts — read a domain file, `~/.kleron/familiars/<id>.md`
-// (spec-familiar-squad §2). A bad file comes back as an error string for the
-// squad list to show. It never throws.
+// Reads a domain file, `~/.kleron/familiars/<id>.md`. A bad file comes back as an error string for
+// the squad list to show. It never throws.
 
 import {
   FAMILIAR_EYE_COLORS,
@@ -49,7 +48,7 @@ function avatar(v: unknown): SquadAvatar {
   if (a.accent !== undefined && a.accent !== null) {
     look.accent = oneOf(FAMILIAR_EYE_COLORS, a.accent, 'avatar.accent')
   }
-  // Soft is the squad's tone (R29); a file names another only to need it (U20).
+  // Soft is the squad's tone; a file names another only to need it.
   if (a.tone !== undefined && a.tone !== null && a.tone !== 'soft') {
     look.tone = oneOf(FAMILIAR_TONES, a.tone, 'avatar.tone')
   }
@@ -81,10 +80,9 @@ function triggers(v: unknown): SquadTrigger[] {
 }
 
 /**
- * `raw` with one top-level frontmatter key set to `value` (YAML, on one line),
- * leaving every other line (and its comments) as you wrote it. A block value
- * under the key (its indented lines) is replaced too. Throws when the file
- * has no frontmatter.
+ * `raw` with one top-level frontmatter key set to `value` (one YAML line), other lines and
+ * comments kept as written. A block value under the key is replaced too. Throws when there is no
+ * frontmatter.
  */
 function withKey(raw: string, key: string, value: string): string {
   const { start, end } = frontmatterSpan(raw)
@@ -132,11 +130,10 @@ function editFrontmatter(raw: string, edit: (lines: string) => string): string {
 }
 
 /**
- * `raw` holding event trigger `trigger` or not (the Squad tab's "Takes planning
- * cards"). A block list gains or loses one `- <trigger>` line, so the rest stays
- * as you wrote it; any other spelling of `triggers:` is written back as one flow
- * list. Unchanged when the file already says so. Throws when the file has no
- * frontmatter or its triggers don't parse.
+ * Adds or removes event trigger `trigger` (the Squad tab's "Takes planning cards"). A block list
+ * gains or loses one `- <trigger>` line; any other `triggers:` spelling is written back as one
+ * flow list. Unchanged when already so. Throws when there is no frontmatter or its triggers don't
+ * parse.
  */
 export function withEventTrigger(raw: string, trigger: SquadEventTrigger, held: boolean): string {
   const current = triggers(parseFrontmatter(raw).data.triggers)

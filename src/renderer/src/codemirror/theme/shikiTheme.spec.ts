@@ -1,10 +1,7 @@
 /**
- * Contract test for the generated Shiki theme.
- *
- * `buildShikiTheme` hand-rolls a TextMate theme object rather than naming a
- * bundled one, so nothing but Shiki itself can confirm the shape is valid — a
- * malformed theme fails at render time in chat, far from this code. This drives
- * a real highlighter to prove the theme loads and actually colours tokens.
+ * Contract test for the generated Shiki theme. `buildShikiTheme` hand-rolls a TextMate theme, and
+ * only a real Shiki highlighter can confirm its shape: a malformed theme would fail at render time
+ * in chat, far from this code.
  */
 
 import { beforeAll, describe, expect, it } from 'vitest'

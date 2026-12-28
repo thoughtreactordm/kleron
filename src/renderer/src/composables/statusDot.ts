@@ -1,6 +1,6 @@
 /**
- * The one run-time status vocabulary for settings inventories (spec-settings-inventories IN3).
- * Only for live status (a server running, a model loading), never for configuration state.
+ * The one run-time status vocabulary for settings inventories. Only for live status (a server
+ * running, a model loading), never for configuration state.
  */
 export const STATUS_DOT_STATES = ['ok', 'busy', 'idle', 'attention', 'failed', 'off'] as const
 export type StatusDotState = (typeof STATUS_DOT_STATES)[number]

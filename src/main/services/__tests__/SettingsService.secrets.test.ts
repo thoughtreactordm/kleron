@@ -9,11 +9,8 @@ vi.mock('electron', () => ({ app: { getPath: () => h.dir } }))
 
 import { SettingsService } from '../SettingsService'
 
-// ---------------------------------------------------------------------------
-// WS38-2: settings.json can hold keys in plaintext (the fallback). The editor
-// only ever sees them blanked, saving from the editor keeps them, and the file
-// is owner-only.
-// ---------------------------------------------------------------------------
+// settings.json can hold keys in plaintext (the fallback). The editor only ever sees them blanked,
+// saving from the editor keeps them, and the file is owner-only.
 
 const STORED = {
   'editor.fontSize': 14,
@@ -78,6 +75,53 @@ describe('settings.json secrets in the editor', () => {
     expect(shown).not.toContain('sk-legacy')
     expect(shown).not.toContain('plain:v1:tok')
     expect(shown).toContain('"openrouter.apiKey": ""')
+  })
+
+  it('refuses to save over a file it cannot read, and leaves the text alone', () => {
+    const broken = '{\n  "openrouter.apiKey": "plain:v1:sk-or-secret",\n  "editor.fontSize": 14,\n}'
+    fs.writeFileSync(file(), broken)
+    const service = new SettingsService()
+    service.load()
+
+    expect(() => service.set('editor.fontSize', 18)).toThrow(/settings\.json/)
+    expect(() => service.reset('editor.fontSize')).toThrow(/settings\.json/)
+    expect(() => service.switchMode('lite', false)).toThrow(/settings\.json/)
+    expect(fs.readFileSync(file(), 'utf-8')).toBe(broken)
+  })
+
+  it('still saves over an empty file', () => {
+    fs.writeFileSync(file(), '')
+    const service = new SettingsService()
+    service.load()
+    service.set('editor.fontSize', 18)
+    expect(onDisk()).toEqual({ 'editor.fontSize': 18 })
+  })
+
+  it('keeps the settings it has when the file breaks while running', async () => {
+    const service = serviceWith(STORED)
+    service.watchFile()
+    const changed = vi.fn()
+    service.onChange(changed)
+
+    fs.writeFileSync(file(), '{ "editor.fontSize": 20, }')
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    expect(changed).not.toHaveBeenCalled()
+    expect(service.get('editor.fontSize')).toBe(14)
+
+    fs.writeFileSync(file(), '{ "editor.fontSize": 20 }')
+    await vi.waitFor(() => expect(service.get('editor.fontSize')).toBe(20))
+    service.stopWatching()
+  })
+
+  it('repairing a broken file in the editor keeps the stored keys', () => {
+    fs.writeFileSync(file(), '{ "openrouter.apiKey": "plain:v1:sk-or-secret", }')
+    const service = new SettingsService()
+    service.load()
+    const shown = service.readFileForEditor()
+    expect(shown).not.toContain('sk-or-secret')
+
+    service.writeFileContent(shown.replace(', }', ' }'))
+    expect(onDisk()).toEqual({ 'openrouter.apiKey': 'plain:v1:sk-or-secret' })
   })
 
   it('saving the blanked file keeps the stored keys', () => {

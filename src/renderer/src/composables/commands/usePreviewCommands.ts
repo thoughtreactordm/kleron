@@ -21,8 +21,8 @@ import type { PreviewSession } from '@shared/preview/preview'
 export function usePreviewCommands(): void {
   const { registerAction } = useCommandRegistry()
 
-  // Every entry point targets the same folder as the panel and the agent tools
-  // (WS18-6 D4) — see usePreviewRoot.
+  // Every entry point targets the same folder as the panel and the agent tools; see
+  // usePreviewRoot.
   async function startPreview(): Promise<void> {
     const projectRoot = resolvePreviewRoot()
     if (!projectRoot) {
@@ -204,8 +204,8 @@ export function usePreviewCommands(): void {
     }
   })
 
-  // An agent tool needs a painted surface (start, screenshot, click, type):
-  // show the panel without taking focus from chat (WS18-7 D6).
+  // An agent tool needs a painted surface (start, screenshot, click, type): show the panel without
+  // taking focus from chat.
   window.api.onKleronOpenPreview(() => useLayoutStore().revealPanel('preview'))
 
   // Settings → Preview → Auto-Start on Project Open.
@@ -234,7 +234,33 @@ export function usePreviewCommands(): void {
     if (!projectRoot) return
     const session = usePreviewSessionsStore().sessionForProject(projectRoot)
     if (!session || session.status !== 'ready') return
-    await window.api.previewSendCommand(session.id, 'Page.reload')
+    try {
+      await window.api.previewSendCommand(session.id, 'Page.reload')
+    } catch (err) {
+      notifyError({ title: "Couldn't reload the Browser", error: err })
+    }
+  })
+
+  registerAction('preview:hard-reload', async () => {
+    const projectRoot = resolvePreviewRoot()
+    if (!projectRoot) return
+    const session = usePreviewSessionsStore().sessionForProject(projectRoot)
+    if (!session || session.status !== 'ready') return
+    try {
+      await window.api.previewSendCommand(session.id, 'Page.reload', { ignoreCache: true })
+    } catch (err) {
+      notifyError({ title: "Couldn't hard reload the Browser", error: err })
+    }
+  })
+
+  registerAction('preview:toggle-disable-cache', async () => {
+    const settings = useSettingsStore()
+    const current = settings.get('browser.disableCache') === true
+    try {
+      await settings.set('browser.disableCache', !current)
+    } catch (err) {
+      notifyError({ title: "Couldn't update cache setting", error: err })
+    }
   })
 
   registerAction('preview:switch-config', async () => {

@@ -22,13 +22,13 @@
       <template #item-trailing="{ item: raw }">
         <span class="flex items-center gap-1.5 shrink-0">
           <span
-            v-if="switcherItem(raw).dirty"
+            v-if="isItemDirty(switcherItem(raw))"
             class="text-warning text-xs"
             aria-label="Uncommitted changes"
             >●</span
           >
           <UBadge
-            v-for="badge in switcherItem(raw).badges"
+            v-for="badge in itemBadges(switcherItem(raw))"
             :key="badge"
             :label="badge"
             color="neutral"
@@ -100,8 +100,27 @@
   </div>
 </template>
 
+<script lang="ts">
+import type { TaskWorktreeBinding } from '@shared/kanban'
+
+interface FolderGitInfo {
+  branch: string | null
+  dirty: boolean
+}
+
+// Popover content unmounts on close; keep the last known labels so reopening
+// starts populated instead of flashing empty rows while IPC catches up.
+const cachedGitByPath = new Map<string, FolderGitInfo>()
+const cachedBindingsByRoot = new Map<string, TaskWorktreeBinding[]>()
+
+export function resetRepoSwitcherCache(): void {
+  cachedGitByPath.clear()
+  cachedBindingsByRoot.clear()
+}
+</script>
+
 <script setup lang="ts">
-// RepoSwitcher — palette for switching folder, branch, worktree, and recent projects.
+// Palette for switching folder, branch, worktree, and recent projects.
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { useIpcListener } from '@renderer/composables/useIpcListener'
 import { paletteFuse, usePaletteGroups } from '@renderer/composables/usePaletteGroups'
@@ -126,7 +145,6 @@ import { shownSpaceId } from '@renderer/composables/spaceScope'
 import { diagEvent } from '@renderer/diagnostics/install'
 import { localSpaces, type LocalSpace } from '@shared/spaces'
 import type { WorktreeInfo } from '@renderer/types/worktree'
-import type { TaskWorktreeBinding } from '@shared/kanban'
 import type { WorkspaceFolder } from '@shared/workspace'
 
 const props = defineProps<{
@@ -149,9 +167,8 @@ interface SwitcherItem extends CommandPaletteItem {
   id: string
   keywords?: string
   badges?: string[]
-  dirty?: boolean
-
   folder?: WorkspaceFolder
+  worktreeId?: string
 }
 
 const switcherItem = (item: CommandPaletteItem): SwitcherItem => item as SwitcherItem
@@ -263,7 +280,25 @@ const showFolders = computed(
 )
 const allowMultiFolder = computed(() => workspacesEnabled())
 
-const gitByPath = ref<Record<string, { branch: string | null; dirty: boolean }>>({})
+function initialGitByPath(): Record<string, FolderGitInfo> {
+  const seeded: Record<string, FolderGitInfo> = {}
+  for (const folder of workspaceStore.folders) {
+    const cached = cachedGitByPath.get(folder.path)
+    if (cached) seeded[folder.path] = cached
+  }
+  if (workspaceStore.activeRepo?.kind === 'folder' && !gitStore.branchPending) {
+    const activeFolder = workspaceStore.folders.find(
+      (f) => f.id === workspaceStore.activeRepo?.folderId
+    )
+    if (activeFolder?.available) {
+      seeded[activeFolder.path] = { branch: gitStore.branch, dirty: gitStore.isDirty }
+    }
+  }
+  return seeded
+}
+
+const gitByPath = ref<Record<string, FolderGitInfo>>(initialGitByPath())
+const initialGitSettled = ref(!props.workspace)
 
 let folderGitSeq = 0
 
@@ -272,11 +307,15 @@ async function refreshFolderGit(): Promise<void> {
   const paths = workspaceStore.folders.filter((f) => f.available).map((f) => f.path)
   if (paths.length === 0) {
     gitByPath.value = {}
+    initialGitSettled.value = true
     return
   }
   try {
     const result = await window.api.gitBranchesForRoots(paths)
     if (seq !== folderGitSeq) return
+    for (const [path, info] of Object.entries(result)) {
+      cachedGitByPath.set(path, info)
+    }
     gitByPath.value = result
   } catch (err) {
     diagEvent(
@@ -288,7 +327,21 @@ async function refreshFolderGit(): Promise<void> {
       'debug'
     )
     // Transient git failure — keep the last known labels rather than blanking.
+  } finally {
+    if (seq === folderGitSeq) initialGitSettled.value = true
   }
+}
+
+function isItemDirty(item: SwitcherItem): boolean {
+  return item.folder ? !!gitByPath.value[item.folder.path]?.dirty : false
+}
+
+function itemBadges(item: SwitcherItem): string[] {
+  if (item.worktreeId) {
+    const card = cardLabelFor(item.worktreeId)
+    return card ? [card] : []
+  }
+  return item.badges ?? []
 }
 
 function isActiveFolder(folderId: string): boolean {
@@ -320,7 +373,6 @@ const folderItems = computed<SwitcherItem[]>(() => {
       icon: active ? 'i-tabler-check' : 'i-tabler-folder',
       ui: active ? PRIMARY_ICON : undefined,
       disabled: !folder.available,
-      dirty: git?.dirty,
       badges,
       folder,
       onSelect: () => void selectFolder(folder)
@@ -553,15 +605,24 @@ async function checkout(name: string): Promise<boolean> {
   }
 }
 
-const bindings = ref<TaskWorktreeBinding[]>([])
+const bindingsCacheKey = computed(
+  () =>
+    workspaceStore.folders.find((f) => f.id === workspaceStore.pmRootId)?.path ??
+    appStore.currentProject?.path ??
+    ''
+)
+
+const bindings = ref<TaskWorktreeBinding[]>(cachedBindingsByRoot.get(bindingsCacheKey.value) ?? [])
 
 let bindingsSeq = 0
 
 async function refreshBindings(): Promise<void> {
   const seq = ++bindingsSeq
+  const cacheKey = bindingsCacheKey.value
   try {
     const result = await window.api.taskListBindings()
     if (seq !== bindingsSeq) return
+    if (cacheKey) cachedBindingsByRoot.set(cacheKey, result)
     bindings.value = result
   } catch (err) {
     if (seq !== bindingsSeq) return
@@ -590,14 +651,15 @@ const worktreeItems = computed<SwitcherItem[]>(() => {
   const all = worktreesStore.activeWorktrees
   return (searching.value ? all : all.slice(0, WORKTREE_LIMIT)).map((wt) => {
     const active = samePath(wt.path, workspaceStore.activeRepoPath)
-    const card = cardLabelFor(wt.id)
     return {
       id: `worktree:${wt.id}`,
       label: wt.branch || wt.id,
       icon: 'i-tabler-git-fork',
       ui: active ? PRIMARY_ICON : undefined,
-      badges: card ? [card] : [],
-      keywords: card,
+      // Badges render reactively in #item-trailing; only feed card labels into
+      // group items while searching so late binding loads don't reset the list.
+      keywords: searching.value ? cardLabelFor(wt.id) : undefined,
+      worktreeId: wt.id,
       onSelect: () => void selectWorktree(wt)
     }
   })
@@ -762,7 +824,7 @@ const hiddenCount = computed(() => {
 const { groups, refreshing, listClass } = usePaletteGroups({
   // Mounted only while its popover is open.
   open: () => true,
-  view: [() => searchTerm.value, () => prompt.value],
+  view: [() => searchTerm.value, () => prompt.value, () => initialGitSettled.value],
   build: () => {
     if (promptGroup.value) return [promptGroup.value]
     return [

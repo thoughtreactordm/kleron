@@ -62,7 +62,6 @@ describe('useMessageSegments — segment grouping', () => {
     if (round.kind !== 'round') throw new Error('expected round')
     expect(round.parts).toHaveLength(1)
     expect(round.parts[0].count).toBe(3)
-    // keeps the latest summary
     expect((round.parts[0] as { summary?: string }).summary).toBe('c.ts')
   })
 

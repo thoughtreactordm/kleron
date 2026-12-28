@@ -111,7 +111,6 @@ export function createPopoutWindow(
     if (decision === 'open-external') void shell.openExternal(new URL(url).toString())
   })
 
-  // F12 for dev tools, Ctrl+W / Cmd+W to dock back
   win.webContents.on('before-input-event', (event, input) => {
     if (input.type !== 'keyDown') return
     if (input.key === 'F12') {
@@ -128,14 +127,17 @@ export function createPopoutWindow(
     }
   })
 
-  // Debounced bounds persistence on move/resize
   let boundsTimer: ReturnType<typeof setTimeout> | null = null
   const persistBounds = (): void => {
     if (boundsTimer) clearTimeout(boundsTimer)
     boundsTimer = setTimeout(() => {
       if (win.isDestroyed()) return
       const rect = win.getBounds()
-      saveBounds(panelId, rect)
+      try {
+        saveBounds(panelId, rect)
+      } catch (err) {
+        console.warn('[popout] could not save the window position', err)
+      }
     }, 500)
   }
   win.on('resize', persistBounds)

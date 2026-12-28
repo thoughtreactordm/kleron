@@ -1,7 +1,6 @@
 /**
- * Paint one familiar to an SVG string (spec-familiar-avatar). Builds the depth
- * layers (`ears`, `head`, `detail`, `accent`, `blush`, `face`, `extras`), size
- * thresholds, dark-fur rules, and deterministic blink phase.
+ * Paints one familiar to an SVG string: depth layers (`ears`, `head`, `detail`, `accent`, `blush`,
+ * `face`, `extras`), size thresholds, dark-fur rules and deterministic blink phase.
  */
 import {
   accentFill,

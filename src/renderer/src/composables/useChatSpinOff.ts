@@ -1,8 +1,6 @@
-// Spin off a side chat from one element of a chat (WS65-3): a reply, a tool
-// result, an error or a code block. The new chat is linked to its parent
-// (`handoffFromId` + `spinOffSource`), joins the parent's Chat Group when it has
-// one, carries the element as a pinned context card, and opens with the cursor
-// in its composer. Its agent can read the parent with `kleron_chat_peek`.
+// Spin off a side chat from one element of a chat: a reply, tool result, error or code block. The
+// new chat links to its parent (`handoffFromId` + `spinOffSource`), joins the parent's Chat Group
+// if it has one, and carries the element as a pinned context card.
 
 import { computed, type ComputedRef } from 'vue'
 import type { ChatSpinOffElementKind, ChatSpinOffSource, ConversationSummary } from '@shared/chatDb'
@@ -14,7 +12,6 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import { FULL_TEXT_MAX_CHARS } from '@renderer/utils/contextCardDisplay'
 import { notifyError } from '@renderer/utils/notifyError'
 
-/** One chat element to spin off. */
 export interface SpinOffElement {
   conversationId: string
   messageId: string
@@ -207,7 +204,6 @@ export function useChatSpinOff() {
     }
   }
 
-  /** Open the parent chat at the message the spin-off came from. */
   async function openParent(parent: { id: string; messageId: string | null }): Promise<void> {
     if (parent.messageId) chatStore.requestRevealMessage(parent.id, parent.messageId)
     try {

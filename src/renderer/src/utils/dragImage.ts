@@ -1,7 +1,6 @@
 /**
- * Themed pill used as a native drag image. The element lives off-screen in the
- * DOM just long enough for the browser to snapshot it, and reads its colours
- * from the theme's `--ui-*` variables so it follows every theme.
+ * Themed pill used as a native drag image. It sits off-screen just long enough for the browser to
+ * snapshot it, and reads colours from the theme's `--ui-*` variables so it follows every theme.
  */
 
 interface PillDragImageOptions {
@@ -9,7 +8,6 @@ interface PillDragImageOptions {
   tone?: 'primary' | 'neutral'
   /** Render the label in the mono font role (file paths, identifiers). */
   mono?: boolean
-  /** Cursor offset within the pill. */
   offsetX?: number
   offsetY?: number
 }

@@ -10,15 +10,9 @@ import { isSpaced, panelRadiusPx } from '@shared/theme'
 import type { PreviewSession } from '@shared/preview/preview'
 
 /**
- * Keeps a main-process `WebContentsView` lined up with, and hidden alongside, a
- * DOM rectangle (WS18-9, spec D9). Shared by the Preview and Artifact panels.
- *
- * The view is an OS-level overlay that knows nothing about the DOM: dockview
- * tab switches, group resizes, panel drags and DOM overlays all have to be
- * translated into bounds/visibility calls. This composable is the single
- * visibility writer for its session — `useWebviewScreenSwap` runs with
- * `manageVisibility: false` and is only one input — because two writers race
- * and the loser's stale value wins at random.
+ * Keeps a main-process `WebContentsView` aligned with a DOM rectangle and hidden with it. This is
+ * the only visibility writer for its session, since two writers race and the loser's stale value
+ * wins.
  */
 export interface NativeViewOverlay {
   /**
@@ -33,31 +27,21 @@ export interface NativeViewOverlay {
    * main window instead. Callers render a refusal; this composable never pushes.
    */
   inPopout: boolean
-  /** Sync now, then keep re-measuring for a settling window. */
   scheduleSync: () => void
   /** Forget what was pushed and sync: for a view main just (re)mounted from scratch. */
   forceSync: () => void
 }
 
 /**
- * Session id → area rectangle, for every view laid out on screen (spec-
- * notifications §3.5). App.vue reads it to keep toasts out from under native
- * views. A view frozen behind a still frame stays listed: it is coming back.
+ * Session id → area rectangle, for every view laid out on screen. App.vue reads it to keep toasts
+ * out from under native views. A view frozen behind a still frame stays listed: it is coming back.
  */
 export const nativeViewRects = shallowReactive(new Map<string, Rect>())
 
 /**
- * Re-measure for a short window after any layout signal, then keep a slow
- * heartbeat running underneath.
- *
- * A ResizeObserver only reports size, and the panel moves without resizing more
- * often than not: a sash dragged elsewhere in the grid, a sibling group closing,
- * an alert appearing above the view. Each leaves the native overlay stranded at
- * its old rectangle, painting over a neighbour or off the window's edge. Nothing
- * in the DOM says this happened, so the rectangle has to be re-read.
- *
- * Cheap by construction: pushes are deduped, so a frame in which nothing moved
- * is one `getBoundingClientRect` and no IPC.
+ * Re-measures for a settling window after any layout signal, plus a slow heartbeat. A
+ * ResizeObserver misses moves without resizing (a sash elsewhere, a sibling group closing), which
+ * would strand the overlay. Pushes are deduped, so an unchanged frame costs no IPC.
  */
 const SETTLE_FRAMES = 30
 const HEARTBEAT_MS = 250
@@ -66,18 +50,9 @@ const HEARTBEAT_MS = 250
 const CARD_EDGE_PX = 1
 
 /**
- * How far a native view stops short of a spaced card's bottom edge, or null in
- * flush mode (spec-spaced-panels §5.7, S14).
- *
- * Views paint above the DOM, so CSS cannot clip them to the card's rounded
- * corners, and Electron's view border radius rounds all four corners where only
- * the bottom two are round (toolbars stay square). So the view stays square and ends
- * above the corners instead. The tracked area already sits inside the card's
- * border, so the sides need nothing; the bottom clears the inner radius, which
- * is the card radius less the border. At radius 0 the inset is 0.
- *
- * Read from the resolved theme, not the DOM, so a live mode or radius change
- * re-syncs without waiting for a layout signal.
+ * How far a native view stops short of a spaced card's bottom edge (null in flush mode). Views
+ * paint above the DOM and Electron rounds all four corners, so the view stays square and ends
+ * above the bottom corners, clearing the inner radius: card radius less the border.
  */
 const spacedBottomInset = computed<number | null>(() => {
   const tokens = currentTheme.value.resolved.tokens
@@ -86,10 +61,9 @@ const spacedBottomInset = computed<number | null>(() => {
 })
 
 /**
- * The area's rectangle in CSS px. Flush rounds each value, as it always has.
- * Spaced rounds inward (ceil the top-left, floor the bottom-right) so a
- * fractional offset can never push the view half a pixel over the card edge,
- * then lifts the bottom clear of the rounded corners.
+ * The area's rectangle in CSS px. Flush rounds each value. Spaced rounds inward (ceil the
+ * top-left, floor the bottom-right) so a fractional offset never pushes the view over the card
+ * edge, then lifts the bottom clear of the rounded corners.
  */
 function viewRect(domRect: DOMRect, bottomInset: number | null): Rect {
   if (bottomInset === null) {
@@ -112,14 +86,11 @@ function viewRect(domRect: DOMRect, bottomInset: number | null): Rect {
 
 export function useNativeViewOverlay(options: {
   session: Ref<PreviewSession | null>
-  /** Element whose rectangle the overlay tracks. */
   areaRef: Ref<HTMLElement | null>
   /**
-   * False while the panel is an inactive tab in its dockview group.
-   *
-   * Must come from dockview's `isVisible`, not `isActive` — active additionally
-   * requires the panel's *group* to hold focus, which would hide the view every
-   * time the user clicked into another panel.
+   * False while the panel is an inactive tab in its dockview group. It must come from dockview's
+   * `isVisible`, not `isActive`: `isActive` also needs the group to hold focus, which would hide
+   * the view whenever the user clicks another panel.
    */
   panelVisible: Ref<boolean>
   /**
@@ -144,8 +115,8 @@ export function useNativeViewOverlay(options: {
 
   const inPopout = new URLSearchParams(window.location.search).has('popout')
 
-  // The grid's own veil (spec-hub H21): a warm grid that isn't the shown
-  // space's keeps its views alive but hidden. Outside a grid, the Hub's.
+  // The grid's own veil: a warm grid that isn't the shown space's keeps its views alive but
+  // hidden. Outside a grid, the Hub's.
   const grid = useSpaceGrid()
   const veiled = grid?.veiled ?? spaceVeiled
   const gridHidden = computed(() => (grid ? !grid.shown.value : false))
@@ -169,10 +140,9 @@ export function useNativeViewOverlay(options: {
   })
 
   /**
-   * Last values pushed to main, so an unchanged rectangle costs one
-   * `getBoundingClientRect` instead of an IPC round-trip. Reset whenever the
-   * session changes: main caches bounds per session record, so a fresh view
-   * starts out knowing nothing.
+   * Last values pushed to main, so an unchanged rectangle costs one `getBoundingClientRect` and no
+   * IPC. Reset whenever the session changes: main caches bounds per session record, so a fresh
+   * view knows nothing.
    */
   let pushedSessionId: string | null = null
   let pushedBounds: Rect | null = null
@@ -187,12 +157,9 @@ export function useNativeViewOverlay(options: {
   }
 
   /**
-   * Push the area's rectangle to main.
-   *
-   * Bounds are **CSS pixels, not physical pixels**: Electron's `setBounds` takes
-   * device-independent pixels relative to the window, so scaling by
-   * `devicePixelRatio` displaces the view on any HiDPI display (the WS9-2
-   * "preview off-screen on macOS" bug).
+   * Pushes the area's rectangle to main in CSS pixels, not physical pixels: Electron's `setBounds`
+   * takes device-independent pixels relative to the window, so scaling by `devicePixelRatio`
+   * displaces the view on HiDPI displays.
    */
   function reportBounds(id: string, next: Rect): void {
     resetPushedFor(id)
@@ -352,12 +319,9 @@ export function useNativeViewOverlay(options: {
   )
 
   window.addEventListener('resize', scheduleSync)
-  // Toasts are re-measured on every pass, so the settle window follows them as
-  // they slide in and restack; the heartbeat catches anything after that.
-  // The inset follows the theme, so a live spacing or radius change re-syncs.
-  // The Spaces strip narrows the grid over 150ms (App.vue), and a panel can
-  // move in it without resizing, which the observer misses: the settle window
-  // follows it across.
+  // Toasts are re-measured on every pass, so the settle window follows them as they restack. The
+  // Spaces strip narrows the grid over 150ms (App.vue); a panel can move in it without resizing,
+  // which the observer misses, so the settle window covers it.
   watch(
     [
       panelVisible,
@@ -371,10 +335,9 @@ export function useNativeViewOverlay(options: {
     ],
     () => scheduleSync()
   )
-  // A grid going hidden is frozen right after its veil rises, which would
-  // hold the watcher above: stop any settle rAF loop and take the view down now.
-  // When unveiling, force a fresh push so rapid switches never leave the view
-  // blank due to stale renderer-side dedupe state.
+  // A grid going hidden is frozen just after its veil rises, which would hold the watcher above,
+  // so stop any settle loop and take the view down now. When unveiling, force a fresh push so
+  // stale dedupe state never leaves the view blank.
   watch(
     viewHidden,
     (v) => {

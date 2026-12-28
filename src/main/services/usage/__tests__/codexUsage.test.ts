@@ -72,7 +72,6 @@ function createMockReaders(mock: MockFileSystem) {
   }
 }
 
-/** Builds file, dir, and stat maps for a mock sessions/YYYY/MM/DD rollout tree. */
 function sessionsFixture(
   sessionFiles: Record<string, string>,
   extraFiles: Record<string, string> = {}

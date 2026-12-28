@@ -1,4 +1,4 @@
-// Pure ordering and filtering helpers for global model picker preferences (WS58).
+// Pure ordering and filtering helpers for global model picker preferences.
 
 export const MODEL_PICKER_SETTING_KEYS = {
   favorites: 'models.favorites',
@@ -48,12 +48,9 @@ function canonicalBrandIndex(brand: string): number {
 }
 
 /**
- * Resolves the display order and visibility of available brands.
- *
- * - Brands in `customOrder` appear first (dropping stale entries not in `availableBrands`).
- * - Remaining brands append in canonical `BRAND_ORDER` (unknown brands follow in input order).
- * - Brands in `hidden` are moved to `hidden` in resolved order.
- * - `'other'` is never hideable and is always pinned at the bottom of `visible` when present.
+ * Brands in `customOrder` come first (stale entries not in `availableBrands` dropped), then the
+ * rest in canonical `BRAND_ORDER`, unknown brands in input order. Brands in `hidden` go to the
+ * hidden list. `'other'` is never hideable and stays pinned last when present.
  */
 export function resolveBrandOrder(
   availableBrands: readonly string[],
@@ -164,9 +161,6 @@ export function canHideBrand(visibleBrands: readonly string[], brand: string): b
   return visibleBrands.length > 1
 }
 
-/**
- * Adds `brand` to the hidden-brands preference when allowed by {@link canHideBrand}.
- */
 export function hideBrand(
   currentHidden: readonly string[],
   visibleBrands: readonly string[],
@@ -177,7 +171,6 @@ export function hideBrand(
   return [...currentHidden, brand]
 }
 
-/** Removes `brand` from the hidden-brands preference. */
 export function unhideBrand(currentHidden: readonly string[], brand: string): string[] {
   return currentHidden.filter((b) => b !== brand)
 }
@@ -201,10 +194,6 @@ export function matchesSearchQuery(
   return tokens.every((token) => haystack.includes(token))
 }
 
-/**
- * Records a model selection in the MRU list: moves `modelId` to the front,
- * deduplicates entries, and truncates to `cap` (default 5).
- */
 export function recordRecentModel(
   current: readonly string[],
   modelId: string,
@@ -230,9 +219,6 @@ export function recordRecentModel(
   return result
 }
 
-/**
- * Toggles a model ID in the ordered favorites list (removes if present, appends if absent).
- */
 export function toggleFavoriteModel(current: readonly string[], modelId: string): string[] {
   if (!modelId) return [...current]
   if (current.includes(modelId)) {
@@ -242,11 +228,9 @@ export function toggleFavoriteModel(current: readonly string[], modelId: string)
 }
 
 /**
- * Builds the Quick page's Favorites and Recent lists from the picker's currently available agents:
- * - Filters both lists against `allAgents` (respecting caller-applied picker filters).
- * - Keeps explicitly starred models visible in `favorites`, even if their brand is hidden.
- * - Excludes models from hidden brands from `recent` (`'other'` is never hideable).
- * - Deduplicates any model present in `favorites` out of `recent`.
+ * Both lists are filtered against `allAgents`, respecting the caller's picker filters. Starred
+ * favorites stay visible even when their brand is hidden; recent drops hidden brands (`'other'` is
+ * never hideable) and anything already in favorites.
  */
 export function buildQuickLists<T extends PickerAgentLike>(
   allAgents: readonly T[],

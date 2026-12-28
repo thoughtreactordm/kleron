@@ -1,4 +1,4 @@
-// delegate.ts — kleron_delegate_* tools (gated by agents.delegator.enabled).
+// kleron_delegate_* tools, gated by `agents.delegator.enabled`.
 
 import { homedir } from 'os'
 import { z } from 'zod'
@@ -21,17 +21,10 @@ import { toolRoot, textResult, errMessage, defineTool, type KleronToolContext } 
 import { gateDelegator, gateRoutePreview } from './gate'
 import { lostJobs, summarizeLost, unknownJob } from './lostJobs'
 
-// ── Delegator tools (gated by agents.delegator.enabled) ──────────────────────
-
 /**
- * Where a session's delegate reads and writes: confined to the session's
- * working directory (its worktree, when it has one), with wiki reads and the
- * route log against its project. Frozen when the job is made: a queued job or
- * a retry may run after the user switched spaces, and must still read the
- * space it was asked from (WS35-11). Empty only with no project at all.
- *
- * The home directory is what a session falls back to when its folder is
- * missing (`resolveAgentCwd`), so it never counts as the session's folder.
+ * The session's cwd confines what the delegate reads and writes. Frozen when the job is made, so a
+ * queued job or retry still reads the space it was asked from. The home directory never counts as
+ * the folder: it is the fallback when the session's folder is missing (`resolveAgentCwd`).
  */
 function delegateRoots(ctx: KleronToolContext): { cwd?: string; projectRoot?: string } {
   const root = toolRoot(ctx)
@@ -184,10 +177,9 @@ export const delegate = defineTool({
       ? normalizeOllamaRuntimeOptions(args.runtime)
       : undefined
     const writable = args.needs?.includes('write') === true
-    // The caller's class wins. A write job with none takes the class the router
-    // gave it, so its think level follows the task. A read-only job keeps the
-    // read-digest default: the router classes many plain questions as reasoning,
-    // and a small local model at high thinking stalls on them.
+    // The caller's class wins. A write job with none takes the router's class, so its think level
+    // follows the task. A read-only job keeps the read-digest default: the router classes many
+    // plain questions as reasoning, and a small local model at high thinking stalls on them.
     const taskClass = args.taskClass ?? (writable ? resolved.route?.profile?.taskClass : undefined)
     const { prompt, ...call } = args
     const jobId = delegateJobService.start({
@@ -269,7 +261,7 @@ export const delegateAwait = defineTool({
         })
       )
     }
-    // Rename `text` → `result` for the tool surface (design Q3); drop internals.
+    // Renames `text` to `result` for the tool surface and drops internals.
     const { text, ...rest } = result
     // The jobId rides every reply, so a caller awaiting several jobs can tell them apart.
     return textResult(

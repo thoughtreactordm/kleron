@@ -15,11 +15,9 @@
       class="code-preview__body"
       v-html="html"
     />
-    <!-- Un-highlighted first paint. Shiki loads asynchronously, so a spinner or
-         "Loading" line here would make the block mount at a fraction of its real
-         height and jump when highlighting lands — which knocks chat auto-scroll
-         off the bottom. Same markup shape and metrics as the Shiki output, so
-         the swap is invisible. -->
+    <!-- Un-highlighted first paint. A spinner or Loading line would mount the block at a fraction of
+         its real height and jump when Shiki lands, knocking chat auto-scroll off the bottom. Same
+         markup and metrics as Shiki's output, so the swap is invisible. -->
     <div
       v-else
       class="code-preview__body"
@@ -118,20 +116,13 @@ async function highlight(): Promise<void> {
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)
     error.value = `Highlight error: ${message}`
-    // Fallback: render as escaped plain text
     html.value = `<pre class="code-preview__fallback"><code>${escapeHtml(props.code)}</code></pre>`
   }
 }
 
-// ── Line number transformer ───────────────────────────────────────────────────
-
 /**
- * A minimal Shiki transformer that wraps each line with a `<span>` carrying a
- * CSS counter value so we can render line numbers purely via CSS — no extra DOM
- * nodes required per token.
- *
- * The transformer injects `--line-number` CSS custom property on each `.line`
- * span so the `::before` pseudo-element can display it.
+ * Injects a `--line-number` CSS custom property on each `.line` span so the `::before`
+ * pseudo-element can show line numbers purely via CSS, with no extra DOM nodes per token.
  */
 interface ShikiTransformer {
   name: string
@@ -155,8 +146,6 @@ function escapeHtml(text: string): string {
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#039;')
 }
-
-// ── Lifecycle ─────────────────────────────────────────────────────────────────
 
 onMounted(() => {
   highlight()
@@ -183,7 +172,8 @@ watch(
   position: relative;
   overflow: auto;
   background: var(--ui-bg-elevated);
-  border-radius: 6px;
+  border: 1px solid var(--ui-border-muted);
+  border-radius: var(--radius-lg);
   font-family: var(--kleron-type-mono-family);
   font-size: 0.875rem;
   line-height: 1.6;
@@ -193,9 +183,6 @@ watch(
   padding: 0.75rem 1rem;
 }
 
-/* ── Shiki output ───────────────────────────────────────────────────────────── */
-
-/* The <pre> element Shiki emits */
 .code-preview :deep(pre) {
   margin: 0;
   padding: 1rem 0;
@@ -203,7 +190,6 @@ watch(
   background: transparent !important;
 }
 
-/* The <code> wrapper */
 .code-preview :deep(code) {
   display: block;
   background: transparent !important;
@@ -212,19 +198,15 @@ watch(
   line-height: inherit;
 }
 
-/* Each source line */
 .code-preview :deep(.line) {
   display: block;
   padding: 0 1rem;
   min-height: 1.6em;
 }
 
-/* Hover highlight for readability */
 .code-preview :deep(.line:hover) {
   background: var(--ui-bg-accented);
 }
-
-/* ── Line numbers (CSS counter via data-line attr) ──────────────────────────── */
 
 .with-line-numbers :deep(.line) {
   padding-left: 0;

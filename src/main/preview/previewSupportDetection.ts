@@ -1,10 +1,5 @@
-// =============================================================================
-// Preview — Supported-project detection
-// =============================================================================
-// Pure function over a worktree root. Reads package.json and config files to
-// classify whether a folder is previewable (`web` / `unknown` / `native` /
-// `none`), detect its framework label, and pick a default dev command.
-// =============================================================================
+// Pure function over a worktree root: classifies whether a folder is previewable (`web`,
+// `unknown`, `native` or `none`), detects its framework label, and picks a default dev command.
 
 import fs from 'fs'
 import path from 'path'
@@ -58,8 +53,6 @@ function pickDevCommand(pkg: PackageJsonShape | null): string | null {
   if (pkg.scripts['serve']) return 'npm run serve'
   return null
 }
-
-// ── Previewability (WS18-6, spec D1) ────────────────────────────────────────
 
 /** Deps whose dev command launches a native Electron window. */
 const ELECTRON_DEPS = [
@@ -156,7 +149,6 @@ export function detectSupportSync(projectRoot: string): ProjectSupport {
   return { ...base, previewable, reason: reason ?? base.reason }
 }
 
-/** Framework and dev-command detection; previewability is layered on top. */
 function detectFramework(
   projectRoot: string,
   pkg: PackageJsonShape | null

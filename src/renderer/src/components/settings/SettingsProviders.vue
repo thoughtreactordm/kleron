@@ -1,6 +1,6 @@
 <template>
-  <!-- Providers (spec-settings-providers PR1–PR6): settings for every agent, the "Agents
-       and models" list, then Key storage. A brand opens in place through the drill shell. -->
+  <!-- Providers: settings for every agent, the "Agents and models" list, then Key storage. A brand
+       opens in place through the drill shell. -->
   <SettingsDrill
     v-model="openId"
     section="providers"
@@ -438,8 +438,6 @@ const planFlowEnabled = settingModel('agents.planFlow.enabled')
 const showBackgroundTasks = settingModel('agents.showBackgroundTasks')
 const allowPlaintextFallback = settingModel('secrets.allowPlaintextFallback')
 
-// ── The brand page ──────────────────────────────────────────────────────────
-
 /** The brand drilled into; null shows the list. */
 const openId = ref<string | null>(null)
 const openDef = computed(() => (openId.value ? providerBrandDef(openId.value) : undefined))
@@ -455,8 +453,6 @@ watch(openDef, (d) => {
   }
 })
 
-// ── The list ────────────────────────────────────────────────────────────────
-
 /** Supported provider brands plus the pinned `'other'` fallback catch-all. */
 const SUPPORTED_PROVIDER_BRANDS: readonly string[] = PROVIDER_BRANDS.map((d) => d.brand)
 const ALL_PICKER_BRANDS: readonly string[] = [...SUPPORTED_PROVIDER_BRANDS, OTHER_BRAND]
@@ -469,7 +465,7 @@ interface ProviderRow {
   access: string
   def?: ProviderBrandDef
   status: ProviderStatus | null
-  /** In search: the matched settings on this brand's page (RS14's pattern). */
+  /** In search: the matched settings on this brand's page. */
   notes: string[]
   drillable: boolean
   reorderable: boolean
@@ -656,7 +652,7 @@ function clearRecentModels(): void {
   void settingsStore.set(MODEL_PICKER_SETTING_KEYS.recent, [])
 }
 
-/** Ollama opens its own tab (PR9). In search, a brand opens at the matched setting. */
+/** Ollama opens its own tab. In search, a brand opens at the matched setting. */
 async function openRow(
   row: ProviderRow,
   open: (id: string) => Promise<void>,
@@ -685,8 +681,6 @@ function fixRow(row: ProviderRow, open: (id: string) => Promise<void>): void {
   if (remedy?.kind === 'api-key') void openRow(row, open, remedy.secret)
   else void signIn(row.def.brand)
 }
-
-// ── Key storage ─────────────────────────────────────────────────────────────
 
 const keyring = computed<{ dot: StatusDotState; text: string }>(() => {
   const s = secretsStatus.value

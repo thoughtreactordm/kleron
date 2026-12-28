@@ -6,16 +6,9 @@ import { useWorkspaceStore } from '../workspace'
 import type { Project } from '../../types'
 import type { Workspace } from '../../../../shared/workspace'
 
-// ---------------------------------------------------------------------------
-// WS19-1: ignored-file reporting.
-//
-// `git status --porcelain=v1 --ignored=traditional` collapses a wholly-ignored
-// directory to a single trailing-slash entry instead of listing its contents.
-// These tests lock the two consequences that are easy to get wrong:
-//   1. membership is a PREFIX test, not an exact map lookup;
-//   2. `ignored` must NOT propagate up to legitimate ancestor directories the
-//      way every other status does.
-// ---------------------------------------------------------------------------
+// `git status --porcelain=v1 --ignored=traditional` collapses a wholly-ignored directory to one
+// trailing-slash entry. Membership is a prefix test, not an exact lookup, and `ignored` must not
+// propagate to ancestor directories.
 
 const ROOT = '/proj'
 
@@ -29,13 +22,11 @@ function openProject(path = ROOT): void {
   app.currentProject = { path, name: 'proj' } as Project
 }
 
-/** Wire the git IPC surface the store touches during `refresh()`. */
 function stubGit(mock: ApiMock, statuses: RawStatus[], byRoot?: Record<string, RawStatus[]>): void {
   Object.assign(mock.api, {
     gitStatus: vi.fn(async () => ({ ok: true, branch: 'main', isDirty: true })),
-    // Decoration now flows through the per-root feed (WS19-12). Single-root
-    // callers pass `statuses` for the sole project root; multi-root callers pass
-    // an explicit `byRoot` map keyed by absolute root path.
+    // Decoration flows through the per-root feed. Single-root callers pass `statuses` for the sole
+    // project root; multi-root callers pass an explicit `byRoot` map keyed by absolute root path.
     gitStatusesForRoots: vi.fn(async (roots: string[]) => {
       if (byRoot) return byRoot
       return Object.fromEntries(roots.map((r) => [r, statuses]))
@@ -124,11 +115,9 @@ describe('git store — ignored entries', () => {
   })
 
   it('does not propagate an individually-ignored file up to its ancestors', async () => {
-    // git lists an ignored file by name (rather than collapsing) whenever its
-    // directory also holds tracked files — e.g. src/renderer/components.d.ts.
-    // This is the case that reaches the ancestor walk, so it is what actually
-    // guards against `ignored` (the lowest-priority status) painting a clean
-    // parent directory.
+    // git lists an ignored file by name when its directory also holds tracked files, e.g.
+    // src/renderer/components.d.ts. That case reaches the ancestor walk, so it guards against
+    // `ignored` (the lowest-priority status) painting a clean parent directory.
     stubGit(mock, [{ filepath: 'src/renderer/components.d.ts', status: 'ignored' }])
     const git = useGitStore()
     await git.refresh()
@@ -152,13 +141,9 @@ describe('git store — ignored entries', () => {
   })
 })
 
-// ---------------------------------------------------------------------------
-// WS19-12: multi-root decoration feed.
-//
-// Git is pinned to one active repo, but every workspace root must still colour
-// and dim its own tree. `getFileStatus`/`getDirStatus` take no root any more —
-// they resolve the owning root by longest prefix from `statusesByRoot`.
-// ---------------------------------------------------------------------------
+// Git is pinned to one active repo, but every workspace root must still colour and dim its own
+// tree. `getFileStatus`/`getDirStatus` take no root and resolve the owning root by longest prefix
+// from `statusesByRoot`.
 
 describe('git store — multi-root decoration', () => {
   let mock: ApiMock

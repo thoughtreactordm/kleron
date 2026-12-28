@@ -1,23 +1,7 @@
 /**
- * Cursor memory — where the caret was, the last time a file was open.
- *
- * Why this is not part of `docRegistry`
- * ------------------------------------
- * The registry is refcounted: its entry disappears the moment the last view
- * releases the path. That is exactly the moment this needs to survive, because
- * the case worth fixing is *reopening*. Preview tabs churn constantly — opening
- * a second file from the palette replaces the first tab outright — so a file
- * revisited a minute later would otherwise always land at 0:0.
- *
- * Keyed by path rather than tab id for the same reason: a reopened file gets a
- * fresh tab id, and a tab that stays open keeps its `EditorView` (and therefore
- * its selection) alive on its own — `EditorPanel` renders tabs with
- * `:unmount-on-hide="false"`, so switching tabs never tears the view down.
- *
- * Session-scoped and bounded: entries live in memory only, and the map is capped
- * so a long session spent grepping through hundreds of files cannot grow without
- * limit. Positions are plain document offsets, so this module stays free of
- * CodeMirror and the DOM and unit-tests in plain node.
+ * Remembers the caret per path for files reopened this session. Not in `docRegistry`, whose entry
+ * vanishes when the last view releases a path, just when reopening needs it. Keyed by path, not
+ * tab id, because a reopened file gets a new tab id.
  */
 
 import { normalizePath } from '@renderer/utils/samePath'
@@ -38,10 +22,8 @@ const MAX_ENTRIES = 200
 const positions = new Map<string, CursorPosition>()
 
 /**
- * Record the caret for `filepath`, replacing any previous entry.
- *
- * Called on every selection change, so it stays allocation-free in the common
- * case and does no work beyond a map write.
+ * Record the caret for `filepath`, replacing any previous entry. Called on every selection change,
+ * so it stays cheap: a map delete, a map set and at most one eviction.
  */
 export function rememberCursor(filepath: string, position: CursorPosition): void {
   const path = normalizePath(filepath)

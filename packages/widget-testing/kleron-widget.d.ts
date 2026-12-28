@@ -1,20 +1,10 @@
-// =============================================================================
 // kleron-widget.d.ts: types for `window.kleron`, the Kleron widget SDK.
-// =============================================================================
-// The source of truth for the SDK's shape. Kleron serves this file at
-// `kleron-widget://<id>/__kleron.d.ts`; copy it next to your widget, or
+// Types for `window.kleron`, the widget SDK, and the source of truth for its shape. A global script:
+// no imports or exports. Served at `kleron-widget://<id>/__kleron.d.ts`; copy it next to a widget or
 // reference it from `@kleron/widget-testing`:
-//
 //   /// <reference path="./kleron-widget.d.ts" />
-//
-// It is a global script (no imports or exports), so `kleron` and
-// `window.kleron` are typed in any file that includes it.
-//
-// Members marked "apiVersion 2" exist when the manifest declares
-// `"apiVersion": 2` or higher. Members marked "apiVersion 3" exist only when
-// the manifest declares `"apiVersion": 3`. Older widgets never see newer
-// members.
-// =============================================================================
+// Members marked "apiVersion 2" or "apiVersion 3" exist only when the manifest declares at least that
+// version, so older widgets never see newer members.
 
 declare namespace KleronWidget {
   /** The theme the host pushes on load and on every change. */
@@ -77,8 +67,6 @@ declare namespace KleronWidget {
     | 'backend.call'
     | 'backend.status'
 
-  // ── Kleron data (apiVersion 2): read-only cards and docs ──────────────────
-
   type JSONSchema = Record<string, unknown>
 
   /** The types a widget can read: the board's cards and the wiki's docs. */
@@ -87,9 +75,7 @@ declare namespace KleronWidget {
   interface ModelType {
     id: string
     label: string
-    /** The field that titles a record. */
     titleField: string
-    /** The record's fields, as JSON Schema. */
     schema: JSONSchema
     /** Field name → the type id it points at. */
     relations: Record<string, string>
@@ -173,8 +159,6 @@ declare namespace KleronWidget {
     /** Replays the current params, then calls on every change. Returns an unsubscribe function. */
     onParams(cb: (params: Record<string, unknown>) => void): () => void
   }
-
-  // ── Host agent capabilities & companion backend (apiVersion 3) ────────────
 
   /** Supported AI provider brands reported by `kleron.usage`. */
   type AgentBrand =
@@ -383,9 +367,6 @@ declare namespace KleronWidget {
     /** `true` while widget dev mode is on; absent otherwise. */
     readonly devMode?: true
 
-    // ── apiVersion 2 ────────────────────────────────────────────────────────
-
-    /** apiVersion 2 or 3. */
     readonly apiVersion?: 2 | 3
     /** apiVersion 2: the space shown, or `null` with no project open. */
     space?: Space | null
@@ -395,7 +376,6 @@ declare namespace KleronWidget {
     model?: Model
     /** apiVersion 2: show a record in Kleron's selection (needs `model.read` on its type). */
     select?<T = Record<string, unknown>>(ref: Ref): Promise<Selection<T>>
-    /** apiVersion 2. */
     panel?: Panel
   }
 

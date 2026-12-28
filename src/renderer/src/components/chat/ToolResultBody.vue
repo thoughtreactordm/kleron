@@ -1,6 +1,5 @@
 <template>
   <div class="flex flex-col gap-2">
-    <!-- Failure tail preview when error -->
     <div
       v-if="failureTail"
       data-testid="tool-result-failure-tail"
@@ -30,7 +29,6 @@
       v-for="(block, i) in blocks"
       :key="i"
     >
-      <!-- Harness metadata: present but out of the way. -->
       <UCollapsible
         v-if="block.kind === 'note'"
         class="group"

@@ -1,9 +1,7 @@
-// delegate/modelIds.ts — the delegate ids a brand can run, and how they are
-// shown to the orchestrator: the `kleron_delegate` tool description's MODEL
-// IDS line and the `unavailable` error on a miss share one list formatter, so
-// an id reads the same in both places and can be copied straight back into a
-// `model` argument. Pure — `delegate/roster.ts` (electron-bound) produces the
-// lists; this module only shapes them. See [[delegator-design]].
+// Shapes the delegate ids a brand can run for the orchestrator. The `kleron_delegate`
+// description's MODEL IDS line and the `unavailable` error share one list formatter, so an id
+// reads the same in both and can be copied back into `model`. Pure: `delegate/roster.ts` produces
+// the lists.
 
 import { DelegateIdError, parseDelegateId, type DelegateBrand } from './delegateId'
 
@@ -68,10 +66,9 @@ export function unavailableError(id: string, check: DelegateIdAvailability): Del
 }
 
 /**
- * The MODEL IDS line appended to the `kleron_delegate` description: what this
- * install can run right now, per brand, so an orchestrator copies a real id
- * instead of guessing one, and a newly listed model shows up as soon as its
- * catalog has loaded. A brand with no list says so.
+ * The MODEL IDS line in the `kleron_delegate` description: what this install can run right now,
+ * per brand, so an orchestrator copies a real id instead of guessing. A brand with no list says
+ * so, and a new model appears once its catalog has loaded.
  */
 export function describeDelegateIds(known: KnownDelegateIds[]): string {
   const lines = known.map((k) => {

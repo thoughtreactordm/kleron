@@ -34,9 +34,8 @@ export interface EditorOpenOptions {
   /** Candidate roots for a relative path, tried in order; default `[appStore.currentProject?.path]`. */
   roots?: ReadonlyArray<string | null | undefined>
   /**
-   * Open in a new Editor panel beside the current one (Shift+middle-click, Q5).
-   * A file already open in a tab is focused there instead: two buffers of one
-   * file would drift apart.
+   * Open in a new Editor panel beside the current one (Shift+middle-click). A file already open in
+   * a tab is focused there instead: two buffers of one file would drift apart.
    */
   newPanel?: boolean
 }
@@ -49,16 +48,15 @@ export interface DiffOpenOptions {
    */
   readOnly?: boolean
   /**
-   * Where an applied diff is written. Defaults to `filePath`; pass `null` when
-   * the path is a display label rather than a location (artifact version
-   * comparisons, a before/after reconstructed from a patch) so the apply action
-   * is withheld instead of writing somewhere nonexistent.
+   * Where an applied diff is written; defaults to `filePath`. Pass `null` when the path is only a
+   * display label (artifact version comparisons, a patch reconstruction) so apply is withheld
+   * instead of writing somewhere nonexistent.
    */
   applyPath?: string | null
   /**
-   * `modified` was read off the working tree. Lets the diff prefer an open
-   * editor's unsaved buffer, which is a newer picture of the same file. Do not
-   * pass it for agent-proposed content — that is a proposal, not the file.
+   * `modified` was read off the working tree, so the diff can prefer an open editor's unsaved
+   * buffer, a newer picture of the same file. Do not pass it for agent-proposed content: that is a
+   * proposal, not the file.
    */
   modifiedFromDisk?: boolean
 }
@@ -82,7 +80,7 @@ export function useEditorPanel(): {
   }
 
   async function openFile(filePath: string, options?: EditorOpenOptions): Promise<boolean> {
-    // Editor turned off (WS24-2): the guard explains; nothing lands in a hidden tab.
+    // Editor turned off: the guard explains; nothing lands in a hidden tab.
     if (!layout.guardPanel('editor')) return false
     let resolved: string
     let content: string

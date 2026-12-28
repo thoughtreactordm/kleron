@@ -1,4 +1,7 @@
-/* Avatar SVG paint, 2.5D cursor gaze parallax, and state motion (spec-familiar-avatar). SVG fill classes are the agreed exception to Nuxt-UI-only styling. */
+/*
+ * Avatar SVG paint, 2.5D cursor gaze parallax and state motion. SVG fill classes are the agreed
+ * exception to Nuxt-UI-only styling.
+ */
 
 .fam-host {
   display: inline-flex;
@@ -20,7 +23,6 @@ svg.fam:not(.badge):not(.flat) {
     translate(calc(var(--lx) * 1.8px), calc(var(--ly) * 1.4px));
 }
 
-/* Semantic palette paint */
 svg.fam .fur {
   fill: var(--fur);
 }
@@ -100,7 +102,6 @@ svg.fam.acc-nose [data-layer='detail'] .acc-target {
   fill: var(--accent);
 }
 
-/* Kawaii cartoon eyes: clean iris/ink, plump pupil, crisp double catchlight */
 svg.fam .eye-fill {
   fill: var(--eye);
 }
@@ -210,7 +211,7 @@ svg.fam.rim .badge-ring {
   stroke-opacity: 0.85;
 }
 
-/* ── 2.5D Layer Parallax (driven by --lx, --ly from useAvatarGaze; portraits >= 44px only) ── */
+/* Layer parallax, driven by `--lx` and `--ly` from `useAvatarGaze`; portraits >= 44px only. */
 svg.fam:not(.badge):not(.flat) .px-ears {
   transform: translate(calc(var(--lx) * -3px), calc(var(--ly) * -2.2px));
 }
@@ -237,7 +238,6 @@ svg.fam:not(.badge):not(.flat) .eye-persp-r {
   transform: scaleX(calc(1 + var(--lx) * 0.055)) scaleY(calc(1 + var(--lx) * 0.02));
 }
 
-/* ── Whole-head organic motion per state ─────────────────────────────────── */
 svg.fam .rig {
   transform-box: fill-box;
   transform-origin: 50% 82%;
@@ -266,7 +266,6 @@ svg.fam.expr-denied .rig {
   animation: fam-denied-shake 0.48s ease-in-out 1;
 }
 
-/* ── Independent ear, gill, and whisker motion ───────────────────────────── */
 svg.fam .ear-l,
 svg.fam .ear-r {
   transform-box: fill-box;
@@ -376,7 +375,6 @@ svg.fam.expr-denied .whisk-r {
   animation: fam-whisk-deny-r 0.48s ease-in-out 1;
 }
 
-/* ── Eye, peek, sweat, sparkle, and swap animations ──────────────────────── */
 svg.fam .blink {
   transform-box: fill-box;
   transform-origin: center;
@@ -422,7 +420,6 @@ svg.fam .swap {
   animation: fam-swap 0.24s cubic-bezier(0.22, 1.25, 0.36, 1);
 }
 
-/* ── Keyframes ───────────────────────────────────────────────────────────── */
 @keyframes fam-breathe {
   0%,
   100% {

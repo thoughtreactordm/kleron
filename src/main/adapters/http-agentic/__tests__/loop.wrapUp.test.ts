@@ -3,8 +3,8 @@ import { runLoop, type LoopOutcome } from '../loop'
 import { OpenAiCompatProvider } from '../providers/openaiCompat'
 import type { ChatMessage } from '../request'
 
-// WS2-25: a loop that hits its tool-round limit may get one tool-less turn to
-// answer from the work it has done.
+// A loop that hits its tool-round limit may get one tool-less turn to answer from the work it has
+// done.
 
 const provider = new OpenAiCompatProvider({ id: 'ollama', baseUrl: 'http://x' })
 

@@ -27,6 +27,7 @@ vi.mock('../../useSpeech', () => ({ useSpeech: () => ({}), speakableText: (t: st
 vi.mock('../../useSpeechToText', () => ({ useSpeechToText: () => ({}) }))
 vi.mock('../../useClearRunHistory', () => ({ useClearRunHistory: () => ({}) }))
 vi.mock('../../useChatDistill', () => ({ useChatDistill: () => ({}) }))
+vi.mock('../../useChatHandoff', () => ({ useChatHandoff: () => ({}) }))
 
 import { useAgentCommands } from '../useAgentCommands'
 

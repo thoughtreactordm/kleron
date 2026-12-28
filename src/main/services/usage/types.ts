@@ -1,9 +1,6 @@
-// types.ts — the seam between ProviderUsageService and one fetcher per brand.
-//
-// A fetcher is a pure-ish function of its context: everything that touches the
-// machine (env, home dir, secrets, network) is injected so tests run without a
-// network, a home directory, or Electron. Each fetcher module also exports a
-// pure `parseX(raw, now)` that turns the provider's raw payload into windows.
+// The seam between ProviderUsageService and one fetcher per brand. Everything touching the machine
+// (env, home dir, secrets, network) is injected so tests need no network, home directory or
+// Electron; each fetcher exports a pure `parseX(raw, now)`.
 
 import type { AgentBrand } from '@shared/adapters/types'
 import { agentBrandLabel } from '@shared/agentBrands'
@@ -43,11 +40,9 @@ export interface ProviderUsageFetcher {
   backgroundMinGapMs?: number
   fetch(ctx: UsageFetchContext): Promise<ProviderUsageSnapshot>
   /**
-   * Cheap, local, network-free sign-in check (a credential file read), run at
-   * startup before the brand's first turn. Returns the signed-out snapshot when
-   * there are definitely no credentials, else null — null never means "signed in",
-   * only "can't tell without a real fetch". Omit when the check would spawn a
-   * process or hit the network.
+   * Cheap local sign-in check (a credential file read) run at startup before the first turn.
+   * Returns the signed-out snapshot when credentials are definitely absent; null never means
+   * signed in. Omit if it would spawn a process or hit the network.
    */
   checkSignedOut?(ctx: UsageFetchContext): Promise<ProviderUsageSnapshot | null>
 }
@@ -144,7 +139,6 @@ export function toEpochMs(value: unknown): number | null {
   return null
 }
 
-/** Type guard narrowing unknown to a non-null object record. */
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
 }
@@ -170,10 +164,9 @@ export interface ApiKeyUsageFetcherOptions {
 }
 
 /**
- * A fetcher for a brand metered by an API key (OpenRouter, Vercel AI Gateway):
- * owns the missing-key check, the base URL, the auth headers, and the mapping of
- * a rejected key or any other failure to a snapshot, so each brand only brings
- * its request and parser.
+ * A fetcher for a brand metered by an API key (OpenRouter, Vercel AI Gateway). It owns the
+ * missing-key check, base URL, auth headers, and mapping a rejected key or other failure to a
+ * snapshot, so each brand only brings its request and parser.
  */
 export function createApiKeyUsageFetcher(options: ApiKeyUsageFetcherOptions): ProviderUsageFetcher {
   const { brand } = options

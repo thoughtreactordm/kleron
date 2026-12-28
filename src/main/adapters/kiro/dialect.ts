@@ -1,16 +1,7 @@
 /**
- * Kiro's dialect of ACP: what `_meta.kiro` adds to the shared ACP event
- * normalization (`../acp/events`, KIRO-3) and permission bridge
- * (`../acp/permissions`, KIRO-5).
- *
- * - **Events**: MCP calls name their server in `_meta.kiro.serverName` (the
- *   title is then `@<server>/<tool>`), and `session_info_update`s carry Kiro's
- *   context and credit usage.
- * - **Permissions**: requests carry `_meta.kiro` (the shell `command` that
- *   `terminal/create` repeats, the MCP consent and identity, the turn review),
- *   and a call to Kleron's own server is an `mcp` consent whose identity and
- *   title (`@<server>/<tool>`) both name it. Kiro owns the server namespace, so
- *   a user's own server can't share the name Kleron declared.
+ * Kiro's dialect of ACP: what `_meta.kiro` adds to the shared event and permission code. A call
+ * counts as Kleron's own only when both its identity and its title name the server. Kiro owns the
+ * server namespace, so a user's own server can't share the name Kleron declared.
  */
 import type { ToolCallUpdate } from '@agentclientprotocol/sdk'
 import type { AcpEvent, AcpEventDialect, AcpToolCall } from '../acp/events'

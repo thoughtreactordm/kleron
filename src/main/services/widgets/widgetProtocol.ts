@@ -1,22 +1,16 @@
-// =============================================================================
 // widgetProtocol — the privileged `kleron-widget://` scheme.
-// =============================================================================
-// Replaces the old `srcdoc` + `allow-scripts` iframes (opaque origin, no CSP,
-// postMessage to '*'). Serves external widget bytes from
-// `~/.kleron/widgets/<id>/` on a real, per-id security origin so the iframe can
+// Serves external widgets from `~/.kleron/widgets/<id>/` on a real, per-id origin, so the iframe can
 // use `allow-same-origin` storage while staying cross-origin to the shell.
 //
-//   kleron-widget://<id>/            entry document (index.html or a wrapper)
-//   kleron-widget://<id>/__kleron.js the injected SDK (widgetSdk.ts)
-//   kleron-widget://<id>/__kleron.css the widget UI kit (kleron-widget.css)
+//   kleron-widget://<id>/              entry document (index.html or a wrapper)
+//   kleron-widget://<id>/__kleron.js   the injected SDK (widgetSdk.ts)
+//   kleron-widget://<id>/__kleron.css  the widget UI kit (kleron-widget.css)
 //   kleron-widget://<id>/__kleron.d.ts the SDK's types (packages/widget-testing)
-//   kleron-widget://<id>/assets/...  confined static assets
+//   kleron-widget://<id>/assets/...    confined static assets
 //
-// The id is the URL host (Chromium lowercases it for standard schemes; widget
-// ids are minted lowercase for exactly that reason). Every read goes through
-// resolveWidgetAsset, which confines to the widget dir. Each response carries a
-// manifest-derived CSP (widgetRegistry.cspFor).
-// =============================================================================
+// Chromium lowercases the host, so widget ids are minted lowercase. Every read goes through
+// `resolveWidgetAsset`, which confines it to the widget dir, and every response carries a CSP derived
+// from the manifest (widgetRegistry.cspFor).
 
 import { nativeTheme, protocol, session as electronSession, type Session } from 'electron'
 import { devRendererUrl } from '../../window/rendererUrl'
@@ -86,12 +80,9 @@ export function resolveDevServerSdkRedirect(
 }
 
 /**
- * Enforce fail-closed framing for localhost subframes hosted inside Kleron's own
- * renderer window: `index.html` allows `http://localhost:*` / `http://127.0.0.1:*`
- * in `frame-src` so live Vite HMR widgets can load without a restart, and main
- * cancels every renderer subframe to localhost unless `widgets.devMode` is on
- * and the exact origin matches an active Vite dev link. Preview `WebContentsView`
- * subframes have a different top frame and are never touched.
+ * `index.html` allows any localhost port in `frame-src`, so main cancels the renderer's localhost
+ * subframes here unless `widgets.devMode` is on and the origin matches an active Vite dev link.
+ * Preview `WebContentsView` subframes have a different top frame and are never touched.
  */
 export function shouldCancelRendererSubframe(
   url: string,
@@ -129,9 +120,9 @@ export function registerWidgetProtocolHandler(session?: Session): void {
   const targetSession = session ?? electronSession?.defaultSession
   if (!targetSession?.webRequest) return
   devSdkBridgeInstalled = true
-  // Gate renderer localhost subframes to active Vite dev links only, and
-  // redirect `/__kleron.{js,css,d.ts}` on a dev-linked Vite server to the
-  // widget's SDK endpoints without altering production `kleron-widget://` CSP.
+  // Gates renderer localhost subframes to active Vite dev links only, and redirects
+  // `/__kleron.{js,css,d.ts}` on a dev-linked server to the widget's SDK endpoints without altering
+  // the production `kleron-widget://` CSP.
   targetSession.webRequest.onBeforeRequest(
     { urls: ['http://localhost/*', 'http://127.0.0.1/*'] },
     (details, callback) => {
@@ -182,8 +173,8 @@ export function serveWidgetRequest(url: string): Response {
   const id = parsed.hostname
   if (!isValidWidgetId(id)) return text(400, 'Invalid widget id')
   if (!widgetRegistry.has(id)) return text(404, 'Unknown widget')
-  // A project widget whose folder changed since it was trusted is revoked here
-  // (W4): not one byte of the new content is served.
+  // A project widget whose folder changed since it was trusted is revoked here: not one byte of
+  // the new content is served.
   if (!widgetRegistry.verify(id)) return text(403, 'Widget changed since it was trusted')
 
   const csp = widgetRegistry.cspFor(id)
@@ -230,13 +221,9 @@ export function serveWidgetRequest(url: string): Response {
 }
 
 /**
- * Serve the widget's entry document. An `index.html` on disk is served as-is
- * (the author includes `<script src="/__kleron.js">` themselves). Otherwise the
- * manifest's JS entry (default `index.js`) is wrapped in a minimal HTML shell
- * that loads the SDK first — the same convenience the old `srcdoc` path gave.
- * The shell links the UI kit (`__kleron.css`), whose base styles read the theme
- * vars the SDK applies, so an unstyled widget already looks like a panel; a
- * custom `index.html` links the kit itself.
+ * An `index.html` on disk is served as-is. Otherwise the manifest's JS entry (default `index.js`)
+ * is wrapped in a shell that loads the SDK and the UI kit (`__kleron.css`), so an unstyled widget
+ * looks like a panel. A custom `index.html` must include both itself.
  */
 function serveEntryDocument(id: string, csp: string): Response {
   const htmlPath = resolveWidgetAsset(id, 'index.html')

@@ -1,11 +1,6 @@
-// ---------------------------------------------------------------------------
-// Settings JSON Schema — generated from SETTINGS_METADATA
-// ---------------------------------------------------------------------------
-//
-// One draft-07 schema describing every key settings.json accepts. It drives the
-// `codemirror-json-schema` linter, completion and hover when settings.json is
-// open in an editor tab, so the file gets the same validation the settings UI
-// enforces through `SettingsService.validateValue`.
+// Draft-07 schema for every key settings.json accepts. It drives the `codemirror-json-schema`
+// linter, completion and hover in an open settings.json tab, so the file gets the same validation
+// the settings UI enforces through `SettingsService.validateValue`.
 
 import { SETTINGS_METADATA } from './metadata'
 

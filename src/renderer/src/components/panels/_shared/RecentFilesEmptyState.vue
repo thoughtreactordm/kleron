@@ -83,6 +83,6 @@ withDefaults(
   { description: undefined, wide: false }
 )
 
-/** `intent` is set for a middle-click (Q5); see `PanelScopeDeck`. */
+/** `intent` is set for a middle-click; see `PanelScopeDeck`. */
 const emit = defineEmits<{ open: [value: T, intent?: OpenIntent] }>()
 </script>

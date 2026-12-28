@@ -6,12 +6,9 @@ import ui from '@nuxt/ui/vue-plugin'
 import UApp from '@nuxt/ui/components/App.vue'
 import { installBundledIcons } from '@renderer/icons'
 
-// ---------------------------------------------------------------------------
-// Mounted `.vue` test harness (WS49-6), for the `dom` vitest project
-// (`*.dom.test.ts`, happy-dom). It mounts a component the way main.ts does —
-// Nuxt UI's plugin, a fresh Pinia, inside `UApp` (tooltip/toast providers) —
-// against a forgiving `window.api` stub.
-// ---------------------------------------------------------------------------
+// Mounted `.vue` test harness for the `dom` vitest project (files ending .dom.test.ts, run under
+// happy-dom). It mounts a component as main.ts does: Nuxt UI's plugin, a fresh Pinia, and `UApp`
+// for tooltip and toast providers, against a forgiving `window.api` stub.
 
 // As in main.ts: icons come from the bundled collections, never the network.
 installBundledIcons()

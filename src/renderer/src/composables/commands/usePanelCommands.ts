@@ -60,10 +60,8 @@ export function usePanelCommands(): void {
 
   registerAction('panel:add-to-group', () => layoutStore.requestPanelPicker())
 
-  // Terminal panel duplication
   registerAction('terminal:new-panel', () => layoutStore.addTerminalGroupPanel())
 
-  // Preset switching commands
   const presets: LayoutPresetName[] = ['Orchestration', 'Minimal', 'Writing', 'Designer', 'Agentic']
   for (const name of presets) {
     registerAction(`layout:preset-${name.toLowerCase()}`, () => layoutStore.applyPreset(name))
@@ -77,7 +75,6 @@ export function usePanelCommands(): void {
     void layoutStore.toggleWorkspaceMode()
   })
 
-  // Insights tab commands
   function showInsightsTab(tab: InsightsTab): void {
     useInsightsHost().showTab(tab)
   }
@@ -109,7 +106,7 @@ export function usePanelCommands(): void {
     openSettingsSection('routing')
   })
 
-  // The id predates the merge into Squad (SQ1); kept so saved shortcuts still bind.
+  // The id predates the merge into Squad; kept so saved shortcuts still bind.
   registerAction('settings:open-familiar', () => {
     openSettingsSection('squad')
   })
@@ -166,7 +163,7 @@ export function usePanelCommands(): void {
     void useSettingsStore().set(MODEL_PICKER_SETTING_KEYS.recent, [])
   })
 
-  // Experience modes (WS24-6): each switch goes through the summary modal.
+  // Experience modes: each switch goes through the summary modal.
   const { requestModeSwitch } = useModeSwitch()
   for (const mode of MODE_ORDER) {
     registerAction(modeCommandId(mode), () => {
@@ -182,10 +179,10 @@ export function usePanelCommands(): void {
     const current = settingsStore.get('explorer.hideIgnoredFiles') as boolean
     void settingsStore.set('explorer.hideIgnoredFiles', !current)
   })
-  // Act on the Explorer selection; the tree holding it carries them out (WS29-7).
+  // Act on the Explorer selection; the tree holding it carries them out.
   registerAction('explorer:rename', () => requestExplorerAction('rename'))
   registerAction('explorer:delete', () => requestExplorerAction('delete'))
-  // Root commands land on the selected row's folder or the active repo (WS29-6).
+  // Root commands land on the selected row's folder or the active repo.
   for (const action of ['new-file', 'new-folder', 'collapse-all', 'refresh'] as const) {
     registerAction(`explorer:${action}`, () => runExplorerCommand(action))
   }

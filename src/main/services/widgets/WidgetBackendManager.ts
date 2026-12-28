@@ -718,46 +718,52 @@ export class WidgetBackendManager {
     if (entry.stopPromise) return entry.stopPromise
 
     const run = (async (): Promise<void> => {
-      entry.stopping = true
-      const client = entry.client
-      const transport = entry.transport
-      entry.client = null
-      entry.transport = null
-      entry.connectPromise = null
-
       try {
-        if (client) await client.close()
-        else if (transport) await transport.close()
-      } catch (err) {
-        this.warnDiagnostic(
-          'error closing companion MCP transport',
-          { widgetId, spaceId, error: err instanceof Error ? err.message : String(err) },
-          `mcp-close:${widgetId}`
-        )
+        entry.stopping = true
+        const client = entry.client
+        const transport = entry.transport
+        entry.client = null
+        entry.transport = null
+        entry.connectPromise = null
+
+        try {
+          if (client) await client.close()
+          else if (transport) await transport.close()
+        } catch (err) {
+          this.warnDiagnostic(
+            'error closing companion MCP transport',
+            { widgetId, spaceId, error: err instanceof Error ? err.message : String(err) },
+            `mcp-close:${widgetId}`
+          )
+        }
+
+        this.flushMcpStderr(entry)
+        entry.stopping = false
+
+        const nextStatus: WidgetMcpStatus =
+          reason === 'revoked' ? { state: 'revoked' } : { state: 'stopped' }
+        this.setMcpStatus(entry, nextStatus)
+        recordWidgetBackendLog(widgetId, 'info', `companion MCP server stopped (${reason})`)
+        recordDiagnostic({
+          level: 'info',
+          tag: 'widget-backend',
+          msg: 'companion MCP server withdrawn',
+          data: { widgetId, spaceId, reason }
+        })
+
+        if (reason === 'revoked' || reason === 'unloaded' || reason === 'space-closed') {
+          this.mcpEntries.delete(widgetId)
+        }
+        this.notifyMcpRegistryChanged()
+      } finally {
+        entry.stopping = false
+        entry.stopPromise = null
       }
-
-      this.flushMcpStderr(entry)
-      entry.stopping = false
-      entry.stopPromise = null
-
-      const nextStatus: WidgetMcpStatus =
-        reason === 'revoked' ? { state: 'revoked' } : { state: 'stopped' }
-      this.setMcpStatus(entry, nextStatus)
-      recordWidgetBackendLog(widgetId, 'info', `companion MCP server stopped (${reason})`)
-      recordDiagnostic({
-        level: 'info',
-        tag: 'widget-backend',
-        msg: 'companion MCP server withdrawn',
-        data: { widgetId, spaceId, reason }
-      })
-
-      if (reason === 'revoked' || reason === 'unloaded' || reason === 'space-closed') {
-        this.mcpEntries.delete(widgetId)
-      }
-      this.notifyMcpRegistryChanged()
     })()
 
-    entry.stopPromise = run
+    // Only track while still in flight; if the IIFE finished synchronously with no
+    // transport to close, assigning `run` would leave a stale resolved promise behind.
+    if (entry.stopping) entry.stopPromise = run
     return run
   }
 
@@ -862,41 +868,47 @@ export class WidgetBackendManager {
     }
 
     const run = (async (): Promise<void> => {
-      if (entry.restartTimer) {
-        clearTimeout(entry.restartTimer)
-        entry.restartTimer = null
-      }
+      try {
+        if (entry.restartTimer) {
+          clearTimeout(entry.restartTimer)
+          entry.restartTimer = null
+        }
 
-      entry.stopping = true
-      this.rejectAllPending(entry, new Error(`backend stopped (${reason})`))
+        entry.stopping = true
+        this.rejectAllPending(entry, new Error(`backend stopped (${reason})`))
 
-      const child = entry.child
-      entry.child = null
-      entry.spawnPromise = null
+        const child = entry.child
+        entry.child = null
+        entry.spawnPromise = null
 
-      if (child) {
-        await this.terminateChild(child, widgetId)
-        recordWidgetBackendLog(widgetId, 'info', `companion stopped (${reason})`)
-        recordDiagnostic({
-          level: 'info',
-          tag: 'widget-backend',
-          msg: 'companion stopped',
-          data: { widgetId, reason }
-        })
-      }
+        if (child) {
+          await this.terminateChild(child, widgetId)
+          recordWidgetBackendLog(widgetId, 'info', `companion stopped (${reason})`)
+          recordDiagnostic({
+            level: 'info',
+            tag: 'widget-backend',
+            msg: 'companion stopped',
+            data: { widgetId, reason }
+          })
+        }
 
-      entry.stopping = false
-      entry.stopPromise = null
-      if (reason === 'disabled' || reason === 'kill-switch' || reason === 'restart') {
-        entry.consecutiveCrashes = 0
-      }
-      this.setStatus(entry, { state: 'stopped' })
-      if (reason === 'revoked' || reason === 'unloaded' || reason === 'space-closed') {
-        this.entries.delete(widgetId)
+        entry.stopping = false
+        if (reason === 'disabled' || reason === 'kill-switch' || reason === 'restart') {
+          entry.consecutiveCrashes = 0
+        }
+        this.setStatus(entry, { state: 'stopped' })
+        if (reason === 'revoked' || reason === 'unloaded' || reason === 'space-closed') {
+          this.entries.delete(widgetId)
+        }
+      } finally {
+        entry.stopping = false
+        entry.stopPromise = null
       }
     })()
 
-    entry.stopPromise = run
+    // Only track while still in flight; if `child` was null the IIFE finished synchronously
+    // and storing `run` would make every later `stop()` return early without killing a restarted child.
+    if (entry.stopping) entry.stopPromise = run
     await Promise.all([run, mcpStop])
   }
 

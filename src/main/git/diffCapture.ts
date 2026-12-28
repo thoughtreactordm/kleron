@@ -6,9 +6,9 @@ import type {
 } from '../../shared/diffCard'
 
 /**
- * Size caps for the end-of-turn diff card (WS20-12). The card is sent over IPC,
- * kept in reactive renderer state and saved to chat.db, so one merge-sized turn
- * must not be able to store every patch in full (one card once took 77 MB).
+ * Size caps for the end-of-turn diff card. The card is sent over IPC, kept in reactive renderer
+ * state and saved to chat.db, so one merge-sized turn must not be able to store every patch in
+ * full (one card once took 77 MB).
  */
 export const DIFF_CAPS = {
   /** A patch over this many characters is dropped; the file keeps its line counts. */
@@ -17,7 +17,6 @@ export const DIFF_CAPS = {
   total: 1024 * 1024,
   /** Only the first this-many files get a patch; the rest are listed without one. */
   patchedFiles: 200,
-  /** How many `git diff` processes run at once. */
   concurrency: 8
 } as const
 
@@ -79,10 +78,9 @@ async function mapPool<T, R>(
 }
 
 /**
- * Build the card's file list under `DIFF_CAPS`. `diffFile` runs `git diff` for
- * one path; it is called for at most `patchedFiles` non-generated files, a few
- * at a time. Files keep the order `changed` lists them in. An empty, untruncated
- * patch (a rename path git can't diff by itself) drops the file, as before.
+ * `diffFile` runs `git diff` for one path, called for at most `patchedFiles` non-generated files,
+ * a few at a time. Files keep the order `changed` lists them in. An empty, untruncated patch (a
+ * rename git can't diff alone) drops the file.
  */
 export async function captureDiffFiles(
   changed: ChangedFile[],

@@ -1,10 +1,8 @@
 <template>
-  <!-- A Familiar's strip tile (spec-familiar-squad R24, U6), shaped like a
-       SpaceTile: a success dot while it works, a warning count when it needs
-       you, dimmed and asleep while it waits or is paused or off, and a brief
-       happy face when a job finishes. Hover peeks (U1). A click opens its
-       thread: over your space in a popover (U13), or in the Hub when you're
-       there. A dropped card is handed to it (R9). -->
+  <!-- A Familiar's strip tile: a success dot while it works, a warning count when it needs you,
+       dimmed while it waits, is paused or is off, and a happy face after a job finishes. Hover
+       peeks; a click opens its thread over the space, or in the Hub when you are there. Dropped
+       cards go to it. -->
   <UChip
     :show="!sheetOpen && (state === 'working' || state === 'needs-you')"
     :text="state === 'needs-you' ? askCount : undefined"
@@ -114,7 +112,6 @@ const askCount = computed(() => {
   return n > 9 ? '9+' : n
 })
 
-/** The hover peek is open. */
 const open = ref(false)
 function onPeek(value: boolean): void {
   open.value = value
@@ -158,8 +155,6 @@ const label = computed(() => {
   return `${props.familiar.name}, ${what}`
 })
 
-// ── Click: its thread (U13, U21) ─────────────────────────────────────────────
-
 const threadOpen = ref(false)
 /** Either sheet hangs off the tile, which turns into its tab. */
 const sheetOpen = computed(() => open.value || threadOpen.value)
@@ -188,8 +183,6 @@ async function onClick(): Promise<void> {
 watch([() => strip.atHub.value, () => strip.currentId.value], () => {
   threadOpen.value = false
 })
-
-// ── Drop a card to hand it over (R9) ─────────────────────────────────────────
 
 const { over, onDragenter, onDragover, onDragleave, onDrop } = useFamiliarDrop(() => props.familiar)
 </script>

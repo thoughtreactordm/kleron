@@ -11,11 +11,9 @@ describe('fileRefPlugin', () => {
   })
 
   it('does not throw when a file path appears inside a markdown link label', () => {
-    // GPT/Codex emit [label](path) links whose labels contain file paths. The
-    // link rule scans the label via parseLinkLabel -> skipToken, which calls
-    // every inline rule in silent mode and throws "inline rule didn't increment
-    // state.pos" if a rule reports a match without advancing pos. Regression
-    // guard: rendering these must not throw (previously blanked the bubble).
+    // GPT/Codex emit links whose labels contain file paths. skipToken throws if an inline rule
+    // reports a match without advancing pos, which blanked the bubble, so these must render
+    // without throwing.
     expect(() => md.render('[src/app.ts](src/app.ts)')).not.toThrow()
     expect(() => md.render('See [the file src/foo/bar.ts:10](src/foo/bar.ts)')).not.toThrow()
     expect(() => md.renderInline('[src/app.ts:42](src/app.ts:42)')).not.toThrow()

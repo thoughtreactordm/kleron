@@ -1,23 +1,6 @@
-// =============================================================================
-// ArtifactViewService — the WebContentsView behind an `html` artifact (WS14-5).
-// =============================================================================
-// Owns two things the renderer must never touch:
-//
-//   1. The `artifact:<id>` partition — a non-`persist:` session, so cookies and
-//      localStorage live in memory and are invisible to both the app's default
-//      session and every other artifact. The `kleron-artifact://` handler and
-//      the egress policy are installed on it here, because a partitioned
-//      session inherits neither from the default session.
-//
-//   2. The `kind: 'static'` PreviewSession that mounts it. Artifacts reuse
-//      PreviewSessionManager wholesale (WS14-4) rather than growing a second
-//      WebContentsView owner — that shared CDP attach is what lets WS14-9 hand
-//      the agent a screenshot of its own artifact.
-//
-// Configuration is one-way: an Electron session cannot be reconfigured after
-// creation, so the allowlist is read per-request from settings rather than
-// captured at setup time.
-// =============================================================================
+// Owns the artifact:<id> partition, a non-persist session so storage stays in memory and is
+// invisible to other artifacts. The kleron-artifact protocol handler and egress policy are
+// installed on it here, since a partitioned session inherits neither.
 
 import { app, session as electronSession, shell, type Session } from 'electron'
 import {
@@ -124,13 +107,9 @@ export class ArtifactViewService {
   }
 
   /**
-   * Mount (or re-point) the view for `artifactId` at `version` and return the
-   * session the renderer positions.
-   *
-   * A session's `staticUrl` is fixed at creation, so switching versions tears
-   * the old session down and mounts a fresh one; asking for the version that is
-   * already loaded reuses the live session, and revives it if it was stopped or
-   * crashed.
+   * Mounts or re-points the view for artifactId at version and returns the session the renderer
+   * positions. A staticUrl is fixed at creation, so a new version tears the old session down; the
+   * version already loaded reuses the live session, reviving it if stopped or crashed.
    */
   open(artifactId: string, version: ArtifactVersionRef = 'latest'): Promise<PreviewSession> {
     return this.enqueue(artifactId, async () => {
@@ -166,8 +145,8 @@ export class ArtifactViewService {
         this.mounted.delete(artifactId)
       }
 
-      // A different version is a different document; its predecessor's console
-      // output would only mislead the agent reading it back (WS14-9).
+      // A different version is a different document; its predecessor's console output would only
+      // mislead the agent reading it back.
       artifactConsoleLog.clear(artifactId)
 
       // Protocol handler + egress policy must be live before the view loads.
@@ -233,20 +212,9 @@ export class ArtifactViewService {
   }
 
   /**
-   * Per-webContents wiring for artifact views, installed once on `app`:
-   *
-   *   • `window.open` / `target="_blank"` would otherwise spawn a real
-   *     BrowserWindow outside every guard above. Deny it, and hand plain web
-   *     links to the user's browser instead — the click was a user gesture, and
-   *     the browser is the right place for the open web.
-   *
-   *   • Console output is teed into `artifactConsoleLog` so an agent can read
-   *     back what its own page logged and threw (WS14-9).
-   *
-   * Installed on `app` rather than on the view because PreviewSessionManager
-   * owns the WebContentsView and does not expose it. `web-contents-created`
-   * fires at construction, before `loadURL` — which is precisely why console
-   * capture lives here and not behind the post-load CDP attach.
+   * Denies window.open and target=_blank, which would create a window outside these guards; plain
+   * web links go to the user's browser. Installed on app because PreviewSessionManager does not
+   * expose the view, and web-contents-created fires before loadURL, so console capture lives here.
    */
   private installWebContentsGuards(): void {
     if (this.webContentsGuardsInstalled) return

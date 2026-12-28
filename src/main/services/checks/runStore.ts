@@ -1,10 +1,6 @@
-// =============================================================================
-// Check run persistence (WS43-7) — storage-agnostic, like taskWorktreeBindings
-// =============================================================================
-// The runner writes through a small `CheckRunStore`. Production wires the
-// per-project chat.db (`check_runs`, migration 022); tests wire memory or
-// node:sqlite. Only a capped tail of each check's output is kept here.
-// =============================================================================
+// Persists check runs through a small `CheckRunStore`, kept storage-agnostic like
+// taskWorktreeBindings. Production wires the per-project chat.db (`check_runs`, migration 022);
+// tests wire memory or node:sqlite. Only a capped tail of each check's output is kept.
 
 import type Database from 'better-sqlite3'
 import type { CheckRun } from '../../../shared/checks'
@@ -18,11 +14,15 @@ export interface CheckRunStore {
   get(id: string): CheckRun | null
   /** Output tail of one check of a run, or null. */
   tail(id: string, checkName: string): string | null
+  /** Output tails for all checks of a run. */
+  tails?(id: string): Record<string, string>
   /** Newest first. */
   latestForCard(cardId: string, limit?: number): CheckRun[]
   latestForDir(dir: string, limit?: number): CheckRun[]
   /** The newest runs in the project, newest first. */
   recent(limit: number): CheckRun[]
+  /** Remove a run by id; returns true if a row was deleted. */
+  delete(id: string): boolean
 }
 
 interface CheckRunRow {
@@ -49,6 +49,7 @@ export class SqliteCheckRunStore implements CheckRunStore {
          VALUES (@id, @dir, @cardId, @stage, @status, @startedAt, @data, @tails)
          ON CONFLICT(id) DO UPDATE SET
            status      = excluded.status,
+           started_at  = excluded.started_at,
            data        = excluded.data,
            output_tail = excluded.output_tail`
       )
@@ -77,15 +78,20 @@ export class SqliteCheckRunStore implements CheckRunStore {
   }
 
   tail(id: string, checkName: string): string | null {
+    const all = this.tails(id)
+    return checkName in all ? all[checkName] : null
+  }
+
+  tails(id: string): Record<string, string> {
     const row = this.db.prepare('SELECT output_tail FROM check_runs WHERE id = ?').get(id) as
       { output_tail: string } | undefined
-    if (!row) return null
+    if (!row) return {}
     try {
-      const tails = JSON.parse(row.output_tail) as Record<string, string>
-      return tails[checkName] ?? null
+      const parsed = JSON.parse(row.output_tail) as Record<string, string>
+      return parsed && typeof parsed === 'object' ? parsed : {}
     } catch (err) {
       console.warn('[checks] unreadable check output tail', err)
-      return null
+      return {}
     }
   }
 
@@ -102,6 +108,11 @@ export class SqliteCheckRunStore implements CheckRunStore {
       .prepare('SELECT data FROM check_runs ORDER BY started_at DESC LIMIT ?')
       .all(limit) as CheckRunRow[]
     return rows.map(rowToRun).filter((r): r is CheckRun => r !== null)
+  }
+
+  delete(id: string): boolean {
+    const info = this.db.prepare('DELETE FROM check_runs WHERE id = ?').run(id)
+    return info.changes > 0
   }
 
   private latest(column: 'card_id' | 'dir', value: string, limit: number): CheckRun[] {

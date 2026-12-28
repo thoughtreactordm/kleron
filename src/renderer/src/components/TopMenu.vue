@@ -308,32 +308,6 @@
           size="sm"
           @click="toggleSettings()"
         />
-        <!-- <UButton
-          icon="i-tabler-git-branch"
-          :variant="isPanelOpen('git') ? 'soft' : 'ghost'"
-          size="sm"
-          title="Version Control"
-          @click="toggleDockviewPanel('git')"
-        />
-        <UButton
-          icon="i-tabler-terminal-2"
-          variant="ghost"
-          size="sm"
-          title="Toggle terminal (Ctrl+`)"
-          @click="toggleDockviewPanel('terminal')"
-        >
-          <template
-            v-if="terminalStore.runningAgentCount > 0"
-            #trailing
-          >
-            <UBadge
-              :label="String(terminalStore.runningAgentCount)"
-              color="primary"
-              variant="solid"
-              size="sm"
-            />
-          </template>
-        </UButton> -->
       </section>
     </template>
   </UHeader>
@@ -417,7 +391,7 @@
   >
     <template #body>
       <div class="flex flex-col items-center gap-3 py-2 text-center">
-        <span class="font-mono text-lg font-medium text-primary">
+        <span class="text-primary">
           <Logo
             width="172"
             height="172"
@@ -466,7 +440,6 @@
 </template>
 
 <script setup lang="ts">
-// TopMenu — the app menu bar: menus, shortcuts, and recent-item actions.
 import IconButton from '@renderer/components/shared/IconButton.vue'
 import CommandPickerModal from '@renderer/components/shared/CommandPickerModal.vue'
 import { timeAgo } from '@renderer/utils/timeAgo'
@@ -848,6 +821,7 @@ const actionHandlers: Record<MenuOwnedActionId, () => void> = {
   'view:explorer': () => toggleDockviewPanel('explorer'),
   'view:agents': () => toggleDockviewPanel('agents'),
   'view:terminal': () => toggleDockviewPanel('terminal'),
+  'view:checks': () => toggleDockviewPanel('checks'),
   'view:chat': () => void layoutStore.launchConversation(),
   'view:prose': () => toggleDockviewPanel('prose'),
   'view:git': () => toggleDockviewPanel('git'),
@@ -897,6 +871,7 @@ const PANEL_TOGGLE_ACTIONS: Record<string, string> = {
   'view:explorer': 'explorer',
   'view:agents': 'agents',
   'view:terminal': 'terminal',
+  'view:checks': 'checks',
   'view:chat': 'chat',
   'view:prose': 'prose',
   'view:git': 'git',

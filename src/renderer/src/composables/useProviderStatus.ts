@@ -6,10 +6,9 @@ import { useOllamaModels } from './useOllamaModels'
 import { useProviderAccounts, type AccountState, type ProviderAccount } from './useProviderAccounts'
 import type { StatusDotState } from './statusDot'
 
-/** One brand's live status in Settings → Providers (spec-settings-providers PR4, PR5). */
+/** One brand's live status in Settings → Providers. */
 export interface ProviderStatus {
   dot: StatusDotState
-  /** "Signed in", "No key", "Not installed"… */
   text: string
   /** The plan, credit, reason or remedy. */
   detail: string | null

@@ -75,12 +75,10 @@ describe('AgentRunRow', () => {
     }))
     await nextTick()
 
-    // Line 1: title, status dot, and initial duration
     expect(wrapper.text()).toContain('Optimize run row')
     const statusDot = wrapper.find('[role="img"][aria-label="Status: Running"]')
     expect(statusDot.exists()).toBe(true)
 
-    // Line 2: models, cost, branch, and duration
     const line2 = wrapper.findAll('span').find((s) => s.text().includes('claude-sonnet-4'))
     expect(line2).toBeDefined()
     expect(line2?.text()).toContain('claude-sonnet-4')
@@ -89,7 +87,6 @@ describe('AgentRunRow', () => {
     expect(wrapper.text()).toContain('feat/perf')
     expect(wrapper.text()).toContain('10s')
 
-    // Advance timers and verify duration updates
     await vi.advanceTimersByTimeAsync(5000)
     await nextTick()
     expect(wrapper.text()).toContain('15s')
@@ -109,7 +106,6 @@ describe('AgentRunRow', () => {
     }))
     await nextTick()
 
-    // Line 1: title and status
     expect(wrapper.text()).toContain('Completed task')
     const statusDot = wrapper.find('[role="img"][aria-label="Status: Done"]')
     expect(statusDot.exists()).toBe(true)
@@ -117,12 +113,10 @@ describe('AgentRunRow', () => {
     // Relative time should show (3m or 4m ago from updatedAt to relativeNow)
     expect(wrapper.text()).toMatch(/3m|4m/)
 
-    // Line 2 (live-only duration/model row) should NOT be shown for finished runs
     expect(wrapper.text()).not.toContain('$0.00')
     expect(wrapper.text()).not.toContain('0s')
     expect(wrapper.text()).not.toContain('claude')
 
-    // Advance timers; finished runs should not tick
     const initialText = wrapper.text()
     await vi.advanceTimersByTimeAsync(10000)
     await nextTick()

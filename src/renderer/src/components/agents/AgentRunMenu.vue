@@ -1,6 +1,6 @@
 <template>
-  <!-- D6: every per-run action lives here. Dimmed, never hidden. The trigger
-       brightens with its row, so the row (or table row) carries `group`. -->
+  <!-- Every per-run action lives here. Dimmed, never hidden. The trigger brightens with its row, so
+       the row (or table row) carries `group`. -->
   <UDropdownMenu
     :items="menuItems"
     :content="{ align: 'end', onCloseAutoFocus: handleCloseAutoFocus }"
@@ -81,8 +81,8 @@ const worktree = computed(() => worktreesStore.byConversationId(props.group.conv
 
 const worktreeActions = inject(AGENT_WORKTREE_ACTIONS_KEY, null)
 
-// D6 order, each group only when it applies; UDropdownMenu draws the separators.
-// Preview and Merge report their own failures, so their promises aren't awaited.
+// Order: each group appears only when it applies, and UDropdownMenu draws the separators. Preview
+// and Merge report their own failures, so their promises aren't awaited.
 const menuItems = computed<DropdownMenuItem[][]>(() => {
   const first: DropdownMenuItem[] = [
     {

@@ -17,6 +17,10 @@
         :title="title"
         :role="role"
         :model="model"
+        :brand-icon="brandIcon"
+        :brand-label="brandLabel"
+        :brand-color="brandColor"
+        :status="status"
         :status-label="statusLabel"
         :status-color="statusColor"
         :is-running="isRunning"
@@ -30,15 +34,20 @@
     <template #body>
       <div
         ref="scrollEl"
-        class="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6"
+        class="min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-6 sm:py-6"
         :class="canScrollDown ? SCROLL_FADE_MASK : ''"
+        :data-chat-density="chatDensity"
         @scroll="updateScrollFade"
       >
-        <div ref="contentEl">
+        <div
+          ref="contentEl"
+          class="min-w-0"
+        >
           <SubagentDetail
             v-if="task"
             :task="task"
             :steps="steps"
+            surface="modal"
           />
           <p
             v-else
@@ -56,8 +65,11 @@
 import { computed, ref } from 'vue'
 import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
 import { useChatStore } from '@renderer/stores/chat'
+import { useSettingsStore } from '@renderer/stores/settings'
+import { provideChatConversation } from '@renderer/composables/useChatConversation'
 import { useSubagentStatus } from '@renderer/composables/useSubagentStatus'
 import { SCROLL_FADE_MASK, useScrollFade } from '@renderer/composables/useScrollFade'
+import type { ChatDensity } from '@shared/settings/schema'
 import SubagentDetail from './SubagentDetail.vue'
 import SubagentHeaderMeta from './SubagentHeaderMeta.vue'
 
@@ -76,21 +88,37 @@ defineEmits<{
   'update:open': [value: boolean]
 }>()
 
+provideChatConversation(computed(() => props.conversationId))
+
 const backgroundTasksStore = useBackgroundTasksStore()
 const chatStore = useChatStore()
+const settingsStore = useSettingsStore()
 const task = computed(() => backgroundTasksStore.subagentTask(props.conversationId, props.taskId))
 const steps = computed(() => backgroundTasksStore.subagentSteps(props.conversationId, props.taskId))
+const chatDensity = computed(() => (settingsStore.get('chat.density') as ChatDensity) ?? 'cozy')
 
 const scrollEl = ref<HTMLElement | null>(null)
 const contentEl = ref<HTMLElement | null>(null)
 const { canScrollDown, update: updateScrollFade } = useScrollFade(scrollEl, contentEl)
 
-const { title, role, model, statusLabel, statusColor, isRunning, durationLabel } =
-  useSubagentStatus(
-    () => task.value,
-    undefined,
-    () => props.open,
-    () => chatStore.agentActivity.get(props.conversationId ?? '')?.model,
-    chatStore.modelLabel
-  )
+const {
+  title,
+  role,
+  model,
+  brandIcon,
+  brandLabel,
+  brandColor,
+  status,
+  statusLabel,
+  statusColor,
+  isRunning,
+  durationLabel
+} = useSubagentStatus(
+  () => task.value,
+  undefined,
+  () => props.open,
+  () => chatStore.agentActivity.get(props.conversationId ?? '')?.model,
+  chatStore.modelLabel,
+  () => (props.conversationId ? chatStore.conversationBrand(props.conversationId) : undefined)
+)
 </script>

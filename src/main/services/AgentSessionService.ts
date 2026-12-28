@@ -1,20 +1,6 @@
-// AgentSessionService — brand-agnostic facade over the persistent chat-session
-// transports. Keyed by conversationId, it presents exactly the
-// ClaudeStreamSessionService surface (the renderer's `claudeStream:*` IPC speaks
-// to it unchanged) plus a `brand` in start opts, and routes each call to the
-// per-brand implementation:
-//
-//   - claude                     → ClaudeStreamSessionService (persistent NDJSON stream)
-//   - openai                     → CodexAppServerSession or CodexExecSession, by `codexTransport()`
-//                                  (one `codex app-server` per conversation, or re-spawn-per-turn `codex exec resume`)
-//   - cursor                     → CursorExecSession          (re-spawn-per-turn `agent --resume`)
-//   - antigravity                → AgyAcpChat                 (Google's `agy acp`)
-//   - kiro                       → KiroAcpSession             (one `kiro-cli acp` process per conversation)
-//   - muse                       → MuseAcpSession             (one `muse acp` process per conversation)
-//   - ollama/openrouter/kimi/vercel-gateway → HttpAgenticSession (in-process HTTP-agentic runtime)
-//
-// The brand for a conversation is recorded at start() and consulted for every
-// later call (sendUser/interrupt/…), which only carry a conversationId.
+// Brand-agnostic facade over the chat-session transports, keyed by conversationId and presenting
+// the ClaudeStreamSessionService surface. The brand is recorded at start() and used for every
+// later call, which carries only a conversationId.
 
 import {
   claudeStreamSessionService,
@@ -69,11 +55,9 @@ export interface AgentSessionStartOpts extends StreamSessionStartOpts {
 }
 
 /**
- * `endCommands`: the user pressed Stop, so a brand that can end the background
- * commands its turn started should, and every brand's
- * `kleron_delegate` jobs for the conversation are cancelled as
- * `agents.delegator.onStop` says. Pushing a queued message interrupts without
- * it: the next message goes to the same session, which may still await those jobs.
+ * `endCommands` is set on the user's Stop: brands that can should end their turn's background
+ * commands, and delegate jobs follow `agents.delegator.onStop`. A queued push omits it, since the
+ * next message reuses the session, which may still await those jobs.
  */
 export interface InterruptOptions {
   endCommands?: boolean
@@ -104,9 +88,9 @@ interface AgentSessionImpl {
 }
 
 /**
- * Brands whose session answers permission requests through a start-time
- * `permissionHandler` (WS31-8). Any other brand refuses one rather than run
- * ungated. Antigravity's `agy acp` chat hook makes edits ask (WS40-11).
+ * Brands whose session answers permission requests through a start-time `permissionHandler`. Any
+ * other brand refuses one rather than run ungated. Antigravity's `agy acp` chat hook makes edits
+ * ask.
  */
 const PERMISSION_HANDLER_BRANDS: ReadonlySet<AgentBrand> = new Set([
   'claude',
@@ -199,16 +183,24 @@ export class AgentSessionService {
     if (opts.toolGate && !TOOL_GATE_BRANDS.has(brand)) {
       throw new Error(`${brand} sessions can't route tool calls through a gate`)
     }
-    // A session in a squad worktree (a Familiar's job, or you typing into one)
-    // runs under the squad's hard lines (spec-familiar-squad §6.1), and a
-    // Familiar's Hub thread under its read-only gate (R25). A session that
+    // A session in a squad worktree (a Familiar's job, or you typing into one) runs under the
+    // squad's hard lines, and a Familiar's Hub thread under its read-only gate. A session that
     // brings its own gate keeps it.
     const toolGate =
       opts.toolGate ??
-      squadToolGateFor(opts.cwd, brand) ??
+      squadToolGateFor(opts.cwd, brand, {
+        conversationId: opts.conversationId,
+        pmRoot: opts.projectRoot
+      }) ??
       squadThreadGateFor(opts.conversationId, brand)
     // Resolve first so a brand with no session impl fails before it is recorded.
     const impl = this.implFor(brand)
+    // Stop any live session from a different brand before overwriting brandOf
+    // so an orphaned CLI/ACP process cannot keep writing to `stream:<conversationId>`.
+    const prevBrand = this.brandOf.get(opts.conversationId)
+    if (prevBrand && prevBrand !== brand && this.isAlive(opts.conversationId)) {
+      this.stop(opts.conversationId, 'model-switch')
+    }
     this.brandOf.set(opts.conversationId, brand)
     this.modelOf.set(opts.conversationId, opts.model?.trim() || undefined)
     this.fafoOf.set(opts.conversationId, opts.fafo)
@@ -237,10 +229,9 @@ export class AgentSessionService {
   interrupt(conversationId: string, opts?: InterruptOptions): void {
     const impl = this.resolve(conversationId)
     impl?.interrupt(conversationId, opts)
-    // Claude drops a stopped turn's closing event when a newer message is sent
-    // before it ends, so its journal entry would stay open until the new turn's
-    // turn:start, and a reload in between would replay the stopped turn. Stop
-    // already closed it in the chat, so forget it now.
+    // Claude drops a stopped turn's closing event when a newer message is sent before it ends, so
+    // the journal would replay that turn on a reload. Stop already closed it in the chat, so
+    // forget it now.
     if (impl === claudeStreamSessionService) {
       this.journal.forget(`${STREAM_TERMINAL_PREFIX}${conversationId}`)
     }
@@ -286,11 +277,9 @@ export class AgentSessionService {
   }
 
   /**
-   * Compact a live session's context now (spec-chat-compaction CC4): a
-   * `'slash'` brand takes `/compact [focus]` as its next turn, Codex App
-   * Server a `thread/compact/start`, and an HTTP brand folds its older turns
-   * into a checkpoint (Kleron's own compactor). The compaction then streams through the
-   * session's usual events, so the chat shows it like any other turn.
+   * Compacts a live session's context now: a `'slash'` brand takes `/compact [focus]` as its next
+   * turn, Codex App Server a `thread/compact/start`, and an HTTP brand folds its older turns into
+   * a checkpoint. The compaction streams through the usual session events.
    */
   compact(conversationId: string, focus?: string): ChatCompactResult {
     const brand = this.brandOf.get(conversationId)
@@ -344,10 +333,9 @@ export class AgentSessionService {
   }
 
   /**
-   * End every live session `pick` chooses, with the delegates its conversation
-   * started: a closed space's chats (WS35-15, H24), whose turns would
-   * otherwise run on with nothing left to show them. Returns the conversations
-   * whose sessions were stopped.
+   * End every live session `pick` chooses, with the delegates its conversation started: a closed
+   * space's chats, whose turns would otherwise run on with nothing left to show them. Returns the
+   * conversations whose sessions were stopped.
    */
   stopWhere(pick: (conversationId: string) => boolean): string[] {
     const stopped: string[] = []
@@ -359,7 +347,7 @@ export class AgentSessionService {
     return stopped
   }
 
-  /** Conversations with a turn running now, of every brand (WS20-13: no VACUUM under them). */
+  /** Conversations with a turn running now, of every brand, so no VACUUM runs under them. */
   conversationsWithActiveTurn(): string[] {
     return [...this.brandOf.keys()].filter((id) => this.getActiveTurn(id) !== null)
   }
@@ -367,9 +355,8 @@ export class AgentSessionService {
   private stopAllDone = false
 
   stopAll(): void {
-    // Window close and will-quit both call this. The second call must be a
-    // no-op: re-stopping re-spawns a taskkill per session and doubles the
-    // shutdown log noise for no benefit. start() re-arms it.
+    // Window close and will-quit both call this. A second call must be a no-op: re-stopping
+    // re-spawns a taskkill per session and doubles shutdown log noise. start() re-arms it.
     if (this.stopAllDone) return
     this.stopAllDone = true
     const startedAt = Date.now()

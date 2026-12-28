@@ -65,9 +65,8 @@ function itemName(item: ImageItem): string {
 }
 
 /**
- * Paste and drop images into Prose docs (WS27-13, spec D16): each image is
- * stored in an `assets/` folder beside the doc and linked relatively, and
- * relative images render from disk in the WYSIWYG editor.
+ * Paste and drop images into Prose docs: each image is stored in an `assets/` folder beside the
+ * doc and linked relatively, and relative images render from disk in the WYSIWYG editor.
  */
 export function useProseImages(): {
   /** The Image extension for a tab's WYSIWYG editor, in place of `UEditor`'s own. */

@@ -2,6 +2,7 @@ import { invokeIpc, onIpc } from '../ipc'
 import type { AgentBrand } from '@shared/adapters/types'
 import type { AgentImageBlock } from '@shared/agentImages'
 import type { ChatDistillInput } from '@shared/chatDistill'
+import type { BuildHandoffRequest } from '@shared/chatHandoff'
 import type {
   ChatCreateTarget,
   ChatMessagesPage,
@@ -30,9 +31,8 @@ export const chatApi = {
   // Slash command discovery for chat typeahead
   listSlashCommands: (projectPath?: string) => invokeIpc('slashCommands:list', projectPath),
 
-  // Stream parser IPC (WS-A — Phase 3). The main process coalesces events into
-  // batched arrays per event-loop turn; unpack and invoke the callback per event
-  // so consumers see one StreamEvent at a time (single events tolerated too).
+  // The main process batches events into arrays per event-loop turn; unpack and call the callback
+  // per event so consumers see one StreamEvent at a time. Single events are tolerated too.
   onParserEvent: (callback: (event: StreamEvent) => void): (() => void) =>
     onIpc('parser:event', (data) => {
       if (Array.isArray(data)) {
@@ -46,7 +46,6 @@ export const chatApi = {
   onParserHandoff: (callback: (handoff: HandoffData) => void): (() => void) =>
     onIpc('parser:handoff', callback),
 
-  // Chat persistence IPC (M3 — P1)
   chatCreateConversation: (input: CreateConversationInput, scope?: ChatCreateTarget) =>
     invokeIpc('chat:createConversation', input, scope),
   chatGetConversation: (id: string) => invokeIpc('chat:getConversation', id),
@@ -89,7 +88,6 @@ export const chatApi = {
     invokeIpc('chat:listSubagentRuns', conversationId),
   chatCountSubagentRuns: () => invokeIpc('chat:countSubagentRuns'),
 
-  // Chat groups IPC (WS57-1)
   chatListGroups: (scope?: ChatScope) => invokeIpc('chat:listGroups', scope),
   chatCreateGroup: (input: CreateChatGroupInput, scope?: ChatScope) =>
     invokeIpc('chat:createGroup', input, scope),
@@ -102,10 +100,10 @@ export const chatApi = {
     invokeIpc('chat:setConversationGroup', { conversationId, groupId }),
   chatRecordCompaction: (conversationId: string) =>
     invokeIpc('chat:recordCompaction', conversationId),
+  chatBuildHandoffContext: (req: BuildHandoffRequest) => invokeIpc('chat:buildHandoffContext', req),
   onChatGroupsChanged: (callback: () => void): (() => void) =>
     onIpc('chat:groups-changed', callback),
 
-  // Claude stream session IPC (M3 — B3)
   claudeStreamStart: (opts: {
     conversationId: string
     cwd: string

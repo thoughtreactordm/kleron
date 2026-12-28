@@ -8,11 +8,9 @@ import {
 } from './useRecentDiskFiles'
 
 /**
- * What the Media panel's empty state and Scope Deck offer: recent media and a
- * search over every image, audio and video file in the project. Media has no
- * "new". `instanceId` is the panel a pick fills. Disk listings run only while
- * the deck is open, except that an empty state's recents
- * (`listRecentsWhileClosed`) are always on show.
+ * Recent media and a search over every image, audio and video file in the project. `instanceId` is
+ * the panel a pick fills. Disk listings run only while the deck is open; `listRecentsWhileClosed`
+ * keeps an empty state's recents on show.
  */
 export function useMediaDeckSource(
   instanceId: () => string,

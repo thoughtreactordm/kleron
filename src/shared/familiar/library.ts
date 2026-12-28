@@ -1,12 +1,6 @@
-// ---------------------------------------------------------------------------
-// Hybrid Familiar Library — shared types (spec-familiar-polish-2 §6, FP4).
-// ---------------------------------------------------------------------------
-// Each Familiar owns a Library spanning:
-//   (a) space-managed wikis (.kleron/wiki/) and artifacts (.kleron/artifacts/)
-//   (b) personal cross-space wikis & artifacts under <userData>/squad/library/<familiarId>/
-//
-// Electron/Node-free so main, preload, and renderer share one contract.
-// ---------------------------------------------------------------------------
+// Familiar Library shared types. A library holds space wikis (`.kleron/wiki/`) and artifacts
+// (`.kleron/artifacts/`), plus personal ones under `<userData>/squad/library/<familiarId>/`.
+// Electron- and Node-free so main, preload and renderer share it.
 
 import type { ArtifactType } from '../artifacts'
 import type { FamiliarId } from './squad'
@@ -17,7 +11,7 @@ export type FamiliarLibraryScope = (typeof FAMILIAR_LIBRARY_SCOPES)[number]
 export const FAMILIAR_LIBRARY_KINDS = ['wiki', 'artifact'] as const
 export type FamiliarLibraryKind = (typeof FAMILIAR_LIBRARY_KINDS)[number]
 
-/** Max items surfaced in a Familiar's automatic `## Your Library` index (§6.3). */
+/** Max items surfaced in a Familiar's automatic `## Your Library` index. */
 export const FAMILIAR_LIBRARY_INDEX_CAP = 15
 
 export interface FamiliarLibraryItem {
@@ -110,7 +104,7 @@ export interface FamiliarLibraryReadResult {
   artifactUrl?: string
 }
 
-/** Compact summary used for `## Your Library (N items)` context injection (§6.3). */
+/** Compact summary used for `## Your Library (N items)` context injection. */
 export interface FamiliarLibraryIndex {
   total: number
   items: readonly Pick<

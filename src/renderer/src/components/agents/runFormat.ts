@@ -1,8 +1,5 @@
-// ---------------------------------------------------------------------------
-// Pure presentation helpers for AgentRunRow. Extracted so the formatting rules
-// (cost precision, human duration) are unit-testable without mounting a
-// component — there is no Vue component-test harness in this repo.
-// ---------------------------------------------------------------------------
+// Pure presentation helpers for AgentRunRow, kept free of Vue so the formatting rules are
+// unit-testable; the repo has no component-test harness.
 
 import {
   isActiveRunStatus,
@@ -13,7 +10,10 @@ import {
 import { describeRates, estimateRunCost, type RunPricing } from '@shared/agents/runCost'
 import { fuzzyScore } from '@renderer/utils/fuzzyScore'
 
-/** Format an accumulated session cost as an exact USD string, e.g. `$0.0123`. */
+/**
+ * Format an accumulated session cost as a USD string: 4 decimal places under $1, otherwise 2, e.g.
+ * `$0.0123`.
+ */
 export function formatCost(costUsd: number): string {
   if (!Number.isFinite(costUsd) || costUsd <= 0) return '$0.00'
   // Sub-cent costs are common per-turn; show 4 dp so they don't read as $0.00.
@@ -22,8 +22,8 @@ export function formatCost(costUsd: number): string {
 }
 
 /**
- * Format a cost for a narrow row (D4): `<$0.01` below a cent, otherwise 2 dp.
- * Pair it with `formatCost` in a tooltip for the exact value.
+ * Format a cost for a narrow row: `<$0.01` below a cent, otherwise 2 dp. Pair it with `formatCost`
+ * in a tooltip for the exact value.
  */
 export function formatCostCompact(costUsd: number): string {
   if (!Number.isFinite(costUsd) || costUsd <= 0) return '$0.00'
@@ -93,9 +93,7 @@ export function tokenSummary(tokens: RunTokens): TokenSummary | undefined {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Cost: reported USD, catalog estimates and credits, never mixed (WS9-26)
-// ---------------------------------------------------------------------------
+// Reported USD, catalog estimates and credits, never mixed.
 
 /** A run's catalog price: undefined = not priceable or still loading, null = no match. */
 export type RunPriceLookup = (run: AgentRun) => RunPricing | null | undefined
@@ -286,9 +284,8 @@ function plural(count: number, one: string, many: string): string {
 }
 
 /**
- * What a conversation changed (WS9-28): its worktree's diff, else the files the
- * agent's completion handoff listed. Undefined when neither is known, e.g. a
- * main-checkout run without a handoff.
+ * What a conversation changed: its worktree's diff, else the files the agent's completion handoff
+ * listed. Undefined when neither is known, e.g. a main-checkout run without a handoff.
  */
 export function churnSummary(
   group: Pick<ConversationRunGroup, 'diffFiles' | 'linesAdded' | 'linesRemoved' | 'runs'>
@@ -313,9 +310,6 @@ export function churnSummary(
     detail: `${plural(files, 'file', 'files')} changed, per the agent's handoff`
   }
 }
-// ---------------------------------------------------------------------------
-// History day grouping and paging (D9)
-// ---------------------------------------------------------------------------
 
 export type HistoryDayKey = 'today' | 'yesterday' | 'week' | 'older'
 
@@ -343,9 +337,9 @@ export function runGroupMatches(query: string, group: ConversationRunGroup): boo
 export const HISTORY_PAGE_SIZE = 10
 
 /**
- * The local-calendar day bucket for an ISO timestamp. "This week" is the five
- * days before yesterday (a rolling week), so it never empties out on a Monday.
- * A missing or unparseable timestamp falls in Older; a future one in Today.
+ * Local-calendar day bucket for an ISO timestamp. This week is the five days before yesterday, a
+ * rolling week, so it never empties on a Monday. Missing or unparseable timestamps fall in Older;
+ * future ones in Today.
  */
 export function historyDayOf(iso: string | undefined, now: number): HistoryDayKey {
   const time = iso ? Date.parse(iso) : NaN
@@ -384,10 +378,6 @@ export function pageHistoryByDay<T extends { updatedAt?: string }>(
   }
   return { days, hidden: Math.max(0, items.length - Math.max(0, limit)) }
 }
-
-// ---------------------------------------------------------------------------
-// Wide-layout summary strip
-// ---------------------------------------------------------------------------
 
 export interface RunTotals {
   conversationsToday: number
@@ -432,10 +422,6 @@ export function runTotals<
   }
   return totals
 }
-
-// ---------------------------------------------------------------------------
-// Subagent summary
-// ---------------------------------------------------------------------------
 
 export interface WorkSummaryPart {
   text: string

@@ -1,15 +1,6 @@
-// =============================================================================
-// DiagnosticsLog — the JSONL sink behind the crash / reload diagnostics.
-// =============================================================================
-// Pure Node: no Electron import, so it is unit-testable against a temp dir and
-// usable before `app` is ready. `mainDiagnostics.ts` owns the singleton and the
-// Electron wiring.
-//
-// Writes are synchronous on purpose. The entries that matter most are the ones
-// written in the last milliseconds before a crash or a page reload, and an
-// async queue is exactly what gets lost then. Volume is bounded by rotation.
-// The file descriptor stays open between writes; call `close()` to release it.
-// =============================================================================
+// Pure Node JSONL sink with no Electron import, behind the crash and reload diagnostics;
+// mainDiagnostics.ts owns the singleton. Writes are synchronous on purpose: an async queue loses
+// the last entries before a crash or reload. The fd stays open until close().
 
 import fs from 'fs'
 import path from 'path'
@@ -24,11 +15,9 @@ export interface DiagnosticsLogOptions {
   /** In-memory tail served to `dump()`. */
   ringSize?: number
   /**
-   * When false, the constructor never touches disk (no `logs/` dir, no stat)
-   * and `record()` skips file appends — the diagnostics "off" state. The
-   * bounded in-memory ring still populates so `dump()` and bug reports have
-   * recent entries even in packaged builds (`diagnostics.mode: 'auto'`).
-   * `filePath` still reports the would-be path. Default true.
+   * When false, the constructor never touches disk and record() skips file appends (the
+   * diagnostics off state). The bounded in-memory ring still fills so dump() and bug reports have
+   * recent entries. filePath still reports the would-be path. Default true.
    */
   enabled?: boolean
 }
@@ -49,10 +38,8 @@ export interface ResolvedDiagnosticsConfig {
 }
 
 /**
- * `auto` enables diagnostics unless the build is packaged (on by default in
- * dev, off by default in production); `on`/`off` override that outright.
- * `consoleTee` can never be true while `enabled` is false — there is nothing
- * for it to gate once the master switch is off.
+ * auto enables diagnostics unless the build is packaged (on in dev, off in production); on and off
+ * override that outright. consoleTee is never true while enabled is false.
  */
 export function resolveDiagnosticsConfig(
   settings: DiagnosticsSettingsInput,
@@ -226,11 +213,9 @@ export class DiagnosticsLog {
         try {
           this.rotate()
         } catch {
-          // Windows refuses the rename while another process holds the log
-          // without share-delete (a `Get-Content -Wait`, an AV scan). Retrying
-          // the rename on every line used to shut the sink off within five
-          // lines. Truncate instead: this generation is lost, but logging goes
-          // on and the file stays under maxBytes.
+          // On Windows the rename fails while another process holds the log without share-delete
+          // (Get-Content -Wait, an AV scan). Retrying shut the sink off within five lines, so
+          // truncate instead: this generation is lost, but the file stays under maxBytes.
           this.truncateAfterFailedRotate()
           if (!this.writable) return
         }

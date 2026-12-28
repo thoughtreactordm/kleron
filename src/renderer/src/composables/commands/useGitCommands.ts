@@ -6,17 +6,9 @@ import { notifyError } from '@renderer/utils/notifyError'
 import { notifyGitSyncFailure, type GitSyncOp } from '../gitSyncFailure'
 
 /**
- * Git command palette wiring.
- *
- * Zero-arg ops (pull/push/fetch/stash/stash-pop) are registered as command
- * actions and run when their palette entry is selected. The input/confirm ops
- * are driven by CommandPalette.vue's in-palette git sub-phase, which collects
- * the branch/text/confirmation and then calls the exported `run*` helpers
- * below.
- *
- * Unlike `useGitActions` (panel-bound, surfaces errors into inline refs and
- * queues diffs for review), these helpers are headless: feedback is via toast
- * because the palette closes before the op resolves.
+ * Headless palette helpers for git ops. Zero-arg ops run as command actions; input/confirm ops are
+ * collected in CommandPalette.vue's git sub-phase and then call the exported `run*` helpers.
+ * Feedback is by toast, since the palette closes before the op resolves.
  */
 
 /** True (and warns) when no project is open — callers should bail. */
@@ -53,8 +45,6 @@ async function runGitOp(
     else notifyError({ title: failTitle, error: e })
   }
 }
-
-// ── Exported run* helpers — called by CommandPalette after collecting input ──
 
 export async function runCheckout(branch: string): Promise<void> {
   if (!branch.trim()) return
@@ -132,8 +122,6 @@ export async function runDiscardAll(): Promise<void> {
     'Discard failed'
   )
 }
-
-// ── Composable: registers the zero-arg ops ──────────────────────────────────
 
 export function useGitCommands(): void {
   const { registerAction } = useCommandRegistry()

@@ -89,18 +89,10 @@ function fallbackPATH(): string {
 }
 
 /**
- * Probes the user's interactive login shell on POSIX (macOS, Linux)
- * to resolve PATH as configured in .zshrc, .bashrc, .profile, etc.
- *
- * A Finder/Dock-launched app has no controlling terminal and a minimal PATH,
- * and rc files that behave under Terminal.app can exit non-zero or stall
- * there. So a failed probe still yields a usable PATH: the marker is read
- * from a failing shell's stdout when present, else the inherited PATH is
- * extended with well-known install dirs. The result is cached either way —
- * every caller runs this synchronously, and re-probing on each call would
- * stall the main process for the full timeout every time.
- *
- * Returns null only on Windows or when no login shell can be found.
+ * A GUI-launched app has a minimal PATH and rc files can exit non-zero or stall. A failed probe
+ * still yields a PATH: the marker from its stdout, else the inherited PATH plus well-known dirs.
+ * Cached either way, since re-probing would stall the main process. Null only on Windows or with
+ * no login shell.
  */
 export function resolveLoginShellPATH(): string | null {
   if (isWindows()) return null
@@ -152,6 +144,9 @@ export function buildAgentSpawnEnv(): Record<string, string> {
   for (const [key, value] of Object.entries(process.env)) {
     if (typeof value === 'string') env[key] = value
   }
+  // Never inherit a parent Kleron session's gate env into a child agent spawn.
+  delete env.KLERON_SHELL_GATE_URL
+  delete env.KLERON_SHELL_GATE_FAIL_OPEN
   env.TERM = 'xterm-256color'
   env.COLORTERM = env.COLORTERM || 'truecolor'
   if (!isWindows()) {

@@ -1,14 +1,6 @@
-// Live probe: does an appended steer change reach a resumed Claude session?
-//
-// Spawns the real `claude` CLI with the exact base flags ClaudeStreamSession
-// uses (STREAM_INPUT_FLAGS). A first session appends a rule ("end every reply
-// with ALPHA"); a second spawn resumes it with the rule changed to BRAVO and
-// the flags from `resumeFlags` (snapshot off), and must follow BRAVO. A control
-// resumes with only `--resume <id>` (snapshot default, on) and must still
-// answer ALPHA, proving the probe can tell the two apart. Both spawns share one
-// scratch cwd because the CLI finds a session to resume by cwd. Spends real
-// (Haiku) quota, so it only runs via `npm run probe:claude`. Override the model
-// with KLERON_PROBE_CLAUDE_MODEL.
+// Live probe: does a rule changed before a resume reach the resumed Claude session? Spends real
+// Haiku quota, so run it only via `npm run probe:claude` (model: KLERON_PROBE_CLAUDE_MODEL). Both
+// spawns share one cwd, because the CLI finds a session to resume by cwd.
 
 import { spawn } from 'child_process'
 import { mkdtempSync, rmSync } from 'fs'

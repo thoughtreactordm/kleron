@@ -1,15 +1,6 @@
-// ---------------------------------------------------------------------------
-// Kanban renderer store (C3)
-// ---------------------------------------------------------------------------
-// The single source of truth for the board on the renderer side. Holds the
-// `KanbanBoardSnapshot` fetched over IPC, subscribes to the `kanban:changed`
-// watcher broadcast (debounced refetch + reconcile), and exposes optimistic
-// mutations so the board feels instant while the on-disk store catches up.
-//
-// The C4 panel/components and the D3 kickoff/popover logic both consume this
-// store rather than touching `window.api.kanban*` directly, so board state stays
-// consistent across the panel, the card popovers, and the worktree badges.
-// ---------------------------------------------------------------------------
+// Renderer-side board store. Holds the `KanbanBoardSnapshot` fetched over IPC, refetches on the
+// debounced `kanban:changed` watcher event, and applies optimistic mutations while the disk store
+// catches up. Components read this store, not `window.api.kanban*`.
 
 import { defineStore } from 'pinia'
 import { ref, computed, watch } from 'vue'
@@ -53,10 +44,8 @@ import { swallowTransient } from '@shared/errorStrategy'
 /** `checks.json` errors already reported, so each shows once (see reportChecksState). */
 const reportedChecksErrors = new Set<string>()
 
-/** Debounce window for coalescing watcher events into a single refetch. */
 const REFRESH_DEBOUNCE_MS = 150
 
-/** Triage kinds in display order — also the grouping keys for {@link triageByKind}. */
 const TRIAGE_KINDS: KanbanTriageKind[] = ['bug', 'suggestion', 'human-verify']
 
 /** Bucket key in {@link cardsByWorkstream} for cards with no workstream. */
@@ -140,7 +129,6 @@ const EXIT_INTENT_REFRESH_GRACE_MS = 1500
 export const useKanbanStore = defineStore('kanban', () => {
   const appStore = useAppStore()
 
-  // ── state ──────────────────────────────────────────────────────────────────
   const snapshot = ref<KanbanBoardSnapshot | null>(null)
   const loading = ref(false)
   /** True once at least one `load()` attempt has settled for the current space. */
@@ -148,7 +136,6 @@ export const useKanbanStore = defineStore('kanban', () => {
   const refreshing = ref(false)
   const error = ref<string | null>(null)
 
-  // ── per-space view state ────────────────────────────────────────────────────
   // Kept warm per live space across switches; dropped only when a space closes.
   const viewSlots = spaceSlots(() => ({
     /** taskIds of currently-selected cards. */
@@ -182,7 +169,6 @@ export const useKanbanStore = defineStore('kanban', () => {
     lastUsedWorkstream: null as string | null
   }))
 
-  // ── selection (board-wide view state) ───────────────────────────────────────
   const selectedCardIds = viewSlots.field('selectedCardIds')
   const selectedColumnId = viewSlots.field('selectedColumnId')
   const selectionAnchor = viewSlots.field('selectionAnchor')
@@ -223,7 +209,6 @@ export const useKanbanStore = defineStore('kanban', () => {
   /** Incremented on space leave so in-flight IPC responses from the previous space are discarded. */
   let spaceEpoch = 0
 
-  // ── workstreams (W4) ────────────────────────────────────────────────────────
   /** The effective workstream registry snapshot (registry + resolved config). */
   const workstreamSnapshot = ref<WorkstreamSnapshot | null>(null)
   const lastUsedWorkstream = viewSlots.field('lastUsedWorkstream')
@@ -274,7 +259,6 @@ export const useKanbanStore = defineStore('kanban', () => {
 
   let wsUnsubscribe: (() => void) | null = null
 
-  // ── getters ────────────────────────────────────────────────────────────────
   const board = computed(() => snapshot.value?.board ?? null)
 
   const columns = computed<KanbanColumn[]>(() =>
@@ -308,7 +292,6 @@ export const useKanbanStore = defineStore('kanban', () => {
     return map
   })
 
-  /** Off-board triage items (status === `triage`). */
   const triageCards = computed<KanbanCard[]>(() =>
     allCards.value.filter((c) => c.status === TRIAGE_STATUS)
   )
@@ -335,13 +318,11 @@ export const useKanbanStore = defineStore('kanban', () => {
     return map
   })
 
-  /** Lookup a card by its taskId (undefined if absent). */
   const cardByTaskId = computed(() => {
     const index = new Map(allCards.value.map((c) => [c.taskId, c]))
     return (taskId: string): KanbanCard | undefined => index.get(taskId)
   })
 
-  // ── workstream getters ──────────────────────────────────────────────────────
   /** The resolved workstreams (registry order), empty until the snapshot loads. */
   const workstreams = computed<Workstream[]>(() =>
     [...(workstreamSnapshot.value?.workstreams ?? [])].sort((a, b) => a.order - b.order)
@@ -356,7 +337,6 @@ export const useKanbanStore = defineStore('kanban', () => {
     () => workstreamSnapshot.value?.config ?? DEFAULT_WORKSTREAM_CONFIG
   )
 
-  /** tag → Workstream lookup (undefined for unknown/cleared tags). */
   const workstreamByTag = computed(() => {
     const index = new Map(workstreams.value.map((w) => [w.tag, w]))
     return (tag: string | undefined): Workstream | undefined => (tag ? index.get(tag) : undefined)
@@ -401,24 +381,19 @@ export const useKanbanStore = defineStore('kanban', () => {
     return workstreams.value.filter((w) => active.has(w.tag)).map((w) => w.tag)
   })
 
-  /** Predicate getter: is this card selected? */
   const isCardSelected = computed(
     () =>
       (taskId: string): boolean =>
         selectedCardIds.value.has(taskId)
   )
-  /** The selected cards as resolved objects (ids no longer on the board filtered out). */
   const selectedCards = computed<KanbanCard[]>(() =>
     [...selectedCardIds.value]
       .map((id) => cardByTaskId.value(id))
       .filter((c): c is KanbanCard => !!c)
   )
-  /** Count of selected cards still present on the board. */
   const selectedCount = computed(() => selectedCards.value.length)
-  /** Whether any selected cards are still present on the board. */
   const hasCardSelection = computed(() => selectedCount.value > 0)
 
-  // ── internals ───────────────────────────────────────────────────────────────
   /** One past the highest order in a column, for appending (mirrors the service). */
   function nextOrderInColumn(status: string): number {
     const orders = allCards.value.filter((c) => c.status === status).map((c) => c.order)
@@ -436,10 +411,9 @@ export const useKanbanStore = defineStore('kanban', () => {
   }
 
   /**
-   * Merge a fresh server snapshot into local state without clobbering newer local
-   * work: in-flight optimistic moves win outright, and a local card whose
-   * `updated` is strictly newer than the server's is kept (the watcher hasn't seen
-   * the on-disk write yet). Everything else takes the server copy.
+   * Merges a server snapshot without clobbering newer local work: in-flight optimistic moves win,
+   * and a local card whose `updated` is strictly newer than the server's is kept (the watcher has
+   * not seen that disk write yet). Other cards take the server copy.
    */
   function reconcile(next: KanbanBoardSnapshot | null): void {
     const local = snapshot.value
@@ -474,7 +448,6 @@ export const useKanbanStore = defineStore('kanban', () => {
     }, EXIT_INTENT_TTL_MS)
   }
 
-  /** The active removal intent, or undefined when none is set or it has expired. */
   function exitIntentFor(taskId: string): KanbanCardExitIntent | undefined {
     const entry = exitIntent.value[taskId]
     if (!entry) return undefined
@@ -485,7 +458,6 @@ export const useKanbanStore = defineStore('kanban', () => {
     return entry.kind
   }
 
-  /** Drop one card's removal intent. Safe to call when none is recorded. */
   function clearExitIntent(taskId: string): void {
     if (!exitIntent.value[taskId]) return
     const next = { ...exitIntent.value }
@@ -515,7 +487,6 @@ export const useKanbanStore = defineStore('kanban', () => {
     if (changed) exitIntent.value = next
   }
 
-  // ── actions ──────────────────────────────────────────────────────────────────
   /** Initial board fetch (replaces state wholesale; surfaces errors). */
   async function load(): Promise<void> {
     const epoch = spaceEpoch
@@ -558,8 +529,8 @@ export const useKanbanStore = defineStore('kanban', () => {
   }
 
   /**
-   * Report a malformed `checks.json` once per distinct error (WS43-3). A fixed
-   * file clears the record, so breaking it again reports again.
+   * Report a malformed `checks.json` once per distinct error. A fixed file clears the record, so
+   * breaking it again reports again.
    */
   function reportChecksState(): void {
     const checks = snapshot.value?.checks
@@ -580,7 +551,6 @@ export const useKanbanStore = defineStore('kanban', () => {
     reconcile(await window.api.kanbanSetUpChecks())
   }
 
-  /** Create the board on disk, then load it. */
   async function initBoard(options?: KanbanInitOptions): Promise<void> {
     await window.api.kanbanInit(options)
     await load()
@@ -605,7 +575,6 @@ export const useKanbanStore = defineStore('kanban', () => {
     }
   }
 
-  /** Record the tag last assigned via create/edit (for quick-add defaulting). */
   function setLastUsedWorkstream(tag: string | null): void {
     lastUsedWorkstream.value = tag && tag.trim() ? tag : null
   }
@@ -668,8 +637,6 @@ export const useKanbanStore = defineStore('kanban', () => {
     }
   }
 
-  // ── selection actions ─────────────────────────────────────────────────────
-  /** Drop any selected card IDs or anchor no longer visible under the active scope/filter. */
   function pruneHiddenSelection(): void {
     // Don't wipe a space's saved selection while the board snapshot is unloaded
     // (e.g. during a space switch before the incoming space's board has loaded).
@@ -690,11 +657,9 @@ export const useKanbanStore = defineStore('kanban', () => {
   }
 
   /**
-   * Select a card. `replace` (default) selects only it; `toggle` adds/removes it
-   * (Cmd/Ctrl-click); `range` selects from the anchor to it within `orderedIds`
-   * when supplied (List view), or within the same column's **visible** cards
-   * (Board view). Selecting a card also selects its parent column. Hidden cards
-   * are never selected.
+   * `replace` (default) selects only it; `toggle` (Cmd/Ctrl-click) adds or removes it; `range`
+   * selects from the anchor within `orderedIds` (List view) or the column's visible cards (Board
+   * view). Selecting a card also selects its parent column. Hidden cards are never selected.
    */
   function selectCard(
     taskId: string,
@@ -739,7 +704,6 @@ export const useKanbanStore = defineStore('kanban', () => {
     addingInColumnId.value = null
   }
 
-  /** Select a whole column (clears any card selection). */
   function selectColumn(columnId: string): void {
     selectedCardIds.value = new Set()
     selectionAnchor.value = null
@@ -789,7 +753,6 @@ export const useKanbanStore = defineStore('kanban', () => {
     addingInColumnId.value = null
   }
 
-  /** Clear all selection and any open inline add. */
   function clearSelection(): void {
     selectedCardIds.value = new Set()
     selectionAnchor.value = null
@@ -798,12 +761,10 @@ export const useKanbanStore = defineStore('kanban', () => {
     addingInColumnId.value = null
   }
 
-  /** Open (or close, with null) a column's inline add-card input. */
   function setAddingColumn(columnId: string | null): void {
     addingInColumnId.value = columnId
   }
 
-  /** Start (or end, with null) the inline title edit on a card. */
   function setRenamingCard(taskId: string | null): void {
     renamingCardId.value = taskId
   }
@@ -821,7 +782,6 @@ export const useKanbanStore = defineStore('kanban', () => {
     }
   }
 
-  // ── board filter ─────────────────────────────────────────────────────────────
   /**
    * Prepared per-card search fields, built once per snapshot so each keystroke
    * scans structured fields with fuzzy matching and keeps long bodies/ULIDs
@@ -851,7 +811,6 @@ export const useKanbanStore = defineStore('kanban', () => {
     return index
   })
 
-  /** Facets currently constraining the board (text excluded). */
   const boardFacetCount = computed(() => {
     const f = boardFilter.value
     return (
@@ -870,7 +829,6 @@ export const useKanbanStore = defineStore('kanban', () => {
     () => boardFacetCount.value > 0 || boardFilter.value.text.trim().length > 0
   )
 
-  /** The card predicate for the current filter; null when nothing filters. */
   const boardMatcher = computed<((card: KanbanCard) => boolean) | null>(() => {
     if (!boardFilterActive.value) return null
     const f = boardFilter.value
@@ -912,13 +870,11 @@ export const useKanbanStore = defineStore('kanban', () => {
       matchesTerms(c.taskId)
   })
 
-  /** Narrow a card list by the board filter; the input itself when nothing filters. */
   function filterBoardCards(cards: KanbanCard[]): KanbanCard[] {
     const match = boardMatcher.value
     return match ? cards.filter(match) : cards
   }
 
-  /** Whether a board card belongs to the currently active Scope Deck scope. */
   function matchesScope(card: KanbanCard, scope: KanbanScope): boolean {
     if (scope === 'all') return card.status !== TRIAGE_STATUS
     if (scope === 'live') {
@@ -933,9 +889,8 @@ export const useKanbanStore = defineStore('kanban', () => {
   }
 
   /**
-   * Currently visible board cards per column: active scope + board filter +
-   * per-column display sort. Single source of truth for rendering and
-   * filter-safe selection (WS51-1).
+   * Currently visible board cards per column: active scope + board filter + per-column display
+   * sort. Single source of truth for rendering and filter-safe selection.
    */
   const visibleCardsByColumn = computed<Record<string, KanbanCard[]>>(() => {
     const scope = activeScope.value
@@ -954,7 +909,6 @@ export const useKanbanStore = defineStore('kanban', () => {
     return map
   })
 
-  /** Flat list of currently visible cards in visual order (columns order, or triage). */
   const visibleCards = computed<KanbanCard[]>(() => {
     if (activeScope.value === 'triage') {
       return filterBoardCards(triageCards.value)
@@ -968,7 +922,6 @@ export const useKanbanStore = defineStore('kanban', () => {
     return out
   })
 
-  /** Fast membership lookup for currently visible cards. */
   const visibleCardIds = computed<Set<string>>(
     () => new Set(visibleCards.value.map((c) => c.taskId))
   )
@@ -1078,9 +1031,9 @@ export const useKanbanStore = defineStore('kanban', () => {
   }
 
   /**
-   * Import / Bind external ticket modal state (WS50-8). Shared on the store so
-   * KanbanWorkstreamsManager, KanbanWorkstreamContextStrip, KanbanScopeDeck, and
-   * Command Palette can all open the same modal instance mounted in KanbanPanel.
+   * Import / Bind external ticket modal state. Shared on the store so KanbanWorkstreamsManager,
+   * KanbanWorkstreamContextStrip, KanbanScopeDeck, and Command Palette can all open the same modal
+   * instance mounted in KanbanPanel.
    */
   const importTicketModalOpen = ref(false)
   const importTicketTargetTag = ref<string | null>(null)
@@ -1093,14 +1046,11 @@ export const useKanbanStore = defineStore('kanban', () => {
     importTicketTargetTag.value = null
   }
 
-  // ── external ticket snapshots & drift (WS50-9) ───────────────────────────────
-  /** Reactive cache of fetched `TicketSnapshotView` records, keyed by workstream tag. */
   const ticketSnapshots = ref<Record<string, TicketSnapshotView>>({})
   /** Tags currently undergoing a remote tracker refresh (for spinner UI). */
   const refreshingTicketTags = ref<Record<string, boolean>>({})
   /** Deduplicates concurrent refresh calls for the same workstream tag. */
   const inFlightTicketRefreshes = new Map<string, Promise<TrackerRefreshResult | null>>()
-  /** Workstream tag whose drift diff modal is currently open (null when closed). */
   const driftModalTag = ref<string | null>(null)
 
   function ticketSnapshotFor(tag: string): TicketSnapshotView | undefined {
@@ -1145,7 +1095,6 @@ export const useKanbanStore = defineStore('kanban', () => {
     ticketSnapshots.value = next
   }
 
-  /** Fetch a single workstream's cached ticket snapshot from SQLite. */
   async function loadTicketSnapshot(tag: string): Promise<TicketSnapshotView | null> {
     if (typeof window.api.trackerGetSnapshot !== 'function') return null
     const view = await window.api
@@ -1156,11 +1105,10 @@ export const useKanbanStore = defineStore('kanban', () => {
   }
 
   /**
-   * Refresh a bound workstream's external ticket.
-   * - Passive refreshes (`passive: true`) apply the ~5 min TTL and swallow
-   *   transient network failures quietly so offline work never spams toasts.
-   * - Manual refreshes (`passive: false`, default) bypass the TTL (`minTtlMs: 0`)
-   *   and rethrow errors so the caller can surface `notifyError`.
+   * Refreshes a bound workstream's external ticket. Passive (`passive: true`) applies the ~5 min
+   * TTL and swallows transient network failures so offline work never spams toasts. Manual
+   * (default) bypasses the TTL (`minTtlMs: 0`) and rethrows so the caller can surface
+   * `notifyError`.
    */
   async function refreshWorkstreamTicket(
     tag: string,
@@ -1207,7 +1155,6 @@ export const useKanbanStore = defineStore('kanban', () => {
     return task
   }
 
-  /** Refresh every non-link bound workstream in the active project. */
   async function refreshAllBoundWorkstreams(opts?: {
     passive?: boolean
     minTtlMs?: number
@@ -1254,20 +1201,17 @@ export const useKanbanStore = defineStore('kanban', () => {
     return ok
   }
 
-  // ── per-column display sort ──────────────────────────────────────────────────
   /** The active sort for a column (manual drag order when none is set). */
   function columnSortFor(columnId: string): KanbanColumnSort {
     return columnSort.value[columnId] ?? DEFAULT_KANBAN_COLUMN_SORT
   }
 
-  /** Predicate getter: is a non-manual display sort active on this column? */
   const isColumnSorted = computed(
     () =>
       (columnId: string): boolean =>
         (columnSort.value[columnId]?.key ?? 'order') !== 'order'
   )
 
-  /** Set a column's display sort; a manual ascending sort drops the entry (default). */
   function setColumnSort(columnId: string, sort: KanbanColumnSort): void {
     const next = { ...columnSort.value }
     if (sort.key === 'order' && sort.dir === 'asc') delete next[columnId]
@@ -1368,10 +1312,9 @@ export const useKanbanStore = defineStore('kanban', () => {
   }
 
   /**
-   * Load the board and keep its watchers live without the Kanban panel —
-   * for chat widgets. Never creates the board on disk (that's `initBoard`).
-   * Idempotent: concurrent and repeat callers share one load; a failed load
-   * is retried by the next caller.
+   * Loads the board and keeps its watchers live without the Kanban panel, for chat widgets. Never
+   * creates the board on disk (use `initBoard`). Concurrent and repeat callers share one load; a
+   * failed load is retried by the next caller.
    */
   function ensureLoaded(): Promise<void> {
     retained = true
@@ -1381,14 +1324,9 @@ export const useKanbanStore = defineStore('kanban', () => {
     return ensuring
   }
 
-  // ── space lifecycle ───────────────────────────────────────────────────────
-  // SHOWN-SPACE CACHE + PER-SPACE VIEW STATE: the board `snapshot`, workstream
-  // registry, ticket snapshots and exit intents are fetched for the shown space
-  // over IPC and re-fetched on show, so a hidden space drops its IPC cache on
-  // leave. View state (`activeScope`, `boardFilter`, `columnSort`, selection,
-  // `lastUsedWorkstream`) lives in `viewSlots` so switching spaces and coming
-  // back restores the exact view; only closing a space drops its slot.
-  /** Reset the shown-space IPC cache and transient UI triggers on leave. */
+  // Shown-space IPC cache (snapshot, workstream registry, ticket snapshots, exit intents) is
+  // re-fetched on show, dropped on leave. View state (`activeScope`, `boardFilter`, `columnSort`,
+  // selection, `lastUsedWorkstream`) lives in `viewSlots`; only closing a space drops its slot.
   function resetForProjectSwitch(): void {
     spaceEpoch += 1
     snapshot.value = null
@@ -1447,13 +1385,11 @@ export const useKanbanStore = defineStore('kanban', () => {
   }
 
   return {
-    // state
     snapshot,
     loading,
     hasLoaded,
     refreshing,
     error,
-    // selection state
     selectedCardIds,
     selectedColumnId,
     selectionAnchor,
@@ -1461,16 +1397,13 @@ export const useKanbanStore = defineStore('kanban', () => {
     addingInColumnId,
     renamingCardId,
     announcement,
-    // board + per-column view state
     activeScope,
     boardFilter,
     columnSort,
     exitIntent,
-    // workstream state
     workstreamSnapshot,
     lastUsedWorkstream,
     focusedStream,
-    // getters
     board,
     columns,
     columnTitle,
@@ -1488,14 +1421,12 @@ export const useKanbanStore = defineStore('kanban', () => {
     selectedCount,
     isCardSelected,
     selectedCards,
-    // workstream getters
     workstreams,
     workstreamConfig,
     workstreamByTag,
     cardsByWorkstream,
     recentWorkstreamTags,
     activeWorkstreamTags,
-    // actions
     load,
     refresh,
     initBoard,

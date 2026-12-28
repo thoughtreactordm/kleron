@@ -4,10 +4,6 @@ import { useContextCardsStore } from '../contextCards'
 import type { ContextCard } from '@shared/contextCards'
 import { CARD_INTENT_DEFAULTS } from '@shared/contextCards'
 
-// ---------------------------------------------------------------------------
-// WS10-5 — per-type intent hints on pinned context cards.
-// ---------------------------------------------------------------------------
-
 function makeCard(partial: Partial<ContextCard> & Pick<ContextCard, 'id' | 'type'>): ContextCard {
   return {
     title: partial.title ?? partial.id,

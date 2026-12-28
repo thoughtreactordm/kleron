@@ -1,12 +1,6 @@
-// routeLog.ts — the delegate route log + budget accounting (WS23-9).
-//
-// One row per delegate job at a terminal state (decision D10: log now, tune
-// later), and the session/daily spend sums that drive the router's budget
-// clamp (D8). Spec: [[jev-decision-model-integration]] § Route log · § Budgets.
-//
-// Electron-free: the store is typed against the slice of the better-sqlite3 API
-// it uses, which `node:sqlite` also satisfies, so vitest runs the real SQL.
-// `routeLogDb.ts` opens the global DB; `./index` wires the job hook and budget.
+// One row per delegate job at a terminal state, plus the session and daily spend sums behind the
+// router's budget clamp. Electron-free: the store is typed against the better-sqlite3 slice that
+// node:sqlite also satisfies, so vitest runs the real SQL. routeLogDb.ts opens the global DB.
 
 import type { CatalogModelPricing } from '../../../shared/httpAgentic'
 import type { RouteHop, RouteDecision, Tier } from '../../../shared/delegate/route'
@@ -41,8 +35,6 @@ export interface RouteLogRow {
   promptHead: string
 }
 
-// ── Cost ─────────────────────────────────────────────────────────────────────
-
 /**
  * One run's cost, in order: the runner's own `costUsd`, else catalog pricing ×
  * tokens, else $0 for Ollama, else unknown (counted as $0, flagged).
@@ -63,8 +55,6 @@ export function resolveRunCost(
   if (run.model.startsWith('ollama:')) return { costUsd: 0, unknown: false }
   return { costUsd: 0, unknown: true }
 }
-
-// ── Row building ─────────────────────────────────────────────────────────────
 
 // The runners' only timeout message (runners.ts); nothing else says "timed out".
 const TIMEOUT_ERROR = /^Delegate timed out\b/
@@ -125,8 +115,6 @@ export function buildRouteRow(record: DelegateJobRecord, env: RouteRowEnv): Rout
   }
 }
 
-// ── Store ────────────────────────────────────────────────────────────────────
-
 /** The slice of better-sqlite3 (and `node:sqlite`) the store uses. */
 export interface RouteLogDb {
   prepare(sql: string): {
@@ -167,7 +155,7 @@ function parseList<T>(raw: string | null): T[] {
     const parsed = JSON.parse(raw)
     return Array.isArray(parsed) ? parsed : []
   } catch {
-    // stored list column is not valid JSON (per row on read): treat as empty
+    // A stored list column that is not valid JSON is read as an empty list, row by row.
     return []
   }
 }
@@ -252,7 +240,6 @@ export class RouteLogStore {
     ).map(fromDb)
   }
 
-  /** Run + decision spend in USD, optionally since a time and/or for one conversation. */
   spend(filter: { since?: number; convId?: string }): number {
     const row = this.db
       .prepare(
@@ -273,8 +260,6 @@ export class RouteLogStore {
     return Number(info.changes)
   }
 }
-
-// ── Budgets ──────────────────────────────────────────────────────────────────
 
 export interface BudgetSettings {
   /** Per conversation; 0 = off. */

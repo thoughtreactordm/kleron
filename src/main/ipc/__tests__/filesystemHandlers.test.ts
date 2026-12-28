@@ -4,9 +4,8 @@ import os from 'os'
 import path from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-// The fs:* IPC contract (WS26-4): fs:exists answers instead of throwing, the
-// read handlers report a missing file as null, and every other failure throws a
-// sentence a toast can show as-is.
+// The fs:exists handler answers instead of throwing, the read handlers report a missing file as
+// null, and every other failure throws a sentence a toast can show as-is.
 
 const h = vi.hoisted(() => ({
   handlers: new Map<string, (...args: unknown[]) => unknown>()
@@ -230,6 +229,29 @@ describe('write, create, rename, duplicate and reveal', () => {
     )
   })
 
+  it('create and rename refuse a name that is taken, and leave that file alone', async () => {
+    const taken = path.join(root, 'README.md')
+    const other = path.join(root, 'draft.md')
+    fs.writeFileSync(taken, 'keep me')
+    fs.writeFileSync(other, 'draft')
+
+    await expect(invoke('fs:createFile', { dirPath: root, name: 'README.md' })).rejects.toThrow(
+      '"README.md" already exists'
+    )
+    await expect(invoke('fs:rename', { oldPath: other, newPath: taken })).rejects.toThrow(
+      '"README.md" already exists'
+    )
+    expect(fs.readFileSync(taken, 'utf-8')).toBe('keep me')
+    expect(fs.readFileSync(other, 'utf-8')).toBe('draft')
+  })
+
+  it('create a new file and rename onto a free name', async () => {
+    const made = await invoke('fs:createFile', { dirPath: root, name: 'new.md' })
+    expect(made).toBe(path.join(root, 'new.md'))
+    await invoke('fs:rename', { oldPath: made, newPath: path.join(root, 'New.md') })
+    expect(fs.readdirSync(root)).toContain('New.md')
+  })
+
   it('word I/O failures like the file-ops service does', async () => {
     await expect(
       invoke('fs:rename', { oldPath: path.join(root, 'gone.md'), newPath: path.join(root, 'b.md') })
@@ -245,7 +267,7 @@ describe('write, create, rename, duplicate and reveal', () => {
 
 describe('fs:readDirectory / fs:listAllFiles / fs:recentFiles containment', () => {
   it('refuses directories outside the workspace and symlink escapes', async () => {
-    fs.symlinkSync(outside, path.join(root, 'escape'))
+    fs.symlinkSync(outside, path.join(root, 'escape'), 'junction')
     await expect(invoke('fs:readDirectory', outside)).rejects.toThrow(
       /outside the workspace, so Kleron won't read it/
     )

@@ -19,7 +19,6 @@ export const systemApi = {
   clipboardWriteText: (text: string) => invokeIpc('clipboard:writeText', text),
   clipboardReadText: () => invokeIpc('clipboard:readText'),
 
-  // Edit context menu (WS12-1)
   onContextMenu: (callback: (params: EditContextMenuParams) => void): (() => void) =>
     onIpc('contextMenu:show', callback),
   contextMenuEdit: (command: EditCommand) => invokeIpc('contextMenu:edit', command),
@@ -35,7 +34,7 @@ export const systemApi = {
   workspaceSaveAsDialog: () => invokeIpc('dialog:saveWorkspace'),
   workspaceOpenDialog: () => invokeIpc('dialog:openWorkspace'),
 
-  /** Main asks before the window closes or the app quits (WS24-13 leave-chat gate). */
+  /** Main asks before the window closes or the app quits (leave-chat gate). */
   onRequestClose: (callback: () => void): (() => void) => onIpc('app:request-close', callback),
   /** Tell main the renderer is handling the close (stops its no-answer timeout). */
   ackClose: (): void => sendIpc('app:close-ack'),
@@ -49,7 +48,6 @@ export const systemApi = {
     onIpc('menu:execute', callback),
   setSpacesMenu: (model: SpacesMenuModel): void => sendIpc('menu:set-spaces', model),
 
-  // Appearance IPC (WS-B-1)
   setTitleBarOverlay: (color: string, symbolColor?: string) =>
     invokeIpc('window:setTitleBarOverlay', color, symbolColor),
   setNativeColorMode: (mode: 'system' | 'light' | 'dark') =>
@@ -68,7 +66,6 @@ export const systemApi = {
   capabilitiesDetect: () => invokeIpc('capabilities:detect'),
   capabilitiesRefresh: () => invokeIpc('capabilities:refresh'),
 
-  // External editor IPC (M1 — WS-E)
   editorOpenExternal: (filePath: string, line?: number) =>
     invokeIpc('editor:openExternal', filePath, line),
 
@@ -79,7 +76,6 @@ export const systemApi = {
   diagLogPath: () => invokeIpc('diag:logPath'),
   diagCaptureBugReport: (input?: BugReportCaptureInput) =>
     invokeIpc('diag:captureBugReport', input),
-  // Bug report agent diagnosis P2 (WS56-10)
   bugReportInspectEnv: (input?: DiagnosisEnvInspectInput) =>
     invokeIpc('bugReport:inspectEnv', input),
   bugReportCheckGhAuth: () => invokeIpc('bugReport:checkGhAuth'),
@@ -90,12 +86,12 @@ export const systemApi = {
     invokeIpc('bugReport:createDraftPr', input),
   bugReportRemoveWorkspace: (input: DiagnosisWorkspaceRemoveInput) =>
     invokeIpc('bugReport:removeWorkspace', input),
-  /** An agent tool needs the Preview panel shown (WS18-7): reveal it without taking focus. */
+  /** An agent tool needs the Preview panel shown: reveal it without taking focus. */
   onKleronOpenPreview: (callback: (payload: { sessionId: string }) => void): (() => void) =>
     onIpc('kleron:open-preview', callback),
 
-  // Agent-driven navigation (0.9 — B3) — KleronMcpService broadcasts these when
-  // a live agent asks Kleron to surface a wiki doc / kanban card.
+  // Agent-driven navigation: KleronMcpService broadcasts these when a live agent asks Kleron to
+  // surface a wiki doc or kanban card.
   onKleronOpenDoc: (callback: (payload: { path: string }) => void): (() => void) =>
     onIpc('kleron:open-doc', callback),
   onKleronOpenCard: (callback: (payload: { taskId: string }) => void): (() => void) =>

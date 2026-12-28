@@ -1,27 +1,22 @@
-// =============================================================================
-// hostAllowlist — normalize hand-typed network allowlist entries to bare hosts.
-// =============================================================================
-// Shared by the artifact egress policy (main) and the widget permission
-// mapping (main and renderer), so a widget's CSP and its consent screen name
-// the same hosts. Pure: no node or electron imports.
-// =============================================================================
+// Normalizes hand-typed network allowlist entries to bare hosts. Shared by the artifact egress
+// policy and the widget permission mapping, so a widget's CSP and its consent screen name the same
+// hosts. Pure: no node or electron imports.
 
 /**
- * Normalize an allowlist entry to a bare lowercase host. Users type these by
- * hand, so accept the shapes they reach for — `https://unpkg.com`, `unpkg.com/`,
- * `*.jsdelivr.net` — and reduce them all to `unpkg.com` / `jsdelivr.net`.
- * Returns null for entries that carry no usable host.
+ * Normalizes an entry to a bare lowercase host, since users type these by hand: a scheme, a path,
+ * a leading wildcard label, a port or a trailing dot are all stripped, so `https://unpkg.com` and
+ * `unpkg.com/` both become `unpkg.com`. Returns null when no usable host remains.
  */
 export function normalizeAllowlistEntry(entry: string): string | null {
   let host = entry.trim().toLowerCase()
   if (!host) return null
 
-  host = host.replace(/^[a-z][a-z0-9+.-]*:\/\//, '') // strip scheme
-  host = host.split('/')[0] // strip path
-  host = host.split('@').pop() ?? host // strip userinfo
-  host = host.replace(/^\*\./, '') // `*.foo.com` → `foo.com`
-  host = host.replace(/:\d+$/, '') // strip port
-  host = host.replace(/\.$/, '') // strip FQDN trailing dot
+  host = host.replace(/^[a-z][a-z0-9+.-]*:\/\//, '')
+  host = host.split('/')[0]
+  host = host.split('@').pop() ?? host
+  host = host.replace(/^\*\./, '')
+  host = host.replace(/:\d+$/, '')
+  host = host.replace(/\.$/, '')
 
   return host.length > 0 ? host : null
 }

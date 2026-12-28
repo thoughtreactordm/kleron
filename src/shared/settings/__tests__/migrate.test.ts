@@ -7,12 +7,9 @@ import {
   redactSecrets
 } from '@shared/settings'
 
-// ---------------------------------------------------------------------------
-// WS15-9: a settings.json written against the legacy editor schema has to keep
-// booting. These cover the three ways a stored value can be wrong now — a key
-// that no longer exists, a pair that merged into one key, and an enum that
-// became a boolean — plus the guarantee that whatever comes out is writable.
-// ---------------------------------------------------------------------------
+// A settings.json written against the legacy editor schema must keep booting. These cover a key
+// that no longer exists, a pair merged into one key, an enum that became a boolean, and that
+// whatever comes out stays writable.
 
 /** A settings.json as an pre-WS15-9 profile would have had it on disk. */
 function legacyProfile(): Record<string, unknown> {
@@ -180,9 +177,8 @@ describe('migrateStoredSettings', () => {
     expect(raw).toEqual({ 'editor.fontSize': 15 })
   })
 
-  // WS15-11: the three per-language LSP booleans became one list of disabled
-  // server *ids*. A stored `false` (don't run this server) has to survive as the
-  // right id, and the retired keys must not linger.
+  // The three per-language LSP booleans became one list of disabled server ids. A stored `false`
+  // (don't run this server) has to survive as the right id, and the retired keys must not linger.
   it('folds a disabled legacy LSP server onto editor.lsp.disabled by its id', () => {
     const raw: Record<string, unknown> = { 'editor.lsp.rust': false }
     expect(migrateStoredSettings(raw)).toBe(true)
@@ -260,7 +256,7 @@ describe('unrecognised-key sweep vs stored secrets', () => {
     expect(raw).toEqual({
       'future.apiKey': 'enc:v1:QUJD',
       'other.apiKey': 'plain:v1:sk-test',
-      // The plaintext value also keeps the fallback on (WS38-2).
+      // The plaintext value also keeps the fallback on.
       'secrets.allowPlaintextFallback': true
     })
   })
@@ -275,8 +271,8 @@ describe('unrecognised-key sweep vs stored secrets', () => {
   })
 })
 
-// WS38-2: the plaintext fallback defaults off, but an install with keys already
-// saved under it keeps it on.
+// The plaintext fallback defaults off, but an install with keys already saved under it keeps it
+// on.
 describe('plaintext fallback default', () => {
   it('defaults off', () => {
     expect(SETTINGS_DEFAULTS['secrets.allowPlaintextFallback']).toBe(false)
@@ -415,7 +411,7 @@ describe('legacy appearance keys → theme token layer', () => {
   })
 })
 
-// WS24: existing installs land on Advanced so nothing they use disappears.
+// Existing installs land on Advanced so nothing they use disappears.
 describe('experience mode migration', () => {
   it('assigns Advanced to an install that finished onboarding', () => {
     const raw: Record<string, unknown> = { 'onboarding.completed': true }
@@ -556,7 +552,7 @@ describe('Markdown → Prose panel rename', () => {
       'notifications.ntfy.server': 'enc:v1:c2VydmVy',
       'notifications.ntfy.topic': 'enc:v1:dG9waWM=',
       'notifications.ntfy.token': 'plain:v1:tk',
-      // A plain:v1: value keeps the fallback on (WS38-2).
+      // A plain:v1: value keeps the fallback on.
       'secrets.allowPlaintextFallback': true
     })
   })
@@ -608,9 +604,7 @@ describe('Markdown → Prose panel rename', () => {
   })
 })
 
-// ---------------------------------------------------------------------------
-// WS37-15: the squad replaced the old Familiar (spec-familiar-squad §10.1).
-// ---------------------------------------------------------------------------
+// The squad replaced the old Familiar.
 
 describe('migrateStoredSettings — the old Familiar', () => {
   it('converts its limits into the squad keys and drops the rest', () => {
@@ -666,7 +660,7 @@ describe('migrateStoredSettings — the old Familiar', () => {
       'familiar.connector.allowApprove': false
     }
     migrateStoredSettings(raw)
-    // U32: the squad's event set starts at its defaults, "needs you" only.
+    // The squad's event set starts at its defaults, "needs you" only.
     expect(raw).toEqual({ 'familiar.connector.answerAsks': false })
   })
 })

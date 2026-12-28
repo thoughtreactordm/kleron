@@ -1,36 +1,25 @@
-// =============================================================================
-// Unsaved-editors gate (WS35-5) and busy-space prompt (WS35-15, H25)
-// =============================================================================
-// Closing a space drops its editors (code store `clearSpace`), and quitting ends
-// every space's. Unsaved buffers used to go with them, silently. Now the user
-// picks first: Save all, Discard, or Cancel. A switch between live spaces keeps
-// every editor (WS35-11), so it never asks.
-//
-// Suspending or closing a space also stops what it runs, so the same prompt
-// lists its agent turns and dev servers too (H25): one dialog, never a second
-// one for the unsaved part. With nothing unsaved it only confirms.
-//
-// One prompt at a time, the same shape as the leave-chat gate: the modal
-// (UnsavedEditorsModal.vue, mounted once in App.vue) renders `unsavedGate`, and
-// `confirmLeaveDirtyEditors` / `confirmEndSpace` await the user's choice.
-// =============================================================================
+// Unsaved-editors gate: closing a space or quitting drops its editors, wiki docs and Prose docs, so the user first picks
+// Save all, Discard or Cancel. Switching between live spaces never asks. Suspending or closing
+// also stops its turns and dev servers, which the same prompt lists.
 
 import { reactive } from 'vue'
 import { useCodeStore } from '@renderer/stores/code'
 import { useAppStore } from '@renderer/stores/app'
 import { useChatStore } from '@renderer/stores/chat'
 import { usePreviewSessionsStore } from '@renderer/stores/previewSessions'
+import { useProseStore } from '@renderer/stores/prose'
+import { useWikiStore } from '@renderer/stores/wiki'
 import { useWorkspaceStore } from '@renderer/stores/workspace'
 import { notifyError } from '@renderer/utils/notifyError'
+import { useProseFiles } from './useProseFiles'
 import type { SpaceId } from '@shared/spaces'
 
 /** `discard` also confirms a prompt with nothing unsaved: there is nothing to drop. */
 export type UnsavedChoice = 'save' | 'discard' | 'cancel'
 
-/** How a space ends (H24). */
 export type SpaceEnding = 'suspend' | 'close'
 
-/** What ending a space stops (H25), as the prompt lists it. */
+/** What ending a space stops, as the prompt lists it. */
 export interface RunningWork {
   /** Titles of the chats with a turn in flight. */
   turns: string[]
@@ -78,27 +67,33 @@ function close(): void {
   })
 }
 
-/** `path` is `root` or inside it. */
 function within(path: string, root: string): boolean {
   const prefix = root.replace(/[\\/]+$/, '')
   const rest = path.slice(prefix.length)
   return path.startsWith(prefix) && (rest === '' || /^[\\/]/.test(rest))
 }
 
-/** A path as the list shows it: relative to the open project when inside it. */
 function shown(filepath: string, root: string | null): string {
   if (!root || !within(filepath, root)) return filepath
   return filepath.slice(root.replace(/[\\/]+$/, '').length + 1) || filepath
 }
 
-/** The dirty files of one space, or of every live space when `spaceId` is undefined. */
+/**
+ * The dirty files of one space, or of every live space when `spaceId` is undefined. A doc with no
+ * file yet goes by its title.
+ */
 function dirtyFilepaths(spaceId?: SpaceId): string[] {
+  const code = useCodeStore()
+  const wiki = useWikiStore()
+  const scope = spaceId ?? 'all'
   return [
-    ...new Set(
-      useCodeStore()
-        .dirtyTabsIn(spaceId ?? 'all')
-        .map((tab) => tab.filepath)
-    )
+    ...new Set([
+      ...[...code.dirtyTabsIn(scope), ...code.unsavedReviewsIn(scope)].map((tab) => tab.filepath),
+      ...wiki.dirtyTabsIn(scope).map((tab) => wiki.currentPath(tab) || tab.title),
+      ...useProseStore()
+        .dirtyTabsIn(scope)
+        .map((tab) => tab.filepath || tab.title)
+    ])
   ]
 }
 
@@ -117,8 +112,8 @@ export function runningWorkIn(spaceId: SpaceId): RunningWork {
 }
 
 /**
- * A live space's own dev servers, as `host · folder`: the ones inside its
- * folders and no other live space's. Also the space peek's list (H7).
+ * A live space's own dev servers, as `host · folder`: the ones inside its folders and no other
+ * live space's. Also the space peek's list.
  */
 export function devServersIn(spaceId: SpaceId): string[] {
   const app = useAppStore()
@@ -149,11 +144,9 @@ export function devServersIn(spaceId: SpaceId): string[] {
 }
 
 /**
- * Ask, then settle the editors. True right away when nothing is dirty and
- * nothing runs. Otherwise `onPrompt` fires and the user picks:
- * - Save all: write every dirty tab. If any write fails, report it and stay.
- * - Discard (or the confirm, with nothing unsaved): go ahead.
- * - Cancel: stay.
+ * True right away when nothing is dirty and nothing runs. Otherwise `onPrompt` fires and the user
+ * picks: Save all writes every dirty tab, and a failed write is reported and stays; Discard goes
+ * ahead; Cancel stays.
  */
 async function ask(options: {
   onPrompt?: () => void
@@ -165,7 +158,8 @@ async function ask(options: {
   const dirty = dirtyFilepaths(spaceId)
   const busy = running.turns.length > 0 || running.devServers.length > 0
   if (dirty.length === 0 && !busy) return true
-  // A prompt is already up (a second leave raced it): the second waits it out.
+  // A prompt is already up (a second leave raced it): this call returns false at once instead of
+  // opening another.
   if (unsavedGate.open) return false
 
   const app = useAppStore()
@@ -192,7 +186,12 @@ async function ask(options: {
 
   unsavedGate.busy = true
   try {
-    await useCodeStore().saveAllDirty(spaceId ?? 'all')
+    const code = useCodeStore()
+    const scope = spaceId ?? 'all'
+    await code.saveAllDirty(scope)
+    await code.saveUnsavedReviews(scope)
+    await useWikiStore().saveAllDirty(scope)
+    await useProseFiles().saveAllDirty(scope)
   } catch (err) {
     close()
     notifyError({ title: "Couldn't save your changes", error: err })
@@ -204,7 +203,7 @@ async function ask(options: {
   if (unsaved.length > 0) {
     notifyError({
       title: `Couldn't save ${unsaved.length === 1 ? 'a file' : `${unsaved.length} files`}`,
-      description: `${unsaved.map((p) => shown(p, root)).join(', ')} still ${unsaved.length === 1 ? 'has' : 'have'} unsaved changes, so nothing was closed. Check the file is writable, then try again.`
+      description: `${unsaved.map((p) => shown(p, root)).join(', ')} still ${unsaved.length === 1 ? 'has' : 'have'} unsaved changes, so nothing was closed. Check the file is writable, or save a new doc from its own tab, then try again.`
     })
     return false
   }
@@ -222,10 +221,9 @@ export function confirmLeaveDirtyEditors(
 }
 
 /**
- * Resolve to whether a live space may be suspended or closed (H25). One
- * prompt lists what it runs and what is unsaved. True right away when it is
- * idle with nothing unsaved. Confirming lets the caller end the space, which
- * interrupts the turns and stops the processes.
+ * Resolve to whether a live space may be suspended or closed. One prompt lists what it runs and
+ * what is unsaved; true right away when it is idle with nothing unsaved. Confirming lets the
+ * caller end the space, which interrupts the turns and stops the processes.
  */
 export function confirmEndSpace(spaceId: SpaceId, how: SpaceEnding): Promise<boolean> {
   const name = useAppStore().projectFor(spaceId)?.name ?? 'this space'

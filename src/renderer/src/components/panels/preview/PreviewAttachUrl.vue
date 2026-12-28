@@ -27,8 +27,8 @@
 </template>
 
 <script setup lang="ts">
-// Manual-URL entry (WS18-12 G1): attach the preview to a server the user
-// already runs instead of spawning one. Emits the normalized http(s) URL.
+// Manual-URL entry: attach the preview to a server the user already runs instead of spawning one.
+// Emits the normalized http(s) URL.
 import { ref, computed } from 'vue'
 import { normalizeManualPreviewUrl } from '@shared/preview/preview'
 

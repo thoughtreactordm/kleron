@@ -14,16 +14,15 @@ import type {
 } from '@shared/lsp'
 
 export const editorApi = {
-  // Formatter config IPC
   formatterResolveConfig: () => invokeIpc('formatter:resolveConfig'),
   formatterPrettierFormat: (source: string, filePath: string) =>
     invokeIpc('formatter:prettier-format', { source, filePath }),
   formatterBiomeFormat: (source: string, languageId: string, filePath?: string) =>
     invokeIpc('formatter:biome-format', { source, languageId, filePath }),
   rustFormat: (source: string, filePath: string) => invokeIpc('rust:format', { source, filePath }),
-  // Language servers (WS15-6) — one request channel, one notify channel, two
-  // push channels. `lspNotify` is `send` rather than `invoke` because document
-  // sync runs on the typing path and has no answer worth awaiting.
+  // Language servers: one request channel, one notify channel, two push channels. `lspNotify` is
+  // `send` rather than `invoke` because document sync runs on the typing path and has no answer
+  // worth awaiting.
   lspRequest: <K extends LspRequestKind>(kind: K, params: LspRequestParams<K>) =>
     invokeIpc('lsp:request', { kind, params } as LspRequestEnvelope).then(
       // The result's shape follows `kind`; the contract entry can only hold the union.

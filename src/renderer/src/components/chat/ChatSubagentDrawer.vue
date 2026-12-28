@@ -91,11 +91,15 @@
         </template>
       </UTabs>
 
-      <div class="flex items-start justify-between gap-2 px-3 pt-2.5">
+      <div class="flex items-start justify-between gap-2 px-4 pt-3">
         <SubagentHeaderMeta
           :title="title"
           :role="role"
           :model="model"
+          :brand-icon="brandIcon"
+          :brand-label="brandLabel"
+          :brand-color="brandColor"
+          :status="status"
           :status-label="statusLabel"
           :status-color="statusColor"
           :is-running="isRunning"
@@ -130,11 +134,12 @@
       </div>
 
       <!-- Capped so the drawer can never crowd out the transcript above it. -->
-      <div class="max-h-96 overflow-y-auto px-3 pb-3 pt-2">
+      <div class="max-h-96 overflow-y-auto px-4 pb-4 pt-3">
         <SubagentDetail
           v-if="task"
           :task="task"
           :steps="steps"
+          surface="drawer"
         />
         <p
           v-else
@@ -165,16 +170,9 @@ import SubagentHeaderMeta from './SubagentHeaderMeta.vue'
 import type { BackgroundTask } from '@shared/streamEvents'
 
 /**
- * One subagent's prompt, activity and result, shown in a slide-up drawer
- * anchored above the composer INSIDE the chat panel — rather than the
- * window-blocking modal this replaces. The transcript above and the composer
- * below stay readable and usable while a subagent is being inspected, and
- * because the drawer is physically inside the panel there is no ambiguity
- * about which chat spawned it when several are open in split panels.
- *
- * Purely presentational: the owner (`ChatWaitingBar`) holds the selection and
- * open state via `useSubagentDrawer`, so the drawer survives the waiting bar
- * itself disappearing when the last subagent finishes.
+ * One subagent's prompt, activity and result in a slide-up drawer above the composer, inside the
+ * chat panel. The owner, ChatWaitingBar, holds the selection and open state via useSubagentDrawer,
+ * so the drawer survives the waiting bar disappearing. Purely presentational.
  */
 const props = defineProps<{
   open: boolean
@@ -266,14 +264,25 @@ function onHistorySelect(item: unknown): void {
   historyOpen.value = false
 }
 
-const { title, role, model, statusLabel, statusColor, isRunning, durationLabel } =
-  useSubagentStatus(
-    () => task.value,
-    undefined,
-    // The 1s duration clock must stop while the drawer is folded away, exactly
-    // as it does for the modal when closed.
-    () => props.open,
-    () => chatStore.agentActivity.get(props.conversationId ?? '')?.model,
-    chatStore.modelLabel
-  )
+const {
+  title,
+  role,
+  model,
+  brandIcon,
+  brandLabel,
+  brandColor,
+  status,
+  statusLabel,
+  statusColor,
+  isRunning,
+  durationLabel
+} = useSubagentStatus(
+  () => task.value,
+  undefined,
+  // The 1s duration clock must stop while the drawer is folded away.
+  () => props.open,
+  () => chatStore.agentActivity.get(props.conversationId ?? '')?.model,
+  chatStore.modelLabel,
+  () => (props.conversationId ? chatStore.conversationBrand(props.conversationId) : undefined)
+)
 </script>

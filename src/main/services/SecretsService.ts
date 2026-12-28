@@ -64,10 +64,9 @@ interface CachedSecret {
 }
 
 /**
- * `init()` decrypts every secret once at boot, because safeStorage is async-only from Electron
- * 46 and reads must stay synchronous.
- * Each entry remembers its ciphertext, so a hand edit to settings.json is a miss, never a stale
- * key.
+ * `init()` decrypts every secret once at boot, because safeStorage is async-only from Electron 46
+ * and reads must stay synchronous. Each entry keeps its ciphertext, so a hand edit to
+ * settings.json is a miss, never a stale key.
  */
 export class SecretsService {
   private readonly crypto: SecretCrypto

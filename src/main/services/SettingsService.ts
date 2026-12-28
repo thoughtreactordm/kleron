@@ -59,19 +59,21 @@ export function parseSettingsText(text: string): Record<string, unknown> {
   return parsed as Record<string, unknown>
 }
 
-function readJsonFile(filePath: string): Record<string, unknown> {
+/** The stored overrides: `{}` when there is no file, null when it holds text we can't read. */
+function readJsonFile(filePath: string): Record<string, unknown> | null {
   try {
-    return parseSettingsText(fs.readFileSync(filePath, 'utf-8'))
+    const text = fs.readFileSync(filePath, 'utf-8')
+    // An empty file (a write cut short) holds nothing to protect.
+    return text.trim() ? parseSettingsText(text) : {}
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
-      recordDiagnostic({
-        level: 'warn',
-        tag: 'settings:load',
-        msg: 'could not read settings file; using defaults',
-        data: { filePath, error: serializeError(err) }
-      })
-    }
-    return {}
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return {}
+    recordDiagnostic({
+      level: 'warn',
+      tag: 'settings:load',
+      msg: 'could not read settings file; keeping the settings in memory',
+      data: { filePath, error: serializeError(err) }
+    })
+    return null
   }
 }
 
@@ -82,6 +84,12 @@ const SECRET_KEY_ENTRY = new RegExp(
   `("(?:${SECRET_SETTING_KEYS.map(escapeRegExp).join('|')})"\\s*:\\s*)${JSON_STRING}`,
   'g'
 )
+
+/** The stored secrets in a file that doesn't parse, so repairing it in the editor keeps them. */
+function readSecretEntries(filePath: string): Record<string, unknown> {
+  const entries = fs.readFileSync(filePath, 'utf-8').match(SECRET_KEY_ENTRY) ?? []
+  return JSON.parse(`{${entries.join(',')}}`) as Record<string, unknown>
+}
 
 const STORED_SECRET_LITERAL = new RegExp(
   `"(?:${escapeRegExp(SECRET_ENC_PREFIX)}|${escapeRegExp(SECRET_PLAIN_PREFIX)})(?:[^"\\\\]|\\\\.)*"`,
@@ -151,6 +159,7 @@ export class SettingsService extends EventEmitter {
 
   load(): void {
     const raw = readJsonFile(this.filePath)
+    if (!raw) return tightenSettingsFile(this.filePath)
 
     // Read before the migration drops the old brief's keys; the squad moves it into Orin's file.
     // Load runs twice at launch (diagnostics first), and the second read finds it migrated.
@@ -211,6 +220,7 @@ export class SettingsService extends EventEmitter {
   set<K extends keyof SettingsSchema>(key: K, value: SettingsSchema[K]): void {
     const error = validateSettingValue(key, value)
     if (error) throw new Error(error)
+    this.assertFileReadable()
 
     this.userOverrides[key] = value
     this.persist()
@@ -218,6 +228,7 @@ export class SettingsService extends EventEmitter {
   }
 
   reset<K extends keyof SettingsSchema>(key: K): void {
+    this.assertFileReadable()
     delete this.userOverrides[key]
     this.persist()
     this.emit('changed', this.getAll())
@@ -225,6 +236,7 @@ export class SettingsService extends EventEmitter {
 
   switchMode(mode: unknown, resetCustomizations: boolean): void {
     if (!isExperienceMode(mode)) throw new Error(`Unknown experience mode: ${String(mode)}`)
+    this.assertFileReadable()
     this.userOverrides['experience.mode'] = mode
     if (resetCustomizations) {
       for (const key of MODE_SETTING_KEYS) delete this.userOverrides[key]
@@ -245,6 +257,7 @@ export class SettingsService extends EventEmitter {
       this.debounceTimer = setTimeout(() => {
         this.debounceTimer = null
         const raw = readJsonFile(this.filePath)
+        if (!raw) return
 
         // Migrate in memory only — the user may be mid-edit in an editor tab, and writing back
         // underneath them would fight the buffer.
@@ -283,10 +296,9 @@ export class SettingsService extends EventEmitter {
   }
 
   /**
-   * The editor saw secrets blanked, so a blank secret keeps the stored value, and an edit that
-   * changes one is refused.
-   * Content that doesn't parse is refused too: it would read back as `{}`, and the next save would
-   * wipe every setting and key.
+   * The editor saw secrets blanked, so a blank secret keeps the stored value and an edit that
+   * changes one is refused. Content that doesn't parse is refused too: it would read back as `{}`,
+   * and the next save would wipe every setting and key.
    */
   writeFileContent(content: string): void {
     let incoming: Record<string, unknown>
@@ -296,7 +308,10 @@ export class SettingsService extends EventEmitter {
       const reason = err instanceof Error ? err.message : String(err)
       throw new Error(`settings.json isn't valid JSON, so it wasn't saved: ${reason}`)
     }
-    const { settings, restored } = restoreRedactedSecrets(incoming, readJsonFile(this.filePath))
+    const { settings, restored } = restoreRedactedSecrets(
+      incoming,
+      readJsonFile(this.filePath) ?? readSecretEntries(this.filePath)
+    )
 
     writeSettingsFile(
       this.filePath,
@@ -399,6 +414,14 @@ export class SettingsService extends EventEmitter {
         data: { key }
       })
     }
+  }
+
+  /** A save replaces the whole file, so it must not run over text that failed to parse. */
+  private assertFileReadable(): void {
+    if (readJsonFile(this.filePath)) return
+    throw new Error(
+      "settings.json has a mistake in it, so Kleron can't save to it. Fix the file, then try again."
+    )
   }
 
   private persist(): void {

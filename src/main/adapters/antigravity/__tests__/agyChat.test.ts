@@ -1,8 +1,8 @@
-// The Antigravity chat over `agy acp` (WS40-5), driven by the fake ACP agent
-// with the probe's real transcripts (`__fixtures__/agy-acp/`, agy 1.5.18, wiki
-// `spike-agy-acp-probe`) and scripted sessions in the same wire shapes.
+// The Antigravity chat over `agy acp`, driven by the fake ACP agent with the probe's real
+// transcripts (`__fixtures__/agy-acp/`, agy 1.5.18, wiki `spike-agy-acp-probe`) and scripted
+// sessions in the same wire shapes.
 import { readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { StreamEvent } from '../../../../shared/streamEvents'
@@ -29,8 +29,8 @@ function fixture(name: string): FixtureEntry[] {
     .split('\n')
     .filter((l) => l.trim())
     .map((l) => JSON.parse(l) as FixtureEntry)
-  // The probe's Google transcripts open a session with no `authenticate`; agy
-  // 1.5.18 now asks for `oauth-personal` first (WS40-12), so Kleron sends it.
+  // The probe's Google transcripts open a session with no `authenticate`; agy 1.5.18 now asks for
+  // `oauth-personal` first, so Kleron sends it.
   if (!name.startsWith('login-')) return entries
   const initAt = entries.findIndex((e) => e.dir === 'agent' && e.msg.id === 1)
   return [
@@ -134,8 +134,6 @@ afterEach(async () => {
   current = null
 })
 
-// ── Scripted sessions in the probe's shapes ────────────────────────────────
-
 const SESSION_ID = '0b6e1d0e-2f53-4bfe-9a84-0d6f7f3c9a11'
 const OPTIONS = [
   {
@@ -224,7 +222,7 @@ function scripted(opts: {
   return [
     request('initialize'),
     result(INIT),
-    // Every sign-in authenticates: Google with `oauth-personal` (WS40-12).
+    // Every sign-in authenticates: Google with `oauth-personal`.
     request('authenticate'),
     result({}),
     request('session/new'),
@@ -243,8 +241,6 @@ function scripted(opts: {
       : [])
   ]
 }
-
-// ── Tests ───────────────────────────────────────────────────────────────────
 
 describe('AgyAcpChat on the probe transcripts', () => {
   it('maps agy tool calls onto the chips every brand renders', async () => {
@@ -288,9 +284,8 @@ describe('AgyAcpChat on the probe transcripts', () => {
     expect(h.of('agent:warning')).toEqual([])
   })
 
-  // Q3 (spec-0-30-0-qol-and-fixes). Live capture (agy 1.6.0): ask_question is
-  // a tool_call left `pending` while agy prints the question and ends the
-  // turn; the next session/prompt carries the answer and completes the call.
+  // Live capture (agy 1.6.0): ask_question is a tool_call left `pending` while agy prints the
+  // question and ends the turn; the next session/prompt carries the answer and completes the call.
   it("bridges agy's native ask_question into Kleron's question card, answered by the next prompt", async () => {
     const ask = fixture('login-ask-question')
     const raised: unknown[] = []
@@ -759,8 +754,6 @@ describe('AgyAcpChat scripted', () => {
   })
 })
 
-// ── Edit approval cards (WS40-11) ──────────────────────────────────────────
-
 const EDIT_CWD = '/tmp/agy-edit'
 const EDIT_CALL = 'call_edit_1'
 
@@ -880,7 +873,7 @@ describe('AgyAcpChat edit approvals', () => {
     let closed = 0
     const h = (current = harness([scripted({ setConfig: 1 })], {
       attachEditHook: async (opts) => {
-        expect(opts).toMatchObject({ conversationId: 'c', cwd: EDIT_CWD })
+        expect(opts).toMatchObject({ conversationId: 'c', cwd: EDIT_CWD, projectRoot: '/pm/root' })
         mode = opts.mode
         return {
           env: { KLERON_SHELL_GATE_URL: 'http://127.0.0.1:1/gate/t' },
@@ -888,7 +881,7 @@ describe('AgyAcpChat edit approvals', () => {
         }
       }
     }))
-    await h.chat.start({ conversationId: 'c', cwd: EDIT_CWD })
+    await h.chat.start({ conversationId: 'c', cwd: EDIT_CWD, projectRoot: '/pm/root' })
     expect(h.spawned[0].opts.env).toMatchObject({
       KLERON_SHELL_GATE_URL: 'http://127.0.0.1:1/gate/t',
       GEMINI_API_KEY: undefined
@@ -916,8 +909,6 @@ describe('AgyAcpChat edit approvals', () => {
     expect(h.chat.isAlive('c')).toBe(true)
   })
 })
-
-// ── Familiar runs: a gated session (WS40-10) ───────────────────────────────
 
 const GATE: ToolGate = {
   decide: () => ({ allow: true, reason: 'ok' }),
@@ -1032,7 +1023,7 @@ describe('AgyAcpChat in a multi-root workspace', () => {
     h.chat.sendUser('c', 'hi')
     await until(() => h.of('turn:end').length === 1)
     expect(paramsOf(h, 'session/new')).not.toHaveProperty('additionalDirectories')
-    expect(modeSteer).toHaveBeenCalledWith(SITE, 'c', undefined, [SITE, PM_ROOT])
+    expect(modeSteer).toHaveBeenCalledWith(SITE, 'c', undefined, [resolve(SITE), resolve(PM_ROOT)])
   })
 
   it('never widens a gated run', async () => {

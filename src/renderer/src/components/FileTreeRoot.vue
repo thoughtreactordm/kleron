@@ -3,8 +3,7 @@
     ref="rootEl"
     :class="showHeader ? 'border-b border-default/60' : 'flex-1 flex flex-col'"
   >
-    <!-- Root section header — only rendered with ≥2 folders (WS19-11). With one
-         folder the tree renders flat, pixel-identical to the pre-workspace UI. -->
+    <!-- Root section header, rendered only with ≥2 folders. With one folder the tree renders flat. -->
     <div
       v-if="showHeader"
       class="@container group/root w-full flex items-center gap-1 px-2 py-1 bg-elevated/40 hover:bg-elevated/70 data-[drop=into]:bg-primary/15"
@@ -28,7 +27,7 @@
         <!-- The branch truncates, then gives way entirely below 16rem. -->
         <span
           v-if="branch"
-          class="type-micro font-mono text-muted min-w-0 hidden @3xs:flex items-center gap-0.5"
+          class="text-xs font-mono text-muted min-w-0 hidden @3xs:flex items-center gap-0.5"
         >
           <UIcon
             name="i-tabler-git-branch"
@@ -46,7 +45,6 @@
       >
         Unavailable
       </UBadge>
-      <!-- Hover cluster (WS29-6). -->
       <div
         v-if="folder.available"
         class="flex items-center shrink-0 opacity-0 group-hover/root:opacity-100 focus-within:opacity-100"
@@ -171,7 +169,6 @@
 </template>
 
 <script setup lang="ts">
-// FileTreeRoot — one workspace folder's file tree: listing, filter, drag/drop, and row actions.
 import { ref, computed, watch, watchEffect, nextTick, onBeforeUnmount } from 'vue'
 import { useIpcListener } from '@renderer/composables/useIpcListener'
 import type { ContextMenuItem } from '@nuxt/ui'
@@ -777,7 +774,7 @@ function onOpen(item: FileNavItem, via: FileNavOpenVia): void {
   }, 200)
 }
 
-/** Middle-click opens pinned, reusing a tab; Shift+middle-click a new panel (Q5). */
+/** Middle-click opens pinned, reusing a tab; Shift+middle-click opens a new panel. */
 function onOpenAux(item: FileNavItem, intent: OpenIntent): void {
   if (item.kind !== 'file' || !item.path) return
   void openFile(item.path, { preview: false, newPanel: intent.newPanel })

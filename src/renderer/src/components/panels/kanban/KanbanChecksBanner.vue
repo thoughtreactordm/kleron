@@ -1,106 +1,163 @@
 <template>
   <UAlert
-    v-if="suggestion"
+    v-if="showBanner"
     color="neutral"
     variant="subtle"
     orientation="horizontal"
     icon="i-tabler-list-check"
     title="Set up checks"
-    description="Run this project's typecheck, lint and tests automatically when a card enters In Review."
-    :actions="[
-      { label: 'Set up checks', size: 'xs', onClick: () => (previewOpen = true) },
-      { label: 'Not now', size: 'xs', color: 'neutral', variant: 'ghost', onClick: dismiss }
-    ]"
+    :description="bannerDescription"
+    :actions="bannerActions"
     class="rounded-none border-b border-default"
   />
-  <UModal
+  <ChecksSetupModal
     v-model:open="previewOpen"
-    title="Set up checks"
-    description="Kleron writes this file to .kleron/checks.json. It is tracked, so commit it with the project."
-  >
-    <template #body>
-      <pre
-        class="type-supporting font-mono text-default bg-elevated rounded-md p-3 overflow-auto max-h-80"
-        >{{ suggestion?.text }}</pre>
-    </template>
-    <template #footer>
-      <div class="flex items-center justify-end gap-2 w-full">
-        <UButton
-          variant="ghost"
-          color="neutral"
-          label="Cancel"
-          @click="previewOpen = false"
-        />
-        <UButton
-          label="Write checks.json"
-          :loading="writing"
-          @click="accept"
-        />
-      </div>
-    </template>
-  </UModal>
+    :suggestion="suggestion"
+    :writing="writing"
+    @accept="accept"
+  />
 </template>
 
 <script setup lang="ts">
 /**
- * The board's one-time "Set up checks" offer (WS43-3, spec-spec-to-ship K24).
- * Main decides whether there is anything to offer (no checks.json, typecheck,
- * lint or test tooling in the project root, `kanban.suggestChecks` on, not
- * dismissed for this project); accepting writes the previewed file and the Verify column appears.
+ * One-time offer to set up checks. Previews a detected `checks.json`; projects with no standard
+ * manifests (Godot, .NET, custom toolchains) can have an agent generate one instead.
  */
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import type { ChecksSuggestion } from '@shared/checks'
+import { useAppStore } from '@renderer/stores/app'
 import { useKanbanStore } from '@renderer/stores/kanban'
 import { useSettingsStore } from '@renderer/stores/settings'
+import { useChecksSetup } from '@renderer/composables/useChecksSetup'
 import { notifyError } from '@renderer/utils/notifyError'
+import ChecksSetupModal from '@renderer/components/shared/ChecksSetupModal.vue'
 
+const appStore = useAppStore()
 const kanban = useKanbanStore()
 const settingsStore = useSettingsStore()
+const { writing, generating, loadSuggestion, acceptSuggestion, generateChecksWithAgent } =
+  useChecksSetup()
 
 const suggestion = ref<ChecksSuggestion | null>(null)
+const probed = ref(false)
 const previewOpen = ref(false)
-const writing = ref(false)
+const dismissedLocally = ref(false)
+let probeSeq = 0
 
-async function loadSuggestion(): Promise<void> {
-  try {
-    suggestion.value = await window.api.kanbanGetChecksSuggestion()
-  } catch {
-    // The banner is an offer, not a user action: a failed probe just hides it.
-    // Main records the handler failure centrally (ipc:handler-failed).
-    suggestion.value = null
+watch(
+  () => appStore.currentProject?.path,
+  () => {
+    dismissedLocally.value = false
   }
+)
+
+const bannerEligible = computed(() => {
+  const root = appStore.currentProject?.path
+  if (!root) return false
+  if (kanban.snapshot?.checks.status !== 'missing') return false
+  if (!settingsStore.get('kanban.suggestChecks')) return false
+  if (dismissedLocally.value) return false
+  const dismissed = settingsStore.get('kanban.checksSuggestionDismissed')
+  return !Array.isArray(dismissed) || !dismissed.includes(root)
+})
+
+const showBanner = computed(() => bannerEligible.value && probed.value)
+
+const bannerDescription = computed(() =>
+  suggestion.value
+    ? "Run this project's typecheck, lint and tests automatically when a card enters In Review."
+    : 'No standard checks were auto-detected for this project. Have an agent inspect it and generate .kleron/checks.json.'
+)
+
+const bannerActions = computed(() => {
+  if (suggestion.value) {
+    return [
+      {
+        label: 'Set up checks',
+        size: 'xs' as const,
+        onClick: (): void => {
+          previewOpen.value = true
+        }
+      },
+      {
+        label: 'Generate with agent',
+        size: 'xs' as const,
+        color: 'neutral' as const,
+        variant: 'subtle' as const,
+        icon: 'i-tabler-sparkles',
+        loading: generating.value,
+        onClick: (): void => {
+          void generateChecksWithAgent()
+        }
+      },
+      {
+        label: 'Not now',
+        size: 'xs' as const,
+        color: 'neutral' as const,
+        variant: 'ghost' as const,
+        onClick: (): void => {
+          void dismiss()
+        }
+      }
+    ]
+  }
+  return [
+    {
+      label: 'Generate with agent',
+      size: 'xs' as const,
+      icon: 'i-tabler-sparkles',
+      loading: generating.value,
+      onClick: (): void => {
+        void generateChecksWithAgent()
+      }
+    },
+    {
+      label: 'Not now',
+      size: 'xs' as const,
+      color: 'neutral' as const,
+      variant: 'ghost' as const,
+      onClick: (): void => {
+        void dismiss()
+      }
+    }
+  ]
+})
+
+async function probeSuggestion(): Promise<void> {
+  const seq = ++probeSeq
+  const next = await loadSuggestion()
+  if (seq !== probeSeq) return
+  suggestion.value = next
+  probed.value = true
 }
 
-// Re-ask when the file appears or goes away, or the setting flips.
+// Re-probe when the project changes, checks.json appears/disappears, or the setting flips.
 watch(
-  () => [kanban.snapshot?.checks.status, settingsStore.get('kanban.suggestChecks')] as const,
-  ([status, enabled]) => {
-    if (status === 'missing' && enabled) void loadSuggestion()
-    else suggestion.value = null
+  [bannerEligible, () => appStore.currentProject?.path] as const,
+  ([eligible]) => {
+    if (eligible) {
+      void probeSuggestion()
+    } else {
+      probeSeq++
+      suggestion.value = null
+      probed.value = false
+      previewOpen.value = false
+    }
   },
   { immediate: true }
 )
 
 async function accept(): Promise<void> {
-  writing.value = true
-  try {
-    await kanban.setUpChecks()
+  if (await acceptSuggestion()) {
     previewOpen.value = false
     suggestion.value = null
-  } catch (error) {
-    notifyError({
-      title: "Couldn't write .kleron/checks.json",
-      error,
-      description: 'Check that the project folder is writable, then try again.'
-    })
-  } finally {
-    writing.value = false
   }
 }
 
 async function dismiss(): Promise<void> {
   try {
     await window.api.kanbanDismissChecksSuggestion()
+    dismissedLocally.value = true
     suggestion.value = null
   } catch (error) {
     notifyError({ title: "Couldn't dismiss the checks suggestion", error })

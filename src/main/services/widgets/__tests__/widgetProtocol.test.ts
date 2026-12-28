@@ -26,8 +26,10 @@ describe('serveWidgetRequest', () => {
     fs.mkdirSync(path.join(widget, 'assets'), { recursive: true })
     fs.writeFileSync(path.join(widget, 'index.js'), 'console.log(1)')
     fs.writeFileSync(path.join(widget, 'assets', 'app.js'), '')
-    fs.writeFileSync(path.join(h.home, 'secret'), 'secret')
-    fs.symlinkSync(path.join(h.home, 'secret'), path.join(widget, 'assets', 'leak'))
+    const outsideDir = path.join(h.home, 'outside-secret')
+    fs.mkdirSync(outsideDir, { recursive: true })
+    fs.writeFileSync(path.join(outsideDir, 'secret'), 'secret')
+    fs.symlinkSync(outsideDir, path.join(widget, 'assets', 'escape'), 'junction')
     widgetRegistry.setManifests([
       {
         apiVersion: 1,
@@ -84,7 +86,7 @@ describe('serveWidgetRequest', () => {
   })
 
   it('refuses an asset that is a symlink out of the widget folder', async () => {
-    const res = serveWidgetRequest('kleron-widget://demo/assets/leak')
+    const res = serveWidgetRequest('kleron-widget://demo/assets/escape/secret')
     expect(res.status).toBe(400)
     expect(await res.text()).not.toContain('secret')
   })

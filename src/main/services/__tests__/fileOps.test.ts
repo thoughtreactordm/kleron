@@ -45,6 +45,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.restoreAllMocks()
   fs.rmSync(tmp, { recursive: true, force: true })
 })
 
@@ -100,7 +101,7 @@ describe('move', () => {
 
   it('refuses a target reached through a symlink that leaves the workspace', async () => {
     const file = write(path.join(rootA, 'f.txt'))
-    fs.symlinkSync(outside, path.join(rootA, 'escape'))
+    fs.symlinkSync(outside, path.join(rootA, 'escape'), 'junction')
     await expect(ops.move([file], path.join(rootA, 'escape'))).rejects.toThrow(
       'outside the workspace'
     )
@@ -264,6 +265,46 @@ describe('staged delete', () => {
     expect(trashed).toEqual([])
   })
 
+  /** Rename reports two drives, and removing `root` fails after `gone` inside it was removed. */
+  function failSourceRemoval(root: string, gone: string): void {
+    vi.spyOn(fs.promises, 'rename').mockRejectedValue(
+      Object.assign(new Error('cross-device link'), { code: 'EXDEV' })
+    )
+    const rm = fs.promises.rm.bind(fs.promises)
+    vi.spyOn(fs.promises, 'rm').mockImplementation(async (target, options) => {
+      if (target !== root) return rm(target, options)
+      fs.rmSync(gone)
+      throw Object.assign(new Error('locked'), { code: 'EACCES' })
+    })
+  }
+
+  it('puts back what a cross-drive delete removed before it failed', async () => {
+    const dir = path.join(rootA, 'docs')
+    const gone = write(path.join(dir, 'a.md'), 'a')
+    write(path.join(dir, 'b.md'), 'b')
+    failSourceRemoval(dir, gone)
+
+    await expect(ops.stageDelete([dir])).rejects.toThrow('Nothing was deleted.')
+    expect(read(gone)).toBe('a')
+    expect(read(path.join(dir, 'b.md'))).toBe('b')
+    expect(stageDirs()).toEqual([])
+  })
+
+  it('keeps the staged copy, and says where, when it cannot be put back', async () => {
+    const dir = path.join(rootA, 'docs')
+    const gone = write(path.join(dir, 'a.md'), 'a')
+    failSourceRemoval(dir, gone)
+    const cp = fs.promises.cp.bind(fs.promises)
+    vi.spyOn(fs.promises, 'cp').mockImplementation(async (from, to, options) => {
+      if (to === dir) throw Object.assign(new Error('read-only'), { code: 'EROFS' })
+      return cp(from, to, options)
+    })
+
+    await expect(ops.stageDelete([dir])).rejects.toThrow(trashDir)
+    const [stage] = stageDirs()
+    expect(read(path.join(trashDir, stage, '0', 'docs', 'a.md'))).toBe('a')
+  })
+
   it('restore refuses when an original path is taken again, and changes nothing', async () => {
     const file = write(path.join(rootA, 'a.md'), 'old')
     const { stageId } = await ops.stageDelete([file])
@@ -304,10 +345,15 @@ describe('staged delete', () => {
     expect(fs.existsSync(external)).toBe(true)
   })
 
-  it('stages a symlink that points out of the workspace, not its target', async () => {
+  it('stages a symlink that points out of the workspace, not its target', async (ctx) => {
     const target = write(path.join(outside, 'real.txt'), 'real')
     const link = path.join(rootA, 'link')
-    fs.symlinkSync(target, link)
+    try {
+      fs.symlinkSync(target, link, 'file')
+    } catch {
+      // Windows without Developer Mode cannot create file symlinks.
+      ctx.skip()
+    }
     await ops.stageDelete([link])
     expect(fs.existsSync(link)).toBe(false)
     expect(read(target)).toBe('real')

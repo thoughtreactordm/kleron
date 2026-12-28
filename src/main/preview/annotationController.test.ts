@@ -191,7 +191,6 @@ describe('BrowserAnnotationController', () => {
       })
     )
 
-    // Exiting dom mode stops hover pill updates.
     h.sendCommand.mockClear()
     await h.controller.setMode('s1', 'off')
     h.sendCommand.mockClear()
@@ -257,7 +256,6 @@ describe('BrowserAnnotationController', () => {
       }
     })
 
-    // Exiting text mode stops further binding deliveries.
     ;(h.sink.onTextCaptured as ReturnType<typeof vi.fn>).mockClear()
     await h.controller.setMode('s1', 'off')
     h.emit('Runtime.bindingCalled', {

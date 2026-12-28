@@ -1,18 +1,7 @@
 <template>
-  <!-- A strip peek (spec-hub H7, H17; spec-familiar-squad U1), hung off its
-       trigger as a tab and sheet (useTabJoin): a space's, or a Familiar's.
-       The sheet sits a small gap clear of the trigger, or of the nearest
-       `[data-peek-container]` around it (the Squad box, whose border is the
-       visible edge), level with the trigger; the tab reaches across the gap.
-       Hover or keyboard focus opens it after a short delay, and it stays open
-       while the pointer moves into it, so its actions can be clicked. The
-       default slot is the trigger: bind `triggerRef` as its ref and add
-       `tabClass`. The `body` slot is the sheet.
-
-       A trigger can also pin a larger sheet open (`v-model:pinned`, the
-       `pinned` slot), as a Familiar's tile does with its thread (U13). It hangs
-       off the same tab, holds the hover peek shut while open, and stays until
-       Escape, a click outside, or a second click on the trigger (U21). -->
+  <!-- Hung off its trigger as a tab and sheet (useTabJoin); bind triggerRef as the trigger's ref and
+       add tabClass. The sheet clears the trigger or nearest `[data-peek-container]` by a gap.
+       v-model:pinned holds a larger sheet until Escape, an outside click or a second trigger click. -->
   <UPopover
     v-model:open="open"
     mode="hover"
@@ -29,7 +18,8 @@
     <slot
       :trigger-ref="setTrigger"
       :tab-class="tabClass"
-      :open="open || pinned"
+      :open="open || pinned || joined"
+      :dismiss="dismiss"
     />
 
     <template #content>
@@ -87,12 +77,19 @@ const props = defineProps<{
 const emit = defineEmits<{ peek: [open: boolean] }>()
 const pinned = defineModel<boolean>('pinned', { default: false })
 
-// Closing the pinned sheet with the pointer still on the trigger shouldn't
-// bring the peek straight back: it waits until the pointer leaves.
+// Closing the pinned sheet or clicking through a trigger shouldn't leave the
+// peek open or bring it straight back while the pointer rests on the trigger:
+// it stays shut until the pointer leaves.
 const quiet = ref(false)
 watch(pinned, (now, was) => {
   if (was && !now) quiet.value = true
 })
+
+function dismiss(): void {
+  quiet.value = true
+  open.value = false
+}
+defineExpose({ dismiss })
 
 const held = computed(() => !!props.disabled || pinned.value || quiet.value)
 
@@ -129,13 +126,10 @@ function keepOnTrigger(e: Event): void {
   if (target instanceof Node && trigger.value?.contains(target)) e.preventDefault()
 }
 
-// ── Hanging clear of the trigger ───────────────────────────────────────────
-
 /**
- * Where the sheets are placed from: the container's sides (or the trigger's,
- * with no container) and the trigger's top and bottom, so a sheet clears the
- * container but stays level with the row it peeks. Floating UI reads it
- * fresh on every reposition.
+ * Sheets are placed from the container's sides (or the trigger's, with no container) and the
+ * trigger's top and bottom, so they clear the container but stay level with the row. Floating UI
+ * reads it fresh on every reposition.
  */
 const hangFrom = computed(() => {
   const el = trigger.value
@@ -149,8 +143,6 @@ const hangFrom = computed(() => {
     }
   }
 })
-
-// ── Joining the trigger as a tab ───────────────────────────────────────────
 
 const sheetBody = ref<HTMLElement | null>(null)
 const pinnedBody = ref<HTMLElement | null>(null)
@@ -167,6 +159,12 @@ const {
   () => (pinned.value ? pinnedBody : sheetBody).value?.parentElement
 )
 
+const joined = computed(() => Boolean(join.value))
+// Skip the exit animation when held shut by a click-through, menu, rename or
+// Hub exit so the trigger drops its flat tab edge immediately instead of holding
+// it through a view transition.
+const immediateDismiss = computed(() => !!props.disabled || quiet.value)
+
 // The shadow falls away from the tab, on whichever side the sheet landed.
 // `fx-sheet-*` pairs with main.css (flat directional `--tw-shadow`) and
 // theme/polish.css (Depth directional `--fx-drop` / `--fx-float`) before
@@ -177,8 +175,12 @@ const SHEET_SHADOW = {
   top: 'fx-sheet-top',
   bottom: ''
 } as const
+// Hold the sheet invisible for the two frames Floating UI takes to place it,
+// then glide and fade it out along the join axis (`.peek-sheet-*` in main.css).
+// The trigger starts flattening its joined corners immediately on open so they
+// meet the bridge cleanly as the sheet emerges.
 const sheetClass = computed(
   () =>
-    `relative overflow-visible ${SHEET_SHADOW[join.value?.side ?? props.side ?? 'right']} ${sheetCornerClass.value}`
+    `relative overflow-visible peek-sheet ${SHEET_SHADOW[join.value?.side ?? props.side ?? 'right']} ${sheetCornerClass.value} ${joined.value && !immediateDismiss.value ? 'peek-sheet-ready' : 'peek-sheet-pending'}`
 )
 </script>

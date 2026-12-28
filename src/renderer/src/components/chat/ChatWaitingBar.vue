@@ -1,8 +1,6 @@
 <template>
-  <!-- The drawer sits between the transcript and the bar, and OUTSIDE the
-       `v-if="tasks.length"` below: the bar only lists running tasks, but the
-       drawer is meant to stay open on a finished subagent's result until the
-       user dismisses it, long after the bar itself is gone. -->
+  <!-- The drawer sits outside the `v-if="tasks.length"` below: the bar lists only running tasks, but
+       the drawer stays open on a finished subagent's result until dismissed. -->
   <ChatSubagentDrawer
     :open="drawer.open.value"
     :task-id="drawer.selectedTaskId.value"
@@ -15,10 +13,13 @@
   />
 
   <div
-    v-if="tasks.length"
+    v-if="tasks.length || activeCheckRuns.length"
     class="fx-card mb-2 rounded-lg border border-default bg-elevated/40"
   >
-    <div class="flex items-center gap-1 pr-2">
+    <div
+      v-if="tasks.length"
+      class="flex items-center gap-1 pr-2"
+    >
       <button
         type="button"
         class="flex min-w-0 flex-1 items-center gap-2 px-3 py-2 text-left"
@@ -64,44 +65,68 @@
       />
     </div>
     <ul
+      v-if="tasks.length"
       v-show="!collapsed"
       class="flex flex-col gap-1 px-3 pb-2.5"
     >
       <li
         v-for="task in tasks"
         :key="task.id"
-        class="group flex items-center gap-2"
+        class="group"
       >
         <!-- Subagent rows are clickable — they open the in-panel drawer below
              (prompt, role/model, live activity, result). Plain background tasks
              (a run_in_background Bash, a timer) stay static: there's nothing
              more to show than the label already here. -->
-        <UButton
+        <div
           v-if="isSubagentTask(task)"
-          color="neutral"
-          variant="ghost"
-          block
-          class="min-w-0 flex-1 justify-between gap-2 px-0 py-0.5 text-left text-sm"
+          role="button"
+          tabindex="0"
+          class="-mx-1.5 flex min-w-0 cursor-pointer items-center gap-2 rounded-md px-1.5 py-0.5 text-left text-sm transition-colors hover:bg-elevated focus-visible:outline-1 focus-visible:outline-primary"
           @click="drawer.toggle(task.id)"
+          @keydown.enter.self.prevent="drawer.toggle(task.id)"
+          @keydown.space.self.prevent="drawer.toggle(task.id)"
         >
-          <span class="flex min-w-0 items-center gap-2">
-            <UIcon
-              :name="backgroundTaskIcon(task.taskType)"
-              class="size-4 shrink-0 text-muted"
-            />
-            <span
-              class="truncate"
-              :class="
-                drawer.isActive(task.id)
-                  ? 'text-highlighted'
-                  : task.status === 'queued'
-                    ? 'text-muted'
-                    : 'text-default'
-              "
-              >{{ task.label }}</span
-            >
-          </span>
+          <UIcon
+            :name="backgroundTaskIcon(task.taskType)"
+            class="size-4 shrink-0 text-muted"
+          />
+          <span
+            class="min-w-0 truncate"
+            :class="
+              drawer.isActive(task.id)
+                ? 'text-highlighted'
+                : task.status === 'queued'
+                  ? 'text-muted'
+                  : 'text-default'
+            "
+            >{{ task.label }}</span
+          >
+          <span
+            class="-ms-2 flex-1"
+            aria-hidden="true"
+          />
           <span class="flex shrink-0 items-center gap-1.5">
+            <!-- Hover-only stop leads the trailing cluster so its hidden slot
+                 merges into the spacer and badges stay flush right; h-5 keeps
+                 row height aligned with plain task rows. -->
+            <span
+              v-if="task.taskType === 'delegate' && conversationId"
+              class="inline-flex h-5 shrink-0 items-center opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
+            >
+              <IconButton
+                label="Stop this delegate"
+                icon="i-tabler-square"
+                size="xs"
+                variant="ghost"
+                color="error"
+                @click.stop="backgroundTasksStore.stopDelegate(conversationId, task.id)"
+              />
+            </span>
+            <DelegateRouteBadge
+              v-if="routeOf(task)"
+              :route="routeOf(task)!"
+            />
             <UBadge
               :label="
                 task.status === 'queued'
@@ -126,48 +151,128 @@
               :class="drawer.isActive(task.id) ? 'text-primary' : 'text-dimmed'"
             />
           </span>
-        </UButton>
-        <div
-          v-if="isSubagentTask(task) && task.taskType === 'delegate' && conversationId"
-          class="shrink-0 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
-        >
-          <UTooltip text="Stop this delegate">
-            <UButton
-              size="xs"
-              square
-              variant="ghost"
-              color="error"
-              icon="i-tabler-square"
-              aria-label="Stop this delegate"
-              @click.stop="backgroundTasksStore.stopDelegate(conversationId, task.id)"
-            />
-          </UTooltip>
         </div>
         <div
-          v-else-if="!isSubagentTask(task)"
-          class="flex min-w-0 flex-1 items-center gap-2 text-sm"
+          v-else
+          class="flex min-w-0 items-center gap-2 py-0.5 text-sm"
         >
           <UIcon
             :name="backgroundTaskIcon(task.taskType)"
             class="size-4 shrink-0 text-muted"
           />
           <span class="min-w-0 flex-1 truncate text-default">{{ task.label }}</span>
-          <span class="shrink-0 font-mono text-xs tabular-nums text-dimmed">{{
+          <DelegateRouteBadge
+            v-if="routeOf(task)"
+            :route="routeOf(task)!"
+          />
+          <span class="shrink-0 text-xs tabular-nums text-dimmed">{{
             task.status === 'queued' ? 'Queued' : formatElapsedTimer(now - task.startedAt)
           }}</span>
         </div>
-        <DelegateRouteBadge
-          v-if="routeOf(task)"
-          :route="routeOf(task)!"
+      </li>
+    </ul>
+
+    <ul
+      v-if="activeCheckRuns.length"
+      class="flex flex-col gap-1.5 px-3 py-2"
+      :class="tasks.length ? 'border-t border-default/60' : ''"
+      data-waiting-checks
+    >
+      <li
+        v-for="run in activeCheckRuns"
+        :key="run.id"
+        class="flex items-center gap-2 min-w-0"
+        :data-waiting-check-run="run.id"
+      >
+        <UTooltip text="Open in Checks panel">
+          <button
+            type="button"
+            class="inline-flex min-w-0 items-center rounded cursor-pointer hover:opacity-85 transition-opacity focus-visible:outline-1 focus-visible:outline-primary"
+            data-checks-badge
+            @click="checksStore.openRun(run)"
+          >
+            <UBadge
+              :label="formatWaitingCheckLabel(run)"
+              :color="run.status === 'queued' ? 'neutral' : 'info'"
+              :leading-icon="run.status === 'queued' ? 'i-tabler-clock' : 'i-tabler-loader-2'"
+              variant="subtle"
+              size="sm"
+              class="max-w-full"
+              :ui="{
+                label: 'truncate',
+                ...(run.status === 'running'
+                  ? { leadingIcon: 'animate-spin motion-reduce:animate-none' }
+                  : {})
+              }"
+            />
+          </button>
+        </UTooltip>
+
+        <span
+          v-if="run.status === 'running'"
+          class="ml-auto shrink-0 text-xs tabular-nums text-dimmed"
+          data-waiting-check-elapsed
+        >
+          {{ formatElapsedTimer(Math.max(0, now - run.startedAt)) }}
+        </span>
+        <span
+          v-else
+          class="ml-auto"
+          aria-hidden="true"
+        />
+
+        <div
+          v-if="canKickBackRun(run)"
+          class="inline-flex shrink-0 items-center"
+        >
+          <UButton
+            label="Cancel"
+            icon="i-tabler-player-stop"
+            size="xs"
+            color="neutral"
+            variant="ghost"
+            class="rounded-r-none"
+            :loading="cancellingRunIds.has(run.id)"
+            :disabled="cancellingRunIds.has(run.id)"
+            data-waiting-check-cancel
+            @click="handleCancelCheckRun(run, false)"
+          />
+          <UDropdownMenu
+            :items="cancelCheckMenuItems(run)"
+            :content="{ align: 'end' }"
+          >
+            <UButton
+              icon="i-tabler-chevron-down"
+              size="xs"
+              color="neutral"
+              variant="ghost"
+              class="-ml-px rounded-l-none px-1"
+              aria-label="Cancel options"
+              :disabled="cancellingRunIds.has(run.id)"
+              data-waiting-check-cancel-menu
+            />
+          </UDropdownMenu>
+        </div>
+        <UButton
+          v-else
+          label="Cancel"
+          icon="i-tabler-player-stop"
+          size="xs"
+          color="neutral"
+          variant="ghost"
+          class="shrink-0"
+          :loading="cancellingRunIds.has(run.id)"
+          :disabled="cancellingRunIds.has(run.id)"
+          data-waiting-check-cancel
+          @click="handleCancelCheckRun(run, false)"
         />
       </li>
     </ul>
   </div>
 
-  <!-- Now only the "Pop Out" destination: the drawer above is the default way
-       in. Same sibling placement and the same reason — it reads the retained
-       registry by id, so it keeps working after the task finishes or its row
-       is gone. -->
+  <!-- The 'Pop Out' destination: the drawer above is the default way in. It sits beside the bar and
+       reads the retained registry by id, so it keeps working after the task finishes or its row is
+       gone. -->
   <SubagentModal
     v-if="conversationId"
     :conversation-id="conversationId"
@@ -179,13 +284,24 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import type { CheckRunSummary } from '@shared/checks'
 import type { BackgroundTask } from '@shared/streamEvents'
 import type { DelegateRouteInfo } from '@shared/delegate/route'
 import { formatElapsedTimer } from '@shared/chat/liveActivity'
 import { backgroundTaskIcon } from '@renderer/utils/backgroundTaskIcon'
+import { notifyError } from '@renderer/utils/notifyError'
 import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
+import { useChecksStore } from '@renderer/stores/checks'
+import { useKanbanStore } from '@renderer/stores/kanban'
+import { useTaskBindingsStore } from '@renderer/stores/taskBindings'
 import { useSubagentDrawer } from '@renderer/composables/useSubagentDrawer'
-import { useSharedNow } from '@renderer/composables/useSubagentStatus'
+import { useSharedNowWhile } from '@renderer/composables/useSubagentStatus'
+import {
+  buildCancelCheckMenuItems,
+  canKickBackCheckRun,
+  formatWaitingCheckLabel
+} from './checkToolCard'
+import IconButton from '@renderer/components/shared/IconButton.vue'
 import SubagentModal from './SubagentModal.vue'
 import ChatSubagentDrawer from './ChatSubagentDrawer.vue'
 import DelegateRouteBadge from './DelegateRouteBadge.vue'
@@ -194,10 +310,9 @@ const props = defineProps<{
   tasks: BackgroundTask[]
   conversationId: string | null
   /**
-   * True when the turn has ended on `turn:waiting` and the CLI will resume by
-   * itself. False while the turn is still live and merely has background work
-   * (foreground subagents, a backgrounded command) in flight — the same rows,
-   * but nothing is being "waited on" yet.
+   * True when the turn has ended on `turn:waiting` and the CLI will resume by itself. False while
+   * the turn is still live and merely has background work in flight, since nothing is being waited
+   * on yet.
    */
   parked?: boolean
 }>()
@@ -208,7 +323,60 @@ const emit = defineEmits<{
 }>()
 
 const collapsed = ref(false)
-const now = useSharedNow()
+const cancellingRunIds = ref(new Set<string>())
+
+const backgroundTasksStore = useBackgroundTasksStore()
+const checksStore = useChecksStore()
+const kanbanStore = useKanbanStore()
+const taskBindingsStore = useTaskBindingsStore()
+
+const boundCardIds = computed(() => taskBindingsStore.taskIdsForConversation(props.conversationId))
+
+const activeCheckRuns = computed<CheckRunSummary[]>(() =>
+  checksStore.inFlightRunsForConversation(props.conversationId, boundCardIds.value)
+)
+
+const now = useSharedNowWhile(
+  () => props.tasks.length > 0 || activeCheckRuns.value.some((r) => r.status === 'running')
+)
+
+watch(
+  activeCheckRuns,
+  (runs) => {
+    if (runs.some((r) => r.cardId && !kanbanStore.cardByTaskId(r.cardId))) {
+      void kanbanStore.ensureLoaded()
+    }
+  },
+  { immediate: true }
+)
+
+function canKickBackRun(run: CheckRunSummary): boolean {
+  const cardStatus = run.cardId ? kanbanStore.cardByTaskId(run.cardId)?.status : null
+  return canKickBackCheckRun(run, cardStatus)
+}
+
+function cancelCheckMenuItems(run: CheckRunSummary): ReturnType<typeof buildCancelCheckMenuItems> {
+  return buildCancelCheckMenuItems((kickBack) => void handleCancelCheckRun(run, kickBack))
+}
+
+async function handleCancelCheckRun(run: CheckRunSummary, kickBack: boolean): Promise<void> {
+  if (cancellingRunIds.value.has(run.id)) return
+  const next = new Set(cancellingRunIds.value)
+  next.add(run.id)
+  cancellingRunIds.value = next
+  try {
+    await checksStore.cancelRun(run.pmRoot, run.id, { kickBack })
+  } catch (error) {
+    notifyError({
+      title: kickBack ? "Couldn't cancel and kick card back" : "Couldn't cancel the check run",
+      error
+    })
+  } finally {
+    const after = new Set(cancellingRunIds.value)
+    after.delete(run.id)
+    cancellingRunIds.value = after
+  }
+}
 
 const headline = computed(() => {
   const n = props.tasks.length
@@ -226,13 +394,11 @@ const headline = computed(() => {
   return `${runningCount} ${pluralize(runningCount)} running, ${queuedCount} queued`
 })
 
-const backgroundTasksStore = useBackgroundTasksStore()
-
-/** A row is a subagent (Claude Agent/Task, Antigravity invoke_subagent,
- *  kleron_delegate) when its snapshot already carries `subagent`, or the
- *  retained registry has picked it up since this snapshot was taken — reads
- *  the store live so a task that gets identified as a subagent shortly after
- *  the turn parks still becomes clickable. */
+/**
+ * A row is a subagent (Claude Agent/Task, Antigravity invoke_subagent, kleron_delegate) when its
+ * snapshot carries `subagent` or the retained registry has since identified it. Reading the store
+ * live keeps a task identified after the turn parks clickable.
+ */
 function isSubagentTask(task: BackgroundTask): boolean {
   return !!task.subagent || !!backgroundTasksStore.subagentTask(props.conversationId, task.id)
 }
@@ -275,10 +441,9 @@ watch(
   }
 )
 
-// `poppedOutTaskId` deliberately stays set once the modal has been opened —
-// only `modalOpen` toggles. UModal keeps its content mounted through its
-// ~200ms close transition; nulling the id on close would swap the still-
-// fading modal to its "no longer tracked" empty state mid-animation.
+// `poppedOutTaskId` stays set after the modal opens; only `modalOpen` toggles. UModal keeps
+// content mounted through its ~200ms close transition, and nulling the id would swap the fading
+// modal to its 'no longer tracked' state mid-animation.
 const poppedOutTaskId = ref<string | null>(null)
 const modalOpen = ref(false)
 

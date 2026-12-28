@@ -2,6 +2,7 @@ import { PROSE_MARKDOWN_RE, slugifyProseTitle, type ProseRef } from '@shared/pro
 import { ensureProseFidelityLoaded, useProseStore } from '../stores/prose'
 import { useSettingsStore } from '../stores/settings'
 import { notifyError } from '../utils/notifyError'
+import { shownSpaceId, type SlotKey } from './spaceScope'
 import { useProsePins } from './useProsePins'
 import { useProsePanel } from './useProsePanel'
 import type { MarkdownDoc } from '../types'
@@ -32,7 +33,7 @@ const autosaveFailed = new Set<string>()
 export function useProseFiles(): {
   saveDoc: (tabId?: string, options?: { force?: boolean }) => Promise<boolean>
   saveDocTo: (tabId: string, folder: ProseRef, name: string) => Promise<boolean>
-  saveAllDirty: () => Promise<void>
+  saveAllDirty: (scope?: SlotKey | 'all') => Promise<void>
   flushAutosave: () => Promise<void>
   syncFromDisk: (tabId: string) => Promise<'unchanged' | 'reloaded' | 'conflict' | 'orphaned'>
   openDoc: (filepath: string) => Promise<void>
@@ -42,10 +43,9 @@ export function useProseFiles(): {
   const { refFor } = useProsePins()
 
   /**
-   * Write a tab to its file. A tab with no file yet opens the panel's Save to…
-   * dialog instead and resolves false, as nothing was written. So does a tab
-   * whose file changed or vanished on disk since it was read, which raises the
-   * conflict or orphan prompt instead; `force` (Keep mine, Restore) writes anyway.
+   * Writes a tab to its file. A tab with no file yet opens the Save to… dialog and resolves false,
+   * as nothing was written. A tab whose file changed or vanished since it was read also resolves
+   * false and raises the conflict or orphan prompt; `force` writes anyway.
    */
   function saveDoc(tabId?: string, options: { force?: boolean } = {}): Promise<boolean> {
     const tab = tabId ? proseStore.getTab(tabId) : proseStore.activeTab
@@ -101,8 +101,8 @@ export function useProseFiles(): {
   }
 
   /**
-   * Save a tab as a new doc `name` in a pinned `folder` and point the tab at it
-   * (spec D13). Never overwrites: a taken name is reported and resolves false.
+   * Saves a tab as a new doc `name` in a pinned `folder` and points the tab at it. Never
+   * overwrites: a taken name is reported and resolves false.
    */
   async function saveDocTo(tabId: string, folder: ProseRef, name: string): Promise<boolean> {
     const tab = proseStore.getTab(tabId)
@@ -128,17 +128,22 @@ export function useProseFiles(): {
     return true
   }
 
-  /** Save every dirty tab that has a file; the first one without asks where to go. */
-  async function saveAllDirty(): Promise<void> {
-    const dirtyTabs = proseStore.tabs.filter((t) => t.isDirty)
+  /**
+   * Save every dirty tab in `scope` (the shown space by default) that has a file; the first shown
+   * one without asks where to go.
+   */
+  async function saveAllDirty(scope: SlotKey | 'all' = shownSpaceId.value): Promise<void> {
+    const dirtyTabs = proseStore.dirtyTabsIn(scope)
     await Promise.all(dirtyTabs.filter((t) => t.filepath).map((t) => saveDoc(t.id)))
-    const untitled = dirtyTabs.find((t) => !t.filepath)
+    const untitled = dirtyTabs.find(
+      (t) => !t.filepath && proseStore.tabs.some((shown) => shown.id === t.id)
+    )
     if (untitled) await saveDoc(untitled.id)
   }
 
   /**
-   * Autosave (WS27-11): write every dirty doc that has a file and no open
-   * conflict. Quiet on success; a failing doc reports once until it saves.
+   * Autosave: writes every dirty doc that has a file and no open conflict. Quiet on success; a
+   * failing doc reports once until it saves.
    */
   async function flushAutosave(): Promise<void> {
     if (!settingsStore.get('prose.autosave')) return

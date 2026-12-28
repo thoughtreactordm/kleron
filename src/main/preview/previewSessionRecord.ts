@@ -16,10 +16,13 @@ import {
   type ViewportSpec
 } from '@shared/preview/preview'
 
-/** Bounded wait for an agent-driven navigate/reload to finish loading (WS18-2). */
+/** Bounded wait for an agent-driven navigate or reload to finish loading. */
 export const PREVIEW_NAV_TIMEOUT_MS = 15_000
 
-/** Main-only state for one tab inside a Browser/Preview session (WS66-2 / BR3). */
+/** Domain-claim owner name for `browser.disableCache` (see PreviewSessionManager.enableDomain). */
+export const CACHE_DOMAIN_OWNER = 'browser-cache'
+
+/** Main-only state for one tab inside a Browser or Preview session. */
 export interface InternalBrowserTab {
   id: string
   url: string
@@ -39,22 +42,24 @@ export interface InternalBrowserTab {
   cdpMessageListener: ((event: Electron.Event, method: string, params: unknown) => void) | null
   /** Bound CDP `'detach'` listener attached to `view.webContents.debugger` while active. */
   cdpDetachListener: ((event: Electron.Event, reason: string) => void) | null
+  /** True when a background tab started loading before CDP attached; cleared once armed. */
+  loadedWithoutCdp: boolean
 }
 
 export interface InternalPreviewSessionRecord {
   session: PreviewSession
   /**
-   * Bumped by every dev-server start(). Callbacks from an earlier run (PTY
-   * exit, URL detection, mount) compare against it and do nothing (D8).
+   * Bumped by every dev-server start(). Callbacks from an earlier run (PTY exit, URL detection,
+   * mount) compare against it and do nothing.
    */
   runId: number
   /** The current dev-server run (PTY + detector + watchdog), or null. */
   run: DevServerRun<IPty> | null
-  /** Recent `render-process-gone` times, for the reload cap (C8). */
+  /** Recent `render-process-gone` times, for the reload cap. */
   renderCrashes: number[]
   /**
-   * Ordered Browser tabs hosted in this session (WS66-2 / BR3). Empty until the
-   * first view mounts; cleared on stop().
+   * Ordered Browser tabs hosted in this session. Empty until the first view mounts; cleared on
+   * stop().
    */
   tabs: InternalBrowserTab[]
   /** Id of the active tab in `tabs`, or null when no tab is mounted. */
@@ -64,9 +69,9 @@ export interface InternalPreviewSessionRecord {
   /** Monotonic counter guarding rapid tab switches against out-of-order awaits. */
   tabSwitchSeq: number
   /**
-   * The active tab's WebContentsView. Always mirrors `getActiveTab(record)?.view`.
-   * Lazily created the first time the session reaches `ready` (URL detected).
-   * Null until then, and after the active view has been torn down.
+   * The active tab's WebContentsView, mirroring `getActiveTab(record)?.view`. Created lazily when
+   * the session first reaches `ready` (URL detected); null until then and after the active view is
+   * torn down.
    */
   view: WebContentsView | null
   /**
@@ -90,11 +95,9 @@ export interface InternalPreviewSessionRecord {
    */
   retainedScreenshotDataUri: string | null
   /**
-   * Guard against concurrent stop() calls. When true, a stop() is already
-   * in-flight for this record — re-entrant calls return immediately. This
-   * prevents double-teardown when both `mainWindow.on('close')` and
-   * `app.on('before-quit')` fire in sequence, or when stop() is called
-   * explicitly while a worktree-closing event races with app quit.
+   * Guards against concurrent `stop()` calls. While true, re-entrant calls return at once. This
+   * prevents double teardown when `mainWindow` close and `app` before-quit fire in sequence, or
+   * when a worktree-closing event races app quit.
    */
   stopping: boolean
   /** Custom working directory from build config. Falls back to session.projectRoot. */
@@ -102,16 +105,14 @@ export interface InternalPreviewSessionRecord {
   /** Custom env vars from build config. Merged with process.env at spawn time. */
   customEnv: Record<string, string> | null
   /**
-   * Electron session partition for `static` sessions (e.g. `artifact:<id>`).
-   * Applied to the WebContentsView's webPreferences at mount time so the view
-   * gets an isolated cookie / storage jar. Null for `dev-server` sessions,
-   * which share the default session. Persists across restart()/wake() so the
-   * view always remounts on the same partition.
+   * Electron session partition for `static` sessions, applied to the view's webPreferences for an
+   * isolated cookie and storage jar. Null for `dev-server` sessions, which share the default
+   * session. Kept across restart() and wake() so the view remounts on the same partition.
    */
   partition: string | null
   /**
-   * CDP event subscribers (onCdpEvent). Held on the record, not the view, so
-   * they survive debugger re-attaches, tab switches and view remounts (WS18-10 D10).
+   * CDP event subscribers (onCdpEvent). Held on the record, not the view, so they survive debugger
+   * re-attaches, tab switches and view remounts.
    */
   cdpListeners: Set<(method: string, params: unknown) => void>
   /** Which consumer owns which CDP domain; re-enabled on every attach. */
@@ -130,7 +131,7 @@ export interface InternalPreviewSessionRecord {
   viewportOverride: PreviewViewportOverride | null
 }
 
-/** `Emulation.setDeviceMetricsOverride` params an agent or toolbar set (WS18-13, BR4). */
+/** `Emulation.setDeviceMetricsOverride` params that an agent or toolbar sets. */
 export type PreviewViewportOverride = ViewportSpec
 
 /**
@@ -158,7 +159,6 @@ export function buildDeviceMetricsOverrideParams(
   return params
 }
 
-/** What navigate / reload report back to the agent tools. */
 export interface PreviewLoadResult {
   url: string
   ready: boolean
@@ -168,7 +168,7 @@ export interface PreviewLoadResult {
   title: string
 }
 
-/** Options for the shared settle behind navigate / reload / settle (WS18-13). */
+/** Options for the shared settle behind navigate, reload and settle. */
 export interface PreviewSettleOptions {
   timeoutMs?: number
   /** DOM-quiet window; see previewSettle. */
@@ -177,7 +177,6 @@ export interface PreviewSettleOptions {
   busy?: () => boolean
 }
 
-/** Payload of `session:debugger-attached`. */
 export interface DebuggerAttachedEvent {
   sessionId: string
   epoch: number
@@ -201,6 +200,7 @@ export interface PreviewSessionEvents {
     url: string,
     opts: { activate: boolean; disposition?: string }
   ) => void
+  isCacheDisabled?: () => boolean
 }
 
 /** Derive a concise tab label when the document hasn't reported a title yet. */
@@ -233,7 +233,6 @@ export function toBrowserTabSnapshot(tab: InternalBrowserTab): BrowserTab {
   }
 }
 
-/** Return the session's active tab record, or null if none is set. */
 export function getActiveTab(record: InternalPreviewSessionRecord): InternalBrowserTab | null {
   if (!record.activeTabId) return null
   return record.tabs.find((t) => t.id === record.activeTabId) ?? null

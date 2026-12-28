@@ -4,6 +4,7 @@ import {
   type HandoffData,
   type StreamEvent
 } from '@shared/streamEvents'
+import { formatShellSummary } from '@shared/chat/shellCommand'
 
 type Wire = Record<string, unknown>
 type Emit = (type: StreamEvent['type'], message: string, extra: Partial<StreamEvent>) => void
@@ -115,7 +116,11 @@ export class CodexActivity {
       }
       case 'commandExecution':
         toolName = 'command_execution'
-        summary = 'Shell: ' + String(item.command).slice(0, 80)
+        summary = formatShellSummary(
+          String(item.command ?? ''),
+          typeof item.description === 'string' ? item.description : undefined,
+          80
+        )
         toolInput = { command: item.command, cwd: item.cwd }
         value = item.aggregatedOutput
         break

@@ -74,7 +74,7 @@ describe("a thread's gate: talk and reads, never changes (R25)", () => {
     expect(squadThreadOf('thread-1')?.id).toBe('pip')
     expect(squadThreadGateFor('chat-2', 'claude')).toBeUndefined()
     expect(squadThreadGateFor('thread-1', 'claude')).toBeDefined()
-    // Every brand holds a gate now (Antigravity since WS40-10); the refusal stays as a guard.
+    // Every brand holds a gate now (Antigravity too); the refusal stays as a guard.
     expect(squadThreadGateFor('thread-1', 'antigravity')).toBeDefined()
     expect(() => squadThreadGateFor('thread-1', 'nope' as AgentBrand)).toThrow(
       /can't run Pip's thread/

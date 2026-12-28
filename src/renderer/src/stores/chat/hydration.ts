@@ -1,4 +1,4 @@
-// SQLite persistence, hydration, windowing and LRU eviction (WS47-6).
+// SQLite persistence, hydration, windowing and LRU eviction.
 import { dockviewApi } from '../dockviewApi'
 import { parsePanelId } from '@shared/panelId'
 import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
@@ -200,6 +200,8 @@ export function createHydration(c: HydrationContext) {
       terminalId: rawMsg.terminalId ?? undefined,
       agentLabel: rawMsg.agentLabel ?? undefined,
       agentIcon: rawMsg.agentIcon ?? undefined,
+      agentBrand: rawMsg.brand ?? undefined,
+      agentModel: rawMsg.model || undefined,
       before: idsAfter(conversationId, msg)
     }
   }

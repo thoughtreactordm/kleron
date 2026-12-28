@@ -22,7 +22,6 @@ export const PRIMARY_TERMINAL_GROUP_ID = 'terminal'
 let exitListenerUnsub: (() => void) | null = null
 const ollamaTimers = new Map<string, ReturnType<typeof setTimeout>>()
 
-// --- Output buffer constants ---
 /** Max outputBuffer size per tab (512 KB). Tail is kept when exceeded. */
 const MAX_OUTPUT_BUFFER = 512 * 1024
 /** Stop running parseTabTitle after this many bytes of output (title is determined early). */
@@ -82,11 +81,9 @@ function getShellLabel(shell: Exclude<TerminalShellId, 'auto'>): string {
 }
 
 export const useTerminalStore = defineStore('terminal', () => {
-  // Each live space keeps its own terminal groups (WS35-11): a group's id
-  // mirrors a Dockview panel id, and every space's layout has its own
-  // `terminal` panel. `groups` / `activeGroupId` are the shown space's. Their
-  // PTYs keep running while the space is hidden, and output keeps landing in
-  // their tabs; only the space's close kills them.
+  // Each live space keeps its own terminal groups: a group's id mirrors a Dockview panel id.
+  // `groups` and `activeGroupId` are the shown space's. PTYs keep running while the space is
+  // hidden, and output keeps landing in their tabs; only the space's close kills them.
   const slots = spaceSlots(() => ({
     groups: [] as TerminalGroup[],
     activeGroupId: null as string | null
@@ -97,7 +94,6 @@ export const useTerminalStore = defineStore('terminal', () => {
   const pendingFocusTabId = ref<string | null>(null)
   const _pendingRemoteControlUrl = ref<string | null>(null)
 
-  // ── Group helpers ───────────────────────────────────────────────────────
   function getGroup(id: string): TerminalGroup | undefined {
     return groups.value.find((g) => g.id === id)
   }
@@ -157,7 +153,6 @@ export const useTerminalStore = defineStore('terminal', () => {
     return group.panes.length === 0
   }
 
-  // ── Active-state computeds ──────────────────────────────────────────────
   const activeGroup = computed<TerminalGroup | null>(() => {
     if (!activeGroupId.value) return null
     return getGroup(activeGroupId.value) ?? null
@@ -178,7 +173,6 @@ export const useTerminalStore = defineStore('terminal', () => {
   /** Compat getter — returns active pane's activeTabId */
   const activeTabId = computed<string | null>(() => activePane.value?.activeTabId ?? null)
 
-  /** Flat list of all tabs across every group/pane */
   const allTabs = computed<TerminalTab[]>(() =>
     groups.value.flatMap((g) => g.panes.flatMap((p) => p.tabs))
   )
@@ -204,10 +198,9 @@ export const useTerminalStore = defineStore('terminal', () => {
     /** Target terminal group. Defaults to the active group, else the primary group. */
     groupId?: string
     /**
-     * Create the tab without spawning its PTY (WS19-14). The tab opens in a
-     * `pending` state so its cwd stays retargetable until `startTab` is called
-     * on first use. Only honoured for plain shells — a tab carrying a command,
-     * stdin, or an agent always spawns immediately.
+     * Create the tab without spawning its PTY. The tab opens in a `pending` state so its cwd stays
+     * retargetable until `startTab` is called on first use. Only honoured for plain shells: a tab
+     * carrying a command, stdin, or an agent always spawns immediately.
      */
     pending?: boolean
   }): string {
@@ -226,7 +219,6 @@ export const useTerminalStore = defineStore('terminal', () => {
                 description: `${t.agentId} exited with code ${exitCode}. Check the terminal for details.`
               })
             }
-            // Update worktree status on agent exit
             if (t.worktreeId) {
               const worktreesStore = useWorktreesStore()
               worktreesStore.updateStatus(t.worktreeId, exitCode === 0 ? 'done' : 'error')
@@ -239,12 +231,10 @@ export const useTerminalStore = defineStore('terminal', () => {
       })
     }
 
-    // Resolve the target group, creating it if needed
     const groupId = opts.groupId ?? activeGroupId.value ?? PRIMARY_TERMINAL_GROUP_ID
     const group = ensureGroup(groupId)
     activeGroupId.value = group.id
 
-    // Ensure at least one pane exists in the group
     if (group.panes.length === 0) {
       const paneId = generateId()
       group.panes.push({ id: paneId, tabs: [], activeTabId: null })
@@ -257,8 +247,8 @@ export const useTerminalStore = defineStore('terminal', () => {
     const id = generateId()
     const title = shellInfo.label
 
-    // A pending tab defers its PTY so the cwd stays editable (WS19-14); only
-    // plain shells qualify — anything scripted (command/stdin/agent) spawns now.
+    // A pending tab defers its PTY so the cwd stays editable; only plain shells qualify, and
+    // anything scripted (command/stdin/agent) spawns now.
     const isPending = opts.pending === true && !opts.command && !opts.stdinData && !opts.agentId
 
     const tab: TerminalTab = {
@@ -280,7 +270,6 @@ export const useTerminalStore = defineStore('terminal', () => {
       userMsgId: opts.userMsgId
     }
 
-    // Add to the group's active pane (or its first pane)
     const targetPane = group.panes.find((p) => p.id === group.activePaneId) ?? group.panes[0]
     targetPane.tabs.push(tab)
     targetPane.activeTabId = id
@@ -315,45 +304,6 @@ export const useTerminalStore = defineStore('terminal', () => {
       headless: opts.executionMode === 'auto' && !!opts.agentId
     })
 
-    return id
-  }
-
-  /**
-   * Show a check run's log in a read-only tab (WS43-11, K27), or focus the one
-   * already showing it. No PTY: the tab reads the log from main.
-   */
-  function openLogTab(opts: { title: string; cwd: string; pmRoot: string; runId: string }): string {
-    const open = allTabs.value.find((t) => t.log?.runId === opts.runId)
-    if (open) {
-      setActive(open.id)
-      pendingFocusTabId.value = open.id
-      return open.id
-    }
-    const group = ensureGroup(activeGroupId.value ?? PRIMARY_TERMINAL_GROUP_ID)
-    activeGroupId.value = group.id
-    if (group.panes.length === 0) {
-      const paneId = generateId()
-      group.panes.push({ id: paneId, tabs: [], activeTabId: null })
-      group.activePaneId = paneId
-    }
-    const shellInfo = resolveShellInfo()
-    const id = generateId()
-    const pane = group.panes.find((p) => p.id === group.activePaneId) ?? group.panes[0]
-    pane.tabs.push({
-      id,
-      title: opts.title,
-      manualTitle: opts.title,
-      shell: shellInfo.id,
-      shellLabel: shellInfo.label,
-      shellPath: shellInfo.path,
-      shellDialect: shellInfo.dialect,
-      cwd: opts.cwd,
-      status: 'exited',
-      log: { pmRoot: opts.pmRoot, runId: opts.runId }
-    })
-    pane.activeTabId = id
-    group.activePaneId = pane.id
-    pendingFocusTabId.value = id
     return id
   }
 
@@ -402,9 +352,9 @@ export const useTerminalStore = defineStore('terminal', () => {
   }
 
   /**
-   * Resolve where a new user terminal opens (WS19-14). Honours
-   * `terminal.defaultCwd`: the active repo (Picker target) or the PM root
-   * (opened project). Both fall back to each other, then to '' (home).
+   * Resolve where a new user terminal opens. Honours `terminal.defaultCwd`: the active repo
+   * (Picker target) or the PM root (opened project). Both fall back to each other, then to ''
+   * (home).
    */
   function resolveNewTerminalCwd(): string {
     const pmRoot = useAppStore().currentProject?.path ?? ''
@@ -422,8 +372,8 @@ export const useTerminalStore = defineStore('terminal', () => {
   }
 
   /**
-   * Spawn a pending tab's PTY, pinning its cwd (WS19-14). Idempotent — a tab
-   * that already started (or exited) is left alone.
+   * Spawn a pending tab's PTY, pinning its cwd. Idempotent: a tab that already started (or exited)
+   * is left alone.
    */
   function startTab(tabId: string): void {
     const tab = findTab(tabId)
@@ -461,8 +411,8 @@ export const useTerminalStore = defineStore('terminal', () => {
     const idx = pane.tabs.findIndex((t) => t.id === id)
     if (idx === -1) return
 
-    // A pending tab never spawned a PTY, and a log tab has none — nothing to kill.
-    if (pane.tabs[idx].status !== 'pending' && !pane.tabs[idx].log) {
+    // A pending tab never spawned a PTY — nothing to kill.
+    if (pane.tabs[idx].status !== 'pending') {
       window.api.terminalKill({ id })
     }
     pane.tabs.splice(idx, 1)
@@ -472,7 +422,6 @@ export const useTerminalStore = defineStore('terminal', () => {
       pane.activeTabId = last ? last.id : null
     }
 
-    // Drop the pane if it's now empty (and repair the group's active pane)
     pruneEmpty(group)
   }
 
@@ -524,7 +473,6 @@ export const useTerminalStore = defineStore('terminal', () => {
     const pane = group.panes.find((p) => p.id === paneId)
     if (!pane) return
 
-    // Kill all running tabs in the pane
     for (const tab of pane.tabs) {
       if (tab.status === 'running') {
         window.api.terminalKill({ id: tab.id })
@@ -559,10 +507,9 @@ export const useTerminalStore = defineStore('terminal', () => {
   }
 
   /**
-   * Relocate a tab into another group/pane WITHOUT killing its PTY. The tab
-   * object (and its outputBuffer) is spliced across panes; the remounted
-   * TerminalTab replays the buffer and re-subscribes by id. `toPaneId` may be
-   * null to target the group's active/first pane (creating one if needed).
+   * Relocate a tab into another group or pane without killing its PTY: the tab object and its
+   * outputBuffer move, and the remounted TerminalTab replays the buffer and re-subscribes by id.
+   * `toPaneId` null targets the group's active or first pane, creating one if needed.
    */
   function moveTab(tabId: string, toGroupId: string, toPaneId: string | null): void {
     const fromGroup = findGroupOfTab(tabId)
@@ -586,7 +533,6 @@ export const useTerminalStore = defineStore('terminal', () => {
     // No-op if it would land in the same pane
     if (toPane.id === fromPane.id) return
 
-    // Move the tab object — PTY stays alive (no terminalKill)
     const [tab] = fromPane.tabs.splice(idx, 1)
     toPane.tabs.push(tab)
 
@@ -600,7 +546,6 @@ export const useTerminalStore = defineStore('terminal', () => {
     activeGroupId.value = toGroup.id
     pendingFocusTabId.value = tabId
 
-    // Drop the now-empty source pane (and signal empty source group for auto-close)
     pruneEmpty(fromGroup)
   }
 
@@ -632,7 +577,6 @@ export const useTerminalStore = defineStore('terminal', () => {
     }
   }
 
-  /** Commit all pending output chunks to their respective tabs. */
   function _flushOutput(): void {
     const tabs = new Map(everyTab().map((t) => [t.id, t]))
     for (const [id, data] of pendingOutput) {
@@ -641,7 +585,6 @@ export const useTerminalStore = defineStore('terminal', () => {
 
       let buf = (tab.outputBuffer ?? '') + data
 
-      // Cap buffer size — keep the tail
       if (buf.length > MAX_OUTPUT_BUFFER) {
         buf = buf.slice(buf.length - MAX_OUTPUT_BUFFER)
       }
@@ -737,7 +680,6 @@ export const useTerminalStore = defineStore('terminal', () => {
     findTab,
     runningAgentCount,
     openTab,
-    openLogTab,
     startTab,
     setTabCwd,
     resolveNewTerminalCwd,
@@ -762,7 +704,7 @@ export const useTerminalStore = defineStore('terminal', () => {
   }
 })
 
-// A switch keeps every terminal running (H2); a space's close ends its own.
+// A switch keeps every terminal running; a space's close ends its own.
 useProjectLifecycle().onSpaceClose((spaceId) => {
   useTerminalStore().killSpace(spaceId)
 })

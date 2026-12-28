@@ -66,7 +66,10 @@ vi.mock('../SettingsService', () => ({
 vi.mock('../KleronMcpService', () => ({
   kleronMcpService: { revoke: () => {}, revokeByConversation: () => {} }
 }))
-vi.mock('../projectState', () => ({ getWorkspaceSteer: () => null }))
+vi.mock('../projectState', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../projectState')>()),
+  getWorkspaceSteer: () => null
+}))
 vi.mock('../sessionStop', () => ({ recordSessionStop: () => {} }))
 vi.mock('../../kleron-tools/modeSteer', () => ({ currentExperienceModeSteer: () => null }))
 vi.mock('../../preview/previewTarget', () => ({

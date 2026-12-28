@@ -3,11 +3,13 @@ import { settingsService } from '../services/SettingsService'
 import { getCurrentProjectPath, getPmRoot } from '../services/projectState'
 import { hasChecksFile, suggestChecks, writeSuggestedChecks } from '../services/checks/checksFile'
 import { startVerifyOnEntry, verifyFlow } from '../services/checks/verifyFlowMain'
+import { invalidateBoundTaskCache } from '../kleron-tools/conversation'
 import { checkRunner, checkoutDirOf } from '../services/checks'
 import { broadcast } from '../services/windowBroadcast'
 import { migrateBoardToLocal, probeKanbanGitStatus } from '../util/workspaceFiles'
 import { snapshotBoard } from '../services/BoardBackupService'
 import type {
+  KanbanCard,
   KanbanCardCreate,
   KanbanCardUpdate,
   KanbanInitOptions,
@@ -15,11 +17,13 @@ import type {
 } from '../../shared/kanban'
 import {
   summarizeRun,
+  type CheckCancelOptions,
+  type CheckRunListOptions,
   type CheckRunStart,
   type CheckRunsSnapshot,
   type VerifyStuckInput
 } from '../../shared/checks'
-import { handleIpc } from './typedIpc'
+import { handleIpc, onIpcMessage } from './typedIpc'
 
 /**
  * Initialize `root`'s board when its space opens IF the user opted into it
@@ -44,9 +48,8 @@ export function maybeAutoInitKanban(root: string): void {
 }
 
 /**
- * Kanban IPC — thin pass-through to KanbanService (main owns the `.kleron/`
- * store). The renderer never touches the filesystem directly; the future board
- * panel drives the board through these channels.
+ * Thin pass-through to KanbanService: main owns the `.kleron/` store, and the renderer never
+ * touches the filesystem directly.
  */
 export function registerKanbanHandlers(): void {
   handleIpc('kanban:isInitialized', () => kanbanService.isInitialized())
@@ -68,43 +71,42 @@ export function registerKanbanHandlers(): void {
     kanbanService.createCard(input)
   )
 
-  // Moving a card into In Review runs checks in-place when checks.json exists (V11);
-  // without checks, the chat checkout releases immediately.
+  // Moving a card into In Review runs checks in-place when checks.json exists; while checks are
+  // configured, only a passing run releases the binding.
+  const finishReviewWrite = (
+    card: KanbanCard,
+    previousStatus: string | undefined,
+    root: string | null
+  ): KanbanCard => {
+    if (card.status !== 'in-review') return card
+    if (verifyFlow.verifies(root)) return startVerifyOnEntry(card, previousStatus, root)
+    releaseCheckoutOnReview(card, root)
+    invalidateBoundTaskCache(card.taskId)
+    return card
+  }
+
   handleIpc('kanban:updateCard', async (_event, taskId: string, patch: KanbanCardUpdate) => {
     const root = getCurrentProjectPath()
     const previousStatus = (await kanbanService.getCard(taskId))?.status
     const card = await kanbanService.updateCard(taskId, patch)
-    if (
-      card.status === 'in-review' &&
-      previousStatus !== 'in-review' &&
-      verifyFlow.verifies(root)
-    ) {
-      return startVerifyOnEntry(card, previousStatus, root)
-    }
-    return releaseCheckoutOnReview(card, root)
+    return finishReviewWrite(card, previousStatus, root)
   })
 
   handleIpc('kanban:moveCard', async (_event, taskId: string, status: string, order?: number) => {
     const root = getCurrentProjectPath()
     const previousStatus = (await kanbanService.getCard(taskId))?.status
     const card = await kanbanService.moveCard(taskId, status, order)
-    if (
-      card.status === 'in-review' &&
-      previousStatus !== 'in-review' &&
-      verifyFlow.verifies(root)
-    ) {
-      return startVerifyOnEntry(card, previousStatus, root)
-    }
-    return releaseCheckoutOnReview(card, root)
+    return finishReviewWrite(card, previousStatus, root)
   })
 
-  // A stuck chat card's ways out (K49): hint and retry, Take over, To Do.
+  // A stuck chat card's ways out: hint and retry, Take over, To Do.
   handleIpc('checks:verify-stuck', (_event, input: VerifyStuckInput) =>
     verifyFlow.resolveStuck(input)
   )
 
-  // Run chips and the log tab (WS43-11, K27): every run's changes go to the windows.
+  // Run chips and the Checks panel: every run's changes go to the windows.
   checkRunner.subscribe((run) => broadcast('checks:run-changed', summarizeRun(run)))
+  checkRunner.subscribeDeleted((payload) => broadcast('checks:run-deleted', payload))
 
   handleIpc('checks:run', async (_event, start: CheckRunStart) => {
     const pmRoot = start.pmRoot ?? getPmRoot()
@@ -112,20 +114,21 @@ export function registerKanbanHandlers(): void {
     if (start.cardId && !start.checks?.length && verifyFlow.verifies(pmRoot)) {
       const card = await kanbanServiceFor(pmRoot).getCard(start.cardId)
       if (card?.status === 'in-review') {
-        const settled = verifyFlow.start(pmRoot, start.cardId)
-        if (settled) await settled
-        const latest = checkRunner.latest(pmRoot, null).cards.find((r) => r.cardId === start.cardId)
-        if (latest) return summarizeRun(latest)
-        if (verifyFlow.isDeferred(pmRoot, start.cardId)) {
+        const handle = verifyFlow.start(pmRoot, start.cardId)
+        if (handle.kind === 'deferred') {
           throw new Error('Checks will run automatically when the Familiar finishes its turn.')
         }
+        await handle.promise
+        const latest = checkRunner.latest(pmRoot, null).cards.find((r) => r.cardId === start.cardId)
+        if (latest) return summarizeRun(latest)
       }
     }
     const run = await checkRunner.run({
       pmRoot,
       dir: start.dir ?? checkoutDirOf(pmRoot),
       ...(start.cardId ? { cardId: start.cardId } : {}),
-      only: start.checks
+      only: start.checks,
+      trigger: 'manual'
     })
     return summarizeRun(run)
   })
@@ -140,7 +143,147 @@ export function registerKanbanHandlers(): void {
     }
   })
 
-  handleIpc('checks:log', (_event, pmRoot: string, runId: string) => checkRunner.log(pmRoot, runId))
+  handleIpc(
+    'checks:cancel',
+    async (_event, pmRoot: string, runId: string, opts?: CheckCancelOptions): Promise<boolean> => {
+      if (opts?.kickBack) verifyFlow.markKickBackOnCancel(runId)
+      const cancelled = checkRunner.cancelById(runId, 'user')
+      if (!cancelled) {
+        verifyFlow.clearKickBackOnCancel(runId)
+        if (opts?.kickBack) return verifyFlow.kickBack(pmRoot, runId)
+        return false
+      }
+      if (opts?.kickBack) await verifyFlow.waitForActiveRun(runId)
+      return true
+    }
+  )
+
+  handleIpc('checks:kick-back', async (_event, pmRoot: string, runId: string): Promise<boolean> => {
+    const current = checkRunner.getRun(pmRoot, runId)
+    if (current && (current.status === 'running' || current.status === 'queued')) {
+      if (!current.cardId || (current.trigger !== 'verify' && current.stage !== 'verify')) {
+        return false
+      }
+      verifyFlow.markKickBackOnCancel(runId)
+      if (checkRunner.cancelById(runId, 'user')) {
+        const settlement = await verifyFlow.waitForActiveRun(runId)
+        return settlement?.outcome !== 'stale'
+      }
+      verifyFlow.clearKickBackOnCancel(runId)
+    }
+    return verifyFlow.kickBack(pmRoot, runId)
+  })
+
+  handleIpc('checks:list', (_event, pmRoot: string, opts?: CheckRunListOptions) =>
+    checkRunner.list(pmRoot, opts).map(summarizeRun)
+  )
+
+  handleIpc('checks:get', (_event, pmRoot: string, runId: string) =>
+    checkRunner.getRunWithTails(pmRoot, runId)
+  )
+
+  handleIpc('checks:delete', (_event, pmRoot: string, runId: string): boolean => {
+    verifyFlow.clearKickBackOnCancel(runId)
+    return checkRunner.deleteRun(pmRoot, runId)
+  })
+
+  // Log chunks are coalesced per window and run, so a noisy test runner can't flood the IPC.
+  const LOG_FLUSH_MS = 80
+  const LOG_FLUSH_CAP = 64 * 1024
+  const logSubs = new Map<number, Map<string, () => void>>()
+  const unsubscribeSenderRun = (senderId: number, runId: string): void => {
+    const byRun = logSubs.get(senderId)
+    if (!byRun) return
+    const off = byRun.get(runId)
+    if (off) {
+      byRun.delete(runId)
+      off()
+    }
+    if (byRun.size === 0) logSubs.delete(senderId)
+  }
+
+  handleIpc('checks:subscribe-log', (event, pmRoot: string, runId: string, checkName?: string) => {
+    const sender = event.sender
+    const senderId = sender.id
+    unsubscribeSenderRun(senderId, runId)
+    let byRun = logSubs.get(senderId)
+    if (!byRun) {
+      byRun = new Map()
+      logSubs.set(senderId, byRun)
+      sender.once('destroyed', () => {
+        const active = logSubs.get(senderId)
+        if (!active) return
+        logSubs.delete(senderId)
+        for (const off of active.values()) off()
+      })
+    }
+
+    let pendingName = checkName ?? ''
+    let pendingChunks: string[] = []
+    let pendingLen = 0
+    let flushTimer: ReturnType<typeof setTimeout> | null = null
+
+    const flush = (): void => {
+      flushTimer = null
+      if (pendingChunks.length === 0) return
+      if (sender.isDestroyed()) {
+        pendingChunks = []
+        pendingLen = 0
+        unsubscribeSenderRun(senderId, runId)
+        return
+      }
+      const combined = pendingChunks.join('')
+      pendingChunks = []
+      pendingLen = 0
+      const chunk =
+        combined.length > LOG_FLUSH_CAP ? combined.slice(combined.length - LOG_FLUSH_CAP) : combined
+      sender.send('checks:log-chunk', { runId, checkName: pendingName, chunk })
+    }
+
+    const { snapshot, unsubscribe } = checkRunner.subscribeLog(
+      pmRoot,
+      runId,
+      checkName,
+      (name, chunk) => {
+        if (sender.isDestroyed()) {
+          unsubscribeSenderRun(senderId, runId)
+          return
+        }
+        if (pendingChunks.length > 0 && pendingName !== name) {
+          if (flushTimer) {
+            clearTimeout(flushTimer)
+            flushTimer = null
+          }
+          flush()
+        }
+        pendingName = name
+        pendingChunks.push(chunk)
+        pendingLen += chunk.length
+        if (pendingLen > LOG_FLUSH_CAP * 2) {
+          const joined = pendingChunks.join('')
+          const kept = joined.slice(joined.length - LOG_FLUSH_CAP)
+          pendingChunks = [kept]
+          pendingLen = kept.length
+        }
+        flushTimer ??= setTimeout(flush, LOG_FLUSH_MS)
+      }
+    )
+
+    byRun.set(runId, () => {
+      if (flushTimer) {
+        clearTimeout(flushTimer)
+        flushTimer = null
+      }
+      pendingChunks = []
+      pendingLen = 0
+      unsubscribe()
+    })
+    return { snapshot }
+  })
+
+  onIpcMessage('checks:unsubscribe-log', (event, runId: string) => {
+    unsubscribeSenderRun(event.sender.id, runId)
+  })
 
   handleIpc('kanban:deleteCard', (_event, taskId: string) =>
     kanbanService.deleteCard(taskId, { archive: settingsService.get('archive.kanban') })
@@ -149,11 +292,13 @@ export function registerKanbanHandlers(): void {
   // Return the absolute path to a card file so the renderer can open it externally.
   handleIpc('kanban:getCardPath', (_event, taskId: string) => kanbanService.getCardPath(taskId))
 
-  // checks.json setup (WS43-3): the board banner's suggestion, accept and dismiss.
-  handleIpc('kanban:getChecksSuggestion', () => {
+  handleIpc('kanban:getChecksSuggestion', (_event, opts?: { ignoreDismissed?: boolean }) => {
     const root = getPmRoot()
-    if (!root || !settingsService.get('kanban.suggestChecks')) return null
-    if (settingsService.get('kanban.checksSuggestionDismissed').includes(root)) return null
+    if (!root) return null
+    if (!opts?.ignoreDismissed) {
+      if (!settingsService.get('kanban.suggestChecks')) return null
+      if (settingsService.get('kanban.checksSuggestionDismissed').includes(root)) return null
+    }
     return suggestChecks(root)
   })
 
@@ -173,7 +318,6 @@ export function registerKanbanHandlers(): void {
     }
   })
 
-  // Local / gitignored board (WS50-2, spec-kanban-v2 V6): status probe, opt-in migration, dismiss.
   handleIpc('kanban:getStorageStatus', async () => {
     const root = getPmRoot()
     if (!root) {

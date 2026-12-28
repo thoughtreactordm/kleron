@@ -67,9 +67,9 @@ const ROUND_TRIP_FIXTURES = [
 ]
 
 describe('frontmatter round-trip on representative card and wiki fixtures', () => {
-  // Card and wiki files are serialized with gray-matter-compatible YAML; a save
-  // that re-serializes unchanged frontmatter must not rewrite a single byte
-  // (WS16-21). Tested against static fixtures rather than live editable notes.
+  // Card and wiki files are serialized with gray-matter-compatible YAML; a save that re-serializes
+  // unchanged frontmatter must not rewrite a single byte. Tested against static fixtures rather
+  // than live editable notes.
   it.each(ROUND_TRIP_FIXTURES)('reproduces $name byte for byte', ({ raw }) => {
     const { data, content } = parse(raw)
     expect(stringify(content, data)).toBe(raw)

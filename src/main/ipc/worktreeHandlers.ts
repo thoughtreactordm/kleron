@@ -47,60 +47,64 @@ export function registerWorktreeHandlers(): void {
       if (worktreePath) {
         await getPreviewSessionManager().stopByProjectRoot(worktreePath)
       }
-      const result = await WorktreeService.mergeWorktree(
+      const { tip, ...result } = await WorktreeService.mergeWorktree(
         branchName,
         worktreePath,
         await mergeCommitMessageFor(getCurrentProjectPath(), branchName)
       )
+      const kept =
+        result.success && tip && worktreePath
+          ? await WorktreeService.removeLandedWorktree(worktreePath, branchName, tip)
+          : undefined
+      const worktreeId = worktreePath ? path.basename(worktreePath) : branchName
       // Merge→done automation: only on a real merge (post the auto-commit
       // fallback path). The bound card moves to `done` + the binding is removed;
       // the kanban watcher reconciles the UI, so we push nothing optimistic.
       if (result.success && result.merged) {
-        await handleWorktreeMerged(
-          getCurrentProjectPath(),
-          worktreePath ? path.basename(worktreePath) : branchName
-        )
+        await handleWorktreeMerged(getCurrentProjectPath(), worktreeId, !!kept)
+      } else if (result.success && worktreePath && !kept) {
+        handleWorktreeDiscarded(getCurrentProjectPath(), worktreeId)
       }
-      return result
+      return kept ? { ...result, kept } : result
     }
   )
 
   handleIpc(
     'worktree:discard',
-    async (_e, { wtPath, branchName }: { wtPath: string; branchName: string }) => {
-      // Stop any preview session running against this worktree BEFORE
-      // removing it. Without this, the dev-server PTY is orphaned and the
-      // WebContentsView points at a deleted project root.
-      await getPreviewSessionManager().stopByProjectRoot(wtPath)
-      // Discard: unbind only (leave card status untouched) + toast. A no-op when
-      // nothing is bound — including the merge-then-clean-up path, where the
-      // merge already unbound the card.
-      handleWorktreeDiscarded(getCurrentProjectPath(), path.basename(wtPath))
-      return WorktreeService.removeWorktree(wtPath, branchName)
-    }
+    async (_e, { wtPath, branchName }: { wtPath: string; branchName: string }) =>
+      WorktreeService.removeWorktree(wtPath, branchName, {
+        beforeRemove: async () => {
+          // Else the dev-server PTY is orphaned and the WebContentsView points at a deleted root.
+          await getPreviewSessionManager().stopByProjectRoot(wtPath)
+          // Unbinds only: the card's status stays.
+          handleWorktreeDiscarded(getCurrentProjectPath(), path.basename(wtPath))
+        }
+      })
   )
 
-  // Chat worktrees (WS24-11): Apply stages the changes in the checkout without
-  // committing; Discard drops them. Previews stop only once the worktree is
-  // actually going away, so a refused Apply leaves a running preview alone.
+  // Apply stages the changes in the checkout without committing; Discard drops them. Previews stop
+  // only once the worktree is actually going away, so a refused Apply leaves a running preview
+  // alone.
   const stopPreview = async (wt: WorktreeService.WorktreeInfo): Promise<void> => {
     await getPreviewSessionManager().stopByProjectRoot(wt.path)
   }
 
   handleIpc(
     'worktree:applyToIndex',
-    async (_e, { worktreeId, folderPath }: { worktreeId: string; folderPath?: string }) =>
-      WorktreeService.applyWorktreeToIndex(worktreeId, {
+    async (_e, { worktreeId, folderPath }: { worktreeId: string; folderPath?: string }) => {
+      const result = await WorktreeService.applyWorktreeToIndex(worktreeId, {
         folderPath,
-        beforeRemove: async (wt) => {
-          await stopPreview(wt)
-          handleWorktreeDiscarded(
-            getCurrentProjectPath(),
-            wt.id,
-            'The worktree was applied as staged changes — its linked card was left unchanged.'
-          )
-        }
+        beforeRemove: stopPreview
       })
+      if (result.ok && !result.kept) {
+        handleWorktreeDiscarded(
+          getCurrentProjectPath(),
+          worktreeId,
+          'The worktree was applied as staged changes — its linked card was left unchanged.'
+        )
+      }
+      return result
+    }
   )
 
   handleIpc(

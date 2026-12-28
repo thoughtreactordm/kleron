@@ -436,12 +436,9 @@ describe('DelegateJobService', () => {
   })
 })
 
-// ---------------------------------------------------------------------------
-// Activity forwarding: a delegate's steps ride `agent:task-updated` +
-// `subagentStep`, the same rail Claude-native and Antigravity children use, so
-// the background-tasks store accumulates them and `SubagentDetail` renders the
-// Activity section without a second pipeline.
-// ---------------------------------------------------------------------------
+// A delegate's steps ride agent:task-updated with subagentStep, the same rail Claude-native and
+// Antigravity children use, so the background-tasks store and SubagentDetail render them without a
+// second pipeline.
 
 describe('DelegateJobService — subagent activity events', () => {
   const step = (kind: SubagentStep['kind'], text: string): SubagentStep => ({
@@ -515,8 +512,6 @@ describe('DelegateJobService — subagent activity events', () => {
     ])
   })
 })
-
-// ── Routed jobs: escalation + route on task events (WS23-8) ─────────────────
 
 const ROUTE: RouteDecision = {
   model: 'ollama:qwen3:8b',
@@ -682,8 +677,6 @@ describe('DelegateJobService — escalation', () => {
     expect(events.every((e) => e.backgroundTask?.route === undefined)).toBe(true)
   })
 })
-
-// ── onFinished: the route log hook (WS23-9) ─────────────────────────────────
 
 describe('DelegateJobService — onFinished', () => {
   it('hands each run of an escalated job to the hook, once, after settling', async () => {

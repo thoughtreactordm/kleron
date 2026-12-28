@@ -1,5 +1,4 @@
-// codexRunner.ts — the Codex one-shot delegate (WS23-6): `codex exec --json`.
-// Codex flags only. Electron-free.
+// The Codex one-shot delegate, run as `codex exec --json`. Codex flags only. Electron-free.
 import { codexDelegateArgs } from './toolCatalog'
 import {
   type CliToolCall,
@@ -18,12 +17,10 @@ import type { DelegateRunResult } from './runnerCore'
 const CODEX_COMMAND = 'codex'
 
 /**
- * Parse `codex exec --json` JSONL. The answer is the LAST `agent_message` item
- * (earlier ones narrate progress). Usage comes from `turn.completed`, where
- * `input_tokens` already includes `cached_input_tokens` and `output_tokens`
- * includes reasoning. A `turn.failed` or top-level `error` event is fatal. An
- * `item.completed` of type `error` is only a warning (e.g. missing model
- * metadata). Codex reports no USD cost, so successes carry `costUnknown`.
+ * The answer is the LAST `agent_message` item. `input_tokens` already includes
+ * `cached_input_tokens` and `output_tokens` includes reasoning. A `turn.failed` or top-level
+ * `error` is fatal; an `item.completed` error is only a warning. Codex reports no USD cost, so
+ * successes carry `costUnknown`.
  */
 export function parseCodexOutput(
   stdout: string,
@@ -156,5 +153,3 @@ export function runCodexDelegate(params: OneShotDelegateParams): Promise<Delegat
     parse: parseCodexOutput
   })
 }
-
-// Cursor

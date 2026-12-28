@@ -2,8 +2,8 @@ import { tmpdir } from 'os'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DelegateRunResult } from '../../services/delegate/runners'
 
-// kleron_delegate_await against a real DelegateJobService (the runner is a
-// manually settled fake): every reply names the job it is about (WS2-30).
+// kleron_delegate_await against a real DelegateJobService (the runner is a manually settled fake):
+// every reply names the job it is about.
 
 vi.mock('electron', () => ({
   app: { getPath: () => tmpdir(), getVersion: () => '0.0.0-test' },

@@ -1,7 +1,6 @@
 <template>
-  <!-- A context compaction (spec-chat-compaction CC3, §6.2): a hairline that
-       says how much the context shrank; a summary, when there is one, folds
-       out beneath it. Save to Wiki distills the chat up to here (CC8). -->
+  <!-- A context compaction: a hairline that says how much the context shrank. A summary, when there
+       is one, folds out beneath it. Save to Wiki distills the chat up to here. -->
   <div :class="inReply ? 'py-1' : 'chat-msg-root px-4 py-2'">
     <USeparator :ui="{ border: 'border-default', container: 'mx-2 gap-0.5' }">
       <UButton
@@ -12,14 +11,14 @@
         size="xs"
         :trailing-icon="open ? 'i-tabler-chevron-up' : 'i-tabler-chevron-down'"
         :aria-expanded="open"
-        class="font-mono text-xs text-muted"
+        class="text-xs text-muted tabular-nums"
         @click="open = !open"
       >
         {{ label }}
       </UButton>
       <span
         v-else
-        class="flex items-center gap-1.5 font-mono text-xs text-muted"
+        class="flex items-center gap-1.5 text-xs text-muted tabular-nums"
       >
         <UIcon
           name="i-tabler-fold"
@@ -122,7 +121,7 @@ const { conversationId } = useChatConversation()
 const { wikiAvailable, distillToWiki } = useChatDistill()
 const canDistill = computed(() => !!conversationId.value && wikiAvailable())
 
-// Kleron's own HTTP/Ollama checkpoints are editable; the next turn replays the edit (CC6).
+// Kleron's own HTTP/Ollama checkpoints are editable; the next turn replays the edit.
 const chat = useChatStore()
 const canEdit = computed(
   () => !!props.part.editable && !!props.part.checkpointId && !!conversationId.value

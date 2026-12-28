@@ -1,11 +1,6 @@
-// =============================================================================
-// Ripgrep argv + JSON stdout parser (WS29-4)
-// =============================================================================
-// Pure and electron-free so vitest can import it (there is no electron stub).
-// Framing is newline-based: rg --json writes one JSON object per line, and a
-// chunk boundary can fall in the middle of that line. Brace counting would
-// mis-read braces inside path and preview strings.
-// =============================================================================
+// Ripgrep argv and the `rg --json` stdout parser. Electron-free so vitest can import it. Framing
+// is newline-based: a chunk boundary can fall mid-line, and brace counting would mis-read braces
+// inside path and preview strings.
 
 import { SEARCH_PREVIEW_MAX_CHARS, type SearchStartOptions } from '../../../shared/search'
 

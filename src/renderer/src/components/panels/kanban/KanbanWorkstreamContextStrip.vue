@@ -6,7 +6,6 @@
     <!-- Quiet single-line context strip (no repeated title — Scope Deck owns the identity) -->
     <div class="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5">
       <div class="flex flex-wrap items-center gap-2 min-w-0">
-        <!-- Leading progress icon + bar + count -->
         <div class="flex items-center gap-1.5 shrink-0">
           <UIcon
             name="i-tabler-list-check"
@@ -25,7 +24,6 @@
           </span>
         </div>
 
-        <!-- Metadata pills -->
         <UButton
           v-if="workstream.spec"
           size="xs"
@@ -59,7 +57,7 @@
           variant="outline"
           size="sm"
           :label="workstream.ticket?.key ?? workstream.ticketKey"
-          class="font-mono"
+          class="tabular-nums"
         />
         <UButton
           v-if="workstream.ticket?.hasDrift"
@@ -73,7 +71,6 @@
         />
       </div>
 
-      <!-- Right actions -->
       <div class="flex items-center gap-1 shrink-0">
         <UButton
           v-if="hasDrawerContent"
@@ -147,7 +144,6 @@
       </div>
     </div>
 
-    <!-- Expandable Brief & Ticket drawer -->
     <UCollapsible
       v-if="hasDrawerContent"
       v-model:open="drawerOpen"
@@ -161,7 +157,6 @@
             class="grid grid-cols-1 gap-4"
             :class="hasBriefContent && workstream.ticket ? 'lg:grid-cols-2' : ''"
           >
-            <!-- Borderless Brief & Dependencies -->
             <div
               v-if="hasBriefContent"
               class="min-w-0 space-y-2"
@@ -177,7 +172,7 @@
                 v-if="dependencies.length > 0"
                 class="flex flex-wrap items-center gap-1.5"
               >
-                <span class="type-micro text-dimmed">Depends on:</span>
+                <span class="type-supporting text-muted">Depends on:</span>
                 <UBadge
                   v-for="dep in dependencies"
                   :key="dep.tag"

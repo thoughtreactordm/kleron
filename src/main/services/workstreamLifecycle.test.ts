@@ -77,19 +77,15 @@ describe('WorkstreamLifecycleService (WS53-16)', () => {
         scrubbedCards: 1
       })
 
-      // Done cards moved to .kleron/board/.arch/ and gone from active board listings.
       expect(await kanban.getCard(doneA.taskId)).toBeNull()
       expect(await kanban.getCard(doneB.taskId)).toBeNull()
       expect(fs.readdirSync(boardArchDir())).toHaveLength(2)
 
-      // Workstream removed from active registry and scrubbed from remaining dependsOn[].
       expect(workstreams.listWorkstreams().map((w) => w.tag)).toEqual(['WS2'])
       expect(workstreams.getWorkstream('WS2')?.dependsOn).toBeUndefined()
 
-      // Remaining card's workstreamDependsOn scrubbed without touching other deps.
       expect((await kanban.getCard(dependentCard.taskId))?.workstreamDependsOn).toEqual(['WS2'])
 
-      // Tracker snapshot + collapsed stream cleaned up.
       expect(deleteTrackerSnapshot).toHaveBeenCalledWith('WS1')
       expect(pruneCollapsedStream).toHaveBeenCalledWith('WS1')
 
@@ -116,7 +112,6 @@ describe('WorkstreamLifecycleService (WS53-16)', () => {
 
       await expect(lifecycle.retireWorkstream('WS1')).rejects.toThrow(/open card remains/)
 
-      // Nothing was mutated on failure.
       expect(workstreams.hasWorkstream('WS1')).toBe(true)
       expect(await kanban.getCard(open.taskId)).not.toBeNull()
       expect(await kanban.getCard(done.taskId)).not.toBeNull()
@@ -193,13 +188,11 @@ describe('WorkstreamLifecycleService (WS53-16)', () => {
       workstreams.createWorkstream({ name: 'Shared A', spec: 'spec-shared' }) // WS2
       workstreams.createWorkstream({ name: 'Shared B', spec: 'spec-shared' }) // WS3
 
-      // Unshared spec archived to .kleron/wiki/.arch/.
       const soloRes = await lifecycle.retireWorkstream('WS1', { archiveSpec: true })
       expect(soloRes.specArchived).toBe(true)
       expect(await wiki.read('spec-solo')).toBeNull()
       expect(fs.readdirSync(wikiArchDir())).toContain('spec-solo.md')
 
-      // Shared spec is skipped and remains active in the wiki.
       const sharedRes = await lifecycle.retireWorkstream('WS2', { archiveSpec: true })
       expect(sharedRes.specArchived).toBe(false)
       expect(sharedRes.specSkippedReason).toBe('shared')
@@ -267,7 +260,6 @@ describe('WorkstreamLifecycleService (WS53-16)', () => {
 
       expect(await lifecycle.deleteWorkstream('WS5', { cards: 'delete' })).toBe(true)
       expect(await kanban.getCard(c5.taskId)).toBeNull()
-      // Hard delete did not add a second file to .arch/.
       expect(fs.readdirSync(boardArchDir())).toHaveLength(1)
     })
   })

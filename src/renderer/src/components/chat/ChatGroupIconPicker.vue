@@ -15,7 +15,6 @@
         class="w-full"
       />
 
-      <!-- Tabler icon grid -->
       <div
         v-if="activeTab === 'tabler'"
         class="space-y-2.5"
@@ -71,7 +70,6 @@
         </p>
       </div>
 
-      <!-- Emoji curated + free-input picker -->
       <div
         v-else
         class="space-y-2.5"
@@ -135,7 +133,6 @@
         </p>
       </div>
 
-      <!-- Optional semantic color swatches -->
       <div class="border-t border-default pt-3">
         <div class="mb-2 flex items-center justify-between">
           <span class="type-micro text-dimmed">Accent color</span>
@@ -255,8 +252,8 @@ export interface ChatGroupIconSelection {
 }
 
 /**
- * Shared icon, emoji, and semantic color picker for chat groups (spec-agents-panel-3 §6.1, AP3).
- * Used by both `AgentsPanel` and `ChatSidebar` via `ChatGroupHeader`, and inline in `NewChatGroupModal`.
+ * Shared icon, emoji, and semantic color picker for chat groups. Used by both `AgentsPanel` and
+ * `ChatSidebar` via `ChatGroupHeader`, and inline in `NewChatGroupModal`.
  */
 const props = withDefaults(
   defineProps<{

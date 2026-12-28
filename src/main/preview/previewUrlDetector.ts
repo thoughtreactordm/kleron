@@ -1,34 +1,11 @@
-// =============================================================================
-// Phase X — Preview Mode — Preview URL Detector
-// =============================================================================
-// Stateful parser over PTY stdout chunks. Emits one http(s)://localhost (or
-// 127.0.0.1 / 0.0.0.0 / [::1]) URL and then stops scanning. Designed to be
-// reusable across Vite, Next, Nuxt, Astro, Remix, SvelteKit and any other dev
-// server that prints "Local: http://localhost:5173/" or a close variant.
-//
-// The detector prefers the framework's own "Local:" / "ready" line over the
-// first localhost URL in the output (WS18-12 G5): a URL on such a line wins at
-// once, any other match is held for SETTLE_MS in case a better one follows.
-// The same settle lets a URL cut off at a chunk edge finish arriving.
-//
-// It also spots a port conflict ("EADDRINUSE", "Port 3000 is already in use")
-// before any URL appears, so the manager can fail with an actionable message
-// instead of the generic "exited" / "no URL" one (G4).
-//
-// The detector is still regex, not a per-framework parser. When it misses
-// (containerized dev servers, tunnel URLs, exotic bind addresses), the
-// fallback in PreviewSessionManager surfaces "URL not detected" with the log
-// tail, and the panel offers a manual URL instead of spinning forever.
-//
-// Reference: WS-A — Preview Session Layer §Deliverables (previewUrlDetector.ts)
-// and §Risks ("URL detection is lazy-regex, not framework-aware").
-// =============================================================================
+// PTY stdout parser that emits one localhost URL and stops. A URL on a framework's "Local:" or
+// "ready" line wins at once; other matches wait SETTLE_MS. Port conflicts (EADDRINUSE) are
+// reported before any URL. It is regex, not per-framework, so a miss falls back to the log tail.
 
 /**
- * Match an http or https URL pointing at localhost / 127.0.0.1 / 0.0.0.0 /
- * [::1], with an optional port and an optional path. The detector deliberately
- * does NOT bind on a non-localhost address: those may belong to an unrelated
- * tool sharing the PTY, and the user can enter one as a manual URL instead.
+ * Matches only localhost, 127.0.0.1, 0.0.0.0 and [::1] URLs. Non-localhost addresses are ignored
+ * on purpose: they may belong to an unrelated tool sharing the PTY, and the user can enter one as
+ * a manual URL.
  */
 // The path char class excludes control chars (intentional), so the
 // no-control-regex rule is disabled inline on the pattern below.
@@ -39,12 +16,9 @@ const LOCALHOST_URL_REGEX =
 const PREFERRED_LINE_REGEX = /\b(?:local|ready)\b/i
 
 /**
- * Terminal control sequences to strip before matching:
- * - OSC (`ESC ]` … BEL or `ESC \`), which carries OSC-8 hyperlinks. The link
- *   text that follows the OSC is kept; only the escape and its URI go.
- * - CSI (`ESC [` …), the colors and cursor moves Vite and friends wrap the URL
- *   line in.
- * The ESC and BEL control chars in this pattern are intentional.
+ * Strips OSC sequences, including OSC-8 hyperlinks (the link text is kept, only the escape and URI
+ * go), and the CSI colour and cursor codes Vite wraps the URL line in. The ESC and BEL control
+ * chars are intentional.
  */
 const TERMINAL_CODE_REGEX =
   // eslint-disable-next-line no-control-regex
@@ -81,19 +55,12 @@ export interface PreviewUrlDetectorOptions {
 }
 
 /**
- * Stateful parser. Construct one per session, feed it stdout chunks, dispose
- * when the session reaches `ready` (or `stopped` / `crashed`).
- *
- * Usage:
- *   const detector = createPreviewUrlDetector({ onUrl: (u) => { ... } })
- *   pty.onData((chunk) => detector.feed(chunk))
- *   // when done:
- *   detector.dispose()
+ * Stateful parser: construct one per session, feed it stdout chunks, and dispose it when the
+ * session reaches `ready`, `stopped` or `crashed`.
  */
 export interface PreviewUrlDetector {
   /** Feed a stdout chunk. Safe to call after the URL has been detected — becomes a no-op except for log-tail tracking. */
   feed(chunk: string): void
-  /** Whether the URL has already been emitted. */
   hasMatched(): boolean
   /** The last ~2KB of stdout (with terminal codes stripped). Used for the "URL not detected" fallback UX. */
   getLogTail(): string
@@ -111,19 +78,16 @@ interface Candidate {
   preferred: boolean
 }
 
-/** Remove OSC (incl. OSC-8 hyperlinks) and CSI sequences. */
 export function stripTerminalCodes(text: string): string {
   return text.replace(TERMINAL_CODE_REGEX, '')
 }
 
-/** The full line of `text` around index `at`. */
 function lineAt(text: string, at: number): string {
   const start = text.lastIndexOf('\n', at) + 1
   const end = text.indexOf('\n', at)
   return text.slice(start, end === -1 ? text.length : end)
 }
 
-/** The port a conflict line names: "port 3000 …", or the last ":3000" on it. */
 function conflictPort(line: string): number | null {
   const named = line.match(/\bport\s+(\d{2,5})\b/i)
   if (named) return Number(named[1])
@@ -132,8 +96,8 @@ function conflictPort(line: string): number | null {
 }
 
 export function createPreviewUrlDetector(opts: PreviewUrlDetectorOptions): PreviewUrlDetector {
-  let tailBuffer = '' // raw unmatched suffix carried across chunks
-  let logTail = '' // most-recent stdout for fallback UX
+  let tailBuffer = ''
+  let logTail = ''
   let matched = false
   let disposed = false
   let candidate: Candidate | null = null

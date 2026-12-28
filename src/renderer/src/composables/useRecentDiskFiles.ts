@@ -23,7 +23,6 @@ export interface RecentGroup<T> {
   entries: RecentEntry<T>[]
 }
 
-/** How many entries each section surfaces. */
 const MAX_PER_GROUP = 5
 
 /** Re-list at most this often while `fs:changed` bursts in. */
@@ -79,14 +78,9 @@ function pathKey(path: string): string {
 }
 
 /**
- * The Editor and Media empty states' file lists: "Recently opened" from the
- * panel's own history, then "Recently modified" from the project on disk (minus
- * anything already shown). The disk list is what carries a fresh checkout or an
- * agent's write burst, so it re-lists on `fs:changed`, debounced on the
- * trailing edge because every re-list stats the whole project.
- *
- * Entry values are absolute paths. Call `drop` when one fails to open, so a
- * deleted or moved file doesn't linger as a row that does nothing.
+ * Editor and Media empty-state lists: "Recently opened" from the panel's history, then "Recently
+ * modified" from disk, re-listed on `fs:changed` with a trailing debounce, since each listing
+ * stats the whole project. Values are absolute paths; call `drop` when one fails to open.
  */
 export function useRecentDiskFiles(opts: RecentDiskFilesOptions): {
   groups: ComputedRef<RecentGroup<string>[]>

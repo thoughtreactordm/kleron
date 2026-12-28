@@ -1,7 +1,7 @@
 <template>
-  <!-- SpacePeek's layout for a Familiar (spec-familiar-squad U1): who it is and
-       its state, why it waits, what waits on you, the running job, what's next,
-       a three-up tally, then Pause, Domain file and Switch off. -->
+  <!-- The Familiar peek's layout, as SpacePeek lays out a space: who it is and its state, why it
+       waits, what waits on you, the running job, what's next, a three-up tally, then Pause, Domain
+       file and Switch off. -->
   <div class="flex flex-col gap-3 p-3">
     <div class="flex items-start justify-between gap-2">
       <div class="flex min-w-0 items-center gap-2">
@@ -205,7 +205,7 @@ watch(
 useIpcListener(window.api.onSquadChanged, () => void refreshLibraryCount())
 onMounted(() => void refreshLibraryCount())
 
-/** Max ask summary rows shown in the hover peek before "+N more in Needs you" (SH8). */
+/** Max ask summary rows shown in the hover peek before "+N more in Needs you". */
 const MAX_PEEK_ASKS = 3
 
 const groupedAskRows = computed((): { key: string; label: string }[] => {

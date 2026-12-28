@@ -1,30 +1,11 @@
-// =============================================================================
-// previewSettle — "has the page caught up?" for the agent preview tools (WS18-13).
-// =============================================================================
-// The old settle waited for `did-finish-load` or a fixed timeout. A single-page
-// app never fires a load on a route change, so every SPA click burned the whole
-// budget (1.5 s) and every screenshot 600 ms. This settles on whichever comes
-// first:
-//
-//   - the page loaded (`did-finish-load`), or
-//   - the current document's DOM went quiet, a frame painted, and no request is
-//     still in flight (the networkAlmostIdle part, read from readback's buffer).
-//
-// The quiet-and-painted check is a small in-page probe (MutationObserver + two
-// rAFs) run over Runtime.evaluate. It is internal plumbing, not the gated
-// evaluate tool. A cross-document navigation discards any probe of the old
-// document, and the new one is probed once it reaches dom-ready, so a click that
-// navigates is not reported as settled on the page it just left.
-//
-// Electron-free: the manager adapts its WebContents events and debugger to
-// `SettleSource`, so the state machine is unit tested (previewSettle.test.ts).
-// =============================================================================
+// Settles on `did-finish-load`, or on the DOM going quiet, a frame painting and no request in
+// flight, whichever comes first: SPA route changes never fire a load. The in-page probe is internal
+// plumbing, not the gated evaluate tool.
 
 /** Events a settle listens for. `commit` = new content to probe (dom-ready or an in-page navigation). */
 export type SettleEvent = 'load' | 'fail' | 'navStart' | 'commit'
 
 export interface SettleSource {
-  /** Subscribe to `event`; returns the unsubscribe. */
   on(event: SettleEvent, listener: () => void): () => void
   /**
    * Resolve once the current document's DOM has been quiet for `quietMs` and a
@@ -164,8 +145,6 @@ export function settleProbeExpression(quietMs: number): string {
 })`
 }
 
-// ── kleron_preview_wait_for ──────────────────────────────────────────────────
-
 export interface WaitCondition {
   /** CSS selector that must match a visible element. */
   selector?: string
@@ -175,7 +154,6 @@ export interface WaitCondition {
   gone?: boolean
 }
 
-/** What the wait condition's page check reports. */
 export type WaitCheck = { met: boolean } | { invalid: string }
 
 /**

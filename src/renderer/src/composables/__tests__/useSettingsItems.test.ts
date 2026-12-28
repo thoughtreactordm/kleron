@@ -58,7 +58,7 @@ describe('settings item targets (WS45-3)', () => {
     const brands = new Set<string>(PROVIDER_BRANDS.filter((b) => !b.linksTo).map((b) => b.brand))
     for (const m of tagged) {
       if (m.group === 'providers') expect(brands.has(m.item as string)).toBe(true)
-      // The Squad tab's Discord page holds the familiar.connector.* keys (SQ6).
+      // The Squad tab's Discord page holds the familiar.connector.* keys.
       else if (m.group === 'squad') expect(m.item).toBe('discord')
       else expect(m.key.startsWith(`${m.group}.`)).toBe(true)
     }

@@ -1,32 +1,6 @@
-// =============================================================================
-// Phase X — Preview Mode — WS-C — usePreviewStore
-// =============================================================================
-// Single Pinia store owning the renderer-side selection lifecycle for Preview
-// Mode. Tracks picker mode, the active PreviewSelection (pointed + editable),
-// and the (activeSessionId, sessionEpoch) pair that scopes every CDP response
-// to one preview-session document lifetime.
-//
-// Lifecycle rules (WS-C §usePreviewStore):
-//   - Selection is bound to (activeSessionId, sessionEpoch). Any response or
-//     event against a mismatched epoch is silently dropped by the consumer
-//     (usePreview composable) before it reaches store actions.
-//   - Navigation bumps sessionEpoch and triggers a re-resolve against the
-//     stored source key.
-//   - HMR only triggers a re-resolve when the current selection's editable
-//     source file is in the updatedFiles list.
-//   - Crash clears the selection and stores a `session_crashed` error.
-//   - Swap clears the selection, switches activeSessionId, and resets the
-//     epoch to 0.
-//
-// DURABLE KEY RULE: `backendNodeId` is a session-local cache only. The durable
-// selection identity is `editable.source.file:line:column`. backendNodeId must
-// never be compared across an HMR reload / navigation / swap. Any code path
-// that carries a backendNodeId across a lifecycle event is a bug.
-//
-// References:
-//   - Phase X Charter §3.4 (SelectedElement), §V3 (selection identity rules)
-//   - WS-C — CDP Bridge & Selection Store §usePreviewStore
-// =============================================================================
+// Selection is bound to (activeSessionId, sessionEpoch); navigation bumps the epoch, and a crash
+// or swap clears it. backendNodeId is session-local and must never cross a lifecycle event: the
+// durable identity is editable.source file:line:column.
 
 import { notifyError } from '@renderer/utils/notifyError'
 import { defineStore } from 'pinia'
@@ -35,11 +9,9 @@ import type { PreviewSelection, SelectedElement } from '@shared/preview/types'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 
 /**
- * Minimal error shape the store surfaces for picker / selection failures.
- * Mirrors a subset of PreviewError — we keep it local rather than reusing
- * PreviewError because some failure codes originate in the store itself
- * (e.g. `ambiguous_rebind`, `rebind_failed`, `session_crashed`) and are not
- * part of the IPC-level PreviewErrorCode union.
+ * Local error shape for picker and selection failures. Kept apart from PreviewError because some
+ * codes (`ambiguous_rebind`, `rebind_failed`, `session_crashed`) originate in the store and are
+ * not part of the IPC-level PreviewErrorCode union.
  */
 export interface PreviewStorePickerError {
   code: string
@@ -110,7 +82,6 @@ export const usePreviewStore = defineStore('preview', () => {
     bridge = next
   }
 
-  /** Current bridge, throws if the composable hasn't wired one yet. */
   function _requireBridge(): PreviewStoreBridge {
     if (!bridge) {
       throw new Error(
@@ -132,9 +103,8 @@ export const usePreviewStore = defineStore('preview', () => {
   }
 
   /**
-   * Reachable from the palette and a shortcut with the Preview panel closed, so
-   * every failure is reported here rather than left in `lastPickerError` for a
-   * panel that may not exist (WS18-9 R9).
+   * Reachable from the palette and a shortcut with the Preview panel closed, so every failure is
+   * reported here rather than left in `lastPickerError` for a panel that may not exist.
    */
   async function enterPickerMode(): Promise<void> {
     // The bridge only exists while the Preview panel is mounted (usePreview).
@@ -192,11 +162,9 @@ export const usePreviewStore = defineStore('preview', () => {
       }
       return
     }
-    // Main-side picker auto-exits on every pick (resolved OQ-2). Mirror
-    // that here IMMEDIATELY so the command-strip button flips out of its
-    // "Picking…" state before we even dispatch the inspect IPC — otherwise
-    // a slow (or failing) inspect leaves the UI stuck in the picking state
-    // and hides the error readout behind the hover branch.
+    // Main-side picker auto-exits on every pick, so mirror that here immediately. Otherwise a slow
+    // or failing inspect leaves the UI stuck in the picking state and hides the error readout
+    // behind the hover branch.
     pickerActive.value = false
     pickerHoverNodeId.value = null
 
@@ -235,12 +203,9 @@ export const usePreviewStore = defineStore('preview', () => {
   }
 
   /**
-   * Re-resolve the current selection from its durable source key.
-   *
-   * DURABLE KEY RULE: selection identity is `editable.source.file:line:column`.
-   * `backendNodeId` is NOT usable across a lifecycle event — the CDP node map
-   * is invalidated on navigation/HMR, so we must walk the DOM again from the
-   * source-binding side and re-mint backendNodeIds.
+   * Re-resolve the selection from its durable source key, `editable.source.file:line:column`.
+   * backendNodeId is not usable across navigation or HMR because the CDP node map is invalidated,
+   * so the DOM is walked again from the source side to re-mint backendNodeIds.
    */
   async function refreshSelection(): Promise<void> {
     const sessionId = activeSessionId.value
@@ -310,8 +275,6 @@ export const usePreviewStore = defineStore('preview', () => {
     jumpToSourceHandler(source)
   }
 
-  // --- Lifecycle event handlers (called by usePreview composable) ----------
-
   function handleNavigation(url: string): void {
     // `url` is accepted for future use (URL-scoped heuristics / telemetry);
     // today we only need the bump + refresh.
@@ -379,20 +342,13 @@ export const usePreviewStore = defineStore('preview', () => {
   }
 })
 
-// ---------------------------------------------------------------------------
-// jumpToSource handler seam
-// ---------------------------------------------------------------------------
-// The store cannot import `useRouter` directly (Pinia stores may be
-// instantiated outside a component setup scope). The composable installs a
-// handler during `usePreview()` setup — see `usePreview.ts` — which wires the
-// existing `useFileOpen` path. Default is a no-op so unit tests and
-// router-less contexts don't blow up.
+// The store cannot import useRouter directly, since Pinia stores may be instantiated outside a
+// component setup scope. usePreview() installs the handler during setup, wiring the existing
+// useFileOpen path; the default is a no-op so unit tests and router-less contexts do not break.
 
 type JumpToSourceHandler = (source: NonNullable<SelectedElement['source']>) => void
 
-let jumpToSourceHandler: JumpToSourceHandler = () => {
-  // no-op default
-}
+let jumpToSourceHandler: JumpToSourceHandler = () => {}
 
 export function setJumpToSourceHandler(handler: JumpToSourceHandler | null): void {
   jumpToSourceHandler = handler ?? (() => {})

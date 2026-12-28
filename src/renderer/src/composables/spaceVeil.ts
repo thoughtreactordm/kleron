@@ -1,15 +1,6 @@
-// =============================================================================
-// The cold-return veil (WS35-13, spec-hub H22)
-// =============================================================================
-// Entering a space whose grid isn't warm rebuilds the grid, which blocks the
-// main thread for a few hundred ms. Instead of letting that freeze the camera
-// mid-move, a veil styled like the boot splash goes up first: a blurred
-// backdrop of the view being left, with a mark animation that runs on the
-// compositor. The grid is mounted behind it, and the camera moves only once
-// the grid has settled. Warm returns never veil.
-//
-// Kept free of Pinia and .vue imports so node-only unit tests can use it.
-// =============================================================================
+// Veil for cold returns: rebuilding a cold space's grid blocks the main thread for a few hundred
+// ms, so a veil goes up first and lifts once the grid settles. Warm returns never veil. Keep this
+// free of Pinia and .vue imports so node-only tests can use it.
 
 import { computed, ref, watch } from 'vue'
 import type { SpaceId } from '@shared/spaces'
@@ -51,7 +42,6 @@ function clearFadeTimer(): void {
   }
 }
 
-/** Cancel any in-flight warm space-to-space fade immediately. */
 export function clearSpaceFade(): void {
   clearFadeTimer()
   fadingSpaceId.value = null
@@ -151,9 +141,8 @@ export interface VeiledSwitch {
 }
 
 /**
- * Run a cold switch under the veil: up, enter, wait for the grid to restore
- * and the main thread to go calm, then lift it while the camera moves. One at
- * a time: a second pick waits for the first to finish.
+ * Runs a cold switch under the veil: up, enter, wait for the grid to restore and the main thread
+ * to calm, then lift it as the camera moves. One at a time: a second pick waits for the first.
  */
 export function runVeiledSwitch(step: VeiledSwitch): Promise<boolean> {
   const run = inFlight.then(async () => {

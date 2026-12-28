@@ -15,7 +15,6 @@
           :content="false"
         />
 
-        <!-- Tab 1: Paste URL -->
         <div
           v-if="activeTab === 'url'"
           class="space-y-3"
@@ -51,7 +50,7 @@
                 variant="outline"
                 size="sm"
                 :label="parsedUrl.key"
-                class="font-mono"
+                class="tabular-nums"
               />
               <span
                 v-if="parsedUrl.provider === 'link'"
@@ -69,7 +68,6 @@
           </div>
         </div>
 
-        <!-- Tab 2: Assigned to me / Search -->
         <div
           v-else
           class="space-y-3"
@@ -182,9 +180,9 @@
                   <UBadge
                     color="neutral"
                     variant="outline"
-                    size="xs"
+                    size="sm"
                     :label="item.key"
-                    class="shrink-0 font-mono"
+                    class="shrink-0 tabular-nums"
                   />
                   <span class="type-item-title min-w-0 flex-1 truncate text-default">
                     {{ item.title }}
@@ -217,7 +215,6 @@
 
         <USeparator />
 
-        <!-- Target Workstream Choice -->
         <div class="space-y-3">
           <div class="flex items-center justify-between gap-2">
             <p class="type-section-label text-muted">Destination</p>
@@ -407,14 +404,12 @@ const targetMode = ref<'create' | 'bind'>('create')
 const selectedWorkstreamTag = ref('')
 const submitting = ref(false)
 
-// Paste URL tab state
 const urlInput = ref('')
 const parsedUrl = ref<TrackerParsedUrl | null>(null)
 const parsingUrl = ref(false)
 let parseTimer: ReturnType<typeof setTimeout> | null = null
 let parseSeq = 0
 
-// Search tab state
 const checkingProviders = ref(false)
 const configuredProviders = ref<SearchableProvider[]>([])
 const searchProvider = ref<SearchableProvider>('github')
@@ -427,7 +422,6 @@ let searchTimer: ReturnType<typeof setTimeout> | null = null
 let searchSeq = 0
 let providersChecked = false
 
-// New workstream form
 const nameManuallyEdited = ref(false)
 const createForm = reactive({
   name: '',

@@ -154,6 +154,8 @@ interface AcpEntry<P extends AcpProcess> extends SessionEntryBase {
    * finishes, so a later re-spawn loads the new id.
    */
   forkPending: boolean
+  /** True when a requested `session/load` did not restore history and fell back to `session/new`. */
+  lostResume: boolean
   link: AcpLink<P> | null
 
   spawning: AcpLink<P> | null
@@ -246,7 +248,16 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
         roots: () => entry.roots,
         sessionId: () => entry.sessionId,
         spawnEnv: () => this.deps.spawnEnv(),
-        log: (event, meta) => this.log(event, conversationId, meta)
+        log: (event, meta) => this.log(event, conversationId, meta),
+        ...(this.deps.checkShellCommand && {
+          checkShellCommand: (command) =>
+            this.deps.checkShellCommand!({
+              conversationId,
+              cwd: entry.cwd,
+              projectRoot: entry.projectRoot,
+              command
+            })
+        })
       }) ?? null
     const permissions = new AcpPermissions({
       conversationId,
@@ -278,6 +289,7 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
       agentLabel: opts.agentLabel ?? this.name,
       sessionId: opts.resumeSessionId,
       forkPending: !!(opts.forkSession && opts.resumeSessionId),
+      lostResume: false,
       link: null,
       spawning: null,
       connecting: null,
@@ -460,6 +472,10 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     return this.sessions.isAlive(conversationId)
   }
 
+  lostResume(conversationId: string): boolean {
+    return this.sessions.get(conversationId)?.lostResume ?? false
+  }
+
   getSessionId(conversationId: string): string | undefined {
     return this.sessions.get(conversationId)?.sessionId
   }
@@ -471,6 +487,10 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
 
   protected configValue(conversationId: string, id: string): string | undefined {
     return this.sessions.get(conversationId)?.config.values.get(id)
+  }
+
+  protected projectRootOf(conversationId: string): string | undefined {
+    return this.sessions.get(conversationId)?.projectRoot
   }
 
   stopAll(): void {
@@ -656,9 +676,12 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
       opened = await this.loadSession(entry, link, ctx, common, resumeId)
     }
     if (opened.sessionId) {
+      entry.lostResume = false
       this.noticeMcpDeclared(entry, link)
       return opened.sessionId
     }
+
+    if (resumeId && !entry.forkPending) entry.lostResume = true
 
     const { profile } = this
     const wanted = { mode: entry.permissionMode, model: entry.model, effort: entry.effort }

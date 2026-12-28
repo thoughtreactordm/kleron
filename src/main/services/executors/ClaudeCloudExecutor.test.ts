@@ -1,7 +1,12 @@
+import fs from 'fs'
+import os from 'os'
+import path from 'path'
+import { execFileSync } from 'child_process'
 import { describe, expect, it, vi } from 'vitest'
 import { EXECUTOR_IDS } from '../../../shared/executors'
 import type { ExecutionRequest } from '../../../shared/executors'
 import {
+  applyClaudeBackgroundSession,
   ClaudeCloudExecutor,
   mapClaudeAgentStatus,
   parseBackgroundSessionId,
@@ -313,5 +318,30 @@ describe('ClaudeCloudExecutor', () => {
     const status = await executor.poll(handle)
     expect(status.status).toBe('failed')
     expect(status.error).toMatch(/usage limit reached \(notify\)/i)
+  })
+})
+
+describe('applyClaudeBackgroundSession', () => {
+  it('merges the work without a worktree nested in the session worktree', async () => {
+    const repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'kleron-bg-')))
+    const git = (cwd: string, ...args: string[]): string =>
+      execFileSync('git', args, { cwd, encoding: 'utf8' })
+    try {
+      git(repo, 'init', '-q', '-b', 'main')
+      git(repo, 'config', 'user.email', 'test@example.com')
+      git(repo, 'config', 'user.name', 'Test')
+      git(repo, 'commit', '-q', '--allow-empty', '-m', 'init')
+      const session = path.join(repo, '.claude', 'worktrees', 'agent-abcdef12')
+      git(repo, 'worktree', 'add', '-q', '-b', 'agent', session)
+      git(session, 'worktree', 'add', '-q', '-b', 'inner', path.join(session, 'inner'))
+      fs.writeFileSync(path.join(session, 'new.txt'), 'new\n')
+
+      const result = await applyClaudeBackgroundSession({ cwd: repo, remoteId: 'abcdef12' })
+
+      expect(result.applied).toBe(true)
+      expect(git(repo, 'ls-files').trim()).toBe('new.txt')
+    } finally {
+      fs.rmSync(repo, { recursive: true, force: true })
+    }
   })
 })

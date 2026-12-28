@@ -1,22 +1,7 @@
-// delegatorGuidance.ts — canonical delegator steering text, shared by every
-// brand session that can attach Kleron's kleron_delegate/kleron_delegate_await
-// MCP tools, so the wording and the `agents.delegator.assertiveness` gating
-// stay in one place instead of each brand hardcoding its own (Golden Rule 1).
-// Electron-import-free, like `delegateId.ts` next to it, so both brands' unit
-// tests stay vitest-safe.
-//
-// A model weights a system-prompt instruction far more than a lone MCP tool
-// description, and left to its own priors reads large content itself or
-// spawns a native subagent instead of the (cheaper) Kleron delegator — hence
-// this steer exists at all. It scales with `agents.delegator.assertiveness`:
-// `suggest` injects nothing (tool descriptions only, never call this for that
-// level), `encourage`/`insist` are brand-agnostic (they only cite the delegate
-// tools by name). `force` is NOT brand-agnostic: Claude's `force` rung also
-// disables its native `Task` tool at spawn (`--disallowedTools Task`, see
-// ClaudeStreamSessionService.start()), so Claude's wording can truthfully
-// claim that tool is unavailable. Antigravity has no equivalent kill switch
-// for its native `invoke_subagent` tool, so Antigravity's `force` steers away
-// from it by instruction only, without the (false) "disabled" claim.
+// Canonical delegator steering text, shared by every brand session that can attach the
+// kleron_delegate tools, gated by `agents.delegator.assertiveness`. Electron-import-free so both
+// brands' unit tests stay vitest-safe. Only Claude's `force` says its native Task tool is
+// disabled, because only Claude disables it at spawn.
 
 import fs from 'fs'
 import path from 'path'
@@ -27,15 +12,14 @@ export type { DelegatorAssertiveness }
 
 export interface DelegatorGuidanceOptions {
   /**
-   * Name of a native subagent-spawning tool this session ALSO disables
-   * alongside the guidance text (Claude passes `'Task'`; Antigravity passes
-   * nothing since `invoke_subagent` is never disabled). Only read at the
-   * `force` level.
+   * Name of a native subagent tool this session also disables alongside the guidance (Claude
+   * passes `'Task'`; Antigravity passes nothing, since `invoke_subagent` is never disabled). Read
+   * only at the `force` level.
    */
   disabledNativeSubagentTool?: string
   /**
-   * `agents.delegator.router.enabled`: append the steer to omit `model` and
-   * let the router pick (WS23-8). Off → the text is byte-identical to before.
+   * `agents.delegator.router.enabled` appends the steer to omit `model` and let the router pick.
+   * Off leaves the text byte-identical to the version without the router.
    */
   routerEnabled?: boolean
   /**
@@ -121,7 +105,7 @@ const INSIST_GUIDANCE =
   'your own reading and subagents ONLY for work that genuinely needs your full capability ' +
   '(reasoning, writing code, multi-step judgment).'
 
-/** `force` wording when a native subagent tool is disabled alongside it (Claude, byte-identical to the pre-move text). */
+/** `force` wording used when a native subagent tool is disabled alongside it (Claude). */
 function forceGuidanceDisabled(toolName: string): string {
   return (
     'This session has Kleron delegate tools (kleron_delegate, kleron_delegate_await), and your ' +
@@ -158,7 +142,6 @@ const ROUTER_GUIDANCE =
 const WRITE_OPT_IN =
   "Pass needs: ['write'] when the delegate should author files; without it the delegate is read-only."
 
-/** Lists the routing profiles an agent can pick from with `profile`. */
 function routingProfilesGuidance(profiles: RoutingProfileSummary[]): string {
   const lines = profiles.map((p) => {
     const tag = p.isDefault ? ' (the default)' : ''

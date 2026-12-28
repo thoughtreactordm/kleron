@@ -63,8 +63,8 @@ export default defineConfig(
     }
   },
   {
-    // Accessibility (WS49-6, spec-codebase-hardening D8). Everything from the
-    // plugin's recommended set is an error. Three rules are tuned, not dropped:
+    // Everything from the accessibility plugin's recommended set is an error; the three rules
+    // below are tuned, not dropped.
     files: ['**/*.vue'],
     plugins: { 'kleron-a11y': kleronA11y },
     rules: {
@@ -116,11 +116,9 @@ export default defineConfig(
     }
   },
   {
-    // Edge rails hold only what a preset seeds there plus what the user places
-    // there deliberately (a rail's own `+` picker, or a drag). Programmatic
-    // panel opens must go through the layout store instead, so they always
-    // land in the main grid — see the rule on resolvePosition in
-    // stores/layout.ts. These three files are the sanctioned direct callers.
+    // Programmatic panel opens must go through the layout store so they always land in the main
+    // grid; see the resolvePosition rule in stores/layout.ts. These three files are the sanctioned
+    // direct callers.
     files: ['src/renderer/**/*.{ts,vue}'],
     ignores: [
       'src/renderer/src/stores/layout.ts',
@@ -140,10 +138,9 @@ export default defineConfig(
     }
   },
   {
-    // Layout's module-level globals are written only by the layout store and
-    // its pure helpers. Everything else reads them through the store's getters
-    // (`storeToRefs(useLayoutStore())`) and drags through `setPanelDragging`.
-    // Store tests may still import them to seed those helpers (WS47-6).
+    // Layout's module-level globals are written only by the layout store and its pure helpers.
+    // Everything else reads them through the store getters (`storeToRefs(useLayoutStore())`) and
+    // drags through `setPanelDragging`. Store tests may import them to seed helpers.
     files: ['src/renderer/**/*.{ts,vue}'],
     ignores: ['src/renderer/src/stores/**'],
     rules: {

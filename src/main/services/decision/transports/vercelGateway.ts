@@ -1,12 +1,6 @@
-// transports/vercelGateway.ts — Jev via Vercel AI Gateway's AI SDK v4
-// evaluation-model route (verified live in WS23-1): `POST
-// {host}/v4/ai/evaluation-model`, model in the `ai-model-id` header, body
-// `{ state, questions }`. Differences from the native shape:
-//   - yes/no is `boolean` (answers `{ probability }`)
-//   - confidence lives in `providerMetadata.typesafe.confidence[questionId]`
-//   - cost is `providerMetadata.gateway.cost` / `marketCost` as strings
-// Oversize state surfaces as a 503 indistinguishable from an outage; the
-// service's client-side token budget keeps that from reaching the wire.
+// Jev via Vercel AI Gateway's AI SDK v4 route, `POST {host}/v4/ai/evaluation-model`. Unlike
+// native, yes/no is `boolean` and confidence sits in `providerMetadata.typesafe.confidence`.
+// Oversize surfaces as a 503 outage, so the service's token budget keeps it off the wire.
 
 import type { VercelGatewayProviderConfig } from '../../../adapters/http-agentic/providers/vercelGateway'
 import {
@@ -123,7 +117,10 @@ function vercelUsage(raw: unknown): { inputTokens: number; outputTokens: number 
   }
 }
 
-/** `cost` is what the account is billed; it read "0" in WS23-1, so fall back to `marketCost`. */
+/**
+ * `cost` is what the account is billed; it read "0" in an early probe, so fall back to
+ * `marketCost`.
+ */
 function vercelCost(
   gateway: { cost?: unknown; marketCost?: unknown } | undefined
 ): number | undefined {

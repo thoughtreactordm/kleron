@@ -1,15 +1,6 @@
-// ---------------------------------------------------------------------------
-// DecisionService contract (WS23-2) — a generic, non-streaming decision seam:
-// `decide(state, questions) → validated typed answers` from a System One
-// decision model (TypeSafe Jev). Not an HttpProvider: no stream, no tools.
-//
-// Shapes follow the WS23-1 verified wire contracts, normalized so every
-// transport produces the same answers (see the jev-decision-model-integration
-// wiki doc, "WS23-1 findings"):
-//   - `score` questions take an ordered `levels` array; the level is its
-//     0-based index (each transport serializes it as `criteria: [...]`).
-//   - `noul` is the yes/no type (Vercel serializes it as `boolean`).
-// ---------------------------------------------------------------------------
+// Generic, non-streaming decision seam: `decide(state, questions)` returns validated typed
+// answers. Not an HttpProvider: no stream, no tools. A `score` level is its 0-based index in
+// `levels`; each transport serializes it as `criteria: [...]`. `noul` is the yes/no type.
 
 export const DECISION_TRANSPORT_IDS = ['typesafe', 'vercel-gateway', 'openrouter'] as const
 

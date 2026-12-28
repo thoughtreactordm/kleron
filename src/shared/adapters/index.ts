@@ -43,22 +43,18 @@ export function getAdapter(brand: AgentBrand): KleronAgentAdapter {
   return ADAPTERS[brand]
 }
 
-/** Whether a brand can fork another session's history into a new one (see `sessionFork`). */
 export function canForkSession(brand: AgentBrand | undefined): boolean {
   return !!brand && ADAPTERS[brand]?.capabilities.sessionFork === true
 }
 
-/** Whether a new process of this brand can continue a session by its id (see `sessionResume`). */
 export function canResumeSession(brand: AgentBrand | undefined): boolean {
   return !!brand && ADAPTERS[brand]?.capabilities.sessionResume === true
 }
 
-/** Whether a running session of this brand can be steered with an owner instruction (see `liveSteer`). */
 export function canSteerLive(brand: AgentBrand | undefined): boolean {
   return !!brand && ADAPTERS[brand]?.capabilities.liveSteer === true
 }
 
-/** Whether a running session takes an owner instruction between tool calls (see `steerBetweenTools`). */
 export function canSteerBetweenTools(brand: AgentBrand | undefined): boolean {
   return !!brand && ADAPTERS[brand]?.capabilities.steerBetweenTools === true
 }
@@ -81,7 +77,6 @@ export const HTTP_AGENTIC_BRANDS: ReadonlySet<AgentBrand> = new Set([
   'kimi'
 ])
 
-/** Whether a brand runs on the in-process HTTP-agentic runtime. */
 export function isHttpAgenticBrand(brand: AgentBrand | undefined): boolean {
   return !!brand && HTTP_AGENTIC_BRANDS.has(brand)
 }

@@ -64,16 +64,9 @@
 
 <script setup lang="ts">
 /**
- * Go-to-line prompt, as a widget rather than a dialog.
- *
- * A modal is the wrong weight for this: it dims the document you are trying to
- * navigate and blocks the rest of the app for what is a one-field jump. This
- * floats at the top of the editor like the find widget, and previews as you
- * type — each keystroke scrolls the target into view without moving the caret,
- * so dismissing puts the scroll position back exactly as it was and only Enter
- * actually commits.
- *
- * Centred rather than right-aligned so it never collides with the find widget.
+ * Go-to-line prompt as a widget, not a dialog: a modal would dim the document being navigated. It
+ * previews as you type without moving the caret, so dismissing restores the scroll position and
+ * only Enter commits. Centred so it never collides with the find widget.
  */
 
 import { computed, nextTick, ref, watch } from 'vue'

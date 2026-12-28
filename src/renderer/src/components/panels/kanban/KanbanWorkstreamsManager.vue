@@ -3,7 +3,6 @@
     class="flex flex-1 min-h-0 flex-col overflow-hidden"
     data-kanban-workstreams-manager
   >
-    <!-- Sub-bar: search + aggregate stats on the left, actions on the right -->
     <div
       class="flex flex-wrap items-center justify-between gap-2 border-b border-default bg-elevated/30 px-4 py-1.5 shrink-0"
     >
@@ -56,10 +55,8 @@
       </div>
     </div>
 
-    <!-- Scrollable canvas -->
     <div class="flex-1 min-h-0 overflow-y-auto p-4">
       <div class="mx-auto flex max-w-5xl flex-col gap-4">
-        <!-- Inline Create / Edit form -->
         <UCard
           v-if="formMode !== null"
           variant="soft"
@@ -91,7 +88,6 @@
           />
         </UCard>
 
-        <!-- Empty states -->
         <div
           v-if="workstreams.length === 0 && formMode === null"
           class="mx-auto flex max-w-md flex-col items-center justify-center py-16 text-center"
@@ -123,7 +119,6 @@
           No {{ pluralLower }} match “{{ query.trim() }}”.
         </p>
 
-        <!-- Workstreams list -->
         <div
           v-else
           class="grid grid-cols-1 gap-3"
@@ -136,7 +131,6 @@
             :data-kanban-workstream-card="row.ws.tag"
           >
             <div class="flex flex-col gap-3">
-              <!-- Top row: identity + actions -->
               <div class="flex flex-wrap items-start justify-between gap-2">
                 <div class="flex items-center gap-2 min-w-0 flex-1">
                   <span
@@ -254,7 +248,6 @@
                 </div>
               </div>
 
-              <!-- Description snippet -->
               <p
                 v-if="row.ws.description"
                 class="type-supporting text-muted line-clamp-2"
@@ -262,7 +255,6 @@
                 {{ row.ws.description }}
               </p>
 
-              <!-- Progress bar -->
               <div class="flex items-center gap-3">
                 <UProgress
                   :model-value="row.done"
@@ -279,7 +271,6 @@
                 </span>
               </div>
 
-              <!-- Metadata pills: Spec, Branch, Ticket + Drift, Depends on -->
               <div class="flex flex-wrap items-center gap-1.5">
                 <UButton
                   v-if="row.ws.spec"
@@ -313,7 +304,7 @@
                   variant="outline"
                   size="sm"
                   :label="row.ws.ticket?.key ?? row.ws.ticketKey"
-                  class="font-mono"
+                  class="tabular-nums"
                 />
                 <UButton
                   v-if="row.ws.ticket?.hasDrift"
@@ -335,7 +326,7 @@
                   @click="kanban.requestImportTicketModal(row.ws.tag)"
                 />
                 <template v-if="row.ws.dependsOn?.length">
-                  <span class="type-micro text-dimmed ml-1">Depends on:</span>
+                  <span class="type-supporting text-muted ml-1">Depends on:</span>
                   <UBadge
                     v-for="depTag in row.ws.dependsOn"
                     :key="depTag"
@@ -347,7 +338,6 @@
                 </template>
               </div>
 
-              <!-- Clickable stage counts -->
               <div
                 v-if="row.stages.length > 0"
                 class="flex flex-wrap items-center gap-1 pt-1 border-t border-default/60"

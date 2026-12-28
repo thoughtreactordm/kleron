@@ -1,13 +1,7 @@
 /**
- * Google's `agy acp` server as Kleron sees it: the argv, the three sign-ins,
- * the subscription gate, the in-band error mapping, model/mode selection from
- * `configOptions`, and the one-shot handshake (`initialize` → `authenticate`
- * → `session/new`). Built on the shared ACP plumbing (`../acp/acpProcess`).
- * The delegate runner and the model catalog use the handshake; the chat
- * (`agyChat.ts`, WS40-5) runs the same steps inside `AcpChatSession`.
- *
- * Contract: wiki `spike-agy-acp-probe` (agy 1.5.18). Electron-free so vitest
- * reaches it; settings and secrets come in through `AgyApiSignIn`.
+ * Google's `agy acp` server as Kleron sees it: argv, sign-ins, subscription gate, error mapping,
+ * model and mode selection, and the one-shot handshake. Electron-free; secrets arrive through
+ * `AgyApiSignIn`. Contract: wiki `spike-agy-acp-probe` (agy 1.5.18).
  */
 import {
   client,
@@ -37,18 +31,16 @@ export const AGY_ACP_ARGV = ['acp', '--disable-telemetry']
 export type AgyApiSignIn = { kind: 'api-key'; apiKey: string } | { kind: 'vertex' }
 
 /**
- * Every way Kleron starts `agy acp`. `google` is the user's own Google sign-in
- * (a subscription), which `agy` owns: Kleron asks agy to use it
- * (`authenticate` with `oauth-personal`) but never sees a token. Chat only,
- * never a delegate.
+ * Every way Kleron starts `agy acp`. `google` is the user's own Google sign-in (a subscription),
+ * which `agy` owns: Kleron asks agy to use it (`authenticate` with `oauth-personal`) but never
+ * sees a token. Familiars never run on it.
  */
 export type AgySignIn = { kind: 'google' } | AgyApiSignIn
 
 /**
- * The `authenticate` method for a sign-in. agy 1.5.18 answers `session/new`
- * with "Authentication required" on a Google sign-in until the client picks
- * `oauth-personal`, which signs in from agy's stored login with no browser
- * (checked 2026-11-27, WS40-12).
+ * The `authenticate` method for a sign-in. agy 1.5.18 answers `session/new` with "Authentication
+ * required" on a Google sign-in until the client picks `oauth-personal`, which signs in from agy's
+ * stored login with no browser (checked 2026-11-27).
  */
 export function agyAuthMethodId(
   signIn: AgySignIn
@@ -97,10 +89,9 @@ export interface AgyTier {
 }
 
 /**
- * The subscription a `session/new` / `session/load` result says it is on, or
- * null when it is on an API key or Vertex. The field is absent on a key; any
- * value at all means a Google subscription (the probe saw
- * `{ name: "Google AI Pro", id: "g1-pro-tier" }`).
+ * The subscription a `session/new` or `session/load` result says it is on, or null on an API key
+ * or Vertex. The field is absent on a key; any value at all means a Google subscription (the probe
+ * saw `{ name: "Google AI Pro", id: "g1-pro-tier" }`).
  */
 export function agySubscriptionTier(result: unknown): AgyTier | null {
   const meta = (result as { _meta?: { antigravity?: { tier?: unknown } } } | null)?._meta
@@ -249,10 +240,9 @@ export function agySplitModelId(
 }
 
 /**
- * The session mode for a delegate: `plan` when it may not write, `accept-edits`
- * when it may. agy has no `auto` mode on a key (the probe saw `default`,
- * `accept-edits`, `plan`); a mode the session doesn't offer falls back to
- * `default`. Shell commands ask permission in every one of these.
+ * The delegate's session mode: `plan` when it may not write, `accept-edits` when it may. agy has
+ * no `auto` mode on a key (the probe saw `default`, `accept-edits`, `plan`); an unoffered mode
+ * falls back to `default`. Shell commands ask permission in every mode.
  */
 export function agyDelegateMode(
   writable: boolean,
@@ -468,12 +458,9 @@ async function openAgy(
 }
 
 /**
- * Sign `agy` in (`authenticate`): with the key or Vertex, or on Google from
- * agy's own stored login. Checks this agy offers the method first; an agy
- * that doesn't offer `oauth-personal` is left to its own Google sign-in, as
- * before. Throws `AgyStartError` with the remedy, including when agy takes
- * longer than {@link AGY_AUTHENTICATE_TIMEOUT_MS}. `step` runs the request
- * (racing the child's exit, in the caller's way).
+ * Sign `agy` in (`authenticate`) with the key, Vertex, or agy's stored Google login. Checks the
+ * method is offered first; an agy without `oauth-personal` is left to its own sign-in. Throws
+ * `AgyStartError` with the remedy, including on timeout past {@link AGY_AUTHENTICATE_TIMEOUT_MS}.
  */
 export async function agyAuthenticate(
   signIn: AgySignIn,
@@ -515,10 +502,9 @@ export async function agyAuthenticate(
 }
 
 /**
- * A `session/new` (or `session/load`) refused for want of a sign-in, as the
- * user can act on it; undefined for any other failure. ACP's
- * `auth_required` is -32000; agy's own wording is matched too, since the
- * probe could not produce a signed-out agy (its login lives in the keyring).
+ * A `session/new` or `session/load` refused for want of a sign-in, in a form the user can act on;
+ * undefined otherwise. ACP's `auth_required` is -32000; agy's own wording is matched too, since
+ * the probe could not produce a signed-out agy (its login is in the keyring).
  */
 export function describeAgySessionError(err: unknown, signIn: AgySignIn): string | undefined {
   const code = (err as { code?: unknown } | null)?.code

@@ -1,7 +1,3 @@
-/**
- * Shared tool-chip / tool-card UI helpers (icons, kanban/wiki deep-links).
- */
-
 import type { TailwindPaletteColor } from '@shared/uiColors'
 import { stripToolNamespace } from '@shared/chat/checklist'
 
@@ -114,7 +110,6 @@ export function toolCategory(toolName: string): ToolCategory {
   return 'other'
 }
 
-/** CSS color value for a tool's category hue (theme-aware `--ui-<palette>` var). */
 export function toolHue(toolName: string): string {
   const category = toolCategory(toolName)
   return category === 'other' ? 'var(--ui-text-muted)' : `var(--ui-${CATEGORY_COLOR[category]})`

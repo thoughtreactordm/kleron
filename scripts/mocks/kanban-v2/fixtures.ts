@@ -40,8 +40,6 @@ export const PRESETS: Record<string, CardProperty[]> = {
   Everything: PROPERTIES.map((p) => p.id)
 }
 
-// ── Ship track: the path from a card to merged code ───────────────────────────
-
 export type StepState = 'todo' | 'active' | 'done' | 'failed' | 'waiting'
 export type StepId = 'branch' | 'checks' | 'pr' | 'review' | 'merged'
 
@@ -60,8 +58,6 @@ export interface Track {
   branch?: string
   pr?: string
 }
-
-// ── Workstreams (lanes) ───────────────────────────────────────────────────────
 
 export interface Workstream {
   tag: string
@@ -86,8 +82,6 @@ export const WORKSTREAMS: Workstream[] = [
   },
   { tag: 'WS52', name: 'Timesheet', color: 'emerald' }
 ]
-
-// ── Cards ────────────────────────────────────────────────────────────────────
 
 export type Assignee =
   { kind: 'familiar'; familiar: MockFamiliar } | { kind: 'agent'; name: string } | { kind: 'me' }
@@ -142,7 +136,6 @@ const s = (
 ): Record<StepId, StepState> => ({ branch, checks, pr, review, merged })
 
 export const CARDS: MockCard[] = [
-  // WS51 Review gate
   {
     id: 'WS51-4',
     title: 'Ask agent to review from the verdict bar',
@@ -216,7 +209,6 @@ export const CARDS: MockCard[] = [
     track: { steps: s('done', 'done', 'done', 'done', 'done'), now: 'Merged 2d ago', pr: '#401' }
   },
 
-  // WS50 Jira intake
   {
     id: 'WS50-14',
     title: 'Pull the sub-task assignee into the ticket view',
@@ -282,7 +274,6 @@ export const CARDS: MockCard[] = [
     track: { steps: s('done', 'done', 'done', 'done', 'done'), now: 'Merged 4d ago', pr: '#398' }
   },
 
-  // WS52 Timesheet
   {
     id: 'WS52-4',
     title: 'Timesheet rounding rules',
@@ -308,7 +299,6 @@ export const CARDS: MockCard[] = [
     }
   },
 
-  // No workstream
   {
     id: 'K-31',
     title: 'Fix priority hidden on cards without labels',

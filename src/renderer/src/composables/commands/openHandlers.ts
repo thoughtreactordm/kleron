@@ -1,7 +1,6 @@
-// Main-process `kleron:open-*` broadcasts (fired by the Kleron MCP tools when
-// a live agent asks to surface something) bridged into the renderer's own open
-// flows. Registered once at boot by `registerAppCommands`; the listeners live
-// for the app's lifetime (App.vue is the root), so no teardown is wired.
+// Bridges main-process `kleron:open-*` broadcasts, fired by the Kleron MCP tools when a live agent
+// asks to surface something, into the renderer's open flows. Registered once at boot by
+// `registerAppCommands`; the listeners live for the app's lifetime, so no teardown is wired.
 
 import { useAppStore } from '../../stores/app'
 import { notifyClaimRefused } from '../../utils/notifyClaimRefused'
@@ -9,21 +8,9 @@ import { invalidateArtifactExistence, useArtifactPanel } from '../useArtifactPan
 import { useWikiPanel } from '../useWikiPanel'
 import { useWikiIndex } from '../useWikiIndex'
 
-// ---------------------------------------------------------------------------
-// kleron:open-doc / kleron:open-card → WikiPanel navigation (B3)
-// ---------------------------------------------------------------------------
-// Bridges the main-process MCP broadcasts
-// (`kleron:open-doc` { path } / `kleron:open-card` { taskId }, fired by
-// KleronMcpService when a live agent asks to surface a doc/card) into the
-// renderer WikiPanel:
-//   - open-doc:  `kleron_open_doc` documents its `path` as a vault-relative
-//                doc name ("about-page-direction"), so resolve that against the
-//                space's wiki. An absolute path still opens directly.
-//   - open-card: resolve the taskId → its board `.md` path, then open it.
-//
-// The preload bridge methods `onKleronOpenDoc` / `onKleronOpenCard` mirror the
-// `onWikiChanged` / `onKanbanChanged` pattern.
-// ---------------------------------------------------------------------------
+// `kleron:open-doc` { path } takes a vault-relative doc name, resolved against the space's wiki;
+// an absolute path opens directly. `kleron:open-card` { taskId } resolves to the card's board
+// `.md` path, then opens it.
 
 export function useWikiOpenHandlers(): void {
   const { openWiki, openDoc } = useWikiPanel()
@@ -63,13 +50,9 @@ function isAbsolutePath(path: string): boolean {
   return path.startsWith('/') || /^[a-zA-Z]:[\\/]/.test(path) || path.startsWith('\\\\')
 }
 
-// ---------------------------------------------------------------------------
-// kleron:open-artifact → ArtifactPanel navigation (WS14-3)
-// ---------------------------------------------------------------------------
-// Fired by the `kleron_create_artifact` tool / `create_artifact` marker verb:
-// every publish opens the artifact's panel, and a re-publish of a known id
-// refreshes and refocuses the panel already showing it.
-// ---------------------------------------------------------------------------
+// Fired by the `kleron_create_artifact` tool / `create_artifact` marker verb: every publish opens
+// the artifact's panel, and a re-publish of a known id refreshes and refocuses the panel already
+// showing it.
 
 export function useArtifactOpenHandlers(): void {
   const { openArtifact } = useArtifactPanel()
@@ -82,15 +65,9 @@ export function useArtifactOpenHandlers(): void {
   })
 }
 
-// ---------------------------------------------------------------------------
-// kleron:open-project → app store openProject (WS4-3)
-// ---------------------------------------------------------------------------
-// Fired by the kleron_open_project / kleron_create_project tools with
-// { path, name }. Goes through the canonical project-open flow so the
-// agent-driven open behaves exactly like a user picking the folder: space:open,
-// recent-projects bookkeeping, and the space lifecycle hooks all run through
-// useAppStore.openProject.
-// ---------------------------------------------------------------------------
+// Fired by the `kleron_open_project` / `kleron_create_project` tools with { path, name }. It goes
+// through `useAppStore.openProject`, so an agent-driven open behaves exactly like a user picking
+// the folder: space:open, recent-projects bookkeeping and the space lifecycle hooks all run.
 
 export function useProjectOpenHandler(): void {
   const appStore = useAppStore()

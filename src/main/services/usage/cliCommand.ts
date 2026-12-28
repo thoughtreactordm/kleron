@@ -1,9 +1,6 @@
-// cliCommand.ts — run a vendor CLI's own read-only command for plan usage.
-//
-// The fetchers that follow the provider terms audit's design rule (launch the
-// vendor's unmodified binary and let it own authentication) all do the same
-// thing: spawn the CLI with a short argv from a dedicated temp directory,
-// under a timeout, and read what it prints. Kleron never sees a token.
+// Runs a vendor CLI's own read-only command for plan usage: a short argv from a dedicated temp
+// directory, under a timeout. Kleron never sees a token; the vendor's unmodified binary owns
+// authentication.
 
 import { execFile } from '../../platform/process'
 import { mkdir } from 'node:fs/promises'
@@ -70,7 +67,6 @@ export async function runCliCommand(
   })
 }
 
-/** A runner bound to one CLI and its options, for a fetcher's default. */
 export function cliRunner(command: string, options: CliCommandOptions): CliCommandRunner {
   return (argv) => runCliCommand(command, argv, options)
 }
@@ -82,7 +78,6 @@ export function parseCliJson(stdout: string): unknown {
   try {
     return JSON.parse(text)
   } catch {
-    // stdout is not a single JSON document: fall back to scanning for a JSON line
     for (const line of text.split('\n').reverse()) {
       try {
         return JSON.parse(line)

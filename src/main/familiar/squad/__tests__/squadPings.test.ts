@@ -1,5 +1,4 @@
-// squadPings.test.ts — WS37-25 & WS52-5 (SH8): the squad's ntfy pings follow
-// one event set, with only "needs you" on by default (U32), none while Kleron
+// Squad ntfy pings follow one event set, with only "needs you" on by default, none while Kleron
 // has focus, and 4s burst coalescing per (familiar, spaceId).
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'

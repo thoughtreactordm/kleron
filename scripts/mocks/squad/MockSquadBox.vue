@@ -11,7 +11,6 @@
       <span class="type-micro text-dimmed">2 of 10 on · 1 of 2 working</span>
     </div>
 
-    <!-- The roster, one line per Familiar -->
     <ul class="flex flex-col gap-1.5">
       <li
         v-for="r in roster"
@@ -28,7 +27,6 @@
       </li>
     </ul>
 
-    <!-- What's scheduled next -->
     <div class="type-supporting flex items-center gap-2 text-toned">
       <UIcon
         name="i-tabler-calendar-clock"
@@ -37,7 +35,6 @@
       <span class="min-w-0 truncate">Next: Cid's morning pass, tomorrow 09:00</span>
     </div>
 
-    <!-- The meters from round 1 -->
     <div class="flex flex-col gap-1 text-sm">
       <div class="flex justify-between">
         <span class="text-muted">Allowance this week</span
@@ -60,7 +57,6 @@
       />
     </div>
 
-    <!-- One switch to stop everything -->
     <div class="flex items-center gap-1.5 border-t border-default pt-2">
       <UButton
         icon="i-tabler-player-pause"

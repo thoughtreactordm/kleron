@@ -1,11 +1,6 @@
-// ---------------------------------------------------------------------------
-// SpeechService — main-process speech orchestration (TTS now, STT in Phase 2)
-// ---------------------------------------------------------------------------
-//
-// Holds the provider registry and routes IPC requests to the right provider.
-// The `system` provider is renderer-only and never reaches here. Temp audio
-// files live under os.tmpdir()/kleron-speech and are swept on startup,
-// mirroring the screenshot-temp cleanup in main/index.ts.
+// Main-process speech orchestration. Holds the provider registry and routes IPC requests to the
+// right provider. The `system` provider is renderer-only and never reaches here. Temp audio lives
+// under `os.tmpdir()/kleron-speech`, swept on startup.
 
 import fs from 'fs'
 import os from 'os'

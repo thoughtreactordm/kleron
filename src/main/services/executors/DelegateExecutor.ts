@@ -1,9 +1,5 @@
-// =============================================================================
-// DelegateExecutor — cheap one-shot steps on the delegate queue (LM-08).
-// =============================================================================
-// Routes low-cost executions through the existing DelegateJobService queue
-// (start / await / status / cancel).
-// =============================================================================
+// Runs cheap one-shot steps through the existing DelegateJobService queue (start, await, status,
+// cancel).
 
 import { ulid } from 'ulid'
 import type {
@@ -327,7 +323,6 @@ export class DelegateExecutor implements Executor {
       return { handleId: handle.id, status: 'failed', error: `Unknown handle: ${handle.id}` }
     }
 
-    // While still running, refresh from the live job snapshot when available.
     if (state.status.status === 'running' && state.jobId) {
       const snap = this.jobs.status(state.conversationId, state.jobId)
       if (snap && !Array.isArray(snap)) {

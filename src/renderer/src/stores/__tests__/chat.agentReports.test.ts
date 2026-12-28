@@ -3,10 +3,8 @@ import type { ConversationSummary } from '@shared/chatDb'
 import { setupHarness, streamTerminal, type ApiMock } from './_harness'
 import { useChatStore } from '../chat'
 
-// ---------------------------------------------------------------------------
-// Agent-reported conversation facts (WS28-5): an agent-generated title and the
-// model/mode the agent says it switched to. Brand-neutral by contract.
-// ---------------------------------------------------------------------------
+// Agent-reported conversation facts: an agent-generated title and the model or mode the agent says
+// it switched to. Brand-neutral by contract.
 
 function conversation(id: string, extra: Partial<ConversationSummary> = {}): ConversationSummary {
   return {

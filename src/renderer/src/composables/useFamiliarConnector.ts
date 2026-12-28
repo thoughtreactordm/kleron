@@ -22,8 +22,8 @@ const STATE_VIEW: Record<FamiliarConnectorStatus['state'], { dot: StatusDotState
   }
 
 /**
- * The Discord row's and page's status (SQ6): Off while the switch or Familiars are off,
- * else the connection's state, with the bot and the pairing (or what went wrong) as detail.
+ * The Discord row's and page's status: Off while the switch or Familiars are off, else the
+ * connection's state, with the bot and the pairing (or what went wrong) as detail.
  */
 export function connectorStatus(
   chat: FamiliarConnectorStatus | null,
@@ -49,9 +49,8 @@ export interface FamiliarConnector {
 }
 
 /**
- * The squad chat app's live status (spec-familiar-squad §8, U30), read once per Squad tab
- * so the Discord row and its page agree. Polls while it's connecting or a pairing code is
- * open, since neither broadcasts.
+ * The squad chat app's live status, read once per Squad tab so the Discord row and its page agree.
+ * Polls while it's connecting or a pairing code is open, since neither broadcasts.
  */
 export function useFamiliarConnector(): FamiliarConnector {
   const settingsStore = useSettingsStore()

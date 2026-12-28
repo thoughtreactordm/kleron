@@ -14,9 +14,8 @@ export interface FamiliarDrop {
 }
 
 /**
- * Drop a kanban card on a Familiar to hand it over (spec-familiar-squad R9):
- * its strip tile, or its row in the Hub's Squad box. Bind the handlers on the
- * target and light it up while `over`.
+ * Drop a kanban card on a Familiar to hand it over: its strip tile, or its row in the Hub's Squad
+ * box. Bind the handlers on the target and light it up while `over`.
  */
 export function useFamiliarDrop(familiar: () => SquadRosterEntry): FamiliarDrop {
   const squadBoard = useSquadBoardStore()

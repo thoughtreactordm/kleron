@@ -1,8 +1,7 @@
 /**
- * Kleron tool call → rich chat widget spec. Pure, so every widget family plugs
- * into one seam: `ChatToolCard` asks for a spec, `KleronToolWidget.vue` renders
- * it, and the raw result stays behind a toggle. Widgets read live store data;
- * the spec only says which object, plus the payload as a fallback snapshot.
+ * Maps a Kleron tool call to a rich chat widget spec. `KleronToolWidget.vue` renders the spec, and
+ * the raw result stays behind a toggle. Widgets read live store data, so the spec names the object
+ * and carries the payload only as a fallback snapshot.
  */
 
 import type { SquadRouteOutcome } from '@shared/familiar/squadThread'
@@ -182,7 +181,7 @@ export type WidgetSpec =
       kind: 'dispatch'
       /** The chat `kleron_space_dispatch` started in the space. */
       chatId: string
-      /** Its space; results from before WS35-25 carry only the name. */
+      /** Its space; results from before the space id was added carry only the name. */
       spaceId?: string
       space?: string
       /** The prompt it was sent. */
@@ -190,7 +189,7 @@ export type WidgetSpec =
     }
   | {
       kind: 'handoff'
-      /** The card `kleron_squad_file_card` filed into Agent To Do (R32). */
+      /** The card `kleron_squad_file_card` filed into Agent To Do. */
       taskId: string
       /** Its workstream id, e.g. `WS9-8`. */
       ref?: string
@@ -198,7 +197,7 @@ export type WidgetSpec =
     }
   | {
       kind: 'handback'
-      /** The ask `kleron_squad_ask` filed into Needs you (§6.2, R14). */
+      /** The ask `kleron_squad_ask` filed into Needs you. */
       askId: string
       askKind: 'post' | 'delete' | 'spend' | 'stuck'
       /** Where it posts, what it deletes, or why it spends: the line's subject. */
@@ -206,7 +205,7 @@ export type WidgetSpec =
     }
   | {
       kind: 'squad-route'
-      /** A message `kleron_squad_message` passed to the squad, and where it went (R12). */
+      /** A message `kleron_squad_message` passed to the squad, and where it went. */
       text: string
       outcome: SquadRouteOutcome
     }
@@ -599,7 +598,7 @@ function resolveHandoff(payload: unknown): WidgetSpec | null {
 const ASK_FILED = /^Filed for the owner \(ask ([^)\s]+)\)/
 const HANDBACK_KINDS = new Set(['post', 'delete', 'spend', 'stuck'])
 
-/** `squad_ask`: the hand-back it filed, which the line follows into Needs you (WS37-13). */
+/** `squad_ask`: the hand-back it filed, which the line follows into Needs you. */
 function resolveHandback(
   text: string,
   toolInput: Record<string, unknown> | undefined
@@ -679,10 +678,9 @@ export function docExcerpt(body: string, title?: string): string {
 }
 
 /**
- * Resolve a finished, non-error Kleron tool call to a widget, or null when it
- * has none. A clipped result still resolves: `get_card` with a long body from
- * the input's taskId or the first `"taskId"` in the text, a long list from
- * every `"taskId"` in it — the store has the rest.
+ * Resolves a finished, non-error Kleron tool call to a widget, or null. A clipped result still
+ * resolves from the input's taskId, the first taskId in the text, or every taskId in a clipped
+ * list, since the store has the rest.
  */
 export function resolveKleronWidget(
   toolName: string,

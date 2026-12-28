@@ -1,24 +1,13 @@
-// =============================================================================
-// previewSnapshot — a pruned, text-legible accessibility tree (WS18-3).
-// =============================================================================
-// The perception path for vision-less local models, and the reason the
-// screenshot tool can stay uncurated: a Codex/Ollama agent that can't see a PNG
-// can still read "button 'Save'" and "textbox 'Email' = ''" out of the a11y
-// tree. Built from CDP's Accessibility domain — the full tree by default, a
-// subtree when a selector is given.
-//
-// The raw AX tree is a flat node list joined by childIds and thick with ignored
-// wrapper nodes; this renders it as an indented outline, dropping ignored nodes
-// (promoting their children) and capping the node count so a large app can't
-// return a novel.
-// =============================================================================
+// Accessibility-tree snapshot for vision-less local models, which cannot see a PNG: CDP's
+// Accessibility domain rendered as an indented outline. Full tree by default, a subtree when a
+// selector is given. Ignored nodes are dropped with their children promoted; output is capped at
+// MAX_NODES.
 
 import { getPreviewSessionManager } from './PreviewSessionManager'
 
 const CDP_TIMEOUT_MS = 10_000
 /** Rendered-line ceiling — a large app's tree must not blow the tool result. */
 const MAX_NODES = 400
-/** Per-node name/value budget. */
 const MAX_LABEL_CHARS = 120
 
 export interface PreviewSnapshotResult {
@@ -92,7 +81,6 @@ export async function capturePreviewSnapshot(
       fetchRelatives: true
     })
     nodes = res.nodes ?? []
-    // The subtree's root is the node bound to our element; render from there.
     rootId = nodes.find((n) => n.backendDOMNodeId === describe.backendNodeId)?.nodeId
   } else {
     const res = await send<{ nodes: AxNode[] }>('Accessibility.getFullAXTree')

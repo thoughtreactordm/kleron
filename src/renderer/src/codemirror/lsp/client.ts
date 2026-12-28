@@ -1,24 +1,7 @@
 /**
- * The CodeMirror side of the language-server bridge.
- *
- * Three pieces, installed from two different places:
- *
- *   - `lspExtensions(info)` — document sync and diagnostics, installed by
- *     `createEditor` for any editor that has a path. A code tab and the wiki
- *     editor therefore get language support without either of them knowing
- *     that LSP exists.
- *   - `lspCompletionSource` and `lspInteractionExtensions` — added by
- *     `settingsExtensions`, because that is where the settings they answer to
- *     already live and where the compartment that reconfigures them sits. Both
- *     no-op in a view with no `lspDocument` facet (diff panes, previews), so
- *     they are safe to install everywhere.
- *
- * Why sync is debounced but requests are not: `didChange` is chatter — the
- * server only needs to know eventually, and one message per keystroke would
- * have tsserver reparsing on every character. A *request* is the user waiting,
- * and it carries the whole document with it, so the main process syncs before
- * dispatching and a completion fired mid-debounce is still answered against
- * what is on screen.
+ * Language-server bridge. `lspExtensions` syncs documents and diagnostics for file-backed editors.
+ * Sync is debounced, but requests are not: the main process syncs first, so a completion fired
+ * mid-debounce matches what is on screen.
  */
 
 import type { CompletionResult, CompletionSource } from '@codemirror/autocomplete'
@@ -58,32 +41,16 @@ import {
   toCompletion
 } from './protocol'
 
-// ---------------------------------------------------------------------------
-// Which languages have a server
-// ---------------------------------------------------------------------------
-
 /**
- * True when language servers are on *and* some server claims this language.
- *
- * "Some server claims it" is asked of the main-process registry
- * (`isLspCapableLanguage`), not a table here: which languages are served is the
- * registry's to know, and per-server enablement (`editor.lsp.disabled`) is
- * enforced there too — a server switched off simply stops spawning. This gate is
- * only the coarse "is a document worth opening?" question, so a language with no
- * server at all never costs an IPC round trip whose only answer is `unavailable`.
- *
- * Both reads are reactive: flipping `editor.lsp.enabled`, or the registry
- * answering after startup, re-runs the callers that watch this.
+ * True when language servers are on and the main-process registry says some server claims this
+ * language. Per-server switches are enforced there, not here. Both reads are reactive, so flipping
+ * the setting or a late registry answer re-runs watchers.
  */
 export function lspEnabledForLanguage(languageId: string): boolean {
   const settings = useSettingsStore()
   if (!settings.get('editor.lsp.enabled')) return false
   return isLspCapableLanguage(languageId)
 }
-
-// ---------------------------------------------------------------------------
-// The document a view is editing
-// ---------------------------------------------------------------------------
 
 export interface LspDocumentInfo {
   /** Absolute path — the document's identity everywhere in the bridge. */
@@ -100,7 +67,6 @@ export const lspDocument = Facet.define<LspDocumentInfo, LspDocumentInfo | null>
   combine: (values) => values[0] ?? null
 })
 
-/** The view's document, framed for the wire at its current version. */
 function snapshot(view: EditorView, info: LspDocumentInfo): LspTextDocument {
   return textDocument(
     info.path,
@@ -109,10 +75,6 @@ function snapshot(view: EditorView, info: LspDocumentInfo): LspTextDocument {
     currentVersion(info.path)
   )
 }
-
-// ---------------------------------------------------------------------------
-// Document sync
-// ---------------------------------------------------------------------------
 
 class LspDocumentSync implements PluginValue {
   private readonly info: LspDocumentInfo | null
@@ -123,7 +85,6 @@ class LspDocumentSync implements PluginValue {
   private destroyed = false
   /** Last payload from the server, kept so the diagnostics toggle can restore it. */
   private received: LspDiagnostic[] = []
-  /** Diagnostics awaiting a dispatch, and whether a flush is already queued. */
   private pending: LspDiagnostic[] | null = null
   private flushQueued = false
 
@@ -211,12 +172,9 @@ class LspDocumentSync implements PluginValue {
   }
 
   /**
-   * Diagnostics reach this from three places — an IPC push, the sink's
-   * immediate replay inside this plugin's *constructor*, and a settings watcher
-   * — and none of them may dispatch synchronously, because CodeMirror forbids a
-   * dispatch during an update and a plugin is constructed inside one. Queueing
-   * to a microtask sidesteps that and coalesces a burst of publishes into a
-   * single transaction.
+   * Diagnostics arrive from an IPC push, the sink's replay inside this plugin's constructor, and a
+   * settings watcher. None may dispatch synchronously: CodeMirror forbids a dispatch during an
+   * update, and a plugin is constructed inside one. A microtask avoids that and coalesces bursts.
    */
   private queueDiagnostics(): void {
     this.pending = useSettingsStore().get('editor.lsp.diagnostics') ? this.received : []
@@ -238,21 +196,16 @@ class LspDocumentSync implements PluginValue {
 const documentSync = ViewPlugin.fromClass(LspDocumentSync)
 
 /**
- * Language-server support for one file-backed editor. Completion and hover are
- * deliberately not here — see the module header.
+ * Language-server support for one file-backed editor. Completion and hover are installed
+ * separately, by settingsExtensions.
  */
 export function lspExtensions(info: LspDocumentInfo): Extension {
   return [lspDocument.of(info), documentSync]
 }
 
-/** Tell the server the view's file was just written to disk. */
 export function notifyDocumentSaved(view: EditorView): void {
   view.plugin(documentSync)?.notifySaved()
 }
-
-// ---------------------------------------------------------------------------
-// Completion
-// ---------------------------------------------------------------------------
 
 /** The identifier being typed, which is also the range a completion replaces. */
 const WORD_BEFORE = /[\w$]+/
@@ -260,14 +213,9 @@ const WORD_BEFORE = /[\w$]+/
 const WORD = /[\w$]*/
 
 /**
- * Completions from the language server.
- *
- * Trigger characters are what this source exists to handle. CodeMirror has no
- * notion of them — a source decides for itself whether a position is
- * interesting — so `editor.suggestOnTriggerCharacters` is honoured *here*,
- * against the character list the server advertised at initialize. CodeMirror
- * re-queries on any typed input, so a bare `.` does reach us; without this
- * branch it would produce nothing until a letter followed it.
+ * Completions from the language server. CodeMirror has no trigger-character notion, so
+ * editor.suggestOnTriggerCharacters is honoured here against the characters the server advertised
+ * at initialize. Without that, a bare dot would produce nothing until a letter followed it.
  */
 export const lspCompletionSource: CompletionSource = async (context) => {
   const info = context.state.facet(lspDocument)
@@ -313,16 +261,9 @@ function snapshotOf(text: string, info: LspDocumentInfo): LspTextDocument {
 }
 
 /**
- * Lay a server's hover/documentation markdown out in three regions.
- *
- * The signature goes in its own block so it can be highlighted and pinned to
- * the top; the provenance link becomes a quiet footer instead of the longest
- * sentence in the tooltip. A payload with neither — plain prose — collapses to
- * a single body region, so nothing gains chrome it did not ask for.
- *
- * `renderMarkdownPlain` escapes HTML (`html: false`), which matters more here
- * than elsewhere: this text comes from doc comments in project files, and it is
- * being assigned to `innerHTML`.
+ * Lays hover markdown out in three regions: the signature (highlighted, pinned to the top), the
+ * prose, and a quiet provenance footer. Plain prose collapses to one body region. The text comes
+ * from project files and goes to innerHTML, so renderMarkdownPlain must escape HTML.
  */
 function renderSections(markdown: string, languageId: string | null, className: string): Node {
   const dom = document.createElement('div')
@@ -353,10 +294,9 @@ function renderSections(markdown: string, languageId: string | null, className: 
 }
 
 /**
- * The "Defined in res://…" footer, built by hand rather than rendered.
- *
- * `textContent` throughout — the label is a path out of a project file, and it
- * is the one part of the tooltip not already escaped by the markdown renderer.
+ * The Defined-in footer is built by hand with textContent throughout, not rendered. The label is a
+ * path from a project file, and it is the one part of the tooltip the markdown renderer does not
+ * escape.
  */
 function renderOrigin(origin: HoverOrigin): HTMLElement {
   const el = document.createElement('div')
@@ -395,16 +335,9 @@ function renderDocumentation(markdown: string, languageId: string | null): Node 
   return renderSections(markdown, languageId, 'cm-lspDocumentation')
 }
 
-// ---------------------------------------------------------------------------
-// Hover
-// ---------------------------------------------------------------------------
-
 /**
- * Hover documentation, opening after `hoverTime` ms.
- *
- * Both `editor.hover.enabled` — the general "do tooltips at all" switch, which
- * predates LSP — and `editor.lsp.hover` have to be on. The first is about the
- * interaction, the second about who answers it.
+ * Hover documentation, shown after hoverTime ms. Needs both editor.hover.enabled, the general
+ * tooltip switch that predates LSP, and editor.lsp.hover, which decides who answers.
  */
 export function lspHoverExtension(hoverTime: number): Extension {
   return hoverTooltip(
@@ -442,12 +375,9 @@ export function lspHoverExtension(hoverTime: number): Extension {
 }
 
 /**
- * Layout for the two DOM surfaces this module builds by hand.
- *
- * Colours are deliberately absent: both sit inside `.cm-tooltip`, which
- * `theme/chrome.ts` already paints, and the code blocks carry Shiki's own
- * inline colours. What is left is containment — an unbounded hover over a
- * generic-heavy signature will happily grow wider than the window.
+ * Layout for the two hand-built DOM surfaces. Colours come from theme/chrome.ts and Shiki's inline
+ * colours, so only containment is set here: an unbounded hover over a generic-heavy signature can
+ * grow wider than the window.
  */
 const lspSurfaceTheme = EditorView.theme({
   '.cm-tooltip-lspHover, .cm-lspDocumentation': {

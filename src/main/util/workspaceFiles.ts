@@ -1,7 +1,6 @@
-// util/workspaceFiles.ts — Kleron-owned files placed in a run's working
-// directory for the length of the run (agy's `.agents/hooks.json`, WS40-9).
-// Hidden from git through `.git/info/exclude`, never clobbering the user's own
-// files, and removed again when the run ends. Electron-free.
+// Kleron-owned files placed in a run's working directory for the length of the run (agy's
+// `.agents/hooks.json`). Hidden from git through `.git/info/exclude`, never clobbering the user's
+// own files, and removed when the run ends. Electron-free.
 
 import { execFile } from '../platform/process'
 import { promises as fs } from 'fs'
@@ -60,7 +59,6 @@ export async function excludeFromGit(cwd: string, entry: string): Promise<void> 
   await fs.appendFile(excludePath, `${sep}${entry}\n`, 'utf-8')
 }
 
-/** True when `cwd` sits inside a git work tree. */
 export async function isGitRepo(cwd: string): Promise<boolean> {
   try {
     const { stdout } = await execFileAsync('git', ['rev-parse', '--is-inside-work-tree'], { cwd })
@@ -102,10 +100,8 @@ async function gitRepoPrefix(cwd: string): Promise<string> {
 }
 
 /**
- * Apply the chosen local-board git exclude rules inside `cwd`.
- * - `'tracked'` or outside a git repo: no-op, returns `[]`.
- * - `'exclude'`: writes to `.git/info/exclude` via {@link excludeFromGit}.
- * - `'gitignore'`: writes to `<cwd>/.gitignore` via {@link appendToGitignore}.
+ * Applies the local-board exclude rules in `cwd`. `'tracked'` or a non-repo is a no-op returning
+ * `[]`; `'exclude'` writes `.git/info/exclude` and `'gitignore'` writes `<cwd>/.gitignore`.
  */
 export async function applyBoardGitExclude(
   cwd: string,
@@ -132,7 +128,6 @@ export async function applyBoardGitExclude(
   return excludeEntries
 }
 
-/** List repo-relative Kanban board paths currently tracked by git (`git ls-files`). */
 export async function listTrackedBoardFiles(cwd: string): Promise<string[]> {
   try {
     const { stdout } = await execFileAsync(
@@ -176,8 +171,8 @@ async function detectBoardExcludeSource(cwd: string): Promise<KanbanLocalExclude
     if (!line) continue
     const tabIdx = line.indexOf('\t')
     const meta = tabIdx >= 0 ? line.slice(0, tabIdx) : line
-    // Format: `<source>:<linenum>:<pattern>` — pattern starts after the 2nd colon from the right?
-    // Windows paths can contain `C:\`, so match `:<digits>:` to split source and pattern cleanly.
+    // Format: `<source>:<linenum>:<pattern>`. Windows paths can contain `C:\`, so split on the
+    // `:<digits>:` group rather than on colons.
     const match = /^(.*):(\d+):(.*)$/.exec(meta)
     if (!match) continue
     const [, source, , pattern] = match
@@ -188,10 +183,6 @@ async function detectBoardExcludeSource(cwd: string): Promise<KanbanLocalExclude
   return sawGitignore ? 'gitignore' : null
 }
 
-/**
- * Inspect `cwd` for git repository status, currently tracked board files, and
- * which exclude mechanism (if any) ignores board files.
- */
 export async function probeKanbanGitStatus(cwd: string): Promise<{
   inGitRepo: boolean
   trackedFiles: string[]
@@ -208,11 +199,9 @@ export async function probeKanbanGitStatus(cwd: string): Promise<{
 }
 
 /**
- * Opt an existing repo's Kanban board into local-only storage:
- * 1. Runs `git rm --cached` on any currently tracked board paths (files stay intact on disk).
- * 2. Writes the exclude rules to `.git/info/exclude` or `.gitignore`.
- *
- * Only ever invoked on explicit user confirmation.
+ * Moves an existing repo's board to local-only storage: runs `git rm --cached` on tracked board
+ * paths (files stay on disk), then writes the exclude rules. Only ever invoked on explicit user
+ * confirmation.
  */
 export async function migrateBoardToLocal(
   cwd: string,
@@ -240,12 +229,9 @@ export async function migrateBoardToLocal(
 }
 
 /**
- * Write a recipe's workspace files into `cwd` and return their remover. A
- * file already there is replaced only when it is a leftover of an ended
- * Kleron run (it names `marker`); anything else is the user's and refuses the
- * run. A file a live run owns is shared when the content is the same and
- * refused when it differs. The last remover deletes a file only while it
- * still holds what was written, then its folder if that is empty.
+ * Writes workspace files into `cwd` and returns their remover. An existing file is replaced only
+ * if it names `marker`; any other is the user's and refuses the run. Live runs share a file when
+ * content matches, else refuse. The last remover deletes only unchanged files, then empty folders.
  */
 export async function placeWorkspaceFiles(
   cwd: string,

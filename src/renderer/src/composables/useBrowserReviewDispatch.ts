@@ -1,12 +1,6 @@
-// =============================================================================
-// Browser Review Tray Dispatch (WS66-4, BR6)
-// =============================================================================
-// One-click structured dispatch from the Browser Review Tray to:
-//   - Active Chat composer (prefills/appends formatted markdown bundle, pins
-//     keyframe image cards when present, opens/focuses Chat without sending)
-//   - New Kanban card (creates a card via `useKanbanStore().createCard`, with
-//     actionable toast to open the card or clear the tray)
-// =============================================================================
+// One-click dispatch from the Browser Review Tray to the active Chat composer (markdown prefilled
+// or appended, keyframe images pinned as cards, Chat focused but not sent) or to a new Kanban
+// card, with a toast to open it or clear the tray.
 
 import { nextTick } from 'vue'
 import type { ContextCard } from '@shared/contextCards'

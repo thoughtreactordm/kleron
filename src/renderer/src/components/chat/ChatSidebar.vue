@@ -4,7 +4,6 @@
     data-chat-sidebar
     :data-chat-sidebar-scope="scope"
   >
-    <!-- Header: title + New chat, New group, Close -->
     <div class="flex items-center justify-between gap-1 px-3 py-2 border-b border-default">
       <span class="type-panel-title text-muted truncate">Chats</span>
       <div class="flex items-center gap-0.5 shrink-0">
@@ -38,7 +37,6 @@
       </div>
     </div>
 
-    <!-- Search input -->
     <div class="px-2.5 py-2 border-b border-default/60">
       <UInput
         v-model="query"
@@ -67,7 +65,6 @@
       </UInput>
     </div>
 
-    <!-- Reusable conversation row template (shared by Groups and Recent) -->
     <DefineConvRow v-slot="{ conv }">
       <UContextMenu
         :items="contextMenuItems(conv)"
@@ -88,7 +85,6 @@
           @dragstart="dnd.onChatDragStart($event, conv.id)"
           @dragend="dnd.endDrag()"
         >
-          <!-- Inline title edit mode -->
           <div
             v-if="editingId === conv.id"
             class="flex flex-1 min-w-0 items-center gap-2 py-0.5"
@@ -112,7 +108,6 @@
             />
           </div>
 
-          <!-- Normal selectable button -->
           <button
             v-else
             type="button"
@@ -281,9 +276,7 @@
       </UContextMenu>
     </DefineConvRow>
 
-    <!-- Scrollable body -->
     <div class="flex-1 min-h-0 overflow-y-auto px-2 py-2 flex flex-col gap-3">
-      <!-- Loading state -->
       <div
         v-if="chatStore.conversationsLoading"
         class="flex flex-col items-center justify-center py-12 text-muted"
@@ -295,7 +288,6 @@
         <span class="text-xs">Loading conversations…</span>
       </div>
 
-      <!-- No search matches -->
       <div
         v-else-if="query.trim() && visibleGroups.length === 0 && recentConversations.length === 0"
         class="flex flex-col items-center justify-center py-12 px-4 text-center"
@@ -307,7 +299,6 @@
         <p class="text-xs text-muted">No chats match "{{ query.trim() }}"</p>
       </div>
 
-      <!-- Empty state -->
       <div
         v-else-if="listed.length === 0 && visibleGroups.length === 0"
         class="flex flex-col items-center justify-center py-12 px-4 text-center"
@@ -321,7 +312,6 @@
       </div>
 
       <template v-else>
-        <!-- 1. Pinned Chat Groups (shared ChatGroupHeader & ChatGroupIconPicker) -->
         <section
           v-if="visibleGroups.length > 0"
           data-chat-sidebar-section="groups"
@@ -336,7 +326,6 @@
             :data-chat-group-id="entry.group.id"
             class="flex flex-col gap-0.5"
           >
-            <!-- Inline group rename -->
             <div
               v-if="renamingGroupId === entry.group.id"
               class="flex items-center gap-1 px-1.5 py-0.5"
@@ -403,7 +392,6 @@
           </div>
         </section>
 
-        <!-- 2. Recent (ungrouped) conversations with within-section pins -->
         <section
           v-if="showRecentZone"
           data-chat-sidebar-section="recent"
@@ -598,7 +586,6 @@ function runStatus(conversationId: string): AgentRunStatus | undefined {
   return agentRunsStore.byConversationId(conversationId)?.status
 }
 
-// ── Delete confirmation ──────────────────────────────────────────────
 const confirmDeleteId = ref<string | null>(null)
 let confirmTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -618,7 +605,6 @@ function onDelete(conversationId: string): void {
   backgroundTasksStore.dropConversation(conversationId)
 }
 
-// ── Inline conversation rename ───────────────────────────────────────
 const editingId = ref<string | null>(null)
 const editTitle = ref('')
 const editInputRef = ref<
@@ -655,7 +641,6 @@ function cancelEdit(): void {
   editingId.value = null
 }
 
-// ── Group actions ────────────────────────────────────────────────────
 async function createNewGroup(): Promise<void> {
   try {
     const { default: NewChatGroupModal } =
@@ -771,7 +756,6 @@ async function commitRenameGroup(group: ChatGroup): Promise<void> {
   }
 }
 
-// ── Context menu ─────────────────────────────────────────────────────
 function contextMenuItems(conv: ConversationSummary): ContextMenuItem[][] {
   const moveTargets = dnd.chatGroupMoveItems(conv.id, groupIdOf(conv))
   const groups: ContextMenuItem[][] = [
@@ -825,7 +809,6 @@ function contextMenuItems(conv: ConversationSummary): ContextMenuItem[][] {
   return groups
 }
 
-// ── Auto-close actions (AP6) ─────────────────────────────────────────
 function onConvClick(conversationId: string): void {
   if (editingId.value === conversationId) return
   emit('select', conversationId)

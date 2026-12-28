@@ -4,10 +4,9 @@ import DocTabBar from '@renderer/components/panels/_shared/DocTabBar.vue'
 import { PANEL_TABS_UI } from '@renderer/components/panels/_shared/panelTabs'
 import { mountInApp, press, settle, stubWindowApi } from '@renderer/__tests__/mount'
 
-// The doc strip (Wiki, Markdown) is a tablist of tabs only: the close glyph is
-// a mouse target inside each tab, Delete closes the focused tab, and the strip's
-// own buttons sit outside the tablist (axe: nested-interactive,
-// aria-required-children).
+// The doc strip is a tablist of tabs only: the close glyph is a mouse target inside each tab,
+// Delete closes the focused tab, and the strip's own buttons sit outside the tablist (axe:
+// nested-interactive, aria-required-children).
 
 describe('DocTabBar', () => {
   let wrapper: VueWrapper

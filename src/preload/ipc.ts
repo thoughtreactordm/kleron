@@ -7,13 +7,12 @@ import {
 } from '@shared/ipc/contract'
 import { errorMessage } from '@shared/errorStrategy'
 
-/** Typed `ipcRenderer` wrappers every preload domain module calls (WS47-1). */
+/** Typed `ipcRenderer` wrappers every preload domain module calls. */
 export const { invokeIpc, sendIpc, sendSyncIpc, onIpc } = createIpcClient(ipcRenderer)
 
 /**
- * `invokeIpc` for the fs:* channels (WS26-4). A rejection reaches the
- * renderer as a plain `Error` carrying main's readable message, without
- * Electron's "Error invoking remote method 'fs:…'" wrapper.
+ * `invokeIpc` for the fs channels. A rejection reaches the renderer as a plain `Error` carrying
+ * main's readable message, without Electron's "Error invoking remote method" wrapper.
  */
 export function invokeFs<C extends IpcInvokeChannel>(
   channel: C,

@@ -1,12 +1,5 @@
-// ---------------------------------------------------------------------------
-// Pure `[[` wikilink completion logic (B3)
-// ---------------------------------------------------------------------------
-// The prefix-matching / insert-text / filtering helpers behind the completion
-// source in `wikiCompletion.ts`. Deliberately editor-agnostic: no editor import
-// at all, so the logic stays unit-testable in a plain node environment — which
-// is also why it survived the CodeMirror port (WS15-7) untouched apart from
-// this header and the note on `bracketColumn`.
-// ---------------------------------------------------------------------------
+// Prefix matching, insert text and filtering for the completion source in `wikiCompletion.ts`. No
+// editor import at all, so this logic stays unit-testable in plain node.
 
 import { WIKI_DIR } from '@shared/wiki'
 import type { WikiIndexEntry } from '@shared/wiki'
@@ -26,19 +19,9 @@ export function isVaultPath(filepath: string): boolean {
 }
 
 /**
- * Parse a `[[` wikilink prefix out of the text immediately before the cursor.
- *
- * Returns the in-progress link `query` (text typed after the opening `[[`, may
- * be empty) and the column where the `[[` begins, so the caller can build a
- * replacement range. Returns `null` when the cursor is not inside an open,
- * unterminated `[[…` on the current line.
- *
- * `bracketColumn` is 1-based — the previous engine's convention, kept when this
- * module moved to `codemirror/` so the matcher and its tests stayed untouched. CodeMirror
- * callers subtract 1 before adding it to the line's start offset.
- *
- * `textBeforeCursor` is the slice of the current line from column 1 up to (not
- * including) the cursor.
+ * Parses the in-progress `[[` link before the cursor into the typed `query` (may be empty) and
+ * `bracketColumn`, the 1-based column where `[[` begins. Null when the cursor is not inside an
+ * open link on the line. CodeMirror callers subtract 1 before adding it to a line offset.
  */
 export function matchWikilinkPrefix(
   textBeforeCursor: string
@@ -61,10 +44,9 @@ export function matchWikilinkPrefix(
 }
 
 /**
- * Build the inserted snippet for picking `entry`. Wiki docs and cards both use
- * Obsidian alias syntax `[[<name>|<title>]]` so the link target stays stable
- * (filename / card filename) while the rendered text is the human title. When
- * the title equals the name we drop the redundant alias.
+ * Wiki docs and cards both use Obsidian alias syntax `[[<name>|<title>]]`, so the link target
+ * stays the filename while the rendered text is the human title. The alias is dropped when the
+ * title equals the name.
  */
 export function buildInsertText(entry: WikiIndexEntry): string {
   const target = entry.name

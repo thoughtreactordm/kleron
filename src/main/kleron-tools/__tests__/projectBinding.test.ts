@@ -3,9 +3,8 @@ import { homedir, tmpdir } from 'os'
 import { join } from 'path'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
-// WS31-5 / spec-familiar §14.4: a session bound to project B reads and writes
-// B's board, wiki, bindings and delegates while the window has project A open,
-// and an unbound session still resolves A.
+// A session bound to project B reads and writes B's board, wiki, bindings and delegates while the
+// window has project A open, and an unbound session still resolves A.
 
 vi.mock('electron', () => ({
   app: { getPath: () => tmpdir(), getVersion: () => '0.0.0-test' },
@@ -244,6 +243,8 @@ describe('bound nudge', () => {
 
     expect(blocks).toHaveLength(1)
     expect(blocks[0]).toContain('Nudge source')
+    expect(blocks[0]).toContain('kleron_run_checks')
+    expect(blocks[0]).toContain('kleron_task_in_review')
     expect((await call(taskStatus, {}, c)).bound).toBe(true)
   })
 })
@@ -263,7 +264,7 @@ describe('delegate roots', () => {
   })
 
   it("freezes a visible-space chat's job on its space, so a later switch can't move it", async () => {
-    // The chat's own space is on screen, so nothing binds it (WS35-9)...
+    // The chat's own space is on screen, so nothing binds it.
     const c = ctx({ spaceRoot: A })
     expect(boundRoot(c)).toBeUndefined()
     await call(delegate, { prompt: 'summarize', model: 'ollama:test' }, c)

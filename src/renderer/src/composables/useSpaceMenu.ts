@@ -24,9 +24,9 @@ export function useSpaceMenu(): {
   }
 
   /**
-   * The switch for Familiars' automatic runs: schedule slots and Agent To Do
-   * pickups. Sending one here yourself still works. No git greys it out; git
-   * is checked for live spaces (and remembered), so a closed one may not know yet.
+   * The switch for Familiars' automatic runs: schedule slots and Agent To Do pickups. Sending one
+   * here yourself still works. No git greys it out; git is checked for live spaces (and
+   * remembered), so a closed one may not know yet.
    */
   function familiarsItem(space: StripSpace, familiarsOff: boolean): ContextMenuItem {
     const noGit = space.familiarsSkip === 'no-git'
@@ -93,7 +93,7 @@ export function useSpaceMenu(): {
           onSelect: actions.open
         }
       ],
-      // H24: Suspend keeps the strip tile, Close drops it here. Each reports its own failures.
+      // Suspend keeps the strip tile, Close drops it here. Each reports its own failures.
       ...(live
         ? [
             [

@@ -1,10 +1,6 @@
-// notifications/ntfy.ts — the ntfy push relay, a channel of the notifications
-// layer (spec-notifications N3; moved from familiar/push.ts, spec-familiar-p3
-// P9). Electron-free, so it tests without a window. Callers build the content
-// to N7: a type line, the agent brand and the project folder, never chat
-// titles, prompts, output, diffs or file names. Delivery retries once, then
-// throws why; the service only logs it (the console tee lands it in
-// diagnostics.jsonl).
+// The ntfy push relay. Callers send only a type line, the agent brand and the project folder,
+// never chat titles, prompts, output, diffs or file names. Delivery retries once, then throws why;
+// the service only logs it.
 
 export const DEFAULT_PUSH_SERVER = 'https://ntfy.sh'
 

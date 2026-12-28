@@ -1,6 +1,5 @@
-// The squad's asks on the chat app (spec-familiar-squad U31): posted once with
-// Needs you's buttons, answered through the same calls, and edited to say who
-// answered and where.
+// The squad's asks on the chat app: posted once with Needs you's buttons, answered through the
+// same calls, and edited to say who answered and where.
 
 import { DatabaseSync } from 'node:sqlite'
 import type Database from 'better-sqlite3'
@@ -443,7 +442,6 @@ describe('SquadConnector: batching & coalescing (SH8)', () => {
     await chat.sync()
     expect(posts).toHaveLength(1)
 
-    // Second item fails on 'do'; 1 and 3 succeed.
     answer.act.mockImplementation(async (id: string, action: 'do' | 'dismiss') => {
       if (id === 'ask-del-2' && action === 'do') {
         store.setAskState(id, 'open', 5_000, 'protected branch')
@@ -460,7 +458,6 @@ describe('SquadConnector: batching & coalescing (SH8)', () => {
     expect(acks[0].lines.some((l) => l.includes('protected branch'))).toBe(true)
     expect(acks[0].actions?.[0].label).toBe('Delete all (1)')
 
-    // Dismissing the remaining item settles the whole batch cleanly.
     const acks2: OutboundMessage[] = []
     await chat.inbound(click('batch:ask-del-1:dismiss', acks2), BINDING)
     expect(acks2).toHaveLength(1)
@@ -469,7 +466,6 @@ describe('SquadConnector: batching & coalescing (SH8)', () => {
       new RegExp(`^\\*\\*2 deleted, 1 kept\\*\\* by <@${OWNER}> from Discord, `)
     )
 
-    // Fully settled: subsequent sync makes no further edits.
     await chat.sync()
     expect(edits).toHaveLength(0)
   })
@@ -480,7 +476,6 @@ describe('SquadConnector: batching & coalescing (SH8)', () => {
     await chat.sync()
     expect(posts).toHaveLength(1)
 
-    // Resolve 2 of 4 in Kleron.
     store.setAskState('ask-del-1', 'done', 5_000)
     store.setAskState('ask-del-2', 'done', 5_000)
     await chat.sync()
@@ -490,11 +485,9 @@ describe('SquadConnector: batching & coalescing (SH8)', () => {
     expect(edits[0].msg.actions?.[0].label).toBe('Delete all (2)')
     expect(edits[0].msg.mentionOwner).toBe(false)
 
-    // No redundant edit while remaining 2 stay open.
     await chat.sync()
     expect(edits).toHaveLength(1)
 
-    // Resolve remaining 2 in Kleron -> single settled edit without buttons.
     store.setAskState('ask-del-3', 'dismissed', 6_000)
     store.setAskState('ask-del-4', 'dismissed', 6_000)
     await chat.sync()
@@ -502,7 +495,6 @@ describe('SquadConnector: batching & coalescing (SH8)', () => {
     expect(edits[1].msg.actions).toBeUndefined()
     expect(edits[1].msg.lines.at(-1)).toMatch(/^\*\*2 deleted, 2 kept\*\* by you in Kleron, /)
 
-    // Settled: no further edits.
     await chat.sync()
     expect(edits).toHaveLength(2)
   })

@@ -1,15 +1,6 @@
-// ---------------------------------------------------------------------------
-// "Refine with…" run state for the artifact panel (WS14-11)
-// ---------------------------------------------------------------------------
-// Main owns the run — dispatch, ingest and cancellation all happen there. This
-// is the renderer's mirror of it: one module-scoped map keyed by artifact id,
-// fed by the `artifacts:refine-state` broadcast, so every panel showing an
-// artifact sees the same run without each subscribing for itself.
-//
-// The finished version arrives separately, over the ordinary
-// `kleron:open-artifact` broadcast a publish already fires — a refinement
-// refreshes the panel by exactly the path an agent's own publish does.
-// ---------------------------------------------------------------------------
+// The renderer's mirror of the run, which main owns: one map keyed by artifact id, fed by the
+// `artifacts:refine-state` broadcast. The finished version arrives over the ordinary
+// `kleron:open-artifact` broadcast, as on any publish.
 
 import { computed, reactive, type ComputedRef } from 'vue'
 import type { ArtifactRefineRequest, ArtifactRefineRun } from '@shared/artifacts'

@@ -3,12 +3,9 @@ import { openSpace, setupHarness, type ApiMock } from './_harness'
 import { useChatStore } from '../chat'
 import type { ChatMessage } from '../../types'
 
-// ---------------------------------------------------------------------------
-// Windowed message rendering + lazy older-page loading (WS20-9).
-// Hydration loads only the tail page; "Show earlier" prepends older pages and
-// advances the cursor; the window offset keeps persisted sortOrder globally
-// correct even though only the tail lives in memory.
-// ---------------------------------------------------------------------------
+// Windowed message rendering with lazy older-page loading. Hydration loads only the tail page,
+// 'Show earlier' prepends older pages and advances the cursor, and the window offset keeps
+// persisted sortOrder globally correct though only the tail lives in memory.
 
 import type { PersistedChatMessage } from '@shared/chatDb'
 
@@ -27,6 +24,8 @@ function persistedMsg(
     terminalId: null,
     agentLabel: null,
     agentIcon: null,
+    agentBrand: null,
+    agentModel: null,
     sortOrder,
     parts: []
   }

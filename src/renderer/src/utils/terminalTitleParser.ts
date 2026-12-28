@@ -1,6 +1,3 @@
-/**
- * Strip ANSI escape sequences from terminal output.
- */
 export function stripAnsi(text: string): string {
   // ANSI escape sequences are defined in terms of the ESC control char (\x1B),
   // so the control characters in this pattern are intentional.
@@ -27,7 +24,6 @@ export function parseTabTitle(output: string): string | null {
     })
     .join('\n')
 
-  // Take last ~2000 chars to focus on recent output
   const recent = collapsed.slice(-2000)
 
   const patterns: Array<{ regex: RegExp; format: (m: RegExpMatchArray) => string }> = [

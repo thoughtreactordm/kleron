@@ -14,16 +14,10 @@ import { shownSpaceId, spaceSlots } from '../composables/spaceScope'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 
 /**
- * Renderer mirror of the main-process workspace registry (WS19-8). The Explorer
- * and, later, the Git panel read the folder list and the PM/active-repo pointers
- * from here rather than the single `currentProject` string.
- *
- * Kept in sync two ways: `workspace:changed` fires whenever a multi-folder
- * mutation lands in main, and the app store refreshes explicitly after it
- * shows a space (space:show does NOT broadcast — see refresh() call sites).
- *
- * Each live space keeps its own mirror (WS35-11). `workspace` and everything
- * derived from it are the shown space's; `workspaceFor(id)` reads any space's.
+ * Renderer mirror of the main-process workspace registry. `workspace:changed` covers multi-folder
+ * mutations, but space:show does not broadcast, so the app store refreshes after showing a space.
+ * Each live space keeps its own mirror: `workspace` is the shown one and `workspaceFor(id)` reads
+ * any.
  */
 export const useWorkspaceStore = defineStore('workspace', () => {
   const slots = spaceSlots(() => ({ workspace: null as Workspace | null }))
@@ -36,7 +30,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   }
 
   const folders = computed<WorkspaceFolder[]>(() => workspace.value?.folders ?? [])
-  /** ≥2 folders → the Explorer renders collapsible root sections (WS19-11). */
+  /** ≥2 folders → the Explorer renders collapsible root sections. */
   const isMultiRoot = computed(() => folders.value.length > 1)
   /** Display name: the workspace name, or the sole folder's name when single. */
   const name = computed<string | null>(() => {
@@ -56,9 +50,9 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   })
 
   /**
-   * Every root this window shows: the workspace folders plus the active worktree
-   * when one is selected. Mirrors main's `getWorkspaceRoots()` — the file watcher
-   * and the git decoration feed both cover this set (WS19-13).
+   * Every root this window shows: the workspace folders plus the active worktree when one is
+   * selected. Mirrors main's `getWorkspaceRoots()`; the file watcher and the git decoration feed
+   * both cover this set.
    */
   const roots = computed<string[]>(() => {
     const list = folders.value.map((f) => f.path)
@@ -68,10 +62,9 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   })
 
   /**
-   * Roots the Explorer renders. An active worktree appears as an *additional*
-   * synthetic root below the folders (never mutating `folders`); switching away
-   * drops it. Its id is namespaced on the path so it stays stable and never
-   * collides with a folder id.
+   * Roots the Explorer renders. An active worktree appears as an additional synthetic root below
+   * the folders, never mutating `folders`; switching away drops it. Its id is namespaced on the
+   * path so it never collides with a folder id.
    */
   const displayRoots = computed<WorkspaceFolder[]>(() => {
     const ar = workspace.value?.activeRepo
@@ -99,10 +92,9 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   }
 
   /**
-   * Re-read the visible space's workspace from main into the shown space's
-   * mirror, or into `spaceId`'s when the caller has just made it visible in
-   * main. An answer for the shown space that lands after a switch is dropped:
-   * it may be either space's.
+   * Re-reads the visible space's workspace from main into its mirror, or into `spaceId`'s when the
+   * caller has just made it visible in main. An answer for the shown space that lands after a
+   * switch is dropped: it may be either space's.
    */
   async function refresh(spaceId?: SpaceId): Promise<void> {
     const id = spaceId ?? shownSpaceId.value
@@ -110,7 +102,6 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     if (spaceId !== undefined || shownSpaceId.value === id) slots.for(id).workspace = next
   }
 
-  /** Re-point the active repo (a folder or one of its worktrees) and re-sync. */
   async function setActiveRepo(ar: ActiveRepo): Promise<void> {
     await window.api.workspaceSetActiveRepo(ar)
     await refresh()
@@ -118,7 +109,6 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 
   let unsubscribe: (() => void) | null = null
 
-  /** Wire the workspace:changed subscription once (idempotent). */
   function init(): void {
     if (unsubscribe) return
     unsubscribe = window.api.onWorkspaceChanged(() => {
@@ -139,7 +129,6 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     return result
   }
 
-  /** Rename a folder's display label. */
   async function renameFolder(folderId: string, name: string): Promise<{ ok: boolean }> {
     const result = await window.api.workspaceRename(folderId, name)
     if (result.ok) await refresh()
@@ -171,8 +160,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   }
 
   /**
-   * Record the current (saved) workspace in the space registry (WS35-1). Also
-   * called by the app store after `openWorkspaceFile` adopts a loaded workspace.
+   * Record the current (saved) workspace in the space registry. Also called by the app store after
+   * `openWorkspaceFile` adopts a loaded workspace.
    */
   async function recordWorkspaceSpace(): Promise<void> {
     const ws = workspace.value

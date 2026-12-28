@@ -1,5 +1,3 @@
-// Executors barrel (LM-06 / LM-07 / LM-08 / LM-17 / LM-18).
-
 export type {
   ExecHandle,
   ExecStatus,

@@ -1,11 +1,5 @@
-// =============================================================================
-// Terminal IPC — terminal:* channels. Thin delegation layer over
-// TerminalManager; all spawn/fallback/batching logic lives there.
-// =============================================================================
-// Extracted from src/main/index.ts. Channel strings, payload shapes, and the
-// handle-vs-on split (spawn/listShells/interrupt/kill = handle; input/resize =
-// on) are preserved exactly.
-// =============================================================================
+// Thin delegation layer over TerminalManager, which holds all spawn, fallback and batching logic.
+// spawn, listShells, interrupt and kill use handle; input and resize use on.
 
 import {
   listShells,

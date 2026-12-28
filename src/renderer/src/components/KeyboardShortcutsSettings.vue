@@ -1,6 +1,5 @@
 <template>
   <div class="space-y-4">
-    <!-- Search + actions bar -->
     <div class="flex flex-wrap items-center gap-2">
       <UInput
         v-model="search"
@@ -35,7 +34,6 @@
       />
     </div>
 
-    <!-- Active conflict filter banner -->
     <div
       v-if="conflictFilter"
       class="flex flex-wrap items-center justify-between gap-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs"
@@ -161,11 +159,7 @@
             </span>
             <span>…</span>
           </template>
-          <span
-            v-else
-            class="font-mono"
-            >Press key combination…</span
-          >
+          <span v-else>Press key combination…</span>
         </span>
         <UButton
           v-else
@@ -194,7 +188,7 @@
           </span>
           <span
             v-else
-            class="font-mono italic opacity-40"
+            class="italic opacity-40"
             >unbound</span
           >
         </UButton>
@@ -244,7 +238,6 @@
       </template>
     </UTable>
 
-    <!-- Conflict confirmation modal (when recording a colliding binding) -->
     <UModal
       v-model:open="conflictOpen"
       title="Binding conflict"
@@ -308,7 +301,6 @@
       </template>
     </UModal>
 
-    <!-- Reset all confirmation modal -->
     <UModal
       v-model:open="resetAllOpen"
       title="Reset to platform defaults?"
@@ -374,9 +366,6 @@ const platformLabel = computed(() => {
   return 'Linux'
 })
 
-// ── Label utilities ────────────────────────────────────────────────────────
-
-/** Convert a camelCase identifier segment to Title Case words. */
 function camelToWords(str: string): string {
   return str
     .replace(/([A-Z])/g, ' $1')
@@ -385,7 +374,6 @@ function camelToWords(str: string): string {
     .replace(/\b\w/g, (c) => c.toUpperCase())
 }
 
-/** Derive a human-readable label from an action ID. */
 function actionLabel(action: string): string {
   const dot = action.indexOf('.')
   if (dot === -1) return camelToWords(action)
@@ -398,8 +386,6 @@ function conflictBadgeLabel(conflicts: ShortcutAction[]): string {
   if (conflicts.length === 1) return `Conflict · ${actionLabel(conflicts[0])}`
   return `${conflicts.length} conflicts`
 }
-
-// ── Row data & same-scope conflict detection ───────────────────────────────
 
 const actions = Object.keys(SHORTCUT_DEFAULTS) as ShortcutAction[]
 
@@ -496,8 +482,6 @@ const columns: TableColumn<ShortcutRow>[] = [
   { id: 'reset', header: '', meta: { class: { th: 'w-10' } } }
 ]
 
-// ── Search & conflict filter ───────────────────────────────────────────────
-
 type ConflictFilter =
   | { kind: 'all' }
   | { kind: 'binding'; scope: ShortcutScope; binding: string }
@@ -561,7 +545,7 @@ const filteredRows = computed(() => {
   )
 })
 
-// ── Key recording (supports single, raw_ctrl, Option dead keys, and chords) ─
+// Key recording supports single, raw_ctrl, Option dead keys, and chords.
 
 const recording = ref<ShortcutAction | null>(null)
 const chordFirstKey = ref<string | null>(null)
@@ -646,8 +630,6 @@ function saveOverride(action: ShortcutAction, binding: string): void {
   settingsStore.set('shortcuts', overrides)
 }
 
-// ── Reset (single row & reset all to platform defaults) ────────────────────
-
 const resetAllOpen = ref(false)
 
 function resetShortcut(action: ShortcutAction): void {
@@ -661,8 +643,6 @@ function confirmResetAll(): void {
   resetAllOpen.value = false
   conflictFilter.value = null
 }
-
-// ── Conflict dialog ────────────────────────────────────────────────────────
 
 const conflictOpen = ref(false)
 const pendingBinding = ref<{
@@ -686,8 +666,6 @@ function confirmConflict(): void {
   conflictOpen.value = false
   pendingBinding.value = null
 }
-
-// ── Cleanup ────────────────────────────────────────────────────────────────
 
 onUnmounted(() => {
   document.removeEventListener('keydown', onKeyDown, { capture: true })

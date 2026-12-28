@@ -99,7 +99,6 @@ describe('micro-recording pure helpers', () => {
       )
     ).toEqual({ x: 0, y: 480, width: 1000, height: 20 })
 
-    // Invalid dimensions return null
     expect(
       computeDipCropRect(
         { x: 0, y: 0, w: 0, h: 50 },

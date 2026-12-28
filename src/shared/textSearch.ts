@@ -1,10 +1,5 @@
-// =============================================================================
-// Scored title + content search — shared by the Wiki and Prose searches
-// =============================================================================
-// Pure string scoring, no fs: each caller walks its own documents (the wiki
-// vault, Prose's pinned folders) and scores them here, so the two searches rank
-// and excerpt hits the same way.
-// =============================================================================
+// Pure string scoring shared by the Wiki and Prose searches, with no fs access: each caller walks
+// its own documents and scores them here, so both rank and excerpt hits the same way.
 
 /** A query as lowercase whitespace-separated terms. */
 export function searchTerms(query: string): string[] {

@@ -13,10 +13,8 @@ import { useLayoutStore } from '../stores/layout'
 import { useWorkspaceStore } from '../stores/workspace'
 import type { AgentConfig, ChatMessage, EffortLevel } from '@renderer/types'
 import { adapterOf, forkSessionFor, resumeSessionFor, usesStreamSession } from './useAgentConfig'
-import {
-  agentContentForHistory,
-  historyBeforeCurrentTurn
-} from '@renderer/utils/conversationHistory'
+import { historyBeforeCurrentTurn } from '@renderer/utils/conversationHistory'
+import { requestHandoffContext } from '@renderer/utils/handoff'
 import type { ExecutionMode } from '@renderer/types/terminal'
 import type { ResolvedTerminalShellId } from '@shared/terminalShell'
 import { normalizeReasoningEffort } from '@shared/modelCapabilities'
@@ -204,31 +202,6 @@ export type RefineWorkstreamResult =
   | { status: 'chat-unavailable' }
   | { status: 'no-agent' }
   | { status: 'error'; message: string }
-
-/**
- * Only genuine prior turns: the current message is appended separately as `currentPrompt`, and a
- * fresh chat would otherwise frame its own first message as a resumed session.
- */
-function buildMultiTurnPrompt(currentPrompt: string, priorMessages: ChatMessage[]): string {
-  const history = priorMessages.filter(
-    (m) => (m.role === 'user' || m.role === 'agent') && m.content.trim()
-  )
-
-  if (history.length === 0) return currentPrompt
-
-  const turns = history
-    .map((m) => {
-      if (m.role === 'user') return `<user>\n${m.content}\n</user>`
-      return `<assistant>\n${agentContentForHistory(m.content)}\n</assistant>`
-    })
-    .join('\n')
-
-  return (
-    `<conversation_history>\n${turns}\n</conversation_history>\n\n` +
-    `The above is earlier conversation history. Continue the conversation naturally, ` +
-    `taking it into account.\n\n${currentPrompt}`
-  )
-}
 
 interface KickoffOptions {
   agent: AgentConfig
@@ -480,7 +453,9 @@ export function useKickoff() {
 
       if (!isAlive) {
         const session = chatStore.chatSession
-        const resumeSessionId = agent.supportsResume ? resumeSessionFor(session, agent) : undefined
+        const resumeSessionId = agent.supportsResume
+          ? resumeSessionFor(session, agent)?.sessionId
+          : undefined
         const placement = await resolvePlacement({
           agent,
           conversationId: convId,
@@ -513,8 +488,17 @@ export function useKickoff() {
       }
 
       if (prompt) {
-        chatStore.startAgentMessage(terminalId, agent.label, agent.icon, agent.model ?? '')
+        chatStore.startAgentMessage(
+          terminalId,
+          agent.label,
+          agent.icon,
+          agent.model ?? '',
+          agent.brand
+        )
         const sent = await window.api.claudeStreamSendUser(convId, prompt)
+        if (sent) {
+          chatStore.markTurnAccepted(convId, agent.brand ?? 'claude', userMsgId)
+        }
         if (!sent) {
           chatStore.completeAgentMessage(terminalId, false, 'error')
           notifyError({
@@ -539,21 +523,37 @@ export function useKickoff() {
       })
     ])
 
-    // Resume needs a captured session id, an agent that supports --resume, and the same agent.id the
-    // session was opened with (a different model is a different session).
+    // Resume needs a captured session id, an agent that supports --resume, and a compatible
+    // model (or adapter with `resumeAcrossModels: true`).
     const session = chatStore.chatSession
-    const canResumeChat =
-      mode === 'auto' &&
-      !!agent.supportsResume &&
-      !!session.claudeSessionId &&
-      session.agentId === agent.id
+    const resumeInfo =
+      mode === 'auto' && agent.supportsResume ? resumeSessionFor(session, agent) : undefined
+    const canResumeChat = mode === 'auto' && !!resumeInfo
 
-    // When resuming, the CLI carries its own conversation state, so don't re-inject the XML history
-    // blob — just send the bare new user turn.
-    const effectivePrompt =
-      prompt && !canResumeChat
-        ? buildMultiTurnPrompt(prompt, historyBeforeCurrentTurn(chatStore.messages))
-        : prompt
+    // When resuming, the CLI carries its own conversation state, so don't re-inject context.
+    // Otherwise reuse the main-process handoff builder (`chatBuildHandoffContext`) so there is
+    // never a second divergent transcript formatter.
+    let effectivePrompt = prompt
+    const convId = chatStore.currentConversationId
+    const handoffEnabled = settingsStore.get('chat.handoff.enabled') !== false
+    if (prompt && !canResumeChat && convId && handoffEnabled) {
+      const msgs = chatStore.messages
+      const cutIdx = userMsgId ? msgs.findIndex((m) => m.id === userMsgId) : -1
+      const priorMessages = cutIdx >= 0 ? msgs.slice(0, cutIdx) : historyBeforeCurrentTurn(msgs)
+      const hasPrior = priorMessages.some(
+        (m) => (m.role === 'user' || m.role === 'agent') && !m.streaming && m.content.trim()
+      )
+      if (hasPrior) {
+        const handoff = await requestHandoffContext({
+          conversationId: convId,
+          agent,
+          excludeFromMessageId: userMsgId
+        })
+        if (handoff?.prefix) {
+          effectivePrompt = `${handoff.prefix}\n\n${prompt}`
+        }
+      }
+    }
 
     // Kleron MCP bridge — ephemeral per-spawn attachment (auto-mode runs only). Best-effort: bridge
     // failures must never block the kickoff.
@@ -610,13 +610,13 @@ export function useKickoff() {
       effectivePrompt,
       mode,
       remoteControl,
-      canResumeChat ? session.claudeSessionId : undefined,
+      canResumeChat ? resumeInfo?.sessionId : undefined,
       effort,
       mcpFlags
     )
 
-    // Assemble the final shell command. In auto mode the exit suffix forces the shell to terminate —
-    // ConPTY on Windows doesn't always propagate child exit to the PTY cleanly.
+    // In auto mode the exit suffix forces the shell to terminate, because ConPTY on Windows
+    // doesn't always propagate child exit to the PTY cleanly.
     let command: string | undefined
     if (parts) {
       const base = parts.agent
@@ -714,7 +714,8 @@ export function useKickoff() {
       appStore.isTerminalPanelOpen = true
     }
 
-    chatStore.startAgentMessage(tabId, agent.label, agent.icon, agent.model ?? '')
+    chatStore.startAgentMessage(tabId, agent.label, agent.icon, agent.model ?? '', agent.brand)
+    if (convId) chatStore.markTurnAccepted(convId, agent.brand ?? 'claude', userMsgId)
 
     return tabId
   }
@@ -864,7 +865,13 @@ export function useKickoff() {
           return { status: 'error', message: 'Kickoff message could not be saved' }
         }
 
-        chatStore.startAgentMessage(terminalId, agent.label, agent.icon, agent.model ?? '')
+        chatStore.startAgentMessage(
+          terminalId,
+          agent.label,
+          agent.icon,
+          agent.model ?? '',
+          agent.brand
+        )
         const sent = await window.api.claudeStreamSendUser(conversationId, payload)
         if (!sent) {
           chatStore.completeAgentMessage(terminalId, false, 'error')
@@ -1051,7 +1058,13 @@ export function useKickoff() {
         chatStore.markPersistentStream(conversationId)
         chatStore.clearSessionEndState(conversationId)
 
-        chatStore.startAgentMessage(terminalId, agent.label, agent.icon, agent.model ?? '')
+        chatStore.startAgentMessage(
+          terminalId,
+          agent.label,
+          agent.icon,
+          agent.model ?? '',
+          agent.brand
+        )
         const sent = await window.api.claudeStreamSendUser(conversationId, prompt)
         if (!sent) {
           chatStore.completeAgentMessage(terminalId, false, 'error')

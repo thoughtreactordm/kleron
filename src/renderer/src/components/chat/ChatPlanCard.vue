@@ -3,7 +3,6 @@
     class="fx-card plan-card rounded-lg border"
     :class="borderClass"
   >
-    <!-- Header -->
     <div class="flex items-center justify-between px-3 py-2">
       <div class="flex items-center gap-2">
         <UIcon
@@ -31,7 +30,6 @@
       />
     </div>
 
-    <!-- Collapsible markdown preview -->
     <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events, kleron-a11y/no-static-element-interactions -- mouse shortcut; the Show more button below is the keyboard control -->
     <div
       class="relative cursor-pointer px-3 pb-2"
@@ -58,7 +56,6 @@
       </button>
     </div>
 
-    <!-- Action buttons -->
     <div
       v-if="status === 'pending'"
       class="flex gap-2 border-t border-default px-3 py-2"

@@ -23,7 +23,6 @@
     @dblclick.stop="emit('open', card)"
     @keydown="onRowKeydown"
   >
-    <!-- Priority glyph -->
     <div class="flex w-4 shrink-0 items-center justify-center">
       <LazyTooltip
         v-if="card.priority !== 'none'"
@@ -42,16 +41,14 @@
       </LazyTooltip>
     </div>
 
-    <!-- Mono workstream static ID -->
     <span
       v-if="showIdColumn"
-      class="type-micro w-16 shrink-0 truncate font-mono tabular-nums text-dimmed"
+      class="text-xs w-16 shrink-0 truncate font-medium tabular-nums text-toned"
       data-list-row-id
     >
       {{ card.workstreamId || '—' }}
     </span>
 
-    <!-- Title / inline rename -->
     <div class="min-w-0 flex-1">
       <UInput
         v-if="renaming"
@@ -74,7 +71,6 @@
       </span>
     </div>
 
-    <!-- Live signals: Blocked, Checks, Squad, Running / Merge Ready -->
     <div
       v-if="hasSignals"
       class="flex shrink-0 items-center gap-1.5"
@@ -165,7 +161,6 @@
       />
     </div>
 
-    <!-- Clickable PR pill -->
     <div
       v-if="card.prUrl"
       class="shrink-0"
@@ -199,7 +194,7 @@
         :class="['size-3.5 shrink-0', statusMeta.color]"
         aria-hidden="true"
       />
-      <span class="type-micro truncate text-muted">{{ statusTitle }}</span>
+      <span class="text-xs truncate text-muted">{{ statusTitle }}</span>
     </div>
 
     <div
@@ -213,11 +208,11 @@
           :style="workstreamDotStyle(workstream?.color)"
           aria-hidden="true"
         />
-        <span class="type-micro truncate font-medium text-toned">{{ card.workstream }}</span>
+        <span class="text-xs truncate font-medium text-toned">{{ card.workstream }}</span>
       </template>
       <span
         v-else
-        class="type-micro text-dimmed"
+        class="text-xs text-dimmed"
         >—</span
       >
     </div>
@@ -426,7 +421,6 @@ function onRowKeydown(e: KeyboardEvent): void {
   }
 }
 
-// ── Inline rename (F2 or context menu Rename) ────────────────────────────────
 const renaming = computed(() => kanban.renamingCardId === props.card.taskId)
 const draftTitle = ref('')
 watch(renaming, (on) => {
@@ -463,7 +457,6 @@ async function commitRename(refocus: boolean): Promise<void> {
   }
 }
 
-// ── Relative updated timestamp ───────────────────────────────────────────────
 const updatedLabel = computed(() => {
   const then = Date.parse(props.card.updated)
   if (Number.isNaN(then)) return ''

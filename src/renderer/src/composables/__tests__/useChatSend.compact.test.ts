@@ -3,8 +3,8 @@ import { setupHarness, type ApiMock } from '@renderer/stores/__tests__/_harness'
 import { useChatStore } from '@renderer/stores/chat'
 import type { AgentConfig, ChatMessage } from '@renderer/types'
 
-// Manual `/compact [focus]` (spec-chat-compaction CC4): it rides the session
-// start/resume path but goes out over `chat:compact`, never as a prompt.
+// Manual `/compact [focus]`: it rides the session start/resume path but goes out over
+// `chat:compact`, never as a prompt.
 
 const notify = vi.hoisted(() => vi.fn())
 vi.mock('@renderer/utils/notifyError', () => ({ notifyError: notify }))

@@ -1,5 +1,4 @@
-// previewTarget.ts — which folder the agent-facing preview targets, and whether
-// an agent may start a preview there (WS18-6, spec D2–D4).
+// Which folder the agent-facing preview targets, and whether an agent may start a preview there.
 
 import { getActiveRepoPath, getPmRoot } from '../services/projectState'
 import { previewConfigService } from '../services/PreviewConfigService'
@@ -25,7 +24,7 @@ export interface PreviewTargetInfo {
   support: ProjectSupport
   /** The user saved a preview config for this folder (they chose the command). */
   hasConfig: boolean
-  /** Agents may start a preview here: a saved config, or detection says `web` (D2). */
+  /** Agents may start a preview here: a saved config, or detection says `web`. */
   trusted: boolean
 }
 

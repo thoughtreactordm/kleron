@@ -1,6 +1,6 @@
 // @vitest-environment node
-// WS38-4: Host / Origin refusal, the token-free bearer route, and the 0600
-// Claude config file with its startup sweep.
+// Host / Origin refusal, the token-free bearer route, and the 0600 Claude config file with its
+// startup sweep.
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 import {
   existsSync,
@@ -31,12 +31,14 @@ vi.mock(
   })
 )
 
+import { closeAllChatDatabases } from '../ChatDatabase'
 import { KleronMcpService, refuseRequest } from '../KleronMcpService'
 
 userData.dir = mkdtempSync(join(os.tmpdir(), 'kleron-mcp-hardening-'))
 const mcpDir = join(userData.dir, 'mcp')
 
 afterAll((): void => {
+  closeAllChatDatabases()
   rmSync(userData.dir, { recursive: true, force: true })
 })
 

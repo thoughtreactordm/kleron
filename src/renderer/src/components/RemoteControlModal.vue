@@ -74,7 +74,7 @@ watch(
   () => [props.open, props.url, resolvedColorMode.value] as const,
   async ([isOpen, urlValue]) => {
     if (!isOpen || !urlValue) return
-    // Wait a tick for the canvas to be mounted
+    // Wait 50 ms for the canvas to be mounted.
     await new Promise((r) => setTimeout(r, 50))
     if (qrCanvas.value) {
       // raw-colour-ok: pure black/white ink on a clear ground keeps the QR scannable.

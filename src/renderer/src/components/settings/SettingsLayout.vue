@@ -141,7 +141,7 @@ const props = defineProps<{
 
 const { vis, anyVis, label, desc } = useSettingsFields(props)
 
-// `panels.enabled.<id>` availability flags (WS24-2), one switch each.
+// `panels.enabled.<id>` availability flags, one switch each.
 const PANEL_FLAG_KEYS = [
   'panels.enabled.editor',
   'panels.enabled.terminal',
@@ -153,7 +153,7 @@ const PANEL_FLAG_KEYS = [
   'panels.enabled.wellbeing',
   'panels.enabled.widget'
 ] as const satisfies readonly (keyof SettingsSchema)[]
-// The Hub's remembered layout (WS35-8), also toggled in place.
+// The Hub's remembered layout, also toggled in place.
 const HUB_FLAG_KEYS = [
   'hub.columnExpanded',
   'hub.rightColumnExpanded',

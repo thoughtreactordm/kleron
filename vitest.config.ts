@@ -4,21 +4,9 @@ import vue from '@vitejs/plugin-vue'
 import { jsonSchemaMarkdownShim } from './scripts/viteJsonSchemaMarkdownShim'
 import { nuxtUiOptions } from './scripts/nuxtUiOptions'
 
-// Root unit-test config for the renderer/shared sources, as two projects:
-//
-// - `unit`: the renderer is a plain Vue 3 SPA, so its stores and utils run in a
-//   node environment with a stubbed `window.api` (see vitest.setup.ts) — no DOM
-//   or Electron runtime required.
-// - `dom`: mounted `.vue` tests (`*.dom.test.ts`, WS49-6) under happy-dom with
-//   the same Vue + Nuxt UI plugins the renderer builds with, so `UButton` and
-//   friends resolve exactly as in the app. Helpers live in
-//   `src/renderer/src/__tests__/mount.ts`.
-//
-// The `packages/*` workspaces keep their own vitest configs, and the `unit`
-// project also includes `packages/widget-testing` and `packages/vite-plugin-source-map`
-// so root `npm run test:run` (and CI) covers them.
-// `@nuxt/ui/vite` is ESM-only and this config is bundled as CJS (the package has
-// no "type": "module"), so it is loaded with a dynamic import.
+// Root unit-test config for renderer and shared sources. `unit` runs them in node with a stubbed
+// `window.api`; `dom` runs `.dom.test.ts` files in happy-dom with the app's Vue and Nuxt UI
+// plugins. ESM-only `@nuxt/ui/vite` loads by dynamic import because this config is CJS.
 export default defineConfig(async () => {
   const { default: ui } = await import('@nuxt/ui/vite')
   return {
@@ -31,8 +19,10 @@ export default defineConfig(async () => {
       }
     },
     test: {
-      // Vitest blanks CSS it doesn't process, `?raw` imports included; main
-      // serves the widget UI kit (WS3-21) as raw text, so let it through.
+      // Parallel Windows runs contend on CPU and real git processes, and Vitest's 5s default flakes.
+      testTimeout: 20_000,
+      // Vitest blanks CSS it doesn't process, `?raw` imports included. Main serves the widget UI
+      // kit as raw text, so let it through.
       css: { include: [/kleron-widget\.css/] },
       setupFiles: [resolve(__dirname, 'vitest.setup.ts')],
       server: {

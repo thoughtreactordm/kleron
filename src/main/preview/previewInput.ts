@@ -1,4 +1,3 @@
-// Agent-driven interaction with the live preview: click, type, hover, scroll, wait and viewport.
 import { matchViewportPreset, type ViewportSpec } from '@shared/preview/preview'
 import { createDropRecorder } from '../diagnostics/record'
 import { getPreviewSessionManager } from './PreviewSessionManager'

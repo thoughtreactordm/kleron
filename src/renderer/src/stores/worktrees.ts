@@ -16,10 +16,9 @@ import { diagEvent, startStartupSpan } from '@renderer/diagnostics/install'
 import { serializeError } from '@shared/diagnostics'
 
 /**
- * Git can rebuild a worktree's id, branch and path, so only the renderer-owned fields are
- * persisted.
- * One store key per folder, because main caps a store value at 64 KB and full records for 257
- * worktrees reach 82 KB.
+ * Git can rebuild a worktree's id, branch and path, so only renderer-owned fields are persisted.
+ * One store key per folder: main caps a store value at 64 KB, and full records for 257 worktrees
+ * reach 82 KB.
  */
 const WT_STORE_KEY_PREFIX = 'worktrees.records.'
 
@@ -255,7 +254,12 @@ export const useWorktreesStore = defineStore('worktrees', {
       const wt = this.forConversation(convId)
       if (!wt) return { ok: true, files: [] }
       const result = await window.api.worktreeApplyToIndex(wt.id, worktreeOwnerFolder(wt))
-      if (result.ok) this.forgetConversationWorktree(convId, wt.id)
+      if (result.ok && result.kept) {
+        void this.refreshChanges(wt)
+        void useGitStore().refresh()
+      } else if (result.ok) {
+        this.forgetConversationWorktree(convId, wt.id)
+      }
       return result
     },
 

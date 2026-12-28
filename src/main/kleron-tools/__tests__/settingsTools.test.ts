@@ -78,7 +78,6 @@ describe('kleron_get_settings (WS64-4 / Q8–Q9)', () => {
     state.overrides['openrouter.apiKey'] = 'sk-secret-value-123'
     const { ctx } = makeCtx()
 
-    // Explicit keys request
     const byKeys = await getSettings.handler({ keys: [...SECRET_SETTING_KEYS] }, ctx)
     expect(byKeys.isError).toBe(false)
     const keysData = JSON.parse(byKeys.content)
@@ -86,12 +85,10 @@ describe('kleron_get_settings (WS64-4 / Q8–Q9)', () => {
     expect(byKeys.content).not.toContain('sk-secret-value-123')
     expect(byKeys.content).not.toContain('openrouter.apiKey')
 
-    // Broad query
     const byQuery = await getSettings.handler({ query: 'apiKey' }, ctx)
     const queryData = JSON.parse(byQuery.content)
     expect(queryData.settings).toEqual([])
 
-    // Group filter
     const byGroup = await getSettings.handler({ group: 'providers' }, ctx)
     const groupData = JSON.parse(byGroup.content)
     const returnedKeys = groupData.settings.map((s: { key: string }) => s.key)
@@ -139,13 +136,11 @@ describe('kleron_get_settings (WS64-4 / Q8–Q9)', () => {
       value: false,
       writableByAgent: false
     })
-    // In Lite mode, Terminal panel defaults to false
     expect(byKey.get('panels.enabled.terminal')).toMatchObject({
       value: false,
       default: false,
       writableByAgent: true
     })
-    // experience.mode exposes only selectable modes (not 'unset')
     expect(byKey.get('experience.mode')?.enum).toEqual(['lite', 'nimble', 'advanced'])
   })
 
@@ -281,7 +276,6 @@ describe('kleron_change_settings (WS64-4 / Q8–Q9)', () => {
 
     expect(res.isError).toBe(false)
     expect(decisions).toHaveLength(1)
-    // Only the safe key should appear in the approval prompt
     expect(decisions[0].toolInput).toEqual({ changes: { 'editor.wordWrap': 'on' } })
     const data = JSON.parse(res.content)
     expect(data.applied).toEqual({ 'editor.wordWrap': 'on' })
@@ -381,7 +375,6 @@ describe('kleron_change_settings (WS64-4 / Q8–Q9)', () => {
   })
 
   it('rejects declined, oversized CSS, and unsafe token overrides without silently writing (WS67-4)', async () => {
-    // 1. Declined approval card writes nothing.
     const declinedCtx = makeCtx('deny', 'No custom CSS please')
     const declinedRes = await changeSettings.handler(
       {

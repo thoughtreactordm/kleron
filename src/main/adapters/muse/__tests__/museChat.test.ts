@@ -92,9 +92,9 @@ describe('museConfigFor', () => {
     ).toEqual([['mode', 'onRequest']])
   })
 
-  // WS31-4: acceptEdits must never reach allowAll for Muse (allowAll is a
-  // blanket approval mode; no edits-scoped mode is proven). Only
-  // bypassPermissions, with auto-permission allowed, maps to auto.
+  // acceptEdits must never reach allowAll for Muse (allowAll is a blanket approval mode; no
+  // edits-scoped mode is proven). Only bypassPermissions, with auto-permission allowed, maps to
+  // auto.
   it('maps composer modes safely: acceptEdits prompts, bypassPermissions may auto-approve', () => {
     const modeFor = MUSE_CHAT_PROFILE.modeFor
     expect(modeFor).toBeDefined()
@@ -264,8 +264,7 @@ describe('muse shell kind normalization', () => {
     expect(state.tools.get('sh-1')?.kind).toBe('execute')
   })
 
-  // Envelope variants table-driven (WS31-14): one announce + one update per
-  // row, expectations verbatim from the cases this replaced.
+  // Envelope variants are table-driven: one announce and one update per row.
   interface ShellCase {
     name: string
     announce?: Record<string, unknown>
@@ -442,13 +441,9 @@ describe('muse shell kind normalization', () => {
   })
 })
 
-// Live capture (Muse 1.5.0, 2026-12-16): a workflow launch is TWO calls.
-// The `workflow` tool call itself completes in-turn with a "launched" JSON
-// result; a second, nameless call announces the run ("Workflow <name>",
-// `_meta.dev.muse.workflow` set) and only settles when the run finishes —
-// in a later turn for real work, or seconds later for a fast failure. The
-// launching turn can end while the run call is still in_progress, and
-// turn-end settling must not error-close its card.
+// Muse 1.5.0 live capture: a workflow launch is two calls. The workflow call completes in-turn;
+// the nameless run call (title Workflow <name>) settles only when the run ends. Turn-end settling
+// must not error-close it.
 describe('muse background tool calls at turn end', () => {
   const ctx: AcpEventContext = { cwd: '/ws', dialect: MUSE_EVENT_DIALECT }
   const asUpdate = (u: Record<string, unknown>): AcpUpdate => u as unknown as AcpUpdate
@@ -466,8 +461,8 @@ describe('muse background tool calls at turn end', () => {
     const announced = normalizeAcpUpdate(asUpdate(workflowCall), state, ctx)
     expect(announced).toHaveLength(1)
     expect(announced[0]?.toolName).toBe('workflow')
-    // WS31-13 (preserve across turns): no result at all at turn end — the
-    // card stays pending and the call survives for its late terminal.
+    // Preserved across turns: no result at all at turn end, so the card stays pending and the call
+    // survives for its late terminal.
     expect(settleAcpTurn(state, ctx)).toEqual([])
     expect(state.tools.get('wf-1')?.settled).toBe(false)
     const late = normalizeAcpUpdate(
@@ -567,7 +562,7 @@ describe('muse background tool calls at turn end', () => {
       state,
       ctx
     )
-    // WS31-11: the run announcement also starts its live background task.
+    // The run announcement also starts its live background task.
     expect(announced).toHaveLength(2)
     expect(announced[1]).toMatchObject({
       type: 'agent:task-started',
@@ -579,7 +574,7 @@ describe('muse background tool calls at turn end', () => {
         status: 'running'
       }
     })
-    // WS31-13: preserved unsettled — no informational result, no error.
+    // Preserved unsettled: no informational result, no error.
     expect(settleAcpTurn(state, ctx)).toEqual([])
     expect(state.tools.get('run-1')?.settled).toBe(false)
     // The late terminal (status completed after prompt end_turn, live
@@ -689,14 +684,14 @@ describe('muse background tool calls at turn end', () => {
       state,
       ctx
     )
-    // WS31-13: preserved, so neither the error close nor any result yet.
+    // Preserved, so neither the error close nor any result yet.
     expect(settleAcpTurn(state, ctx)).toEqual([])
     expect(state.tools.get('sh-bg')?.settled).toBe(false)
   })
 })
 
-// WS31-6: payloads below are the recorded Muse 1.5.0 wire shapes verbatim
-// (basic-prompt.ndjson / load-replay.ndjson, Muse 1.5.0), names in wire order.
+// Payloads below are the recorded Muse 1.5.0 wire shapes, verbatim, names in wire order. The
+// captures they came from were stripped from the repo.
 describe('muse recorded updates (WS31-6)', () => {
   const ctx: AcpEventContext = { cwd: '/ws', dialect: MUSE_EVENT_DIALECT }
   const asUpdate = (u: Record<string, unknown>): AcpUpdate => u as unknown as AcpUpdate

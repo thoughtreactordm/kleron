@@ -1,4 +1,4 @@
-// Storage IPC (WS20-13): storage:usage / chatDetail / run / compact for the Settings Storage tab.
+// Storage IPC for the Settings Storage tab: storage:usage / chatDetail / run / compact.
 import type { StorageAction } from '../../shared/storage'
 import {
   chatDbDetail,

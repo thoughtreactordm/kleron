@@ -1,12 +1,8 @@
 #!/usr/bin/env node
 /* eslint-disable @typescript-eslint/explicit-function-return-type -- plain JS script, no type annotations */
-// Diagnostics coverage e2e: launches the built app under Playwright's `_electron`
-// with isolated profiles and seeded corruption, then asserts the expected
-// structured records land in diagnostics.jsonl (ids/counts in data, secrets absent).
-//
-//   npm run diagnostics:e2e                build, then run every scenario
-//   npm run diagnostics:e2e -- --no-build  reuse the last build
-//   npm run diagnostics:e2e -- --keep      keep sandbox profiles for inspection
+// Launches the built app under Playwright's `_electron` with isolated profiles and seeded
+// corruption, then asserts the expected records land in diagnostics.jsonl with secrets absent. Use
+// `-- --no-build` to reuse the last build, `-- --keep` to keep sandbox profiles.
 import { spawnSync, execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire as makeRequire } from 'node:module'

@@ -1,7 +1,6 @@
-// transports/native.ts — the TypeSafe-native `/v1/systemone` wire shape, shared
-// by TypeSafe direct and OpenRouter's `/api/alpha/decisions` (WS23-1 findings):
-//   score input → `criteria: [desc, …]`; score answer → `{ score, confidence,
-//   probabilities }`; yes/no answer → `{ noul: p }`; usage → snake_case.
+// The TypeSafe-native `/v1/systemone` wire shape, shared by TypeSafe direct and OpenRouter's
+// `/api/alpha/decisions`. Score input is `criteria: [desc, …]`; score answer is `{ score,
+// confidence, probabilities }`; yes/no answer is `{ noul: p }`; usage is snake_case.
 
 import type { DecisionAnswer, DecisionQuestion } from '../../../../shared/decision/types'
 

@@ -28,11 +28,9 @@ import type { SquadAskView } from '@shared/familiar/squadThread'
 import type { KanbanBoardSnapshot, KanbanCard } from '@shared/kanban'
 import type { SpaceEntry } from '@shared/spaces'
 
-// WS35-11 (spec-hub H2, H21): every live space keeps its renderer state. Two
-// spaces open side by side through the real app store; switching from A to B
-// and back keeps A's terminals running with their output, A's chat focus and
-// A's editor tabs, and A's background terminal output and chat stream land in
-// A's state while B is shown.
+// Every live space keeps its renderer state. Two spaces open side by side through the real app
+// store: switching from A to B and back keeps A's terminals running with output, chat focus and
+// editor tabs, and A's background output and chat stream land in A's state while B is shown.
 
 // The strip's registry mirror is module-level and wires once, in whichever
 // test mounts the strip first; later tests refresh it through this callback.
@@ -91,7 +89,6 @@ describe('two live spaces side by side', () => {
     vi.unstubAllGlobals()
   })
 
-  /** Open A, give it a terminal, a focused chat and an editor tab, then open B. */
   async function aThenB(): Promise<string> {
     await app.openProject(A)
     atHub.value = false
@@ -185,9 +182,9 @@ describe('two live spaces side by side', () => {
     expect(terminal.allTabs).toHaveLength(1)
   })
 
-  // WS35-16 (spec-hub P2-h): a hidden space's prompt lights its tile dot, the
-  // logo's cycle, the H19 strip order and the Spaces menu's Needs you list,
-  // until it is answered. The visible space's own prompts light none of them.
+  // A hidden space's prompt lights its tile dot, the logo's cycle, the strip order and the Spaces
+  // menu's Needs you list until it is answered. The visible space's own prompts light none of
+  // them.
   it("a prompt in a hidden space lights its tile, the logo and the strip until it's answered", async () => {
     const P = { path: '/projects/p', name: 'p' }
     const Q = { path: '/projects/q', name: 'q' }
@@ -259,8 +256,8 @@ describe('two live spaces side by side', () => {
     await app.openProject(Q)
     expect(strip.attentionElsewhere.value).toBe(true)
 
-    // WS35-22 (H36): the Hub's list carries every live space's prompt, a
-    // permission with Allow and Deny inline. Allowing it from there clears it.
+    // The Hub's list carries every live space's prompt: a permission with Allow and Deny inline.
+    // Allowing it from there clears it.
     const hubList = scope.run(() => useNeedsYou())!
     expect(hubList.value.map((i) => [i.spaceId, i.id, i.actions])).toEqual([
       [ID_P, 'perm-p', ['allow', 'deny']]
@@ -273,8 +270,8 @@ describe('two live spaces side by side', () => {
     expect(order()).toEqual([ID_Q, ID_P])
     expect(strip.menu.value.count).toBe(0)
 
-    // WS37-11: a squad ask lights its job's space, and the Hub lists it. One
-    // whose job is gone is listed but lights no tile.
+    // A squad ask lights its job's space, and the Hub lists it. One whose job is gone is listed
+    // but lights no tile.
     const squadAsk = (id: string, spaceId: string | null): SquadAskView => ({
       id,
       ask: { kind: 'stuck', jobId: `job-${id}`, note: 'tests fail' },
@@ -308,10 +305,9 @@ describe('two live spaces side by side', () => {
     ])
   })
 
-  // WS35-15 (H24, H25): Suspend and Close end a space; a busy one asks first.
-  // Each test opens spaces no earlier test closed: the stores of earlier tests
-  // stay registered on the module-level lifecycle, and a stale one that saw a
-  // space close skews the next open of that id.
+  // Suspend and Close end a space; a busy one asks first. Each test opens spaces no earlier test
+  // closed: earlier tests' stores stay registered on the module-level lifecycle, and a stale one
+  // that saw a space close skews the next open of that id.
   describe('Suspend and Close', () => {
     let n = 0
     let X: { path: string; name: string }
@@ -328,7 +324,6 @@ describe('two live spaces side by side', () => {
       )
     })
 
-    /** Open X with a terminal (and an editor tab, dirty when asked), then open Y. */
     async function xThenY(dirty = false): Promise<string> {
       await app.openProject(X)
       atHub.value = false
@@ -431,9 +426,8 @@ describe('two live spaces side by side', () => {
     })
   })
 
-  // WS35-17 (spec-hub H5, H7, H16, H17; P2-i): several live spaces each get a
-  // live tile with real peek data, and Back to last space toggles between the
-  // two most recently shown. Fresh ids per test, as in Suspend and Close.
+  // Several live spaces each get a live tile with real peek data, and Back to last space toggles
+  // between the two most recently shown. Fresh ids per test, as in Suspend and Close.
   describe('Peek and Back to last space', () => {
     let n = 0
     let P: { path: string; name: string }
@@ -471,7 +465,6 @@ describe('two live spaces side by side', () => {
       )
     })
 
-    /** Open P, Q, then R (shown), with the strip mounted. */
     async function threeLive(): Promise<ReturnType<typeof useSpacesStrip>> {
       await app.openProject(P)
       atHub.value = false

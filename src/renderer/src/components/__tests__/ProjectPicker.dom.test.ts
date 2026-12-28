@@ -4,7 +4,9 @@ import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import type { VueWrapper } from '@vue/test-utils'
 import UTooltip from '@nuxt/ui/components/Tooltip.vue'
 import ProjectPicker from '@renderer/components/ProjectPicker.vue'
+import { resetRepoSwitcherCache } from '@renderer/components/picker/RepoSwitcher.vue'
 import { useWorkspaceStore } from '@renderer/stores/workspace'
+import { useWorktreesStore } from '@renderer/stores/worktrees'
 import { useKanbanStore } from '@renderer/stores/kanban'
 import { useGitStore } from '@renderer/stores/git'
 import { useProjectPicker } from '@renderer/composables/useProjectPicker'
@@ -47,6 +49,7 @@ describe('ProjectPicker', () => {
 
   afterEach(() => {
     clearSpaceFade()
+    resetRepoSwitcherCache()
     shownSpaceId.value = null
     atHub.value = true
     useProjectPicker().isProjectPickerOpen.value = false
@@ -314,5 +317,100 @@ describe('ProjectPicker', () => {
     await new Promise((r) => setTimeout(r, 300))
     await settle()
     expect(highlighted()).toBe(row)
+  })
+
+  it('hydrates folder git labels and worktree bindings on open without fading or flashing', async () => {
+    useWorkspaceStore().workspace = makeWorkspace()
+    const git = useGitStore()
+    git.branch = 'main'
+    git.isDirty = false
+    git.branches = { ...git.branches, local: ['main', 'feature'] }
+    useWorktreesStore().worktrees = [
+      {
+        id: 'wt-1',
+        path: '/tmp/oscine/oscine-web/.worktrees/wt-1',
+        branch: 'ws69/fix',
+        status: 'done',
+        agentLabel: 'claude',
+        terminalId: 'term-1',
+        createdAt: '2026-12-28T00:00:00.000Z'
+      }
+    ]
+    useKanbanStore().snapshot = {
+      board: { version: 1, columns: [] },
+      cards: [{ taskId: 'c1', title: 'Stop flash', workstreamId: 'WS69' } as KanbanCard],
+      checks: { status: 'missing' }
+    }
+
+    let resolveGit!: (value: Record<string, { branch: string | null; dirty: boolean }>) => void
+    let resolveBindings!: (
+      value: Array<{ taskId: string; worktreeId: string; worktreePath: string; branch: string }>
+    ) => void
+    stubWindowApi({
+      gitBranchesForRoots: () => new Promise((resolve) => (resolveGit = resolve)),
+      taskListBindings: () => new Promise((resolve) => (resolveBindings = resolve)),
+      spacesList: async () => []
+    })
+
+    await mountPicker()
+    useProjectPicker().isProjectPickerOpen.value = true
+    await settle()
+
+    const viewport = (): HTMLElement | null =>
+      document.body.querySelector<HTMLElement>('[data-slot="viewport"]')
+    expect(viewport()?.className).not.toContain('opacity-20')
+
+    // First open: active folder already seeded from gitStore; secondary folder and bindings resolve.
+    resolveGit({
+      '/tmp/oscine/oscine-web': { branch: 'main', dirty: false },
+      '/tmp/oscine/oscine-api': { branch: 'dev', dirty: true }
+    })
+    resolveBindings([
+      {
+        taskId: 'c1',
+        worktreeId: 'wt-1',
+        worktreePath: '/tmp/oscine/oscine-web/.worktrees/wt-1',
+        branch: 'ws69/fix'
+      }
+    ])
+    await settle()
+
+    expect(viewport()?.className).not.toContain('opacity-20')
+    expect(viewport()?.textContent).toContain('dev')
+    expect(viewport()?.textContent).toContain('WS69')
+    expect(viewport()?.querySelector('[aria-label="Uncommitted changes"]')).toBeTruthy()
+
+    // Close and reopen while IPC is still pending: cached labels and badges render immediately.
+    useProjectPicker().isProjectPickerOpen.value = false
+    await settle()
+    useProjectPicker().isProjectPickerOpen.value = true
+    await settle()
+
+    expect(viewport()?.textContent).toContain('dev')
+    expect(viewport()?.textContent).toContain('WS69')
+    expect(viewport()?.querySelector('[aria-label="Uncommitted changes"]')).toBeTruthy()
+
+    // Resolving with a dirty-flag change updates in place without fading the list.
+    resolveGit({
+      '/tmp/oscine/oscine-web': { branch: 'main', dirty: true },
+      '/tmp/oscine/oscine-api': { branch: 'dev', dirty: false }
+    })
+    resolveBindings([
+      {
+        taskId: 'c1',
+        worktreeId: 'wt-1',
+        worktreePath: '/tmp/oscine/oscine-web/.worktrees/wt-1',
+        branch: 'ws69/fix'
+      }
+    ])
+    await settle()
+    expect(viewport()?.className).not.toContain('opacity-20')
+
+    // Searching by the bound workstream still matches the worktree.
+    const input = document.body.querySelector<HTMLInputElement>('input[placeholder*="Switch"]')!
+    input.value = 'WS69'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    await settle(10)
+    expect(viewport()?.textContent).toContain('ws69/fix')
   })
 })

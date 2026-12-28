@@ -1,7 +1,6 @@
-// Drag-and-drop plus a `⋯` row menu for ordered id lists split into groups (RS8, RS16).
-// Native HTML5 drag and drop, as the Hub spaces column and the terminal and code tabs do.
-// The row menu (Move up, Move down, Move to <group>, Remove) is the keyboard path.
-// A list with one group works the same; "Move to" is then left out.
+// Drag-and-drop and a ⋯ row menu for ordered id lists split into groups, using native HTML5 drag
+// and drop. The row menu (Move up, Move down, Move to, Remove) is the keyboard path; a
+// single-group list leaves out Move to.
 
 import { ref, type Ref } from 'vue'
 import type { DropdownMenuItem } from '@nuxt/ui'
@@ -12,20 +11,15 @@ const DRAG_MIME = 'application/x-kleron-ordered-item'
 export interface OrderedGroupsOptions<G extends string> {
   /** The current lists, group order as shown. */
   groups: () => OrderedGroups<G>
-  /** Saves the next lists. */
   save: (next: Record<G, string[]>) => void
-  /** The group name in "Move to" items. */
   groupLabel: (group: G) => string
   /** Whether `group` may hold `id` (e.g. the local tier only takes Ollama models). */
   accepts?: (id: string, group: G) => boolean
-  /** The "Move to" submenu label. */
   moveToLabel?: string
 }
 
 export interface OrderedGroupsControls<G extends string> {
-  /** The id being dragged. */
   dragging: Ref<string | null>
-  /** The group under the pointer, while dragging. */
   dropGroup: Ref<G | null>
   /** The row the item would land before; null appends to `dropGroup`. */
   dropIndex: Ref<number | null>

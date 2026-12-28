@@ -1,11 +1,7 @@
 /**
- * The theme snapshot pushed to external widgets (`host:theme`).
- *
- * A widget runs in a cross-origin iframe, so neither the `--kleron-*`
- * properties `applyTheme` writes nor the aliases `bridge.css` declares reach
- * it. This resolves both to concrete values on the host, which lets a widget
- * style with the vocabulary the app uses (`var(--ui-bg)`, `var(--ui-primary)`)
- * without scraping parent CSS.
+ * Theme snapshot pushed to external widgets (`host:theme`). Widgets run in a cross-origin iframe,
+ * where neither the `--kleron-` properties nor the `bridge.css` aliases reach, so this resolves
+ * both to concrete values on the host.
  */
 
 import bridgeCss from './bridge.css?raw'

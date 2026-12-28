@@ -1,14 +1,7 @@
-// =============================================================================
-// Check output parsers (WS43-7, spec-spec-to-ship §v1 F Parsers, K25)
-// =============================================================================
-// Turn a failed check's output into failures: compiler errors, lint errors,
-// failed tests. Parsers follow formats, not tools, so a handful cover most
-// ecosystems (see CHECK_PARSERS in shared/checks.ts). Pure and Electron-free:
-// the runner reads any report files and passes their text in.
-//
-// A parser returns null when it cannot read the output, and the runner then
-// asks a cheap delegate to summarise the output's error lines (`errorExcerpt`).
-// =============================================================================
+// Turns a failed check's output into failures. Parsers follow formats, not tools (see
+// CHECK_PARSERS in shared/checks.ts). Pure and Electron-free: the runner passes in report text.
+// Null means unreadable; the runner then asks a delegate to summarise the error lines
+// (errorExcerpt).
 
 import path from 'path'
 import type { CheckFailure, CheckParser } from '../../../shared/checks'
@@ -86,8 +79,6 @@ function verdict(failures: CheckFailure[], exitCode: number | null): ParsedCheck
 function reportSources(out: CheckOutput): string[] {
   return out.reports ?? [out.stdout, out.stderr]
 }
-
-// --- lines: file:line:col diagnostics ----------------------------------------
 
 /** A path: absolute (may hold spaces), or relative without spaces; it has an extension. */
 const PATH = String.raw`(?:[A-Za-z]:[\\/]|/)[^:]*?\.[A-Za-z0-9]+|[^\s:()]+\.[A-Za-z0-9]+`
@@ -234,8 +225,6 @@ export function parseLines(out: CheckOutput): ParsedCheck | null {
   return verdict(failures, out.exitCode)
 }
 
-// --- junit: JUnit XML ---------------------------------------------------------
-
 function decodeXml(text: string): string {
   return text
     .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
@@ -294,8 +283,6 @@ function junitFailures(xml: string, dir: string): CheckFailure[] | null {
   return failures
 }
 
-// --- sarif ---------------------------------------------------------------------
-
 interface SarifResult {
   ruleId?: string
   level?: string
@@ -341,8 +328,6 @@ function sarifFailures(text: string, dir: string): CheckFailure[] | null {
   }
   return failures
 }
-
-// --- vitest / jest JSON reporter -------------------------------------------------
 
 interface JestAssertion {
   fullName?: string
@@ -410,8 +395,6 @@ function jestFailures(text: string, dir: string): CheckFailure[] | null {
   return failures
 }
 
-// --- dispatch --------------------------------------------------------------------
-
 const REPORT_READERS: Partial<
   Record<CheckParser, (text: string, dir: string) => CheckFailure[] | null>
 > = {
@@ -445,8 +428,6 @@ export function formatFailure(f: CheckFailure): string {
   if (f.test) return `${f.test}${where ? ` (${where})` : ''}: ${f.message}`
   return [where, f.code, f.message].filter(Boolean).join(' ')
 }
-
-// --- fallback: the lines worth summarising ---------------------------------------
 
 /** Lines that usually carry the failure, in any tool's output. */
 const ERROR_HINT =

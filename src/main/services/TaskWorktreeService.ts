@@ -16,6 +16,7 @@ import { worktreeDirFor } from '../../shared/familiar/squad'
 import {
   SqliteBindingStore,
   bindWorktree,
+  claimPinnedTask,
   unbindWorktree,
   listBindings,
   findByWorktreeId,
@@ -27,9 +28,22 @@ import {
   TASK_BINDINGS_CHANGED_CHANNEL,
   isChatOnlyBinding,
   type TaskBindingsChangedPayload,
+  type TaskClaimPinnedInput,
   type TaskWorktreeBinding,
   type TaskWorktreeBindInput
 } from '../../shared/kanban'
+
+type BindingInvalidator = (taskId: string, conversationId?: string | null) => void
+
+let bindingInvalidator: BindingInvalidator | null = null
+
+/**
+ * Registered at wiring time in `src/main/index.ts` with `invalidateBoundTaskCache`.
+ * Injected rather than imported because `conversation.ts` imports this module.
+ */
+export function registerBindingInvalidator(fn: BindingInvalidator): void {
+  bindingInvalidator = fn
+}
 
 function storeFor(projectPath: string): BindingStore {
   return new SqliteBindingStore(getChatDatabase(projectPath))
@@ -70,16 +84,22 @@ export function bindTaskWorktree(
   projectPath: string,
   input: TaskWorktreeBindInput
 ): TaskWorktreeBinding {
-  const binding = bindWorktree(storeFor(projectPath), {
+  const store = storeFor(projectPath)
+  const previous = findByConversationOwner(store, input.taskId)
+  const binding = bindWorktree(store, {
     ...input,
     createdAt: new Date().toISOString()
   })
+  bindingInvalidator?.(input.taskId, previous?.conversationId)
   emitChanged(projectPath)
   return binding
 }
 
 export function unbindTaskWorktree(projectPath: string, taskId: string): void {
-  unbindWorktree(storeFor(projectPath), taskId)
+  const store = storeFor(projectPath)
+  const existing = findByConversationOwner(store, taskId)
+  unbindWorktree(store, taskId)
+  bindingInvalidator?.(taskId, existing?.conversationId)
   emitChanged(projectPath)
 }
 
@@ -126,6 +146,7 @@ export function assignTaskToConversation(
     conversationId: input.conversationId,
     createdAt: new Date().toISOString()
   })
+  if (heldByOther) bindingInvalidator?.(input.taskId, existing!.conversationId)
   emitChanged(projectPath)
   return { ok: true, binding, reassignedFrom: heldByOther ? existing!.conversationId! : undefined }
 }
@@ -144,8 +165,44 @@ export function releaseChatAssignment(
   if (!binding || !isChatOnlyBinding(binding)) return false
   if (conversationId && binding.conversationId !== conversationId) return false
   unbindWorktree(store, taskId)
+  bindingInvalidator?.(taskId, binding.conversationId)
   emitChanged(projectPath)
   return true
+}
+
+/**
+ * Claim the first eligible pinned card on `projectPath`'s board for `input.conversationId`
+ * without moving the card between columns.
+ */
+export async function claimPinnedCardForConversation(
+  projectPath: string,
+  input: TaskClaimPinnedInput
+): Promise<TaskWorktreeBinding | null> {
+  if (input.taskIds.length === 0) return null
+  const initialStore = storeFor(projectPath)
+  if (findByConversationId(initialStore, input.conversationId)) return null
+  const initialBound = new Set(listBindings(initialStore).map((b) => b.taskId))
+  const candidates = input.taskIds.filter((id) => id && !initialBound.has(id))
+  if (candidates.length === 0) return null
+
+  const kanban = kanbanServiceFor(projectPath)
+  for (const taskId of candidates) {
+    const card = await kanban.getCard(taskId)
+    if (!card) continue
+    // Re-check synchronously after awaiting getCard so concurrent submits cannot double-bind.
+    const binding = claimPinnedTask(storeFor(projectPath), {
+      conversationId: input.conversationId,
+      taskIds: [taskId],
+      createdAt: new Date().toISOString()
+    })
+    if (binding) {
+      bindingInvalidator?.(binding.taskId, binding.conversationId)
+      emitChanged(projectPath)
+      return binding
+    }
+    if (findByConversationId(storeFor(projectPath), input.conversationId)) return null
+  }
+  return null
 }
 
 export function releaseChatAssignmentOnReview(projectPath: string, taskId: string): void {
@@ -161,9 +218,11 @@ export function releaseChatAssignmentOnReview(projectPath: string, taskId: strin
   }
 }
 
+/** `kept`: the worktree is still there with new work, so its card stays linked and can merge again. */
 export async function handleWorktreeMerged(
   projectPath: string | null,
-  branch: string
+  branch: string,
+  kept = false
 ): Promise<void> {
   try {
     if (!projectPath) return
@@ -185,7 +244,9 @@ export async function handleWorktreeMerged(
         }
       }
     }
+    if (kept) return
     unbindWorktree(store, binding.taskId)
+    bindingInvalidator?.(binding.taskId, binding.conversationId)
     emitChanged(projectPath)
   } catch (err) {
     recordDiagnostic({
@@ -234,6 +295,7 @@ export function handleWorktreeDiscarded(
     if (!binding) return
 
     unbindWorktree(store, binding.taskId)
+    bindingInvalidator?.(binding.taskId, binding.conversationId)
     emitChanged(projectPath, {
       color: 'info',
       title: 'Card unlinked from worktree',
@@ -280,7 +342,10 @@ export async function pruneStaleBindings(projectPath: string): Promise<void> {
     const live = listings.flatMap((l) => l ?? [])
     if (!workspaceForPmRoot(projectPath)) return
     const removed = pruneBindings(storeFor(projectPath), [...live.map((w) => w.id), ...familiar])
-    if (removed.length > 0) emitChanged(projectPath)
+    if (removed.length > 0) {
+      for (const binding of removed) bindingInvalidator?.(binding.taskId, binding.conversationId)
+      emitChanged(projectPath)
+    }
   } catch (err) {
     recordDiagnostic({
       level: 'warn',

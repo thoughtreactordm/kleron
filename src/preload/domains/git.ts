@@ -1,12 +1,16 @@
 import { invokeIpc, onIpc } from '../ipc'
 import type { GraphScope } from '@shared/gitGraph'
-import type { TaskBindingsChangedPayload, TaskWorktreeBindInput } from '@shared/kanban'
+import type {
+  TaskBindingsChangedPayload,
+  TaskClaimPinnedInput,
+  TaskReleaseChatAssignmentInput,
+  TaskWorktreeBindInput
+} from '@shared/kanban'
 import type { SpaceTag } from '@shared/spaces'
 
 export const gitApi = {
-  // Git watcher (git:changed push) — payload flags what changed: `refs` (commit
-  // graph / ref pointers) and/or `status` (working tree / index). `root` is the
-  // owning workspace root the change belongs to (WS19-10 multi-root).
+  // Git watcher push: the payload flags what changed, `refs` (commit graph / ref pointers) and/or
+  // `status` (working tree / index). `root` is the owning workspace root the change belongs to.
   onGitChanged: (
     callback: (
       payload: { refs: boolean; status: boolean; root?: string } & Partial<SpaceTag>
@@ -14,7 +18,6 @@ export const gitApi = {
   ): (() => void) =>
     onIpc('git:changed', (payload) => callback(payload ?? { refs: true, status: true })),
 
-  // Git IPC (WS-3)
   gitStatus: () => invokeIpc('git:status'),
   gitGetFileAtRef: (ref: string, filepath: string) =>
     invokeIpc('git:getFileAtRef', { ref, filepath }),
@@ -52,7 +55,6 @@ export const gitApi = {
   gitDiscardAll: () => invokeIpc('git:discardAll'),
   gitDiscardFile: (filepath: string) => invokeIpc('git:discardFile', { filepath }),
 
-  // Worktree IPC (Phase 2 — WS-B)
   worktreeCreate: (opts: {
     projectPath: string
     agentLabel: string
@@ -80,10 +82,12 @@ export const gitApi = {
   worktreeGetDiff: (branchName: string, worktreePath?: string) =>
     invokeIpc('worktree:getDiff', { branchName, worktreePath }),
 
-  // Task ↔ worktree bindings (0.9 — D1)
   taskBindWorktree: (input: TaskWorktreeBindInput) => invokeIpc('task:bindWorktree', input),
   taskUnbindWorktree: (taskId: string) => invokeIpc('task:unbindWorktree', taskId),
   taskListBindings: () => invokeIpc('task:listBindings'),
+  taskClaimPinnedCard: (input: TaskClaimPinnedInput) => invokeIpc('task:claimPinnedCard', input),
+  taskReleaseChatAssignment: (input: TaskReleaseChatAssignmentInput) =>
+    invokeIpc('task:releaseChatAssignment', input),
   onTaskBindingsChanged: (callback: (payload: TaskBindingsChangedPayload) => void): (() => void) =>
     onIpc('task:bindings-changed', callback)
 }

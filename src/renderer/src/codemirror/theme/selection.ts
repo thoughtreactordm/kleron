@@ -1,11 +1,7 @@
 /**
- * The editor-theme choice, kept free of CodeMirror.
- *
- * `useThemeSync` runs at boot, but CodeMirror loads with the first editor
- * (spec-codebase-hardening D6). So the sync only *records* what the editor
- * theme should be; `registry.ts`, which loads with CodeMirror, builds the
- * extension from that record and receives every later change through the sink
- * it binds here.
+ * The editor-theme choice, kept free of CodeMirror. `useThemeSync` runs at boot, before CodeMirror
+ * loads with the first editor, so this only records the theme; `registry.ts` builds the extension
+ * from that record and receives later changes through the sink bound here.
  */
 
 import type { DarkSurface, ResolvedTokens, ThemeMode } from '@shared/theme'
@@ -27,20 +23,9 @@ export function resolveVariant(mode: ThemeMode, darkSurface: DarkSurface): Theme
 }
 
 /**
- * Is the app currently rendering in light mode?
- *
- * Reads the `dark` class, because that class *is* the contract: Nuxt UI
- * declares `@variant dark (&:where(.dark, .dark *))` and defines its light
- * token set on `.light, :host, :root`, so an element with no class is light by
- * Nuxt UI's own reckoning — hence the negation rather than a check for
- * `.light`. Everything that can change the mode (`appearance.colorMode`,
- * VueUse's `useColorMode`, the header dropdown) expresses itself through it.
- *
- * This used to sample the computed background of `#app`, which never once
- * reported light: nothing sets a background on that element, so the probe read
- * `rgba(0, 0, 0, 0)`, hit the zero-alpha guard and returned false every time.
- * Reading the class is also immune to being sampled mid-transition, which a
- * pixel probe is not.
+ * Reads the `dark` class, the contract every mode change goes through. Nuxt UI's light tokens sit
+ * on `.light, :host, :root`, so an element without the class is light, hence the negation. Unlike
+ * a pixel probe, it is immune to mid-transition sampling.
  */
 export function isLightColorMode(): boolean {
   return !document.documentElement.classList.contains('dark')
@@ -49,7 +34,6 @@ export function isLightColorMode(): boolean {
 let selected: EditorThemeOptions | null = null
 let sink: ((options: EditorThemeOptions) => void) | null = null
 
-/** Record the editor theme, and push it to live views once CodeMirror is loaded. */
 export function selectEditorTheme(options: EditorThemeOptions): void {
   selected = options
   sink?.(options)

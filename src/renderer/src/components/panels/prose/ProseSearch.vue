@@ -92,7 +92,7 @@ import { useProseStore } from '@renderer/stores/prose'
 import { useProseFiles } from '@renderer/composables/useProseFiles'
 import { notifyError } from '@renderer/utils/notifyError'
 
-/** Search across pinned folders (WS27-7). The navigator hides its sections while `query` has text. */
+/** Search across pinned folders. The navigator hides its sections while `query` has text. */
 const query = defineModel<string>('query', { required: true })
 const props = defineProps<{ pinLabels: Record<string, string> }>()
 
@@ -152,7 +152,6 @@ async function runSearch(q: string): Promise<void> {
   }
 }
 
-/** Pin label, then the folders between the pin and the doc. */
 function breadcrumb(result: ProseSearchResult): string {
   const pin = proseStore.pins.find((p) => p.id === result.pinId)
   const label = props.pinLabels[result.pinId] ?? 'Pinned folder'

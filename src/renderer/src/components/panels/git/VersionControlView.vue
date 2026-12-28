@@ -2,7 +2,6 @@
   <!-- @container retained so GitChangesList's own @md label query still resolves;
        the panel's own layout no longer branches on width (WS19-5). -->
   <div class="@container flex h-full min-h-0 flex-col">
-    <!-- Empty state: no git repo -->
     <div
       v-if="gitStore.repoFailure?.kind === 'not-a-repo'"
       class="flex flex-1 items-center justify-center"
@@ -50,7 +49,6 @@
     </div>
 
     <template v-else>
-      <!-- Header toolbar: repo name · branch · ahead/behind · Pull/Push/Fetch/Refresh · overflow -->
       <GitBranchBar
         :refreshing="refreshing"
         :loading="loading"
@@ -66,7 +64,6 @@
         @rebase="rebase"
       />
 
-      <!-- Inline toolbar errors (Pull / Fetch / Merge / Rebase) -->
       <div
         v-if="errors.pull || errors.fetch || errors.merge || errors.rebase"
         class="px-3 py-1.5 border-b border-default shrink-0 space-y-0.5"
@@ -94,7 +91,6 @@
         </div>
       </div>
 
-      <!-- Commit input (reworked in WS19-6) -->
       <GitCommitBox
         v-model="commitMessage"
         :draft-loading="draftLoading"
@@ -108,7 +104,6 @@
         @primary-action="primaryAction"
       />
 
-      <!-- Staged / Changes lists + Recent Commits — stacked, scrolls as one -->
       <div class="flex flex-1 min-h-0 flex-col overflow-y-auto">
         <GitChangesList
           section="staged"

@@ -1,8 +1,6 @@
 /**
- * Serializable menu schema shared between the main process (macOS native menu)
- * and the renderer (in-app UDropdownMenu on Windows/Linux).
- *
- * No Vue, no Electron, no Node APIs — pure data.
+ * Pure data with no Vue, Electron or Node APIs: the main process builds the macOS native menu from
+ * it, and the renderer builds the in-app menu on Windows and Linux.
  */
 
 import type { EditCommand } from './contextMenu'
@@ -57,6 +55,7 @@ export type MenuOwnedActionId =
   | 'view:explorer'
   | 'view:agents'
   | 'view:terminal'
+  | 'view:checks'
   | 'view:chat'
   | 'view:prose'
   | 'view:git'
@@ -208,6 +207,7 @@ export const menuSchema: MenuSchemaGroup[] = [
         { label: 'File Explorer', action: 'view:explorer', kbds: ['ctrl', 'shift', 'e'] },
         { label: 'Agents Panel', action: 'view:agents', kbds: ['ctrl', 'shift', 't'] },
         { label: 'Terminal Panel', action: 'view:terminal', kbds: ['ctrl', '`'] },
+        { label: 'Checks Panel', action: 'view:checks', kbds: ['ctrl', 'shift', 'y'] },
         { label: 'Chat Panel', action: 'view:chat' },
         { label: 'Prose Panel', action: 'view:prose', kbds: ['ctrl', 'shift', 'm'] },
         { label: 'Git Panel', action: 'view:git', kbds: ['ctrl', 'shift', 'g'] },

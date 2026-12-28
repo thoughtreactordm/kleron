@@ -1,11 +1,4 @@
-// =============================================================================
-// Phase X — Preview Mode — Preview IPC handlers (WS-A slice)
-// =============================================================================
-// Registers `preview:*` channels that delegate to the
-// PreviewSessionManager singleton. HMR push lands with its owning card.
-//
-// Reference: WS-A — Preview Session Layer §IPC channels.
-// =============================================================================
+// Registers `preview:*` channels that delegate to the PreviewSessionManager singleton.
 
 import { BrowserWindow, ipcMain } from 'electron'
 import { getPreviewSessionManager } from '../preview/PreviewSessionManager'
@@ -21,12 +14,9 @@ import type {
 import { handleIpc, handleSyncIpc, onIpcMessage } from './typedIpc'
 
 /**
- * Wire the manager's lifecycle EventEmitter to a renderer push channel.
- * Renderer subscribes to `preview:event` and discriminates on `.type`.
- *
- * Forwarding listeners are installed exactly once per call (idempotent guard
- * via the `forwardingInstalled` flag) so re-registering during tests / HMR
- * does not stack duplicate listeners on the manager.
+ * Wires the manager's lifecycle EventEmitter to the renderer's `preview:event` push channel, which
+ * discriminates on `.type`. Listeners install once: the `forwardingInstalled` flag stops
+ * re-registration (tests, HMR) from stacking duplicates.
  */
 let forwardingInstalled = false
 
@@ -63,7 +53,7 @@ export function registerPreviewSessionHandlers(getMainWindow: () => BrowserWindo
 
   handleIpc('preview:list', () => manager.list())
 
-  // WS18-2: user-initiated revoke of a conversation's preview-control grant.
+  // User-initiated revoke of a conversation's preview-control grant.
   handleIpc('preview:revokeAgentControl', (_event, conversationId: string): void => {
     revokeAgentPreviewControl(conversationId)
   })

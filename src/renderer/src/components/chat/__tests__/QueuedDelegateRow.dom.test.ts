@@ -137,8 +137,19 @@ describe('Queued delegate rows (WS21-20)', () => {
     expect(reveal!.className).toContain('opacity-0')
     expect(reveal!.className).toContain('group-hover:opacity-100')
     expect(reveal!.className).toContain('group-focus-within:opacity-100')
+    // Hover-only stop leads the trailing cluster so status badges stay flush right.
+    const row = stops[0]!.element.closest('li')!
+    const badge = Array.from(row.querySelectorAll('span')).find(
+      (el) => el.textContent === 'Running' && !el.contains(stops[0]!.element)
+    )
+    expect(badge).toBeDefined()
+    expect(
+      stops[0]!.element.compareDocumentPosition(badge!) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
     await stops[1]!.trigger('click')
     expect(stopOne).toHaveBeenCalledWith(conversationId, 'dlg-2')
+    // Clicking stop must not bubble to the row and open the subagent drawer.
+    expect(wrapper.find('[aria-label="Minimize subagent drawer"]').exists()).toBe(false)
     wrapper.unmount()
   })
 
@@ -196,7 +207,7 @@ describe('Queued delegate rows (WS21-20)', () => {
     wrapper.unmount()
   })
 
-  it('ChatSubagentCard renders a queued delegate as "Delegate:" + "Queued" + slot hint (never "Not tracked")', () => {
+  it('ChatSubagentCard renders a queued delegate with brand identity + "Queued" + slot hint (never "Not tracked" or verbose prefix)', () => {
     const spec: SubagentSpec = {
       source: 'kleron-delegate',
       prompt: 'Audit files',
@@ -210,10 +221,53 @@ describe('Queued delegate rows (WS21-20)', () => {
     })
 
     const text = wrapper.text()
-    expect(text).toContain('Delegate:')
+    expect(text).toContain('dlg-5')
+    expect(text).not.toContain('Delegate:')
+    expect(text).toContain('qwen4')
     expect(text).toContain('Queued')
     expect(text).toContain('Waiting for a slot (#1 in queue, 4 running)')
     expect(text).not.toContain('Not tracked')
+    expect(wrapper.find('[aria-label="Ollama · qwen4"]').exists()).toBe(true)
+
+    wrapper.unmount()
+  })
+
+  it('ChatSubagentCard elevates completed subagents with brand icon, hue, quiet check, and icon-only inspect', () => {
+    const startedAt = Date.now() - 10_000
+    const { wrapper } = mountInApp(ChatSubagentCard, {
+      props: {
+        spec: {
+          source: 'claude-native',
+          role: 'Explore',
+          label: 'Locate tool card renderers',
+          model: 'claude-opus-5-6'
+        } satisfies SubagentSpec,
+        task: {
+          id: 'sub-1',
+          toolUseId: 'tu-1',
+          taskType: 'subagent',
+          label: 'Locate tool card renderers',
+          startedAt,
+          finishedAt: startedAt + 10_000,
+          status: 'done',
+          subagent: { source: 'claude-native', role: 'Explore', model: 'claude-opus-5-6' }
+        }
+      }
+    })
+
+    const text = wrapper.text()
+    expect(text).toContain('Locate tool card renderers')
+    expect(text).toContain('Explore')
+    expect(text).not.toContain('Subagent (Explore):')
+    expect(text).not.toContain('Done')
+    expect(text).not.toContain('Inspect')
+    expect(text).toContain('10s')
+    expect(wrapper.find('[aria-label="Done"]').exists()).toBe(true)
+    expect(wrapper.find('[aria-label="Open in drawer"]').exists()).toBe(true)
+    expect(wrapper.find('[aria-label^="Claude · "]').exists()).toBe(true)
+    expect(wrapper.find('.chat-card').attributes('style')).toContain('--tool-hue: var(--ui-orange)')
+    // Resting completed card should render zero bordered pills (no model badge, no Done badge).
+    expect(wrapper.findAll('[class*="ring-inset"]').length).toBe(1) // only the leading brand chip
 
     wrapper.unmount()
   })

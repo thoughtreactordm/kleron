@@ -1,22 +1,7 @@
 /**
- * Schema-aware editing for settings.json.
- *
- * The previous engine's JSON worker used to supply completion, hover and
- * validation for settings.json through its diagnostics options and a `fileMatch`
- * glob. CodeMirror has no equivalent language service, so `codemirror-json-schema`
- * takes over, driven by the same generated draft-07 schema.
- *
- * It is wired in **JSON5** rather than strict JSON. That worker ran with
- * `allowComments: true` and `SettingsService` strips `//` and block comments
- * before parsing, so a commented settings.json is legal — but the
- * `@codemirror/lang-json` grammar has no comments and reports every one as a
- * syntax error. JSON5 is a superset that accepts them while still catching real
- * syntax errors, so the file keeps its comments and its squiggles mean
- * something.
- *
- * Because the language compartment has already loaded the plain-JSON grammar
- * for a `.json` path, the bundle is raised to `Prec.highest` so its JSON5
- * grammar wins the `language` facet.
+ * Wired in JSON5 because SettingsService strips comments before parsing, so comments are legal,
+ * and the lang-json grammar would flag them as syntax errors. Prec.highest makes this JSON5
+ * grammar win over the plain JSON one already loaded for .json paths.
  */
 
 import { linter, type Diagnostic } from '@codemirror/lint'

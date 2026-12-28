@@ -1,9 +1,6 @@
-// The window side of a Hub dispatch (WS35-24, spec-hub H33–H35). Main has made
-// the target space live; this adopts it if it's new here, creates the chat in
-// its db marked as started from the Hub, and sends the prompt through the same
-// path a queued message takes (`useChatSend`), so the turn runs as any chat in
-// that space would: its agent, its cwd, its permission mode. Main hears back as
-// soon as the chat exists; the turn keeps going without it.
+// Window side of a Hub dispatch: adopts the target space if new here, creates the chat marked as
+// started from the Hub, and sends the prompt through the queued-message path, so it runs with that
+// space's agent, cwd and permission mode.
 import { brandEfforts, clampEffort } from '@shared/agents/chatBounds'
 import type { ReasoningEffort } from '@shared/modelCapabilities'
 import { useAppStore } from '@renderer/stores/app'
@@ -114,8 +111,8 @@ export function useHubDispatch(): void {
   }
 
   /**
-   * A squad Hub job (WS37-26): a Hub chat, made the way a Familiar's thread is,
-   * so there's no space to adopt and no worktree. It runs in the mode main asked for.
+   * A squad Hub job: a Hub chat, made the way a Familiar's thread is, so there's no space to adopt
+   * and no worktree. It runs in the mode main asked for.
    */
   async function startInHub(request: HubJobDispatchRequest): Promise<HubDispatchReply> {
     const { requestId } = request

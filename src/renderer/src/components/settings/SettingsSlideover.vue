@@ -11,10 +11,9 @@
       body: '!p-0 flex flex-col overflow-hidden'
     }"
   >
-    <!-- Below ~968px the slideover goes full-width and the floating outside-edge
-         close button is clipped off-screen — fall back to an inline close in the
-         header next to the title. Kept on the left (next to the label), away from
-         the top-right window-controls overlay which would render over it. -->
+    <!-- Below ~968px the slideover goes full-width and the floating outside-edge close button is
+         clipped off-screen, so this inline close sits in the header. It stays on the left, away from
+         the top-right window-controls overlay. -->
     <template #actions>
       <UButton
         icon="i-tabler-x"

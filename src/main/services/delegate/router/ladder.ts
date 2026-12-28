@@ -1,4 +1,4 @@
-// ladder.ts — structural validation of the user's tier ladder.
+// Structural validation of the user's tier ladder.
 
 import {
   TIERS,
