@@ -41,32 +41,14 @@ function reindexItems(items: BrowserAnnotationItem[]): void {
   }
 }
 
-type MicroRecordingCleanupFn = (recordingId: string) => void | Promise<void>
-
-let microRecordingCleanupHandler: MicroRecordingCleanupFn | null = null
-
-export function setMicroRecordingCleanupHandler(handler: MicroRecordingCleanupFn | null): void {
-  microRecordingCleanupHandler = handler
-}
-
 function cleanupMicroRecordings(items: readonly (BrowserAnnotationItem | undefined)[]): void {
   for (const item of items) {
     if (!item || item.kind !== 'micro-recording') continue
     const recId = item.recordingId ?? item.id
     if (!recId) continue
-    try {
-      const fn =
-        microRecordingCleanupHandler ??
-        ((id: string) => window.kleron?.preview?.cleanupMicroRecording?.(id))
-      const res = fn(recId)
-      if (res && typeof (res as Promise<void>).catch === 'function') {
-        void (res as Promise<void>).catch((err) => {
-          console.warn('[browserReviewTray] micro-recording cleanup failed:', err)
-        })
-      }
-    } catch (err) {
-      console.warn('[browserReviewTray] micro-recording cleanup threw:', err)
-    }
+    void window.kleron?.preview?.cleanupMicroRecording?.(recId)?.catch((err) => {
+      console.warn('[browserReviewTray] micro-recording cleanup failed:', err)
+    })
   }
 }
 
