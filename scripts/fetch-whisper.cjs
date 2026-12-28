@@ -8,6 +8,7 @@ const os = require('os')
 const path = require('path')
 const https = require('https')
 const crypto = require('crypto')
+const { pipeline } = require('stream')
 const { execFileSync } = require('child_process')
 
 const WHISPER_VERSION = 'v1.8.6'
@@ -59,8 +60,11 @@ function download(url, dest) {
             res.resume()
             return reject(new Error(`HTTP ${res.statusCode} for ${u}`))
           }
-          res.pipe(file)
-          file.on('finish', () => file.close(() => resolve()))
+          // Unlike pipe, this also fails when the connection drops mid-body.
+          pipeline(res, file, (err) => {
+            if (err) fs.rm(dest, { force: true }, () => reject(err))
+            else resolve()
+          })
         })
         .on('error', (e) => {
           fs.rm(dest, { force: true }, () => reject(e))
