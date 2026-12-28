@@ -194,6 +194,18 @@ describe('AgentParser — Cursor tool results in a gated run (WS31-82)', () => {
     ])
   })
 
+  it('completes a tool call that carries no result', () => {
+    const results = run([
+      {
+        type: 'tool_call',
+        subtype: 'completed',
+        call_id: 'c1',
+        tool_call: { readToolCall: { args: { path: 'a.ts' } } }
+      }
+    ])
+    expect(results.map((e) => [e.type, e.callId])).toEqual([['agent:tool-result', 'c1']])
+  })
+
   it('ends a turn whose process exited before its result (an interrupt)', () => {
     const events: StreamEvent[] = []
     const parser = new AgentParser(
