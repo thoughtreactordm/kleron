@@ -9,12 +9,12 @@
       :search-text="(r) => `${r.name} ${r.author}`"
       refresh-label="Reload custom widgets"
       :refreshing="reloading"
-      :empty="{ icon: 'i-lucide-blocks', title: 'No widgets' }"
+      :empty="{ icon: 'i-tabler-components', title: 'No widgets' }"
       @refresh="reloadWidgets"
     >
       <template #toolbar>
         <UButton
-          icon="i-lucide-download"
+          icon="i-tabler-download"
           label="Install widget"
           variant="soft"
           color="primary"
@@ -23,7 +23,7 @@
         />
         <UButton
           v-if="devMode"
-          icon="i-lucide-link"
+          icon="i-tabler-link"
           label="Link dev widget"
           variant="soft"
           color="primary"
@@ -31,7 +31,7 @@
           @click="openLinkDevModal"
         />
         <UButton
-          icon="i-lucide-folder-open"
+          icon="i-tabler-folder-open"
           label="Open folder"
           variant="ghost"
           color="neutral"
@@ -121,7 +121,7 @@
             :content="{ align: 'end' }"
           >
             <UButton
-              icon="i-lucide-ellipsis"
+              icon="i-tabler-dots"
               variant="ghost"
               color="neutral"
               size="sm"
@@ -140,13 +140,13 @@
             v-if="reviewAlert(item)"
             :color="item.approval?.state === 'new' ? 'neutral' : 'warning'"
             variant="subtle"
-            icon="i-lucide-shield-alert"
+            icon="i-tabler-shield-exclamation"
             :title="reviewAlert(item)?.title"
             :description="reviewAlert(item)?.description"
             :actions="[
               {
                 label: 'Review',
-                icon: 'i-lucide-shield-check',
+                icon: 'i-tabler-shield-check',
                 color: 'warning',
                 variant: 'outline',
                 onClick: () => askConsent(item)
@@ -163,14 +163,12 @@
               color="primary"
               variant="subtle"
               size="sm"
-              class="font-mono"
             />
             <UBadge
               :label="item.mcp.serverName"
               color="neutral"
               variant="outline"
               size="sm"
-              class="font-mono"
             />
             <UBadge
               :label="mcpStatusLabel(item.mcp.state)"
@@ -204,13 +202,13 @@
           :class="item.kind === 'custom' && 'mt-3'"
           :color="item.kind === 'skipped' ? 'warning' : 'error'"
           variant="subtle"
-          :icon="item.kind === 'skipped' ? 'i-lucide-folder-x' : 'i-lucide-circle-alert'"
+          :icon="item.kind === 'skipped' ? 'i-tabler-folder-x' : 'i-tabler-alert-circle'"
           :title="item.kind === 'skipped' ? 'Skipped' : 'Failed to load'"
           :description="item.problem"
           :actions="[
             {
               label: 'Show in folder',
-              icon: 'i-lucide-folder-search',
+              icon: 'i-tabler-folder-search',
               color: 'neutral',
               variant: 'outline',
               onClick: () => widgetStore.openWidgetsFolder(item.folder)
@@ -219,7 +217,7 @@
               ? [
                   {
                     label: 'Unlink',
-                    icon: 'i-lucide-unlink',
+                    icon: 'i-tabler-unlink',
                     color: 'neutral' as const,
                     variant: 'outline' as const,
                     onClick: () => void widgetStore.unlinkDevWidget(item.devLink!.id)
@@ -245,11 +243,9 @@
         :label="label('widgets.delegateMaxTier')"
         :description="desc('widgets.delegateMaxTier')"
       >
-        <USelect
-          v-model="delegateMaxTier"
+        <SettingControl
+          setting-key="widgets.delegateMaxTier"
           :items="DELEGATE_TIER_ITEMS"
-          value-key="value"
-          class="w-48"
         />
       </UFormField>
 
@@ -303,6 +299,7 @@ import {
 } from '@shared/widgets'
 import { useLayoutStore } from '@renderer/stores/layout'
 import SettingsSection from './SettingsSection.vue'
+import SettingControl from './SettingControl.vue'
 import InventoryList from './InventoryList.vue'
 import WidgetConsentModal from './WidgetConsentModal.vue'
 import WidgetPermissionList from './WidgetPermissionList.vue'
@@ -317,7 +314,6 @@ const widgetStore = useWidgetStore()
 const { vis, label, desc } = useSettingsFields(props)
 const devMode = settingModel('widgets.devMode')
 const allowBackends = settingModel('widgets.allowBackends')
-const delegateMaxTier = settingModel('widgets.delegateMaxTier')
 
 const DELEGATE_TIER_ITEMS = [
   { label: 'Local only', value: 'local' },
@@ -338,11 +334,11 @@ interface WidgetRow {
   /** Folder name under ~/.kleron/widgets/ (custom and skipped). */
   folder?: string
   url?: string
-  /** Custom widgets: the permission grants its manifest asks for (W5). */
+  /** Custom widgets: the permission grants its manifest asks for. */
   grants?: string[]
-  /** Custom v3 widgets: companion backend config for the Local Process alert (WS55). */
+  /** Custom v3 widgets: companion backend config for the Local Process alert. */
   backend?: WidgetBackendConfig
-  /** Custom v3 widgets with `backend.mcp`: managed MCP server attribution & status (WS55-7). */
+  /** Custom v3 widgets with `backend.mcp`: managed MCP server attribution and status. */
   mcp?: {
     serverName: string
     attribution: string
@@ -351,9 +347,9 @@ interface WidgetRow {
   }
   /** Custom widgets awaiting approval or re-approval. */
   approval?: WidgetInstance['approval']
-  /** A project-local widget (W4): the space whose `.kleron/widgets/` it's in. */
+  /** A project-local widget: the space whose `.kleron/widgets/` it's in. */
   project?: WidgetProjectInfo
-  /** A dev-linked widget (WS55-4): watched dist/ or Vite HMR server. */
+  /** A dev-linked widget: watched dist/ or Vite HMR server. */
   devLink?: WidgetDevLink
 }
 
@@ -477,8 +473,8 @@ function reviewAlert(row: WidgetRow): { title: string; description: string } | n
   }
 }
 
-// Search (WS45-6): a match on 'widgets.enabled' or the tab lists every widget; otherwise
-// only the widgets whose name matched (SettingsContent feeds their names to search).
+// Search: a match on 'widgets.enabled' or the tab lists every widget; otherwise only the widgets
+// whose name matched. SettingsContent feeds their names to search.
 const matched = computed(() =>
   props.filter?.has('widgets.enabled') ? null : itemsMatching(props.filter, 'widgets')
 )
@@ -492,7 +488,7 @@ const groups = computed<InventoryGroup<WidgetRow>[]>(() => {
       kind: 'skipped',
       name: s.name,
       author: '',
-      icon: 'i-lucide-puzzle',
+      icon: 'i-tabler-puzzle',
       detail: s.devLink
         ? s.devLink.mode === 'vite'
           ? `HMR: ${s.devLink.devServerUrl}`
@@ -507,7 +503,7 @@ const groups = computed<InventoryGroup<WidgetRow>[]>(() => {
     .filter(shown)
   const all: InventoryGroup<WidgetRow>[] = [
     { id: 'builtin', label: 'Built-in', items: rows.filter((r) => r.kind === 'builtin') },
-    // Project-local widgets (W4): only while a live space ships some.
+    // Project-local widgets: only while a live space ships some.
     ...(rows.some((r) => r.project)
       ? [{ id: 'project', label: 'From projects', items: rows.filter((r) => r.project) }]
       : []),
@@ -516,21 +512,21 @@ const groups = computed<InventoryGroup<WidgetRow>[]>(() => {
       label: 'Custom',
       items: rows.filter((r) => r.kind === 'custom' && !r.project),
       empty: {
-        icon: 'i-lucide-puzzle',
+        icon: 'i-tabler-puzzle',
         title: 'No custom widgets',
         description:
           'Drop a widget folder into ~/.kleron/widgets/, or ask an agent to build one with the build-kleron-thin-widget or build-kleron-rich-widget skill.',
         actions: [
           {
             label: 'Install widget',
-            icon: 'i-lucide-download',
+            icon: 'i-tabler-download',
             color: 'primary',
             variant: 'soft',
             onClick: () => void openInstallModal()
           },
           {
             label: 'Open folder',
-            icon: 'i-lucide-folder-open',
+            icon: 'i-tabler-folder-open',
             color: 'neutral',
             variant: 'outline',
             onClick: () => void widgetStore.openWidgetsFolder()
@@ -563,7 +559,7 @@ function menuItems(row: WidgetRow): DropdownMenuItem[] {
       ? [
           {
             label: 'Restart backend',
-            icon: 'i-lucide-rotate-cw',
+            icon: 'i-tabler-rotate-clockwise',
             onSelect: () => void widgetStore.restartWidgetBackend(row.id)
           }
         ]
@@ -572,17 +568,23 @@ function menuItems(row: WidgetRow): DropdownMenuItem[] {
       ? [
           {
             label: 'Unlink dev widget',
-            icon: 'i-lucide-unlink',
+            icon: 'i-tabler-unlink',
             onSelect: () => void widgetStore.unlinkDevWidget(row.devLink!.id)
           }
         ]
       : []),
     ...(row.url
-      ? [{ label: 'View source', icon: 'i-lucide-external-link', onSelect: () => openSource(row) }]
+      ? [
+          {
+            label: 'View source',
+            icon: 'i-tabler-external-link',
+            onSelect: () => openSource(row)
+          }
+        ]
       : []),
     {
       label: 'Show in folder',
-      icon: 'i-lucide-folder-search',
+      icon: 'i-tabler-folder-search',
       onSelect: () => void widgetStore.openWidgetsFolder(row.folder)
     }
   ]
@@ -611,8 +613,8 @@ async function openLinkDevModal(): Promise<void> {
   }
 }
 
-// Turning a custom widget on is a consent step (W5): its permissions show in a
-// modal first. Builtins are trusted in-process code and toggle directly.
+// Turning a custom widget on is a consent step: its permissions show in a modal first. Builtins
+// are trusted in-process code and toggle directly.
 const consent = ref<WidgetRow | null>(null)
 const consentOpen = ref(false)
 const approving = ref(false)

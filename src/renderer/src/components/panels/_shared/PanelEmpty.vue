@@ -21,11 +21,9 @@
 
 <script setup lang="ts">
 defineProps<{
-  /** Icon name shown above the message (e.g. `i-lucide-inbox`). */
+  /** Icon name shown above the message (e.g. `i-tabler-inbox`). */
   icon: string
-  /** Primary empty-state message. */
   title: string
-  /** Optional secondary line explaining the empty state. */
   description?: string
 }>()
 </script>

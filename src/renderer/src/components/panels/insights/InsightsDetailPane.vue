@@ -10,7 +10,7 @@
         <slot name="actions" />
         <UTooltip text="Close">
           <UButton
-            icon="i-lucide-x"
+            icon="i-tabler-x"
             size="xs"
             variant="ghost"
             color="neutral"

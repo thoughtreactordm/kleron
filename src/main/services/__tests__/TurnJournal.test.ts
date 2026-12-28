@@ -1,4 +1,3 @@
-// TurnJournal tests — turn open/replay/terminal behavior and drop recording.
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 
 const diag = vi.hoisted(() => ({
@@ -33,6 +32,19 @@ describe('TurnJournal', () => {
       ...data
     } as StreamEvent
   }
+
+  it('leaves out moves in the delegate queue, but keeps the job starting', () => {
+    const task = (status: string): Record<string, unknown> => ({
+      backgroundTask: { id: 'j', status }
+    })
+    journal.record([
+      makeEvent('turn:start'),
+      makeEvent('agent:task-started', undefined, task('queued')),
+      makeEvent('agent:task-updated', undefined, task('queued')),
+      makeEvent('agent:task-updated', undefined, task('running'))
+    ])
+    expect(journal.activeTurn('stream:conv-1')).toHaveLength(3)
+  })
 
   it('opens an active turn on turn:start', () => {
     const start = makeEvent('turn:start', 'stream:conv-1', { agentLabel: 'Claude' })
@@ -178,6 +190,18 @@ describe('TurnJournal', () => {
 
     expect(journal.has('stream:conv-1')).toBe(true)
     expect(journal.activeTurn('stream:conv-1')).toEqual([start, thinking, text])
+  })
+
+  it('says when a running turn has lost events to the cap', () => {
+    const id = 'stream:conv-long'
+    journal.record([makeEvent('turn:start', id)])
+    for (let i = 0; i < 999; i++) journal.record([makeEvent('agent:tool-use', id)])
+    expect(journal.isTruncated(id)).toBe(false)
+    journal.record([makeEvent('agent:tool-use', id)])
+    expect(journal.isTruncated(id)).toBe(true)
+    expect(journal.activeTurn(id)?.[0].type).toBe('turn:start')
+    journal.record([makeEvent('turn:start', id)])
+    expect(journal.isTruncated(id)).toBe(false)
   })
 
   it('records pre-turn drops once per cause at debug level', () => {

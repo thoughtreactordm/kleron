@@ -6,7 +6,9 @@ import { getMainWindow } from './mainWindowRef'
 import { settingsService } from '../services/SettingsService'
 import {
   currentWindowChrome,
+  markSeeThrough,
   POPOUT_TITLEBAR_OVERLAY_HEIGHT,
+  seeThroughWindowOptions,
   titleBarOverlayOptions
 } from './windowTheme'
 import { installAppZoom } from './appZoom'
@@ -63,6 +65,8 @@ export function createPopoutWindow(
   const y = bounds?.y ?? saved?.y ?? mainBounds?.y
 
   const chrome = currentWindowChrome()
+  const seeThrough = seeThroughWindowOptions()
+  const isSeeThrough = Boolean(seeThrough.backgroundColor)
   const win = new BrowserWindow({
     width,
     height,
@@ -71,7 +75,14 @@ export function createPopoutWindow(
     frame: false,
     backgroundColor: chrome.background,
     titleBarStyle: 'hidden',
-    titleBarOverlay: titleBarOverlayOptions(chrome, POPOUT_TITLEBAR_OVERLAY_HEIGHT),
+    titleBarOverlay: titleBarOverlayOptions(
+      chrome,
+      POPOUT_TITLEBAR_OVERLAY_HEIGHT,
+      process.env,
+      process.platform,
+      isSeeThrough
+    ),
+    ...seeThrough,
     webPreferences: {
       preload: path.join(__dirname, '../preload/index.js'),
       sandbox: true,
@@ -79,6 +90,7 @@ export function createPopoutWindow(
       nodeIntegration: false
     }
   })
+  markSeeThrough(win, seeThrough)
 
   win.webContents.setWindowOpenHandler((details) => {
     try {
@@ -99,7 +111,6 @@ export function createPopoutWindow(
     if (decision === 'open-external') void shell.openExternal(new URL(url).toString())
   })
 
-  // F12 for dev tools, Ctrl+W / Cmd+W to dock back
   win.webContents.on('before-input-event', (event, input) => {
     if (input.type !== 'keyDown') return
     if (input.key === 'F12') {
@@ -116,7 +127,6 @@ export function createPopoutWindow(
     }
   })
 
-  // Debounced bounds persistence on move/resize
   let boundsTimer: ReturnType<typeof setTimeout> | null = null
   const persistBounds = (): void => {
     if (boundsTimer) clearTimeout(boundsTimer)

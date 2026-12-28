@@ -11,12 +11,9 @@ import {
 } from '../../utils/conversationHistory'
 import type { ChatMessage } from '../../types'
 
-// ---------------------------------------------------------------------------
-// A user Stop: an agent bubble that never produced anything (thinking aside)
-// is removed and the prompt marked "Cancelled"; a reply cut off after real
-// output is kept and marked "Stopped by you". A queue push over a turn is not a
-// cancel. Both markers are persisted `system` rows folded into badges.
-// ---------------------------------------------------------------------------
+// A user Stop removes an agent bubble with no output (thinking aside) and marks the prompt
+// Cancelled; a reply cut off after real output is kept and marked Stopped by you. A queue push is
+// not a cancel. Both markers are persisted system rows folded into badges.
 
 const CONV = 'conv-stop'
 const TERM = streamTerminal(CONV)
@@ -243,11 +240,34 @@ describe('stopping a turn: cancelled and stopped markers', () => {
   })
 
   describe('write order and reload', () => {
-    type Row = ChatMessage & { sortOrder: number }
+    type Row = ChatMessage & { before: string[] }
     const asRows = (): Row[] => persisted() as Row[]
+    /** The rows as the database orders them: in front of the first saved one in `before`. */
+    const saved = (rows: Row[]): Row[] =>
+      rows.reduce<Row[]>((list, row) => {
+        const at = list.findIndex((r) => row.before.includes(r.id))
+        return at === -1 ? [...list, row] : list.toSpliced(at, 0, row)
+      }, [])
     /** What a reload sees: rows by load order, folded. */
     const reloaded = (rows: Row[]): ReturnType<typeof foldStopMarkers<ChatMessage>> =>
-      foldStopMarkers([...rows].sort((a, b) => a.sortOrder - b.sortOrder))
+      foldStopMarkers<ChatMessage>(saved(rows))
+
+    it('a stopped marker goes in front of a row that was saved below the reply', async () => {
+      chat.currentConversationId = CONV
+      chat.addMessageTo(CONV, user('u1', 'do the thing'))
+      chat.startAgentMessage(TERM, 'Claude')
+      h.emitParserEvent(streamEvent('agent:reasoning', TERM, { content: 'partial' }))
+      await flushFrame()
+      const line: ChatMessage = { ...user('c1', 'Context compacted'), role: 'system' }
+      chat.addMessageTo(CONV, line)
+      await chat.persistMessage(CONV, line)
+
+      chat.stopCurrentTurn(CONV, { reason: 'user' })
+
+      await vi.waitFor(() => expect(add()).toHaveBeenCalledTimes(3))
+      expect(saved(asRows()).map((r) => r.id)).toEqual(chat.messages.slice(1).map((m) => m.id))
+      expect(saved(asRows()).at(-1)?.id).toBe('c1')
+    })
 
     it('a cancelled marker is written after a slow prompt write and sorts after the prompt', async () => {
       chat.currentConversationId = CONV
@@ -267,7 +287,6 @@ describe('stopping a turn: cancelled and stopped markers', () => {
       await vi.waitFor(() => expect(add()).toHaveBeenCalledTimes(2))
       const rows = asRows()
       expect(rows.map((r) => r.id)[0]).toBe('u1')
-      expect(rows[1].sortOrder).toBeGreaterThan(rows[0].sortOrder)
       expect(reloaded(rows).map((r) => [r.msg.role, r.mark])).toEqual([['user', 'cancelled']])
     })
 
@@ -291,8 +310,7 @@ describe('stopping a turn: cancelled and stopped markers', () => {
       await vi.waitFor(() => expect(add()).toHaveBeenCalledTimes(2))
       const rows = asRows()
       expect(rows[1].content).toBe(STOP_MARKER_TOKEN.stopped)
-      expect(rows[1].sortOrder).toBeGreaterThan(rows[0].sortOrder)
-      const all = [{ ...prompt, sortOrder: 0 }, ...rows]
+      const all = [{ ...prompt, before: [] }, ...rows]
       expect(reloaded(all).map((r) => [r.msg.role, r.mark])).toEqual([
         ['user', undefined],
         ['agent', 'stopped']
@@ -522,7 +540,7 @@ describe('stopping a turn: cancelled and stopped markers', () => {
 
       chat.removeLastTurn(CONV)
 
-      // Synchronously, as before: nothing to wait for.
+      // Deletes happen synchronously, since there is no write to wait for.
       expect(del()).toHaveBeenCalledWith(CONV, agentId)
       expect(del()).toHaveBeenCalledWith(CONV, 'u1')
     })

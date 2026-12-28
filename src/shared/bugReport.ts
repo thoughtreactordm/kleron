@@ -1,4 +1,5 @@
-// =============================================================================
+// Shared shapes and pure formatters for error reporting and agent diagnosis. No Vue, Electron or
+// Node APIs.
 export const DEFAULT_BUG_REPORT_REPO = 'thoughtreactordm/kleron'
 export const DEFAULT_BUG_REPORT_TAIL_LINES = 150
 
@@ -143,6 +144,10 @@ export interface GitHubIssueUrlResult {
   truncated: boolean
 }
 
+/**
+ * Build a pre-filled `https://github.com/<owner>/<repo>/issues/new?...` URL. Truncates the
+ * diagnostics section when needed so the browser / GitHub never rejects the URL with HTTP 414.
+ */
 export function buildGitHubIssueUrl(
   repo: string,
   opts: FormatBugReportOptions,

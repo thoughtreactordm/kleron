@@ -48,22 +48,19 @@
       text="Not a color this build can read. Nothing has been changed."
     >
       <UIcon
-        name="i-lucide-triangle-alert"
+        name="i-tabler-alert-triangle"
         class="size-4 shrink-0 text-error"
       />
     </UTooltip>
-    <!--
-      Said rather than corrected. `clampToGamut` exists and the ramp builder uses
-      it, but silently moving a colour the user typed is how "the picker
-      changes my value" bugs are born; here the value stands and the screen says
-      the display cannot reach it.
-    -->
+    <!-- Said rather than corrected: `clampToGamut` exists and the ramp builder uses it, but silently
+         moving a colour the user typed is how "the picker changes my value" bugs are born. The value
+         stands and the screen says the display cannot reach it. -->
     <UTooltip
       v-else-if="outOfGamut"
       text="Outside sRGB. The display will show the nearest color it can."
     >
       <UIcon
-        name="i-lucide-blend"
+        name="i-tabler-blend-mode"
         class="size-4 shrink-0 text-warning"
       />
     </UTooltip>
@@ -75,25 +72,9 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { clampToGamut, formatOklch, isOutOfGamut, parseColor, toHex } from '@shared/theme'
 
 /**
- * One colour, entered either way round.
- *
- * The text field is the real control — it takes hex, `rgb()` or `oklch()`,
- * because a user arriving with a brand colour has it in one of those and
- * should not have to convert it. The swatch beside it is the other half:
- * a picker for the user who does not have a value in mind, and the only way
- * to choose a colour by looking at it.
- *
- * **Committed live, on every keystroke that parses.** That is the whole preview
- * mechanism. `settings.set` is visible synchronously, the Appearance tab
- * debounces the write to disk, `useThemeSync` repaints, and there is nothing
- * to press. Picker drags commit at most once per animation frame. Text
- * that does not parse simply does not commit, so a half-typed `#1e2` never
- * reaches the theme; the field says so rather than silently doing nothing.
- *
- * What is stored is always `formatOklch`'s output, whatever was typed. The
- * themes are authored in OKLCH and `describeRamp` compares ramps as strings, so
- * a second spelling of the same colour would make an identical ramp read as
- * `custom`. Normalising here is what keeps that comparison meaningful.
+ * Text field takes hex, rgb() or oklch() and is the real control; the swatch is the picker.
+ * Commits on every keystroke that parses; a half-typed value never reaches the theme and the field
+ * says so. Stored as formatOklch output, since describeRamp compares ramps as strings.
  */
 const props = defineProps<{
   value: string
@@ -112,11 +93,8 @@ const parsed = computed(() => parseColor(draft.value))
 const invalid = computed(() => draft.value.trim().length > 0 && parsed.value === null)
 
 /**
- * The swatch shows the *committed* value, not the draft.
- *
- * Mid-keystroke the two differ, and the swatch is what the user checks the
- * result against — it should agree with the app behind the dialog rather than
- * race ahead of it.
+ * The swatch shows the committed value, not the draft, so it agrees with the app behind the dialog
+ * rather than racing ahead of it mid-keystroke.
  */
 const committed = computed(() => parseColor(props.value))
 
@@ -131,11 +109,9 @@ const hex = computed(() => (committed.value ? toHex(clampToGamut(committed.value
 const outOfGamut = computed(() => committed.value !== null && isOutOfGamut(committed.value))
 
 /*
- * Resynced from outside only when the committed value is not what the draft
- * already means. Comparing the parsed forms rather than the strings is what
- * lets the user keep typing `#1e293b` while the store holds the `oklch()`
- * this component just normalised it into — a plain string comparison would
- * rewrite the field out from under them on their own keystroke.
+ * Resynced from outside only when the committed value differs from what the draft already means.
+ * Comparing parsed forms lets the user keep typing `#1e293b` while the store holds the normalised
+ * `oklch()`; a string comparison would rewrite the field under their keystroke.
  */
 watch(
   () => props.value,
@@ -157,10 +133,9 @@ function onText(text: string): void {
 }
 
 /*
- * The picker emits on every pointer move, and a high-rate mouse sends far
- * more of those than the screen can show. Committing at most once per frame
- * keeps the preview live without resolving and repainting the whole theme
- * for frames nobody sees.
+ * The picker emits on every pointer move, more than the screen can show. Committing at most once
+ * per frame keeps the preview live without resolving and repainting the whole theme for frames
+ * nobody sees.
  */
 let pickFrame = 0
 let latestPick: string | null = null

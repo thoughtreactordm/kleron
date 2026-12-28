@@ -1,7 +1,6 @@
-// transports/modelIds.ts — `decision.model` → the id each transport expects.
-// Jev is addressed by a fixed id only (never listed in a chat catalog). Ids
-// verified live in WS23-1; unknown logical ids pass through unchanged so a user
-// can pin a raw transport id from settings.
+// Maps `decision.model` to the id each transport expects. Jev is addressed by a fixed id only,
+// never listed in a chat catalog. Unknown ids pass through unchanged, so a user can pin a raw
+// transport id in settings.
 
 import type { DecisionTransportId } from '../../../../shared/decision/types'
 

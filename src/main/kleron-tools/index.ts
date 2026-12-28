@@ -1,7 +1,5 @@
-// kleron-tools — the shared Kleron tool registry (KRA WS2-9). Brand-neutral: the
-// MCP server (KleronMcpService) and the in-process http-agentic loop both consume
-// it. The contract lives in ./core, gating in ./gate, conversation state and
-// nudges in ./conversation, and the handlers in one file per domain.
+// The shared, brand-neutral Kleron tool registry, used by both the MCP server (KleronMcpService) and
+// the in-process http-agentic loop.
 
 import { z } from 'zod'
 import type { ToolResult } from './toolResult'
@@ -52,7 +50,9 @@ import { createArtifact, screenshotArtifact } from './artifacts'
 import { widgetReload, widgetLogs } from './widgets'
 import { proposePlan, askUser, taskCreate, taskUpdate, reportProgress, chatSearch } from './chat'
 import { chatGroupList, chatGroupCreate, chatGroupAssign } from './chatGroups'
-import { openProject, createProject, changeSettings, workspaceInfo } from './workspace'
+import { chatPeek } from './chatPeek'
+import { openProject, createProject, getSettings, changeSettings, workspaceInfo } from './workspace'
+import { kleronHelp } from './help'
 import { spaceDispatch, spaceResult, spacesList } from './hub'
 import { squadAsk, squadFileCard, squadMessage, squadProposeEdit, squadStartJob } from './squad'
 import {
@@ -71,26 +71,25 @@ export {
   type KleronToolContext
 } from './core'
 export { kleronToolGateInput, exposesKleronTool, type KleronToolGateInput } from './gate'
+export { isConversationPeekable } from './chatPeek'
 export { clearKleronToolConversation, nudgeBlocks } from './conversation'
 
 /**
- * The registry. Order mirrors the former `buildServerFor` registration order so
- * the catalog presents tools to the model in a familiar sequence. Each tool's
- * `gate` is consulted by both consumers to decide exposure.
+ * The order is the sequence the model sees in the catalog. Each tool's `gate` is consulted by both
+ * consumers to decide exposure.
  */
 export const KLERON_TOOLS: KleronTool[] = [
-  // Parity verbs first (gated by capabilities/transport).
   askUser,
   taskCreate,
   taskUpdate,
   proposePlan,
   reportProgress,
-  // General tools (always available — open/create project, change safe settings).
   openProject,
   createProject,
+  getSettings,
   changeSettings,
+  kleronHelp,
   workspaceInfo,
-  // Domain tools.
   previewStatus,
   previewStart,
   previewStop,
@@ -132,20 +131,18 @@ export const KLERON_TOOLS: KleronTool[] = [
   wikiCreate,
   wikiUpdate,
   openDoc,
-  // Widget dev loop (spec-widget-sdk-inspectors §4.6), gated by widgets.devMode.
   widgetReload,
   widgetLogs,
   chatSearch,
   chatGroupList,
   chatGroupCreate,
   chatGroupAssign,
+  chatPeek,
   createArtifact,
   screenshotArtifact,
-  // Hub chats only (spec-hub H31).
   spacesList,
   spaceDispatch,
   spaceResult,
-  // Squad jobs & threads (spec-familiar-squad §6.2, spec-familiar-polish-2 FP4–FP5).
   squadAsk,
   squadFileCard,
   squadProposeEdit,
@@ -155,7 +152,6 @@ export const KLERON_TOOLS: KleronTool[] = [
   familiarLibrarySave,
   familiarLibraryClaim,
   familiarLibraryRemove,
-  // Delegator (gated by agents.delegator.enabled).
   delegate,
   delegateAwait,
   delegateStatus,
@@ -169,21 +165,18 @@ export function gatedKleronToolNames(gateInput: KleronToolGateInput): string[] {
 
 const KLERON_TOOL_BY_NAME = new Map<string, KleronTool>(KLERON_TOOLS.map((t) => [t.name, t]))
 
-/** Look up a Kleron tool by name. */
 export function getKleronTool(name: string): KleronTool | undefined {
   return KLERON_TOOL_BY_NAME.get(name)
 }
 
-/** True when the name belongs to the shared Kleron MCP tool registry. */
 export function isKleronTool(name: string): boolean {
   return KLERON_TOOL_BY_NAME.has(name)
 }
 
 /**
- * Execute a Kleron tool call in the http loop: validate the args against the
- * tool's zod schema, run the (self-gating, self-emitting) handler, and append the
- * bound-card lifecycle nudge to a successful read/progress result — exactly as
- * the MCP server does. Never throws: a failure becomes an error result.
+ * Runs a tool call in the http loop: validates args against its zod schema, then runs the
+ * self-gating, self-emitting handler, appending the bound-card nudge to successful reads and
+ * progress results as the MCP server does. Never throws: failures become error results.
  */
 export async function dispatchKleronTool(
   name: string,

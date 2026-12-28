@@ -23,11 +23,9 @@ export function probeFromCatalog(models: readonly ModelInfo[], model: string): M
 }
 
 /**
- * Effort levels a gateway catalog lists that Kleron can send, leanest first.
- * Both gateways take the same `reasoning.effort` wire values as Kleron's levels,
- * so only the names Kleron has no level for (`minimal`, `instant`, …) drop out.
- * `ultracode` is a Claude Code mode, never a wire value. Undefined when nothing
- * usable is left, so the model shows no effort picker.
+ * Effort levels a gateway lists that Kleron can send, leanest first. Gateways take the same
+ * `reasoning.effort` values as Kleron, so only names Kleron lacks (`minimal`, `instant`) drop out.
+ * `ultracode` is never a wire value. Undefined leaves no effort picker.
  */
 export function parseCatalogEfforts(values: unknown): ReasoningEffort[] | undefined {
   if (!Array.isArray(values)) return undefined

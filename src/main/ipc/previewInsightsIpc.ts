@@ -1,32 +1,21 @@
-// =============================================================================
-// Phase X — Preview Mode — Insights IPC handlers (WS-E)
-// =============================================================================
-// Registers the `preview:insights:*` channels that control the InsightsBridge
-// lifecycle (enable/disable CDP domains) from the renderer.
-//
-// Push events (preview:insights:event, preview:insights:event:update) are
-// emitted directly by InsightsBridge — they don't need handler registration
-// here because they flow main → renderer only.
-//
-//   preview:insights:enable   — request → void
-//   preview:insights:disable  — request → void
-//
-// Reference: WS-E — Insights Strip §Architecture (InsightsBridge).
-// =============================================================================
+// Registers the `preview:insights:*` enable and disable channels that control the InsightsBridge's
+// CDP domains. Push events (`preview:insights:event`, `preview:insights:event:update`) come
+// straight from InsightsBridge, so they need no handler here.
 
 import { ipcMain } from 'electron'
-import { INSIGHTS_CHANNELS } from '@shared/preview/insights'
+import {
+  INSIGHTS_CHANNELS,
+  type A11yAuditResult,
+  type A11yHighlightRequest
+} from '@shared/preview/insights'
 import {
   type PreviewIpcEnvelope,
   type PreviewIpcResult,
   type EmptyPayload
 } from '@shared/preview/types'
 import { getInsightsBridge } from '../preview/InsightsBridge'
+import { highlightA11yTarget, runA11yAudit } from '../preview/a11yAudit'
 import { toPreviewError } from '../preview/cdp-wrappers'
-
-// -----------------------------------------------------------------------------
-// Envelope helper (same pattern as previewInspectorIpc)
-// -----------------------------------------------------------------------------
 
 async function runEnvelope<TReq, TRes>(
   channel: string,
@@ -50,10 +39,6 @@ async function runEnvelope<TReq, TRes>(
   }
 }
 
-// -----------------------------------------------------------------------------
-// Registration
-// -----------------------------------------------------------------------------
-
 let registered = false
 
 export function registerPreviewInsightsHandlers(): void {
@@ -72,5 +57,25 @@ export function registerPreviewInsightsHandlers(): void {
       const bridge = getInsightsBridge()
       await bridge.disable(sessionId)
     })
+  )
+
+  ipcMain.handle(
+    INSIGHTS_CHANNELS.RUN_A11Y_AUDIT,
+    (_event, envelope: PreviewIpcEnvelope<EmptyPayload>) =>
+      runEnvelope<EmptyPayload, A11yAuditResult>(
+        INSIGHTS_CHANNELS.RUN_A11Y_AUDIT,
+        envelope,
+        async (sessionId) => runA11yAudit(sessionId)
+      )
+  )
+
+  ipcMain.handle(
+    INSIGHTS_CHANNELS.HIGHLIGHT_A11Y_TARGET,
+    (_event, envelope: PreviewIpcEnvelope<A11yHighlightRequest>) =>
+      runEnvelope<A11yHighlightRequest, void>(
+        INSIGHTS_CHANNELS.HIGHLIGHT_A11Y_TARGET,
+        envelope,
+        async (sessionId, req) => highlightA11yTarget(sessionId, req)
+      )
   )
 }

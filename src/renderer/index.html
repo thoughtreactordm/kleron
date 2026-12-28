@@ -3,6 +3,10 @@
   lang="en"
   class="dark"
   data-panel-spacing="flush"
+  data-fx-depth="off"
+  data-fx-sheen="off"
+  data-fx-glass="off"
+  data-fx-glass-window="off"
 >
   <head>
     <meta charset="UTF-8" />
@@ -14,13 +18,9 @@
     />
     <script src="./theme-bootstrap.js"></script>
 
-    <!--
-      Boot splash — painted on the window's first frame (the window is created
-      with show:false and revealed on ready-to-show), so the app never appears
-      blank while the renderer runs its async startup and Vue mounts. Removed by
-      App.vue once `appReady` flips. Fully inline: the app's CSS bundle has not
-      loaded yet at first paint, so no Tailwind/theme classes are available here.
-    -->
+    <!-- Boot splash, painted on the first frame (the window starts with show:false and is revealed
+         on ready-to-show). App.vue removes it once `appReady` flips. It is fully inline: the app CSS
+         has not loaded at first paint, so no Tailwind or theme classes exist here. -->
     <style>
       #splash {
         position: fixed;

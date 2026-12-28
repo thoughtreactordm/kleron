@@ -26,7 +26,7 @@ function writeWidget(permissions: Record<string, unknown>): void {
       name: 'Demo',
       author: 'Test',
       type: 'thin',
-      icon: 'i-lucide-box',
+      icon: 'i-tabler-box',
       trigger: { label: 'Demo' },
       permissions
     })
@@ -111,7 +111,7 @@ describe('widget approval at discovery (W5)', () => {
         name: 'Demo',
         author: 'Test',
         type: 'thin',
-        icon: 'i-lucide-box',
+        icon: 'i-tabler-box',
         trigger: {},
         backend: { entry: 'server.js' },
         permissions: { 'backend.process': true }
@@ -121,14 +121,43 @@ describe('widget approval at discovery (W5)', () => {
     expect(scanWidgets()[0].error).toMatch(/backend\.entry.*not found/)
 
     // Symlinked backend.entry escaping the folder fails closed
-    const outside = path.join(h.home, 'outside.js')
-    fs.writeFileSync(outside, 'console.log("escape")')
-    fs.symlinkSync(outside, path.join(dir, 'server.js'))
+    const outsideDir = path.join(h.home, 'outside-backend')
+    fs.mkdirSync(outsideDir, { recursive: true })
+    fs.writeFileSync(path.join(outsideDir, 'outside.js'), 'console.log("escape")')
+    fs.symlinkSync(outsideDir, path.join(dir, 'escape'), 'junction')
+    fs.writeFileSync(
+      path.join(dir, 'manifest.json'),
+      JSON.stringify({
+        apiVersion: 3,
+        id: 'demo',
+        name: 'Demo',
+        author: 'Test',
+        type: 'thin',
+        icon: 'i-tabler-box',
+        trigger: {},
+        backend: { entry: 'escape/outside.js' },
+        permissions: { 'backend.process': true }
+      })
+    )
     expect(scanWidgets()[0].ok).toBe(false)
     expect(scanWidgets()[0].error).toMatch(/escapes/)
 
     // Real file inside folder succeeds and requires approval of the backend grant
-    fs.unlinkSync(path.join(dir, 'server.js'))
+    fs.rmSync(path.join(dir, 'escape'), { force: true })
+    fs.writeFileSync(
+      path.join(dir, 'manifest.json'),
+      JSON.stringify({
+        apiVersion: 3,
+        id: 'demo',
+        name: 'Demo',
+        author: 'Test',
+        type: 'thin',
+        icon: 'i-tabler-box',
+        trigger: {},
+        backend: { entry: 'server.js' },
+        permissions: { 'backend.process': true }
+      })
+    )
     fs.writeFileSync(path.join(dir, 'server.js'), 'console.log("ok")')
     const [okResult] = scanWidgets()
     expect(okResult.ok).toBe(true)
@@ -146,7 +175,7 @@ describe('widget approval at discovery (W5)', () => {
         name: 'Demo',
         author: 'Test',
         type: 'thin',
-        icon: 'i-lucide-box',
+        icon: 'i-tabler-box',
         trigger: {},
         backend: { entry: 'server.js', mcp: true },
         permissions: { 'backend.process': true }

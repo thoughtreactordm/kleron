@@ -2,7 +2,7 @@ import { defineStore } from 'pinia'
 import { computed } from 'vue'
 import type { WikiTab, WikiMode, WikiInstance } from '../types/wiki'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
-import { spaceSlots, type SlotKey } from '../composables/spaceScope'
+import { shownSpaceId, spaceSlots, type SlotKey } from '../composables/spaceScope'
 import { useSettingsStore } from './settings'
 import { useAppStore } from './app'
 import { WIKI_DIR } from '@shared/wiki'
@@ -22,17 +22,17 @@ function filenameBase(path: string): string {
   return name.replace(/\.md$/i, '')
 }
 
-// Per-tab save handlers registered by the active edit view (B3). Kept outside
-// reactive state — these are imperative callbacks, not data.
+// Per-tab save handlers registered by the active edit view. Kept outside reactive state: these are
+// imperative callbacks, not data.
 const saveHandlers = new Map<string, () => Promise<void>>()
 
 // Per-tab in-flight editor content stashed across tab switches.
 const draftContents = new Map<string, string>()
 
 export const useWikiStore = defineStore('wiki', () => {
-  // Each live space keeps its own wiki tabs (with their history and unsaved
-  // drafts) and recents (WS35-11). The refs below are the shown space's. Tab
-  // ids are unique across spaces, which the registries above are keyed by.
+  // Each live space keeps its own wiki tabs (with their history and unsaved drafts) and recents.
+  // The refs below are the shown space's. Tab ids are unique across spaces, which the registries
+  // above are keyed by.
   const slots = spaceSlots(() => ({
     instances: [] as WikiInstance[],
     activeInstanceId: PRIMARY_WIKI_INSTANCE_ID as string,
@@ -42,8 +42,6 @@ export const useWikiStore = defineStore('wiki', () => {
   const activeInstanceId = slots.field('activeInstanceId')
   const settingsStore = useSettingsStore()
   const appStore = useAppStore()
-
-  // ── Instance helpers ──────────────────────────────────────────────────
 
   function getInstance(id: string): WikiInstance | undefined {
     return instances.value.find((i) => i.id === id)
@@ -91,8 +89,6 @@ export const useWikiStore = defineStore('wiki', () => {
     return ensureInstance(instanceId ?? activeInstanceId.value)
   }
 
-  // ── Backward-compatible sugar (delegates to active instance) ────────
-
   const tabs = computed<WikiTab[]>(() => {
     const inst = getInstance(activeInstanceId.value)
     return inst ? inst.tabs : []
@@ -113,50 +109,58 @@ export const useWikiStore = defineStore('wiki', () => {
     instances.value.some((inst) => inst.tabs.some((t) => t.isDirty))
   )
 
-  // ── Recently-visited wiki docs (per project, persisted) ────────────────────
   const recents = slots.field('recents')
 
-  function recentsKey(): string | null {
-    const path = appStore.currentProject?.path
-    return path ? `kleron-wiki-recents:${path}` : null
+  // Every read and write names its project explicitly: the shown space can change between a
+  // space's open and its lifecycle callback, so neither may fall back on whatever project happens
+  // to be shown at that moment.
+  function recentsKey(projectPath: string): string {
+    return `kleron-wiki-recents:${projectPath}`
+  }
+
+  function readRecents(projectPath: string | null | undefined): string[] {
+    if (!projectPath) return []
+    try {
+      const raw = localStorage.getItem(recentsKey(projectPath))
+      const parsed: unknown = raw ? JSON.parse(raw) : []
+      return Array.isArray(parsed) ? parsed.filter((n): n is string => typeof n === 'string') : []
+    } catch {
+      // Corrupt or hand-edited localStorage value: start the recents list fresh.
+      return []
+    }
+  }
+
+  function loadRecentsFor(spaceId: SlotKey, projectPath: string | null | undefined): void {
+    slots.for(spaceId).recents = readRecents(projectPath)
   }
 
   function loadRecents(): void {
-    const key = recentsKey()
-    if (!key) {
-      recents.value = []
-      return
-    }
-    try {
-      const raw = localStorage.getItem(key)
-      const parsed = raw ? JSON.parse(raw) : []
-      recents.value = Array.isArray(parsed) ? parsed.filter((n) => typeof n === 'string') : []
-    } catch {
-      // Corrupt or hand-edited localStorage value: start the recents list fresh.
-      recents.value = []
-    }
-  }
-
-  function persistRecents(): void {
-    const key = recentsKey()
-    if (key) localStorage.setItem(key, JSON.stringify(recents.value))
+    loadRecentsFor(shownSpaceId.value, appStore.currentProject?.path)
   }
 
   function recordVisit(path: string): void {
     if (!path) return
+    const normalized = path.replace(/\\/g, '/')
     const marker = `/${WIKI_DIR}/`
-    const idx = path.replace(/\\/g, '/').indexOf(marker)
+    const idx = normalized.indexOf(marker)
     if (idx === -1) return
-    const name = path
-      .replace(/\\/g, '/')
-      .slice(idx + marker.length)
-      .replace(/\.md$/i, '')
+    const name = normalized.slice(idx + marker.length).replace(/\.md$/i, '')
     if (!name) return
-    recents.value = [name, ...recents.value.filter((n) => n !== name)].slice(0, MAX_RECENTS)
-    persistRecents()
+    // The doc's own path names the project it belongs to, so the visit lands
+    // under that project's key and in the slots of the spaces showing it, not
+    // under whichever space is shown when the write happens.
+    const root = normalized.slice(0, idx)
+    const owners = [...slots.each()].flatMap(([id, slot]) => {
+      const project = appStore.projectFor(id)
+      return project && project.path.replace(/\\/g, '/') === root ? [{ slot, project }] : []
+    })
+    // The key keeps the project's own spelling of its path (backslashes on Windows).
+    const projectPath = owners[0]?.project.path ?? root
+    const base = owners[0]?.slot.recents ?? readRecents(projectPath)
+    const next = [name, ...base.filter((n) => n !== name)].slice(0, MAX_RECENTS)
+    for (const { slot } of owners) slot.recents = [...next]
+    localStorage.setItem(recentsKey(projectPath), JSON.stringify(next))
   }
-
-  // ── Tab helpers ─────────────────────────────────────────────────────
 
   /** Absolute path of the entry a tab is currently showing (`''` for a new doc). */
   function currentPath(tab: WikiTab): string {
@@ -178,7 +182,6 @@ export const useWikiStore = defineStore('wiki', () => {
     return null
   }
 
-  /** The tab in `instanceId` whose CURRENT entry shows `path`. */
   function findByPath(path: string, instanceId?: string): WikiTab | null {
     const inst = instanceId ? getInstance(instanceId) : undefined
     const search = inst ? [inst] : instances.value
@@ -206,7 +209,6 @@ export const useWikiStore = defineStore('wiki', () => {
     opts: { path: string; title?: string; mode?: WikiMode },
     instanceId?: string
   ): string {
-    // Cross-instance dedup: if open anywhere, focus it
     const existing = findTabAcrossInstances(opts.path)
     if (existing) {
       if (opts.mode) existing.tab.mode = opts.mode
@@ -362,9 +364,7 @@ export const useWikiStore = defineStore('wiki', () => {
         error,
         description: `${errorMessage(error)}. Your edits are still open: try saving again.`,
         // runSave reports its own failure, so a failed retry toasts again.
-        actions: [
-          { label: 'Retry', icon: 'i-lucide-rotate-ccw', onClick: () => void runSave(tabId) }
-        ]
+        actions: [{ label: 'Retry', icon: 'i-tabler-rotate', onClick: () => void runSave(tabId) }]
       })
       return false
     }
@@ -384,8 +384,6 @@ export const useWikiStore = defineStore('wiki', () => {
     }
   }
 
-  // ── Cross-instance tab movement ─────────────────────────────────────
-
   function moveTabToInstance(tabId: string, toInstanceId: string): void {
     const fromInst = findInstanceOfTab(tabId)
     if (!fromInst) return
@@ -404,8 +402,6 @@ export const useWikiStore = defineStore('wiki', () => {
     toInst.activeTabId = tab.id
   }
 
-  // ── Lifecycle ───────────────────────────────────────────────────────
-
   function forgetTabs(list: WikiInstance[]): void {
     for (const inst of list) {
       for (const tab of inst.tabs) {
@@ -415,13 +411,11 @@ export const useWikiStore = defineStore('wiki', () => {
     }
   }
 
-  /** Drop a closed space's wiki tabs, their drafts and its recents. */
   function clearSpace(spaceId: SlotKey): void {
     forgetTabs(slots.peek(spaceId)?.instances ?? [])
     slots.drop(spaceId)
   }
 
-  /** Close every wiki tab of the shown space. */
   function clearAll(): void {
     forgetTabs(instances.value)
     instances.value = []
@@ -435,14 +429,14 @@ export const useWikiStore = defineStore('wiki', () => {
     clearWikiScroll(appStore.projectFor(spaceId)?.path)
     clearSpace(spaceId)
   })
-  // A space opens shown, so its recents load from the shown project's key.
-  lifecycle.onSpaceOpen(() => {
-    loadRecents()
+  // Load into the opening space's own slot from its own project: by the time
+  // this runs another switch may already have shown a different space.
+  lifecycle.onSpaceOpen((project, spaceId) => {
+    loadRecentsFor(spaceId, project.path)
   })
   loadRecents()
 
   return {
-    // Instance management
     instances,
     activeInstanceId,
     getInstance,
@@ -453,14 +447,12 @@ export const useWikiStore = defineStore('wiki', () => {
     setActiveInstance,
     moveTabToInstance,
 
-    // Backward-compatible sugar
     tabs,
     activeTabId,
     activeTab,
     activePath,
     hasDirtyTabs,
 
-    // Tab operations
     currentPath,
     getTab,
     findByPath,
@@ -488,7 +480,6 @@ export const useWikiStore = defineStore('wiki', () => {
     clearAll,
     clearSpace,
 
-    // Recents
     recents,
     recordVisit
   }

@@ -1,4 +1,5 @@
-// familiar/squad/squadListMain.ts — the squad list (spec-familiar-squad U7,
+// The squad list, the first-run card and the shared you.md file. These work whether or not the
+// squad is on.
 import { recordDiagnostic } from '../../diagnostics/record'
 import { serializeError } from '@shared/diagnostics'
 import { app } from 'electron'
@@ -51,6 +52,7 @@ let coldRoster: SquadRoster | null = null
 export async function listRoster(): Promise<SquadRoster> {
   const live = running()
   if (live) {
+    // Right after a switch-on, the running roster may not have loaded yet.
     if (!live.roster.squad.familiars.length) await live.roster.reload()
     return live.roster
   }
@@ -64,6 +66,10 @@ function roomUnderCap(roster: SquadRoster, except?: FamiliarId): number {
   return settingsService.get('familiar.squad.maxDomains') - on
 }
 
+/**
+ * Run a squad list write and answer with the list after it. The running roster tells the windows
+ * itself, as it does on a hand edit; a cold one can't.
+ */
 async function listWrite(write: (roster: SquadRoster) => Promise<unknown>): Promise<SquadList> {
   const roster = await listRoster()
   await write(roster)

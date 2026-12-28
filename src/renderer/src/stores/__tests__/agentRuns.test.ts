@@ -8,12 +8,9 @@ import type { HandoffData, AgentCostData, StreamEvent } from '@shared/streamEven
 import type { WorktreeInfo } from '../../types/worktree'
 import type { AgentRun } from '@shared/agents/run'
 
-// ---------------------------------------------------------------------------
-// C1 regression guards: a first-class AgentRun must appear for every
-// stream-session agent (worktree AND FAFO); worktree is a *property* of a run;
-// metrics from the parser feed attribute to the owning conversation, never leak
-// across concurrent runs.
-// ---------------------------------------------------------------------------
+// Regression guards: every stream-session agent gets a first-class AgentRun, worktree and FAFO
+// alike. Worktree is a property of a run, and parser metrics attribute to the owning conversation
+// and never leak across concurrent runs.
 
 function cost(agentId: string, costUsd: number): AgentCostData {
   return {
@@ -57,7 +54,6 @@ describe('agentRuns store — run derivation', () => {
 
   beforeEach(() => {
     mock = setupHarness()
-    // Subscribe the store to the (mocked) parser feed.
     useAgentRunsStore().init()
   })
 
@@ -145,9 +141,9 @@ describe('agentRuns store — run derivation', () => {
       }
     ]
 
-    chat.startAgentMessage(term, 'Kiro', 'i-lucide-ghost', 'claude-sonnet-4.5')
+    chat.startAgentMessage(term, 'Kiro', 'i-tabler-ghost', 'claude-sonnet-4.5')
     mock.emitParserEvent(streamEvent('agent:started', term, { agentLabel: 'Kiro' }))
-    expect(runs.byConversationId('switched')!.agentIcon).toBe('i-lucide-ghost')
+    expect(runs.byConversationId('switched')!.agentIcon).toBe('i-tabler-ghost')
 
     // A later Claude run gets its own icon; the frozen Kiro run keeps the ghost.
     chat.startAgentMessage(term, 'Claude', 'simple-icons:anthropic', 'claude-opus-5-5')
@@ -156,7 +152,7 @@ describe('agentRuns store — run derivation', () => {
       runs.runs.filter((r) => r.conversationId === 'switched').map((r) => [r.model, r.agentIcon])
     )
     expect(icons).toEqual({
-      'claude-sonnet-4.5': 'i-lucide-ghost',
+      'claude-sonnet-4.5': 'i-tabler-ghost',
       'claude-opus-5-5': 'simple-icons:anthropic'
     })
   })
@@ -275,8 +271,8 @@ describe('agentRuns store — metric attribution', () => {
   })
 })
 
-// WS25-17: a streamed event for one run must not hand every other run card a new
-// object, or the Agents panel re-patches its whole list on each event.
+// A streamed event for one run must not hand every other run card a new object, or the Agents
+// panel re-patches its whole list on each event.
 describe('agentRuns store — structural sharing', () => {
   let mock: ApiMock
 
@@ -345,8 +341,8 @@ describe('agentRuns store — structural sharing', () => {
   })
 })
 
-// WS25-17: streamed chunks advance a run's activity time at most once a second,
-// but a turn-ending event always records the exact time.
+// Streamed chunks advance a run's activity time at most once a second, but a turn-ending event
+// always records the exact time.
 describe('agentRuns store — activity time', () => {
   let mock: ApiMock
 

@@ -9,10 +9,11 @@
       block
       :disabled="hit.deleted"
       :ui="{ base: 'items-start justify-start gap-1.5 px-1' }"
+      v-bind="auxOpenListeners((intent) => openDoc(hit.name, intent))"
       @click="openDoc(hit.name)"
     >
       <UIcon
-        :name="hit.deleted ? 'i-lucide-file-x' : 'i-lucide-file-text'"
+        :name="hit.deleted ? 'i-tabler-file-x' : 'i-tabler-file-text'"
         class="mt-0.5 size-3.5 shrink-0 text-muted"
       />
       <span class="flex min-w-0 flex-1 flex-col text-left">
@@ -50,6 +51,7 @@ import type { WidgetSpec } from '@renderer/utils/kleronToolWidget'
 import KleronListFooter from './KleronListFooter.vue'
 import { useWikiIndex } from '@renderer/composables/useWikiIndex'
 import { useWikiPanel } from '@renderer/composables/useWikiPanel'
+import { auxOpenListeners } from '@renderer/utils/auxOpen'
 
 const props = defineProps<{
   spec: Extract<WidgetSpec, { kind: 'doc-hits' }>

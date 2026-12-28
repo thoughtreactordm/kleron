@@ -5,13 +5,9 @@ import { useChatStore } from '../chat'
 import type { BackgroundTask } from '@shared/streamEvents'
 import type { PersistedSubagentRun } from '@shared/chatDb'
 
-// ---------------------------------------------------------------------------
-// Subagent visibility: the existing running-only registry (`tasksFor`/
-// `countFor`) must keep its exact terminal-drops-immediately semantics —
-// ChatWaitingBar/AgentRunRow depend on it. The new retained subagent registry
-// is additive: it survives terminal status, merges partial `subagent` payloads
-// field-by-field, and never clobbers a known field with `undefined`.
-// ---------------------------------------------------------------------------
+// The running-only registry (tasksFor/countFor) must keep its terminal-drops-immediately
+// semantics, since ChatWaitingBar and AgentRunRow depend on it. The retained subagent registry
+// survives terminal status and merges partial payloads without clobbering known fields.
 
 function delegateTask(overrides: Partial<BackgroundTask> = {}): BackgroundTask {
   return {
@@ -52,12 +48,9 @@ describe('backgroundTasks store — running-only registry (unchanged)', () => {
   })
 
   it('drops an abandoned task reported via task-updated (not task-done) from the running list', () => {
-    // Regression guard: the terminal check must not be an explicit
-    // `'done' | 'failed'` list. Emitted via task-updated (not task-done) so
-    // the `event.type === 'agent:task-done'` short-circuit can't mask a
-    // missing status -- this pins that `status !== 'running'` alone is what
-    // clears the running-only registry, so an 'abandoned' task can never get
-    // stuck here forever.
+    // The terminal check must be status !== 'running', not a 'done' | 'failed' list, so an
+    // 'abandoned' task can never stick in the running-only registry. It is emitted via
+    // task-updated so the task-done short-circuit cannot mask a missing status.
     const store = useBackgroundTasksStore()
     const term = streamTerminal('conv-a')
 
@@ -385,11 +378,9 @@ describe('backgroundTasks store — drawer toggle signal', () => {
   })
 })
 
-// ---------------------------------------------------------------------------
-// SQLite persistence of the retained subagent registry (mirrors agent_runs /
-// agentRuns.ts, but event-triggered rather than watcher-debounced — see the
-// exact triggers documented on `ingestSubagentEvent`/`hydrateConversation`).
-// ---------------------------------------------------------------------------
+// SQLite persistence of the retained subagent registry. Unlike agentRuns.ts it is event-triggered
+// rather than watcher-debounced; the triggers are documented on ingestSubagentEvent and
+// hydrateConversation.
 
 function persistedSubagentRun(overrides: Partial<PersistedSubagentRun> = {}): PersistedSubagentRun {
   return {
@@ -683,12 +674,9 @@ describe('backgroundTasks store — subagent run persistence', () => {
   })
 })
 
-// ---------------------------------------------------------------------------
-// `subagentsFor` — the retained per-conversation list the in-panel drawer's tab
-// strip reads. Distinct from `tasksFor`, which drops a task the moment it goes
-// terminal: the drawer stays open on a finished subagent's result, so its tab
-// has to outlive the run.
-// ---------------------------------------------------------------------------
+// subagentsFor is the retained per-conversation list the in-panel drawer's tab strip reads. Unlike
+// tasksFor, which drops a task once it goes terminal, it keeps a finished subagent's tab because
+// the drawer stays open on its result.
 
 describe('backgroundTasks store — subagentsFor (drawer tab source)', () => {
   let mock: ApiMock

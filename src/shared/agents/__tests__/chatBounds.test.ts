@@ -123,9 +123,9 @@ describe('resolvePermissionMode', () => {
     ).toBe('default')
   })
 
-  it('keeps Codex and Cursor on auto — their exec has no Default mode', () => {
+  it('falls Codex back to Default on App Server, and keeps Cursor on auto (no Default mode)', () => {
     expect(resolvePermissionMode('auto', false, CODEX_ADAPTER.capabilities.permissionModes)).toBe(
-      'auto'
+      'default'
     )
     expect(resolvePermissionMode('auto', false, CURSOR_ADAPTER.capabilities.permissionModes)).toBe(
       'auto'

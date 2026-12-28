@@ -1,11 +1,6 @@
-// Hub dispatch (WS35-24, spec-hub H33–H35): the window side of
-// `kleron_space_dispatch` and `kleron_space_result`.
-//
-// A dispatch wakes its space in main when it isn't live (in the background, the
-// way a lazy relaunch does, H26), then asks the main window to start the chat:
-// the window owns chat state and the send path, so the turn runs exactly as a
-// chat started in that space would. The window answers once the chat exists,
-// before the turn runs, so the tool returns at once (MCP calls die at 60s).
+// Dispatch wakes a non-live space in main, then asks the main window to start the chat, since the
+// window owns chat state and the send path. The window answers once the chat exists, before the
+// turn runs, so the tool returns at once (MCP calls die at 60s).
 import { randomUUID } from 'crypto'
 import { getMainWindow } from '../window/WindowManager'
 import { openSpaceInMain } from './spaceLifecycle'
@@ -65,10 +60,9 @@ export function defaultCwd(id: SpaceId): string | null {
 }
 
 /**
- * Why Familiars' automatic runs (schedule slots, Agent To Do pickups) skip a
- * space, or null when they run there. A job cuts its worktree in `defaultCwd`,
- * so that is the folder that needs git. No git comes first: the Hub greys the
- * switch out for it, since switching on can't help.
+ * Why Familiars' automatic runs skip a space, or null when they run there. A job cuts its worktree
+ * in `defaultCwd`, so that folder needs git. No git comes first: the Hub greys the switch out for
+ * it, since switching on can't help.
  */
 export async function familiarsSkip(id: SpaceId): Promise<FamiliarsSkip | null> {
   const cwd = defaultCwd(id)
@@ -76,7 +70,7 @@ export async function familiarsSkip(id: SpaceId): Promise<FamiliarsSkip | null> 
   return getSpaceEntry(id)?.familiarsOff ? 'off' : null
 }
 
-/** Make the space live in main without showing it (H33). */
+/** Make the space live in main without showing it. */
 function wake(
   input: HubDispatchInput
 ): { ok: true; woke: boolean } | { ok: false; error: string; lasting: true } {
@@ -196,7 +190,7 @@ async function dispatch(input: HubDispatchInput): Promise<HubDispatchOutcome> {
   }
 }
 
-/** A squad Hub job's chat (spec-familiar-squad U34): in the Hub, so nothing to wake or cut. */
+/** A squad Hub job's chat: in the Hub, so nothing to wake or cut. */
 async function dispatchHub(input: HubJobDispatchInput): Promise<HubDispatchOutcome> {
   const reply = await ask(
     'hub:dispatch-hub',

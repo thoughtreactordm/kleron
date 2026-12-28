@@ -1,14 +1,12 @@
 /**
- * Shapes for the end-of-turn diff card (WS20-12). Main captures the card under
- * size caps (`src/main/git/diffCapture.ts`); the renderer stores and renders it.
+ * Shapes for the end-of-turn diff card. Main captures the card under size caps; the renderer
+ * stores and renders it.
  */
 
 /**
- * Why a file's patch was left out of the card. The file's path and line counts
- * are still kept, and its full diff can be opened from git on demand.
- * - `size`: the patch is over the per-file cap, or the card's size budget ran out.
- * - `generated`: a lockfile, minified bundle or `.kleron/artifacts/` version.
- * - `count`: the turn changed more files than the card shows patches for.
+ * Why a file's patch is left out; its path and counts stay, and the full diff opens from git.
+ * `size`: over the per-file cap or out of card budget. `generated`: lockfile, minified bundle or
+ * `.kleron/artifacts/` version. `count`: more files changed than the card shows patches for.
  */
 export type DiffTruncation = 'size' | 'generated' | 'count'
 

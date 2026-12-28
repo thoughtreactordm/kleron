@@ -17,6 +17,7 @@ import {
   type ArtifactRefineRun
 } from '../../../shared/artifacts'
 import type { ExecHandle, ExecStatus, Executor, ExecutionRequest } from '../../../shared/executors'
+import { ClaudeCloudExecutor } from '../executors/ClaudeCloudExecutor'
 
 const META: ArtifactMeta = {
   id: '01hq-dashboard',
@@ -243,6 +244,65 @@ describe('ArtifactRefineService run', () => {
     expect(store.added).toHaveLength(0)
     expect(terminal()).toMatchObject({ status: 'failed' })
     expect(terminal()?.error).toMatch(/without writing a revised artifact/)
+  })
+
+  /** A background session that finishes at once, with what became of its worktree. */
+  function backgroundSession(
+    applied: { summary: string; unmergedWork?: string },
+    onDispatch: (prompt: string) => void = () => {}
+  ): Executor {
+    return new ClaudeCloudExecutor({
+      cli: {
+        run: async (args) => {
+          if (args.includes('--bg')) onDispatch(args.at(-1) ?? '')
+          const stdout = args.includes('--bg')
+            ? 'backgrounded · abcdef12'
+            : JSON.stringify([{ id: 'abcdef12', state: 'done' }])
+          return { exitCode: 0, stderr: '', stdout }
+        }
+      },
+      apply: async () => ({ applied: false, filesChanged: [], ...applied })
+    })
+  }
+
+  const UNMERGED = 'Nothing merged. Merge it yourself: agent-99999999'
+
+  it('carries unmerged work on a run that failed', async () => {
+    const service = makeService(
+      backgroundSession({ summary: UNMERGED, unmergedWork: UNMERGED }),
+      fakeStore()
+    )
+
+    service.start({ artifactId: META.id, instruction: 'darker', executorId: 'local-agent' })
+    await settled()
+
+    expect(terminal()).toMatchObject({ status: 'failed', unmergedWork: UNMERGED })
+  })
+
+  it('carries unmerged work on a run that still produced a version', async () => {
+    const service = makeService(
+      backgroundSession({ summary: UNMERGED, unmergedWork: UNMERGED }, (prompt) => {
+        const staged = /\.kleron\/tmp\/\S+/.exec(prompt)![0]
+        fs.writeFileSync(path.join(root, staged), '<h1>new</h1>')
+      }),
+      fakeStore()
+    )
+
+    service.start({ artifactId: META.id, instruction: 'darker', executorId: 'local-agent' })
+    await settled()
+
+    expect(terminal()).toMatchObject({ status: 'done', version: 2, unmergedWork: UNMERGED })
+  })
+
+  it('leaves a routine summary off the run', async () => {
+    const summary = 'No Claude session worktree to apply'
+    const service = makeService(backgroundSession({ summary }), fakeStore())
+
+    service.start({ artifactId: META.id, instruction: 'darker', executorId: 'local-agent' })
+    await settled()
+
+    expect(terminal()?.status).toBe('failed')
+    expect(JSON.stringify(terminal())).not.toContain(summary)
   })
 
   it('cancelling mid-run leaves no version and no staged file behind', async () => {

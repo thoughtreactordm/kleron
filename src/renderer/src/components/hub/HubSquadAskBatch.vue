@@ -1,7 +1,6 @@
 <template>
-  <!-- Collapsible batch of >= 2 open asks sharing (familiar, jobId, kind, subKind)
-       (spec-squad-hardening §4.2, SH8). Collapsed shows summary + bulk actions;
-       expanded reveals per-item checkboxes for selective approval. -->
+  <!-- Collapsible batch of >= 2 open asks sharing (familiar, jobId, kind, subKind). Collapsed shows
+       summary and bulk actions; expanded reveals per-item checkboxes for selective approval. -->
   <div
     class="my-0.5 flex flex-col rounded-lg border border-default/60 bg-elevated/30 px-1.5 py-1.5"
   >
@@ -25,7 +24,7 @@
           <span class="truncate text-xs text-muted">{{ context }}</span>
         </span>
         <UIcon
-          name="i-lucide-chevron-down"
+          name="i-tabler-chevron-down"
           class="mt-0.5 size-3.5 shrink-0 text-muted transition-transform group-data-[state=open]:rotate-180"
         />
       </UButton>
@@ -100,7 +99,7 @@
         text="Open job chat"
       >
         <UButton
-          icon="i-lucide-message-square"
+          icon="i-tabler-message"
           aria-label="Open job chat"
           size="xs"
           color="neutral"

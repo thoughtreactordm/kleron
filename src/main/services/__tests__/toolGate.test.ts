@@ -1,7 +1,6 @@
-// The Familiar tool gate's transport and ledger (WS31-9): the tool-scope hook
-// codecs (payloads captured live from Claude, Codex 0.153 and Cursor
-// 2026.10.22 on 2026-10-24/25), the relay script failing closed on every gate
-// failure, and the ledger that catches a hook that never fired.
+// The Familiar tool gate's transport and ledger: hook codecs (payloads captured live from Claude,
+// Codex 0.153 and Cursor 2026.10.22 on 2026-10-24/25), the relay script failing closed on every
+// gate failure, and the ledger that catches a hook that never fired.
 
 import { spawn } from 'child_process'
 import { createServer, type Server } from 'http'
@@ -58,7 +57,7 @@ const claudePayload = (tool_name: string, tool_input: unknown, extra = {}): unkn
   ...extra
 })
 
-/** A live agy `PreToolUse` stdin (WS40-8 probe), trimmed. */
+/** A live agy `PreToolUse` stdin probe, trimmed. */
 const agyPayload = (name: string, args: unknown, id = 'tc-1'): unknown => ({
   hookEventName: 'PreToolUse',
   toolCall: { id, name, args },

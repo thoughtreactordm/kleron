@@ -10,6 +10,7 @@ import {
   createMessage,
   updateMessage,
   getMessagesByConversation,
+  saveUnfinishedMessage,
   deleteMessage,
   searchMessages,
   upsertAgentRun,
@@ -23,10 +24,13 @@ import {
   updateGroup,
   reorderGroups,
   deleteGroup,
-  setConversationGroup
+  setConversationGroup,
+  incrementCompactionCount
 } from '../services/ChatDatabase'
 import { chatDbRouter, type ChatDbRouter } from '../services/chatDbRouting'
+import { buildHandoffContext } from '../services/chatHandoff'
 import { getSpacePmRoot } from '../services/projectState'
+import type { BuildHandoffRequest } from '../../shared/chatHandoff'
 import type {
   ChatCreateTarget,
   ChatMessagesPageOptions,
@@ -125,6 +129,22 @@ export function registerChatDbHandlers(router: ChatDbRouter = chatDbRouter): voi
       const projectKey = projectFor(conversationId)
       if (!projectKey) return dropped('addMessage', conversationId)
       return createMessage(projectKey, conversationId, input)
+    }
+  )
+
+  handleIpc(
+    'chat:saveUnfinished',
+    (
+      _event,
+      {
+        conversationId,
+        input,
+        fromPart
+      }: { conversationId: string; input: CreateMessageInput; fromPart: number }
+    ) => {
+      const projectKey = projectFor(conversationId)
+      if (!projectKey) return dropped('saveUnfinished', conversationId)
+      return saveUnfinishedMessage(projectKey, conversationId, input, fromPart)
     }
   )
 
@@ -246,4 +266,15 @@ export function registerChatDbHandlers(router: ChatDbRouter = chatDbRouter): voi
       return undefined
     }
   )
+
+  handleIpc('chat:recordCompaction', (_event, conversationId: string) => {
+    const projectKey = projectFor(conversationId)
+    if (!projectKey) return dropped('recordCompaction', conversationId)
+    return incrementCompactionCount(projectKey, conversationId)
+  })
+
+  handleIpc('chat:buildHandoffContext', (_event, req: BuildHandoffRequest) => {
+    const projectKey = projectFor(req.conversationId) ?? requireProject()
+    return buildHandoffContext(projectKey, req)
+  })
 }

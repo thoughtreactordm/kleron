@@ -2,8 +2,8 @@ import { EventEmitter } from 'node:events'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { PermissionHandler, PermissionHandlerRequest } from '../../../shared/permissions'
 
-// A gated Claude session (WS31-8): `can_use_tool` goes to the start-time
-// handler, never to the renderer, and its decision is written to stdin.
+// A gated Claude session: `can_use_tool` goes to the start-time handler, never to the renderer,
+// and its decision is written to stdin.
 
 interface FakeProc extends EventEmitter {
   stdout: EventEmitter
@@ -52,7 +52,11 @@ vi.mock('../SettingsService', () => ({
 vi.mock('../KleronMcpService', () => ({
   kleronMcpService: { revoke: () => {}, revokeByConversation: () => {} }
 }))
-vi.mock('../projectState', () => ({ getWorkspaceSteer: () => null }))
+vi.mock('../projectState', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../projectState')>()),
+  getWorkspaceSteer: () => null
+}))
+vi.mock('../sessionStop', () => ({ recordSessionStop: () => {} }))
 vi.mock('../../kleron-tools/modeSteer', () => ({ currentExperienceModeSteer: () => null }))
 vi.mock('../../preview/previewTarget', () => ({
   describePreviewTarget: () => '',
@@ -130,7 +134,7 @@ describe('ClaudeStreamSession permission handler', () => {
     expect(permissionCards()).toEqual([])
     // The turn goes on: the session is alive and takes the next message.
     expect(service.isAlive('gated')).toBe(true)
-    service.stop('gated')
+    service.stop('gated', 'model-switch')
   })
 
   it('denies with the failure when the handler throws', async () => {
@@ -145,7 +149,7 @@ describe('ClaudeStreamSession permission handler', () => {
         response: { behavior: 'deny', message: expect.stringContaining('gate offline') }
       }
     })
-    service.stop('gated')
+    service.stop('gated', 'model-switch')
   })
 
   it('refuses renderer replies and modes that skip the host', async () => {
@@ -158,7 +162,7 @@ describe('ClaudeStreamSession permission handler', () => {
     expect(service.setPermissionMode('gated', 'acceptEdits')).toBe(false)
     expect(service.setPermissionMode('gated', 'default')).toBe(true)
     expect(responses(proc)).toEqual([])
-    service.stop('gated')
+    service.stop('gated', 'model-switch')
   })
 
   it('leaves an ungated session’s requests to the renderer', async () => {
@@ -172,6 +176,6 @@ describe('ClaudeStreamSession permission handler', () => {
     expect(service.respondToPermission('open', { requestId: 'req-3', behavior: 'allow' })).toBe(
       true
     )
-    service.stop('open')
+    service.stop('open', 'model-switch')
   })
 })

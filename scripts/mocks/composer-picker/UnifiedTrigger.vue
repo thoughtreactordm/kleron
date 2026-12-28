@@ -5,7 +5,7 @@
     variant="ghost"
     color="neutral"
     size="sm"
-    trailing-icon="i-lucide-chevron-down"
+    trailing-icon="i-tabler-chevron-down"
     :ui="{ base: 'gap-1.5 shrink-0' }"
   >
     <template #leading>
@@ -17,7 +17,7 @@
     <span class="truncate">{{ model.label }}</span>
     <UBadge
       v-if="!state.compact && model.effort && effort !== 'default'"
-      icon="i-lucide-brain"
+      icon="i-tabler-brain"
       :label="EFFORT_LABEL[effort]"
       color="neutral"
       variant="soft"
@@ -25,7 +25,7 @@
     />
     <UBadge
       v-if="!state.compact && model.ctx"
-      icon="i-lucide-brain-cog"
+      icon="i-tabler-brain-circuit"
       :label="ctxLabel(CTX_STEPS[state.ctx])"
       color="neutral"
       variant="soft"

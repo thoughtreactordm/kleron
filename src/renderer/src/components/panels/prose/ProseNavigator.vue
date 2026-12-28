@@ -17,7 +17,7 @@
       </span>
       <UTooltip text="New doc">
         <UButton
-          icon="i-lucide-file-plus"
+          icon="i-tabler-file-plus"
           size="xs"
           color="neutral"
           variant="ghost"
@@ -27,7 +27,7 @@
       </UTooltip>
       <UTooltip text="New folder">
         <UButton
-          icon="i-lucide-folder-plus"
+          icon="i-tabler-folder-plus"
           size="xs"
           color="neutral"
           variant="ghost"
@@ -37,7 +37,7 @@
       </UTooltip>
       <UTooltip text="Pin a folder">
         <UButton
-          icon="i-lucide-pin"
+          icon="i-tabler-pin"
           size="xs"
           color="neutral"
           variant="ghost"
@@ -58,7 +58,7 @@
         v-if="recentItems.length > 0"
         v-model:open="sectionOpen.recent"
         title="Recent"
-        icon="i-lucide-history"
+        icon="i-tabler-history"
       >
         <FileNavTree
           :items="recentItems"
@@ -73,7 +73,7 @@
         v-if="favoriteItems.length > 0"
         v-model:open="sectionOpen.favorites"
         title="Favorites"
-        icon="i-lucide-star"
+        icon="i-tabler-star"
       >
         <FileNavTree
           :items="favoriteItems"
@@ -88,7 +88,7 @@
         v-for="view in pinViews"
         :key="view.pin.id"
         :open="sectionOpen[view.pin.id] ?? true"
-        icon="i-lucide-pin"
+        icon="i-tabler-pin"
         :tooltip="view.tooltip"
         @update:open="(v: boolean) => (sectionOpen[view.pin.id] = v)"
       >
@@ -127,7 +127,7 @@
             :content="{ onCloseAutoFocus: keepEditFocus }"
           >
             <UButton
-              icon="i-lucide-ellipsis"
+              icon="i-tabler-dots"
               size="xs"
               color="neutral"
               variant="ghost"
@@ -168,7 +168,7 @@
 
       <UEmpty
         v-if="proseStore.configLoaded && pinViews.length === 0"
-        icon="i-lucide-folder-tree"
+        icon="i-tabler-binary-tree"
         :title="proseStore.configError ? 'Pins unavailable' : 'No pinned folders'"
         :description="
           proseStore.configError
@@ -183,7 +183,7 @@
             : [
                 {
                   label: 'Pin a folder',
-                  icon: 'i-lucide-pin',
+                  icon: 'i-tabler-pin',
                   size: 'xs',
                   color: 'neutral',
                   variant: 'subtle',
@@ -197,7 +197,7 @@
         v-if="looseItems.length > 0"
         v-model:open="sectionOpen.loose"
         title="Loose"
-        icon="i-lucide-files"
+        icon="i-tabler-files"
         :count="looseItems.length"
         tooltip="Open tabs outside any pinned folder"
       >
@@ -225,7 +225,7 @@
           class="mt-3"
           color="warning"
           variant="subtle"
-          icon="i-lucide-triangle-alert"
+          icon="i-tabler-alert-triangle"
           :title="`${pendingDeleteDirty} open ${pendingDeleteDirty === 1 ? 'tab has' : 'tabs have'} unsaved changes that will be lost.`"
         />
         <UCheckbox
@@ -313,8 +313,6 @@ function dirOf(p: string): string {
   return p.slice(0, p.lastIndexOf('/'))
 }
 
-// ── Section open state (local, survives restarts) ───────────────────────────
-
 const SECTIONS_KEY = 'prose:navigator-sections'
 
 function loadSections(): Record<string, boolean> {
@@ -334,15 +332,11 @@ const sectionOpen = reactive<Record<string, boolean>>({
 })
 watch(sectionOpen, (v) => localStorage.setItem(SECTIONS_KEY, JSON.stringify(v)), { deep: true })
 
-// ── Active doc ──────────────────────────────────────────────────────────────
-
 const activeKey = computed(() => {
   const tab = proseStore.activeTab
   if (!tab) return null
   return tab.filepath ? toPosix(tab.filepath) : `tab:${tab.id}`
 })
-
-// ── Recent / Favorites ──────────────────────────────────────────────────────
 
 function fileItem(ref: ProseRef): ProseNavItem | null {
   const path = absPathOf(ref)
@@ -353,7 +347,7 @@ function fileItem(ref: ProseRef): ProseNavItem | null {
     kind: 'file',
     path,
     ref,
-    icon: 'i-lucide-file-text',
+    icon: 'i-tabler-file-text',
     tooltip: ref.relPath
   }
 }
@@ -364,8 +358,6 @@ const recentItems = computed(() =>
 const favoriteItems = computed(() =>
   proseStore.favorites.map(fileItem).filter((i): i is ProseNavItem => i !== null)
 )
-
-// ── Inline name input: rename, new doc, new folder (WS27-6) ─────────────────
 
 type EditState =
   | { kind: 'rename'; key: string; ref: ProseRef; name: string; isFile: boolean }
@@ -379,8 +371,6 @@ const editPlaceholder = computed(() => {
   if (editing.value?.kind === 'new-folder') return 'Folder name'
   return undefined
 })
-
-// ── Pinned folders ──────────────────────────────────────────────────────────
 
 interface PinView {
   pin: ProsePin
@@ -402,7 +392,7 @@ function placeholder(
 function draftItem(absDir: string): ProseNavItem[] {
   const edit = editing.value
   if (!edit || edit.kind === 'rename' || edit.dirPath !== absDir) return []
-  const icon = edit.kind === 'new-doc' ? 'i-lucide-file-plus' : 'i-lucide-folder-plus'
+  const icon = edit.kind === 'new-doc' ? 'i-tabler-file-plus' : 'i-tabler-folder-plus'
   return [{ key: edit.key, label: '', kind: 'draft', icon }]
 }
 
@@ -425,15 +415,22 @@ function buildChildren(rootId: string, relDir: string, absDir: string): ProseNav
         kind: 'file',
         path: e.path,
         ref,
-        icon: 'i-lucide-file-text',
-        trailingIcon: proseStore.isFavorite(ref) ? 'i-lucide-star' : undefined
+        icon: 'i-tabler-file-text',
+        trailingIcon: proseStore.isFavorite(ref) ? 'i-tabler-star' : undefined
       }
     }
     const children = buildChildren(rootId, ref.relPath, e.path)
     // An empty folder has no chevron, so give it a folder icon of its own.
     return children.length > 0
       ? { key: e.path, label: e.name, kind: 'dir', path: e.path, ref, children }
-      : { key: e.path, label: e.name, kind: 'dir', path: e.path, ref, icon: 'i-lucide-folder' }
+      : {
+          key: e.path,
+          label: e.name,
+          kind: 'dir',
+          path: e.path,
+          ref,
+          icon: 'i-tabler-folder'
+        }
   })
   return [...draftItem(absDir), ...rows]
 }
@@ -470,7 +467,6 @@ function pinViewFor(path: string): PinView | undefined {
     .sort((a, b) => b.path!.length - a.path!.length)[0]
 }
 
-// Fetch the listing of every open pin and every expanded folder.
 const expandedByPin = reactive<Record<string, string[]>>({})
 
 watchEffect(() => {
@@ -485,7 +481,6 @@ function setExpanded(pinId: string, keys: string[]): void {
   expandedByPin[pinId] = keys
 }
 
-/** Open a pin's section and expand the folders down to `dir`. */
 function expandTo(dir: string): void {
   const view = pinViewFor(dir)
   if (!view?.path) return
@@ -527,8 +522,6 @@ watch(
   { immediate: true }
 )
 
-// ── Loose tabs: open docs outside every pin ─────────────────────────────────
-
 const looseItems = computed<ProseNavItem[]>(() =>
   proseStore.tabs
     .filter((tab) => !tab.filepath || !inPin(tab.filepath))
@@ -538,12 +531,10 @@ const looseItems = computed<ProseNavItem[]>(() =>
       kind: 'tab',
       tabId: tab.id,
       path: tab.filepath ? toPosix(tab.filepath) : undefined,
-      icon: tab.filepath ? 'i-lucide-file-text' : 'i-lucide-file-plus',
+      icon: tab.filepath ? 'i-tabler-file-text' : 'i-tabler-file-plus',
       tooltip: tab.filepath || undefined
     }))
 )
-
-// ── Open ────────────────────────────────────────────────────────────────────
 
 async function open(item: ProseNavItem): Promise<void> {
   if (item.kind === 'tab' && item.tabId) {
@@ -561,9 +552,6 @@ async function open(item: ProseNavItem): Promise<void> {
   }
 }
 
-// ── Create, rename (WS27-6) ─────────────────────────────────────────────────
-
-/** Folder of the active doc when it's under a pin. */
 function activeFolder(): { ref: ProseRef; path: string } | null {
   const filepath = proseStore.activeTab?.filepath
   if (!filepath) return null
@@ -572,7 +560,6 @@ function activeFolder(): { ref: ProseRef; path: string } | null {
   return ref ? { ref, path: dir } : null
 }
 
-/** Folder of the active doc when it's under a pin, else the first pin. */
 function defaultFolder(): { ref: ProseRef; path: string } | null {
   const active = activeFolder()
   if (active) return active
@@ -582,7 +569,7 @@ function defaultFolder(): { ref: ProseRef; path: string } | null {
     : null
 }
 
-/** New doc with no pinned folder in play: a loose untitled tab, saved later with Save to… (spec D13). */
+/** New doc with no pinned folder in play: a loose untitled tab, saved later with Save to… */
 function newDoc(): void {
   const folder = activeFolder()
   if (folder) startCreate('new-doc', folder)
@@ -597,8 +584,8 @@ function startCreate(
     notifyError({
       title: kind === 'new-doc' ? "Couldn't create doc" : "Couldn't create folder",
       description: 'There is no pinned folder to create it in. Pin a folder first.',
-      icon: 'i-lucide-pin',
-      actions: [{ label: 'Pin a folder', icon: 'i-lucide-pin', onClick: () => void pickAndPin() }]
+      icon: 'i-tabler-pin',
+      actions: [{ label: 'Pin a folder', icon: 'i-tabler-pin', onClick: () => void pickAndPin() }]
     })
     return
   }
@@ -687,8 +674,6 @@ watch(
   { immediate: true }
 )
 
-// ── Duplicate, delete ───────────────────────────────────────────────────────
-
 async function duplicate(item: ProseNavItem): Promise<void> {
   if (!item.path || !item.ref) return
   let copy: string
@@ -751,8 +736,6 @@ async function trash(item: ProseNavItem): Promise<void> {
   if (await proseStore.trashEntry(item.ref!)) dirs.refresh(dirOf(item.path!))
 }
 
-// ── Drag and drop: reorder and move (D12) ───────────────────────────────────
-
 /** A folder's children as shown: the order map first, then alphabetical. */
 function shownNames(folder: ProseRef, absDir: string): string[] {
   const listing = dirs.listing(absDir)
@@ -791,13 +774,11 @@ async function onMove({ source, target, zone }: FileNavMove<ProseNavItem>): Prom
   if (zone === 'into') expandTo(folderPath)
 }
 
-// ── Context menus ───────────────────────────────────────────────────────────
-
 function favoriteEntry(ref: ProseRef): ContextMenuItem {
   const starred = proseStore.isFavorite(ref)
   return {
     label: starred ? 'Remove from Favorites' : 'Add to Favorites',
-    icon: starred ? 'i-lucide-star-off' : 'i-lucide-star',
+    icon: starred ? 'i-tabler-star-off' : 'i-tabler-star',
     onSelect: () => void proseStore.setFavorite(ref, !starred)
   }
 }
@@ -805,7 +786,7 @@ function favoriteEntry(ref: ProseRef): ContextMenuItem {
 function revealEntry(path: string): ContextMenuItem {
   return {
     label: 'Reveal in Explorer',
-    icon: 'i-lucide-folder-search',
+    icon: 'i-tabler-folder-search',
     onSelect: () => revealInExplorer(path)
   }
 }
@@ -813,7 +794,7 @@ function revealEntry(path: string): ContextMenuItem {
 function trashEntry(item: ProseNavItem): ContextMenuItem {
   return {
     label: 'Move to Trash…',
-    icon: 'i-lucide-trash-2',
+    icon: 'i-tabler-trash',
     color: 'error',
     onSelect: () => askDelete(item)
   }
@@ -822,7 +803,7 @@ function trashEntry(item: ProseNavItem): ContextMenuItem {
 function promoteEntry(path: string): ContextMenuItem {
   return {
     label: 'Promote to Wiki…',
-    icon: 'i-lucide-book-up',
+    icon: 'i-tabler-book-upload',
     onSelect: () => (proseStore.promotePath = path)
   }
 }
@@ -830,7 +811,7 @@ function promoteEntry(path: string): ContextMenuItem {
 function chatEntry(target: ProseContextTarget): ContextMenuItem {
   return {
     label: 'Add to Chat Context',
-    icon: 'i-lucide-message-square-plus',
+    icon: 'i-tabler-message-2-plus',
     onSelect: () => void proseContext.addToChat(target)
   }
 }
@@ -839,12 +820,12 @@ function createEntries(folder: { ref: ProseRef; path: string }): ContextMenuItem
   return [
     {
       label: 'New Doc',
-      icon: 'i-lucide-file-plus',
+      icon: 'i-tabler-file-plus',
       onSelect: () => startCreate('new-doc', folder)
     },
     {
       label: 'New Folder',
-      icon: 'i-lucide-folder-plus',
+      icon: 'i-tabler-folder-plus',
       onSelect: () => startCreate('new-folder', folder)
     }
   ]
@@ -856,12 +837,12 @@ function fileMenu(item: ProseNavItem): ContextMenuItem[][] {
   const tabId = item.kind === 'tab' ? item.tabId : undefined
   return [
     [
-      { label: 'Open', icon: 'i-lucide-file-text', onSelect: () => void open(item) },
+      { label: 'Open', icon: 'i-tabler-file-text', onSelect: () => void open(item) },
       ...(tabId
         ? [
             {
               label: 'Save to…',
-              icon: 'i-lucide-folder-input',
+              icon: 'i-tabler-folder-up',
               onSelect: () => (proseStore.saveToTabId = tabId)
             }
           ]
@@ -881,19 +862,19 @@ function treeMenu(item: ProseNavItem): ContextMenuItem[][] {
   if (!ref || !path) return []
   const rename: ContextMenuItem = {
     label: 'Rename',
-    icon: 'i-lucide-pencil',
+    icon: 'i-tabler-pencil',
     onSelect: () => startRename(item)
   }
   if (item.kind === 'file') {
     return [
       [
-        { label: 'Open', icon: 'i-lucide-file-text', onSelect: () => void open(item) },
+        { label: 'Open', icon: 'i-tabler-file-text', onSelect: () => void open(item) },
         chatEntry({ kind: 'file', path, ref, label: item.label })
       ],
       createEntries({ ref: splitProseRef(ref).folder, path: dirOf(path) }).slice(0, 1),
       [
         rename,
-        { label: 'Duplicate', icon: 'i-lucide-copy', onSelect: () => void duplicate(item) },
+        { label: 'Duplicate', icon: 'i-tabler-copy', onSelect: () => void duplicate(item) },
         favoriteEntry(ref)
       ],
       [revealEntry(path), ...(canPromote(path) ? [promoteEntry(path)] : [])],
@@ -904,7 +885,7 @@ function treeMenu(item: ProseNavItem): ContextMenuItem[][] {
     return [
       createEntries({ ref, path }),
       [chatEntry({ kind: 'dir', path, ref, label: item.label })],
-      [rename, { label: 'Pin Folder', icon: 'i-lucide-pin', onSelect: () => void pinPath(path) }],
+      [rename, { label: 'Pin Folder', icon: 'i-tabler-pin', onSelect: () => void pinPath(path) }],
       [revealEntry(path)],
       [trashEntry(item)]
     ]
@@ -926,7 +907,7 @@ function pinTarget(view: PinView): ProseContextTarget | null {
   return { kind: 'dir', path: view.path, ref, label: view.label }
 }
 
-// Rows drag onto the chat as context cards (WS27-9): a copy there, a move here.
+// Rows drag onto the chat as context cards: a copy there, a move here.
 function rowTarget(item: ProseNavItem): ProseContextTarget | null {
   if ((item.kind !== 'file' && item.kind !== 'dir') || !item.ref || !item.path) return null
   return { kind: item.kind, path: item.path, ref: item.ref, label: item.label }
@@ -947,7 +928,7 @@ const rowChatDrag: FileNavChatDrag<ProseNavItem> = {
   }
 }
 
-// A pin's title drags onto the chat like a folder row (WS27-9).
+// A pin's title drags onto the chat like a folder row.
 function onPinPointerDown(view: PinView): void {
   const target = pinTarget(view)
   if (target) proseContext.prefetch(target)
@@ -978,7 +959,7 @@ function pinMenu(view: PinView): ContextMenuItem[][] {
     [
       {
         label: 'Rename Pin…',
-        icon: 'i-lucide-pencil',
+        icon: 'i-tabler-pencil',
         onSelect: () => {
           renameDraft.value = view.label
           renamingPinId.value = view.pin.id
@@ -989,7 +970,7 @@ function pinMenu(view: PinView): ContextMenuItem[][] {
     [
       {
         label: 'Unpin',
-        icon: 'i-lucide-pin-off',
+        icon: 'i-tabler-pin-off',
         onSelect: () => void proseStore.unpin(view.pin.id)
       }
     ]

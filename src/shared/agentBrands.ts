@@ -1,16 +1,7 @@
 /**
- * Human-facing display metadata for each {@link AgentBrand}.
- *
- * Single source of truth: several renderer surfaces build their own
- * brand-grouped agent picker (AgentSelector, the
- * Kanban card popover/editor, the global CommandPalette) and each used to
- * hand-roll its own partial `Record<string, string>` copy of these labels.
- * Those copies drifted — most were missing `openrouter`, `kimi`, and
- * `antigravity` entirely, so an agent from one of those brands rendered under
- * its raw brand key (`"antigravity"`) instead of a name a user would
- * recognize (`"Google"`), in whichever picker's map hadn't been updated.
- *
- * Import this instead of declaring a local `BRAND_LABELS`/`BRAND_ICONS` map.
+ * Display labels and icons for each AgentBrand, the single source of truth. Import these rather
+ * than declaring a local BRAND_LABELS or BRAND_ICONS map: local copies drifted and left
+ * openrouter, kimi and antigravity under raw keys.
  */
 
 import type { AgentBrand } from './adapters/types'
@@ -37,12 +28,12 @@ export const AGENT_BRAND_ICONS: Record<AgentBrand, string> = {
   openai: 'simple-icons:openai',
   openrouter: 'simple-icons:openrouter',
   'vercel-gateway': 'simple-icons:vercel',
-  kimi: 'i-lucide-bot',
+  kimi: 'i-tabler-robot',
   antigravity: 'simple-icons:google',
   // simple-icons has no Kiro glyph; the ghost is Kiro's mascot.
-  kiro: 'i-lucide-ghost',
+  kiro: 'i-tabler-ghost',
   // simple-icons has no Muse glyph either.
-  muse: 'i-lucide-sparkles'
+  muse: 'i-tabler-sparkles'
 }
 
 /** Label for a brand key that may not be a known {@link AgentBrand} (e.g. `'other'`). */

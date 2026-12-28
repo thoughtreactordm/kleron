@@ -16,6 +16,7 @@ import { speechApi } from './domains/speech'
 import { squadApi } from './domains/squad'
 import { systemApi } from './domains/system'
 import { terminalApi } from './domains/terminal'
+import { themesApi } from './domains/themes'
 import { widgetsApi } from './domains/widgets'
 import { wikiApi } from './domains/wiki'
 import { workspaceApi } from './domains/workspace'
@@ -25,32 +26,29 @@ import { workspaceApi } from './domains/workspace'
 // Fetched via sync IPC so the preload stays sandbox-compatible (no Node `os`).
 const windowsBuild = sendSyncIpc('platform:windowsBuild')
 
-// Resolved diagnostics on/off flag (see src/main/diagnostics/mainDiagnostics.ts
-// installMainDiagnostics — `diagnostics.mode` resolved against app.isPackaged).
-// The renderer has no way to read `app.isPackaged` itself, so main hands over
-// the already-resolved boolean here, synchronously, at preload init — the
-// renderer diagnostics installer (src/renderer/src/diagnostics/install.ts)
-// needs it before it decides whether to run its dock health probes.
+// Resolved diagnostics on/off flag. The renderer cannot read `app.isPackaged`, so main hands over
+// the resolved boolean synchronously at preload init, before the diagnostics installer decides
+// whether to run its dock health probes.
 const diagnosticsEnabled = sendSyncIpc('diagnostics:enabled')
 
-// Main sends change events (fs, git, kanban, workstreams, wiki, prose) for
-// every live space, each tagged with its spaces (WS35-10). The bridges below
-// hand the tag to the renderer, whose per-space stores route it (WS35-11).
+// Whether this window was created with translucent Glass backing and whether the current platform
+// and session support it.
+const glassWindowState = sendSyncIpc('window:glassBacking')
 
-// The renderer's `window.api`. Each domain module under ./domains holds one
-// area's methods; their channel types live in src/shared/ipc/contract.ts and
-// `Window['api']` is derived from this object (see index.d.ts).
-//
-// IMPORTANT: contextBridge.exposeInMainWorld does not support nested objects
-// containing functions — they get stripped during serialization. All methods
-// must be top-level properties on the exposed object, so the domains are
-// spread flat rather than nested.
+// Main sends change events (fs, git, kanban, workstreams, wiki, prose) for every live space, each
+// tagged with its spaces. The bridges below hand the tag to the renderer, whose per-space stores
+// route it.
+
+// `window.api` is built from the domain modules under ./domains, and `Window['api']` derives from
+// this object. contextBridge strips functions inside nested objects, so every method must be a
+// top-level property; the domains are spread flat.
 const api = {
   // Platform info — synchronously available in the renderer at module init
   platform: process.platform as NodeJS.Platform,
   windowsBuild,
   diagnosticsEnabled,
-  // The disk path of a File from an OS drop; '' for one with no backing file (WS29-11).
+  glassWindowState,
+  // The disk path of a File from an OS drop; '' for one with no backing file.
   pathForFile: (file: File): string => webUtils.getPathForFile(file),
 
   ...systemApi,
@@ -66,6 +64,7 @@ const api = {
   ...editorApi,
   ...previewPanelApi,
   ...settingsApi,
+  ...themesApi,
   ...artifactsApi,
   ...speechApi,
   ...widgetsApi,
@@ -76,15 +75,10 @@ const api = {
   getUserDirs: () => invokeIpc('platform:userDirs')
 }
 
-/** The `window.api` surface, derived from the domain modules (WS47-1). */
 export type KleronApi = typeof api
 
-// Use `contextBridge` APIs to expose Electron APIs to
-// renderer only if context isolation is enabled, otherwise
-// just add to the DOM global.
-// Phase X — Preview Mode (WS-C). Exposed as a separate world key per the
-// spec; modern Electron contextBridge supports nested objects with functions,
-// so the picker/inspect/CDP-wrapper surface lives under `window.kleron.preview`.
+// Its own world key, not nested under `api`, so the preview picker, inspect and CDP surface lives
+// at `window.kleron.preview`. Without context isolation both go on the DOM global instead.
 const kleron = {
   preview: previewApi
 }

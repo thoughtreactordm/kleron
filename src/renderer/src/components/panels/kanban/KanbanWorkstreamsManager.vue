@@ -3,7 +3,6 @@
     class="flex flex-1 min-h-0 flex-col overflow-hidden"
     data-kanban-workstreams-manager
   >
-    <!-- Sub-bar: search + aggregate stats on the left, actions on the right -->
     <div
       class="flex flex-wrap items-center justify-between gap-2 border-b border-default bg-elevated/30 px-4 py-1.5 shrink-0"
     >
@@ -12,7 +11,7 @@
           v-model="query"
           :aria-label="`Search ${pluralLower}`"
           size="xs"
-          icon="i-lucide-search"
+          icon="i-tabler-search"
           :placeholder="`Search ${pluralLower}…`"
           class="w-56"
           @keydown.escape="query = ''"
@@ -32,7 +31,7 @@
           size="xs"
           variant="ghost"
           color="neutral"
-          icon="i-lucide-download"
+          icon="i-tabler-download"
           label="Import ticket"
           @click="kanban.requestImportTicketModal()"
         />
@@ -40,7 +39,7 @@
           size="xs"
           variant="soft"
           color="primary"
-          icon="i-lucide-plus"
+          icon="i-tabler-plus"
           :label="`New ${singularLower}`"
           data-kanban-new-workstream-btn
           @click="startCreate"
@@ -49,17 +48,15 @@
           size="xs"
           variant="ghost"
           color="neutral"
-          icon="i-lucide-arrow-left"
+          icon="i-tabler-arrow-left"
           label="All Work"
           @click="kanban.setActiveScope('all')"
         />
       </div>
     </div>
 
-    <!-- Scrollable canvas -->
     <div class="flex-1 min-h-0 overflow-y-auto p-4">
       <div class="mx-auto flex max-w-5xl flex-col gap-4">
-        <!-- Inline Create / Edit form -->
         <UCard
           v-if="formMode !== null"
           variant="soft"
@@ -78,7 +75,7 @@
               size="xs"
               variant="ghost"
               color="neutral"
-              icon="i-lucide-x"
+              icon="i-tabler-x"
               aria-label="Close form"
               @click="closeForm"
             />
@@ -91,13 +88,12 @@
           />
         </UCard>
 
-        <!-- Empty states -->
         <div
           v-if="workstreams.length === 0 && formMode === null"
           class="mx-auto flex max-w-md flex-col items-center justify-center py-16 text-center"
         >
           <UIcon
-            name="i-lucide-layers"
+            name="i-tabler-stack-2"
             class="size-9 text-muted mb-3"
           />
           <p class="type-item-title text-highlighted">No {{ pluralLower }} yet</p>
@@ -109,7 +105,7 @@
             size="xs"
             variant="soft"
             color="primary"
-            icon="i-lucide-plus"
+            icon="i-tabler-plus"
             :label="`Create first ${singularLower}`"
             class="mt-4"
             @click="startCreate"
@@ -123,7 +119,6 @@
           No {{ pluralLower }} match “{{ query.trim() }}”.
         </p>
 
-        <!-- Workstreams list -->
         <div
           v-else
           class="grid grid-cols-1 gap-3"
@@ -136,7 +131,6 @@
             :data-kanban-workstream-card="row.ws.tag"
           >
             <div class="flex flex-col gap-3">
-              <!-- Top row: identity + actions -->
               <div class="flex flex-wrap items-start justify-between gap-2">
                 <div class="flex items-center gap-2 min-w-0 flex-1">
                   <span
@@ -153,7 +147,7 @@
                   />
                   <button
                     type="button"
-                    class="type-item-title text-highlighted hover:text-primary truncate text-left transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-(--ui-text-highlighted) rounded-sm"
+                    class="type-item-title text-highlighted hover:text-primary truncate text-left transition-colors cursor-pointer focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-primary rounded-sm"
                     @click="scopeToWorkstream(row.ws.tag)"
                   >
                     {{ row.ws.name }}
@@ -165,7 +159,7 @@
                     size="xs"
                     variant="soft"
                     color="neutral"
-                    icon="i-lucide-arrow-up-right"
+                    icon="i-tabler-arrow-up-right"
                     label="Open board"
                     @click="scopeToWorkstream(row.ws.tag)"
                   />
@@ -181,7 +175,7 @@
                       size="xs"
                       variant="ghost"
                       color="primary"
-                      icon="i-lucide-sparkles"
+                      icon="i-tabler-sparkles"
                       label="Refine"
                       :loading="refiningTag === row.ws.tag"
                       :disabled="!refineAgent"
@@ -193,7 +187,7 @@
                       size="xs"
                       variant="ghost"
                       color="neutral"
-                      icon="i-lucide-clipboard-list"
+                      icon="i-tabler-clipboard-list"
                       aria-label="Copy status summary"
                       @click="void copyWorkstreamStatusSummary(row.ws)"
                     />
@@ -203,7 +197,7 @@
                       size="xs"
                       variant="ghost"
                       color="neutral"
-                      icon="i-lucide-pencil"
+                      icon="i-tabler-pencil"
                       :aria-label="`Edit ${row.ws.name}`"
                       @click="startEdit(row.ws.tag)"
                     />
@@ -213,7 +207,7 @@
                       size="xs"
                       variant="ghost"
                       color="neutral"
-                      icon="i-lucide-chevron-up"
+                      icon="i-tabler-chevron-up"
                       :aria-label="`Move ${row.ws.name} up`"
                       :disabled="row.index === 0"
                       @click="void moveWorkstream(row.ws.tag, 'up')"
@@ -224,7 +218,7 @@
                       size="xs"
                       variant="ghost"
                       color="neutral"
-                      icon="i-lucide-chevron-down"
+                      icon="i-tabler-chevron-down"
                       :aria-label="`Move ${row.ws.name} down`"
                       :disabled="row.index === workstreams.length - 1"
                       @click="void moveWorkstream(row.ws.tag, 'down')"
@@ -235,7 +229,7 @@
                       size="xs"
                       variant="ghost"
                       color="neutral"
-                      icon="i-lucide-archive"
+                      icon="i-tabler-archive"
                       :aria-label="`Retire ${row.ws.name}`"
                       data-kanban-retire-workstream-btn
                       @click="retireTarget = row.ws"
@@ -246,7 +240,7 @@
                       size="xs"
                       variant="ghost"
                       color="error"
-                      icon="i-lucide-trash-2"
+                      icon="i-tabler-trash"
                       :aria-label="`Delete ${row.ws.name}`"
                       @click="deleteTarget = row.ws"
                     />
@@ -254,7 +248,6 @@
                 </div>
               </div>
 
-              <!-- Description snippet -->
               <p
                 v-if="row.ws.description"
                 class="type-supporting text-muted line-clamp-2"
@@ -262,7 +255,6 @@
                 {{ row.ws.description }}
               </p>
 
-              <!-- Progress bar -->
               <div class="flex items-center gap-3">
                 <UProgress
                   :model-value="row.done"
@@ -279,15 +271,15 @@
                 </span>
               </div>
 
-              <!-- Metadata pills: Spec, Branch, Ticket + Drift, Depends on -->
               <div class="flex flex-wrap items-center gap-1.5">
                 <UButton
                   v-if="row.ws.spec"
                   size="xs"
                   variant="outline"
                   color="neutral"
-                  icon="i-lucide-book-open"
+                  icon="i-tabler-book"
                   :label="row.ws.spec"
+                  v-bind="auxOpenListeners((intent) => openDoc(row.ws.spec!, intent))"
                   @click="openDoc(row.ws.spec)"
                 />
                 <UTooltip
@@ -298,8 +290,8 @@
                     size="xs"
                     variant="outline"
                     color="neutral"
-                    icon="i-lucide-git-merge"
-                    trailing-icon="i-lucide-copy"
+                    icon="i-tabler-git-merge"
+                    trailing-icon="i-tabler-copy"
                     :label="row.ws.integrationBranch"
                     class="font-mono"
                     @click="void copyBranch(row.ws.integrationBranch)"
@@ -307,19 +299,19 @@
                 </UTooltip>
                 <UBadge
                   v-if="row.ws.ticket || row.ws.ticketKey"
-                  icon="i-lucide-ticket"
+                  icon="i-tabler-ticket"
                   color="neutral"
                   variant="outline"
                   size="sm"
                   :label="row.ws.ticket?.key ?? row.ws.ticketKey"
-                  class="font-mono"
+                  class="tabular-nums"
                 />
                 <UButton
                   v-if="row.ws.ticket?.hasDrift"
                   size="xs"
                   variant="subtle"
                   color="warning"
-                  icon="i-lucide-git-compare-arrows"
+                  icon="i-tabler-git-compare"
                   label="Ticket updated"
                   data-testid="workstream-list-drift-badge"
                   @click="kanban.openDriftModal(row.ws.tag)"
@@ -329,12 +321,12 @@
                   size="xs"
                   variant="ghost"
                   color="neutral"
-                  icon="i-lucide-link"
+                  icon="i-tabler-link"
                   label="Bind ticket"
                   @click="kanban.requestImportTicketModal(row.ws.tag)"
                 />
                 <template v-if="row.ws.dependsOn?.length">
-                  <span class="type-micro text-dimmed ml-1">Depends on:</span>
+                  <span class="type-supporting text-muted ml-1">Depends on:</span>
                   <UBadge
                     v-for="depTag in row.ws.dependsOn"
                     :key="depTag"
@@ -346,7 +338,6 @@
                 </template>
               </div>
 
-              <!-- Clickable stage counts -->
               <div
                 v-if="row.stages.length > 0"
                 class="flex flex-wrap items-center gap-1 pt-1 border-t border-default/60"
@@ -400,6 +391,7 @@ import { useAgentConfig } from '@renderer/composables/useAgentConfig'
 import { useKickoff } from '@renderer/composables/useKickoff'
 import { useKanbanCardActions } from '@renderer/composables/useKanbanCardActions'
 import { useWikiPanel } from '@renderer/composables/useWikiPanel'
+import { auxOpenListeners } from '@renderer/utils/auxOpen'
 import { workstreamBadgeColor, workstreamDotStyle } from '@renderer/utils/workstreamColor'
 import { kanbanStatusMeta } from '@renderer/utils/kanbanMeta'
 import { pluralizeTypeName, reportWorkstreamError } from '@renderer/utils/workstreamLabel'
@@ -573,7 +565,7 @@ async function copyBranch(branch: string): Promise<void> {
     toast.add({
       title: 'Branch copied',
       description: branch,
-      icon: 'i-lucide-copy',
+      icon: 'i-tabler-copy',
       color: 'success'
     })
   } catch (error) {

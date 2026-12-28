@@ -65,6 +65,8 @@ function cursorEditPayload(tc: Record<string, unknown>): Record<string, unknown>
     if (typeof after === 'string') {
       const before = success?.beforeFullFileContent
 
+      // Always set the before_content key (null → new file) so buildEditSliceDiff takes the snapshot
+      // branch rather than the write-tool heuristic.
       return {
         file_path: filePath,
         content: after,
@@ -76,6 +78,10 @@ function cursorEditPayload(tc: Record<string, unknown>): Record<string, unknown>
   return null
 }
 
+/**
+ * A completed Cursor tool that never ran or failed: a hook's deny comes back as `rejected`
+ * (shell) or `permissionDenied` (MCP), a failure as `error`.
+ */
 function cursorToolFailed(tc: Record<string, unknown>): boolean {
   for (const key of Object.keys(tc)) {
     const result = (tc[key] as Record<string, unknown> | undefined)?.result
@@ -135,6 +141,8 @@ export class CursorStreamParser extends ClaudeStreamParser {
     const name = cursorToolName(tc)
 
     if (obj.subtype === 'started') {
+      // The `started` frame has no before/after content. Wait for `completed`, whose result carries
+      // both snapshots, so the edit renders as an inline diff.
       if (FILE_EDIT_TOOLS.has(name)) return []
       const args = cursorToolArgs(tc)
       return [

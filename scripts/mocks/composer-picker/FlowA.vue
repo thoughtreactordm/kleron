@@ -1,7 +1,6 @@
 <template>
-  <!-- A · Tuning strip: today's picker, plus effort/mode pinned under the list.
-       While open, the trigger becomes a tab joined to the sheet (useTabJoin +
-       TabJoinSeam, as PanelTabAdd and the Hub peeks do). -->
+  <!-- While open, the trigger becomes a tab joined to the sheet, using useTabJoin and TabJoinSeam as
+       PanelTabAdd and the Hub peeks do. -->
   <UPopover
     v-model:open="open"
     :modal="false"

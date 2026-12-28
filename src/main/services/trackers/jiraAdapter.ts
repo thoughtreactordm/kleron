@@ -1,10 +1,5 @@
-// =============================================================================
-// Jira Tracker Adapter — Pull-only (Cloud REST v3 + Server/DC PAT REST v2)
-// =============================================================================
-// Implements TrackerAdapter (spec-kanban-v2 §5.2, §12 Q1, V15).
-// Strictly GET-only: never mutates remote Jira issues.
-// Electron-free with injectable fetch & config getters for unit testing.
-// =============================================================================
+// Pull-only Jira adapter for Cloud REST v3 and Server/DC PAT REST v2. GET-only, so it never
+// mutates remote issues. Electron-free, with injectable fetch and config getters.
 
 import type {
   JiraAuthMode,
@@ -138,7 +133,6 @@ export function escapeJqlString(value: string): string {
     .trim()
 }
 
-/** Map Jira `statusCategory.key` to Kleron's normalized `TicketStatusCategory`. */
 export function mapJiraStatusCategory(categoryKey: string | undefined): TicketStatusCategory {
   switch (categoryKey?.toLowerCase()) {
     case 'new':
@@ -182,9 +176,9 @@ export class JiraAdapter implements TrackerAdapter {
   private readonly fetchImpl: JiraFetchFn
   private readonly now: () => Date
   /**
-   * Maps a Jira Cloud site `baseUrl` to its `https://api.atlassian.com/ex/jira/{cloudId}/rest/api/3`
-   * gateway when the configured API token is a fine-grained scoped token (which returns 401 on
-   * `<site>.atlassian.net/rest/api/3` and requires the `api.atlassian.com/ex/jira/{cloudId}` route).
+   * Maps a Jira Cloud site `baseUrl` to its `api.atlassian.com/ex/jira/{cloudId}/rest/api/3`
+   * gateway when the API token is a fine-grained scoped token, which gets 401 on
+   * `<site>.atlassian.net/rest/api/3`.
    */
   private readonly scopedApiBaseBySite = new Map<string, string>()
 
@@ -438,11 +432,10 @@ export class JiraAdapter implements TrackerAdapter {
   ): Promise<T> {
     let response = await this.performGet(`${ctx.apiBase}/${pathAndQuery}`, ctx.headers)
 
-    // Scoped Jira Cloud API tokens are rejected on `<site>.atlassian.net/rest/api/3` (returning
-    // 401 on `/myself` & `/search/jql`, and 404 on `/issue/{key}` due to Jira's anti-enumeration
-    // policy) and must call `https://api.atlassian.com/ex/jira/{cloudId}/rest/api/3` instead.
-    // Conversely, if a user switches from a scoped token back to a classic token, fall back to
-    // the site URL on 401.
+    // Scoped Jira Cloud tokens are rejected on `<site>.atlassian.net/rest/api/3` (401 on `/myself`
+    // and `/search/jql`, 404 on `/issue/{key}` due to anti-enumeration policy) and must use
+    // `api.atlassian.com/ex/jira/{cloudId}/rest/api/3`. A classic token switched back falls back
+    // to the site URL on 401.
     if (ctx.authMode === 'cloud') {
       if (!ctx.usingScopedGateway && (response.status === 401 || response.status === 404)) {
         const scopedBase = await this.resolveCloudScopedApiBase(ctx.baseUrl)

@@ -6,7 +6,7 @@
     :aria-label="placeholder"
     :placeholder="placeholder"
     size="sm"
-    icon="i-lucide-search"
+    icon="i-tabler-search"
     class="min-w-0 flex-1"
     :ui="{ trailing: 'pointer-events-auto' }"
     @keydown.escape="query = ''"
@@ -16,7 +16,7 @@
       #trailing
     >
       <UButton
-        icon="i-lucide-x"
+        icon="i-tabler-x"
         size="2xs"
         variant="ghost"
         color="neutral"

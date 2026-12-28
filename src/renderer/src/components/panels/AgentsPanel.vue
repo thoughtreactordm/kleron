@@ -9,7 +9,7 @@
       <UInput
         v-model="query"
         aria-label="Search agents"
-        icon="i-lucide-search"
+        icon="i-tabler-search"
         placeholder="Search agents..."
         size="sm"
         class="min-w-0 flex-1"
@@ -21,7 +21,7 @@
           #trailing
         >
           <UButton
-            icon="i-lucide-x"
+            icon="i-tabler-x"
             size="2xs"
             variant="ghost"
             color="neutral"
@@ -31,7 +31,7 @@
         </template>
       </UInput>
       <IconButton
-        icon="i-lucide-folder-plus"
+        icon="i-tabler-folder-plus"
         label="New group"
         size="sm"
         variant="ghost"
@@ -51,18 +51,17 @@
 
     <PanelEmpty
       v-if="totalCount === 0 && query.trim()"
-      icon="i-lucide-search-x"
+      icon="i-tabler-search-off"
       :title="noMatchTitle"
       description="Search looks at the chat title, group, agent, model and branch."
     />
 
-    <!-- Empty state -->
     <div
       v-else-if="totalCount === 0 && visibleGroups.length === 0"
       class="flex-1 flex flex-col items-center justify-center gap-3 text-center px-6"
     >
       <UIcon
-        name="i-lucide-bot"
+        name="i-tabler-robot"
         class="size-10 text-dimmed"
       />
       <div>
@@ -77,8 +76,8 @@
       v-else
       class="flex-1 min-h-0 overflow-y-auto px-2 py-3 flex flex-col gap-4"
     >
-      <!-- D1: docked wide, the panel becomes an analytical table. It and the
-           list are different trees, so the swap is a v-if, not CSS. -->
+      <!-- Docked wide, the panel becomes an analytical table. It and the list are different trees,
+           so the swap is a v-if, not CSS. -->
       <AgentRunTable
         v-if="isWide"
         :relative-now="relativeNow"
@@ -87,7 +86,7 @@
         @open-subagent="openSubagentModal"
       />
 
-      <!-- Agents Panel 3.0 (AP2): Needs input -> Groups -> Ungrouped (Running, Idle, History). -->
+      <!-- Agents Panel order: Needs input -> Groups -> Ungrouped (Running, Idle, History). -->
       <template v-else>
         <!-- 1. Needs input (always pinned to top; grouped chats show their group pill) -->
         <section
@@ -133,7 +132,6 @@
             :data-chat-group-id="entry.group.id"
             class="flex flex-col gap-0.5"
           >
-            <!-- Inline rename input when active -->
             <div
               v-if="renamingGroupId === entry.group.id"
               class="flex items-center gap-1 px-1.5 py-0.5"
@@ -238,13 +236,13 @@
           >
             <div class="flex items-center justify-between gap-2 px-1 min-h-6">
               <h2 class="flex items-center">
-                <!-- D9: History collapses to this header alone -->
+                <!-- History collapses to this header alone. -->
                 <UButton
                   v-if="section.key === 'history'"
                   color="neutral"
                   variant="link"
                   size="xs"
-                  :icon="historyCollapsed ? 'i-lucide-chevron-right' : 'i-lucide-chevron-down'"
+                  :icon="historyCollapsed ? 'i-tabler-chevron-right' : 'i-tabler-chevron-down'"
                   :aria-expanded="!historyCollapsed"
                   class="type-section-label text-dimmed gap-1.5 -ml-0.5 p-0"
                   @click="historyCollapsed = !historyCollapsed"
@@ -347,9 +345,9 @@
 import { ref } from 'vue'
 import { HISTORY_PAGE_SIZE } from '../agents/runFormat'
 
-// D9: History's collapsed state and revealed count live at module scope, so
-// they survive the panel re-mounting (a dock move, a layout switch) for the
-// rest of the session without becoming a settings key.
+// History's collapsed state and revealed count live at module scope, so they survive the panel
+// re-mounting (a dock move, a layout switch) for the rest of the session without becoming a
+// settings key.
 const historyCollapsed = ref(false)
 const historyLimit = ref(HISTORY_PAGE_SIZE)
 </script>
@@ -387,7 +385,7 @@ import AgentRunTable from '../agents/AgentRunTable.vue'
 import SubagentRow from '../agents/SubagentRow.vue'
 import SubagentModal from '@renderer/components/chat/SubagentModal.vue'
 
-// WS25-20: one panel-level discard dialog + action set shared by every row.
+// One panel-level discard dialog and action set shared by every row.
 const {
   discardDialogOpen,
   discardTarget,
@@ -399,7 +397,7 @@ const {
 } = useWorktreeActions()
 provide(AGENT_WORKTREE_ACTIONS_KEY, { previewWorktree, mergeWorktree, openDiscardDialog })
 
-// D1: wide (analytical) mode from 42rem of panel width, the `@2xl` container size.
+// Wide (analytical) mode from 42rem of panel width, the `@2xl` container size.
 const WIDE_MIN_REM = 42
 const root = ref<HTMLElement>()
 const isWide = ref(false)
@@ -421,7 +419,6 @@ const { requestClearHistory } = useClearRunHistory()
 
 const allowMultipleChats = computed(() => settingsStore.get('chat.allowMultipleChats') !== false)
 
-// Lookup maps for conversation metadata (groupId, pinned) and active chat groups.
 const convById = computed(() => new Map(chatStore.conversations.map((c) => [c.id, c])))
 const groupById = computed(() => new Map(chatStore.chatGroups.map((g) => [g.id, g])))
 
@@ -473,8 +470,8 @@ function detachedOwnerLabel(owner: string): string {
 
 // Subagents with no chat to hang off, grouped by the panel that ran them.
 const backgroundTasksStore = useBackgroundTasksStore()
-// Which finished conversations had subagents, without loading them (D11). It
-// logs its own failure; rows then just load on expand.
+// Which finished conversations had subagents, without loading them. It logs its own failure; rows
+// then just load on expand.
 void backgroundTasksStore.loadPersistedCounts()
 const detachedGroups = computed(() => {
   const groups = new Map<string, BackgroundTask[]>()
@@ -493,15 +490,13 @@ const now = useSharedNowWhile(() =>
   detachedGroups.value.some((g) => g.tasks.some((t) => t.status === 'running'))
 )
 
-// Relative times ("3m ago") only change by the minute, so one slow panel-wide
-// clock serves every row instead of a 1s tick per row. It also re-buckets
-// History's day subheads when midnight passes.
+// Relative times ("3m ago") only change by the minute, so one slow panel-wide clock serves every
+// row instead of a 1s tick per row. It also re-buckets History's day subheads when midnight
+// passes.
 const relativeNow = useTimestamp({ interval: 60_000 })
 
-// ── Section 1: Needs input (both grouped & ungrouped) ───────────────────────
 const needsInputRows = computed(() => sortWithPins(matching(needsInputGroups.value)))
 
-// ── Section 2: Chat Groups ──────────────────────────────────────────────────
 interface GroupEntry {
   group: ChatGroup
   rows: ConversationRunGroup[]
@@ -539,12 +534,11 @@ const visibleGroups = computed<GroupEntry[]>(() => {
   return entries
 })
 
-// ── Section 3: Ungrouped (Running, Idle, History) ───────────────────────────
 interface RunSection {
   key: string
   label: string
   count: number
-  /** Rows under optional subheads; only History has more than one, labelled by day (D9). */
+  /** Rows under optional subheads; only History has more than one, labelled by day. */
   blocks: { key: string; label?: string; groups: ConversationRunGroup[] }[]
   /** Rows held back behind "Show N more". */
   hidden: number
@@ -580,7 +574,6 @@ const ungroupedSections = computed(() =>
   ].filter((s) => s.count > 0)
 )
 
-// ── Drag and drop (useChatGroupDnd -> useOrderedGroups) ─────────────────────
 const dnd = useChatGroupDnd({
   groups: () => chatStore.chatGroups,
   chatIdsInGroup: (groupId) => {
@@ -620,7 +613,7 @@ const totalCount = computed(
     detachedGroups.value.reduce((n, g) => n + g.tasks.length, 0)
 )
 
-// A11: what's happening now, not a sum of everything listed. Zero parts are hidden.
+// What's happening now, not a sum of everything listed. Zero parts are hidden.
 const headerSummary = computed(() =>
   [
     runningGroups.value.length && `${runningGroups.value.length} running`,
@@ -631,7 +624,6 @@ const headerSummary = computed(() =>
     .join(' · ')
 )
 
-// ── Group actions ───────────────────────────────────────────────────────────
 async function createNewGroup(): Promise<void> {
   try {
     const { default: NewChatGroupModal } =
@@ -651,7 +643,7 @@ async function createNewGroup(): Promise<void> {
     if (created) {
       toast.add({
         title: `Created group "${created.name}"`,
-        icon: 'i-lucide-folder-plus',
+        icon: 'i-tabler-folder-plus',
         color: 'success'
       })
     }

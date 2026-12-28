@@ -95,16 +95,9 @@ import ColorField from './ColorField.vue'
 import { FONT_STACKS, FONT_STYLES, FONT_WEIGHTS, type TokenDescriptor } from '@shared/theme'
 
 /**
- * One non-ramp token's widget, chosen by its `kind`.
- *
- * The `kind` switch is the one place that knows what a token kind means, so
- * adding a kind is a case here and a descriptor in `tokens.ts`. Narrowed into a
- * ref per kind rather than switched on in the template, because a template loses
- * the narrowing the moment it crosses into an attribute binding and `vue-tsc`
- * says so.
- *
- * Value in, value out. Where the value came from — theme or override — and what
- * reverting it would mean are the row's business, not this component's.
+ * One non-ramp token's widget, chosen by its `kind`. Adding a kind is a case here and a descriptor
+ * in `tokens.ts`. Value in, value out: where the value came from and what reverting means belong
+ * to the row, not this component.
  */
 const props = defineProps<{
   descriptor: TokenDescriptor
@@ -118,14 +111,9 @@ const emit = defineEmits<{ update: [string] }>()
 const kind = computed(() => props.descriptor.kind)
 
 /**
- * Colours commit on every keystroke that parses; everything else commits on
- * `change` — blur, or Enter.
- *
- * Not an inconsistency. A half-typed colour either parses or it does not, so
- * live commits are safe and the preview is worth having. A half-typed `1.5rem`
- * passes through `1`, which is a valid *number* and an invalid length, so the
- * property it lands on drops out and the app reflows under the user's hands
- * on the way to a value they were always going to reach.
+ * Colours commit on every keystroke that parses; everything else commits on `change` (blur or
+ * Enter). A half-typed `1.5rem` passes through `1`, a valid number but an invalid length, so live
+ * commits would reflow the app.
  */
 const draft = ref(props.value)
 
@@ -175,11 +163,9 @@ function onFamily(chosen: unknown): void {
 }
 
 /*
- * Widened to `string` on purpose. `FONT_WEIGHTS` is `as const`, so the items
- * would carry a literal union and `USelect` would then refuse the token's value
- * — which is a `string`, because a theme or an override may hold a weight the
- * curated list does not name. The select showing nothing selected is the right
- * rendering of that; a type error about it is not.
+ * Widened to `string` on purpose: `FONT_WEIGHTS` is `as const`, so USelect would refuse a value a
+ * theme or override holds that the curated list does not name. Showing nothing selected is right;
+ * a type error is not.
  */
 interface Option {
   label: string

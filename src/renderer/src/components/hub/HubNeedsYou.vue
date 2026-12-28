@@ -1,22 +1,21 @@
 <template>
-  <!-- What waits on you in every live space (spec-hub H7), above Familiar in
-       the right column. Hidden while nothing does. Squad asks come first,
-       grouped by Familiar, then routing asks, then your chats' prompts
-       (spec-familiar-squad U2). -->
+  <!-- What waits on you in every live space, above Familiar in the right column, hidden while
+       nothing waits. Squad asks come first, grouped by Familiar, then routing asks, then your chats'
+       prompts. -->
   <section
     v-if="items.length"
-    class="flex max-h-[40%] shrink-0 flex-col overflow-hidden rounded-xl border border-warning/30 bg-default"
+    class="fx-card flex max-h-[40%] shrink-0 flex-col overflow-hidden rounded-xl border border-warning/30 bg-default"
   >
     <div class="flex items-center gap-2 px-3 pt-2.5 pb-1">
       <UIcon
-        name="i-lucide-circle-alert"
+        name="i-tabler-alert-circle"
         class="size-4 text-warning"
       />
       <h2 class="flex-1 type-panel-title text-highlighted">Needs you</h2>
       <span class="type-micro text-dimmed">{{ items.length }}</span>
     </div>
     <div class="flex flex-col gap-1 overflow-y-auto px-1.5 pb-1.5">
-      <!-- U2: one group per Familiar, oldest ask first -->
+      <!-- One group per Familiar, oldest ask first. -->
       <UCollapsible
         v-for="group in groups"
         :key="group.familiar.id"
@@ -26,7 +25,7 @@
           color="neutral"
           variant="ghost"
           size="xs"
-          trailing-icon="i-lucide-chevron-down"
+          trailing-icon="i-tabler-chevron-down"
           class="group w-full gap-2 px-1.5"
           :ui="{ trailingIcon: 'ms-auto transition-transform group-data-[state=open]:rotate-180' }"
         >
@@ -74,14 +73,14 @@
             color="neutral"
             variant="ghost"
             size="xs"
-            trailing-icon="i-lucide-chevron-down"
+            trailing-icon="i-tabler-chevron-down"
             class="group w-full gap-2 px-1"
             :ui="{
               trailingIcon: 'ms-auto transition-transform group-data-[state=open]:rotate-180'
             }"
           >
             <UIcon
-              name="i-lucide-split"
+              name="i-tabler-layout-board-split"
               class="size-3.5 shrink-0 text-warning"
             />
             <span class="truncate text-sm text-default">
@@ -118,7 +117,6 @@
         class="my-1"
       />
 
-      <!-- Your own chats' prompts -->
       <div
         v-for="item in chats"
         :key="item.id"
@@ -145,14 +143,14 @@
             </span>
           </span>
         </UButton>
-        <!-- H36: answered here; questions and plan reviews open their space. -->
+        <!-- Allow and deny are answered here; questions and plan reviews open their space instead. -->
         <div
           v-if="item.actions.length"
           class="flex gap-1.5 ps-10 pb-1.5"
         >
           <UButton
             v-if="item.actions.includes('allow')"
-            icon="i-lucide-check"
+            icon="i-tabler-check"
             label="Allow"
             size="xs"
             color="primary"
@@ -162,7 +160,7 @@
           />
           <UButton
             v-if="item.actions.includes('deny')"
-            icon="i-lucide-x"
+            icon="i-tabler-x"
             label="Deny"
             size="xs"
             color="neutral"
@@ -209,7 +207,7 @@ const asks = computed(() =>
   props.items.flatMap((i) => (i.target.kind === 'squad' ? [i.target.ask] : []))
 )
 
-/** U2 + SH8: a group per Familiar, with >= 2 matching asks collapsed into batch cards. */
+/** A group per Familiar, with two or more matching asks collapsed into batch cards. */
 const groups = computed(() => {
   const byFamiliar = new Map<string, { familiar: SquadFamiliarRef; asks: SquadAskView[] }>()
   for (const ask of asks.value) {
@@ -235,10 +233,12 @@ const groups = computed(() => {
     }))
 })
 
-/** The app's own routing asks. */
 const routing = computed(() => asks.value.filter((a) => !a.familiar))
 
-/** Collapse >= 2 route asks in the same space when > 3 routing asks arrive together (SH8). */
+/**
+ * Collapse two or more route asks in the same space when more than three routing asks arrive
+ * together.
+ */
 const routingEntries = computed(() => {
   const list = routing.value
   if (list.length <= 3) return list.map((ask) => ({ kind: 'single' as const, ask }))
@@ -284,20 +284,18 @@ async function openItem(item: NeedsYouItem): Promise<void> {
   }
 }
 
-/** Chat prompts being answered. */
 const deciding = reactive(new Set<string>())
 
 /**
- * Allow or deny in place (H36), through the same handler as the chat's
- * permission card. Answering drops the item, so the tile dot, the logo cycle
- * and the strip order clear with it.
+ * Allow or deny in place, through the same handler as the chat's permission card. Answering drops
+ * the item, so the tile dot, the logo cycle and the strip order clear with it.
  */
 async function decide(item: NeedsYouItem, allow: boolean): Promise<void> {
   const target = item.target
   if (target.kind !== 'conversation') return
   const open = {
     label: 'Open chat',
-    icon: 'i-lucide-message-square',
+    icon: 'i-tabler-message',
     onClick: () => openItem(item)
   }
   deciding.add(item.id)
@@ -310,7 +308,7 @@ async function decide(item: NeedsYouItem, allow: boolean): Promise<void> {
       notifyError({
         title: 'The agent had stopped waiting',
         description: `Its ${target.toolName} call timed out before your answer. The chat's composer holds a note telling it; open the chat to send it.`,
-        icon: 'i-lucide-clock-alert',
+        icon: 'i-tabler-clock-exclamation',
         actions: [open]
       })
     } else if (delivery === 'lost') {

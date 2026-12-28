@@ -25,7 +25,7 @@
       variant="ghost"
       color="neutral"
       :icon="label ? undefined : icon"
-      :trailing-icon="label ? 'i-lucide-chevron-down' : undefined"
+      :trailing-icon="label ? 'i-tabler-chevron-down' : undefined"
       :aria-label="ariaLabel"
       class="min-w-0 font-medium"
       :class="[triggerClass, label ? 'max-w-64' : 'self-center']"
@@ -55,23 +55,30 @@
       <!-- Capture phase so a quick-pick digit is swallowed before the input sees it. -->
       <div
         class="overflow-hidden rounded-[inherit]"
+        v-bind="rowAuxOpen"
         @keydown.capture="onQuickPick"
       >
         <UCommandPalette
           v-model:search-term="searchTerm"
           :groups="groups"
           :placeholder="placeholder"
-          :loading="loading"
+          :loading="loading || refreshing"
           preserve-group-order
           :ui="{
             root: 'min-h-0',
             input: '[&>input]:text-sm',
-            viewport: 'max-h-96',
+            viewport: `max-h-96 ${listClass}`,
             item: 'py-1.5',
             footer: 'px-2 py-1.5'
           }"
         >
           <template #item-leading="{ item: raw }">
+            <!-- Lets a middle-click find its row; the palette renders no item attrs. -->
+            <span
+              v-if="deckItem(raw).aux"
+              hidden
+              :data-deck-item-id="deckItem(raw).id"
+            />
             <span
               v-if="hasNumbers && !searching"
               class="flex w-5 shrink-0 justify-center"
@@ -101,7 +108,7 @@
           <template #empty>
             <div class="flex flex-col items-center justify-center py-8 gap-1 text-muted">
               <UIcon
-                name="i-lucide-search-x"
+                name="i-tabler-search-off"
                 class="size-5"
               />
               <span class="text-sm">{{ searching ? emptyText : idleText }}</span>
@@ -143,26 +150,21 @@
 
 <script setup lang="ts" generic="T">
 /**
- * A panel's Scope Deck: the Kanban deck's popover switcher, for the panels that
- * open things (Editor, Wiki, Artifacts, Media). With an empty query it shows
- * the panel's recent groups (numbered 1–9 for quick pick) and its "new"
- * actions; typing searches everything the panel can open. Each panel supplies
- * its own entries — the same `RecentGroup` rows its empty state draws — and
- * handles `open`. A panel lists `items` only while the deck is open (bind
- * `v-model:open`), since a listing can stat the whole project.
- *
- * Header triggers join the sheet like a tab; `cta` is the empty state's
- * primary button. Either way a command or shortcut opens it through
- * `requestScopeDeck(deckId)`.
+ * Popover switcher for panels that open things. With an empty query it shows recent groups
+ * (quick-pick 1–9) and new actions; typing searches everything the panel can open. Lists items
+ * only while open (bind v-model:open), since listing can stat the whole project. Commands open it
+ * via requestScopeDeck(deckId).
  */
 import { computed, ref, watch, type ComponentPublicInstance } from 'vue'
 import type { CommandPaletteGroup, CommandPaletteItem } from '@nuxt/ui'
 import type { RecentEntry, RecentGroup } from '@renderer/composables/useRecentDiskFiles'
 import { onScopeDeckRequest, type ScopeDeckAction } from '@renderer/composables/useScopeDeck'
+import { usePaletteGroups } from '@renderer/composables/usePaletteGroups'
 import { TAB_JOIN_GAP, useTabJoin } from '@renderer/composables/useTabJoin'
 import { fuzzyMatchTerms } from '@renderer/utils/fuzzyScore'
 import { timeAgo } from '@renderer/utils/timeAgo'
 import TabJoinSeam from '@renderer/components/layout/TabJoinSeam.vue'
+import { delegatedAuxOpen, type OpenIntent } from '@renderer/utils/auxOpen'
 
 interface DeckItem extends CommandPaletteItem {
   id: string
@@ -170,6 +172,8 @@ interface DeckItem extends CommandPaletteItem {
   number?: number
   stamp?: string | number
   action: () => void
+  /** Middle-click on an entry row; actions have none. */
+  aux?: (intent: OpenIntent) => void
 }
 
 /** Search results past this many stop helping; refine the query instead. */
@@ -217,7 +221,11 @@ const props = withDefaults(
   }
 )
 
-const emit = defineEmits<{ open: [value: T] }>()
+/**
+ * `intent` is set for a middle-click: a plain one opens like a pick, reusing a panel; with Shift
+ * the panel should open the entry in a new panel.
+ */
+const emit = defineEmits<{ open: [value: T, intent?: OpenIntent] }>()
 
 const open = defineModel<boolean>('open', { default: false })
 const searchTerm = ref('')
@@ -247,9 +255,10 @@ onScopeDeckRequest(
   }
 )
 
-function select(value: T): void {
+function select(value: T, intent?: OpenIntent): void {
   open.value = false
-  emit('open', value)
+  if (intent) emit('open', value, intent)
+  else emit('open', value)
 }
 
 const deckItem = (item: CommandPaletteItem): DeckItem => item as DeckItem
@@ -264,7 +273,8 @@ function toItem(entry: RecentEntry<T>, idPrefix: string, number?: number): DeckI
     number,
     stamp: entry.stamp,
     action: run,
-    onSelect: run
+    onSelect: run,
+    aux: (intent) => select(entry.value, intent)
   }
 }
 
@@ -288,11 +298,6 @@ const recentSections = computed(() => {
   }))
 })
 
-const numberedItems = computed(() =>
-  recentSections.value.flatMap((s) => s.items).filter((i) => i.number !== undefined)
-)
-const hasNumbers = computed(() => numberedItems.value.length > 0)
-
 function searchItems(query: string): DeckItem[] {
   const pool = props.items ?? props.recentGroups.flatMap((g) => g.entries)
   const unique = [...new Map(pool.map((e) => [e.key, e])).values()]
@@ -311,7 +316,7 @@ function searchItems(query: string): DeckItem[] {
     .map((s) => toItem(s.entry, 'search'))
 }
 
-const groups = computed<CommandPaletteGroup[]>(() => {
+function buildGroups(): CommandPaletteGroup[] {
   const query = searchTerm.value.trim()
   const result: CommandPaletteGroup[] = []
   if (query) {
@@ -332,7 +337,38 @@ const groups = computed<CommandPaletteGroup[]>(() => {
     result.push({ id: 'actions', label: 'Actions', ignoreFilter: true, items: actionItems.value })
   }
   return result
+}
+
+// The panels re-list while agents write, so the open deck shows a snapshot.
+const { groups, refreshing, listClass } = usePaletteGroups({
+  open: () => open.value,
+  view: [() => searchTerm.value],
+  holdUntil: [() => props.loading, () => props.items ?? props.recentGroups],
+  build: buildGroups,
+  ignore: ['stamp']
 })
+
+const numberedItems = computed(() =>
+  groups.value
+    .flatMap((group) => (group.items ?? []).map(deckItem))
+    .filter((item) => item.number !== undefined)
+)
+const hasNumbers = computed(() => numberedItems.value.length > 0)
+
+const rowAuxOpen = delegatedAuxOpen(
+  (el) => {
+    const id = el
+      .closest<HTMLElement>('[data-slot="item"]')
+      ?.querySelector<HTMLElement>('[data-deck-item-id]')?.dataset.deckItemId
+    if (!id) return null
+    for (const group of groups.value) {
+      const hit = group.items?.map(deckItem).find((i) => i.id === id)
+      if (hit?.aux) return hit
+    }
+    return null
+  },
+  (item, intent) => item.aux?.(intent)
+)
 
 /** Bare 1–9 on an empty query picks that entry; the digit never reaches the input. */
 function onQuickPick(e: KeyboardEvent): void {

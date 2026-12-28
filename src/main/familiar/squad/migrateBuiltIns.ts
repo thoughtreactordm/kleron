@@ -1,4 +1,5 @@
-// familiar/squad/migrateBuiltIns.ts — idempotent startup migration for the
+// Startup migration for the renamed built-in Familiars. Idempotent, and must run before
+// SquadRoster seeds, or the built-ins are duplicated.
 import { recordDiagnostic } from '../../diagnostics/record'
 import { serializeError } from '@shared/diagnostics'
 import fs from 'fs/promises'

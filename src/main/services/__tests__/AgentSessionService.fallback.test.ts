@@ -31,6 +31,12 @@ vi.mock('../OllamaService', () => ({
   ollamaService: { cachedModelNames: h.cachedModelNames }
 }))
 vi.mock('../ClaudeStreamSession', () => ({ claudeStreamSessionService: h.claude }))
+// The production singleton picks App Server by `codexTransport()`; hand it the same fake.
+vi.mock('../../adapters/codex/appServerSession', () => ({
+  CodexAppServerSession: function CodexAppServerSession() {
+    return h.codex
+  }
+}))
 vi.mock('../../adapters/codex/session', () => ({ codexExecSession: h.codex }))
 vi.mock('../../adapters/cursor/session', () => ({ cursorExecSession: h.cursor }))
 vi.mock('../../adapters/http-agentic/session', () => ({ httpAgenticSession: h.http }))
@@ -41,9 +47,11 @@ vi.mock('../windowBroadcast', () => ({
   broadcast: () => {},
   queueBroadcast: () => {}
 }))
-vi.mock('../delegate', () => ({ delegateJobService: { cancelAll: vi.fn() } }))
+vi.mock('../delegate', () => ({
+  delegateJobService: { cancelAll: vi.fn(), sessionStarted: vi.fn() }
+}))
 
-import { AgentSessionService } from '../AgentSessionService'
+import { AgentSessionService, agentSessionService } from '../AgentSessionService'
 
 describe('AgentSessionService — brand fallback & unknown conversations', () => {
   beforeEach(() => {
@@ -53,6 +61,25 @@ describe('AgentSessionService — brand fallback & unknown conversations', () =>
     h.cachedModelNames.mockReturnValue(null)
   })
 
+  it.each([undefined, 'legacy-thread'])(
+    'keeps production Codex on exec through rollback (resume %s)',
+    async (resumeSessionId) => {
+      const conversationId = resumeSessionId ?? 'fresh'
+      await agentSessionService.start({
+        conversationId,
+        cwd: '/tmp',
+        brand: 'openai',
+        resumeSessionId
+      })
+      expect(h.codex.start).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ conversationId, resumeSessionId })
+      )
+      expect(agentSessionService.sendUser(conversationId, 'hello')).toBe(true)
+      expect(h.codex.sendUser).toHaveBeenCalledTimes(1)
+      agentSessionService.stop(conversationId, 'model-switch')
+    }
+  )
+
   it('does not route unknown conversations to claudeStreamSessionService', () => {
     const svc = new AgentSessionService()
     expect(svc.isAlive('never-started')).toBe(false)
@@ -60,7 +87,7 @@ describe('AgentSessionService — brand fallback & unknown conversations', () =>
     expect(svc.getSessionId('never-started')).toBeUndefined()
     expect(svc.setPermissionMode('never-started', 'default')).toBe(false)
     svc.interrupt('never-started')
-    svc.stop('never-started')
+    svc.stop('never-started', 'model-switch')
     expect(h.claude.isAlive).not.toHaveBeenCalled()
     expect(h.claude.sendUser).not.toHaveBeenCalled()
     expect(h.claude.interrupt).not.toHaveBeenCalled()

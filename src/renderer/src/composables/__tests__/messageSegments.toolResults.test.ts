@@ -4,17 +4,9 @@ import { ref } from 'vue'
 import { useMessageSegments } from '../useMessageSegments'
 import type { ChatMessage, ChatMessagePart } from '../../types'
 
-// ---------------------------------------------------------------------------
-// Tool results paired with promoted edits, and the edit-progress counter.
-//
-// Claude tool results only started reaching the renderer with the parent
-// tool_result fix (docs/plans/claude-parent-tool-results-dropped.md). Two
-// things that fix exposed:
-//   - a Write/Edit promoted to a diff slice leaves its result orphaned in the
-//     next round, rendering a bare "Result" row under every edit card;
-//   - the "Editing files… X/N" counter only ever showed while a result was
-//     missing, so once results arrive it flashed back to a random phrase.
-// ---------------------------------------------------------------------------
+// Tool results paired with promoted edits, and the edit-progress counter. Once Claude results
+// reached the renderer, a promoted Write/Edit left its result orphaned under every edit card, and
+// the "Editing files… X/N" counter flashed back to a random phrase once results arrived.
 
 function message(parts: ChatMessage['parts'], streaming = true): ChatMessage {
   return {
@@ -46,6 +38,34 @@ beforeEach(() => {
   setActivePinia(createPinia())
 })
 
+describe('useMessageSegments — a compaction inside a reply', () => {
+  const bash = (callId?: string): ChatMessagePart => ({
+    type: 'tool-use',
+    toolName: 'Bash',
+    summary: 'Bash: ls',
+    ...(callId && { callId })
+  })
+  const divider: ChatMessagePart = { type: 'compaction-divider', id: 'c1', trigger: 'auto' }
+
+  it('splits the tools around it into two rounds', () => {
+    const { segments } = useMessageSegments(
+      ref(message([bash('a'), result('a'), divider, bash('b'), result('b')]))
+    )
+    expect(segments.value.map((s) => s.kind)).toEqual(['round', 'compaction', 'round'])
+  })
+
+  it('still pairs an edit with a result on its far side', () => {
+    const edit = { ...write('w1', 'a.ts'), callId: undefined } as ChatMessagePart
+    const denied: ChatMessagePart = {
+      type: 'tool-result',
+      isError: true,
+      content: "The user doesn't want to proceed with this tool use."
+    }
+    const { segments } = useMessageSegments(ref(message([edit, divider, denied])))
+    expect(segments.value[0]).toMatchObject({ kind: 'diff-slice', rejected: true })
+  })
+})
+
 describe('useMessageSegments — results of promoted edit slices', () => {
   it('drops the success result of a Write promoted to a diff slice', () => {
     const { segments } = useMessageSegments(
@@ -59,7 +79,6 @@ describe('useMessageSegments — results of promoted edit slices', () => {
         ])
       )
     )
-    // No orphan round between the slices — just slice, slice, text.
     expect(segments.value.map((s) => s.kind)).toEqual(['diff-slice', 'diff-slice', 'text'])
   })
 
@@ -106,9 +125,9 @@ describe('useMessageSegments — parallel subagent spawns', () => {
   })
 
   it('keeps three back-to-back Agent calls as three tool-uses, not one ×3 chip', () => {
-    // Live 2026-09-22: Claude issued three parallel Agent calls in one
-    // message; the same-tool condensation folded them into one chip keyed to
-    // the first callId, so the transcript showed a single subagent card.
+    // Claude issued three parallel Agent calls in one message; the same-tool condensation folded
+    // them into one chip keyed to the first callId, so the transcript showed a single subagent
+    // card.
     const { segments } = useMessageSegments(
       ref(
         message([

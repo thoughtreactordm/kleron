@@ -1,4 +1,3 @@
-// const libraryDrops = createRepeatCollapser(60_000)
 import { execFile } from '../platform/process'
 import fs from 'fs'
 import os from 'os'
@@ -43,6 +42,11 @@ interface CodexListEntry {
   }
 }
 
+/**
+ * The `~/.claude.json` project entry for `projectPath`. Claude Code keys Windows projects with
+ * forward slashes (`C:/Users/...`), while Kleron holds the native backslash path, so an exact
+ * lookup never matched on Windows.
+ */
 export function claudeProjectEntry<T>(
   projects: Record<string, T> | undefined,
   projectPath: string,
@@ -237,6 +241,7 @@ function stringArray(value: unknown[] | undefined): string[] | undefined {
 function readJson<T>(filePath: string): T | null {
   if (!fs.existsSync(filePath)) return null
   try {
+    // A UTF-8 BOM (Notepad, Windows PowerShell 5.1) makes JSON.parse throw.
     return JSON.parse(fs.readFileSync(filePath, 'utf8').replace(/^\uFEFF/, '')) as T
   } catch (err) {
     const { report, repeats } = libraryDrops(`read-json\u0000${filePath}`, Date.now())

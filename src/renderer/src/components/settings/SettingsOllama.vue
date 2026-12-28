@@ -22,7 +22,7 @@
               <UButton
                 v-if="status && !status.installed"
                 label="Install Ollama"
-                icon="i-lucide-download"
+                icon="i-tabler-download"
                 size="sm"
                 :loading="installBusy"
                 @click="installOllama"
@@ -32,7 +32,7 @@
                 text="Open the download page"
               >
                 <UButton
-                  icon="i-lucide-external-link"
+                  icon="i-tabler-external-link"
                   size="sm"
                   variant="ghost"
                   color="neutral"
@@ -48,7 +48,7 @@
               />
               <UTooltip text="Check for Ollama again">
                 <UButton
-                  icon="i-lucide-refresh-cw"
+                  icon="i-tabler-refresh"
                   size="sm"
                   variant="ghost"
                   color="neutral"
@@ -121,7 +121,6 @@
           </OverrideField>
         </div>
 
-        <!-- Moved from Agent Runtimes (spec-settings-providers PR9). -->
         <div v-show="anyVis('agents.httpAgentic.temperature', 'ollama.numCtx', 'ollama.keepAlive')">
           <p class="type-section-label mb-1">Local agent loop</p>
           <p class="text-xs text-muted mb-2">
@@ -132,14 +131,11 @@
             v-show="vis('agents.httpAgentic.temperature')"
             :id="settingRowId('agents.httpAgentic.temperature')"
             :label="label('agents.httpAgentic.temperature')"
-            :description="`${desc('agents.httpAgentic.temperature')} Now ${temperature.toFixed(1)}.`"
+            :description="desc('agents.httpAgentic.temperature')"
           >
-            <USlider
-              v-model="temperature"
-              :min="0"
-              :max="2"
-              :step="0.1"
-              class="w-64"
+            <SettingControl
+              setting-key="agents.httpAgentic.temperature"
+              :format-value="(v) => v.toFixed(1)"
             />
           </UFormField>
           <UFormField
@@ -148,12 +144,9 @@
             :label="label('ollama.numCtx')"
             :description="desc('ollama.numCtx')"
           >
-            <UInputNumber
-              v-model="numCtx"
-              :min="2048"
-              :max="131072"
-              :step="1024"
-              class="w-40"
+            <SettingControl
+              setting-key="ollama.numCtx"
+              width-class="w-40"
             />
           </UFormField>
           <UFormField
@@ -174,13 +167,13 @@
     </template>
 
     <template #crumb="{ id }">
-      <span class="truncate font-mono">{{ id }}</span>
+      <span class="truncate">{{ id }}</span>
     </template>
 
     <template #actions="{ id }">
       <UButton
         label="Reset to defaults"
-        icon="i-lucide-rotate-ccw"
+        icon="i-tabler-rotate"
         variant="ghost"
         color="neutral"
         size="sm"
@@ -219,6 +212,7 @@ import {
   type OllamaModelProfile
 } from '@shared/ollamaRuntime'
 import SettingsOllamaModels from './SettingsOllamaModels.vue'
+import SettingControl from './SettingControl.vue'
 import OverrideField from './OverrideField.vue'
 import { withOverride } from '@renderer/utils/overrideValue'
 
@@ -232,8 +226,6 @@ const settingsStore = useSettingsStore()
 const appStore = useAppStore()
 const terminalStore = useTerminalStore()
 const layoutStore = useLayoutStore()
-
-// ── Runtime pages (`ollama.modelProfiles`) ───────────────────────────────────
 
 /** The model whose runtime page is open; null shows the tab's list. */
 const openModel = ref<string | null>(null)
@@ -258,21 +250,6 @@ function resetProfile(model: string): void {
   // The store reports a failed write itself.
   void settingsStore.set('ollama.modelProfiles', profiles)
 }
-
-// ── Local agent loop ──────────────────────────────────────────────────────────
-
-const temperature = computed<number>({
-  get: () => settingsStore.get('agents.httpAgentic.temperature') as number,
-  // USlider emits the value as a single-element array ([0.3]); unwrap to a scalar
-  // so the schema's number validator accepts it.
-  set: (v: number | number[]) =>
-    settingsStore.set('agents.httpAgentic.temperature', Array.isArray(v) ? v[0] : v)
-})
-
-const numCtx = computed<number>({
-  get: () => settingsStore.get('ollama.numCtx') as number,
-  set: (v: number) => settingsStore.set('ollama.numCtx', v)
-})
 
 const KEEP_ALIVE_ITEMS = [...OLLAMA_KEEP_ALIVE_PRESETS]
 
@@ -350,8 +327,6 @@ async function installOllama(): Promise<void> {
   }
 }
 
-// ── Model per feature (spec-settings-overrides OV4) ───────────────────────────
-
 const OVERRIDE_FEATURES = [
   { id: 'tabNaming', label: 'Tab naming' },
   { id: 'commitDraft', label: 'Commit drafts' }
@@ -394,7 +369,7 @@ const modelItems = computed(() => {
     })
 })
 
-/** OV2: picking the starred model drops the override; `undefined` reverts. */
+/** Picking the starred model drops the override; `undefined` reverts. */
 function setModelOverride(feature: string, value: string | undefined): void {
   const next = withOverride(modelOverrides.value, feature, value, starredModel.value)
   settingsStore.set('ollama.models', next).catch((error: unknown) => {

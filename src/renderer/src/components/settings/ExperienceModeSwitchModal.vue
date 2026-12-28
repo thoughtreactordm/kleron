@@ -103,10 +103,9 @@ import { formatSettingValue, settingLabel } from '@renderer/composables/useSetti
 import { notifyError } from '@renderer/utils/notifyError'
 
 /**
- * Summary shown before an experience-mode switch (WS24-6): the effective
- * changes after overrides, the open panels that close, and whether the user's
- * customizations survive. Opened through `useModeSwitch` via `useOverlay`.
- * Resolves `true` once the switch is applied.
+ * Summary shown before an experience-mode switch: the effective changes after overrides, the open
+ * panels that close, and whether the user's customizations survive. Opened through `useModeSwitch`
+ * via `useOverlay`. Resolves `true` once the switch is applied.
  */
 const props = defineProps<{
   to: ExperienceMode
@@ -149,9 +148,9 @@ const changeGroups = computed(() => {
     else changed.push(`${label}: ${formatSettingValue(from)} → ${formatSettingValue(to)}`)
   }
   const groups: { title: string; items: string[]; color: BadgeColor; icon: string }[] = [
-    { title: 'Turns on', items: on, color: 'success', icon: 'i-lucide-plus' },
-    { title: 'Turns off', items: off, color: 'neutral', icon: 'i-lucide-minus' },
-    { title: 'Changes', items: changed, color: 'info', icon: 'i-lucide-arrow-right-left' }
+    { title: 'Turns on', items: on, color: 'success', icon: 'i-tabler-plus' },
+    { title: 'Turns off', items: off, color: 'neutral', icon: 'i-tabler-minus' },
+    { title: 'Changes', items: changed, color: 'info', icon: 'i-tabler-arrows-left-right' }
   ]
   return groups.filter((g) => g.items.length > 0)
 })

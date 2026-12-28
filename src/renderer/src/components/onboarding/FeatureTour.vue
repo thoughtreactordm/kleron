@@ -4,11 +4,9 @@
       v-if="onboarding.isTourActive"
       class="fixed inset-0 z-[200] pointer-events-none"
     >
-      <!-- Dim everything except the highlighted element with one seamless layer
-           (a box-shadow cut-out, so no pane seams). The dim matches Nuxt UI's
-           modal overlay (bg-elevated/75) so there's no jank when the command-
-           palette step opens its own overlay. No target → no dim; the palette's
-           own overlay handles it. -->
+      <!-- Dim all but the highlighted element with one seamless box-shadow cut-out, so no pane
+           seams. The dim matches Nuxt UI's modal overlay (bg-elevated/75), so it does not jump when
+           the command-palette step opens its own overlay. No target means no dim. -->
       <template v-if="rect">
         <div
           class="absolute rounded-lg transition-all duration-150"
@@ -20,13 +18,12 @@
         />
       </template>
 
-      <!-- Coachmark -->
       <div
         ref="cardRef"
         class="absolute w-80 max-w-[calc(100vw-1rem)] pointer-events-auto"
         :style="cardStyle"
       >
-        <div class="rounded-lg border border-default bg-default p-4 shadow-lg space-y-3">
+        <div class="fx-overlay rounded-lg border border-default bg-default p-4 shadow-lg space-y-3">
           <div class="flex items-center gap-2">
             <UIcon
               :name="current.icon"
@@ -50,14 +47,14 @@
                 size="xs"
                 variant="soft"
                 color="neutral"
-                icon="i-lucide-arrow-left"
+                icon="i-tabler-arrow-left"
                 label="Back"
                 @click="prev"
               />
               <UButton
                 size="xs"
-                :icon="isLast ? 'i-lucide-check' : undefined"
-                :trailing-icon="isLast ? undefined : 'i-lucide-arrow-right'"
+                :icon="isLast ? 'i-tabler-check' : undefined"
+                :trailing-icon="isLast ? undefined : 'i-tabler-arrow-right'"
                 :label="isLast ? 'Done' : 'Next'"
                 @click="nextOrDone"
               />
@@ -88,16 +85,15 @@ interface TourStep {
   description: string
 }
 
-// The chat step is spotlighted by the `data-tour-id="chat"` layout attribute on
-// any mounted ChatPanel, so it resolves in both modes. Its framing is adapted,
-// though: Chat Mode has a privileged center zone; Editor/Agent Mode does not, so
-// the "center of Kleron" language would be wrong there (WS17-5).
+// The chat step is spotlighted by `data-tour-id="chat"` on any mounted ChatPanel, so it resolves
+// in both modes. Its framing is adapted: Chat Mode has a privileged center zone, Editor and Agent
+// Mode do not, so the center-of-Kleron wording would be wrong there.
 const steps = computed<TourStep[]>(() => [
   {
     id: 'chat',
     tourId: 'chat',
     panel: 'chat',
-    icon: 'i-lucide-messages-square',
+    icon: 'i-tabler-messages',
     title: 'Chat',
     description:
       workspaceMode.value === 'editor'
@@ -108,16 +104,16 @@ const steps = computed<TourStep[]>(() => [
     id: 'chat-bar',
     tourId: 'chat-bar',
     panel: 'chat',
-    icon: 'i-lucide-sliders-horizontal',
+    icon: 'i-tabler-adjustments-horizontal',
     title: 'The Command Bar',
     description:
-      'Everything for a turn lives here: pin files, selections, and cards as context, swap the agent/model, and set reasoning effort. FAFO runs the agent on your current branch with no worktree; Fresh mode starts a brand-new conversation on every send.'
+      'Everything for a turn lives here: pin files, selections, and cards as context, swap the agent/model, and set reasoning effort. FAFO runs the agent on your current branch with no worktree.'
   },
   {
     id: 'agents',
     tourId: 'agents',
     panel: 'agents',
-    icon: 'i-lucide-bot',
+    icon: 'i-tabler-robot',
     title: 'Agents',
     description:
       'Watch every running agent — live status, output, and the conversation each one is bound to.'
@@ -126,7 +122,7 @@ const steps = computed<TourStep[]>(() => [
     id: 'kanban',
     tourId: 'kanban',
     panel: 'kanban',
-    icon: 'i-lucide-layout-dashboard',
+    icon: 'i-tabler-layout-kanban',
     title: 'Kanban',
     description:
       'Plan and track work as cards. Kick a card off to an agent and it moves across the board as work progresses.'
@@ -135,14 +131,14 @@ const steps = computed<TourStep[]>(() => [
     id: 'wiki',
     tourId: 'wiki',
     panel: 'wiki',
-    icon: 'i-lucide-book-open-text',
+    icon: 'i-tabler-book-2',
     title: 'Wiki',
     description:
       'An Obsidian-compatible, git-tracked knowledge base. Specs here become the source of truth agents work from.'
   },
   {
     id: 'palette',
-    icon: 'i-lucide-command',
+    icon: 'i-tabler-command',
     title: 'Command Palette',
     description:
       'This is the command palette — press Ctrl+P anytime to jump to files, run commands, switch layouts, and trigger almost anything in Kleron.'
@@ -190,7 +186,6 @@ const PAD = 6
 // before and after the command-palette step opens its own overlay.
 const DIM = 'color-mix(in oklab, var(--ui-bg-elevated) 75%, transparent)'
 
-// Padded spotlight bounds.
 const rectStyle = computed<CSSProperties>(() => {
   const r = rect.value
   if (!r) return {}
@@ -209,10 +204,9 @@ const dimStyle = computed<CSSProperties>(() => {
   return { ...rectStyle.value, boxShadow: `0 0 0 9999px ${DIM}` }
 })
 
-// Position the coachmark *beside* the spotlighted element so it never covers it:
-// prefer right, then left, then below, then above. When nothing fits (a large or
-// centered target), dock to the viewport corner opposite the target. No target →
-// bottom-center, out of the way.
+// Position the coachmark beside the spotlighted element so it never covers it: prefer right, then
+// left, then below, then above. When nothing fits, dock to the viewport corner opposite the
+// target. No target puts it bottom-center, out of the way.
 const CARD_W = 320
 const GAP = 14
 const MARGIN = 8
@@ -282,10 +276,9 @@ function readRect(): void {
 function ensurePanel(panelId?: string): void {
   if (!panelId) return
   if (panelId === 'chat') {
-    // Target the chat-zone role via data-tour-id="chat" on ChatPanel. Open a
-    // conversation panel so the spotlight has something to highlight in either
-    // mode — Editor Mode has no protected zone, but a mounted chat panel still
-    // carries the tour attribute.
+    // Chat is targeted by `data-tour-id="chat"` on ChatPanel. Open a conversation panel so there
+    // is something to spotlight in either mode: Editor Mode has no protected zone, but a mounted
+    // chat panel still carries the tour attribute.
     void layoutStore.launchConversation()
     return
   }

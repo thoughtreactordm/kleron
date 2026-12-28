@@ -1,32 +1,9 @@
-// claudeUsage.ts — Claude subscription windows from Claude Code's own `/usage`.
-//
-// Kleron asks the unmodified `claude` binary, which owns the login, instead of
-// reading its credentials and calling Anthropic itself (provider terms audit
-// §3.2 / §7 item 5). Two commands, neither of which reaches a model:
-//
-//   `claude auth status --json` → { loggedIn, subscriptionType, planTier, … }
-//   `claude -p /usage --output-format json --no-session-persistence --tools ""`
-//     → { local_command: "usage", num_turns: 0, total_cost_usd: 0, result: "…" }
-//
-// Checked live on Claude Code 2.1.330 (2026-11-27). `/usage` runs as a local
-// command: no turn, no tokens, no saved session with the flag. Its figures come
-// only as text:
-//
-//   Current session: 62% used · resets Nov 27, 7:50pm (America/New_York)
-//   Current week (all models): 19% used · resets Nov 30, 5am (America/New_York)
-//   Current week (Fable): 0% used · resets Nov 30, 5am (America/New_York)
-//
-// so the parser reads those lines and treats anything else as unrecognised
-// rather than inventing a 0%. A reply not marked `local_command: "usage"` that
-// ran a turn stops the fetcher for the session, so a future CLI that sent
-// `/usage` to the model would cost at most one turn.
-//
-// WS31-8: on Claude Code 2.1.348 the same invocation still answers
-// `local_command: "usage"` with `num_turns: 0`, but the result text is a
-// contributors report ("What's contributing to your usage?" …) with no
-// window lines at all. That recognised-but-windowless shape stops the
-// fetcher for the session instead of logging "unrecognised" every poll.
+// Claude subscription windows from Claude Code's own `/usage`; neither command reaches a model. The
+// credentials file is never opened. `claude auth status` keeps the plan saved at sign-in, so
+// `.claude.json` is read too, for plan fields and organization id only. Unknown text is never a 0%.
 
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import {
   KNOWN_WINDOWS,
   makeUsageSnapshot,
@@ -67,6 +44,29 @@ export function describeClaudePlan(status: {
   const name = type.charAt(0).toUpperCase() + type.slice(1)
   const multiplier = status.planTier?.trim().match(/(\d+)x/i)?.[1]
   return multiplier ? `${name} (${multiplier}x)` : name
+}
+
+/**
+ * The plan in Claude Code's account profile (`.claude.json`) when it isn't the one
+ * `claude auth status` reports, else null. Also null when the two describe different
+ * organizations or the profile names a plan Kleron doesn't know.
+ */
+export function findClaudePlanChange(
+  status: Record<string, unknown>,
+  profile: unknown
+): string | null {
+  const account = isRecord(profile) && isRecord(profile.oauthAccount) ? profile.oauthAccount : null
+  if (!account || !status.orgId || account.organizationUuid !== status.orgId) return null
+  const type = /^claude_(pro|max|team|enterprise)$/.exec(String(account.organizationType))?.[1]
+  if (!type) return null
+  const planTier = type === 'max' ? String(account.organizationRateLimitTier) : undefined
+  if (type === status.subscriptionType) {
+    const multiplier = (tier: unknown): string | undefined => /(\d+)x/i.exec(String(tier))?.[1]
+    const before = multiplier(status.planTier)
+    const after = multiplier(planTier)
+    if (!before || !after || before === after) return null
+  }
+  return describeClaudePlan({ subscriptionType: type, planTier })
 }
 
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
@@ -110,10 +110,9 @@ function zonedTimeToUtc(
 }
 
 /**
- * `/usage`'s reset time (`Nov 27, 7:50pm`, `Nov 30, 5am`, `7:50pm`, `Dec 1`)
- * in its named zone, as unix ms. It carries no year: the next such moment from
- * `now` (a reset a few minutes past still counts as this year's). Null when the
- * text or the zone isn't understood.
+ * `/usage`'s reset time (`Nov 27, 7:50pm`, `Nov 30, 5am`, `7:50pm`, `Dec 1`) in its named zone, as
+ * unix ms. It has no year, so it takes the next such moment from `now`. Null when the text or zone
+ * isn't understood.
  */
 export function parseClaudeResetTime(text: string, timeZone: string, now: number): number | null {
   const match =
@@ -153,16 +152,15 @@ export function parseClaudeResetTime(text: string, timeZone: string, now: number
 }
 
 /**
- * True for the contributors report newer Claude Code versions print for
- * `/usage` (WS31-8, captured on 2.1.348): recognised, but with no plan
- * windows in it.
+ * True for the contributors report newer Claude Code versions print for `/usage` (captured on
+ * 2.1.348): recognised, but with no plan windows in it.
  */
 export function isClaudeContributorsText(text: string): boolean {
   return /what's contributing to your usage/i.test(text)
 }
 
 const USAGE_LINE =
-  /^Current (session|week)(?:\s*\(([^)]+)\))?:\s*(\d+(?:\.\d+)?)%\s*used(?:\s*·\s*resets\s+(.+?)\s*\(([^)]+)\))?\s*$/i
+  /^Current (session|week)(?:\s*\(([^)]+)\))?:\s*(\d+(?:\.\d+)?)%\s*used\s*(?:·(?!\s*resets\b)[^·]+)*(?:·\s*resets\s+(.+?)\s*\(([^)]+)\))?\s*$/i
 
 /**
  * The windows in `/usage`'s text: the session, the account-wide week, and any
@@ -217,6 +215,8 @@ export function parseClaudeUsageText(text: string, now: number): ProviderUsageWi
 export interface ClaudeUsageFetcherOptions {
   /** Runs `claude` with the given argv; injected by tests. */
   runCommand?: CliCommandRunner
+  /** Reads Claude Code's `.claude.json`; injected by tests. */
+  readFile?: (path: string) => Promise<string>
 }
 
 function failure(outcome: Extract<CliCommandOutcome, { ok: false }>, what: string): string {
@@ -234,6 +234,22 @@ export function createClaudeUsageFetcher(
       cwdName: 'kleron-claude-usage',
       timeoutMs: CLAUDE_COMMAND_TIMEOUT_MS
     })
+  const readProfileFile = options.readFile ?? ((path: string) => readFile(path, 'utf8'))
+
+  async function planChange(
+    ctx: UsageFetchContext,
+    status: Record<string, unknown>
+  ): Promise<string | null> {
+    try {
+      const dir = ctx.env.CLAUDE_CONFIG_DIR || ctx.homeDir
+      const profile: unknown = JSON.parse(await readProfileFile(join(dir, '.claude.json')))
+      return findClaudePlanChange(status, profile)
+    } catch {
+      // The file is Claude Code's own and may be missing or mid-write; the check is optional.
+      return null
+    }
+  }
+
   /** Set when `/usage` ran as a turn: never run it again this session. */
   let refused: string | null = null
   return {
@@ -294,15 +310,11 @@ export function createClaudeUsageFetcher(
       const isLocalUsageCommand = isRecord(reply) && reply.local_command === 'usage'
       const windows = isLocalUsageCommand ? parseClaudeUsageText(text, ctx.now) : []
       if (isLocalUsageCommand && windows.length === 0 && isClaudeContributorsText(text)) {
-        // WS31-8: Claude Code 2.1.348's `/usage` (print mode) kept the
-        // contributors section 2.1.330 printed but dropped the plan-window
-        // lines above it. Contributors with no windows is recognised, but
-        // carries no percentages or resets to parse — say so once and stop
-        // polling a binary that cannot answer until restart.
-        refused =
-          'This Claude Code version reports usage contributors instead of plan windows, so Kleron stopped checking Claude plan usage until restart. Update Claude Code.'
-        ctx.log('claude /usage reports contributors, not plan windows; usage checks stopped')
-        return makeUsageSnapshot('claude', { ...base, planName, error: refused })
+        // Recognised, but with no windows to read. The command costs no turn, so the next poll tries again.
+        const why =
+          'Claude Code answered `/usage` without its plan limits. Kleron will try again at the next check.'
+        ctx.log('claude /usage had no plan windows')
+        return makeUsageSnapshot('claude', { ...base, planName, error: why })
       }
       if (windows.length === 0) {
         ctx.log('unrecognised /usage output')
@@ -313,7 +325,14 @@ export function createClaudeUsageFetcher(
             'Could not read Claude plan usage: `claude -p /usage` printed an unrecognised format.'
         })
       }
-      return makeUsageSnapshot('claude', { ...base, available: true, planName, windows })
+      const planChangedTo = (await planChange(ctx, status)) ?? undefined
+      return makeUsageSnapshot('claude', {
+        ...base,
+        available: true,
+        planName,
+        planChangedTo,
+        windows
+      })
     }
   }
 }

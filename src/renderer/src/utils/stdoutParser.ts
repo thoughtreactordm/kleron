@@ -1,3 +1,4 @@
+import { useCapabilitiesStore } from '../stores/capabilities'
 import type { StreamEvent } from '@shared/streamEvents'
 import { isExecutorStreamTerminalId } from '@shared/executors'
 import { useTerminalStore } from '../stores/terminal'
@@ -16,6 +17,7 @@ const CHAT_ROUTED_EVENTS = new Set([
   'agent:started',
   'agent:reasoning',
   'agent:tool-use',
+  'agent:tool-progress',
   'agent:tool-result',
   'agent:thinking',
   'agent:file-edit',
@@ -27,29 +29,18 @@ const CHAT_ROUTED_EVENTS = new Set([
   'agent:artifact',
   'agent:screenshot',
   'agent:background-complete',
+  'agent:compaction',
   'turn:start',
   'turn:end',
   'turn:waiting'
 ])
 
-// ---------------------------------------------------------------------------
-
-// ---------------------------------------------------------------------------
-// Public API
-// ---------------------------------------------------------------------------
-
 let cleanupFn: (() => void) | null = null
 
 /**
- * Initialize the stdout parser. Call once from App.vue on mount.
- *
- * - Listens for typed StreamEvents from the main-process StreamParserService
- *   via the `parser:event` IPC channel and routes them to the chat store.
- * - Buffers raw terminal data for the terminal output display.
- * - Routes usage snapshots / replay costs to the usage store for the cost HUD.
- *
- * Run-level aggregation (the Agents panel) subscribes to the same parser IPC
- * channels independently in `stores/agentRuns.ts`.
+ * Call once from App.vue on mount. Routes typed StreamEvents from `parser:event` to the chat
+ * store, buffers raw terminal data for the terminal display, and sends usage snapshots and replay
+ * costs to the usage store. Run aggregation subscribes separately in `stores/agentRuns.ts`.
  */
 export function initStdoutParser(): void {
   if (cleanupFn) return
@@ -58,12 +49,10 @@ export function initStdoutParser(): void {
   const chatStore = useChatStore()
   const usageStore = useUsageStore()
 
-  // Single listener for raw terminal data — buffers output for the terminal display.
   const unsubBuffer = window.api.onTerminalData(({ id, data }) => {
     terminalStore.appendOutput(id, data)
   })
 
-  // Main-process parser events — typed StreamEvents via IPC
   const unsubParser = window.api.onParserEvent((event: StreamEvent) => {
     // Executor turns (e.g. artifact Refine) reuse the stream transport with
     // synthetic `exec-*` conversation ids. LocalAgentExecutor already aggregates those events;
@@ -71,8 +60,9 @@ export function initStdoutParser(): void {
     // persist (no conversations row).
     if (isExecutorStreamTerminalId(event.agentId)) return
 
-    // Usage snapshots feed the chat HUD only. Replay events must not stamp the
-    // conversation's live snapshot; route them to replay cost tracking instead (F14).
+    if (event.codexModels) useCapabilitiesStore().codexModels = event.codexModels
+    // Usage snapshots feed the chat HUD only. Replay events must not stamp the conversation's live
+    // snapshot; route them to replay cost tracking instead.
     if (event.type === 'agent:usage') {
       if (chatStore.isReplayTerminal(event.agentId)) {
         if (event.costUsd != null || event.turnCount != null) {
@@ -80,14 +70,16 @@ export function initStdoutParser(): void {
         }
         return
       }
-      usageStore.ingest(event)
+      // A sharp context drop with no native compaction reported is a silent one: route it like the
+      // harness had said so.
+      const detected = usageStore.ingest(event)
+      if (detected) chatStore.ingestStreamEvent(detected)
       return
     }
 
-    // E2: track replay turn completions and fresh session starts for the cost HUD.
+    // Track replay turn completions and fresh session starts for the cost HUD.
     if (chatStore.isReplayTerminal(event.agentId)) {
       if (event.type === 'agent:started') {
-        // New CLI session — reset any prior replay cost for this conversation
         usageStore.resetReplayCost(event.agentId)
       } else if (event.type === 'turn:end') {
         usageStore.incrementReplayTurnCount(event.agentId)
@@ -117,25 +109,24 @@ export function initStdoutParser(): void {
       return
     }
 
-    // Skip event types with no chat-relevant content.
     if (NON_CHAT_EVENTS.has(event.type)) return
     if (!CHAT_ROUTED_EVENTS.has(event.type)) return
 
-    // Route events to chat store for streaming agent messages.
-    // Completion/error/turn-lifecycle events must always be routed so that
-    // completeAgentMessage (and MCQ injection) runs even if a new
-    // terminal has become active before this event arrived. turn:start is
-    // always routed so stream-session ID propagation works.
+    // Completion, error and turn-lifecycle events are always routed, so completeAgentMessage (and
+    // MCQ injection) runs even if a new terminal became active first. turn:start is always routed
+    // so stream-session ID propagation works.
     const alwaysRoute =
       event.type === 'agent:complete' ||
       event.type === 'agent:error' ||
-      // A preserved background call's late terminal result arrives with no
-      // turn active (WS31-13); ingest routes it into the launching message
-      // by callId, and drops it there if no message owns the call.
+      // A preserved background call's late terminal result arrives with no turn active; ingest
+      // routes it into the launching message by callId, and drops it there if no message owns the
+      // call.
       event.type === 'agent:tool-result' ||
       // Explicit background completions bypass `hasActiveTerminal` to ensure they are routed
       // even when the turn is no longer active (e.g., after `turn:end`).
       event.type === 'agent:background-complete' ||
+      // A compaction is the conversation's whether or not a turn is open on it.
+      event.type === 'agent:compaction' ||
       event.type === 'turn:end' ||
       event.type === 'turn:waiting' ||
       event.type === 'turn:start'
@@ -144,8 +135,8 @@ export function initStdoutParser(): void {
     }
   })
 
-  // Per-agent cost updates: route replay costs to the usage store so the HUD
-  // can show a summary (E2). Run-level cost aggregation lives in agentRuns.
+  // Per-agent cost updates: route replay costs to the usage store so the HUD can show a summary.
+  // Run-level cost aggregation lives in agentRuns.
   const unsubCost = window.api.onParserCost((cost) => {
     if (chatStore.isReplayTerminal(cost.agentId)) {
       usageStore.ingestReplayCost(cost.agentId, cost.costUsd)

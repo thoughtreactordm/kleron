@@ -1,6 +1,6 @@
-// Catalog prices for the Agents table's estimated cost (WS9-26). Fetched over
-// IPC once per (usage source, model), never persisted. Each mount asks again,
-// so a catalog price change shows up the next time the table opens.
+// Catalog prices for the Agents table's estimated cost. Fetched over IPC once per (usage source,
+// model), never persisted. Each mount asks again, so a catalog price change shows up the next time
+// the table opens.
 
 import { reactive, watch } from 'vue'
 import type { AgentRun } from '@shared/agents/run'

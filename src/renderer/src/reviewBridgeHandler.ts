@@ -13,10 +13,9 @@ import { loadReviewSides, notifyLeftOutOfReview } from './utils/readWorkingTreeS
 const handledIds = new Set<string>()
 
 /**
- * Both sides of `filepath`, 'too-large' when either is binary or over the review cap, or
- * null after reporting a read that failed for another reason (WS26-4). Either
- * non-result leaves the file out of the review rather than diffing it against a
- * blank.
+ * Both sides of `filepath`: 'too-large' when either is binary or over the review cap, or null
+ * after reporting a read that failed for another reason. Either non-result leaves the file out of
+ * the review rather than diffing it against a blank.
  */
 async function loadSides(
   opts: Parameters<typeof loadReviewSides>[0]
@@ -27,7 +26,7 @@ async function loadSides(
     notifyError({
       title: `Couldn't load ${opts.filepath} for review`,
       error: err,
-      icon: 'i-lucide-file-x'
+      icon: 'i-tabler-file-x'
     })
     return null
   }
@@ -35,22 +34,22 @@ async function loadSides(
 
 /**
  * Queue each file for review, one at a time (a read decodes the whole file in
- * the main process), then surface the first tab. `diffPath` is the path the tab
- * is keyed on; `absPath` is where the working-tree side is read from.
+ * the main process), then surface the first tab. `absPath` is what the tab is keyed on and where
+ * Apply writes, so it has to be in the checkout the agent worked in.
  */
 async function queueFilesForReview(
-  files: { filepath: string; diffPath: string; absPath: string }[],
+  files: { filepath: string; absPath: string }[],
   baseRef: string,
   fallbackRef?: string
 ): Promise<void> {
   const reviewStore = useReviewStore()
   let leftOut = 0
-  for (const { filepath, diffPath, absPath } of files) {
+  for (const { filepath, absPath } of files) {
     const sides = await loadSides({ absPath, filepath, baseRef, fallbackRef })
     if (sides === 'too-large') leftOut++
     if (!sides || sides === 'too-large') continue
     reviewStore.openDiff({
-      filepath: diffPath,
+      filepath: absPath,
       title: filepath.split(/[/\\]/).pop()!,
       language: languageFromExt(filepath),
       ...sides
@@ -93,11 +92,7 @@ export async function handleAgentTerminalExit(terminalId: string): Promise<void>
         reviewStore.markAllReviewed()
         const wtRoot = wt.path.replace(/\\/g, '/')
         await queueFilesForReview(
-          diff.files.map((filepath) => ({
-            filepath,
-            diffPath: filepath,
-            absPath: wtRoot + '/' + filepath
-          })),
+          diff.files.map((filepath) => ({ filepath, absPath: wtRoot + '/' + filepath })),
           'HEAD',
           wt.branch
         )
@@ -108,7 +103,6 @@ export async function handleAgentTerminalExit(terminalId: string): Promise<void>
     }
   }
 
-  // Main repo diff path (non-worktree agents)
   const ref = tab?.baselineSha ?? 'HEAD'
   const baselineFiles = new Set(tab?.untrackedBaseline ?? [])
 
@@ -129,10 +123,10 @@ export async function handleAgentTerminalExit(terminalId: string): Promise<void>
   const projectPath = appStore.currentProject?.path ?? tab?.cwd ?? ''
 
   await queueFilesForReview(
-    changedFiles.map((filepath) => {
-      const absolutePath = projectPath ? toAbsolutePath(projectPath, filepath) : filepath
-      return { filepath, diffPath: absolutePath, absPath: absolutePath }
-    }),
+    changedFiles.map((filepath) => ({
+      filepath,
+      absPath: projectPath ? toAbsolutePath(projectPath, filepath) : filepath
+    })),
     ref
   )
 }

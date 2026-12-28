@@ -24,7 +24,7 @@
         color="neutral"
         variant="ghost"
         size="xs"
-        icon="i-lucide-undo-2"
+        icon="i-tabler-arrow-back-up"
         :label="`Revert (${group.overridden})`"
         class="shrink-0 text-xs"
         @click="emit('revertGroup', group.id)"
@@ -82,19 +82,16 @@
       />
     </div>
 
-    <!--
-      The warning lands on the row that caused it and stops there: the write
-      already happened, the theme already repainted, and this says what it did to
-      the pairing rather than refusing it. A deliberately low-contrast theme is
-      an authorable thing.
-    -->
+    <!-- The warning lands on the row that caused it and stops there: the write and repaint already
+         happened, so this says what it did to the pairing rather than refusing it. Low-contrast
+         themes stay authorable. -->
     <div class="flex w-5 shrink-0 justify-center">
       <UTooltip
         v-if="warning"
         :text="warningText"
       >
         <UIcon
-          name="i-lucide-contrast"
+          name="i-tabler-contrast"
           class="size-4 text-warning"
         />
       </UTooltip>
@@ -103,7 +100,7 @@
         text="Your override for this token could not be read, so the theme's own value is showing."
       >
         <UIcon
-          name="i-lucide-triangle-alert"
+          name="i-tabler-alert-triangle"
           class="size-4 text-error"
         />
       </UTooltip>
@@ -123,7 +120,7 @@
           color="neutral"
           variant="ghost"
           size="xs"
-          icon="i-lucide-undo-2"
+          icon="i-tabler-arrow-back-up"
           :aria-label="`Revert ${token.descriptor.label} to the theme's value`"
           @click="emit('revert', token.key)"
         />
@@ -161,7 +158,7 @@
           color="neutral"
           variant="ghost"
           size="xs"
-          icon="i-lucide-undo-2"
+          icon="i-tabler-arrow-back-up"
           :aria-label="`Discard the override for ${orphan.id}`"
           @click="emit('revert', orphan.id)"
         />
@@ -186,15 +183,9 @@ import {
 } from '@shared/theme'
 
 /**
- * One row of the token editor, whichever of the three kinds it is.
- *
- * The narrowing happens here, in script: `v-if="row.kind === 'token'"` reads
- * better and does not survive `vue-tsc`, because the template loses the
- * narrowing crossing into an attribute binding.
- *
- * Provenance per token: the value, where it came from, and a revert. Every
- * override lives in one map key, so none of that comes from the settings
- * machinery — it is these three lines.
+ * Narrowing happens in script: `v-if="row.kind === 'token'"` does not survive `vue-tsc` in an
+ * attribute binding. Provenance is derived here, not stored: every override lives in one map key,
+ * so the settings machinery can't supply it.
  */
 const props = defineProps<{
   row: TokenEditorRow
@@ -224,10 +215,9 @@ const isRamp = computed(() => token.value?.descriptor.kind === 'ramp')
 const value = computed(() => (token.value ? (props.tokens.get(token.value.key) ?? '') : ''))
 
 /**
- * A role is stored as one token and resolves to eleven, so the strip is read
- * back out of the resolved map rather than out of the override. That is what
- * makes the preview show the ramp that is actually rendering, including the
- * theme's own when an override failed to resolve.
+ * A role is stored as one token but resolves to eleven, so the strip is read from the resolved
+ * map, not the override. That shows the ramp actually rendering, including the theme's own when an
+ * override fails to resolve.
  */
 const rampSteps = computed<RampSteps | null>(() => {
   const descriptor = token.value?.descriptor
@@ -252,12 +242,8 @@ const rampSpec = computed<RampSpec | null>(() => {
 })
 
 /**
- * An orphan's value, said out loud.
- *
- * There is no descriptor to draw a control from, so the row shows the stored
- * value as text. That is the honest rendering of "kept, and inert until a theme
- * defines this name again" — the user can see what they would be throwing
- * away before they press revert.
+ * An orphan has no descriptor, so its stored value is shown as text: kept, and inert until a theme
+ * defines this name again. The user can see what revert would throw away.
  */
 const orphanValue = computed(() => {
   const id = orphan.value?.id

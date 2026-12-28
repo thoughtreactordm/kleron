@@ -1,6 +1,5 @@
-// delegatorToolPolicy.ts — whether a session gets the diagnostic
-// kleron_delegate_route tool (WS23-12). Electron-free (the tool handler files are not),
-// so the gate is unit-tested directly.
+// Whether a session gets the diagnostic `kleron_delegate_route` tool. Electron-free (the tool
+// handler files are not), so the gate is unit-tested directly.
 
 export interface RoutePreviewGateInput {
   delegatorEnabled: boolean

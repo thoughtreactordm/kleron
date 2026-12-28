@@ -48,7 +48,7 @@
           :label="unsavedGate.ending ? `Discard and ${verb.toLowerCase()}` : 'Discard'"
           color="error"
           variant="ghost"
-          icon="i-lucide-trash-2"
+          icon="i-tabler-trash"
           :disabled="unsavedGate.busy"
           @click="answerUnsavedGate('discard')"
         />
@@ -64,14 +64,16 @@
           <UButton
             v-if="hasFiles"
             :label="unsavedGate.ending ? `Save all and ${verb.toLowerCase()}` : 'Save all'"
-            icon="i-lucide-save"
+            icon="i-tabler-device-floppy"
             :loading="unsavedGate.busy"
             @click="answerUnsavedGate('save')"
           />
           <UButton
             v-else
             :label="verb"
-            :icon="unsavedGate.ending?.how === 'suspend' ? 'i-lucide-pause' : 'i-lucide-power'"
+            :icon="
+              unsavedGate.ending?.how === 'suspend' ? 'i-tabler-player-pause' : 'i-tabler-power'
+            "
             color="warning"
             @click="answerUnsavedGate('discard')"
           />
@@ -111,14 +113,14 @@ interface Group {
 
 const groups = computed<Group[]>(() =>
   [
-    { label: 'Agent turns', icon: 'i-lucide-bot', lines: unsavedGate.running.turns, mono: false },
+    { label: 'Agent turns', icon: 'i-tabler-robot', lines: unsavedGate.running.turns, mono: false },
     {
       label: 'Dev servers',
-      icon: 'i-lucide-server',
+      icon: 'i-tabler-server',
       lines: unsavedGate.running.devServers,
       mono: false
     },
-    { label: 'Unsaved', icon: 'i-lucide-file-pen', lines: unsavedGate.files, mono: true }
+    { label: 'Unsaved', icon: 'i-tabler-file-pencil', lines: unsavedGate.files, mono: true }
   ].filter((g) => g.lines.length > 0)
 )
 </script>

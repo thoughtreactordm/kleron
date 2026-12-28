@@ -166,10 +166,12 @@ export const usePreviewConfigStore = defineStore('previewConfig', () => {
   }
 
   function applyChanged(projectPath: string, data: ProjectPreviewConfig): void {
+    // Ignore echoes for a folder we're no longer pointed at.
     if (targetPath.value && projectPath !== targetPath.value) return
     configs.value = data.configs
     activeId.value = data.activeId
 
+    // Main only broadcasts after a write, so the folder now has a saved config.
     saved.value = true
   }
 

@@ -1,7 +1,6 @@
 <template>
   <SettingsSection section="languageServers">
     <div class="space-y-8">
-      <!-- Autocomplete & hover -->
       <div v-show="intelliSenseGroupVisible">
         <p class="type-section-label text-muted mb-4">Autocomplete &amp; Hover</p>
         <div class="space-y-4">
@@ -59,19 +58,11 @@
             :label="label('editor.hover.delay')"
             :description="desc('editor.hover.delay')"
           >
-            <UInput
-              v-model.number="hoverDelay"
-              type="number"
-              :min="0"
-              :max="2000"
-              :step="50"
-              class="w-32"
-            />
+            <SettingControl setting-key="editor.hover.delay" />
           </UFormField>
         </div>
       </div>
 
-      <!-- Language servers -->
       <div v-show="languageServerGroupVisible">
         <p class="type-section-label text-muted mb-4">Language Servers</p>
         <div class="space-y-4">
@@ -121,14 +112,7 @@
               :label="label('editor.lsp.syncDelay')"
               :description="desc('editor.lsp.syncDelay')"
             >
-              <UInput
-                v-model.number="lspSyncDelay"
-                type="number"
-                :min="0"
-                :max="2000"
-                :step="50"
-                class="w-32"
-              />
+              <SettingControl setting-key="editor.lsp.syncDelay" />
             </UFormField>
 
             <div
@@ -149,6 +133,7 @@
 import { computed } from 'vue'
 import { useSettingsFields, settingModel } from '@renderer/composables/useSettingsFields'
 import SettingsSection from './SettingsSection.vue'
+import SettingControl from './SettingControl.vue'
 import LanguageServerList from './LanguageServerList.vue'
 
 const props = defineProps<{
@@ -191,6 +176,4 @@ const lspCompletions = settingModel('editor.lsp.completions')
 const lspDiagnostics = settingModel('editor.lsp.diagnostics')
 const lspHover = settingModel('editor.lsp.hover')
 const lspClickToDefinition = settingModel('editor.lsp.clickToDefinition')
-const lspSyncDelay = settingModel('editor.lsp.syncDelay')
-const hoverDelay = settingModel('editor.hover.delay')
 </script>

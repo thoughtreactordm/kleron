@@ -5,7 +5,7 @@ import { join } from 'path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-// Migration 025 & ChatDatabase chat groups (WS57-1).
+// Migration 025 and ChatDatabase chat groups.
 
 const dir = mkdtempSync(join(tmpdir(), 'kleron-chat-groups-'))
 vi.mock('electron', () => ({ app: { getPath: () => dir } }))
@@ -132,8 +132,8 @@ describe('migration 025 and ChatDatabase groups', () => {
     })
 
     expect(g1.name).toBe('Backend')
-    expect(g1.iconKind).toBe('lucide')
-    expect(g1.iconValue).toBe('i-lucide-folder')
+    expect(g1.iconKind).toBe('tabler')
+    expect(g1.iconValue).toBe('i-tabler-folder')
     expect(g1.color).toBeNull()
     expect(g1.sortOrder).toBe(0)
     expect(g1.collapsed).toBe(false)
@@ -160,7 +160,6 @@ describe('migration 025 and ChatDatabase groups', () => {
     expect(findGroupByName(PROJECT, 'FRONTEND')?.id).toBe(g2.id)
     expect(findGroupByName(PROJECT, 'missing')).toBeNull()
 
-    // Reorder reverses order
     reorderGroups(PROJECT, [g2.id, g1.id])
     expect(listGroups(PROJECT).map((g) => [g.id, g.sortOrder])).toEqual([
       [g2.id, 0],
@@ -174,9 +173,30 @@ describe('migration 025 and ChatDatabase groups', () => {
     expect(() =>
       createGroup(PROJECT, {
         name: 'Bad Icon',
-        iconKind: 'svg' as unknown as 'lucide'
+        iconKind: 'svg' as unknown as 'tabler'
       })
     ).toThrow(/iconKind/i)
+  })
+
+  it('remaps legacy saved lucide chat group icons to Tabler equivalents', () => {
+    const db = getChatDatabase(PROJECT)
+    const now = Date.now()
+    db.prepare(
+      `INSERT INTO chat_groups (id, name, icon_kind, icon_value, color, sort_order, collapsed, created_at, updated_at)
+       VALUES (?, ?, 'lucide', ?, NULL, 0, 0, ?, ?)`
+    ).run('legacy-known', 'Known Legacy', 'i-lucide-bot', now, now)
+    db.prepare(
+      `INSERT INTO chat_groups (id, name, icon_kind, icon_value, color, sort_order, collapsed, created_at, updated_at)
+       VALUES (?, ?, 'lucide', ?, NULL, 1, 0, ?, ?)`
+    ).run('legacy-unknown', 'Unknown Legacy', 'i-lucide-nonexistent-xyz', now, now)
+
+    const known = getGroup(PROJECT, 'legacy-known')
+    expect(known?.iconKind).toBe('tabler')
+    expect(known?.iconValue).toBe('i-tabler-robot')
+
+    const unknown = getGroup(PROJECT, 'legacy-unknown')
+    expect(unknown?.iconKind).toBe('tabler')
+    expect(unknown?.iconValue).toBe('i-tabler-folder')
   })
 
   it('deletes a group via ON DELETE SET NULL without deleting its conversations', () => {

@@ -1,4 +1,5 @@
-// =============================================================================
+// Main's one way into the diagnostics log: never throws, and buffers until the sink is installed.
+import { createRepeatCollapser, serializeError } from '@shared/diagnostics'
 import type { DiagRecordInput } from './DiagnosticsLog'
 
 export type MainDiagRecord = Omit<DiagRecordInput, 'src'> & { src?: DiagRecordInput['src'] }
@@ -35,5 +36,31 @@ export function setDiagnosticsSink(next: Sink | null): void {
     } catch {
       // the sink rejected one buffered entry; the rest still get their chance
     }
+  }
+}
+
+/**
+ * Records best-effort steps that failed and used their fallback, at debug.
+ * Repeats of one `context` fold for a minute.
+ */
+export function createDropRecorder(
+  tag: string,
+  msg = 'a best-effort probe failed; using the fallback'
+): (context: string, err?: unknown, data?: Record<string, unknown>) => void {
+  const collapse = createRepeatCollapser(60_000)
+  return (context, err, data) => {
+    const { report, repeats } = collapse(context, Date.now())
+    if (!report) return
+    recordDiagnostic({
+      level: 'debug',
+      tag,
+      msg,
+      data: {
+        context,
+        ...data,
+        ...(repeats ? { repeats } : {}),
+        ...(err !== undefined ? { error: serializeError(err) } : {})
+      }
+    })
   }
 }

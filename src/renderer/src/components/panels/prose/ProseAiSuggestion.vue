@@ -15,7 +15,7 @@
         class="flex items-center gap-1.5 text-error"
       >
         <UIcon
-          name="i-lucide-circle-alert"
+          name="i-tabler-alert-circle"
           class="size-4 shrink-0"
         />
         <span class="truncate">{{ suggestion.error }}</span>
@@ -24,7 +24,7 @@
       <div class="flex flex-wrap items-center gap-1.5">
         <template v-if="suggestion.status === 'running'">
           <UIcon
-            name="i-lucide-loader-circle"
+            name="i-tabler-loader-2"
             class="size-4 shrink-0 animate-spin text-primary"
           />
           <span class="text-muted">
@@ -51,7 +51,7 @@
             :kbds="['meta', 'enter']"
           >
             <UButton
-              icon="i-lucide-check"
+              icon="i-tabler-check"
               label="Accept"
               size="xs"
               color="success"
@@ -64,7 +64,7 @@
             :kbds="['escape']"
           >
             <UButton
-              icon="i-lucide-x"
+              icon="i-tabler-x"
               :label="suggestion.status === 'ready' ? 'Reject' : 'Dismiss'"
               size="xs"
               color="neutral"
@@ -73,7 +73,7 @@
             />
           </UTooltip>
           <UButton
-            icon="i-lucide-rotate-ccw"
+            icon="i-tabler-rotate"
             label="Retry"
             size="xs"
             color="neutral"
@@ -82,7 +82,7 @@
           />
           <span
             v-if="suggestion.model"
-            class="ml-auto truncate font-mono text-xs text-dimmed"
+            class="ml-auto truncate text-xs text-muted"
             >{{ suggestion.model }}</span
           >
         </template>

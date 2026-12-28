@@ -15,7 +15,6 @@ const iso = (ms: number | null): string | null => (ms === null ? null : new Date
 
 const EVERY_DAY = [0, 1, 2, 3, 4, 5, 6] as const
 
-/** The rule's slots after `from`, in order. */
 function slots(rule: WallSlotRule, from: string, count: number): (string | null)[] {
   const out: (string | null)[] = []
   let after = at(from)

@@ -233,7 +233,6 @@ export const useWellbeingStore = defineStore('wellbeing', () => {
       if (!cfg) return
       intervalMs = cfg.intervalMinutes * 60 * 1000
     } else {
-      // extremeUsage is driven by the heartbeat, not its own interval
       return
     }
 
@@ -292,9 +291,8 @@ export const useWellbeingStore = defineStore('wellbeing', () => {
       return
     }
 
-    // The toast below stays for when you're looking; main adds an OS
-    // notification only while Kleron isn't focused (spec-notifications §3.2).
-    // No fallback toast: this one already shows.
+    // The toast below stays for when you're looking; main adds an OS notification only while
+    // Kleron isn't focused. No fallback toast: this one already shows.
     window.api.notify({
       type: 'wellbeing',
       title: name,
@@ -354,7 +352,7 @@ export const useWellbeingStore = defineStore('wellbeing', () => {
           break
 
         case 'extremeUsage':
-          // A sticky wellbeing alert, not a failure: stays off notifyError (WS26-3).
+          // A sticky wellbeing alert, not a failure: stays off notifyError.
           toast.add({
             color: 'error',
             icon: meta.icon,
@@ -373,7 +371,7 @@ export const useWellbeingStore = defineStore('wellbeing', () => {
   function showTimerToast(cfg: DynamicTimerConfig): void {
     useToast().add({
       color: cfg.color,
-      icon: 'i-lucide-timer',
+      icon: 'i-tabler-stopwatch',
       title: cfg.name,
       description: cfg.message,
       duration: 15000

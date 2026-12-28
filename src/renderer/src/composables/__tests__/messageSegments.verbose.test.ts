@@ -190,11 +190,9 @@ describe('useMessageSegments — thinking is shown only in Verbose', () => {
   })
 })
 
-// A turn that only thought keeps `content === ''` (the store builds no flat
-// text from thinking, and the history builders drop empty turns). Outside
-// Verbose the thought is hidden, so the bubble falls back to the no-output
-// note; AgentMessage renders `fallbackContentHtml` only when `showParts` is
-// false, so Verbose shows the thought and never the note.
+// A turn that only thought keeps `content === ''`, and outside Verbose the thought is hidden, so
+// the bubble falls back to the no-output note. AgentMessage renders `fallbackContentHtml` only
+// when `showParts` is false, so Verbose shows the thought and never the note.
 describe('useMessageSegments — a finished turn that only thought', () => {
   const NOTE_HTML = `<p>${NO_OUTPUT_PLACEHOLDER}</p>`
   const thoughtOnly = (): ChatMessagePart[] => [p({ type: 'thinking', text: 'hm' })]

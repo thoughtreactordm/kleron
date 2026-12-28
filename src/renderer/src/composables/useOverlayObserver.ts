@@ -2,22 +2,9 @@ import { ref, shallowRef, readonly, onMounted, onUnmounted, watchEffect, type Re
 import type { Rect } from '@renderer/utils/toastPlacement'
 
 /**
- * Watches for Reka UI (Nuxt UI) overlay elements teleported to `<body>`.
- *
- * Electron's `WebContentsView` is a native OS surface that renders above
- * all DOM content, which means HTML overlays (modals, dropdowns, context
- * menus, popovers) are invisible when they land under it. This composable
- * detects when overlays are active so consumers can temporarily hide the
- * native view.
- *
- * Detection uses a `MutationObserver` on `<body>` child nodes — Reka UI's
- * Portal teleports overlay containers there. We then count elements matching
- * overlay-specific selectors inside each new container.
- *
- * Toasts are tracked apart from that count (spec-notifications §3.5). The
- * toaster viewport reaches `<body>` once, at app mount, so the body observer
- * never sees it arrive, and a toast should only freeze the views it actually
- * covers — not all of them, as a menu does.
+ * Detects Reka UI overlays teleported to <body> so a native WebContentsView, which paints above
+ * HTML, can be hidden while one is open. Toasts are counted apart, so a toast freezes only the
+ * views it covers; the body observer never sees the toaster, which mounts once.
  */
 
 /**
@@ -28,11 +15,10 @@ import type { Rect } from '@renderer/utils/toastPlacement'
 const TOASTER_SELECTOR = '[role="region"] > ol[data-slot="viewport"]'
 const OPEN_TOAST_SELECTOR = ':scope > li[data-state="open"]'
 
-/** Selectors that identify Reka UI overlay content inside a portal container. */
 const OVERLAY_SELECTOR = [
-  '[role="dialog"]', // Modals / dialogs
-  '[data-reka-popper-content-wrapper]', // Dropdowns, context menus, popovers
-  '[data-dismissable-layer]' // Dismissable layers (catch-all)
+  '[role="dialog"]',
+  '[data-reka-popper-content-wrapper]',
+  '[data-dismissable-layer]'
 ].join(',')
 
 /**
@@ -53,7 +39,6 @@ let refCount = 0
 let observer: MutationObserver | null = null
 const overlayCount = ref(0)
 
-/** Set of portal container elements we're currently tracking. */
 const tracked = new Set<HTMLElement>()
 
 /**

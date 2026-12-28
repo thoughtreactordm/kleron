@@ -1,12 +1,12 @@
 <template>
-  <!-- Wide layout (D1): an analytical view of every conversation's runs. -->
+  <!-- Wide layout: an analytical view of every conversation's runs. -->
   <div class="flex flex-col gap-3">
     <!-- Summary strip. Today and this week count by local day of last activity. -->
     <dl class="grid grid-cols-6 gap-2">
       <div
         v-for="stat in stats"
         :key="stat.label"
-        class="min-w-0 rounded-md ring ring-default px-3 py-2 flex flex-col gap-0.5"
+        class="fx-card min-w-0 rounded-md ring ring-default px-3 py-2 flex flex-col gap-0.5"
       >
         <dt class="type-section-label text-dimmed truncate">{{ stat.label }}</dt>
         <dd
@@ -33,7 +33,7 @@
         :text="group.models.join(', ')"
         :disabled="group.models.length < 2"
       >
-        <span class="block min-w-0 truncate font-mono text-xs text-dimmed">
+        <span class="block min-w-0 truncate text-xs text-muted">
           {{ group.models[0]
           }}<template v-if="group.models.length > 1"> +{{ group.models.length - 1 }}</template>
         </span>
@@ -45,7 +45,7 @@
         class="flex min-w-0 items-center gap-1 text-xs text-muted"
       >
         <UIcon
-          name="i-lucide-git-branch"
+          name="i-tabler-git-branch"
           class="size-3.5 shrink-0"
         />
         <span class="truncate font-mono">{{ group.branch }}</span>
@@ -64,7 +64,7 @@
         >
           <UIcon
             v-if="inline"
-            name="i-lucide-wrench"
+            name="i-tabler-tool"
             class="size-3.5 shrink-0"
           />
           {{ toolSummary(group)!.calls }}
@@ -94,7 +94,7 @@
         >
           <UIcon
             v-if="inline"
-            name="i-lucide-file-diff"
+            name="i-tabler-file-diff"
             class="size-3.5 shrink-0"
           />
           <template v-if="churnSummary(group)!.added !== undefined">
@@ -139,9 +139,9 @@
             size="xs"
             variant="ghost"
             :color="groupFilter === 'all' ? 'neutral' : 'primary'"
-            icon="i-lucide-folder"
+            icon="i-tabler-folder"
             :label="groupFilterLabel"
-            trailing-icon="i-lucide-chevron-down"
+            trailing-icon="i-tabler-chevron-down"
             data-agents-group-filter
           />
         </UDropdownMenu>
@@ -154,9 +154,9 @@
             size="xs"
             variant="ghost"
             color="neutral"
-            :icon="sort.desc ? 'i-lucide-arrow-down-wide-narrow' : 'i-lucide-arrow-up-narrow-wide'"
+            :icon="sort.desc ? 'i-tabler-sort-descending' : 'i-tabler-sort-ascending'"
             :label="sortLabel"
-            trailing-icon="i-lucide-chevron-down"
+            trailing-icon="i-tabler-chevron-down"
           />
         </UDropdownMenu>
         <UDropdownMenu
@@ -169,9 +169,9 @@
               size="xs"
               variant="ghost"
               color="neutral"
-              icon="i-lucide-table-2"
+              icon="i-tabler-table"
               label="Columns"
-              trailing-icon="i-lucide-chevron-down"
+              trailing-icon="i-tabler-chevron-down"
             />
           </UTooltip>
         </UDropdownMenu>
@@ -257,7 +257,7 @@
               @click="toggleGroupRow(UNGROUPED_KEY)"
             >
               <UIcon
-                :name="row.getIsExpanded() ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
+                :name="row.getIsExpanded() ? 'i-tabler-chevron-down' : 'i-tabler-chevron-right'"
                 class="size-3.5"
                 aria-hidden="true"
               />
@@ -266,7 +266,7 @@
               type="button"
               :aria-expanded="row.getIsExpanded()"
               :aria-label="`${row.getIsExpanded() ? 'Collapse' : 'Expand'} Ungrouped`"
-              class="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+              class="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded text-left focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-primary"
               data-chat-group-label
               @click="toggleGroupRow(UNGROUPED_KEY)"
             >
@@ -749,13 +749,12 @@ const needingInputSet = computed(() => new Set(chatStore.conversationsNeedingInp
 const layoutStore = useLayoutStore()
 const settingsStore = useSettingsStore()
 
-// D14: subagents are hidden everywhere when background tasks are off.
+// Subagents are hidden everywhere when background tasks are off.
 const showBackgroundTasks = computed(
   () => settingsStore.get('agents.showBackgroundTasks') as boolean
 )
 const allowMultipleChats = computed(() => settingsStore.get('chat.allowMultipleChats') !== false)
 
-// ── Summary strip ───────────────────────────────────────────────────────────
 const priceOf = useRunPricing(() => agentRunsStore.runs)
 
 // One cost split per group per render, shared by the cell, strip and sort.
@@ -804,7 +803,6 @@ const stats = computed<
   ]
 })
 
-// ── Chat groups lookup ──────────────────────────────────────────────────────
 const convById = computed(() => new Map(chatStore.conversations.map((c) => [c.id, c])))
 const groupById = computed(() => new Map(chatStore.chatGroups.map((g) => [g.id, g])))
 
@@ -839,7 +837,7 @@ const groupFilterMenuItems = computed<DropdownMenuItem[][]>(() => [
     },
     ...chatStore.chatGroups.map((g): DropdownMenuItem => ({
       label: g.iconKind === 'emoji' ? `${g.iconValue} ${g.name}` : g.name,
-      icon: g.iconKind === 'lucide' ? g.iconValue || DEFAULT_CHAT_GROUP_ICON : undefined,
+      icon: g.iconKind === 'tabler' ? g.iconValue || DEFAULT_CHAT_GROUP_ICON : undefined,
       type: 'checkbox',
       checked: activeGroupFilter.value === g.id,
       onSelect: () => {
@@ -848,7 +846,7 @@ const groupFilterMenuItems = computed<DropdownMenuItem[][]>(() => [
     })),
     {
       label: 'Ungrouped',
-      icon: 'i-lucide-folder-minus',
+      icon: 'i-tabler-folder-minus',
       type: 'checkbox',
       checked: activeGroupFilter.value === UNGROUPED_FILTER,
       onSelect: () => {
@@ -858,7 +856,6 @@ const groupFilterMenuItems = computed<DropdownMenuItem[][]>(() => [
   ]
 ])
 
-// ── Filter ──────────────────────────────────────────────────────────────────
 // The panel's search and group filter narrow every tab; the summary tiles above stay on all runs.
 function matching(groups: ConversationRunGroup[]): ConversationRunGroup[] {
   let result = groups
@@ -907,9 +904,8 @@ const FILTER_EMPTY: Record<RunFilter, string> = {
   history: 'No finished runs'
 }
 
-// ── Sort and page ───────────────────────────────────────────────────────────
-// Sorted here rather than by the table, so a sort key needs no column and
-// "Show more" pages the sorted list.
+// Sorted here rather than by the table, so a sort key needs no column and "Show more" pages the
+// sorted list.
 const now = useSharedNowWhile(
   () =>
     activeGroups.value.length > 0 && (sort.value.id === 'duration' || sort.value.id === 'waiting')
@@ -999,7 +995,7 @@ const sortMenuItems = computed<DropdownMenuItem[][]>(() => [
   ],
   [true, false].map((desc): DropdownMenuItem => ({
     label: desc ? 'Descending' : 'Ascending',
-    icon: desc ? 'i-lucide-arrow-down-wide-narrow' : 'i-lucide-arrow-up-narrow-wide',
+    icon: desc ? 'i-tabler-sort-descending' : 'i-tabler-sort-ascending',
     type: 'checkbox',
     checked: sort.value.desc === desc,
     onSelect: (e: Event) => {
@@ -1009,7 +1005,6 @@ const sortMenuItems = computed<DropdownMenuItem[][]>(() => [
   }))
 ])
 
-// ── Columns ─────────────────────────────────────────────────────────────────
 const columnChoice = computed<Record<string, boolean>>(
   () => settingsStore.get('agents.tableColumns') ?? {}
 )
@@ -1084,7 +1079,6 @@ const tableMeta = {
   }
 }
 
-// ── Grouped row helpers & actions ───────────────────────────────────────────
 function groupRowId(row: TableRow<ConversationRunGroup>): string {
   return String(row.groupingValue ?? UNGROUPED_KEY)
 }
@@ -1217,7 +1211,6 @@ async function commitRenameGroup(group: ChatGroup): Promise<void> {
   }
 }
 
-// ── Rows ────────────────────────────────────────────────────────────────────
 function attentionOf(group: ConversationRunGroup): ReturnType<typeof runAttention> {
   return runAttention(group.status, needingInputSet.value.has(group.conversationId))
 }
@@ -1288,8 +1281,8 @@ function handleRowSelect(row: TableRow<ConversationRunGroup>): void {
   void focusConversation(row.original)
 }
 
-// A row click focuses its chat — focus only; never starts or stops a stream (D-PANEL).
-// Grouped chats co-dock via openConversationInGroup.
+// A row click focuses its chat: focus only, never starts or stops a stream. Grouped chats co-dock
+// via openConversationInGroup.
 async function focusConversation(group: ConversationRunGroup): Promise<void> {
   if (renamingConvId.value === group.conversationId) return
   const parent = chatGroupOf(group.conversationId)

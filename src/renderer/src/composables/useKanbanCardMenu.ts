@@ -23,14 +23,9 @@ import { useKanbanCardActions } from '@renderer/composables/useKanbanCardActions
 import { kanbanPriorityIcon, kanbanStatusMeta } from '@renderer/utils/kanbanMeta'
 
 /**
- * Full card-action model behind the ⋯ popover and the right-click menu.
- *
- * The popover keeps its richer layout (status line, kickoff pickers) and calls
- * these functions; `buildCardMenuItems` turns the same actions into a
- * `UContextMenu` item tree. Pin and delete go through the caller's handlers
- * (normally `useKanbanCardActions`). The Kanban panel creates one instance and
- * provides it under `KANBAN_CARD_MENU`, so a board of cards shares one set of
- * stores and one pair of confirm dialogs (`KanbanCardActionDialogs`).
+ * The popover and right-click menu share these actions; `buildCardMenuItems` turns them into a
+ * `UContextMenu` item tree. Pin and delete use the caller's handlers. The Kanban panel provides
+ * one instance under `KANBAN_CARD_MENU`, so every card shares one pair of confirm dialogs.
  */
 export interface KanbanCardMenuHandlers {
   onEdit: (card: KanbanCard) => void
@@ -235,7 +230,7 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
         const meta = kanbanStatusMeta(column.id)
         return {
           label: column.title,
-          icon: card.status === column.id ? 'i-lucide-check' : meta.icon,
+          icon: card.status === column.id ? 'i-tabler-check' : meta.icon,
           onSelect: () => {
             reportCardEdit(kanban.moveCard(card.taskId, column.id), `move ${card.title}`)
             after?.()
@@ -251,8 +246,8 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
         label: PRIORITY_LABEL[priority],
         icon:
           card.priority === priority
-            ? 'i-lucide-check'
-            : kanbanPriorityIcon(priority) || 'i-lucide-minus',
+            ? 'i-tabler-check'
+            : kanbanPriorityIcon(priority) || 'i-tabler-minus',
         onSelect: () => {
           reportCardEdit(
             kanban.updateCard(card.taskId, { priority }),
@@ -269,7 +264,7 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
       [
         {
           label: 'Create branch…',
-          icon: 'i-lucide-git-branch-plus',
+          icon: 'i-tabler-git-branch',
           onSelect: () => {
             after?.()
             void createCardBranch(card)
@@ -277,7 +272,7 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
         },
         {
           label: 'Copy branch name',
-          icon: 'i-lucide-copy',
+          icon: 'i-tabler-copy',
           onSelect: () => {
             after?.()
             void copyCardBranchName(card)
@@ -285,7 +280,7 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
         },
         {
           label: 'Copy PR title & footer',
-          icon: 'i-lucide-git-pull-request',
+          icon: 'i-tabler-git-pull-request',
           onSelect: () => {
             after?.()
             void copyCardPrMeta(card)
@@ -299,7 +294,7 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
     return [
       groupedAgents((agent) => ({
         label: agent.label,
-        icon: card.agent === agent.id ? 'i-lucide-check' : undefined,
+        icon: card.agent === agent.id ? 'i-tabler-check' : undefined,
         onSelect: () => {
           reportCardEdit(
             kanban.updateCard(card.taskId, { agent: agent.id }),
@@ -318,7 +313,7 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
     return [
       groupedAgents((agent) => ({
         label: agent.label,
-        icon: selectedId === agent.id ? 'i-lucide-check' : undefined,
+        icon: selectedId === agent.id ? 'i-tabler-check' : undefined,
         onSelect: () => onSelect(agent)
       }))
     ]
@@ -332,7 +327,7 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
     return [
       effortOptionsFor(agent).map((option) => ({
         label: option.label,
-        icon: selected === option.value ? 'i-lucide-check' : 'i-lucide-circle',
+        icon: selected === option.value ? 'i-tabler-check' : 'i-tabler-circle',
         onSelect: () => onSelect(option.value)
       }))
     ]
@@ -341,7 +336,7 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
   function workstreamMenuItems(card: KanbanCard, after?: () => void): ContextMenuItem[][] {
     const streamItems: ContextMenuItem[] = kanban.workstreams.map((workstream) => ({
       label: workstream.name,
-      icon: card.workstream === workstream.tag ? 'i-lucide-check' : 'i-lucide-layers',
+      icon: card.workstream === workstream.tag ? 'i-tabler-check' : 'i-tabler-stack-2',
       onSelect: () => {
         reportCardEdit(
           kanban.updateCard(card.taskId, { workstream: workstream.tag }),
@@ -352,7 +347,7 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
     }))
     const clearItem: ContextMenuItem = {
       label: 'Clear',
-      icon: 'i-lucide-x',
+      icon: 'i-tabler-x',
       onSelect: () => {
         reportCardEdit(
           kanban.updateCard(card.taskId, { workstream: '' }),
@@ -397,7 +392,7 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
         title: 'Assigned to chat',
         description: card.title,
         color: 'success',
-        icon: 'i-lucide-user-round-check'
+        icon: 'i-tabler-user-check'
       })
       return true
     } catch (err) {
@@ -422,7 +417,11 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
     if (!worktree || !root) return
     try {
       await previewSessions.createFromActiveConfig(root, worktree.id)
-      toast.add({ title: 'Preview starting', color: 'success', icon: 'i-lucide-play' })
+      toast.add({
+        title: 'Preview starting',
+        color: 'success',
+        icon: 'i-tabler-player-play'
+      })
     } catch (err) {
       notifyError({ title: 'Could not start preview', error: err })
     }
@@ -469,7 +468,7 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
           title: 'Kicked off',
           description: card.title,
           color: 'success',
-          icon: 'i-lucide-rocket'
+          icon: 'i-tabler-rocket'
         })
       }
     } catch (error) {
@@ -531,14 +530,14 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
     if (work.binding?.conversationId) {
       items.push({
         label: 'Open chat',
-        icon: 'i-lucide-messages-square',
+        icon: 'i-tabler-messages',
         onSelect: () => focusChat(card)
       })
     }
     if (work.isChatOnly) {
       items.push({
         label: 'Unassign from chat',
-        icon: 'i-lucide-user-round-x',
+        icon: 'i-tabler-user-x',
         onSelect: () => {
           void unassign(card)
         }
@@ -549,7 +548,7 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
       items.push(
         {
           label: 'Preview',
-          icon: 'i-lucide-play',
+          icon: 'i-tabler-player-play',
           disabled: blocked,
           onSelect: () => {
             void preview(card)
@@ -557,13 +556,13 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
         },
         {
           label: 'Merge',
-          icon: 'i-lucide-git-merge',
+          icon: 'i-tabler-git-merge',
           disabled: blocked,
           onSelect: () => merge(card)
         },
         {
           label: 'Delete worktree',
-          icon: 'i-lucide-trash-2',
+          icon: 'i-tabler-trash',
           color: 'error',
           disabled: blocked,
           loading: work.worktree?.status === 'discarding',
@@ -571,7 +570,7 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
         },
         {
           label: 'Re-run in a new worktree',
-          icon: 'i-lucide-rotate-cw',
+          icon: 'i-tabler-rotate-clockwise',
           disabled: !resolveKickoffAgent(preferredAgentId(card)),
           onSelect: () => kickoffResolved(card, false)
         }
@@ -609,12 +608,12 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
 
   function standardActions(card: KanbanCard): ContextMenuItem[] {
     const items: ContextMenuItem[] = [
-      { label: 'Edit', icon: 'i-lucide-pencil', onSelect: () => edit(card) },
+      { label: 'Edit', icon: 'i-tabler-pencil', onSelect: () => edit(card) },
       ...(handlers.onRename
         ? [
             {
               label: 'Rename',
-              icon: 'i-lucide-text-cursor-input',
+              icon: 'i-tabler-forms',
               kbds: ['F2'],
               onSelect: () => handlers.onRename?.(card)
             }
@@ -622,18 +621,18 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
         : []),
       {
         label: 'Open in Wiki',
-        icon: 'i-lucide-book-open-text',
+        icon: 'i-tabler-book-2',
         onSelect: () => {
           void openInWiki(card)
         }
       },
-      { label: 'Pin to Chat', icon: 'i-lucide-pin', onSelect: () => pinToChat(card) }
+      { label: 'Pin to Chat', icon: 'i-tabler-pin', onSelect: () => pinToChat(card) }
     ]
     const unbound = cardWorktreeSnapshot(card.taskId).state === 'unbound'
     if (unbound && chatStore.currentConversationId) {
       items.push({
         label: 'Assign to this chat',
-        icon: 'i-lucide-user-round-check',
+        icon: 'i-tabler-user-check',
         onSelect: () => {
           void assignToChat(card)
         }
@@ -642,35 +641,35 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
     items.push(
       {
         label: 'Move to…',
-        icon: 'i-lucide-columns-3',
+        icon: 'i-tabler-columns-3',
         children: statusMenuItems(card)
       },
       {
         label: 'Set priority',
-        icon: 'i-lucide-flag',
+        icon: 'i-tabler-flag',
         children: priorityMenuItems(card)
       },
       {
         label: 'Git',
-        icon: 'i-lucide-git-branch',
+        icon: 'i-tabler-git-branch',
         children: gitMenuItems(card)
       },
       {
         label: 'Set agent…',
-        icon: 'i-lucide-bot',
+        icon: 'i-tabler-robot',
         onSelect: () => openCardPicker('agent', card)
       }
     )
     if (workstreamsEnabled.value) {
       items.push({
         label: 'Set workstream…',
-        icon: 'i-lucide-layers',
+        icon: 'i-tabler-stack-2',
         onSelect: () => openCardPicker('workstream', card)
       })
     }
     items.push({
       label: 'Delete',
-      icon: 'i-lucide-trash-2',
+      icon: 'i-tabler-trash',
       color: 'error',
       onSelect: () => deleteCard(card)
     })
@@ -689,7 +688,7 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
     return [
       {
         label: 'Kick off',
-        icon: 'i-lucide-rocket',
+        icon: 'i-tabler-rocket',
         description,
         disabled: !agent,
         onSelect: () => {
@@ -698,7 +697,7 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
       },
       {
         label: 'Kick off with…',
-        icon: 'i-lucide-bot',
+        icon: 'i-tabler-robot',
         onSelect: () => openCardPicker('kickoff', card)
       }
     ]

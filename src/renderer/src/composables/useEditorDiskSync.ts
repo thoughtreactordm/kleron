@@ -9,9 +9,8 @@ function parentOf(path: string): string {
   return posix.slice(0, posix.lastIndexOf('/'))
 }
 
-// One subscription for every mounted Editor panel: tabs live in the shared code
-// store, so N split editors subscribing separately would read each file N times
-// and raise the same conflict toast N times.
+// One subscription for every mounted Editor panel: tabs live in the shared code store, so separate
+// subscriptions would read each file N times and raise the same conflict toast N times.
 let mounts = 0
 let unsubscribe: (() => void) | null = null
 // Last disk text a conflict was reported for, per tab, so a burst of watcher
@@ -19,17 +18,9 @@ let unsubscribe: (() => void) | null = null
 const warnedFor = new Map<string, string>()
 
 /**
- * Live reload for open editor tabs, for when something outside the editor (an
- * agent, a terminal, another app) writes a file that is open.
- *
- * With `editor.reviewExternalChanges` (the default) the file's tab turns into a
- * review diff in place: before → disk for a clean tab, disk → your buffer for
- * one with unsaved edits. Reverting chunks and applying writes the result;
- * closing or applying swaps the editor back. Because the editor tab is gone
- * while the diff is up, there is no stale copy left to save over the change.
- *
- * With it off, a clean tab silently takes the new text and a dirty one is left
- * alone with a warning.
+ * With `editor.reviewExternalChanges` (the default) a tab turns into a review diff in place, so no
+ * stale copy is left to save over the change. With it off, a clean tab silently takes the new text
+ * and a dirty one is left alone with a warning.
  */
 export function useEditorDiskSync(): void {
   const codeStore = useCodeStore()
@@ -44,7 +35,7 @@ export function useEditorDiskSync(): void {
       description:
         'This file has unsaved changes, so it was not reloaded. Saving will overwrite the version on disk.',
       color: 'warning',
-      icon: 'i-lucide-triangle-alert',
+      icon: 'i-tabler-alert-triangle',
       duration: 0,
       actions: [
         {
@@ -76,11 +67,9 @@ export function useEditorDiskSync(): void {
   }
 
   /**
-   * Another outside write while the file is already under review. Untouched,
-   * the right side follows disk and the left keeps the original baseline, so
-   * the diff covers the whole run of edits. Once the reviewer has changed the
-   * right side it is their pending version: keep it, and move the left side to
-   * disk so applying shows exactly what it would overwrite.
+   * Another outside write during review: if the reviewer has not changed the right side, it
+   * follows disk and the left keeps the original baseline. Once they have, their pending version
+   * is kept and the left side moves to disk so applying shows what it would overwrite.
    */
   function refreshReview(filepath: string, disk: string): boolean {
     const found = codeStore.findReviewDiff(filepath)
@@ -137,7 +126,6 @@ export function useEditorDiskSync(): void {
   onMounted(() => {
     mounts += 1
     if (mounts > 1) return
-    // The watcher reports changed folders; check the open files in each one.
     unsubscribe = window.api.onFsChanged(({ dirs }) => {
       const changed = new Set(dirs.map((dir) => dir.replace(/\\/g, '/')))
       syncMatching((filepath) => changed.has(parentOf(filepath)))

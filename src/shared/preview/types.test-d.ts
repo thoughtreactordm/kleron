@@ -1,13 +1,6 @@
-// =============================================================================
-// Phase X — Preview Mode — SelectedElement drift guard (charter §3.4)
-// =============================================================================
-// This is a TYPE-LEVEL test. It is type-checked by `tsc --noEmit` (run in
-// `npm run typecheck`). It produces no runtime artifacts.
-//
-// If this file fails to compile, SelectedElement in ./types.ts has drifted
-// from the charter §3.4 reference shape below. Update the reference ONLY in
-// lockstep with a charter change — never to silence the error.
-// =============================================================================
+// Type-level drift guard for SelectedElement in ./types.ts, checked by `tsc --noEmit` with no
+// runtime output. If it fails, SelectedElement has drifted from the charter §3.4 reference below.
+// Update the reference only in lockstep with a charter change, never to silence the error.
 
 import type { A11ySnapshot, SelectedElement } from './types'
 

@@ -4,16 +4,9 @@ import { useChatStore } from '../chat'
 import { initStdoutParser, destroyStdoutParser } from '../../utils/stdoutParser'
 import type { BackgroundTask } from '@shared/streamEvents'
 
-// ---------------------------------------------------------------------------
-// The "Waiting on N subagents" bar above the composer (ChatWaitingBar, fed by
-// `getWaitingTasksFor`). It must disappear the moment the user sends again:
-// once a fresh turn is under way, "waiting" describes the turn that just got
-// replaced, not this one. Board card 01M33VQ7 (U-03).
-//
-// Chat.vue renders the bar from `convWaitingTasks.length ? convWaitingTasks :
-// convRunningTasks`, with `parked` bound to `convWaitingTasks.length > 0` — so
-// clearing the parked snapshot is what drops the "Waiting on …" headline.
-// ---------------------------------------------------------------------------
+// The 'Waiting on N subagents' bar is fed by getWaitingTasksFor and shows while `parked`
+// (convWaitingTasks.length > 0). Clearing the parked snapshot drops the headline. It must clear as
+// soon as the user sends again, since 'waiting' describes the replaced turn.
 
 function subagentTask(id: string): BackgroundTask {
   return {
@@ -115,11 +108,9 @@ describe('chat store — parked waiting-bar state', () => {
     expect(chat.getWaitingTasksFor('conv-B')).toHaveLength(1)
   })
 
-  // WS21-38. Chat.vue's queue watcher drains on the streaming flag's true →
-  // false edge, so a parked turn must read as NOT streaming: that edge is
-  // what sends a message queued during the command straight to the session's
-  // restart-while-parked path. If `turn:waiting` ever stopped clearing the
-  // flag, queued messages would sit until the background task finished.
+  // A parked turn must read as not streaming: Chat.vue's queue watcher drains on the streaming
+  // flag's true-to-false edge, which sends a queued message to the restart-while-parked path. If
+  // turn:waiting stopped clearing the flag, queued messages would wait for the background task.
   it('a parked turn is not streaming, so the composer queue can drain into it', () => {
     const term = streamTerminal('conv-A')
     chat.startAgentMessage(term, 'Antigravity')
@@ -141,9 +132,9 @@ describe('chat store — parked waiting-bar state', () => {
     expect(chat.getWaitingTasksFor('conv-A')).toEqual([])
   })
 
-  // WS37-17. A turn parked on background work isn't over: the CLI resumes it
-  // when the task finishes. Its space must keep reporting it as running, or a
-  // squad job (and a Hub dispatch) reads the parked reply as the finished one.
+  // A turn parked on background work isn't over: the CLI resumes it when the task finishes. Its
+  // space must keep reporting it as running, or a squad job (and a Hub dispatch) reads the parked
+  // reply as the finished one.
   it('counts a parked turn as running in its space, until the session ends', async () => {
     const conv = await chat.createConversation('Orin: Test me', { spaceId: 'space:elsewhere' })
     const term = streamTerminal(conv)

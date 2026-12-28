@@ -5,7 +5,7 @@
   >
     <UButton
       v-if="hasMoreOlder"
-      icon="i-lucide-chevrons-up"
+      icon="i-tabler-chevrons-up"
       color="neutral"
       variant="ghost"
       size="xs"
@@ -25,10 +25,9 @@
       @pointerleave="onPointerLeave"
       @click="onTrackClick"
     >
-      <!-- Dots wait for the track's height, so they appear at their own spot
-           instead of sliding down from the top. A new dot zooms in where it sits:
-           `starting:` is its first frame, on the `scale` property, which works
-           in the dot's own space because the position is on `translate`. -->
+      <!-- Dots wait for the track's height so they appear in place, not sliding down from the top. A
+           new dot zooms in where it sits: `starting:` is its first frame, on `scale`, which works
+           because the position is on `translate`. -->
       <template v-if="trackHeight > 0">
         <button
           v-for="(m, i) in shown"
@@ -78,13 +77,8 @@
 
 <script setup lang="ts">
 /**
- * Chat Rolodex strip: one dot per mark, tightly stacked at rest. Pointing at
- * the strip fans the stack out around the pointer and magnifies the dots near
- * it, dock style, with the nearest dot's label in a tooltip; clicking jumps
- * there. Dots for the messages on screen are fully opaque.
- *
- * When the stack can't fit at its tightest pitch, small marks drop out first,
- * then medium ones (the size setting doubles as priority).
+ * Small marks drop out first when the stack can't fit at its tightest pitch, then medium ones; the
+ * size setting doubles as priority. Dots for messages on screen are fully opaque.
  */
 import {
   computed,
@@ -131,7 +125,7 @@ const MIN_PITCH = 3
 const MAX_REST_PITCH = 7
 /** Pitch around the pointer once fanned out: enough to aim at one dot. */
 const FAN_PITCH = 16
-/** Most the fisheye may magnify spacing at its focus. */
+/** The most the fisheye may magnify spacing at its focus. */
 const MAX_DISTORTION = 8
 /** Dot growth at the pointer (1 = double size) and how quickly it falls off (px). */
 const MAGNIFY = 1.6
@@ -198,10 +192,9 @@ const focusY = computed<number | null>(() => {
 })
 
 /**
- * Dot centres. At rest: the tight stack. Fanned: the linear column, with a
- * bounded fisheye (Sarkar–Brown) around the focus when the column is still
- * too dense to aim at, so the dots near the pointer spread to FAN_PITCH while
- * the far ones compress and nothing leaves the track.
+ * Dot centres: the tight stack at rest, or the linear column when fanned. A bounded fisheye
+ * (Sarkar–Brown) spreads dots near the focus to FAN_PITCH when the column is too dense to aim at;
+ * far dots compress and nothing leaves the track.
  */
 const positions = computed<number[]>(() => {
   const f0 = focusY.value
@@ -255,7 +248,6 @@ function dotOpacity(m: RolodexMark, i: number): string {
   return 'opacity-50'
 }
 
-// ── Tooltip anchor ─────────────────────────────────────────────────────────
 const dotEls: (HTMLElement | null)[] = []
 function setDotRef(el: Element | ComponentPublicInstance | null, i: number): void {
   dotEls[i] = el instanceof HTMLElement ? el : null
@@ -273,7 +265,6 @@ watch(
   { flush: 'post' }
 )
 
-// ── Pointer ───────────────────────────────────────────────────────────────
 function onPointerMove(e: PointerEvent): void {
   const el = trackRef.value
   if (!el) return
@@ -293,7 +284,6 @@ function reveal(i: number): void {
   if (mark) emit('reveal', mark)
 }
 
-// ── Keyboard (roving tab stop) ─────────────────────────────────────────────
 /** The one tabbable dot: the focused one, else the first on screen. */
 const tabStop = computed(() => {
   if (focusedIndex.value !== null) return focusedIndex.value

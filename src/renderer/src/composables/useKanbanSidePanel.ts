@@ -42,11 +42,9 @@ lifecycle.onSpaceClose((spaceId) => {
   slots.drop(spaceId)
 })
 
-// Runs `action` immediately when the open panel has no unsaved changes;
-// otherwise stashes it and opens the discard-confirm modal, replaying it only
-// if the user confirms. We deliberately avoid window.confirm() here: the native
-// dialog blocks the Electron renderer's JS thread and can render invisibly,
-// freezing the whole app (no console reachable) until it's dismissed.
+// Runs `action` now when nothing is dirty. Otherwise it stashes the action and opens the discard
+// modal, replaying it only on confirm. Avoid `window.confirm()`: its native dialog blocks the
+// Electron renderer and can render invisibly, freezing the whole app until dismissed.
 function guardDirty(action: () => void): void {
   if (!_dirtyRef?.value) {
     action()

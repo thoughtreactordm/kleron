@@ -1,10 +1,16 @@
-// cliRunner.ts — the one-shot CLI spawn every CLI delegate (Claude, Codex,
-// Cursor) runs on: prompt on stdin, NDJSON stdout framed into lines and
-// scanned for tool steps, bounded by the run budget. Electron-free.
+// The one-shot CLI spawn every CLI delegate (Claude, Codex, Cursor) runs on: the prompt goes on
+// stdin, stdout is framed into NDJSON lines scanned for tool steps, and the run is bounded by the
+// run budget. Electron-free.
 import { spawn } from '../../platform/process'
 import { LineFramer } from '../../util/ndjson'
 import { resolveLoginShellPATH } from '../../platform'
 import { resolveSpawnTarget } from '../../platform/executable'
+import {
+  recordAgentOom,
+  wrapAgentSpawn,
+  type AgentScopeHandle
+} from '../../platform/agentContainment'
+import { formatAgentOomMessage } from '../../../shared/agentMemory'
 import { DELEGATE_SHELL_ENV, governedShellSummary } from './commandPolicy'
 import type { SubagentStep } from '../../../shared/streamEvents'
 import {
@@ -22,31 +28,27 @@ import {
 import { composeDelegateMessage } from './promptBuilder'
 
 /**
- * What leads a CLI delegate's message. The CLI brings its own system prompt, so
- * the shell rules ride the message: without them a job spends its first turns
- * on commands the gate refuses. Empty when the shell is off, because the CLI
- * then has no shell tool to try.
+ * The CLI brings its own system prompt, so the shell rules ride the message: without them a job
+ * spends its first turns on commands the gate refuses. Empty when the shell is off, because the
+ * CLI then has no shell tool to try.
  */
 function cliShellNote(params: OneShotDelegateParams): string {
   if (params.allowBash !== true || params.toolless === true) return ''
   return `${governedShellSummary(params.commandAllowlist)}\n\n`
 }
 
-/** A CLI delegate's stdin: the shell rules, then the preload and the prompt. */
 export function composeCliMessage(params: OneShotDelegateParams): string {
   return cliShellNote(params) + composeDelegateMessage(params.preload, params.prompt)
 }
 
 /**
- * One-shot output bounds (WS25-16). Stdout is parsed whole, so a run that
- * outgrows its cap is killed and failed rather than truncated. Stderr is only
- * ever quoted from its start, so it keeps a bounded head.
+ * Stdout is parsed whole, so a run that outgrows its cap is killed and failed rather than
+ * truncated. Stderr is only ever quoted from its start, so it keeps a bounded head.
  */
 const MAX_ONE_SHOT_STDOUT_CHARS = 32 * 1024 * 1024
 
 const MAX_ONE_SHOT_STDERR_CHARS = 64 * 1024
 
-/** What a one-shot's output parser returns: a result, or the failure reason. */
 export type OneShotOutcome =
   | ({ ok: true; text: string } & Pick<
       DelegateRunResult,
@@ -121,11 +123,9 @@ interface OneShotSpec {
 }
 
 /**
- * Spawn a one-shot CLI with the prompt on stdin, bounded by the delegate
- * timeout and the caller's signal (both SIGKILL the child), and hand its output
- * to `spec.parse`. Any output counts as activity for the idle timer. Never
- * throws: spawn, timeout, cancel and parse failures all become
- * `{ success:false }`.
+ * Spawns a one-shot CLI with the prompt on stdin, bounded by the delegate timeout and the caller's
+ * signal (both SIGKILL the child). Any output counts as idle-timer activity. Never throws: spawn,
+ * timeout, cancel and parse failures all become `{ success:false }`.
  */
 export function runOneShotCli(spec: OneShotSpec): Promise<DelegateRunResult> {
   const timeoutMs = resolveTimeoutMs(spec.timeoutMs)
@@ -170,9 +170,15 @@ export function runOneShotCli(spec: OneShotSpec): Promise<DelegateRunResult> {
 
   return new Promise<DelegateRunResult>((resolve) => {
     let proc: ReturnType<typeof spawn>
+    let scope: AgentScopeHandle | null = null
     try {
       const target = resolveSpawnTarget(spec.command, spec.args)
-      proc = spawn(target.command, target.args, { env, cwd: spec.cwd })
+      const wrapped = wrapAgentSpawn(target, {
+        role: `delegate-${spec.command}`,
+        gated: true
+      })
+      scope = wrapped.scope
+      proc = spawn(wrapped.command, wrapped.args, { env, cwd: spec.cwd })
     } catch (err) {
       // surfaced: resolved as the failed run's "Failed to launch" error
       deadline.dispose()
@@ -273,7 +279,7 @@ export function runOneShotCli(spec: OneShotSpec): Promise<DelegateRunResult> {
     proc.on('error', (err) => {
       done(fail(`${spec.command} failed: ${err.message}`))
     })
-    proc.on('close', (code) => {
+    proc.on('close', (code, signal) => {
       const tail = framer?.flush()
       if (tail) keep(tail)
       if (deadline.timedOut()) {
@@ -289,21 +295,48 @@ export function runOneShotCli(spec: OneShotSpec): Promise<DelegateRunResult> {
         done(fail(`${spec.command} produced more than ${mb} MB of output and was stopped`))
         return
       }
-      const outcome = spec.parse(stdout, stderr, code)
-      if (!outcome.ok) {
-        done(fail(outcome.error))
+      const finishParse = (): void => {
+        const outcome = spec.parse(stdout, stderr, code)
+        if (!outcome.ok) {
+          done(fail(outcome.error))
+          return
+        }
+        done({
+          success: true,
+          text: outcome.text,
+          model: spec.model,
+          inputTokens: outcome.inputTokens,
+          outputTokens: outcome.outputTokens,
+          ...(outcome.costUsd !== undefined && { costUsd: outcome.costUsd }),
+          ...(outcome.costUnknown && { costUnknown: true }),
+          durationMs: Date.now() - startedAt
+        })
+      }
+      if (scope && (signal || (code ?? 0) !== 0)) {
+        void scope
+          .inspectExit({ code, signal })
+          .then((oom) => {
+            if (oom.oomKilled) {
+              recordAgentOom({
+                role: `delegate-${spec.command}`,
+                unitName: oom.unitName,
+                memoryLimitBytes: oom.memoryLimitBytes,
+                memoryPeakBytes: oom.memoryPeakBytes
+              })
+              done(
+                fail(formatAgentOomMessage(spec.command, oom.memoryLimitBytes, oom.memoryPeakBytes))
+              )
+              return
+            }
+            finishParse()
+          })
+          .catch(() => {
+            // scope inspection failed: fall back to normal CLI output parsing
+            finishParse()
+          })
         return
       }
-      done({
-        success: true,
-        text: outcome.text,
-        model: spec.model,
-        inputTokens: outcome.inputTokens,
-        outputTokens: outcome.outputTokens,
-        ...(outcome.costUsd !== undefined && { costUsd: outcome.costUsd }),
-        ...(outcome.costUnknown && { costUnknown: true }),
-        durationMs: Date.now() - startedAt
-      })
+      finishParse()
     })
 
     // A CLI that exits before draining stdin raises EPIPE here; `close` still
@@ -313,7 +346,6 @@ export function runOneShotCli(spec: OneShotSpec): Promise<DelegateRunResult> {
   })
 }
 
-/** Shared params for every one-shot CLI runner. */
 export interface OneShotDelegateParams {
   model: string
   /** The job's id (`DelegateJobService`), written on every diagnostics line. */
@@ -338,16 +370,16 @@ export interface OneShotDelegateParams {
    */
   shellHook?: ShellHookSpawn
   /**
-   * Ephemeral companion widget MCP attachment for eligible delegates (WS55-7).
-   * Every tool call through this attachment is gated by `KleronMcpService`.
+   * Ephemeral companion widget MCP attachment for eligible delegates. Every tool call through this
+   * attachment is gated by `KleronMcpService`.
    */
   mcpArgs?: string[]
   mcpEnv?: Record<string, string>
   mcpAllowedTools?: string[]
   /**
-   * Take the CLI's tools away where it has a flag for it: Claude gets
-   * `--tools ""` and no MCP servers, Codex a read-only sandbox. Cursor has no such flag; the
-   * caller withholds the shell and points the run at a scratch directory.
+   * Takes the CLI's tools away where it has a flag: Claude gets `--tools ""` and no MCP servers,
+   * Codex a read-only sandbox. Cursor has no such flag, so the caller withholds the shell and
+   * points the run at a scratch directory.
    */
   toolless?: boolean
   /** Forwards each tool call and its result to the job's card. */
@@ -372,9 +404,9 @@ export function exitError(
 }
 
 /**
- * The `{"type":"result"}` event a `stream-json` run ends on (Claude and Cursor
- * print the same fields there as `json` mode's single object), as raw JSON.
- * Falls back to all of stdout, which is what `json` mode prints.
+ * The `{"type":"result"}` event a `stream-json` run ends on, returned as raw JSON. Claude and
+ * Cursor print the same fields there as `json` mode's single object. Falls back to all of stdout,
+ * which is what `json` mode prints.
  */
 export function resultEventJson(stdout: string): string {
   const lines = stdout.split('\n')
@@ -397,8 +429,6 @@ export function resultEventJson(stdout: string): string {
 export function retainResultLine(line: string): boolean {
   return !line.trimStart().startsWith('{') || line.includes('"type":"result"')
 }
-
-// Claude
 
 /** The ids, grants, and step forwarder every one-shot spec repeats. */
 export function oneShotDiagnostics(

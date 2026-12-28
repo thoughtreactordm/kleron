@@ -5,8 +5,8 @@ import { join } from 'path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-// WS35-24: a chat a Hub chat dispatched records where it came from (spec-hub
-// H35), on its row and in its summary. Every other chat has none.
+// A chat a Hub chat dispatched records where it came from, on its row and in its summary. Every
+// other chat has none.
 
 const dir = mkdtempSync(join(tmpdir(), 'kleron-conv-origin-'))
 vi.mock('electron', () => ({ app: { getPath: () => dir } }))

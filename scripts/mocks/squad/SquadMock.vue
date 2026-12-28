@@ -57,8 +57,8 @@ import { CID, VIVI } from './fixtures'
 
 const view = ref(import.meta.env.VITE_MOCK_VIEW || 'hub')
 const tabs: TabsItem[] = [
-  { label: "Hub · Vivi's thread", value: 'hub', icon: 'i-lucide-message-circle' },
-  { label: 'Board · Agent To Do', value: 'board', icon: 'i-lucide-square-kanban' },
-  { label: 'Familiar tiles (reference)', value: 'states', icon: 'i-lucide-book-open' }
+  { label: "Hub · Vivi's thread", value: 'hub', icon: 'i-tabler-message-circle' },
+  { label: 'Board · Agent To Do', value: 'board', icon: 'i-tabler-layout-kanban' },
+  { label: 'Familiar tiles (reference)', value: 'states', icon: 'i-tabler-book' }
 ]
 </script>

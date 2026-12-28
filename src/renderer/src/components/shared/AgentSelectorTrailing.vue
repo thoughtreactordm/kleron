@@ -22,7 +22,7 @@
       text="Raw usage — not included in your subscription allotment"
     >
       <UIcon
-        name="i-lucide-badge-dollar-sign"
+        name="i-tabler-currency-dollar"
         tabindex="-1"
         class="size-3.5 text-warning shrink-0"
       />
@@ -32,7 +32,7 @@
       :text="meta.healthHint"
     >
       <UIcon
-        name="i-lucide-triangle-alert"
+        name="i-tabler-alert-triangle"
         tabindex="-1"
         class="size-3.5 text-warning shrink-0"
       />
@@ -42,19 +42,19 @@
       :text="meta.unavailableHint ?? 'Not installed'"
     >
       <UIcon
-        name="i-lucide-triangle-alert"
+        name="i-tabler-alert-triangle"
         tabindex="-1"
         class="size-3.5 text-warning shrink-0"
       />
     </UTooltip>
     <UIcon
       v-else-if="selected"
-      name="i-lucide-check"
+      name="i-tabler-check"
       class="size-3.5 text-primary shrink-0"
     />
     <UButton
       v-if="itemId"
-      icon="i-lucide-star"
+      icon="i-tabler-star"
       variant="ghost"
       size="2xs"
       :color="favorite ? 'warning' : 'neutral'"
@@ -88,12 +88,9 @@ export interface AgentSelectorTrailingMeta {
   available: boolean
   unavailableHint?: string
   /**
-   * Non-blocking degraded-health hint (e.g. Antigravity discovery falling back
-   * to a seed catalog, or a version gate). Unlike `unavailableHint` this does
-   * NOT imply `available: false` — the agent may still work, it's just
-   * unverified. It takes the trailing icon slot instead of the selected
-   * checkmark when both would otherwise apply; selection is still visible via
-   * the row's own `active` highlighting in the command palette.
+   * Non-blocking degraded-health hint (e.g. Antigravity discovery falling back to a seed catalog,
+   * or a version gate). Unlike `unavailableHint`, it does NOT imply `available: false`; the agent
+   * may still work, just unverified. It takes the trailing icon slot instead of the checkmark.
    */
   healthHint?: string
 }

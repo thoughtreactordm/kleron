@@ -47,8 +47,6 @@ export function toolFacts(
   }
 }
 
-// ─── Edits ───────────────────────────────────────────────────────────────────
-
 function editFacts(input: Record<string, unknown> | undefined): ToolFact[] {
   if (!input) return []
   let added = 0
@@ -78,7 +76,6 @@ function splitLines(text: string): string[] {
   return text.replace(/\n$/, '').split('\n')
 }
 
-/** Added/removed line counts after trimming the shared head and tail. */
 export function lineDelta(oldText: string, newText: string): { added: number; removed: number } {
   const a = splitLines(oldText)
   const b = splitLines(newText)
@@ -93,8 +90,6 @@ export function lineDelta(oldText: string, newText: string): { added: number; re
   return { added: endB - start, removed: endA - start }
 }
 
-// ─── Shell ───────────────────────────────────────────────────────────────────
-
 function shellFacts(result: ToolResultPart): ToolFact[] {
   const parsedCode = EXIT_CODE_LINE.exec(result.content)?.[1]
   const exitCode = result.exitCode ?? (parsedCode != null ? Number(parsedCode) : undefined)
@@ -104,13 +99,13 @@ function shellFacts(result: ToolResultPart): ToolFact[] {
           kind: 'badge',
           label: exitCode != null ? `exit ${exitCode}` : 'failed',
           color: 'error',
-          icon: 'i-lucide-x'
+          icon: 'i-tabler-x'
         }
       : {
           kind: 'badge',
           label: exitCode != null && exitCode !== 0 ? `exit ${exitCode}` : '',
           color: 'success',
-          icon: 'i-lucide-check'
+          icon: 'i-tabler-check'
         }
   ]
   // A clipped result is only a prefix, so its last line isn't the real one.
@@ -127,8 +122,6 @@ function lastOutputLine(content: string): string | null {
   return lines.at(-1) ?? null
 }
 
-// ─── MCP / JSON results ──────────────────────────────────────────────────────
-
 function delegateAwaitFacts(content: string, modelLabel?: ModelLabelFn): ToolFact[] | null {
   const value = parseJson(content)
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
@@ -139,7 +132,7 @@ function delegateAwaitFacts(content: string, modelLabel?: ModelLabelFn): ToolFac
       kind: 'badge',
       label: obj.success ? 'done' : 'failed',
       color: obj.success ? 'success' : 'error',
-      icon: obj.success ? 'i-lucide-check' : 'i-lucide-x'
+      icon: obj.success ? 'i-tabler-check' : 'i-tabler-x'
     }
   ]
   if (typeof obj.model === 'string' && obj.model) {

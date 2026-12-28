@@ -1,10 +1,6 @@
-// ---------------------------------------------------------------------------
-// Settings sections — the tabs of the Settings screen
-// ---------------------------------------------------------------------------
-// Every setting's metadata `group` names one of these sections, so the sidebar,
-// the page headings and settings search all derive from this list plus
-// SETTINGS_METADATA instead of being maintained by hand in the renderer.
-// ---------------------------------------------------------------------------
+// Every setting's metadata `group` names one of these sections. The sidebar, page headings and
+// settings search derive from this list plus `SETTINGS_METADATA`, not from hand-maintained
+// renderer lists.
 
 export const SETTINGS_SECTION_CATEGORIES = [
   'App',
@@ -28,11 +24,10 @@ export interface SettingsSectionDef {
 }
 
 export const SETTINGS_SECTIONS = [
-  // ── App ──────────────────────────────────────────────────────────────────
   {
     id: 'general',
     label: 'General',
-    icon: 'i-lucide-sliders-horizontal',
+    icon: 'i-tabler-adjustments-horizontal',
     category: 'App',
     description: 'Launch behavior, system tray, setup, installed tools and diagnostics.',
     keywords: 'startup launch onboarding tray login autostart'
@@ -40,7 +35,7 @@ export const SETTINGS_SECTIONS = [
   {
     id: 'appearance',
     label: 'Appearance',
-    icon: 'i-lucide-palette',
+    icon: 'i-tabler-palette',
     category: 'App',
     description: 'Color mode, accent colors, UI font and scale.',
     keywords: 'theme colors'
@@ -48,7 +43,7 @@ export const SETTINGS_SECTIONS = [
   {
     id: 'layout',
     label: 'Layout',
-    icon: 'i-lucide-layout-dashboard',
+    icon: 'i-tabler-layout-dashboard',
     category: 'App',
     description: 'Workspace mode and panel layout presets.',
     keywords: 'panels preset'
@@ -56,7 +51,7 @@ export const SETTINGS_SECTIONS = [
   {
     id: 'shortcuts',
     label: 'Keyboard Shortcuts',
-    icon: 'i-lucide-keyboard',
+    icon: 'i-tabler-keyboard',
     category: 'App',
     description: 'View and customize keyboard bindings.',
     keywords: 'keybindings hotkeys'
@@ -64,7 +59,7 @@ export const SETTINGS_SECTIONS = [
   {
     id: 'notifications',
     label: 'Notifications',
-    icon: 'i-lucide-bell',
+    icon: 'i-tabler-bell',
     category: 'App',
     description: 'Where toasts appear, and which events raise a desktop notification.',
     keywords: 'notify alerts toasts desktop os focus'
@@ -72,7 +67,7 @@ export const SETTINGS_SECTIONS = [
   {
     id: 'storage',
     label: 'Storage',
-    icon: 'i-lucide-hard-drive',
+    icon: 'i-tabler-disc',
     category: 'App',
     description:
       'What Kleron keeps on disk, by category and by space, and the caches and leftovers you can clear.',
@@ -81,7 +76,7 @@ export const SETTINGS_SECTIONS = [
   {
     id: 'wellbeing',
     label: 'Wellbeing',
-    icon: 'i-lucide-heart-pulse',
+    icon: 'i-tabler-heartbeat',
     category: 'App',
     description: 'Reminders, alerts, and timers for healthy work habits.',
     keywords: 'health breaks'
@@ -89,17 +84,16 @@ export const SETTINGS_SECTIONS = [
   {
     id: 'widgets',
     label: 'Widgets',
-    icon: 'i-lucide-blocks',
+    icon: 'i-tabler-components',
     category: 'App',
     description: 'Built-in and custom widgets — status items and full panels.',
     keywords: 'extensions plugins'
   },
 
-  // ── Chat ─────────────────────────────────────────────────────────────────
   {
     id: 'chat',
     label: 'Chat',
-    icon: 'i-lucide-message-square',
+    icon: 'i-tabler-message',
     category: 'Chat',
     description: 'New-conversation defaults, history, transcript and composer behavior.',
     keywords: 'conversation transcript composer context cards'
@@ -107,7 +101,7 @@ export const SETTINGS_SECTIONS = [
   {
     id: 'voice',
     label: 'Voice',
-    icon: 'i-lucide-mic',
+    icon: 'i-tabler-microphone',
     category: 'Chat',
     description: 'Read replies aloud and dictate prompts.',
     keywords: 'speech tts stt whisper piper dictation microphone'
@@ -115,16 +109,15 @@ export const SETTINGS_SECTIONS = [
   {
     id: 'artifacts',
     label: 'Artifacts',
-    icon: 'i-lucide-file-code-2',
+    icon: 'i-tabler-file-code-2',
     category: 'Chat',
     description: 'Documents agents publish into the git-tracked artifact store.'
   },
 
-  // ── Agents ───────────────────────────────────────────────────────────────
   {
     id: 'bridge',
     label: 'Agent Bridge (MCP)',
-    icon: 'i-lucide-plug-zap',
+    icon: 'i-tabler-plug-connected',
     category: 'Agents',
     description:
       "Kleron's MCP server for agent sessions, the tools agents may use, and the MCP servers your agent CLIs have configured.",
@@ -133,7 +126,7 @@ export const SETTINGS_SECTIONS = [
   {
     id: 'delegation',
     label: 'Delegation',
-    icon: 'i-lucide-split',
+    icon: 'i-tabler-layout-board-split',
     category: 'Agents',
     description:
       'Let agents delegate bounded subtasks to other models — local, specialized, lower-cost, or smart-routed — with shell access, allowlists, time limits and budgets.',
@@ -142,18 +135,18 @@ export const SETTINGS_SECTIONS = [
   {
     id: 'routing',
     label: 'Smart Routing',
-    icon: 'i-lucide-route',
+    icon: 'i-tabler-route',
     category: 'Agents',
     description:
       'Pick a delegate model sized to each task, from routing profiles you define: one tier ladder and its tuning per profile, plus the decision transports that answer routing questions.',
-    // Profile fields are search entries of their own (RS14): naming them here would match
-    // every Routing entry and put a note on every profile for every field.
+    // Profile fields are search entries of their own: naming them here would match every Routing
+    // entry and put a note on every profile for every field.
     keywords: 'router routing delegate profiles jev decisions'
   },
   {
     id: 'squad',
     label: 'Squad',
-    icon: 'i-lucide-paw-print',
+    icon: 'i-tabler-paw',
     category: 'Agents',
     description:
       'Your Familiars, each working its own domain: switch the squad and each Familiar on and off, and set the caps it works within.',
@@ -161,11 +154,10 @@ export const SETTINGS_SECTIONS = [
       'familiar familiars squad autonomous background agent domain domains pip orin nora maren sage cap caps allowance quota jobs built in'
   },
 
-  // ── Models & Providers ───────────────────────────────────────────────────
   {
     id: 'providers',
     label: 'Providers',
-    icon: 'i-lucide-bot',
+    icon: 'i-tabler-robot',
     category: 'Models & Providers',
     description:
       "The agent CLIs, API gateways and local models Kleron can use: sign-in, API keys and each one's settings. Kleron never stores CLI logins; each CLI keeps its own.",
@@ -182,11 +174,10 @@ export const SETTINGS_SECTIONS = [
     keywords: 'ollama local models'
   },
 
-  // ── Workspace ────────────────────────────────────────────────────────────
   {
     id: 'editor',
     label: 'Editor',
-    icon: 'i-lucide-code-2',
+    icon: 'i-tabler-code-circle',
     category: 'Workspace',
     description: 'Code editor font, display, behavior, formatting and saving.',
     keywords: 'codemirror'
@@ -194,7 +185,7 @@ export const SETTINGS_SECTIONS = [
   {
     id: 'languageServers',
     label: 'Language Servers',
-    icon: 'i-lucide-server-cog',
+    icon: 'i-tabler-server-cog',
     category: 'Workspace',
     description: 'Autocomplete, hover documentation and the language servers behind them.',
     keywords: 'lsp intellisense autocomplete completions'
@@ -202,7 +193,7 @@ export const SETTINGS_SECTIONS = [
   {
     id: 'prose',
     label: 'Prose',
-    icon: 'i-lucide-feather',
+    icon: 'i-tabler-feather',
     category: 'Workspace',
     description:
       'The Prose panel for writing markdown docs: where markdown opens, and its navigator and contents rails.',
@@ -211,7 +202,7 @@ export const SETTINGS_SECTIONS = [
   {
     id: 'terminal',
     label: 'Terminal',
-    icon: 'i-lucide-terminal',
+    icon: 'i-tabler-terminal-2',
     category: 'Workspace',
     description: 'Terminal font, colors, cursor, shell and behavior.',
     keywords: 'shell xterm'
@@ -219,25 +210,24 @@ export const SETTINGS_SECTIONS = [
   {
     id: 'files',
     label: 'Files & Git',
-    icon: 'i-lucide-folder-git-2',
+    icon: 'i-tabler-folder-root',
     category: 'Workspace',
     description: 'File Explorer, media viewer, and Git panel behavior.',
     keywords: 'explorer git media version control history'
   },
   {
     id: 'preview',
-    label: 'Preview',
-    icon: 'i-lucide-play',
+    label: 'Browser',
+    icon: 'i-tabler-player-play',
     category: 'Workspace',
-    description: 'The preview dev server, its build configurations, and the Insights dev tools.',
-    keywords: 'insights dev server browser'
+    description: 'The Browser dev server, its build configurations, and the Insights dev tools.',
+    keywords: 'preview insights dev server browser'
   },
 
-  // ── Projects ─────────────────────────────────────────────────────────────
   {
     id: 'kanban',
     label: 'Kanban & Workstreams',
-    icon: 'i-lucide-kanban-square',
+    icon: 'i-tabler-layout-kanban',
     category: 'Projects',
     description:
       'The git-tracked kanban board in .kleron/ — cards are Obsidian-compatible markdown — and workstream grouping.',
@@ -246,7 +236,7 @@ export const SETTINGS_SECTIONS = [
   {
     id: 'wiki',
     label: 'Wiki',
-    icon: 'i-lucide-book-open',
+    icon: 'i-tabler-book',
     category: 'Projects',
     description: 'The git-tracked .kleron/wiki/ vault and its reader.',
     keywords: 'project management docs vault'

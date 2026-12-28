@@ -1,29 +1,7 @@
 /**
- * ACP `session/update` → Kleron StreamEvents, for every ACP chat (Kiro, agy).
- * Spec `kiro-cli-acp-integration`, "ACP-to-StreamEvent normalization".
- *
- * ACP turns render through the paths every brand already uses (prose,
- * thinking, tool chips, diff slices, shell chips, usage HUD), so the renderer
- * never branches on the brand. Tools are named the way the renderer already
- * recognises them (`Read`, `Edit`, `Write`, `Bash`, `mcp__<server>__<tool>`)
- * and every path is workspace-relative. ACP diff paths are `file://` URIs;
- * none survive into an event.
- *
- * What differs per agent (its `_meta` envelope, its tool argument names, its
- * MCP tool naming, boilerplate in its tool output) comes in through the
- * {@link AcpEventDialect} on the context. Nothing here reads `_meta` itself.
- *
- * Pure apart from the per-entry {@link AcpEventState} it patches: tool updates
- * are patches, merged by `toolCallId` until the call settles.
- *
- * Deliberately ignored, counted for the turn-end debug log:
- * - `plan`: ACP chats take Kleron's checklist from the MCP task tools; a
- *   second one from ACP plans would compete with it.
- * - `user_message_chunk` (Kleron already has the user's message), the
- *   informational `session_info_update` kinds, and anything newer than
- *   this mapping. Never fatal.
- * - `available_commands_update`: recorded on {@link AcpEventState.availableCommands}
- *   (latest wins) and emitted to the renderer as `agent:commands`.
+ * Maps ACP session/update to StreamEvents for every ACP chat. The renderer never branches on
+ * brand; agent differences enter through AcpEventDialect. Plan updates are ignored because the MCP
+ * task tools own the checklist, and unknown kinds are never fatal.
  */
 import { isAbsolute, normalize, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -48,7 +26,6 @@ export type AcpUpdate = SessionNotification['update']
 export type AcpEvent = Omit<StreamEvent, 'agentId' | 'timestamp'>
 type InfoUpdate = Extract<AcpUpdate, { sessionUpdate: 'session_info_update' }>
 
-/** What one agent does differently from plain ACP. */
 export interface AcpEventDialect {
   /** The agent's name in user-facing text ("Kiro", "Antigravity"). */
   agentName: string
@@ -89,20 +66,23 @@ export interface AcpToolCall {
   summary?: string
   /** The tool-use event went out. Edits wait for their diff. */
   announced: boolean
-  /** The tool-result event went out. */
   settled: boolean
   /**
-   * Set by the dialect for a call that keeps running after its launching
-   * turn ends (Muse `workflow`, a background shell). Turn-end settling
-   * preserves it unsettled instead of error-closing it (WS31-13).
+   * Set by the dialect for a call that keeps running after its launching turn ends (Muse
+   * `workflow`, a background shell). Turn-end settling keeps it unsettled instead of error-closing
+   * it.
    */
   background?: boolean
   /**
-   * Dialect-stamped live-task identity for a background-marked call
-   * (WS31-11): when the dialect's `patchToolCall` recognizes out-of-band
-   * work it sets these, and the shared layer emits the `agent:task-*`
-   * lifecycle (started/updated/terminal) around the call's own events.
-   * The label may evolve as progress arrives; the id is stable.
+   * Set by the dialect for a question the agent ends its turn on and answers
+   * from the user's next prompt (agy's native `ask_question`). Turn-end
+   * settling leaves it open; that prompt completes it.
+   */
+  awaitsUserTurn?: boolean
+  /**
+   * Dialect-stamped live-task identity for a background call: the dialect's `patchToolCall` sets
+   * these when it recognizes out-of-band work, and the shared layer emits the `agent:task-*`
+   * lifecycle around the call. The label may change as progress arrives; the id is stable.
    */
   backgroundTaskId?: string
   backgroundTaskType?: string
@@ -124,9 +104,9 @@ export interface AcpEventState {
   /** Credits billed this session, summed from `turn_completion`. */
   creditsUsed: number
   /**
-   * Live background tasks by callId (WS31-11): the started/updated state
-   * already emitted, so updates fire only on label change and the original
-   * `startedAt` survives across turns (preserved calls outlive them).
+   * Live background tasks by callId: the started and updated state already emitted, so updates
+   * fire only on label change and the original `startedAt` survives across turns (preserved calls
+   * outlive them).
    */
   backgroundTasks: Map<string, { id: string; label: string; startedAt: number }>
 }
@@ -225,9 +205,8 @@ export function normalizeAcpUpdate(
 }
 
 /**
- * A call the dialect marked {@link AcpToolCall.background} that was shown,
- * has not settled, and is preserved across the turn boundary (WS31-13): its
- * card stays pending in the launching message while the work runs
+ * A call the dialect marked `background` that was shown and has not settled is preserved across
+ * the turn boundary: its card stays pending in the launching message while the work runs
  * out-of-band, and the late terminal update merges into the real result.
  */
 export function isLiveBackgroundCall(call: AcpToolCall): boolean {
@@ -235,20 +214,16 @@ export function isLiveBackgroundCall(call: AcpToolCall): boolean {
 }
 
 /**
- * End of turn: any tool call that was shown but never reported back gets a
- * closing result so its card stops spinning, and leaves the tool map.
- * A {@link isLiveBackgroundCall} is the exception (WS31-13, option A —
- * preserve across turns): it stays in the map with no result yet, because
- * its terminal update arrives out-of-turn over ACP and merges into the
- * real result, which the renderer appends into the launching message by
- * callId. The interim "still running" informational result was true at
- * launch and false forever after. If the session/link dies first,
- * {@link abandonAcpBackgroundCalls} closes preserved calls as abandoned.
+ * End of turn: a shown tool call that never reported back gets a closing result and leaves the
+ * map. A live background call stays open, since its terminal update arrives out-of-turn and merges
+ * into the real result. If the session dies first, abandonAcpBackgroundCalls closes it.
  */
 export function settleAcpTurn(state: AcpEventState, ctx: AcpEventContext): AcpEvent[] {
   const out: AcpEvent[] = []
   for (const call of [...state.tools.values()]) {
     if (isLiveBackgroundCall(call)) continue
+    // A question the turn ended on: the user's next prompt answers and completes it.
+    if (call.awaitsUserTurn && call.announced && !call.settled) continue
     state.tools.delete(call.callId)
     if (!call.announced || call.settled) continue
     const content = `${ctx.dialect.agentName} ended the turn before this tool call finished.`
@@ -264,10 +239,9 @@ export function settleAcpTurn(state: AcpEventState, ctx: AcpEventContext): AcpEv
 }
 
 /**
- * Session/link going away with background work still preserved (WS31-13):
- * close each preserved card as abandoned — a non-error informational
- * result, never a failure and never an eternal spinner. Idempotent: the
- * preserved calls leave the map, so a second pass emits nothing.
+ * Session or link going away with background work still preserved: close each preserved card as
+ * abandoned, a non-error informational result, never a failure and never an eternal spinner.
+ * Idempotent: the preserved calls leave the map, so a second pass emits nothing.
  */
 export function abandonAcpBackgroundCalls(state: AcpEventState, ctx: AcpEventContext): AcpEvent[] {
   const out: AcpEvent[] = []
@@ -294,8 +268,6 @@ export function abandonAcpBackgroundCalls(state: AcpEventState, ctx: AcpEventCon
   return out
 }
 
-// ── Tool calls ───────────────────────────────────────────────────────────────
-
 type ToolUpdate = Extract<AcpUpdate, { sessionUpdate: 'tool_call' | 'tool_call_update' }>
 
 function toolEvents(update: ToolUpdate, state: AcpEventState, ctx: AcpEventContext): AcpEvent[] {
@@ -316,7 +288,6 @@ function toolEvents(update: ToolUpdate, state: AcpEventState, ctx: AcpEventConte
   return out
 }
 
-/** The live-task payload for a dialect-stamped background call (WS31-11). */
 function backgroundTaskPayload(
   call: AcpToolCall,
   startedAt: number,
@@ -335,11 +306,9 @@ function backgroundTaskPayload(
 }
 
 /**
- * `agent:task-*` lifecycle for a dialect-stamped background call (WS31-11),
- * following the agy precedent: started on announcement, updated when the
- * dialect's label (its progress summary) changes, terminal done/failed
- * with the call. A call that settles in the same update it announces emits
- * started then terminal, in order.
+ * `agent:task-*` lifecycle for a dialect-stamped background call, following the agy precedent:
+ * started on announcement, updated when the dialect's label changes, terminal done or failed with
+ * the call. A call that settles in the same update it announces emits started then terminal.
  */
 function backgroundTaskEvents(
   state: AcpEventState,
@@ -659,8 +628,6 @@ function mcpToolName(call: AcpToolCall): string | undefined {
   return tool ? `mcp__${call.serverName}__${tool}` : undefined
 }
 
-// ── Session info, config ────────────────────────────────────────────────────
-
 function infoEvents(update: InfoUpdate, state: AcpEventState, ctx: AcpEventContext): AcpEvent[] {
   const out: AcpEvent[] = []
   const title = update.title?.trim()
@@ -723,8 +690,6 @@ function toConfigOption(option: SessionConfigOption): AgentConfigOption[] {
     }
   ]
 }
-
-// ── Helpers ─────────────────────────────────────────────────────────────────
 
 function ignore(state: AcpEventState, kind: string): AcpEvent[] {
   state.ignored.set(kind, (state.ignored.get(kind) ?? 0) + 1)
@@ -800,12 +765,9 @@ function str(value: unknown): string | undefined {
 }
 
 /**
- * Undefined-returning record narrow (WS31-16): dialect callers that must
- * tell "absent" from "empty" — `??` fallback chains, presence guards like
- * the workflow `_meta` check — use this instead of the `{}`-returning
- * internal `record` above. Semantics audited at the museChat call sites
- * (shellEnvelope, rawInput fallback, workflow meta, permission command):
- * every one is load-bearing, so both variants stay, named by behavior.
+ * Undefined-returning record narrow: dialect callers that must tell absent from empty (`??`
+ * fallbacks, presence guards like the workflow `_meta` check) use this, not the `{}`-returning
+ * internal `record`.
  */
 export function asRecord(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === 'object' && !Array.isArray(value)

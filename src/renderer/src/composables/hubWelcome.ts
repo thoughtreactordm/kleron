@@ -1,6 +1,5 @@
-// The Hub chat's empty state (WS35-26, spec-hub H37): a greeting tied to the
-// moment and starters that each lead into a Hub tool. The starters ask
-// questions; they never repeat the Spaces column or the inbox as navigation.
+// Empty state of the Hub chat: a greeting tied to the moment and starters that each lead into a
+// Hub tool. Starters ask questions and never repeat the Spaces column or inbox as navigation.
 // `buildHubWelcome` is pure so the copy can be tested; `useHubWelcome` feeds it.
 
 import { computed, type ComputedRef } from 'vue'
@@ -26,13 +25,13 @@ export interface HubWelcome {
 
 export interface HubWelcomeInput {
   now: Date
-  /** No experience mode yet (WS24-5): projects stay locked until one is picked. */
+  /** No experience mode yet: projects stay locked until one is picked. */
   modeUnset: boolean
   /** Every registered space, most recently opened first. */
   spaces: { id: string; name: string; live: boolean }[]
   /** The Needs-you feed across live spaces. */
   needsYou: { spaceId: string; createdAt: number }[]
-  /** The spaces a relaunch brought back (H26). */
+  /** The spaces a relaunch brought back. */
   restoredIds: string[]
 }
 
@@ -63,19 +62,19 @@ function needsYouLine(count: number, onlySpace: string | null): string | null {
 const QUIET_POOL: Omit<HubStarter, 'id'>[] = [
   {
     label: 'What should I pick up next?',
-    icon: 'i-lucide-compass',
+    icon: 'i-tabler-compass',
     prompt:
       "Across my spaces' boards, what should I pick up next? Weigh priority and what's already in progress, and suggest two or three cards."
   },
   {
     label: "What's gone stale?",
-    icon: 'i-lucide-hourglass',
+    icon: 'i-tabler-hourglass',
     prompt:
       "Which cards across my spaces haven't moved in a while? Read the boards and list the ones worth closing, splitting or nudging."
   },
   {
     label: "What's waiting for review?",
-    icon: 'i-lucide-git-pull-request',
+    icon: 'i-tabler-git-pull-request',
     prompt:
       "What's sitting in review across my spaces? Read each board and list the cards in review, oldest first."
   }
@@ -85,14 +84,14 @@ const MODE_STARTERS: HubStarter[] = [
   {
     id: 'choose-mode',
     label: 'Help me choose a mode',
-    icon: 'i-lucide-sparkles',
+    icon: 'i-tabler-sparkles',
     prompt:
       'Help me choose an experience mode. Explain Lite, Nimble and Advanced in a few lines each, then ask me a couple of questions about how I work and recommend one.'
   },
   {
     id: 'what-can-kleron-do',
     label: 'What can Kleron do?',
-    icon: 'i-lucide-circle-help',
+    icon: 'i-tabler-help-circle',
     prompt:
       'Give me a short tour of what Kleron can do: spaces, the chat and agents, the board and the wiki. Keep it brief and ask what I want to try first.'
   }
@@ -102,21 +101,21 @@ const FIRST_PROJECT_STARTERS: HubStarter[] = [
   {
     id: 'first-project',
     label: 'Set up my first project',
-    icon: 'i-lucide-folder-plus',
+    icon: 'i-tabler-folder-plus',
     prompt:
       "Help me set up my first project. Ask what I'm building and where it should live, then create it with kleron_create_project."
   },
   {
     id: 'plan-project',
     label: 'Plan a project',
-    icon: 'i-lucide-map',
+    icon: 'i-tabler-map',
     prompt:
       'Help me plan a new project. Ask me about the idea, then propose a structure and a first set of milestones.'
   },
   {
     id: 'brainstorm',
     label: 'Brainstorm ideas',
-    icon: 'i-lucide-lightbulb',
+    icon: 'i-tabler-bulb',
     prompt:
       'Brainstorm some app or project ideas with me. Start by asking what I’m interested in building.'
   }
@@ -169,7 +168,7 @@ export function buildHubWelcome(input: HubWelcomeInput): HubWelcome {
     starters.push({
       id: 'blocking',
       label: `What's blocking ${blockedSpace.name}?`,
-      icon: 'i-lucide-circle-alert',
+      icon: 'i-tabler-alert-circle',
       prompt: `What's blocking ${blockedSpace.name}? Check its status with kleron_spaces_list and read its board, then tell me what's waiting on me and what's stuck.`
     })
   }
@@ -179,7 +178,7 @@ export function buildHubWelcome(input: HubWelcomeInput): HubWelcome {
   starters.push({
     id: 'catch-up',
     label: `Catch me up on ${recent.name}`,
-    icon: 'i-lucide-history',
+    icon: 'i-tabler-history',
     prompt: `Catch me up on ${recent.name}. Use kleron_spaces_list for its status, then read its board and wiki, and summarise where things stand and what changed recently.`
   })
 
@@ -187,7 +186,7 @@ export function buildHubWelcome(input: HubWelcomeInput): HubWelcome {
     starters.push({
       id: 'every-board',
       label: 'Summarise every board',
-      icon: 'i-lucide-layout-list',
+      icon: 'i-tabler-layout-list',
       prompt:
         "Summarise every board. For each space in kleron_spaces_list, read its board and tell me what's in progress, what's in review and what's stuck."
     })
@@ -197,7 +196,7 @@ export function buildHubWelcome(input: HubWelcomeInput): HubWelcome {
   starters.push({
     id: 'dispatch',
     label: `Send a task to ${target.name}`,
-    icon: 'i-lucide-send',
+    icon: 'i-tabler-send',
     prompt: `I want to send a task to ${target.name}. Ask me what it should do, then dispatch it there with kleron_space_dispatch.`
   })
 

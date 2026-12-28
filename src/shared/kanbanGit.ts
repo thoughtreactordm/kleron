@@ -1,10 +1,5 @@
-// ---------------------------------------------------------------------------
-// Kanban Git & PR helpers (spec-kanban-v2 §4.2, V5, V8, V10)
-// ---------------------------------------------------------------------------
-// Pure, process-agnostic helpers shared by main (WorktreeService) and renderer
-// (kickoff, card metadata UI, manual branch/PR copy actions). Zero Node or
-// browser globals so every function is unit-testable in isolation.
-// ---------------------------------------------------------------------------
+// Pure helpers for Kanban git and PR metadata, shared by main (WorktreeService) and renderer. Zero
+// Node or browser globals, so every function is unit-testable in isolation.
 
 import type { KanbanCard, Workstream } from './kanban'
 
@@ -23,8 +18,8 @@ export interface ParsedPrUrl {
 }
 
 /**
- * Effective external ticket key for a card: the card's own `ticketKey` wins
- * over its workstream's `ticketKey` (spec-kanban-v2 V8).
+ * Effective external ticket key for a card: the card's own `ticketKey` wins over its workstream's
+ * `ticketKey`.
  */
 export function effectiveTicketKey(
   card: Pick<KanbanCard, 'ticketKey'>,
@@ -84,12 +79,9 @@ export function sanitizeGitBranchName(raw: string): string {
 }
 
 /**
- * Suggest a git branch name for a Kanban card (spec-kanban-v2 §4.2, V8):
- * - With a ticket key (card or workstream): `<type>/<KEY>-<slug>`
- *   (e.g. `feat/PROJ-123-add-pagination`).
- * - Without a ticket key, assigned to a workstream: `<workstream-tag-lower>/<slug>`
- *   (e.g. `ws50/add-pagination`).
- * - Fallback without either: `<type>/<slug>`.
+ * Suggest a git branch name for a card: with a ticket key (card or workstream)
+ * `<type>/<KEY>-<slug>`, e.g. `feat/PROJ-123-add-pagination`; without one but in a workstream
+ * `<workstream-tag-lower>/<slug>`, e.g. `ws50/add-pagination`; otherwise `<type>/<slug>`.
  */
 export function suggestCardBranchName(
   card: Pick<KanbanCard, 'title' | 'ticketKey' | 'workstream'>,
@@ -112,8 +104,8 @@ export function suggestCardBranchName(
 }
 
 /**
- * Format PR title and footer for a card so Jira/Linear's native GitHub/GitLab
- * integrations auto-link the PR with zero outward tracker API calls (V8, V15).
+ * Format PR title and footer for a card so Jira/Linear's native GitHub/GitLab integrations
+ * auto-link the PR with zero outward tracker API calls.
  */
 export function formatCardPrMeta(
   card: Pick<KanbanCard, 'title' | 'ticketKey'>,
@@ -183,13 +175,10 @@ export function parsePrUrl(raw: string): ParsedPrUrl | null {
 }
 
 /**
- * Short human-readable label for a clickable PR pill:
- * - GitHub (`/pull/412`) → `#412`
- * - GitLab (`/-/merge_requests/42` or `/merge_requests/42`) → `!42`
- * - Bitbucket (`/pull-requests/9`) → `#9`
- * - Azure DevOps (`/pullrequest/12`) → `#12`
- * - Generic valid http(s) URL → hostname without leading `www.`
- * - Malformed / non-http(s) fallback → `'PR'`
+ * Short label for a clickable PR pill: GitHub `/pull/412` gives `#412`, GitLab
+ * `/-/merge_requests/42` or `/merge_requests/42` gives `!42`, Bitbucket `/pull-requests/9` gives
+ * `#9`, Azure DevOps `/pullrequest/12` gives `#12`. Other http(s) URLs show the hostname without
+ * `www.`; malformed or non-http(s) input gives `PR`.
  */
 export function prPillLabel(raw: string): string {
   const trimmed = raw.trim()

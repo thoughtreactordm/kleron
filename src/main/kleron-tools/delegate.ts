@@ -1,4 +1,4 @@
-// delegate.ts — kleron_delegate_* tools (gated by agents.delegator.enabled).
+// kleron_delegate_* tools, gated by `agents.delegator.enabled`.
 
 import { homedir } from 'os'
 import { z } from 'zod'
@@ -11,6 +11,7 @@ import {
   type DelegateResolution
 } from '../services/delegate'
 import { isAwaitTimeout } from '../services/delegate/DelegateJobService'
+import { earlierJobsLine, summarizeJobs } from '../services/delegate/jobSummary'
 import { TASK_CLASSES, TIERS } from '../../shared/delegate/route'
 import {
   normalizeOllamaRuntimeOptions,
@@ -18,23 +19,26 @@ import {
 } from '../../shared/ollamaRuntime'
 import { toolRoot, textResult, errMessage, defineTool, type KleronToolContext } from './core'
 import { gateDelegator, gateRoutePreview } from './gate'
-
-// ── Delegator tools (gated by agents.delegator.enabled) ──────────────────────
+import { lostJobs, summarizeLost, unknownJob } from './lostJobs'
 
 /**
- * Where a session's delegate reads and writes: confined to the session's
- * working directory (its worktree, when it has one), with wiki reads and the
- * route log against its project. Frozen when the job is made: a queued job or
- * a retry may run after the user switched spaces, and must still read the
- * space it was asked from (WS35-11). Empty only with no project at all.
- *
- * The home directory is what a session falls back to when its folder is
- * missing (`resolveAgentCwd`), so it never counts as the session's folder.
+ * The session's cwd confines what the delegate reads and writes. Frozen when the job is made, so a
+ * queued job or retry still reads the space it was asked from. The home directory never counts as
+ * the folder: it is the fallback when the session's folder is missing (`resolveAgentCwd`).
  */
 function delegateRoots(ctx: KleronToolContext): { cwd?: string; projectRoot?: string } {
   const root = toolRoot(ctx)
   if (!root) return {}
   return { cwd: ctx.cwd && ctx.cwd !== homedir() ? ctx.cwd : root, projectRoot: root }
+}
+
+/**
+ * What a new session hears once about jobs from before it. It is a field, not a
+ * nudge block, because the chat parses these replies as JSON.
+ */
+function earlierJobs(ctx: KleronToolContext): { earlierJobs?: string } {
+  const line = earlierJobsLine(delegateJobService.takeEarlierJobs(ctx.conversationId))
+  return line ? { earlierJobs: line } : {}
 }
 
 const DELEGATE_DESCRIPTION =
@@ -173,17 +177,18 @@ export const delegate = defineTool({
       ? normalizeOllamaRuntimeOptions(args.runtime)
       : undefined
     const writable = args.needs?.includes('write') === true
-    // The caller's class wins. A write job with none takes the class the router
-    // gave it, so its think level follows the task. A read-only job keeps the
-    // read-digest default: the router classes many plain questions as reasoning,
-    // and a small local model at high thinking stalls on them.
+    // The caller's class wins. A write job with none takes the router's class, so its think level
+    // follows the task. A read-only job keeps the read-digest default: the router classes many
+    // plain questions as reasoning, and a small local model at high thinking stalls on them.
     const taskClass = args.taskClass ?? (writable ? resolved.route?.profile?.taskClass : undefined)
+    const { prompt, ...call } = args
     const jobId = delegateJobService.start({
       conversationId: ctx.conversationId,
       emit: ctx.emit,
       requestDecision: ctx.requestDecision,
       model,
-      prompt: args.prompt,
+      prompt,
+      call,
       files: args.files,
       wikiDocs: args.wikiDocs,
       timeoutSeconds: args.timeoutSeconds,
@@ -195,7 +200,7 @@ export const delegate = defineTool({
       ...(resolved.route && { route: resolved.route }),
       ...(resolved.escalation && { escalation: resolved.escalation })
     })
-    return textResult(JSON.stringify({ jobId, model, status: 'started' }))
+    return textResult(JSON.stringify({ jobId, model, status: 'started', ...earlierJobs(ctx) }))
   }
 })
 
@@ -235,7 +240,8 @@ export const delegateAwait = defineTool({
         JSON.stringify({
           jobId: args.jobId,
           success: false,
-          error: `No delegate job "${args.jobId}" for this conversation.`
+          ...unknownJob(ctx.conversationId, args.jobId),
+          ...earlierJobs(ctx)
         })
       )
     }
@@ -250,28 +256,50 @@ export const delegateAwait = defineTool({
           elapsedMs: result.durationMs,
           note:
             `Still ${result.status}; nothing has failed. Call kleron_delegate_await again ` +
-            'with this jobId to keep waiting, or kleron_delegate_status to peek.'
+            'with this jobId to keep waiting, or kleron_delegate_status to peek.',
+          ...earlierJobs(ctx)
         })
       )
     }
-    // Rename `text` → `result` for the tool surface (design Q3); drop internals.
+    // Renames `text` to `result` for the tool surface and drops internals.
     const { text, ...rest } = result
     // The jobId rides every reply, so a caller awaiting several jobs can tell them apart.
-    return textResult(JSON.stringify({ jobId: args.jobId, ...rest, result: text }))
+    return textResult(
+      JSON.stringify({ jobId: args.jobId, ...rest, result: text, ...earlierJobs(ctx) })
+    )
   }
 })
 
 export const delegateStatus = defineTool({
   name: 'kleron_delegate_status',
   description:
-    'Peek at delegate jobs without blocking: pass a jobId for one job, or omit it to list all ' +
-    "of this conversation's jobs (queued/running/done/failed).",
+    'Peek at delegate jobs without blocking: pass a jobId for one job, or omit it for a summary ' +
+    "of this conversation's jobs: counts, every unfinished job, recent failures, and the ids of " +
+    'done jobs (dlg-ab12-1..3 means 1, 2 and 3). unreadDone ids have a result you have not ' +
+    'collected: get each with kleron_delegate_await. Jobs keep running when a session ends, so ' +
+    'ids from before a restart of the session still work. lost ids ended when Kleron closed and ' +
+    'have no result; lostRunAgainAs gives the new id of those the user ran again.',
   inputSchema: {
-    jobId: z.string().optional().describe('A specific jobId, or omit to list all jobs')
+    jobId: z.string().optional().describe('A specific jobId, or omit for the summary'),
+    all: z.boolean().optional().describe('Without a jobId: list every job in full instead')
   },
   gate: gateDelegator,
   async handler(args, ctx) {
-    return textResult(JSON.stringify(delegateJobService.status(ctx.conversationId, args.jobId)))
+    const jobs = delegateJobService.status(ctx.conversationId, args.jobId)
+    // The summary already says everything the line would.
+    if (Array.isArray(jobs)) {
+      delegateJobService.takeEarlierJobs(ctx.conversationId)
+      const lost = lostJobs(ctx.conversationId)
+      const reply = args.all
+        ? [...jobs, ...lost]
+        : { ...summarizeJobs(jobs), ...summarizeLost(lost) }
+      return textResult(JSON.stringify(reply))
+    }
+    const reply = jobs ?? {
+      jobId: args.jobId,
+      ...unknownJob(ctx.conversationId, args.jobId ?? '')
+    }
+    return textResult(JSON.stringify({ ...reply, ...earlierJobs(ctx) }))
   }
 })
 
@@ -288,14 +316,20 @@ export const delegateCancel = defineTool({
   gate: gateDelegator,
   async handler(args, ctx) {
     if (!args.jobId) {
-      return textResult(JSON.stringify(delegateJobService.cancelAll(ctx.conversationId)))
+      return textResult(
+        JSON.stringify(
+          delegateJobService.cancelAll(ctx.conversationId, 'all', 'Cancelled by the agent.')
+        )
+      )
     }
     const job = delegateJobService.status(ctx.conversationId, args.jobId)
     if (!job || Array.isArray(job)) {
       return textResult(`No delegate job "${args.jobId}" for this conversation.`, true)
     }
     const finished = job.status === 'done' || job.status === 'failed'
-    if (!finished) delegateJobService.cancel(ctx.conversationId, args.jobId)
+    if (!finished) {
+      delegateJobService.cancel(ctx.conversationId, args.jobId, 'Cancelled by the agent.')
+    }
     return textResult(
       JSON.stringify({
         cancelled: finished ? [] : [args.jobId],

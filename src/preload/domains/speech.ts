@@ -8,7 +8,7 @@ import type {
 } from '@shared/speech/types'
 
 export const speechApi = {
-  // Speech IPC (SPEECH-P1) — main-process providers only (system runs renderer-side)
+  // Speech IPC: main-process providers only (system runs renderer-side).
   speechSynthesize: (
     id: string,
     provider: SpeechTtsProvider,

@@ -4,13 +4,13 @@
   >
     <div class="flex min-w-0 flex-wrap items-center gap-2">
       <UIcon
-        name="i-lucide-wrench"
+        name="i-tabler-tool"
         class="size-4 shrink-0 text-primary"
       />
       <span class="type-item-title text-highlighted">Fix #{{ origin.issueNumber }}</span>
       <UBadge
         :label="origin.branch"
-        icon="i-lucide-git-branch"
+        icon="i-tabler-git-branch"
         color="neutral"
         variant="subtle"
         size="sm"
@@ -31,7 +31,7 @@
     <div class="flex shrink-0 flex-wrap items-center gap-1.5">
       <UButton
         v-if="draftPrUrl"
-        icon="i-lucide-external-link"
+        icon="i-tabler-external-link"
         label="Open Draft PR"
         size="xs"
         color="success"
@@ -40,7 +40,7 @@
       />
 
       <UButton
-        icon="i-lucide-git-pull-request-draft"
+        icon="i-tabler-git-pull-request-draft"
         :label="draftPrUrl ? 'Review Diff' : 'Review Diff & Draft PR'"
         size="xs"
         color="primary"
@@ -52,7 +52,7 @@
       <UPopover v-model:open="confirmRemoveOpen">
         <UTooltip text="Remove diagnosis workspace from disk">
           <UButton
-            icon="i-lucide-trash-2"
+            icon="i-tabler-trash"
             aria-label="Remove diagnosis workspace"
             size="xs"
             color="neutral"
@@ -139,7 +139,7 @@ async function removeWorkspace(): Promise<void> {
     toast.add({
       title: 'Diagnosis workspace removed',
       description: props.origin.workspacePath,
-      icon: 'i-lucide-check'
+      icon: 'i-tabler-check'
     })
   } catch (error) {
     notifyError({

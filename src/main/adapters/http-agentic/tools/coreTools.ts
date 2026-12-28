@@ -1,28 +1,26 @@
-// tools/coreTools.ts — the Kleron-owned core agentic tools (read_file,
-// write_file, edit_file, list_dir, bash), cwd-scoped and — for the mutating /
-// executing ones — permission-gated by the session via the
-// KleronMcpInteractionBroker. These are what make a tool-capable model an agent
-// (Q5). The Kleron MCP tool family (kanban/wiki/…) layers on in card 5.
-//
-// Each tool declares its JSON-Schema `parameters` (the source of truth the
-// catalog renders into the provider's native `tools[]`), whether it `mutating`s
-// the workspace (→ permission gate), and which rich-UI surface its invocation
-// maps to (`file-edit` → diff card, `shell-cmd` → shell card). Implementations
-// are pure executors: given a resolved cwd + parsed input they do the work and
-// return the result text (or throw, which the dispatcher turns into an error
-// result the model sees).
+// Core agentic tools (read_file, write_file, edit_file, list_dir, bash), cwd-scoped; mutating or
+// executing ones are permission-gated through the KleronMcpInteractionBroker. Executors are pure:
+// they return result text, and a throw becomes an error result the model sees.
 
 import { promises as fs } from 'fs'
 import { spawn } from '../../../platform/process'
 import { join, relative, resolve, sep } from 'path'
-import { isReadableWithinRoot, isRealPathWithinRoot } from '../../../util/pathConfinement'
+import {
+  isReadableWithinRoot,
+  isRealPathWithinRoot,
+  isWithinProjectRoot
+} from '../../../util/pathConfinement'
+import { recordAgentOom, wrapAgentSpawn } from '../../../platform/agentContainment'
+import { formatMemoryLimit } from '../../../../shared/agentMemory'
 
 export type { ToolResult, ToolResultImage } from '../../../kleron-tools/toolResult'
 
 /** Resolved context the session threads into every tool execution. */
 export interface ToolExecContext {
-  /** Project root every path is resolved against and confined to. */
+  /** Project root every path is resolved against and, with `extraRoots`, confined to. */
   cwd: string
+  /** The workspace's other folders, reachable by absolute path. */
+  extraRoots?: readonly string[]
   /** Aborted when the turn is interrupted — kills in-flight bash. */
   signal: AbortSignal
   /** Extra env merged over `process.env` for `bash` (e.g. the delegate's npx guard). */
@@ -61,20 +59,18 @@ function requireString(input: Record<string, unknown>, key: string): string {
 }
 
 /**
- * Resolve a model-supplied path against the project cwd and confine it there —
- * an absolute path or `../` escape outside the root is rejected. Returns the
- * absolute path on success.
- *
- * Writes must also stay inside once symlinks and junctions are resolved, so a
- * link in the project cannot carry a write out of it. Reads pass on either
- * check: a worktree's junctioned `node_modules` stays readable, and so does a
- * macOS `/private/var` alias of the root.
+ * Confines a model-supplied path to the session's roots after resolving it against cwd. Writes
+ * must stay inside once symlinks and junctions resolve; reads pass either check, so a worktree's
+ * junctioned node_modules and a macOS /private/var alias stay readable.
  */
-function resolveInCwd(cwd: string, rawPath: string, access: 'read' | 'write' = 'read'): string {
+function resolveInRoots(
+  { cwd, extraRoots = [] }: Pick<ToolExecContext, 'cwd' | 'extraRoots'>,
+  rawPath: string,
+  access: 'read' | 'write' = 'read'
+): string {
   const abs = resolve(cwd, rawPath)
-  const inside =
-    access === 'write' ? isRealPathWithinRoot(cwd, abs) : isReadableWithinRoot(cwd, abs)
-  if (!inside) {
+  const isInside = access === 'write' ? isRealPathWithinRoot : isReadableWithinRoot
+  if (![cwd, ...extraRoots].some((root) => isInside(root, abs))) {
     throw new Error(`path escapes the project directory: ${rawPath}`)
   }
   return abs
@@ -94,30 +90,28 @@ const readFile: CoreTool = {
     required: ['path']
   },
   async execute(input, ctx) {
-    const abs = resolveInCwd(ctx.cwd, requireString(input, 'path'))
+    const abs = resolveInRoots(ctx, requireString(input, 'path'))
     const content = await fs.readFile(abs, 'utf8')
     return content.length === 0 ? '(empty file)' : truncate(content, MAX_READ_BYTES)
   }
 }
 
 /**
- * Attach a pre-write snapshot for inline diff slices. Sets `before_content` to
- * the existing UTF-8 body, or `null` when the file is new / unreadable.
- * Safe to call before the file-edit StreamEvent is emitted (session does this
- * so the renderer can show a true before/after without a second round-trip).
+ * Sets `before_content` to the existing UTF-8 body, or null when the file is new or unreadable, so
+ * the renderer can show a before/after diff before the file-edit event is emitted.
  */
 export async function attachWriteFileBeforeSnapshot(
   input: Record<string, unknown>,
-  cwd: string
+  ctx: Pick<ToolExecContext, 'cwd' | 'extraRoots'>
 ): Promise<Record<string, unknown>> {
   const rawPath = typeof input.path === 'string' ? input.path : ''
   if (!rawPath) return { ...input, before_content: null }
   try {
-    const abs = resolveInCwd(cwd, rawPath)
+    const abs = resolveInRoots(ctx, rawPath)
     const before = await fs.readFile(abs, 'utf8')
     return { ...input, before_content: before }
   } catch {
-    // the file doesn't exist yet (a new file) or is out of the cwd: no before-content for the diff
+    // the file doesn't exist yet (a new file) or is outside the roots: no before-content for the diff
     return { ...input, before_content: null }
   }
 }
@@ -139,7 +133,7 @@ const writeFile: CoreTool = {
   },
   async execute(input, ctx) {
     const rawPath = requireString(input, 'path')
-    const abs = resolveInCwd(ctx.cwd, rawPath, 'write')
+    const abs = resolveInRoots(ctx, rawPath, 'write')
     const content = typeof input.content === 'string' ? input.content : ''
     await fs.mkdir(resolve(abs, '..'), { recursive: true })
     await fs.writeFile(abs, content, 'utf8')
@@ -170,7 +164,7 @@ const editFile: CoreTool = {
   },
   async execute(input, ctx) {
     const rawPath = requireString(input, 'path')
-    const abs = resolveInCwd(ctx.cwd, rawPath, 'write')
+    const abs = resolveInRoots(ctx, rawPath, 'write')
     const oldString = requireString(input, 'old_string')
     const newString = typeof input.new_string === 'string' ? input.new_string : ''
     const replaceAll = input.replace_all === true
@@ -208,7 +202,7 @@ const listDir: CoreTool = {
   },
   async execute(input, ctx) {
     const rawPath = typeof input.path === 'string' && input.path ? input.path : '.'
-    const abs = resolveInCwd(ctx.cwd, rawPath)
+    const abs = resolveInRoots(ctx, rawPath)
     const entries = await fs.readdir(abs, { withFileTypes: true })
     if (entries.length === 0) return '(empty directory)'
     return entries
@@ -279,7 +273,7 @@ const grep: CoreTool = {
     const nameFilter =
       typeof input.glob === 'string' && input.glob ? globToRegExp(input.glob) : null
     const rawRoot = typeof input.path === 'string' && input.path ? input.path : '.'
-    const root = resolveInCwd(ctx.cwd, rawRoot)
+    const root = resolveInRoots(ctx, rawRoot)
 
     const matches: string[] = []
     let filesScanned = 0
@@ -306,8 +300,10 @@ const grep: CoreTool = {
       }
       if (content.includes('\0')) return // skip binary
       // Workspace-relative with forward slashes on every platform, as paths are
-      // everywhere else the model sees them; the path tools accept either.
-      const rel = relative(ctx.cwd, abs).replace(/\\/g, '/')
+      // everywhere else the model sees them; the path tools accept either. A
+      // sibling folder's files keep their absolute path.
+      const shown = isWithinProjectRoot(ctx.cwd, abs) ? relative(ctx.cwd, abs) : abs
+      const rel = shown.replace(/\\/g, '/')
       const lines = content.split('\n')
       for (let i = 0; i < lines.length; i++) {
         if (matches.length >= GREP_MAX_MATCHES) {
@@ -380,13 +376,24 @@ const bash: CoreTool = {
         reject(new Error('aborted'))
         return
       }
-      const child = spawn(command, {
-        cwd: ctx.cwd,
-        shell: true,
-        ...(ctx.env && { env: { ...process.env, ...ctx.env } }),
-        signal: ctx.signal,
-        timeout: timeoutMs
-      })
+      const wrapped =
+        process.platform === 'linux'
+          ? wrapAgentSpawn({ command: '/bin/sh', args: ['-c', command] }, { role: 'http-tool' })
+          : null
+      const child = wrapped?.scope
+        ? spawn(wrapped.command, wrapped.args, {
+            cwd: ctx.cwd,
+            ...(ctx.env && { env: { ...process.env, ...ctx.env } }),
+            signal: ctx.signal,
+            timeout: timeoutMs
+          })
+        : spawn(command, {
+            cwd: ctx.cwd,
+            shell: true,
+            ...(ctx.env && { env: { ...process.env, ...ctx.env } }),
+            signal: ctx.signal,
+            timeout: timeoutMs
+          })
       let output = ''
       const collect = (chunk: Buffer): void => {
         if (output.length < MAX_OUTPUT_BYTES) output += chunk.toString('utf8')
@@ -400,13 +407,39 @@ const bash: CoreTool = {
         resolvePromise(truncate(`${output}\n[command ${reason}]`.trim(), MAX_OUTPUT_BYTES))
       })
       child.on('close', (code, sig) => {
-        const status = sig ? `signal ${sig}` : `exit code ${code ?? 0}`
         const body = output.trim() || '(no output)'
-        resolvePromise(truncate(`${body}\n[${status}]`, MAX_OUTPUT_BYTES))
+        const finish = (status: string): void => {
+          resolvePromise(truncate(`${body}\n[${status}]`, MAX_OUTPUT_BYTES))
+        }
+        if (wrapped?.scope && (sig || (code ?? 0) !== 0)) {
+          void wrapped.scope
+            .inspectExit({ code, signal: sig })
+            .then((oom) => {
+              if (oom.oomKilled) {
+                recordAgentOom({
+                  role: 'http-tool',
+                  unitName: oom.unitName,
+                  memoryLimitBytes: oom.memoryLimitBytes,
+                  memoryPeakBytes: oom.memoryPeakBytes
+                })
+                finish(
+                  `oom-kill: exceeded Kleron's ${formatMemoryLimit(oom.memoryLimitBytes)} agent memory limit`
+                )
+                return
+              }
+              finish(sig ? `signal ${sig}` : `exit code ${code ?? 0}`)
+            })
+            .catch(() => {
+              // scope inspection failed: report raw signal/exit code
+              finish(sig ? `signal ${sig}` : `exit code ${code ?? 0}`)
+            })
+          return
+        }
+        finish(sig ? `signal ${sig}` : `exit code ${code ?? 0}`)
       })
     })
   }
 }
 
-/** The core tool set, in catalog order. Card 5 appends the Kleron MCP tools. */
+/** The core tool set, in catalog order. */
 export const CORE_TOOLS: CoreTool[] = [readFile, writeFile, editFile, listDir, grep, bash]

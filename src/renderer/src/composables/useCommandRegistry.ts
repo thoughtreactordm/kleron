@@ -15,10 +15,9 @@ export type RegisterableCommand = CommandSeed & { shortcut?: string }
 let _commands: Ref<Command[]> | null = null
 let _resolve: ((action: ShortcutAction) => string) | null = null
 
-// Bindings owned by a subsystem rather than by `settings.shortcuts` — editor
-// commands carry their own CodeMirror keybinding, for instance. Held separately
-// so the shortcut refresh below can restore them instead of blanking them out
-// every time the user's shortcut settings change.
+// Bindings owned by a subsystem rather than by `settings.shortcuts`, such as an editor's
+// CodeMirror keybinding. Held separately so the refresh restores them instead of blanking them
+// whenever shortcut settings change.
 const _staticShortcuts = new Map<string, string>()
 
 function shortcutFor(id: string): string | undefined {
@@ -84,12 +83,9 @@ export function useCommandRegistry(): {
   }
 
   /**
-   * Add a new command at runtime (not from the menu schema).
-   * If a command with the same id already exists, its action is updated.
-   *
-   * A `shortcut` on the seed is a subsystem-owned binding (an editor keymap
-   * entry, say) used as the display hint when the command has no entry in
-   * `COMMAND_SHORTCUT_MAP` for the user to rebind.
+   * Add a command at runtime, or update the action of an existing command with the same id. A
+   * `shortcut` on the seed is a subsystem-owned binding, shown as the display hint when the
+   * command has no `COMMAND_SHORTCUT_MAP` entry the user can rebind.
    */
   function registerCommand(seed: RegisterableCommand, action: () => void): void {
     const { shortcut: staticShortcut, ...rest } = seed

@@ -18,7 +18,7 @@
           aria-hidden="true"
         >
           <UIcon
-            name="i-lucide-bot"
+            name="i-tabler-robot"
             class="size-3.5 text-(--tool-hue)"
             :class="{ 'motion-safe:animate-pulse': isRunning }"
           />
@@ -32,6 +32,18 @@
       </div>
 
       <div class="flex shrink-0 items-center gap-1.5">
+        <UTooltip
+          v-if="props.firstRun"
+          :text="firstRunText"
+        >
+          <UBadge
+            label="Rerun"
+            icon="i-tabler-refresh"
+            size="sm"
+            variant="subtle"
+            color="neutral"
+          />
+        </UTooltip>
         <DelegateRouteBadge
           v-if="props.task?.route"
           :route="props.task.route"
@@ -42,7 +54,6 @@
           size="sm"
           variant="subtle"
           color="neutral"
-          class="font-mono"
         />
         <UBadge
           v-if="costLabel"
@@ -50,11 +61,11 @@
           size="sm"
           variant="subtle"
           color="neutral"
-          class="font-mono tabular-nums"
+          class="tabular-nums"
         />
         <span
           v-if="durationLabel"
-          class="font-mono text-xs tabular-nums text-dimmed"
+          class="text-xs tabular-nums text-dimmed"
           >{{ durationLabel }}</span
         >
         <UBadge
@@ -63,11 +74,7 @@
           size="sm"
           variant="subtle"
           :leading-icon="
-            isRunning
-              ? 'i-lucide-loader-circle'
-              : status === 'queued'
-                ? 'i-lucide-clock'
-                : undefined
+            isRunning ? 'i-tabler-loader-2' : status === 'queued' ? 'i-tabler-clock' : undefined
           "
           :ui="isRunning ? { leadingIcon: 'animate-spin' } : undefined"
         />
@@ -81,7 +88,7 @@
           size="xs"
           variant="ghost"
           color="neutral"
-          icon="i-lucide-panel-bottom-open"
+          icon="i-tabler-layout-bottombar-expand"
           label="Inspect"
           aria-label="Open in drawer"
           @click.stop="openInDrawer"
@@ -89,14 +96,13 @@
           @keydown.space.stop.prevent="openInDrawer"
         />
         <UIcon
-          name="i-lucide-chevron-down"
+          name="i-tabler-chevron-down"
           class="size-3.5 text-muted transition-transform"
           :class="{ 'rotate-180': isOpen }"
         />
       </div>
     </div>
 
-    <!-- Always-visible reply / activity preview strip -->
     <div
       v-if="hasPreview"
       class="border-t border-muted px-2.5 py-1.5"
@@ -113,7 +119,7 @@
       >
         <div class="flex min-w-0 items-center gap-1.5">
           <UIcon
-            name="i-lucide-wrench"
+            name="i-tabler-tool"
             class="size-3.5 shrink-0 text-muted"
           />
           <span class="shrink-0">{{ progress.lastTool.name }}</span>
@@ -141,7 +147,7 @@
         class="flex items-center gap-1.5 truncate text-xs text-muted"
       >
         <UIcon
-          name="i-lucide-corner-down-right"
+          name="i-tabler-corner-down-right"
           class="size-3.5 shrink-0 text-muted"
         />
         <span class="truncate">{{ latestStepSummary }}</span>
@@ -173,6 +179,40 @@
     </div>
 
     <div
+      v-if="lostText || offersRerun"
+      class="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-muted px-2.5 py-1.5"
+    >
+      <RunAgainConfirm
+        v-if="confirmingRerun"
+        :count="1"
+        :started="1"
+        label="Run again"
+        @cancel="cancelRerun"
+        @confirm="runAgain"
+      />
+      <template v-else>
+        <p
+          v-if="lostText"
+          class="min-w-0 text-xs text-muted"
+        >
+          {{ lostText }}
+        </p>
+        <UButton
+          v-if="offersRerun"
+          ref="rerunButton"
+          class="ms-auto"
+          label="Run again"
+          icon="i-tabler-refresh"
+          size="xs"
+          color="neutral"
+          variant="soft"
+          :loading="rerunning"
+          @click="onRunAgainClick"
+        />
+      </template>
+    </div>
+
+    <div
       v-if="isOpen"
       class="chat-card-body"
     >
@@ -187,31 +227,34 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
+import RunAgainConfirm from './RunAgainConfirm.vue'
 import SubagentDetail from './SubagentDetail.vue'
 import DelegateRouteBadge from './DelegateRouteBadge.vue'
 import { renderMarkdown } from '@renderer/utils/markdown'
 import { useChatConversation } from '@renderer/composables/useChatConversation'
 import { useChatStore } from '@renderer/stores/chat'
-import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
+import { canRunAgain, useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
 import { useSettingsStore } from '@renderer/stores/settings'
-import { cleanSubagentTitle, useSubagentStatus } from '@renderer/composables/useSubagentStatus'
+import {
+  LOST_DELEGATE_TEXT,
+  cleanSubagentTitle,
+  useSubagentStatus
+} from '@renderer/composables/useSubagentStatus'
 import type { DelegateAwaitResult } from '@renderer/composables/useMessageSegments'
 import { subagentProgress, type SubagentSpec } from '@renderer/composables/useSubagentSpecs'
 import type { BackgroundTask, SubagentStep } from '@shared/streamEvents'
 
 /**
- * Renders one spawned subagent — a Claude native `Agent`/`Task` child, an
- * Antigravity `invoke_subagent` child, or a `kleron_delegate` job — as an
- * expandable card: prompt the parent gave it, live status/duration, its own
- * activity, and its final result. `task` is the correlated live/retained
- * `BackgroundTask` from the background-tasks store when available; `spec` is
- * always available (parsed straight from the persisted tool-use input), so a
- * reload that lost the live task still shows what was asked, tagged "untracked".
+ * Expandable card for one spawned subagent (Claude Agent/Task, Antigravity invoke_subagent,
+ * kleron_delegate). `spec` comes from the persisted tool-use input, so a reload still shows the
+ * ask (tagged untracked); `task` is the live or retained BackgroundTask when found.
  */
 const props = defineProps<{
   spec: SubagentSpec
   task?: BackgroundTask
+  /** The job the agent started, when `task` is a later run of it. */
+  firstRun?: BackgroundTask
   steps?: SubagentStep[]
   awaitResult?: DelegateAwaitResult
 }>()
@@ -303,6 +346,46 @@ const hasPreview = computed(
     (status.value === 'untracked' && !!untrackedPreviewLine.value)
 )
 
+const lostText = computed(() => props.task?.lostWhile && LOST_DELEGATE_TEXT[props.task.lostWhile])
+const firstRunText = computed(() => {
+  const lost = props.firstRun?.lostWhile
+  return lost ? `First run: ${LOST_DELEGATE_TEXT[lost]}` : 'The first run failed.'
+})
+
+const offersRerun = computed(
+  () => canRunAgain(props.task) && !chatStore.isReadOnlyFor(conversationId.value)
+)
+const rerunning = ref(false)
+const confirmingRerun = ref(false)
+const rerunButton = useTemplateRef<{ $el: HTMLElement }>('rerunButton')
+watch([() => props.task?.id, offersRerun], () => {
+  confirmingRerun.value = false
+})
+function onRunAgainClick(): void {
+  const convId = conversationId.value
+  const taskId = props.task?.id
+  if (!convId || !taskId || rerunning.value) return
+  if (backgroundTasksStore.rerunPlan(convId, [taskId]).started > 0) {
+    confirmingRerun.value = true
+    return
+  }
+  void runAgain()
+}
+/** The button comes back when the question goes, so the keyboard focus returns to it. */
+function cancelRerun(): void {
+  confirmingRerun.value = false
+  void nextTick(() => rerunButton.value?.$el.focus())
+}
+async function runAgain(): Promise<void> {
+  const convId = conversationId.value
+  const taskId = props.task?.id
+  if (!convId || !taskId || rerunning.value) return
+  rerunning.value = true
+  confirmingRerun.value = false
+  await backgroundTasksStore.runAgain(convId, [taskId], { skipConfirm: true })
+  rerunning.value = false
+}
+
 function openInDrawer(): void {
   const convId = conversationId.value
   const taskId = props.task?.id
@@ -311,10 +394,9 @@ function openInDrawer(): void {
   }
 }
 
-// Settings → Chat → "Expand Subagents by Default" owns the starting state AND
-// whether a card pops open when its subagent starts running. With it off, a
-// card the user collapsed mid-run must stay collapsed — the old unconditional
-// auto-open on `running` re-expanded every card as siblings came alive.
+// Settings → Chat → "Expand Subagents by Default" sets the starting state and whether a card opens
+// when its subagent starts running. With it off, a card the user collapsed mid-run stays
+// collapsed.
 const settingsStore = useSettingsStore()
 const expandByDefault = settingsStore.get('chat.subagents.expandByDefault') as boolean
 const isOpen = ref(expandByDefault)
@@ -330,11 +412,8 @@ function toggleOpen(): void {
   isOpen.value = !isOpen.value
 }
 
-// Command palette "Expand/Collapse all subagents" for the focused chat — see
-// `chat:expand-all-subagents` / `chat:collapse-all-subagents` in
-// useAgentCommands.ts. The store bumps a per-conversation nonce so this fires
-// even when `expanded` repeats (e.g. collapse, collapse again); after it
-// fires, a manual click on this card's own header is honoured as usual.
+// The store bumps a per-conversation nonce so this fires even when `expanded` repeats (collapse,
+// then collapse again). A manual click on the card's header still works after it fires.
 const backgroundTasksStore = useBackgroundTasksStore()
 watch(
   () => backgroundTasksStore.subagentExpandSignal(conversationId.value)?.nonce,

@@ -1,9 +1,7 @@
 <template>
-  <!-- The squad's tiles (spec-familiar-squad R24): down the Spaces strip, or
-       across the foot of the Hub's Spaces column, so a Familiar stays one
-       click away however the column is folded. Nothing renders while the squad
-       is off or every Familiar is switched off; the default slot (a divider, a
-       heading) renders only with the tiles. -->
+  <!-- The squad's tiles, down the Spaces strip or across the foot of the Hub's Spaces column, so a
+       Familiar stays one click away. Nothing renders while the squad is off or every Familiar is
+       switched off. The default slot renders only with the tiles. -->
   <div
     v-if="squadOn && onFamiliars.length"
     class="flex flex-col gap-1.5"
@@ -16,14 +14,14 @@
       aria-label="Familiars"
       role="group"
     >
-      <!-- A squad pause shows here; clicking it resumes (U18). -->
+      <!-- A squad pause shows here; clicking it resumes. -->
       <UTooltip
         v-if="squadStatus.summary?.paused"
         text="Squad paused · click to resume"
         :content="{ side: horizontal ? 'top' : 'right' }"
       >
         <UButton
-          icon="i-lucide-pause"
+          icon="i-tabler-player-pause"
           size="xs"
           color="warning"
           variant="soft"

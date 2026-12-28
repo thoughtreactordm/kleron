@@ -16,13 +16,19 @@ import type { BackgroundTask } from '@shared/streamEvents'
 import type { DelegateAwaitResult } from './useMessageSegments'
 
 /** `untracked` = no live or persisted task, only the prompt parsed from the tool input. */
-export type SubagentStatus = BackgroundTask['status'] | 'untracked'
+export type SubagentStatus = BackgroundTask['status'] | 'cancelled' | 'untracked'
+
+/** The status to show: a job someone stopped did not fail. */
+export function subagentStatus(task: BackgroundTask): SubagentStatus {
+  return task.status === 'failed' && task.cancelled ? 'cancelled' : task.status
+}
 
 export const SUBAGENT_STATUS_LABELS: Record<SubagentStatus, string> = {
   queued: 'Queued',
   running: 'Running',
   done: 'Done',
   failed: 'Failed',
+  cancelled: 'Cancelled',
   abandoned: 'Stopped waiting',
   untracked: 'Not tracked'
 }
@@ -35,21 +41,31 @@ export const SUBAGENT_STATUS_COLORS: Record<
   running: 'primary',
   done: 'success',
   failed: 'error',
+  cancelled: 'neutral',
   abandoned: 'neutral',
   untracked: 'neutral'
 }
 
 export const SUBAGENT_STATUS_ICONS: Record<SubagentStatus, string> = {
-  queued: 'i-lucide-clock',
-  running: 'i-lucide-loader-circle',
-  done: 'i-lucide-check',
-  failed: 'i-lucide-circle-x',
-  abandoned: 'i-lucide-bot',
-  untracked: 'i-lucide-bot'
+  queued: 'i-tabler-clock',
+  running: 'i-tabler-loader-2',
+  done: 'i-tabler-check',
+  failed: 'i-tabler-circle-x',
+  cancelled: 'i-tabler-ban',
+  abandoned: 'i-tabler-robot',
+  untracked: 'i-tabler-robot'
+}
+
+/** What the chat says about a delegate that ended with Kleron. */
+export const LOST_DELEGATE_TEXT: Record<NonNullable<BackgroundTask['lostWhile']>, string> = {
+  queued: 'Kleron closed before this job started.',
+  running: 'Kleron closed while this job was running. It may have changed some files.',
+  unknown: 'Kleron closed before this job finished. It may have started.'
 }
 
 /** Values parsed from the persisted tool-use input, used when the task lacks them. */
 export interface SubagentFallback {
+  source?: NonNullable<BackgroundTask['subagent']>['source']
   role?: string
   model?: string
   label?: string
@@ -57,11 +73,9 @@ export interface SubagentFallback {
 }
 
 /**
- * Antigravity's server-side model enums (`MODEL_PLACEHOLDER_M318`). The main
- * process resolves these to human labels when the child is spawned, but a run
- * persisted BEFORE that resolution existed — or one spawned while the model
- * catalog was still loading — hydrates with the raw token, which is meaningless
- * in a badge.
+ * Antigravity's server-side model enums (`MODEL_PLACEHOLDER_M318`). Main resolves them to labels
+ * at spawn, but a run persisted before that, or spawned while the catalog loaded, hydrates with
+ * the raw token, which is meaningless in a badge.
  */
 const RAW_MODEL_ENUM_RE = /^MODEL_[A-Z0-9_]*$/
 
@@ -145,7 +159,8 @@ export function subagentTitle(
 
 /** Takes `nowMs` so a list of rows can share one clock instead of one interval each. */
 export function subagentDuration(task: BackgroundTask | undefined, nowMs: number): string {
-  if (!task?.startedAt || task.status === 'queued') return ''
+  // A job that ended with Kleron has no known end.
+  if (!task?.startedAt || task.status === 'queued' || task.lostWhile) return ''
   const endMs = task.status === 'running' ? nowMs : (task.finishedAt ?? task.startedAt)
   return formatDuration(new Date(task.startedAt).toISOString(), new Date(endMs).toISOString())
 }
@@ -242,7 +257,7 @@ export function useSubagentStatus(
 } {
   const status = computed<SubagentStatus>(() => {
     const t = task()
-    if (t) return t.status
+    if (t) return subagentStatus(t)
     const awaitRes = fallback?.()?.awaitResult
     if (awaitRes) return awaitRes.success ? 'done' : 'failed'
     return 'untracked'
@@ -254,7 +269,9 @@ export function useSubagentStatus(
   return {
     status,
     isRunning,
-    statusLabel: computed(() => SUBAGENT_STATUS_LABELS[status.value]),
+    statusLabel: computed(() =>
+      task()?.lostWhile ? 'Interrupted' : SUBAGENT_STATUS_LABELS[status.value]
+    ),
     statusColor: computed(() => SUBAGENT_STATUS_COLORS[status.value]),
     title: computed(() => subagentTitle(task(), fallback?.())),
     role: computed(() => task()?.subagent?.role ?? fallback?.()?.role),
@@ -265,7 +282,9 @@ export function useSubagentStatus(
         displayableModel(task()?.subagent?.model) ??
           displayableModel(fallback?.()?.awaitResult?.model) ??
           displayableModel(fallback?.()?.model) ??
-          displayableModel(parentModel()),
+          ((task()?.subagent?.source ?? fallback?.()?.source) === 'codex-native'
+            ? undefined
+            : displayableModel(parentModel())),
         modelLabel
       )
     ),

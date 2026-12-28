@@ -8,16 +8,9 @@ import type { PreviewSession } from '@shared/preview/preview'
 import { errorMessage } from '@shared/errorStrategy'
 
 /**
- * The WebContentsView half of ArtifactPanel (WS14-5).
- *
- * `html` artifacts do not render in the renderer at all — main mounts an
- * OS-level `WebContentsView` on the artifact's own session partition and the
- * panel supplies nothing but a rectangle. Everything here exists to keep that
- * overlay lined up with, and hidden alongside, a DOM element it knows nothing
- * about: dockview tab switches, group resizes, panel drags and DOM overlays all
- * have to be translated into bounds/visibility calls.
- *
- * Non-`html` types never call this — they render inline (WS14-6).
+ * `html` artifacts never render in the renderer: main mounts an OS-level WebContentsView on the
+ * artifact's session partition, and this keeps its rectangle aligned with and hidden alongside DOM
+ * the panel cannot see. Non-`html` types never call it.
  */
 
 export interface ArtifactViewController {
@@ -46,11 +39,9 @@ export function useArtifactView(options: {
   /** Element whose rectangle the overlay tracks. */
   areaRef: Ref<HTMLElement | null>
   /**
-   * False while the panel is an inactive tab in its dockview group.
-   *
-   * Must come from dockview's `isVisible`, not `isActive` — active additionally
-   * requires the panel's *group* to hold focus, which would hide the artifact
-   * every time the user clicked into another panel.
+   * False while the panel is an inactive tab in its group. Must come from dockview's `isVisible`,
+   * not `isActive`: active also requires the group to hold focus, which would hide the artifact
+   * whenever the user clicked another panel.
    */
   panelVisible: Ref<boolean>
 }): ArtifactViewController {
@@ -64,17 +55,14 @@ export function useArtifactView(options: {
   const ready = computed(() => session.value?.status === 'ready')
   const veiled = useSpaceGrid()?.veiled ?? spaceVeiled
 
-  // Bounds, visibility, the overlay screen swap, the heartbeat and the pop-out
-  // guard are shared with PreviewPanel (WS18-9). The heartbeat also drives
-  // dead-view recovery below.
+  // Bounds, visibility, the overlay screen swap, the heartbeat and the pop-out guard are shared
+  // with PreviewPanel. The heartbeat also drives dead-view recovery below.
   const { screenshotUri, inPopout, forceSync } = useNativeViewOverlay({
     session,
     areaRef,
     panelVisible,
     onHeartbeat: () => recoverIfDead()
   })
-
-  // ── Mount lifecycle ───────────────────────────────────────────────────────
 
   let mountGen = 0
   let unmounted = false
@@ -109,7 +97,6 @@ export function useArtifactView(options: {
     }
   }
 
-  /** Re-run `mount` against whatever the panel is currently bound to. */
   async function remount(): Promise<void> {
     const id = artifactId.value
     if (!id || inPopout || mounting.value || unmounted) return
@@ -160,21 +147,9 @@ export function useArtifactView(options: {
   )
 
   /**
-   * Bring the view back whenever main takes it away underneath us.
-   *
-   * A `WebContentsView` is destroyed — not just hidden — on sleep, on a renderer
-   * crash and on a `stop()`, and the panel has no way to know: it is a bare
-   * rectangle over an OS surface that simply stops existing. Without this the
-   * artifact stays blank until the user reopens the panel, which is exactly the
-   * "it went blank, I had to refresh it" report.
-   *
-   * `artifactsOpenView` is the single re-entry point for all three — main wakes
-   * a sleeping session, restarts a stopped or crashed one, and hands back a live
-   * one unchanged.
-   *
-   * The heartbeat re-checks because the status watcher can fire while a mount is
-   * already in flight (a version switch stops the old session on its way to the
-   * new one), and that attempt is correctly dropped rather than queued.
+   * A WebContentsView is destroyed, not hidden, on sleep, crash or stop(), and the panel cannot
+   * see that. `artifactsOpenView` is the single re-entry point, and the heartbeat re-checks
+   * because a status change can land mid-mount, where the attempt is dropped rather than queued.
    */
   watch(() => session.value?.status, recoverIfDead)
 
@@ -206,8 +181,6 @@ export function useArtifactView(options: {
     const id = artifactId.value
     if (id) closeView(id)
   })
-
-  // ── Actions ───────────────────────────────────────────────────────────────
 
   /**
    * Reload is also the user's manual escape hatch, so it has to work in the

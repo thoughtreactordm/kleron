@@ -7,19 +7,9 @@ import { openSettingsAt } from '../openSettingsAt'
 import { notifyError } from '@renderer/utils/notifyError'
 
 /**
- * Workspace command palette + File-menu wiring (WS19-16).
- *
- * The three folder-management ops (add / remove / switch active repo) and the
- * two workspace-file ops (save-as / open) are exposed as headless helpers so the
- * command palette and the TopMenu File menu drive the same code. Feedback is via
- * toast because both entry points dismiss before the op resolves.
- *
- * Remove-folder and switch-active-repo have no headless flow of their own —
- * choosing *which* folder is a per-row decision — so they open the Project
- * Picker, where those actions live on each folder row.
- *
- * The headless helpers report their own failures and never reject, so the
- * palette, the File menu and `@click` bindings may call them without a catch.
+ * Headless helpers shared by the palette and the File menu. They report by toast (both dismiss
+ * before the op resolves) and never reject, so callers need no catch. Remove-folder and
+ * switch-active-repo open the Project Picker, where each folder row has those actions.
  */
 
 /** True (and warns) when no project/workspace is open — callers should bail. */
@@ -28,12 +18,12 @@ function noWorkspace(): boolean {
   useToast().add({
     title: 'No workspace open',
     color: 'warning',
-    icon: 'i-lucide-alert-triangle'
+    icon: 'i-tabler-alert-triangle'
   })
   return true
 }
 
-/** Multi-folder workspaces are allowed (WS24-10, `workspaces.enabled`). */
+/** Multi-folder workspaces are allowed unless `workspaces.enabled` is set to false. */
 export function workspacesEnabled(): boolean {
   return useSettingsStore().get('workspaces.enabled') !== false
 }
@@ -45,11 +35,11 @@ export function workspacesRefused(): boolean {
     title: 'Multi-folder workspaces are off',
     description: 'Turn on Multi-Folder Workspaces in Settings → General to use workspaces.',
     color: 'warning',
-    icon: 'i-lucide-columns-2',
+    icon: 'i-tabler-columns-2',
     actions: [
       {
         label: 'Open Settings',
-        icon: 'i-lucide-settings',
+        icon: 'i-tabler-settings',
         onClick: () => openSettingsAt({ query: 'workspaces.enabled' })
       }
     ]
@@ -80,7 +70,7 @@ export async function addFolderToWorkspace(): Promise<void> {
       title: 'Could not add folder',
       description: ADD_REJECTIONS[result.reason],
       color: 'warning',
-      icon: 'i-lucide-folder-x'
+      icon: 'i-tabler-folder-x'
     })
   }
 }
@@ -98,7 +88,11 @@ export async function saveWorkspaceAs(): Promise<void> {
     return
   }
   if (result.ok) {
-    useToast().add({ title: 'Workspace saved', color: 'success', icon: 'i-lucide-save' })
+    useToast().add({
+      title: 'Workspace saved',
+      color: 'success',
+      icon: 'i-tabler-device-floppy'
+    })
   } else {
     notifyError({
       title: 'Could not save workspace',
@@ -129,7 +123,7 @@ export async function openWorkspaceAt(filePath: string): Promise<boolean> {
       title: 'Could not open workspace',
       description: 'None of its folders could be opened.',
       color: 'warning',
-      icon: 'i-lucide-folder-x'
+      icon: 'i-tabler-folder-x'
     })
     return false
   }
@@ -138,7 +132,7 @@ export async function openWorkspaceAt(filePath: string): Promise<boolean> {
       title: 'Some folders unavailable',
       description: `${result.unavailable.length} folder(s) are missing or open elsewhere.`,
       color: 'warning',
-      icon: 'i-lucide-triangle-alert'
+      icon: 'i-tabler-alert-triangle'
     })
   }
   return true

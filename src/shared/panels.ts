@@ -5,19 +5,15 @@ import type { SettingsSchema } from './settings/types'
 
 export type PanelSlot = 'left' | 'right' | 'bottom' | 'center'
 
-// ── Workspace mode, layout roles, capability policy (WS17) ────────────────
-//
-// Chat's privilege is expressed through a layout *role*, not through the panel
-// id `'chat'` or a static `closeable`/`singleton` flag. A panel's capabilities
-// are derived from (role, mode): what it can do depends on whether it occupies
-// the protected chat zone and which workspace mode is active — nothing else.
+// Chat's privilege comes from a layout role, not the panel id `'chat'` or a static `closeable` or
+// `singleton` flag. A panel's capabilities derive from (role, mode) only: whether it occupies the
+// protected chat zone and which workspace mode is active.
 
 export type WorkspaceMode = 'chat' | 'editor'
 
 /**
- * A group's layout role. `chat-zone` is the single protected role: in Chat Mode
- * exactly one group holds it. Every other group is `standard`. Editor Mode has
- * no `chat-zone` group at all.
+ * A group's layout role. `chat-zone` is the one protected role: in Chat Mode exactly one group
+ * holds it, every other group is `standard`, and Editor Mode has no `chat-zone` group.
  */
 export type LayoutRole = 'chat-zone' | 'standard'
 
@@ -47,12 +43,9 @@ const OPEN_CAPABILITIES: PanelCapabilities = {
 }
 
 /**
- * Capability policy for a panel, derived purely from its layout role and the
- * current workspace mode — never from its id or a static metadata flag.
- *
- * The chat zone is the one protected role: in Chat Mode its occupant cannot be
- * closed, moved, edge-pinned, or popped out, and no foreign panel may stack into
- * its group. Everything else, in either mode, is a standard, fully-mutable panel.
+ * Derived purely from layout role and workspace mode, never from the panel id or a metadata flag.
+ * In Chat Mode the chat zone's occupant can't be closed, moved, edge-pinned or popped out, and no
+ * foreign panel may stack into its group.
  */
 export function panelCapabilities(role: LayoutRole, mode: WorkspaceMode): PanelCapabilities {
   if (role === 'chat-zone' && mode === 'chat') return { ...LOCKED_CAPABILITIES }
@@ -81,19 +74,17 @@ export interface PanelMeta {
   minWidth?: number
   minHeight?: number
   /**
-   * A generic host kind that exists only to keep its `<kind>:<subid>` panel ids
-   * legal for layout restore — never a concrete panel a user spawns or focuses.
-   * Excluded from the add-tab menu and focus/view command seeds. Used by the
-   * `widget` kind (WS3-4): the spawnable entries are seeded per enabled widget
-   * instead (WS3-5).
+   * A generic host kind that exists only so its `<kind>:<subid>` panel ids stay legal for layout
+   * restore, never a panel a user spawns or focuses. Excluded from the add-tab menu and focus
+   * seeds. The `widget` kind uses it; its spawnable entries are seeded per enabled widget.
    */
   internal?: boolean
   /** Search aliases for the add-panel picker (matched alongside the title). */
   keywords?: string[]
   /**
-   * The boolean setting that makes this panel available (WS24-2). Absent means
-   * always available. A panel whose flag resolves false can't be opened, isn't
-   * offered anywhere, and is closed when the flag flips off.
+   * The boolean setting that makes this panel available. Absent means always available. A panel
+   * whose flag resolves false can't be opened, isn't offered anywhere, and is closed when the flag
+   * flips off.
    */
   featureKey?: keyof SettingsSchema
   /**
@@ -109,7 +100,7 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
     id: 'chat',
     minTier: 'lite',
     title: 'Chat',
-    icon: 'i-lucide-message-square',
+    icon: 'i-tabler-message',
     keywords: ['conversation', 'agent', 'message'],
     defaultSlot: 'center',
     singleton: true,
@@ -122,7 +113,7 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
     id: 'explorer',
     minTier: 'lite',
     title: 'Explorer',
-    icon: 'i-lucide-folder-tree',
+    icon: 'i-tabler-binary-tree',
     keywords: ['files', 'tree', 'folder', 'sidebar'],
     defaultSlot: 'left',
     minWidth: 160
@@ -132,7 +123,7 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
     featureKey: 'panels.enabled.terminal',
     minTier: 'nimble',
     title: 'Terminal',
-    icon: 'i-lucide-terminal',
+    icon: 'i-tabler-terminal-2',
     keywords: ['shell', 'console', 'pty'],
     defaultSlot: 'bottom',
     multiInstance: true,
@@ -143,7 +134,7 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
     featureKey: 'panels.enabled.agents',
     minTier: 'nimble',
     title: 'Agents',
-    icon: 'i-lucide-bot',
+    icon: 'i-tabler-robot',
     keywords: ['subagents', 'orchestration'],
     defaultSlot: 'right',
     minWidth: 360
@@ -153,7 +144,7 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
     featureKey: 'panels.enabled.git',
     minTier: 'nimble',
     title: 'Git',
-    icon: 'i-lucide-git-branch',
+    icon: 'i-tabler-git-branch',
     keywords: ['source control', 'scm', 'commit', 'branch'],
     defaultSlot: 'right',
     minWidth: 200
@@ -165,7 +156,7 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
     featureKey: 'panels.enabled.git',
     minTier: 'nimble',
     title: 'History',
-    icon: 'i-lucide-git-graph',
+    icon: 'i-tabler-git-fork',
     keywords: ['git', 'log', 'graph', 'commits', 'branches'],
     defaultSlot: 'bottom',
     minWidth: 360,
@@ -175,7 +166,7 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
     id: 'prose',
     minTier: 'lite',
     title: 'Prose',
-    icon: 'i-lucide-feather',
+    icon: 'i-tabler-feather',
     keywords: ['markdown', 'notes', 'md', 'document', 'writing'],
     defaultSlot: 'right',
     minWidth: 240
@@ -185,7 +176,7 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
     featureKey: 'wiki.enabled',
     minTier: 'lite',
     title: 'Wiki',
-    icon: 'i-lucide-book-open-text',
+    icon: 'i-tabler-book-2',
     keywords: ['docs', 'knowledge', 'notes'],
     defaultSlot: 'right',
     multiInstance: true,
@@ -196,7 +187,7 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
     featureKey: 'panels.enabled.editor',
     minTier: 'nimble',
     title: 'Editor',
-    icon: 'i-lucide-code',
+    icon: 'i-tabler-code',
     keywords: ['code', 'file'],
     defaultSlot: 'right',
     multiInstance: true,
@@ -206,9 +197,9 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
     id: 'preview',
     featureKey: 'panels.enabled.preview',
     minTier: 'nimble',
-    title: 'Preview',
-    icon: 'i-lucide-monitor',
-    keywords: ['browser', 'web', 'app'],
+    title: 'Browser',
+    icon: 'i-tabler-device-desktop',
+    keywords: ['preview', 'browser', 'web', 'app'],
     defaultSlot: 'right',
     minWidth: 280
   },
@@ -217,7 +208,7 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
     featureKey: 'panels.enabled.media',
     minTier: 'lite',
     title: 'Media',
-    icon: 'i-lucide-image',
+    icon: 'i-tabler-photo',
     keywords: ['image', 'video', 'viewer'],
     defaultSlot: 'right',
     multiInstance: true,
@@ -228,7 +219,7 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
     featureKey: 'artifacts.enabled',
     minTier: 'lite',
     title: 'Artifact',
-    icon: 'i-lucide-shapes',
+    icon: 'i-tabler-category',
     keywords: ['html', 'render', 'canvas'],
     defaultSlot: 'right',
     multiInstance: true,
@@ -239,7 +230,7 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
     featureKey: 'panels.enabled.insights',
     minTier: 'nimble',
     title: 'Insights',
-    icon: 'i-lucide-zap',
+    icon: 'i-tabler-bolt',
     keywords: ['devtools', 'network', 'console'],
     defaultSlot: 'right',
     minWidth: 200
@@ -249,7 +240,7 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
     featureKey: 'panels.enabled.wellbeing',
     minTier: 'lite',
     title: 'Wellbeing',
-    icon: 'i-lucide-heart-pulse',
+    icon: 'i-tabler-heartbeat',
     keywords: ['breaks', 'health', 'timer'],
     defaultSlot: 'right'
   },
@@ -257,7 +248,7 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
     id: 'settings',
     minTier: 'lite',
     title: 'Settings',
-    icon: 'i-lucide-settings',
+    icon: 'i-tabler-settings',
     keywords: ['preferences', 'config', 'options'],
     defaultSlot: 'right',
     singleton: true
@@ -267,39 +258,45 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
     featureKey: 'kanban.enabled',
     minTier: 'lite',
     title: 'Kanban',
-    icon: 'i-lucide-layout-dashboard',
+    icon: 'i-tabler-layout-kanban',
     keywords: ['board', 'tasks', 'cards'],
     defaultSlot: 'right',
     singleton: true,
     minWidth: 480
   },
-  // Generic host kind for individual kanban cards docked as Dockview tabs
-  // (`kanbanCard:<taskId>`, WS51-4). Mirrors `widget`: `internal` keeps it out
-  // of the add-tab menu and focus seeds; `multiInstance` legalizes colon ids.
+  checks: {
+    id: 'checks',
+    minTier: 'lite',
+    title: 'Checks',
+    icon: 'i-tabler-shield-check',
+    keywords: ['verify', 'test', 'lint', 'typecheck', 'ci', 'log'],
+    defaultSlot: 'bottom',
+    singleton: true,
+    minHeight: 160
+  },
+  // Generic host kind for individual kanban cards docked as Dockview tabs (`kanbanCard:<taskId>`).
+  // Mirrors `widget`: `internal` keeps it out of the add-tab menu and focus seeds; `multiInstance`
+  // legalizes colon ids.
   kanbanCard: {
     id: 'kanbanCard',
     featureKey: 'kanban.enabled',
     minTier: 'lite',
     title: 'Card',
-    icon: 'i-lucide-square-kanban',
+    icon: 'i-tabler-layout-kanban',
     defaultSlot: 'right',
     multiInstance: true,
     internal: true,
     minWidth: 360
   },
-  // Generic host kind for widgets docked as panels (`widget:<widgetId>`). It
-  // exists ONLY so `panelKind('widget:todo') === 'widget'` resolves here and
-  // `referencesUnknownPanel` (layout.ts) does not discard saved layouts that
-  // reference a widget panel. `multiInstance` legalizes the colon-form id; v1
-  // still uses stable `widget:<id>` ids (one panel per widget), not `widget-2`.
-  // `internal` keeps it out of the add-tab menu and focus seeds — spawnable
-  // entries are seeded per enabled widget in WS3-5. No `WidgetPanel.vue` yet.
+  // Host kind for widgets docked as panels (`widget:<widgetId>`). It exists so
+  // `panelKind('widget:todo')` resolves to `widget` and `referencesUnknownPanel` does not discard
+  // saved layouts that reference one. `internal` keeps it out of the add-tab menu and focus seeds.
   widget: {
     id: 'widget',
     featureKey: 'panels.enabled.widget',
     minTier: 'advanced',
     title: 'Widget',
-    icon: 'i-lucide-blocks',
+    icon: 'i-tabler-components',
     defaultSlot: 'right',
     multiInstance: true,
     internal: true,
@@ -308,9 +305,9 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
 }
 
 /**
- * Whether a panel may be opened given the resolved settings (WS24-2). Resolves
- * the base kind from `<kind>-<n>` / `<kind>:<subid>` ids. Ids with no metadata
- * (dynamic timer panels) are not gated here.
+ * Whether a panel may be opened given the resolved settings. Resolves the base kind from
+ * `<kind>-<n>` / `<kind>:<subid>` ids. Ids with no metadata (dynamic timer panels) are not gated
+ * here.
  */
 export function isPanelAvailable(
   panelId: string,

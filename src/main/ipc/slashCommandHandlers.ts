@@ -14,12 +14,10 @@ export interface SlashCommandEntry {
    */
   displayText?: string
   source: 'global-command' | 'global-skill' | 'project-command' | 'project-skill'
+  /** Agent brand that owns the scanned directory (`'claude'` or `'cursor'`). */
+  brand?: 'claude' | 'cursor'
 }
 
-/**
- * Parse YAML frontmatter from a markdown file to extract name, description,
- * argument-hint, and display-text.
- */
 function parseFrontmatter(content: string): {
   name?: string
   description?: string
@@ -37,12 +35,10 @@ function parseFrontmatter(content: string): {
   return { name, description, argumentHint, displayText }
 }
 
-/**
- * Recursively scan a directory for .md files and extract slash command metadata.
- */
-function scanDirectory(
+export function scanCommandDirectory(
   dirPath: string,
   source: SlashCommandEntry['source'],
+  brand?: SlashCommandEntry['brand'],
   prefix = ''
 ): SlashCommandEntry[] {
   const entries: SlashCommandEntry[] = []
@@ -61,23 +57,30 @@ function scanDirectory(
     const fullPath = path.join(dirPath, item.name)
 
     if (item.isDirectory()) {
-      // Recurse into subdirectories with prefix (e.g., gsd/ -> gsd:)
       const subPrefix = prefix ? `${prefix}${item.name}:` : `${item.name}:`
-      entries.push(...scanDirectory(fullPath, source, subPrefix))
+      entries.push(...scanCommandDirectory(fullPath, source, brand, subPrefix))
     } else if (item.name.endsWith('.md')) {
       try {
         const content = fs.readFileSync(fullPath, 'utf-8')
         const fm = parseFrontmatter(content)
 
-        // Derive name from frontmatter or filename
+        // Derive name from frontmatter or filename. A nested `skills/<name>/SKILL.md`
+        // without frontmatter `name:` takes its folder name rather than `<name>:SKILL`.
         const baseName = item.name.replace(/\.md$/, '')
-        const name = fm.name || (prefix ? `${prefix}${baseName}` : baseName)
+        const derivedName =
+          baseName.toUpperCase() === 'SKILL' && prefix
+            ? prefix.replace(/:$/, '')
+            : prefix
+              ? `${prefix}${baseName}`
+              : baseName
+        const name = fm.name || derivedName
         const description = fm.description || ''
 
         entries.push({
           name,
           description,
           source,
+          ...(brand ? { brand } : {}),
           argumentHint: fm.argumentHint,
           displayText: fm.displayText
         })
@@ -90,31 +93,43 @@ function scanDirectory(
   return entries
 }
 
-export function registerSlashCommandHandlers(): void {
-  handleIpc('slashCommands:list', (_event, projectPath?: string): SlashCommandEntry[] => {
-    const homedir = app.getPath('home')
-    const claudeDir = path.join(homedir, '.claude')
-    const entries: SlashCommandEntry[] = []
+export function collectSlashCommands(homedir: string, projectPath?: string): SlashCommandEntry[] {
+  const entries: SlashCommandEntry[] = []
+  const brands: Array<{ brand: 'claude' | 'cursor'; dirName: string }> = [
+    { brand: 'claude', dirName: '.claude' },
+    { brand: 'cursor', dirName: '.cursor' }
+  ]
 
-    // Global commands: ~/.claude/commands/
-    entries.push(...scanDirectory(path.join(claudeDir, 'commands'), 'global-command'))
+  for (const { brand, dirName } of brands) {
+    const globalRoot = path.join(homedir, dirName)
+    entries.push(
+      ...scanCommandDirectory(path.join(globalRoot, 'commands'), 'global-command', brand)
+    )
+    entries.push(...scanCommandDirectory(path.join(globalRoot, 'skills'), 'global-skill', brand))
 
-    // Global skills: ~/.claude/skills/
-    entries.push(...scanDirectory(path.join(claudeDir, 'skills'), 'global-skill'))
-
-    // Project-level commands and skills
     if (projectPath) {
-      const projectClaude = path.join(projectPath, '.claude')
-      entries.push(...scanDirectory(path.join(projectClaude, 'commands'), 'project-command'))
-      entries.push(...scanDirectory(path.join(projectClaude, 'skills'), 'project-skill'))
+      const projectRoot = path.join(projectPath, dirName)
+      entries.push(
+        ...scanCommandDirectory(path.join(projectRoot, 'commands'), 'project-command', brand)
+      )
+      entries.push(
+        ...scanCommandDirectory(path.join(projectRoot, 'skills'), 'project-skill', brand)
+      )
     }
+  }
 
-    // Deduplicate by name (project-level overrides global)
-    const seen = new Map<string, SlashCommandEntry>()
-    for (const entry of entries) {
-      seen.set(entry.name, entry)
-    }
+  // Deduplicate per (brand, name) so project-level overrides global within a brand
+  // without Claude and Cursor entries overwriting one another.
+  const seen = new Map<string, SlashCommandEntry>()
+  for (const entry of entries) {
+    seen.set(`${entry.brand ?? ''}:${entry.name}`, entry)
+  }
 
-    return [...seen.values()].sort((a, b) => a.name.localeCompare(b.name))
-  })
+  return [...seen.values()].sort((a, b) => a.name.localeCompare(b.name))
+}
+
+export function registerSlashCommandHandlers(): void {
+  handleIpc('slashCommands:list', (_event, projectPath?: string): SlashCommandEntry[] =>
+    collectSlashCommands(app.getPath('home'), projectPath)
+  )
 }

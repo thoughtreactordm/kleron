@@ -4,37 +4,25 @@
 import type { InternalPreviewSessionRecord } from './previewSessionRecord'
 
 /**
- * Interval between automatic `Page.captureScreenshot` calls while a session is
- * in the `ready` state. The most-recent screenshot is retained as
- * `retainedScreenshotDataUri` so that the BUILD crashed state can render the last
- * known good view of the user's app after the dev server dies. Tuned
- * conservatively — the CDP screenshot round-trip is ~50ms and we don't need
- * high fidelity here; this is a retention buffer, not a live feed.
+ * Interval between automatic `Page.captureScreenshot` calls while a session is `ready`. The latest
+ * frame is kept in `retainedScreenshotDataUri`, so the crashed state can show the last good view.
+ * Tuned conservatively: a retention buffer, not a live feed.
  */
 const SCREENSHOT_CAPTURE_INTERVAL_MS = 5_000
 
 /**
- * Begin the retention screenshot loop for a session. Captures one frame
- * immediately (so even a session that crashes within the first interval
- * still has something to render) and then on a fixed interval for as long
- * as the session stays `ready`. Idempotent — calling twice is a no-op so
- * sleep/wake transitions don't stack intervals.
- *
- * The capture itself uses `Page.captureScreenshot` as JPEG at quality 60:
- * this is a last-known-good snapshot for a crashed-state placeholder, not
- * a live feed, and a small payload keeps the IPC + store footprint sane.
+ * Starts the retention loop: one capture now, then one per interval while the session stays
+ * `ready`. Idempotent, so sleep/wake transitions don't stack intervals. Captures are JPEG at
+ * quality 60 to keep the IPC and store footprint small.
  */
 export function startScreenshotCapture(record: InternalPreviewSessionRecord): void {
   if (record.screenshotInterval) return
-  // Fire the first capture immediately and then on interval. Both share the
-  // same helper so any error handling stays in one place.
   void captureRetentionScreenshot(record)
   record.screenshotInterval = setInterval(() => {
     void captureRetentionScreenshot(record)
   }, SCREENSHOT_CAPTURE_INTERVAL_MS)
 }
 
-/** Clear the screenshot capture interval. Idempotent. */
 export function stopScreenshotCapture(record: InternalPreviewSessionRecord): void {
   if (record.screenshotInterval) {
     clearInterval(record.screenshotInterval)
@@ -43,15 +31,9 @@ export function stopScreenshotCapture(record: InternalPreviewSessionRecord): voi
 }
 
 /**
- * One-shot CDP screenshot into `record.retainedScreenshotDataUri`. Emits
- * nothing: the frame is read on demand (getRetainedScreenshot), so an idle
- * preview costs no IPC. All failures are swallowed — the capture loop is
- * best-effort and must never crash the session it's supposed to be
- * safeguarding.
- *
- * Skipped while the view is hidden or unmeasured: a hidden view has no
- * fresh frame to give (the last visible one is what the crashed state
- * wants), and Chromium may not produce one, leaving the CDP call to hang.
+ * One-shot CDP screenshot into `record.retainedScreenshotDataUri`, emitting nothing. All failures
+ * are swallowed, since the loop must never crash the session it safeguards. Skipped while the view
+ * is hidden or unmeasured, where the CDP call could hang.
  */
 export async function captureRetentionScreenshot(
   record: InternalPreviewSessionRecord
@@ -73,9 +55,8 @@ export async function captureRetentionScreenshot(
     if (session.status !== 'ready') return
     record.retainedScreenshotDataUri = `data:image/jpeg;base64,${result.data}`
   } catch {
-    // Capture can fail for benign reasons (page navigating, debugger
-    // disconnecting mid-call). Keep the previous frame and try again next
-    // tick — if the session truly died, the PTY exit handler will stop the
-    // interval and flip us to `crashed` shortly.
+    // Capture can fail benignly (page navigating, debugger disconnecting). Keep the previous
+    // frame; if the session truly died, the PTY exit handler stops the interval and flips the
+    // session to `crashed`.
   }
 }

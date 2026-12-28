@@ -1,4 +1,5 @@
-// familiar/squad/SquadRouting.ts — trigger-column routing (spec-familiar-squad §3,
+// Trigger-column routing: picks which Familiar claims a card entering Agent To Do or Agent
+// Planning.
 import { recordDiagnostic } from '../../diagnostics/record'
 import { createRepeatCollapser, serializeError } from '@shared/diagnostics'
 
@@ -119,6 +120,7 @@ export class SquadRouting {
 
   private readonly turns = new Map<string, Promise<void>>()
 
+  /** The sweep in flight: the next one reads the board after it has settled. */
   private sweeping: Promise<void> = Promise.resolve()
   private disposed = false
 
@@ -214,9 +216,12 @@ export class SquadRouting {
       const card = byId.get(route.cardId)
       const job = route.jobId ? this.deps.store.getJob(route.jobId) : null
 
+      // Pickup: its job started, so the card moves on with the avatar. A hinted retry has started
+      // before: it waits until it runs again.
       if (route.state === 'claimed' && job?.startedAt !== undefined && job.state !== 'queued') {
         if (card?.status === columnOf(route)) this.pickUp(spaceId, card.id)
 
+        // `cards` was read before the move: don't route it again below.
         held.add(route.cardId)
         this.update(route.id, { state: 'picked' })
         touched = true
@@ -230,6 +235,8 @@ export class SquadRouting {
       }
       held.add(card.id)
 
+      // A dependency added while it waited for a Familiar, or before it was decided: back to waiting.
+      // A job that has started before (a hinted retry) runs on.
       const unstarted =
         route.state === 'routing' ||
         route.state === 'asked' ||
@@ -492,6 +499,7 @@ export class SquadRouting {
   private handOver(job: Job): void {
     const route = this.routeOfJob(job, OPEN_ROUTE_STATES)
 
+    // Closed before the move, so the sweep it sets off finds nothing to settle.
     if (route) {
       this.update(route.id, { state: 'cancelled' })
       this.changed()
@@ -520,6 +528,7 @@ export class SquadRouting {
     }
     const route = this.routeOfJob(job, ['stuck'])
 
+    // Closed before the move, so the sweep it sets off finds nothing to settle.
     if (route) this.update(route.id, { state: 'cancelled' })
     this.changed()
     await this.deps.moveCard(job.spaceId, job.cardId, TODO_STATUS)
@@ -631,6 +640,10 @@ export class SquadRouting {
     }
   }
 
+  /**
+   * Queue the job; the host starts it when the Familiar is free under the caps. The route counts
+   * as deciding while the job is made, so a sweep in that time doesn't route it again.
+   */
   private async claim(
     routeId: string,
     familiar: FamiliarId,
@@ -803,6 +816,7 @@ export class SquadRouting {
 
       const job = jobs.get(cardId)
 
+      // A stuck job shows only while its route holds the card: moved out, the card is yours.
       const holds = routeOpen && route!.jobId === job?.id
       const jobCurrent = job && (routeOpen ? holds : job.state !== 'stuck') ? job : undefined
       const familiar = ref(jobCurrent?.familiar ?? route?.familiar)

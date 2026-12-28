@@ -4,14 +4,13 @@
   >
     <div class="flex items-center gap-2">
       <UIcon
-        name="i-lucide-paw-print"
+        name="i-tabler-paw"
         class="size-4 text-muted"
       />
       <h2 class="flex-1 text-sm font-semibold text-highlighted">Squad</h2>
       <span class="type-micro text-dimmed">2 of 10 on · 1 of 2 working</span>
     </div>
 
-    <!-- The roster, one line per Familiar -->
     <ul class="flex flex-col gap-1.5">
       <li
         v-for="r in roster"
@@ -28,16 +27,14 @@
       </li>
     </ul>
 
-    <!-- What's scheduled next -->
     <div class="type-supporting flex items-center gap-2 text-toned">
       <UIcon
-        name="i-lucide-calendar-clock"
+        name="i-tabler-calendar-clock"
         class="size-3.5 shrink-0 text-dimmed"
       />
       <span class="min-w-0 truncate">Next: Cid's morning pass, tomorrow 09:00</span>
     </div>
 
-    <!-- The meters from round 1 -->
     <div class="flex flex-col gap-1 text-sm">
       <div class="flex justify-between">
         <span class="text-muted">Allowance this week</span
@@ -60,10 +57,9 @@
       />
     </div>
 
-    <!-- One switch to stop everything -->
     <div class="flex items-center gap-1.5 border-t border-default pt-2">
       <UButton
-        icon="i-lucide-pause"
+        icon="i-tabler-player-pause"
         label="Pause squad"
         size="xs"
         color="warning"
@@ -72,7 +68,7 @@
       <span class="type-micro flex-1 text-dimmed">Running jobs park; nothing new starts</span>
       <UTooltip text="Squad settings">
         <UButton
-          icon="i-lucide-settings"
+          icon="i-tabler-settings"
           size="xs"
           color="neutral"
           variant="ghost"

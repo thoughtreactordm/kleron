@@ -10,8 +10,8 @@ function makeGroup(overrides: Partial<ChatGroup> = {}): ChatGroup {
   return {
     id: 'grp-1',
     name: 'Auth refactor',
-    iconKind: 'lucide',
-    iconValue: 'i-lucide-shield',
+    iconKind: 'tabler',
+    iconValue: 'i-tabler-shield',
     color: 'primary',
     sortOrder: 0,
     collapsed: false,
@@ -193,13 +193,13 @@ describe('ChatGroupHeader', () => {
     expect(popover).not.toBeNull()
 
     const bugOption = popover!.querySelector<HTMLButtonElement>(
-      '[data-chat-group-icon-option="i-lucide-bug"]'
+      '[data-chat-group-icon-option="i-tabler-bug"]'
     )
     bugOption!.click()
     await settle()
 
     expect(headerComp.emitted('update-icon')?.[0]).toEqual([
-      { iconKind: 'lucide', iconValue: 'i-lucide-bug', color: 'primary' }
+      { iconKind: 'tabler', iconValue: 'i-tabler-bug', color: 'primary' }
     ])
   })
 })

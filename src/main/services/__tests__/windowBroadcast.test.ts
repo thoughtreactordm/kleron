@@ -11,7 +11,7 @@ import {
   registerBroadcastTarget
 } from '../windowBroadcast'
 
-// The one IPC batcher every stream source shares (WS48-5).
+// The one IPC batcher every stream source shares.
 
 const sent: Array<[string, unknown]> = []
 const win = {

@@ -14,17 +14,15 @@ import {
   type SettingsSchema
 } from '@shared/settings/schema'
 
-// ── Store ──────────────────────────────────────────────────────────────────
-
 export const useSettingsStore = defineStore('settings', () => {
   const _data = ref<SettingsSchema>({ ...SETTINGS_DEFAULTS })
-  /** Keys the user set explicitly (WS24) — everything else is a mode or base default. */
+  /** Keys the user set explicitly; everything else is a mode or base default. */
   const overrideKeys = ref<ReadonlySet<keyof SettingsSchema>>(new Set())
 
   /** The active experience mode, `'unset'` until the onboarding gate picks one. */
   const mode = computed(() => parseExperienceMode(_data.value['experience.mode']))
 
-  /** Overrides on mode-governed keys — the user's divergences from their mode (WS24-6). */
+  /** Overrides on mode-governed keys: the user's divergences from their mode. */
   const customizedKeys = computed(
     () => new Set([...overrideKeys.value].filter((key) => MODE_SETTING_KEYS.has(key)))
   )
@@ -48,7 +46,6 @@ export const useSettingsStore = defineStore('settings', () => {
     overrideKeys.value = new Set(keys as (keyof SettingsSchema)[])
   }
 
-  /** Type-safe getter — returns the resolved value for a key. */
   function get<K extends keyof SettingsSchema>(key: K): SettingsSchema[K] {
     return _data.value[key]
   }
@@ -60,17 +57,9 @@ export const useSettingsStore = defineStore('settings', () => {
   const pending = new Map<keyof SettingsSchema, PendingWrite>()
 
   /**
-   * Optimistically update local state, then persist via IPC.
-   * Reverts to the previous value if IPC rejects, and reports the failure
-   * itself (like `useEditorPanel().openFile`), so it never rejects: callers may
-   * `void` it. Resolves false when the write failed, after the toast.
-   *
-   * `debounceMs` is for continuous input like a colour drag or a keystroke
-   * preview. The local value still changes at once, so anything reactive
-   * updates live. Only the IPC write waits for the input to settle. Each write
-   * makes main save settings.json synchronously and broadcast the whole
-   * snapshot back, and doing that on every pointer move is what made the
-   * theme editor's picker lag.
+   * Updates local state, then persists over IPC. On failure it reverts, toasts and resolves false,
+   * and never rejects, so callers may `void` it. `debounceMs` delays only the IPC write, since
+   * each write makes main save settings.json synchronously and broadcast the snapshot.
    */
   async function set<K extends keyof SettingsSchema>(
     key: K,
@@ -130,7 +119,6 @@ export const useSettingsStore = defineStore('settings', () => {
     }
   }
 
-  /** Retry the failed write, or give up on it and go back to the default. */
   function recoveryFor<K extends keyof SettingsSchema>(
     key: K,
     value: SettingsSchema[K],
@@ -139,11 +127,11 @@ export const useSettingsStore = defineStore('settings', () => {
     return [
       {
         label: 'Retry',
-        icon: 'i-lucide-rotate-ccw',
+        icon: 'i-tabler-rotate',
         // set() reports its own failure, so a failed retry toasts again.
         onClick: () => void set(key, value, { errorTitle })
       },
-      { label: 'Reset to default', icon: 'i-lucide-undo-2', onClick: () => reset(key) }
+      { label: 'Reset to default', icon: 'i-tabler-arrow-back-up', onClick: () => reset(key) }
     ]
   }
 
@@ -152,7 +140,6 @@ export const useSettingsStore = defineStore('settings', () => {
     for (const key of [...pending.keys()]) void flushKey(key)
   }
 
-  /** Reset a key to the active mode's default. */
   async function reset<K extends keyof SettingsSchema>(key: K): Promise<void> {
     await window.api.settingsReset(key)
     _data.value[key] = resolveDefault(key, mode.value)
@@ -166,7 +153,6 @@ export const useSettingsStore = defineStore('settings', () => {
     await window.api.settingsSwitchMode(next, resetCustomizations)
   }
 
-  /** Apply a full settings snapshot from a settings:changed IPC event. */
   function _applyChanged(incoming: Record<string, unknown>, keys?: string[]): void {
     const merged = _merge(incoming as Partial<SettingsSchema>)
     // A broadcast that arrives mid-burst predates the value still on its way.
@@ -222,11 +208,9 @@ function reportSetFailure(
   })
 }
 
-// ── Settings file path ─────────────────────────────────────────────────────
-// Resolved at startup (and again when the settings panel opens the file) so
-// CodeTab can detect it and use the settings-specific save path instead of the
-// project-guarded fsWriteFile — and so an editor tab on it gets JSON-schema
-// completion, hover and lint from `codemirror/settingsJson`.
+// Resolved at startup, and again when the settings panel opens the file. CodeTab uses it to save
+// settings through the settings path instead of the project-guarded fsWriteFile, and an editor tab
+// on it gets JSON-schema completion, hover and lint from `codemirror/settingsJson`.
 
 export let settingsFilePath: string | null = null
 
@@ -252,9 +236,8 @@ export async function initSettingsFilePath(): Promise<void> {
   }
 }
 
-// ── IPC listener bootstrap ─────────────────────────────────────────────────
-// Called once in App.vue after the store is created so the store stays in
-// sync with external edits (file watch, other windows, etc.).
+// Called once in App.vue after the store is created, so the store stays in sync with external
+// edits (file watch, other windows, etc.).
 
 let _unsubscribe: (() => void) | null = null
 

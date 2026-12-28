@@ -1,29 +1,6 @@
-// =============================================================================
-// Space Lifecycle Manager
-// =============================================================================
-// Central coordinator for the renderer's live spaces (WS35-11, spec-hub H2 and
-// H21). Stores register callbacks so the app store doesn't need to know about
-// every project-scoped store. Each store owns its own handling, co-located
-// with the state it manages, and keeps that state per space (see spaceScope).
-//
-// A space is live from its open to its close. Moving between live spaces is a
-// leave and a show, never a close: the space left keeps running.
-//
-//   open(project, id)   a space became live. It is already the shown space.
-//   leave(id)           the shown space is about to stop being shown.
-//                       `shownSpaceId` and `currentProject` still name it.
-//   show(next, prev)    the shown space changed (next is null when none is).
-//   close(id)           a space ended. It is no longer the shown one.
-//
-// Order for opening B while A is shown: leave(A), show(B, A), open(B).
-// Switching to a live B: leave(A), show(B, A). Closing the shown A:
-// leave(A), show(null, A), close(A).
-//
-// Usage, in a store's setup or init:
-//   const lifecycle = useProjectLifecycle()
-//   lifecycle.onSpaceOpen((project, id) => { /* load the space's state */ })
-//   lifecycle.onSpaceClose((id) => { /* drop the space's state */ })
-// =============================================================================
+// Coordinates live spaces. Stores register open, leave, show and close callbacks and keep state
+// per space. Switching to a live space is a leave and a show, never a close. Opening B while A is
+// shown runs leave(A), show(B, A), open(B).
 
 import { getCurrentScope, onScopeDispose } from 'vue'
 import type { SpaceId } from '@shared/spaces'
@@ -39,10 +16,9 @@ const showCallbacks: ShowCallback[] = []
 const closeCallbacks: SpaceCallback[] = []
 
 /**
- * Run callbacks in registration order, awaiting each (e.g. terminal kill
- * before PTY registry clear). Each is isolated: one store throwing must not
- * strand the stores registered after it, since a half-updated app is exactly
- * the stale-state bug this registry exists to prevent.
+ * Runs callbacks in registration order, awaiting each (e.g. terminal kill before PTY registry
+ * clear). Each is isolated, since one store throwing must not strand the stores registered after
+ * it.
  */
 async function run<A extends unknown[]>(
   phase: string,
@@ -74,10 +50,8 @@ interface ProjectLifecycle {
 }
 
 /**
- * Add a callback. One added inside an effect scope (a store's setup) leaves
- * with it: the app never disposes its pinia, but each test's fresh pinia must
- * not leave the last test's stores answering, and switching the active pinia
- * under the new ones.
+ * Adds a callback. One added inside an effect scope (a store's setup) is removed with that scope,
+ * so a test's fresh pinia does not inherit the last test's stores still answering.
  */
 function register<C>(list: C[], cb: C): void {
   list.push(cb)

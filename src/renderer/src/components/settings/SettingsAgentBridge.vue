@@ -25,28 +25,14 @@
         :label="label('agents.mcp.interactionTimeoutMinutes')"
         :description="desc('agents.mcp.interactionTimeoutMinutes')"
       >
-        <UInput
-          v-model.number="agentsMcpInteractionTimeoutMinutes"
-          size="sm"
-          type="number"
-          :min="1"
-          :max="240"
-          class="w-24"
-        />
+        <SettingControl setting-key="agents.mcp.interactionTimeoutMinutes" />
       </UFormField>
       <UFormField
         v-show="vis('agents.mcp.interactionAckSeconds')"
         :label="label('agents.mcp.interactionAckSeconds')"
         :description="desc('agents.mcp.interactionAckSeconds')"
       >
-        <UInput
-          v-model.number="agentsMcpInteractionAckSeconds"
-          size="sm"
-          type="number"
-          :min="5"
-          :max="55"
-          class="w-24"
-        />
+        <SettingControl setting-key="agents.mcp.interactionAckSeconds" />
       </UFormField>
     </div>
 
@@ -64,7 +50,7 @@
             <UInputTags
               v-model="alwaysAllow"
               placeholder="kleron_tool_name"
-              icon="i-lucide-shield-check"
+              icon="i-tabler-shield-check"
               add-on-blur
               class="w-full"
             />
@@ -72,7 +58,7 @@
               <UButton
                 variant="ghost"
                 size="xs"
-                icon="i-lucide-shield-off"
+                icon="i-tabler-shield-off"
                 :disabled="alwaysAllow.length === 0"
                 @click="alwaysAllow = []"
               >
@@ -94,7 +80,7 @@
       "
       class="mt-8"
     >
-      <p class="type-section-label text-muted mb-4">Preview Permissions</p>
+      <p class="type-section-label text-muted mb-4">Browser Permissions</p>
       <div class="space-y-6">
         <UFormField
           v-show="vis('agents.preview.control')"
@@ -147,6 +133,7 @@ import { computed } from 'vue'
 import { useSettingsFields, settingModel } from '@renderer/composables/useSettingsFields'
 import { itemsMatching } from '@renderer/composables/useSettingsItems'
 import SettingsSection from './SettingsSection.vue'
+import SettingControl from './SettingControl.vue'
 import SettingTierBadge from './SettingTierBadge.vue'
 import SettingsMcpLibrary from './SettingsMcpLibrary.vue'
 
@@ -159,8 +146,6 @@ const { vis, anyVis, label, desc } = useSettingsFields(props)
 const mcpServerMatched = computed(() => !!itemsMatching(props.filter, 'bridge')?.size)
 
 const agentsMcpEnabled = settingModel('agents.mcp.enabled')
-const agentsMcpInteractionTimeoutMinutes = settingModel('agents.mcp.interactionTimeoutMinutes')
-const agentsMcpInteractionAckSeconds = settingModel('agents.mcp.interactionAckSeconds')
 const alwaysAllow = settingModel('agents.mcp.alwaysAllow')
 const agentsPreviewControl = settingModel('agents.preview.control')
 const agentsPreviewAllowEvaluate = settingModel('agents.preview.allowEvaluate')

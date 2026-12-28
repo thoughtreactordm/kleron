@@ -24,7 +24,7 @@
     </UTooltip>
 
     <div
-      class="my-0.5 w-6 border-t border-default"
+      class="fx-divider-h my-0.5 w-6 border-t border-default"
       aria-hidden="true"
     />
 
@@ -60,7 +60,7 @@
 
     <div
       v-if="pinned.length && others.length"
-      class="my-0.5 w-6 border-t border-default"
+      class="fx-divider-h my-0.5 w-6 border-t border-default"
       aria-hidden="true"
     />
 
@@ -120,7 +120,7 @@ const emit = defineEmits<{
   select: [id: string]
   'toggle-pin': [id: string]
   suspend: [id: string]
-  /** End the space (H24); `close` already means closing the strip. */
+  /** End the space; `close` already means closing the strip. */
   'close-space': [id: string]
 }>()
 

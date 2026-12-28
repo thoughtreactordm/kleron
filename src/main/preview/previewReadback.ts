@@ -1,29 +1,6 @@
-// =============================================================================
-// previewReadback — buffered console + network for the live preview (WS18-3).
-// =============================================================================
-// The half of the agent loop that lets it *see* what it did. A screenshot shows
-// a layout is wrong; the console tells it why (a TypeError, a 404'd chunk), and
-// the network list shows which request broke.
-//
-// Why a dedicated collector rather than reusing InsightsBridge: InsightsBridge
-// forwards CDP console/network straight to the renderer's Insights panel and
-// keeps *no* replay buffer, and it only enables its domains while that panel is
-// open. An agent asking "what errored?" needs the log to already exist —
-// captured on session-live, before the tool is ever called. So this collector
-// subscribes when the session's debugger attaches (before the first page load)
-// and holds a bounded ring the tools read
-// back. Domains are claimed through the manager's refcount (enableDomain), so
-// the Insights panel closing can't turn them off underneath a live capture.
-//
-// This module owns only the lifecycle wiring — domain claims, CDP subscription,
-// and the settings gate. The bounded/redacted ring itself lives in the
-// electron-free previewReadbackBuffer so it can be unit tested.
-//
-// Timestamps are stamped with Date.now() at receipt, not read from CDP: the
-// protocol mixes wall-clock (Runtime.Timestamp, ms) and monotonic (Network,
-// seconds) clocks, and receipt time is what the agent's `since` cursor is
-// actually relative to.
-// =============================================================================
+// Buffered console and network for live previews, for agent readback. Subscribes at debugger
+// attach, before the first load, since InsightsBridge keeps no replay buffer. Stamps receipt time
+// with Date.now() because CDP mixes wall and monotonic clocks.
 
 import { getPreviewSessionManager, type DebuggerAttachedEvent } from './PreviewSessionManager'
 import { settingsService } from '../services/SettingsService'
@@ -52,7 +29,6 @@ class PreviewReadbackCollector {
   private readonly sessions = new Map<string, SessionState>()
   private started = false
 
-  /** Subscribe to session lifecycle and attach to any already-live sessions. */
   start(): void {
     if (this.started) return
     this.started = true
@@ -61,6 +37,12 @@ class PreviewReadbackCollector {
     // console and network land in the buffer) and again on any re-attach.
     manager.on('session:debugger-attached', (event: DebuggerAttachedEvent) => {
       this.arm(event.sessionId, event.freshView)
+    })
+    manager.on('session:tab-switched', (event: { sessionId: string }) => {
+      this.resetBuffer(event.sessionId)
+    })
+    manager.on('session:changed', (session: { id: string; status: string }) => {
+      if (session.status === 'stopped') this.forget(session.id)
     })
     // A session may already be live if the collector starts after preview does.
     const armLive = (): void => {
@@ -74,10 +56,9 @@ class PreviewReadbackCollector {
   }
 
   /**
-   * Start (or keep) collecting for a session. The CDP subscription and domain
-   * claims live on the session, so they survive reloads and remounts; only a
-   * freshly mounted view resets the buffer, so a restarted session does not
-   * hand the agent a previous run's log.
+   * Starts or keeps collecting for a session. The CDP subscription and domain claims live on the
+   * session, so they survive reloads; only a freshly mounted view resets the buffer, so a
+   * restarted session never shows a previous run's log.
    */
   private arm(sessionId: string, freshView: boolean): void {
     // Feature-gated: enabling Network domain disables the page's disk cache, so
@@ -160,9 +141,9 @@ class PreviewReadbackCollector {
   }
 
   /**
-   * True while the page has requests in flight (WS18-13): settle won't call a
-   * page quiet while it is still fetching a lazy chunk or its data. False when
-   * nothing is being captured, so a disabled readback never blocks a settle.
+   * True while the page has requests in flight, so settle won't call a page quiet while it is
+   * still fetching a lazy chunk or its data. False when nothing is captured, so a disabled
+   * readback never blocks a settle.
    */
   networkBusy(sessionId: string): boolean {
     return (this.sessions.get(sessionId)?.buffer.networkActivity(Date.now()).inFlight ?? 0) > 0
@@ -171,6 +152,12 @@ class PreviewReadbackCollector {
   /** In-flight count and quiet time for wait_for's networkIdle; null when not capturing. */
   networkActivity(sessionId: string): { inFlight: number; quietForMs: number } | null {
     return this.sessions.get(sessionId)?.buffer.networkActivity(Date.now()) ?? null
+  }
+
+  /** Clear captured console/network entries for a session (e.g. on active tab switch). */
+  resetBuffer(sessionId: string): void {
+    const state = this.sessions.get(sessionId)
+    if (state) state.buffer = new PreviewSessionBuffer()
   }
 
   /** Test/teardown hook — drop a session's buffers, subscription and claims. */
@@ -192,8 +179,6 @@ function safeBool(key: Parameters<typeof settingsService.get>[0], fallback: bool
     return fallback
   }
 }
-
-// ── Singleton ──────────────────────────────────────────────────────────────────
 
 let instance: PreviewReadbackCollector | null = null
 

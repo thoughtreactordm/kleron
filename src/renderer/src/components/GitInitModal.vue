@@ -27,7 +27,7 @@
         />
         <UButton
           label="Initialize"
-          icon="i-lucide-git-branch"
+          icon="i-tabler-git-branch"
           :loading="projectGit.initializing"
           @click="projectGit.initialize()"
         />

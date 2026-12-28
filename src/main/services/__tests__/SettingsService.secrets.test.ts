@@ -9,11 +9,8 @@ vi.mock('electron', () => ({ app: { getPath: () => h.dir } }))
 
 import { SettingsService } from '../SettingsService'
 
-// ---------------------------------------------------------------------------
-// WS38-2: settings.json can hold keys in plaintext (the fallback). The editor
-// only ever sees them blanked, saving from the editor keeps them, and the file
-// is owner-only.
-// ---------------------------------------------------------------------------
+// settings.json can hold keys in plaintext (the fallback). The editor only ever sees them blanked,
+// saving from the editor keeps them, and the file is owner-only.
 
 const STORED = {
   'editor.fontSize': 14,

@@ -1,8 +1,6 @@
-// notifications/index.ts — the app-wide notifications service (spec-notifications
-// §3.1, N1). Every background event that needs you comes through `notify()`,
-// from main directly or from the renderer over `notifications:notify`. It reads
-// settings per call, so an edit applies at once, and owns the focus gate (N4)
-// and the ntfy relay's away test (N3).
+// The app-wide notifications service. Every background event comes through `notify()`, from main
+// or from the renderer over `notifications:notify`. It reads settings per call, so an edit applies
+// at once, and owns the focus gate and the ntfy relay's away test.
 
 import { isLinux } from '@shared/platform'
 import { BrowserWindow, powerMonitor } from 'electron'
@@ -36,7 +34,7 @@ const NTFY_TYPE_KEYS: Record<NotificationType, keyof SettingsSchema> = {
   wellbeing: 'notifications.ntfy.wellbeing'
 }
 
-/** Idle this long counts as away (spec-notifications §3.3). */
+/** Idle this long counts as away. */
 const AWAY_IDLE_SECONDS = 300
 
 /**
@@ -47,17 +45,13 @@ export function appUnfocused(): boolean {
   return BrowserWindow.getFocusedWindow() === null
 }
 
-/** Whether the OS channel takes an event of this type right now. */
 export function osWants(type: NotificationType): boolean {
   if (!settingsService.get('notifications.os.enabled')) return false
   if (!settingsService.get(OS_TYPE_KEYS[type])) return false
   return settingsService.get('notifications.os.when') === 'always' || appUnfocused()
 }
 
-/**
- * Wayland compositors may not report idle time to Chromium, so "active" can't be
- * trusted there (spec-notifications §7). WS34-6 probes it on Hyprland.
- */
+/** Wayland compositors may not report idle time to Chromium, so "active" can't be trusted there. */
 const idleUntrusted = (): boolean =>
   isLinux() && (process.env.XDG_SESSION_TYPE === 'wayland' || !!process.env.WAYLAND_DISPLAY)
 
@@ -72,7 +66,6 @@ export function userAway(): boolean {
   return false
 }
 
-/** Whether the ntfy channel takes an event of this type right now. */
 export function ntfyWants(type: NotificationType): boolean {
   if (!settingsService.get('notifications.ntfy.enabled')) return false
   if (!settingsService.get(NTFY_TYPE_KEYS[type])) return false
@@ -98,7 +91,8 @@ export function readNtfyConfig(): NtfyConfig {
 
 /** Publish in the background; a failure only logs, it never throws into the caller. */
 function deliverNtfy(type: NotificationType, push: NonNullable<NotifyRequest['push']>): void {
-  // The relay's token is a secret, which boot decrypts without waiting (WS48-2).
+  // The relay's token is a secret that boot decrypts without waiting, so a push waits for
+  // `secretsReady` first.
   void secretsReady().then(() => publishNtfy(type, push))
 }
 
@@ -141,7 +135,7 @@ function activate(target: NotificationTarget | undefined): void {
 }
 
 export interface NotifyOptions {
-  /** Main-side callers with a richer toast replace the `fallbackToast` broadcast (N9). */
+  /** Main-side callers with a richer toast replace the `fallbackToast` broadcast. */
   fallback?: () => void
   /** False skips the OS channel for an event that only pushes (a Familiar report). */
   os?: boolean
@@ -163,7 +157,7 @@ export async function sendTestNotification(): Promise<void> {
         title: "The OS didn't show a desktop notification",
         description: 'Kleron falls back to in-app toasts like this one.',
         color: 'warning',
-        icon: 'i-lucide-bell-off'
+        icon: 'i-tabler-bell-off'
       }),
     { key: 'test', onClick: () => showMainWindow() }
   )

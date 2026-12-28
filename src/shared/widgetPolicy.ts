@@ -1,21 +1,6 @@
-// =============================================================================
-// widgetPolicy — pure, electron-free widget security decisions.
-// =============================================================================
-// The security-critical logic that the main-process modules enforce lives here
-// so it can be unit-tested without an Electron runtime (the main modules import
-// `electron` and cannot be loaded in vitest — see WS3-7). This module imports NO
-// node builtins either, so it is safe for the renderer bundle too.
-//
-//   - validateWidgetManifest — fail-closed manifest shape validation (Q7)
-//   - deriveWidgetGrants      — permissions → dispatcher capabilities (Q5)
-//   - buildWidgetCsp          — manifest network allowlist → CSP (Q5)
-//   - isSafeWidgetSetting / isAllowedExternalUrl — dispatcher allowlists
-//   - widgetPermissionList / describeWidgetPermission / checkWidgetApproval —
-//     the consent screen and re-approval when permissions grow (W5)
-//
-// File existence, path confinement, and the actual privileged execution stay in
-// the electron modules (they need `fs`/`app`/`shell`).
-// =============================================================================
+// Pure widget security decisions, unit-testable without Electron (main modules import `electron`,
+// which vitest cannot load). No node builtins are imported, so the renderer bundle can use it too.
+// File checks, path confinement and privileged execution stay in the electron modules.
 
 import {
   WIDGET_API_VERSIONS,
@@ -57,10 +42,9 @@ export type ManifestValidation =
   | { ok: false; error: string; name?: string }
 
 /**
- * Fail-closed validation of a parsed manifest object against its folder name.
- * Everything except file existence (which needs `fs`): callers resolve/verify
- * the entry document separately. `entry` in the success result is the explicit
- * manifest entry when present (already checked to be a safe relative path).
+ * Fail-closed validation of a parsed manifest against its folder name. File existence is not
+ * checked here (it needs `fs`), so callers verify the entry document. `entry` in a success result
+ * is the manifest's explicit entry, already checked as a safe relative path.
  */
 export function validateWidgetManifest(raw: unknown, folder?: string): ManifestValidation {
   if (!raw || typeof raw !== 'object') return { ok: false, error: 'manifest.json is not an object' }
@@ -200,7 +184,7 @@ export function validateWidgetManifest(raw: unknown, folder?: string): ManifestV
   return { ok: true, manifest: raw as WidgetManifest, entry }
 }
 
-/** Validate `permissions["delegate.run"]` (apiVersion 3, WS55). Null when valid. */
+/** Validate `permissions["delegate.run"]` (apiVersion 3). Null when valid. */
 function validateDelegatePermission(raw: unknown): string | null {
   if (!isObject(raw)) return 'permissions["delegate.run"] must be an object'
   const unknown = Object.keys(raw).filter((k) => k !== 'maxTier' && k !== 'readOnly')
@@ -225,11 +209,9 @@ function tierRank(tier: unknown, fallback: WidgetDelegateMaxTier = 'cheap'): num
 }
 
 /**
- * Clamp a widget delegate call's effective `maxTier` to
- * `min(requested, manifestMaxTier ?? 'cheap', globalMaxTier ?? 'cheap')`
- * ordered `local < cheap < standard`. `'strong'` is never reachable in v3.0
- * (clamped down to the manifest/global ceiling). Returns null when `requested`
- * is present but not a recognized tier string.
+ * Clamps the effective `maxTier` to the lowest of the requested, manifest and global ceilings (the
+ * last two default to `cheap`), ordered `local < cheap < standard`. `'strong'` is never reachable
+ * in v3.0. Returns null when `requested` is present but not a recognized tier.
  */
 export function clampWidgetDelegateTier(
   requested: unknown,
@@ -245,7 +227,7 @@ export function clampWidgetDelegateTier(
   return WIDGET_DELEGATE_TIERS[Math.min(reqIdx, ceilingRank)]
 }
 
-/** Validate manifest-declared palette commands (apiVersion 3, WS55). Null when valid. */
+/** Validate manifest-declared palette commands (apiVersion 3). Null when valid. */
 function validateCommands(commands: unknown, v3: boolean): string | null {
   if (commands === undefined) return null
   if (!v3) return 'commands needs "apiVersion": 3'
@@ -268,7 +250,7 @@ function validateCommands(commands: unknown, v3: boolean): string | null {
   return null
 }
 
-/** Validate optional companion backend block (apiVersion 3, WS55). Null when valid. */
+/** Validate optional companion backend block (apiVersion 3). Null when valid. */
 function validateBackend(backend: unknown, permissions: unknown, v3: boolean): string | null {
   const hasPermission = isObject(permissions) && permissions['backend.process'] === true
   if (backend === undefined) {
@@ -408,7 +390,6 @@ function validateTrigger(trigger: unknown): string | null {
   return null
 }
 
-/** True when `rel` is a relative path with no traversal (`..`) and no drive. */
 export function isSafeRelativePath(rel: string): boolean {
   if (rel.length === 0) return false
   if (rel.startsWith('/') || rel.startsWith('\\')) return false
@@ -470,7 +451,7 @@ export function deriveWidgetGrants(
   return granted
 }
 
-/** The built-in model types a manifest may read (W2). Empty below apiVersion 2. */
+/** The built-in model types a manifest may read. Empty below apiVersion 2. */
 export function deriveModelGrants(
   perms: WidgetPermissions | undefined,
   apiVersion: number = 1
@@ -479,13 +460,9 @@ export function deriveModelGrants(
   return new Set(apiVersion >= 2 && Array.isArray(list) ? list.filter(isBuiltinModelType) : [])
 }
 
-// =============================================================================
-// Consent (W5, WS55)
-// =============================================================================
-// A manifest's permissions flatten to atomic grants so an approval can be
-// stored as a list and diffed against the next discovery. Settings → Widgets,
-// the consent modal and the project-widget trust prompt (P3) all describe the
-// grants through `describeWidgetPermission` and group them by risk tier.
+// Permissions flatten to atomic grants so an approval can be stored as a list and diffed on the
+// next discovery. Settings, the consent modal and the project-widget trust prompt all describe
+// grants via `describeWidgetPermission` and group them by risk tier.
 
 const FLAG_GRANTS = [
   'fs.widget',
@@ -508,7 +485,7 @@ export const WIDGET_RISK_TIERS = [
 ] as const
 export type WidgetRiskTier = (typeof WIDGET_RISK_TIERS)[number]
 
-/** Risk tier for grouping permission grants in consent and Settings UI (WS55). */
+/** Risk tier for grouping permission grants in consent and Settings UI. */
 export function widgetPermissionRiskTier(grant: WidgetPermissionGrant): WidgetRiskTier {
   if (grant === 'backend.process' || grant.startsWith(BACKEND_PROCESS_PREFIX)) {
     return 'local-process'
@@ -554,12 +531,9 @@ export function parseBackendGrant(grant: WidgetPermissionGrant): {
 }
 
 /**
- * The atomic grants a manifest asks for, in display order: hosts first, then
- * model types read (`model.read:<typeId>`), then flags, then v3 scoped grants
- * (`delegate.run:<maxTier>`, `backend.process:<entry>:<runtime>[:mcp]`).
- * `contextCards` is granted unless the manifest sets it to false. A widget
- * that adds a type, escalates `maxTier`, switches `runtime`, enables `mcp`,
- * or changes `backend.entry` asks again.
+ * Atomic grants in display order: hosts, model types, flags, then v3 scoped grants. `contextCards`
+ * is granted unless the manifest sets it to false. Adding a type, raising `maxTier`, or changing
+ * `runtime`, `mcp` or `backend.entry` asks for re-approval.
  */
 export function widgetPermissionList(
   perms: WidgetPermissions | undefined,
@@ -595,19 +569,22 @@ export function describeWidgetPermission(grant: WidgetPermissionGrant): {
   icon: string
 } {
   if (grant.startsWith(NETWORK_PREFIX)) {
-    return { label: `Can reach ${grant.slice(NETWORK_PREFIX.length)}`, icon: 'i-lucide-globe' }
+    return {
+      label: `Can reach ${grant.slice(NETWORK_PREFIX.length)}`,
+      icon: 'i-tabler-world'
+    }
   }
   if (grant.startsWith(MODEL_READ_PREFIX)) {
     const typeId = grant.slice(MODEL_READ_PREFIX.length)
     return typeId === BUILTIN_MODEL_TYPE.doc
-      ? { label: 'Can read your wiki docs', icon: 'i-lucide-book-open' }
-      : { label: 'Can read your kanban cards', icon: 'i-lucide-square-kanban' }
+      ? { label: 'Can read your wiki docs', icon: 'i-tabler-book' }
+      : { label: 'Can read your kanban cards', icon: 'i-tabler-layout-kanban' }
   }
   if (grant.startsWith(DELEGATE_RUN_PREFIX)) {
     const tier = grant.slice(DELEGATE_RUN_PREFIX.length)
     return {
       label: `Can run read-only AI delegate tasks (up to ${tier} tier)`,
-      icon: 'i-lucide-sparkles'
+      icon: 'i-tabler-sparkles'
     }
   }
   if (grant.startsWith(BACKEND_PROCESS_PREFIX)) {
@@ -617,37 +594,36 @@ export function describeWidgetPermission(grant: WidgetPermissionGrant): {
       const mcpText = parsed.mcp ? ', with MCP tools' : ''
       return {
         label: `Runs local process ${parsed.entry} (${runtimeLabel}${mcpText})`,
-        icon: 'i-lucide-terminal'
+        icon: 'i-tabler-terminal-2'
       }
     }
   }
   switch (grant) {
     case 'fs.widget':
-      return { label: 'Can save files in its own folder', icon: 'i-lucide-folder' }
+      return { label: 'Can save files in its own folder', icon: 'i-tabler-folder' }
     case 'settings.read':
-      return { label: 'Can read your theme and editor settings', icon: 'i-lucide-palette' }
+      return { label: 'Can read your theme and editor settings', icon: 'i-tabler-palette' }
     case 'shell.openExternal':
-      return { label: 'Can open links in your browser', icon: 'i-lucide-external-link' }
+      return { label: 'Can open links in your browser', icon: 'i-tabler-external-link' }
     case 'contextCards':
-      return { label: 'Can add context cards to chat', icon: 'i-lucide-message-square-plus' }
+      return { label: 'Can add context cards to chat', icon: 'i-tabler-message-2-plus' }
     case 'usage.read':
       return {
         label: 'Can read your AI provider usage windows and credits',
-        icon: 'i-lucide-gauge'
+        icon: 'i-tabler-gauge'
       }
     case 'chat.draft':
       return {
         label: 'Can prefill a chat draft for you to review and send',
-        icon: 'i-lucide-message-square-text'
+        icon: 'i-tabler-message'
       }
     case 'backend.process':
-      return { label: 'Runs a local process on your machine', icon: 'i-lucide-terminal' }
+      return { label: 'Runs a local process on your machine', icon: 'i-tabler-terminal-2' }
     default:
-      return { label: grant, icon: 'i-lucide-key-round' }
+      return { label: grant, icon: 'i-tabler-key' }
   }
 }
 
-/** Compare an approved grant list with the manifest's current one. */
 export function diffWidgetPermissions(
   approved: readonly WidgetPermissionGrant[],
   current: readonly WidgetPermissionGrant[]
@@ -677,16 +653,16 @@ export function checkWidgetApproval(
   return diff.added.length > 0 ? { state: 'expanded', diff } : { state: 'approved' }
 }
 
-/** What the user trusted a project-local widget with (W4): its folder hash and grants. */
+/** What the user trusted a project-local widget with: its folder hash and grants. */
 export interface WidgetTrustRecord {
   hash: string
   grants: WidgetPermissionGrant[]
 }
 
 /**
- * A project-local widget against its trust record (W4). Trust pins the whole
- * folder, not just the permissions: any change to its content asks again,
- * showing the permission diff against what was trusted.
+ * A project-local widget against its trust record. Trust pins the whole folder, not just the
+ * permissions: any change to its content asks again, showing the permission diff against what was
+ * trusted.
  */
 export function checkWidgetTrust(
   perms: WidgetPermissions | undefined,
@@ -723,9 +699,8 @@ export function buildWidgetCsp(hosts: readonly string[]): string {
 }
 
 /**
- * Read-only settings a widget may query with `settings.read`. Matches the safe
- * subset the chat agent's `kleron_change_settings` treats as non-sensitive
- * (panel-widgets-api-design Q5) — no secrets, MCP, or paths.
+ * Read-only settings a widget may query with `settings.read`. Matches the safe subset the chat
+ * agent's `kleron_change_settings` treats as non-sensitive: no secrets, MCP, or paths.
  */
 export const WIDGET_SAFE_SETTINGS_KEYS = [
   'appearance.colorMode',

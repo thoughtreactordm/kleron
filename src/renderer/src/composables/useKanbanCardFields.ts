@@ -14,11 +14,8 @@ import {
 } from '@renderer/utils/kanbanMeta'
 
 /**
- * Select lists shared by the card read view and the card editor.
- *
- * reka-ui reserves `''` for the cleared state, so "no workstream", "default
- * agent", "default effort", and "no repo" use sentinels. Callers map those
- * back to `''` before writing the card.
+ * reka-ui reserves `''` for the cleared state, so "no workstream", "default agent", "default
+ * effort" and "no repo" use sentinels. Callers map those back to `''` before writing the card.
  */
 export const NO_WORKSTREAM = '__none__'
 export const NO_AGENT = '__default__'
@@ -79,11 +76,11 @@ export interface RepoFieldItem {
 }
 
 const PRIORITY_META: Record<KanbanPriority, { label: string; icon: string; color: string }> = {
-  none: { label: 'None', icon: 'i-lucide-minus', color: kanbanPriorityColor('none') },
-  low: { label: 'Low', icon: 'i-lucide-chevrons-down', color: kanbanPriorityColor('low') },
-  medium: { label: 'Medium', icon: 'i-lucide-equal', color: kanbanPriorityColor('medium') },
-  high: { label: 'High', icon: 'i-lucide-chevrons-up', color: kanbanPriorityColor('high') },
-  urgent: { label: 'Urgent', icon: 'i-lucide-flame', color: kanbanPriorityColor('urgent') }
+  none: { label: 'None', icon: 'i-tabler-minus', color: kanbanPriorityColor('none') },
+  low: { label: 'Low', icon: 'i-tabler-chevrons-down', color: kanbanPriorityColor('low') },
+  medium: { label: 'Medium', icon: 'i-tabler-equal', color: kanbanPriorityColor('medium') },
+  high: { label: 'High', icon: 'i-tabler-chevrons-up', color: kanbanPriorityColor('high') },
+  urgent: { label: 'Urgent', icon: 'i-tabler-flame', color: kanbanPriorityColor('urgent') }
 }
 
 export function priorityMeta(priority: string): { label: string; icon: string; color: string } {
@@ -248,7 +245,7 @@ export function useKanbanCardFields(source: KanbanCardFieldSource) {
       else groups.set(key, [agent])
     }
     const items: AgentFieldItem[] = [
-      { label: 'Default — chosen at kickoff', value: NO_AGENT, icon: 'i-lucide-sparkles' }
+      { label: 'Default — chosen at kickoff', value: NO_AGENT, icon: 'i-tabler-sparkles' }
     ]
     for (const [brand, list] of groups) {
       items.push({ type: 'label', label: agentBrandLabel(brand) })
@@ -266,7 +263,7 @@ export function useKanbanCardFields(source: KanbanCardFieldSource) {
     return items
   })
 
-  const agentLeadingIcon = computed(() => selectedAgent.value?.icon ?? 'i-lucide-sparkles')
+  const agentLeadingIcon = computed(() => selectedAgent.value?.icon ?? 'i-tabler-sparkles')
 
   const effortItems = computed<EffortFieldItem[]>(() => [
     { label: 'Default', value: NO_EFFORT },
@@ -298,9 +295,8 @@ export function useKanbanCardFields(source: KanbanCardFieldSource) {
   }
 
   /**
-   * Workspace folders for the Repo selector (spec-kanban-v2 V10). Preserves any
-   * already-stored repo value not present in the active workspace so editing a
-   * card never silently clears it.
+   * Workspace folders for the Repo selector. Keeps any already-stored repo value that is not in
+   * the active workspace, so editing a card never silently clears it.
    */
   const repoItems = computed<RepoFieldItem[]>(() => {
     const items: RepoFieldItem[] = [{ label: 'No repo', value: NO_REPO }]

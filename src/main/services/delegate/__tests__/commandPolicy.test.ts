@@ -1,4 +1,5 @@
-// The policy exists because `coreTools.bash` spawns with `shell: true`, so the
+// `coreTools.bash` spawns with `shell: true`, so the tests that matter are the bypass attempts:
+// each starts with an allowlisted phrase and would pass a naive prefix match.
 import { describe, expect, it, vi } from 'vitest'
 
 const diag = vi.hoisted(() => ({

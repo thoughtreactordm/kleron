@@ -13,12 +13,9 @@
     >
       <slot name="leading" />
     </div>
-    <!--
-      `activation-mode="manual"`: Reka activates a tab on focus by default, so a
-      stray focus on the strip would switch the open doc. Click and enter/space
-      select regardless of the mode. Content is rendered by the owning panel, so
-      this is a strip-only UTabs (`:content="false"`).
-    -->
+    <!-- `activation-mode="manual"`: Reka activates a tab on focus by default, so a stray focus would
+         switch the open doc. Click and enter/space select regardless of the mode. Content is
+         rendered by the owning panel, so this is a strip-only UTabs (`:content="false"`). -->
     <UTabs
       :items="tabItems"
       :model-value="activeTabId ?? undefined"
@@ -49,7 +46,7 @@
         </span>
       </template>
 
-      <!-- Always visible (fixes the old hide-on-unfocused flaw). -->
+      <!-- Always visible; the close glyph is not hidden when the strip is unfocused. -->
       <template #trailing="{ item }">
         <TabCloseGlyph @close="emit('close', String(item.value))" />
       </template>
@@ -59,7 +56,7 @@
       :text="newLabel"
     >
       <UButton
-        icon="i-lucide-file-plus"
+        icon="i-tabler-file-plus"
         size="xs"
         color="neutral"
         variant="ghost"
@@ -102,7 +99,7 @@ const props = withDefaults(
     /** Tooltip for the trailing "new" button; the button is hidden when unset. */
     newLabel?: string
   }>(),
-  { defaultIcon: 'i-lucide-file-text', newLabel: undefined }
+  { defaultIcon: 'i-tabler-file-text', newLabel: undefined }
 )
 
 const emit = defineEmits<{
@@ -119,7 +116,6 @@ function tabOf(id: string | number | undefined): DocTab | undefined {
   return props.tabs.find((t) => t.id === String(id))
 }
 
-/** Delete on a focused tab closes it. */
 function onDeleteKey(e: KeyboardEvent): void {
   const id = tabIdFromTrigger(
     e.target,

@@ -1,7 +1,3 @@
-// ---------------------------------------------------------------------------
-// Wellbeing Feature — shared types and constants
-// ---------------------------------------------------------------------------
-
 export type PresetTimerId = 'hydration' | 'posture' | 'getUp' | 'extremeUsage'
 
 export type AlertColor = 'info' | 'success' | 'warning' | 'error' | 'neutral'
@@ -42,7 +38,6 @@ export interface PresetTimerMeta {
   toastColor: AlertColor
   /** Toast duration in ms. 0 = permanent (must dismiss manually). */
   toastDuration: number
-  /** Whether the toast can be closed via the X button. */
   closeable: boolean
 }
 
@@ -50,7 +45,7 @@ export const PRESET_TIMERS: Record<PresetTimerId, PresetTimerMeta> = {
   hydration: {
     id: 'hydration',
     label: 'Hydration Reminder',
-    icon: 'i-lucide-droplets',
+    icon: 'i-tabler-droplets',
     defaultMessage: 'Time to hydrate! Take a few sips of water.',
     toastColor: 'info',
     toastDuration: 15000,
@@ -59,7 +54,7 @@ export const PRESET_TIMERS: Record<PresetTimerId, PresetTimerMeta> = {
   posture: {
     id: 'posture',
     label: 'Posture Check',
-    icon: 'i-lucide-bone',
+    icon: 'i-tabler-bone',
     defaultMessage: 'Straighten up! Roll your shoulders and stretch your neck.',
     toastColor: 'info',
     toastDuration: 15000,
@@ -68,7 +63,7 @@ export const PRESET_TIMERS: Record<PresetTimerId, PresetTimerMeta> = {
   getUp: {
     id: 'getUp',
     label: 'Get Up Timer',
-    icon: 'i-lucide-footprints',
+    icon: 'i-tabler-shoe',
     defaultMessage: 'Time to get up! Take a walk, grab a snack, or just stretch.',
     toastColor: 'warning',
     toastDuration: 0,
@@ -77,7 +72,7 @@ export const PRESET_TIMERS: Record<PresetTimerId, PresetTimerMeta> = {
   extremeUsage: {
     id: 'extremeUsage',
     label: 'Extreme Usage Alert',
-    icon: 'i-lucide-heart-pulse',
+    icon: 'i-tabler-heartbeat',
     defaultMessage: 'You have been working for a long time today. Consider taking a real break.',
     toastColor: 'error',
     toastDuration: 0,

@@ -1,12 +1,11 @@
-// utils/streamingMarkdown.ts — splits streaming markdown into stable blocks so
-// prose streams live while complex layout blocks (GFM tables, fenced code
-// blocks, blockquotes/callouts) hold off with a compact placeholder until
-// complete, then fade in once without layout thrash.
+// Splits streaming markdown into stable blocks so prose streams live while complex blocks (GFM
+// tables, fenced code, blockquotes and callouts) hold a compact placeholder until complete, then
+// fade in once without layout thrash.
 
-export type StreamingBlockKind = 'prose' | 'table' | 'code' | 'blockquote'
+export type StreamingBlockKind = 'prose' | 'table' | 'code' | 'blockquote' | 'details'
 
 export interface PendingBlockPlaceholder {
-  kind: 'table' | 'code' | 'blockquote'
+  kind: 'table' | 'code' | 'blockquote' | 'details'
   icon: string
   label: string
   detail?: string
@@ -35,7 +34,11 @@ const FENCE_OPEN_RE = /^( {0,3})(`{3,}|~{3,})(.*)$/
 const FENCE_CLOSE_RE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/
 const BLANK_LINE_RE = /^[ \t]*$/
 const LIST_ITEM_RE = /^ {0,3}(?:[-+*]|\d+[.)])[ \t]+/
-const BLOCK_OPENER_RE = /^ {0,3}(?:#{1,6}[ \t]|`{3,}|~{3,}|>|(?:[-+*]|\d+[.)])[ \t])/
+const BLOCK_OPENER_RE =
+  /^ {0,3}(?:#{1,6}[ \t]|`{3,}|~{3,}|>|(?:[-+*]|\d+[.)])[ \t]|<details(?:\s|>))/i
+const DETAILS_OPEN_RE = /^( {0,3})<details(?:\s+open(?:\s*=\s*(?:""|''|"open"|'open'))?)?\s*>/i
+const DETAILS_CLOSE_RE = /<\/details\s*>/i
+const SUMMARY_INLINE_RE = /<summary\s*>([\s\S]*?)<\/summary\s*>/i
 const LEADING_PIPE_RE = /^ {0,3}\|/
 const UNESCAPED_PIPE_RE = /(?:^|[^\\])\|/
 const TABLE_DELIM_RE =
@@ -100,7 +103,7 @@ function codePlaceholder(infoString: string, bodyLineCount: number): PendingBloc
   if (rawLang === 'mermaid') {
     return {
       kind: 'code',
-      icon: 'i-lucide-workflow',
+      icon: 'i-tabler-sitemap',
       label: 'Drawing diagram…',
       ...(detail ? { detail } : {})
     }
@@ -108,7 +111,7 @@ function codePlaceholder(infoString: string, bodyLineCount: number): PendingBloc
   const friendly = LANG_LABELS[rawLang] ?? (rawLang || 'code')
   return {
     kind: 'code',
-    icon: 'i-lucide-code-2',
+    icon: 'i-tabler-code-circle',
     label: `Writing ${friendly}…`,
     ...(detail ? { detail } : {})
   }
@@ -119,7 +122,7 @@ function tablePlaceholder(bodyRowCount: number): PendingBlockPlaceholder {
     bodyRowCount > 0 ? `${bodyRowCount} ${bodyRowCount === 1 ? 'row' : 'rows'}` : undefined
   return {
     kind: 'table',
-    icon: 'i-lucide-table-2',
+    icon: 'i-tabler-table',
     label: 'Formatting table…',
     ...(detail ? { detail } : {})
   }
@@ -129,8 +132,22 @@ function blockquotePlaceholder(firstLine: string): PendingBlockPlaceholder {
   const isCallout = CALLOUT_HEADER_RE.test(firstLine)
   return {
     kind: 'blockquote',
-    icon: isCallout ? 'i-lucide-message-square-quote' : 'i-lucide-quote',
+    icon: isCallout ? 'i-tabler-message-2' : 'i-tabler-quote',
     label: isCallout ? 'Formatting callout…' : 'Formatting quote…'
+  }
+}
+
+function detailsPlaceholder(
+  summary: string | undefined,
+  bodyLineCount: number
+): PendingBlockPlaceholder {
+  const detail =
+    bodyLineCount > 0 ? `${bodyLineCount} ${bodyLineCount === 1 ? 'line' : 'lines'}` : undefined
+  return {
+    kind: 'details',
+    icon: 'i-tabler-chevron-right',
+    label: summary ? `Formatting ${summary}…` : 'Formatting section…',
+    ...(detail ? { detail } : {})
   }
 }
 
@@ -150,13 +167,9 @@ function isFenceClose(line: string, ch: string, minLen: number): boolean {
 }
 
 /**
- * Split markdown into an ordered list of prose and complex blocks (fenced code
- * blocks, GFM tables, blockquotes/callouts).
- *
- * When `streaming` is `true`, an incomplete complex block at the tail is marked
- * `closed: false` with a `pending` placeholder descriptor so callers can avoid
- * rendering partial tables/fences/blockquotes until they close. When `streaming`
- * is `false`, every block is marked `closed: true`.
+ * When `streaming` is true, an incomplete complex block at the tail is marked `closed: false` with
+ * a `pending` placeholder, so partial tables, fences and blockquotes are not rendered. When false,
+ * every block is `closed: true`.
  */
 export function splitStreamingMarkdown(text: string, streaming: boolean): StreamingMarkdownBlock[] {
   if (!text) return []
@@ -190,7 +203,94 @@ export function splitStreamingMarkdown(text: string, streaming: boolean): Stream
   while (idx < lines.length) {
     const line = lines[idx]
 
-    // 1. Fenced code block (top-level: column 0, or indented 0-3 outside a list)
+    // 0. Collapsible `<details>...</details>` block (may contain code fences,
+    // tables, blockquotes, or nested `<details>`, so keep it in one chunk).
+    const detailsOpen = DETAILS_OPEN_RE.exec(line.text)
+    if (detailsOpen && (detailsOpen[1].length === 0 || !prevWasList)) {
+      flushProse(true)
+      const blockStart = line.start
+      let blockEnd = line.end
+      let j = idx + 1
+      let closed = false
+      let bodyLines = 0
+
+      const afterFirstOpen = line.text.slice(detailsOpen[0].length)
+      let summary = SUMMARY_INLINE_RE.exec(afterFirstOpen)?.[1]?.trim() || undefined
+
+      if (DETAILS_CLOSE_RE.test(afterFirstOpen)) {
+        if (!streaming || line.hasNewline) {
+          closed = true
+        }
+      } else {
+        let depth = 1
+        let innerFence: { ch: string; len: number } | null = null
+
+        while (j < lines.length) {
+          const cur = lines[j]
+          blockEnd = cur.end
+
+          if (innerFence) {
+            if (isFenceClose(cur.text, innerFence.ch, innerFence.len)) {
+              innerFence = null
+            } else {
+              bodyLines++
+            }
+            j++
+            continue
+          }
+
+          const maybeFence = isFenceOpen(cur.text)
+          if (maybeFence) {
+            innerFence = { ch: maybeFence.ch, len: maybeFence.len }
+            j++
+            continue
+          }
+
+          if (!summary) {
+            const m = SUMMARY_INLINE_RE.exec(cur.text)
+            if (m?.[1]?.trim()) summary = m[1].trim()
+          }
+
+          const nestedOpen = DETAILS_OPEN_RE.exec(cur.text)
+          if (nestedOpen) {
+            const afterNested = cur.text.slice(nestedOpen[0].length)
+            if (!DETAILS_CLOSE_RE.test(afterNested)) {
+              depth++
+            }
+            bodyLines++
+            j++
+            continue
+          }
+
+          if (DETAILS_CLOSE_RE.test(cur.text)) {
+            depth--
+            if (depth === 0) {
+              if (!streaming || cur.hasNewline) {
+                closed = true
+                j++
+                break
+              }
+            }
+          } else if (!BLANK_LINE_RE.test(cur.text)) {
+            bodyLines++
+          }
+          j++
+        }
+      }
+
+      if (!closed && !streaming) closed = true
+      blocks.push({
+        kind: 'details',
+        start: blockStart,
+        end: blockEnd,
+        closed,
+        ...(!closed ? { pending: detailsPlaceholder(summary, bodyLines) } : {})
+      })
+      prevWasList = false
+      idx = j
+      continue
+    }
+
     const fence = isFenceOpen(line.text)
     if (fence && (fence.indent === 0 || !prevWasList)) {
       flushProse(true)
@@ -230,7 +330,6 @@ export function splitStreamingMarkdown(text: string, streaming: boolean): Stream
       continue
     }
 
-    // 2. GFM pipe table (leading `|`, or header containing `|` followed by delimiter row)
     const startsWithPipe = LEADING_PIPE_RE.test(line.text)
     const hasHeaderPipe = startsWithPipe || UNESCAPED_PIPE_RE.test(line.text)
     const nextLine = idx + 1 < lines.length ? lines[idx + 1] : null
@@ -302,7 +401,6 @@ export function splitStreamingMarkdown(text: string, streaming: boolean): Stream
       continue
     }
 
-    // 3. Blockquote / callout (`> ...`)
     if (BLOCKQUOTE_RE.test(line.text)) {
       flushProse(true)
       const blockStart = line.start
@@ -344,7 +442,6 @@ export function splitStreamingMarkdown(text: string, streaming: boolean): Stream
       continue
     }
 
-    // 4. Normal prose line
     pushProseLine(line)
     idx++
   }

@@ -23,7 +23,7 @@
             :key="item.grant"
             color="warning"
             variant="subtle"
-            icon="i-lucide-triangle-alert"
+            icon="i-tabler-alert-triangle"
             title="Runs a local process on your machine"
           >
             <template #description>
@@ -61,7 +61,7 @@
             v-if="allowBackends === false"
             color="neutral"
             variant="subtle"
-            icon="i-lucide-shield-off"
+            icon="i-tabler-shield-off"
             title="Companion backends are disabled globally"
             description="Allow Companion Backends is turned off in Settings → Widgets, so this widget's local process will not start until you re-enable it."
           />
@@ -120,9 +120,9 @@
 </template>
 
 <script setup lang="ts">
-// The plain-language, risk-grouped permission list for a widget (W5, WS55),
-// shared by the Settings → Widgets row and the consent modal. `added` marks
-// grants new since the last approval; `removed` lists the ones the manifest dropped.
+// The plain-language, risk-grouped permission list for a widget, shared by the Settings → Widgets
+// row and the consent modal. `added` marks grants new since the last approval; `removed` lists the
+// ones the manifest dropped.
 import { computed } from 'vue'
 import {
   describeWidgetPermission,

@@ -9,8 +9,8 @@
     >
       <!-- What goes into the message: attachments first, then who answers and how. -->
       <slot name="leading" />
-      <!-- One trigger for model + effort + context + mode (WS10-19). The list
-           and effort/context lock mid-turn; the trigger and mode stay live. -->
+      <!-- One trigger for model, effort, context and mode. The list and effort/context lock
+           mid-turn; the trigger and mode stay live. -->
       <AgentSelector
         v-model:open="agentPickerOpen"
         :selected-id="composerAgent?.id"
@@ -21,7 +21,7 @@
         <template #trigger-badges>
           <UBadge
             v-if="!compact && tuning.showEffort.value && tuning.sentEffort.value !== null"
-            icon="i-lucide-brain"
+            icon="i-tabler-brain"
             :label="tuning.effortLabel.value"
             color="neutral"
             variant="soft"
@@ -29,7 +29,7 @@
           />
           <UBadge
             v-if="!compact && tuning.showContext.value"
-            icon="i-lucide-brain-cog"
+            icon="i-tabler-brain-circuit"
             :label="tuning.ctxValueLabel.value"
             color="neutral"
             variant="soft"
@@ -44,17 +44,15 @@
             size="sm"
           />
         </template>
-        <template #strip="{ previewAgent }">
+        <template #strip>
           <ComposerTuneStrip
             :conversation-id="convId"
             :streaming="props.streaming"
-            :preview-agent="previewAgent"
           />
         </template>
       </AgentSelector>
-      <!-- Wide: controls inline. Narrow (~320px): collapse into an overflow
-           popover so the composer stays usable without horizontal clipping.
-           Same conversation target either way (WS17-5). -->
+      <!-- Wide: controls inline. Narrow (~320px): collapse into an overflow popover so the composer
+           stays usable without horizontal clipping. Same conversation target either way. -->
       <ComposerControlsCluster
         v-if="!compact"
         :conversation-id="convId"
@@ -68,7 +66,7 @@
         :content="{ align: 'start' }"
       >
         <UButton
-          icon="i-lucide-sliders-horizontal"
+          icon="i-tabler-adjustments-horizontal"
           variant="ghost"
           color="neutral"
           size="xs"
@@ -86,14 +84,13 @@
         </template>
       </UPopover>
     </div>
-    <!-- Thread actions, then the message's own (dictate, stop, send). -->
     <div class="flex items-center gap-1 shrink-0">
       <UButton
         v-if="convHasMessages"
         variant="ghost"
         color="neutral"
         size="xs"
-        icon="i-lucide-trash-2"
+        icon="i-tabler-trash"
         :label="narrow ? undefined : 'Clear'"
         aria-label="Clear chat"
         :disabled="props.streaming"
@@ -149,10 +146,9 @@ const tuning = useComposerTuning(convId)
 // not the focused conversation's message count.
 const convHasMessages = computed(() => chatStore.getMessagesFor(convId.value).length > 0)
 
-// Keyboard-driven agent picker. A shortcut can't reach this popover directly,
-// so the store bumps a nonce carrying the target composer key; open only when
-// it's this bar's thread. Mid-turn it still opens: the list is locked but mode
-// stays live (WS10-19).
+// Keyboard-driven agent picker. A shortcut can't reach this popover directly, so the store bumps a
+// nonce carrying the target composer key; open only when it's this bar's thread. Mid-turn it still
+// opens: the list is locked but mode stays live.
 const agentPickerOpen = ref(false)
 watch(
   () => chatStore.agentPickerRequest,
@@ -161,12 +157,11 @@ watch(
   }
 )
 
-// ── Narrow-width collapse (WS17-5) ──────────────────────────────────────
-// Below this width the inline selector controls no longer fit alongside the
-// agent picker at the 320px chat-panel minimum, so they fold into a popover.
+// Below this width the inline selector controls no longer fit beside the agent picker at the 320px
+// chat-panel minimum, so they fold into a popover.
 const COMPACT_WIDTH = 400
-// Between compact and this, cwd/FAFO/Fresh/Clear drop their labels so the row
-// fits beside the picker's badges without wrapping (WS10-19).
+// Between compact and this width, cwd/FAFO/Fresh/Clear drop their labels so the row fits beside
+// the picker's badges without wrapping.
 const NARROW_WIDTH = 600
 const barRef = ref<HTMLElement | null>(null)
 const compact = ref(false)

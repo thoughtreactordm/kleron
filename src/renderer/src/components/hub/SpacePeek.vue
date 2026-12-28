@@ -1,6 +1,5 @@
 <template>
-  <!-- H7's peek: the strip's hover sheet and the Hub's right column. Each
-       caller sets its width. -->
+  <!-- The peek: the strip's hover sheet and the Hub's right column. Each caller sets its width. -->
   <div class="flex flex-col gap-3 p-3">
     <div class="flex items-start justify-between gap-2">
       <div class="min-w-0">
@@ -33,7 +32,7 @@
           <template v-if="space.branch">
             <span class="text-dimmed">·</span>
             <UIcon
-              name="i-lucide-git-branch"
+              name="i-tabler-git-branch"
               class="size-3.5 shrink-0"
             />
             <span class="truncate">{{ space.branch }}</span>
@@ -81,7 +80,7 @@
         class="flex items-center gap-2"
       >
         <UIcon
-          name="i-lucide-loader-circle"
+          name="i-tabler-loader-2"
           class="size-3.5 shrink-0 animate-spin text-success motion-reduce:animate-none"
         />
         <span class="type-supporting min-w-0 flex-1 truncate">{{ agent.name }}</span>
@@ -100,7 +99,7 @@
         class="type-supporting flex items-center gap-2 text-toned"
       >
         <UIcon
-          name="i-lucide-server"
+          name="i-tabler-server"
           class="size-3.5 shrink-0 text-success"
         />
         <span class="min-w-0 truncate font-mono">{{ server }}</span>
@@ -115,7 +114,7 @@
       <div
         v-for="column in boardColumns"
         :key="column.label"
-        class="flex flex-col rounded-md bg-elevated/50 px-2 py-1"
+        class="fx-well flex flex-col rounded-md bg-elevated/50 px-2 py-1"
       >
         <span class="type-item-title tabular-nums">{{ column.count }}</span>
         <span class="type-micro truncate text-muted">{{ column.label }}</span>
@@ -132,34 +131,37 @@
       }}
     </p>
 
-    <div class="flex items-center justify-between gap-2 border-t border-default pt-2">
-      <span class="type-micro text-dimmed">
-        {{
-          isHere
-            ? 'You are here'
-            : (hint ??
-              (space.live
-                ? 'Click the tile to switch'
-                : space.suspended
-                  ? 'Click the tile to resume'
-                  : 'Click the tile to open'))
-        }}
-      </span>
-      <div class="flex items-center gap-1">
-        <UTooltip
-          v-for="action in actions"
-          :key="action.label"
-          :text="action.label"
-        >
-          <UButton
-            :icon="action.icon"
-            :aria-label="action.label"
-            color="neutral"
-            variant="ghost"
-            size="xs"
-            @click="action.run"
-          />
-        </UTooltip>
+    <div class="flex flex-col gap-2">
+      <USeparator />
+      <div class="flex items-center justify-between gap-2">
+        <span class="type-micro text-dimmed">
+          {{
+            isHere
+              ? 'You are here'
+              : (hint ??
+                (space.live
+                  ? 'Click the tile to switch'
+                  : space.suspended
+                    ? 'Click the tile to resume'
+                    : 'Click the tile to open'))
+          }}
+        </span>
+        <div class="flex items-center gap-1">
+          <UTooltip
+            v-for="action in actions"
+            :key="action.label"
+            :text="action.label"
+          >
+            <UButton
+              :icon="action.icon"
+              :aria-label="action.label"
+              color="neutral"
+              variant="ghost"
+              size="xs"
+              @click="action.run"
+            />
+          </UTooltip>
+        </div>
       </div>
     </div>
   </div>
@@ -186,28 +188,28 @@ const emit = defineEmits<{ open: []; 'toggle-pin': []; suspend: []; close: [] }>
 
 const isHere = computed(() => props.here ?? props.current)
 
-// H7: Open, then Suspend and Close for a live space (H24). A suspended one can
-// only be closed, which drops its tile to the Hub's Inactive list.
+// Open, then Suspend and Close for a live space. A suspended one can only be closed, which drops
+// its tile to the Hub's Inactive list.
 const actions = computed(() => [
   ...(isHere.value
     ? []
     : [
         {
           label: props.space.suspended ? 'Resume' : 'Open',
-          icon: 'i-lucide-arrow-right',
+          icon: 'i-tabler-arrow-right',
           run: () => emit('open')
         }
       ]),
   {
     label: props.space.pinned ? 'Unpin' : 'Pin',
-    icon: props.space.pinned ? 'i-lucide-pin-off' : 'i-lucide-pin',
+    icon: props.space.pinned ? 'i-tabler-pin-off' : 'i-tabler-pin',
     run: () => emit('toggle-pin')
   },
   ...(props.space.live
-    ? [{ label: 'Suspend', icon: 'i-lucide-pause', run: () => emit('suspend') }]
+    ? [{ label: 'Suspend', icon: 'i-tabler-player-pause', run: () => emit('suspend') }]
     : []),
   ...(props.space.live || props.space.suspended
-    ? [{ label: 'Close', icon: 'i-lucide-power', run: () => emit('close') }]
+    ? [{ label: 'Close', icon: 'i-tabler-power', run: () => emit('close') }]
     : [])
 ])
 
@@ -237,9 +239,9 @@ const statusColor = computed(() => {
 })
 
 const locationIcon = computed(() => {
-  if (props.space.location.startsWith('SSH')) return 'i-lucide-server-cog'
-  if (props.space.location === 'Devcontainer') return 'i-lucide-container'
-  return 'i-lucide-folder'
+  if (props.space.location.startsWith('SSH')) return 'i-tabler-server-cog'
+  if (props.space.location === 'Devcontainer') return 'i-tabler-container'
+  return 'i-tabler-folder'
 })
 
 function ago(at: number): string {

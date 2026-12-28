@@ -17,7 +17,7 @@ function demo(overrides: Record<string, unknown> = {}): Record<string, unknown> 
     name: 'Demo',
     author: 'you',
     type: 'thin',
-    icon: 'i-lucide-box',
+    icon: 'i-tabler-box',
     trigger: {},
     ...overrides
   }
@@ -171,7 +171,7 @@ describe('validateWidgetManifest', () => {
     expect(ok({ type: 'rich', action: { type: 'bridge-command', command: 'x' } })).toBe(false)
     expect(ok({ action: { type: 'run', command: 'x' } })).toBe(false)
     const open = { type: 'shell-open', url: 'https://example.com' }
-    expect(ok({ action: open })).toBe(false) // no permission
+    expect(ok({ action: open })).toBe(false)
     expect(ok({ action: open, permissions: { 'shell.openExternal': true } })).toBe(true)
     expect(
       ok({
@@ -204,7 +204,7 @@ describe('validateWidgetManifest', () => {
       author: 'Kleron',
       url: 'https://news.ycombinator.com',
       type: 'rich',
-      icon: 'i-lucide-newspaper',
+      icon: 'i-tabler-news',
       entry: 'index.html',
       surfaces: ['gadget', 'panel'],
       panel: { defaultSlot: 'right', minWidth: 320 },
@@ -347,7 +347,7 @@ describe('validateWidgetManifest v3 (WS55-1)', () => {
       v3({
         panel: { singleton: false },
         commands: [
-          { id: 'sync-now', title: 'Sync Now', icon: 'i-lucide-refresh-cw' },
+          { id: 'sync-now', title: 'Sync Now', icon: 'i-tabler-refresh' },
           { id: 'open-log', title: 'Open Log' }
         ],
         backend: {
@@ -422,16 +422,13 @@ describe('validateWidgetManifest v3 (WS55-1)', () => {
     const withPerm = (backend: unknown): Record<string, unknown> =>
       v3({ permissions: { 'backend.process': true }, backend })
 
-    // Missing permission or missing backend block
     expect(error(v3({ backend: { entry: 'server.js' } }))).toMatch(/backend\.process/)
     expect(error(v3({ permissions: { 'backend.process': true } }))).toMatch(/backend/)
 
-    // Path traversal on entry & mcp.entry
     expect(error(withPerm({ entry: '../escape.js' }))).toMatch(/escapes/)
     expect(error(withPerm({ entry: '/etc/passwd' }))).toMatch(/escapes/)
     expect(error(withPerm({ entry: 'server.js', mcp: { entry: '../mcp.js' } }))).toMatch(/escapes/)
 
-    // Runtime, restartPolicy, env, mcp shape
     expect(
       validateWidgetManifest(withPerm({ entry: 'server.js', runtime: 'node' }), 'demo').ok
     ).toBe(true)

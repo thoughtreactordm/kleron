@@ -1,18 +1,15 @@
 /**
- * The working-tree side of a diff (WS26-4). A missing file is expected here (a
- * file the change deleted, or one removed since git status ran), so it reads as
- * '' and the diff shows it as emptied. Any other failure, such as no permission
- * or a path outside the workspace, rejects with main's readable message: report
- * it, don't diff against a blank file the user never emptied.
+ * Working-tree side of a diff. A missing file reads as '' (deleted, or removed since git status
+ * ran) and shows as emptied. Other failures, such as no permission or a path outside the
+ * workspace, reject: report them, don't diff against a blank file the user never emptied.
  */
 export async function readWorkingTreeSide(absPath: string): Promise<string> {
   return (await window.api.fsReadFileIfExists(absPath)) ?? ''
 }
 
-// Unattended loads: the review queue, an agent's exit review and a worktree
-// review all read files nobody asked to open. Main refuses anything over
-// MAX_REVIEW_FILE_BYTES and anything binary, so these return null for either:
-// the file is left out of the review, and its content is never read into a string.
+// Unattended loads (review queue, exit review, worktree review) read files nobody asked to open.
+// Main refuses anything over MAX_REVIEW_FILE_BYTES or binary, so these return null: the file is
+// left out and its content is never read into a string.
 
 /**
  * {@link readWorkingTreeSide} capped at MAX_REVIEW_FILE_BYTES: null for a file
@@ -41,11 +38,9 @@ export async function gitFileForReviewQueue(ref: string, filepath: string): Prom
 }
 
 /**
- * Both sides of one file's diff for an unattended review, loaded one after the
- * other and the disk side first so a file left out on either side never loads
- * the rest. Null when either side is over the cap or binary. A file missing or
- * empty on disk reads from `fallbackRef` when given (a worktree's branch).
- * Rejects when the disk read fails; the caller decides how to report it.
+ * Both sides of one file's diff, disk side first so a file left out on either side never loads the
+ * rest. Null when either side is over the cap or binary. A missing or empty disk file reads from
+ * `fallbackRef` when given. Rejects when the disk read fails.
  */
 export async function loadReviewSides(opts: {
   absPath: string
@@ -73,7 +68,7 @@ export function notifyLeftOutOfReview(count: number): void {
       description:
         'Binary files and files over 10 MB are not loaded into a review. Open one by hand to diff it.',
       color: 'neutral',
-      icon: 'i-lucide-info'
+      icon: 'i-tabler-info-circle'
     })
   } catch {
     console.warn(`[review] ${count} file(s) (binary or over the review size cap) were left out`)

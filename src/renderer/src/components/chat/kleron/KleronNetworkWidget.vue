@@ -5,7 +5,7 @@
       class="type-supporting flex items-center gap-1.5 px-1 text-dimmed"
     >
       <UIcon
-        name="i-lucide-monitor-off"
+        name="i-tabler-device-desktop-off"
         class="size-3.5 shrink-0"
       />
       {{ spec.note ?? 'No live preview is running.' }}
@@ -16,7 +16,7 @@
         <UBadge
           v-if="spec.failed"
           :label="`${spec.failed} failed`"
-          icon="i-lucide-circle-x"
+          icon="i-tabler-circle-x"
           color="error"
           variant="subtle"
           size="sm"
@@ -44,7 +44,7 @@
             :color="TONES[row.tone].badge"
             variant="subtle"
             size="sm"
-            class="max-w-40 shrink-0 font-mono"
+            class="max-w-40 shrink-0 tabular-nums"
             :title="row.failureText"
           />
           <span

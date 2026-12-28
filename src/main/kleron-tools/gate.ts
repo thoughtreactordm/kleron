@@ -1,7 +1,4 @@
-// gate.ts — the capability/settings inputs each Kleron tool's `gate` consults,
-// and the named predicates the domain files register tools with. Both consumers
-// (the MCP server and the http catalog) build the input here so they gate
-// identically.
+// The MCP server and the http catalog both build their gate input here, so they gate identically.
 
 import { settingsService } from '../services/SettingsService'
 import { exposesKleronTaskTools } from './taskToolPolicy'
@@ -12,18 +9,15 @@ import { squadWorktreeOf } from '../familiar/squad/squadHooks'
 import { squadHubJobOf, squadThreadOf } from '../familiar/squad/squadThreads'
 import { hasChecksFile } from '../services/checks/checksFile'
 
-// ── Gating ───────────────────────────────────────────────────────────────────
-
-/** The capability/settings inputs each tool's `gate` predicate consults. */
 export interface KleronToolGateInput {
   /** An experience mode is picked (`experience.mode !== 'unset'`). Off → the pre-mode whitelist only. */
   modeSelected: boolean
   /** Brand ships native AskUserQuestion/Task* tools (skip the parity verbs). */
   nativeInteractionTools: boolean
   /**
-   * 'stream-session' = persistent transport (Claude stream / the http loop);
-   * 'one-shot' = single PTY spawn. Blocking interaction tools only flow on
-   * stream sessions. The http-agentic loop is always 'stream-session'.
+   * 'stream-session' is a persistent transport (Claude stream, or the http-agentic loop, which is
+   * always stream-session); 'one-shot' is a single PTY spawn. Blocking interaction tools only flow
+   * on stream sessions.
    */
   transport: 'one-shot' | 'stream-session'
   planFlow: AdapterCapabilities['planFlow']
@@ -49,31 +43,35 @@ export interface KleronToolGateInput {
   previewAllowInput: boolean
   /** Widget dev mode (`widgets.devMode`): agents get kleron_widget_reload and kleron_widget_logs. */
   widgetDevMode?: boolean
-  /** Familiar is on (`familiar.enabled`): chats get the hand-off tools (sidekick §4.8). */
+  /** Familiar is on (`familiar.enabled`): chats get the hand-off tools. */
   familiarEnabled?: boolean
   /**
-   * A Hub-scope chat (spec-hub H30): it gets the cross-space tools (`gateHub`)
-   * and names a space on every space-scoped call.
+   * A Hub-scope chat: it gets the cross-space tools (`gateHub`) and names a space on every
+   * space-scoped call.
    */
   hub?: boolean
   /**
-   * The session runs in a squad worktree (spec-familiar-squad §6): a
-   * Familiar's job, under its hard lines. It gets `kleron_squad_ask` and
-   * `kleron_squad_file_card`.
+   * The session runs in a squad worktree: a Familiar's job, under its hard lines. It gets
+   * `kleron_squad_ask` and `kleron_squad_file_card`.
    */
   squadJob?: boolean
   /**
-   * The session is a Familiar's Hub thread (spec-familiar-squad R25). It gets
-   * `kleron_squad_start_job`, and not `kleron_squad_message`.
+   * The session is a Familiar's Hub thread. It gets `kleron_squad_start_job`, and not
+   * `kleron_squad_message`.
    */
   squadThread?: boolean
   /**
-   * The session is a Familiar's Hub job (the brief, U34). Also a `squadJob`;
-   * like a thread, it can start a job in a space once the owner replies.
+   * The session is a Familiar's Hub job. Also a `squadJob`; like a thread, it can start a job in a
+   * space once the owner replies.
    */
   squadHubJob?: boolean
-  /** The session's project has a `.kleron/checks.json` (WS43-11): it gets `kleron_run_checks`. */
+  /** The session's project has a `.kleron/checks.json`: it gets `kleron_run_checks`. */
   checksFile?: boolean
+  /**
+   * The calling conversation has a Chat Group, a parent or a spin-off to read: exposes
+   * `kleron_chat_peek`.
+   */
+  chatPeekable?: boolean
 }
 
 export function safeBool(
@@ -89,10 +87,8 @@ export function safeBool(
 }
 
 /**
- * Build the gate input from the brand-specific bits the caller knows, reading the
- * feature toggles from settings (with the same defaults the former
- * KleronMcpService used). Shared so the MCP server and the http catalog gate
- * identically.
+ * Builds the gate input from the brand-specific bits the caller knows, reading feature toggles
+ * from settings. The MCP server and the http catalog share it so they gate identically.
  */
 export function kleronToolGateInput(opts: {
   nativeInteractionTools: boolean
@@ -106,6 +102,7 @@ export function kleronToolGateInput(opts: {
   conversationId?: string
   /** The PM root the session's tools act on (`toolRoot`): its checks.json gates kleron_run_checks. */
   root?: string | null
+  chatPeekable?: boolean
 }): KleronToolGateInput {
   const { cwd, conversationId, root, ...rest } = opts
   const squadHubJob = !!squadHubJobOf(conversationId)
@@ -144,12 +141,14 @@ export function modeSelected(): boolean {
 }
 
 /**
- * The only tools an agent sees before a mode is picked (spec D6): enough to
- * recommend and apply one. `kleron_change_settings` restricts itself to
+ * The only tools an agent sees before a mode is picked: enough to inspect settings, explain
+ * Kleron's features/modes, and apply a mode. `kleron_change_settings` restricts itself to
  * `experience.mode` meanwhile.
  */
 export const PRE_MODE_TOOL_NAMES: ReadonlySet<string> = new Set([
+  'kleron_get_settings',
   'kleron_change_settings',
+  'kleron_help',
   'kleron_workspace_info'
 ])
 
@@ -182,24 +181,26 @@ export function exposesKleronTool(
   return PRE_MODE_TOOL_NAMES.has(tool.name)
 }
 
-// Gate predicates (named for readability at the registration sites).
 /**
- * The cross-space tools (list spaces, dispatch, result): Hub-scope chats only.
- * No mode gates them, so they ship in every mode (H14).
+ * The cross-space tools (list spaces, dispatch, result): Hub-scope chats only. No mode gates them,
+ * so they ship in every mode.
  */
 export const gateHub = (g: KleronToolGateInput): boolean => !!g.hub
-/** Dispatching work to a space: a Hub chat, but not a Familiar's thread, whose code changes are jobs (R25). */
+/**
+ * Dispatching work to a space: a Hub chat, but not a Familiar's thread, whose code changes are
+ * jobs.
+ */
 export const gateHubDispatch = (g: KleronToolGateInput): boolean =>
   gateHub(g) && !g.squadThread && !g.squadJob
 /** A squad job's own tools (`kleron_squad_ask`, `_file_card`): sessions in a squad worktree only. */
 export const gateSquadJob = (g: KleronToolGateInput): boolean => !!g.squadJob
-/** Playbook / `you.md` edit proposals (`kleron_squad_propose_edit`): a job, or a Familiar's thread (FP5). */
+/** Playbook / `you.md` edit proposals (`kleron_squad_propose_edit`): a job, or a Familiar's thread. */
 export const gateSquadDocEdit = (g: KleronToolGateInput): boolean => !!g.squadJob || !!g.squadThread
-/** Familiar Library (`kleron_familiar_library_*`): a Familiar's job or thread (FP4). */
+/** Familiar Library (`kleron_familiar_library_*`): a Familiar's job or thread. */
 export const gateSquadLibrary = (g: KleronToolGateInput): boolean => !!g.squadJob || !!g.squadThread
 /**
- * Starting a job in a space (`kleron_squad_start_job`): a Familiar's Hub thread,
- * or its Hub job, whose chat can't change code itself either (U34).
+ * Starting a job in a space (`kleron_squad_start_job`): a Familiar's Hub thread, or its Hub job,
+ * whose chat can't change code itself either.
  */
 export const gateSquadThread = (g: KleronToolGateInput): boolean =>
   !!g.squadThread || !!g.squadHubJob
@@ -227,6 +228,8 @@ export const gatePreviewInput = (g: KleronToolGateInput): boolean =>
   gatePreviewControl(g) && g.previewAllowInput
 export const gateChecks = (g: KleronToolGateInput): boolean => !!g.checksFile && !g.hub
 
-/** The widget dev loop tools (WS3-21): only while the user has widget dev mode on. */
+/** The widget dev loop tools: only while the user has widget dev mode on. */
 export const gateWidgetDev = (g: KleronToolGateInput): boolean => !!g.widgetDevMode
 export const gateArtifacts = (g: KleronToolGateInput): boolean => g.artifactsEnabled
+/** `kleron_chat_peek`: exposed only when the active chat has a Chat Group, a parent or a spin-off. */
+export const gateChatPeek = (g: KleronToolGateInput): boolean => !!g.chatPeekable

@@ -27,6 +27,8 @@ function makeSession(overrides: Partial<PreviewSession> = {}): PreviewSession {
       devCommand: 'npm run dev'
     },
     status: 'ready',
+    tabs: [],
+    activeTabId: null,
     devServerPtyId: 'preview:sess-1',
     url: 'http://localhost:5173/',
     staticUrl: null,
@@ -108,5 +110,78 @@ describe('previewSessionsStore navigation state (WS56-3)', () => {
     })
     store.applyEvent('changed', { ...base, status: 'stopped' })
     expect(store.navigationState('sess-1')).toEqual({ canGoBack: false, canGoForward: false })
+  })
+
+  it('updates matching tab url/history on applyNavigation and supports optimistic reorderTab', async () => {
+    const store = usePreviewSessionsStore()
+    const reorderMock = vi.fn(async () => [
+      {
+        id: 't2',
+        url: 'http://localhost:5173/two',
+        title: 'Two',
+        state: 'warm' as const,
+        lastFocusedAt: 2
+      },
+      {
+        id: 't1',
+        url: 'http://localhost:5173/one',
+        title: 'One',
+        state: 'active' as const,
+        lastFocusedAt: 1
+      }
+    ])
+    ;(globalThis as { window?: unknown }).window = {
+      api: {
+        previewReorderTab: reorderMock,
+        previewCreateTab: vi.fn(),
+        previewSwitchTab: vi.fn(),
+        previewCloseTab: vi.fn()
+      }
+    }
+
+    store.upsertSession(
+      makeSession({
+        activeTabId: 't1',
+        tabs: [
+          {
+            id: 't1',
+            url: 'http://localhost:5173/one',
+            title: 'One',
+            state: 'active',
+            lastFocusedAt: 1,
+            canGoBack: false,
+            canGoForward: false
+          },
+          {
+            id: 't2',
+            url: 'http://localhost:5173/two',
+            title: 'Two',
+            state: 'warm',
+            lastFocusedAt: 2,
+            canGoBack: false,
+            canGoForward: false
+          }
+        ]
+      })
+    )
+
+    store.applyNavigation({
+      sessionId: 'sess-1',
+      tabId: 't1',
+      url: 'http://localhost:5173/one-next',
+      canGoBack: true,
+      canGoForward: false
+    })
+    expect(store.activeTabForSession('sess-1')?.url).toBe('http://localhost:5173/one-next')
+    expect(store.activeTabForSession('sess-1')?.canGoBack).toBe(true)
+
+    await store.reorderTab('sess-1', 't2', 0)
+    expect(reorderMock).toHaveBeenCalledWith('sess-1', 't2', 0)
+    expect(store.sessionForProject('/proj')?.tabs.map((t) => t.id)).toEqual(['t2', 't1'])
+
+    // Reverts local order when IPC rejects
+    reorderMock.mockRejectedValueOnce(new Error('ipc failed'))
+    await expect(store.reorderTab('sess-1', 't1', 0)).rejects.toThrow('ipc failed')
+    expect(store.sessionForProject('/proj')?.tabs.map((t) => t.id)).toEqual(['t2', 't1'])
   })
 })

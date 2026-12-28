@@ -1,13 +1,9 @@
-// wiki.ts — kleron_wiki_* tools and kleron_open_doc.
-
 import { z } from 'zod'
 import { broadcast } from '../services/windowBroadcast'
 import { slog, textResult, errMessage, declined, gateOr, defineTool, wikiFor } from './core'
 import { gateWiki } from './gate'
 
 const KLERON_OPEN_DOC_CHANNEL = 'kleron:open-doc'
-
-// ── Wiki tools ─────────────────────────────────────────────────────────────
 
 export const wikiList = defineTool({
   name: 'kleron_wiki_list',

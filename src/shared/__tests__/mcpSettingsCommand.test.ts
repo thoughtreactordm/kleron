@@ -8,7 +8,7 @@ describe('MCP settings command', () => {
       id: 'settings:open-mcp',
       label: 'Settings: Open Agent Bridge (MCP)',
       category: 'Panels',
-      icon: 'i-lucide-plug'
+      icon: 'i-tabler-plug'
     })
     expect(COMMAND_SHORTCUT_MAP['settings:open-mcp']).toBe('settings.openMcp')
     expect(getDefaultShortcut('settings.openMcp', 'linux')).toBe('ctrl_k ctrl_m')

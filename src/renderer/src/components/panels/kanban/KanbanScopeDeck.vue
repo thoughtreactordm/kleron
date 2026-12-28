@@ -14,7 +14,7 @@
       size="xs"
       variant="ghost"
       color="neutral"
-      trailing-icon="i-lucide-chevron-down"
+      trailing-icon="i-tabler-chevron-down"
       :aria-label="`Scope: ${triggerLabel}`"
       class="max-w-56 font-medium"
       :class="triggerClass"
@@ -46,12 +46,13 @@
         <UCommandPalette
           v-model:search-term="searchTerm"
           :groups="groups"
+          :loading="refreshing"
           placeholder="Switch view, workstream, spec, ticket…"
           preserve-group-order
           :ui="{
             root: 'min-h-0',
             input: '[&>input]:text-sm',
-            viewport: 'max-h-96',
+            viewport: `max-h-96 ${listClass}`,
             item: 'py-1.5',
             footer: 'px-2 py-1.5'
           }"
@@ -85,13 +86,13 @@
               <template v-if="deckItem(raw).kind === 'workstream'">
                 <UIcon
                   v-if="deckItem(raw).inWork"
-                  name="i-lucide-activity"
+                  name="i-tabler-activity"
                   class="size-3.5 text-primary shrink-0"
                   aria-label="Being worked"
                 />
                 <UIcon
                   v-if="deckItem(raw).hasDrift"
-                  name="i-lucide-git-compare-arrows"
+                  name="i-tabler-git-compare"
                   class="size-3.5 text-warning shrink-0"
                   aria-label="Ticket updated"
                 />
@@ -116,7 +117,7 @@
               />
               <UIcon
                 v-if="deckItem(raw).active"
-                name="i-lucide-check"
+                name="i-tabler-check"
                 class="size-3.5 text-primary shrink-0"
               />
             </span>
@@ -125,7 +126,7 @@
           <template #empty>
             <div class="flex flex-col items-center justify-center py-8 gap-1 text-muted">
               <UIcon
-                name="i-lucide-search-x"
+                name="i-tabler-search-off"
                 class="size-5"
               />
               <span class="text-sm">No views or workstreams match</span>
@@ -165,7 +166,9 @@ import type { CommandPaletteGroup, CommandPaletteItem } from '@nuxt/ui'
 import { DONE_STATUS, TRIAGE_STATUS, type KanbanScope, type Workstream } from '@shared/kanban'
 import { useKanbanStore } from '@renderer/stores/kanban'
 import { useSettingsStore } from '@renderer/stores/settings'
+import { usePaletteGroups } from '@renderer/composables/usePaletteGroups'
 import { TAB_JOIN_GAP, useTabJoin } from '@renderer/composables/useTabJoin'
+import { notifyError } from '@renderer/utils/notifyError'
 import { workstreamDotStyle } from '@renderer/utils/workstreamColor'
 import { pluralizeTypeName } from '@renderer/utils/workstreamLabel'
 import { fuzzyMatchTerms } from '@renderer/utils/fuzzyScore'
@@ -258,10 +261,10 @@ const triggerLabel = computed(() => {
 
 const triggerIcon = computed(() => {
   const scope = kanban.activeScope
-  if (scope === 'live') return 'i-lucide-activity'
-  if (scope === 'triage') return 'i-lucide-inbox'
-  if (scope === 'workstreams') return 'i-lucide-folder-kanban'
-  return 'i-lucide-layers'
+  if (scope === 'live') return 'i-tabler-activity'
+  if (scope === 'triage') return 'i-tabler-inbox'
+  if (scope === 'workstreams') return 'i-tabler-layout-kanban'
+  return 'i-tabler-stack-2'
 })
 
 const boardCardCount = computed(
@@ -271,6 +274,19 @@ const boardCardCount = computed(
 function selectScope(scope: KanbanScope): void {
   open.value = false
   kanban.setActiveScope(scope)
+}
+
+/** The snapshot can list a workstream deleted since; keep the deck open, minus its row. */
+function selectWorkstream(ws: Workstream): void {
+  if (kanban.workstreamByTag(ws.tag)) {
+    selectScope(ws.tag)
+    return
+  }
+  refresh()
+  notifyError({
+    title: `Couldn't open ${ws.tag} · ${ws.name}`,
+    description: `This ${singularLower.value} was deleted. Pick another from the list.`
+  })
 }
 
 function workstreamProgress(tag: string): { done: number; total: number } {
@@ -290,7 +306,7 @@ const viewItems = computed<ScopeDeckItem[]>(() => {
       id: 'scope:all',
       kind: 'view',
       label: 'All Work',
-      icon: 'i-lucide-layers',
+      icon: 'i-tabler-stack-2',
       number: 1,
       active: kanban.activeScope === 'all',
       badge: String(boardCardCount.value),
@@ -303,7 +319,7 @@ const viewItems = computed<ScopeDeckItem[]>(() => {
       id: 'scope:live',
       kind: 'view',
       label: 'Live & Blocked',
-      icon: 'i-lucide-activity',
+      icon: 'i-tabler-activity',
       number: 2,
       active: kanban.activeScope === 'live',
       badge: String(kanban.liveCards.length),
@@ -327,7 +343,7 @@ const viewItems = computed<ScopeDeckItem[]>(() => {
       id: 'scope:triage',
       kind: 'view',
       label: 'Triage Queue',
-      icon: 'i-lucide-inbox',
+      icon: 'i-tabler-inbox',
       number: 3,
       active: kanban.activeScope === 'triage',
       badge: String(kanban.triageCards.length),
@@ -343,7 +359,7 @@ const viewItems = computed<ScopeDeckItem[]>(() => {
       id: 'scope:workstreams',
       kind: 'view',
       label: pluralName.value,
-      icon: 'i-lucide-folder-kanban',
+      icon: 'i-tabler-layout-kanban',
       number: 4,
       active: kanban.activeScope === 'workstreams',
       badge: String(kanban.workstreams.length),
@@ -361,7 +377,7 @@ const activeWorkstreamSet = computed(() => new Set(kanban.activeWorkstreamTags))
 
 function buildWorkstreamItem(ws: Workstream, idPrefix: string, number?: number): ScopeDeckItem {
   const progress = workstreamProgress(ws.tag)
-  const run = (): void => selectScope(ws.tag)
+  const run = (): void => selectWorkstream(ws)
   return {
     id: `${idPrefix}:${ws.tag}`,
     kind: 'workstream',
@@ -443,7 +459,7 @@ const actionItems = computed<ScopeDeckItem[]>(() => {
       id: 'action:new-workstream',
       kind: 'action',
       label: `New ${singularLower.value}…`,
-      icon: 'i-lucide-plus',
+      icon: 'i-tabler-plus',
       fuzzyFields: [
         `New ${singularLower.value}`,
         'new',
@@ -464,7 +480,7 @@ const actionItems = computed<ScopeDeckItem[]>(() => {
         id: 'action:import-ticket',
         kind: 'action',
         label: 'Import external ticket…',
-        icon: 'i-lucide-download',
+        icon: 'i-tabler-download',
         fuzzyFields: [
           'Import external ticket',
           'import',
@@ -495,7 +511,7 @@ function filterDeckItems(items: ScopeDeckItem[], query: string): ScopeDeckItem[]
     .map((entry) => entry.item)
 }
 
-const groups = computed<CommandPaletteGroup[]>(() => {
+function buildGroups(): CommandPaletteGroup[] {
   const query = searchTerm.value.trim()
   if (query) {
     const result: CommandPaletteGroup[] = []
@@ -552,20 +568,28 @@ const groups = computed<CommandPaletteGroup[]>(() => {
     result.push({ id: 'actions', label: 'Actions', ignoreFilter: true, items: actionItems.value })
   }
   return result
-})
+}
 
-const numberedItems = computed<ScopeDeckItem[]>(() => [
-  ...viewItems.value,
-  ...workstreamSections.value.recent,
-  ...workstreamSections.value.working,
-  ...workstreamSections.value.all
-])
+// Cards change constantly while agents work, and the rows carry counts, so the
+// open deck shows a snapshot. A board still loading fills in when it lands.
+const { groups, refreshing, listClass, refresh } = usePaletteGroups({
+  open: () => open.value,
+  view: [() => searchTerm.value],
+  holdUntil: [
+    () => kanban.snapshot === null,
+    () => kanban.workstreamSnapshot === null,
+    () => props.workstreamsEnabled
+  ],
+  build: buildGroups
+})
 
 /** Bare 1–9 on an empty query picks that entry; the digit never reaches the input. */
 function onQuickPick(e: KeyboardEvent): void {
   if (searchTerm.value || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return
   if (!/^[1-9]$/.test(e.key)) return
-  const entry = numberedItems.value.find((candidate) => candidate.number === Number(e.key))
+  const entry = groups.value
+    .flatMap((group) => (group.items ?? []).map(deckItem))
+    .find((candidate) => candidate.number === Number(e.key))
   if (!entry) return
   e.preventDefault()
   e.stopPropagation()

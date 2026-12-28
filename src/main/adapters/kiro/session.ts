@@ -8,18 +8,33 @@ import { sessionSteer } from '../../kleron-tools/modeSteer'
 import { buildAgentSpawnEnv } from '../../platform/environment'
 import { bindAcpSessionMcp, releaseSessionMcp } from '../../services/sessionMcp'
 import { requestKleronDecision } from '../../services/requestKleronDecision'
+import { getAdditionalWorkspaceDirs } from '../../services/projectState'
+import { checkBlockedShellCommand } from '../../services/checks/shellCheckGuard'
 import { settingsService } from '../../services/SettingsService'
 import { broadcast, queueBroadcast } from '../../services/windowBroadcast'
 import { resolveAgentCwd } from '../../util/resolveCwd'
 import { createKiroCatalogStore, discoverKiroCatalog } from './catalog'
 import { KiroAcpSession } from './KiroAcpSession'
 
-/** Locked by WS28-1: V3 engine, and the wrapper answers auth from its own store. */
+/** Locked: V3 engine, and the wrapper answers auth from its own store. */
 const KIRO_ACP_ARGV = ['acp', '--agent-engine=v3', '--auth-method=cli']
 
 /** One `kiro-cli acp` child process and its NDJSON ACP stream. */
-function spawnKiroProcess(cwd: string, onStderrLine: (line: string) => void): AcpProcess {
-  return spawnAcpProcess({ command: 'kiro-cli', args: KIRO_ACP_ARGV, cwd, onStderrLine })
+function spawnKiroProcess(
+  cwd: string,
+  onStderrLine: (line: string) => void,
+  conversationId?: string
+): AcpProcess {
+  return spawnAcpProcess({
+    command: 'kiro-cli',
+    args: KIRO_ACP_ARGV,
+    cwd,
+    onStderrLine,
+    containment: {
+      role: 'acp-kiro',
+      ...(conversationId !== undefined && { sessionKey: conversationId })
+    }
+  })
 }
 
 function setting<K extends 'kiro.turnTimeoutMs' | 'kiro.idleTimeoutMinutes'>(
@@ -58,19 +73,22 @@ export const kiroAcpSession = new KiroAcpSession({
   clientVersion: () => app.getVersion(),
   spawnEnv: buildAgentSpawnEnv,
   requestDecision: requestKleronDecision,
-  // Declared per process as an ACP HTTP server: Kiro's own MCP config is
-  // never written. The name maps Kiro's `@kleron/<tool>` titles onto the
-  // `mcp__kleron__<tool>` names the chat already renders.
+  // Declared per process as an ACP HTTP server, so Kiro's own MCP config is never written. The name
+  // maps Kiro's `@kleron/<tool>` titles onto the `mcp__kleron__<tool>` names the chat renders.
   attachMcp: (opts) => bindAcpSessionMcp({ ...opts, brand: 'kiro' }),
-  modeSteer: (cwd, conversationId, projectRoot) =>
+  additionalDirectories: getAdditionalWorkspaceDirs,
+  modeSteer: (cwd, conversationId, projectRoot, roots) =>
     sessionSteer(cwd, conversationId, {
       projectRoot,
       includeDelegator: true,
+      workspaceRoots: roots,
       workspaceBoundary: true
     }),
   onConfigOptions: (options) => kiroCatalog.applyLive(options),
   defaultModel: () => kiroCatalog.current()?.catalog.defaultModel,
   onSessionEnd: releaseSessionMcp,
+  checkShellCommand: ({ conversationId, cwd, projectRoot, command }) =>
+    checkBlockedShellCommand({ command, conversationId, projectRoot, cwd }),
   allowAutoPermission: () => {
     try {
       return settingsService.get('chat.allowAutoPermission') !== false

@@ -43,7 +43,7 @@ describe('scaffoldManifest', () => {
     const manifest = scaffoldManifest({
       folder: 'notes-view',
       name: 'Notes view',
-      icon: 'i-lucide-table-2',
+      icon: 'i-tabler-table',
       permissions: { 'model.read': ['kleron.doc'] }
     })
     const result = validateWidgetManifest(JSON.parse(JSON.stringify(manifest)), 'notes-view')

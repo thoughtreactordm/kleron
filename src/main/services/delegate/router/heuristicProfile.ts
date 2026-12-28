@@ -1,9 +1,6 @@
-// heuristicProfile.ts — the deterministic fallback profiler, used when no
-// decision transport answers. It returns the same RouteProfile shape, built from
-// prompt length, preload size and count, verb families, and hints.
-//
-// Its confidence sits just above the threshold, so a heuristic profile never
-// triggers the low-confidence +1 tier bump on its own.
+// The deterministic fallback profiler, used when no decision transport answers. It returns the
+// same RouteProfile shape. Its confidence sits just above the threshold, so a heuristic profile
+// never triggers the low-confidence +1 tier bump on its own.
 
 import type {
   Complexity,

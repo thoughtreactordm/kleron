@@ -1,4 +1,3 @@
-// KleronMcpService — Kleron's internal MCP server (the agent bridge).
 import { recordDiagnostic } from '../diagnostics/record'
 import {
   createServer,
@@ -26,7 +25,7 @@ import { clipToolResult, type StreamEvent } from '../../shared/streamEvents'
 import { widgetMcpAttribution, widgetMcpServerName } from '../../shared/widgets'
 import { broadcast } from './windowBroadcast'
 import { kleronMcpInteractionBroker } from './KleronMcpInteractionBroker'
-import { requestKleronDecision } from './requestKleronDecision'
+import { requestKleronDecision, SESSION_GONE_DECISION } from './requestKleronDecision'
 import { GATE_WIRE_HEADER } from './delegate/shellGate'
 import { getVisibleSpaceId, spaceIdForPmRoot } from './projectState'
 import { widgetBackendManager } from './widgets/WidgetBackendManager'
@@ -35,6 +34,7 @@ import {
   KLERON_TOOLS,
   chatToolScope,
   clearKleronToolConversation,
+  isConversationPeekable,
   kleronToolGateInput,
   exposesKleronTool,
   nudgeBlocks,
@@ -61,6 +61,11 @@ function mcpConfigDir(): string {
   return join(app.getPath('userData'), 'mcp')
 }
 
+/**
+ * Agent CLIs use the loopback address they were given and never send `Origin`. A browser always
+ * sends it on a POST, and a DNS-rebound page carries its own host name, so either one is
+ * refused.
+ */
 export function refuseRequest(headers: IncomingHttpHeaders, port: number): string | null {
   if (headers.origin !== undefined) return 'origin'
   const host = headers.host?.toLowerCase()
@@ -140,6 +145,11 @@ function slog(event: string, meta?: Record<string, unknown>): void {
   recordDiagnostic({ level: 'info', tag: 'mcp:session', msg: event, data: { ...meta } })
 }
 
+function combineAbortSignals(a?: AbortSignal, b?: AbortSignal): AbortSignal | undefined {
+  if (a && b) return AbortSignal.any([a, b])
+  return a ?? b
+}
+
 function toCallToolResult(result: ToolResult, nudges: string[] = []): CallToolResult {
   const blocks: CallToolResult['content'] = [{ type: 'text', text: result.content }]
 
@@ -201,6 +211,10 @@ export class KleronMcpService {
 
   private sweep: Promise<void> | null = null
 
+  /**
+   * Sessions live only in memory, so any file found at startup is left over from a crash or a
+   * quick quit. `issueSession` awaits this before writing, so it never takes a live file.
+   */
   sweepStaleConfigFiles(): Promise<void> {
     this.sweep ??= (async (): Promise<void> => {
       const dir = mcpConfigDir()
@@ -213,12 +227,23 @@ export class KleronMcpService {
       const stale = names.filter(
         (n) => n.startsWith(CONFIG_FILE_PREFIX) && n.endsWith(CONFIG_FILE_SUFFIX)
       )
-      await Promise.all(stale.map((n) => rm(join(dir, n), { force: true }).catch(() => {})))
+      await Promise.all(
+        stale.map((n) =>
+          rm(join(dir, n), { force: true }).catch(() => {
+            // force:true tolerates a missing file; a stuck one is retried next launch
+          })
+        )
+      )
       if (stale.length) slog('config-files-swept', { count: stale.length })
     })()
     return this.sweep
   }
 
+  /**
+   * Open a token-scoped gate route answered by `handler` — how a CLI hook reaches a decision made
+   * in main (delegate shell policy). `close` revokes it; a POST to a closed gate gets a 401, which
+   * the hook treats as a refusal.
+   */
   async openGate(handler: GateHandler): Promise<{ url: string; close(): void }> {
     const port = await this.ensureServer()
     const token = randomUUID()
@@ -280,6 +305,8 @@ export class KleronMcpService {
       })
     }
 
+    // Claude always reads its server from a file: inline `--mcp-config` JSON would put the token on
+    // the world-readable argv.
     const claudeInjection = getAdapter(opts.brand).mcpInjection.kind === 'claude-mcp-config'
     if (opts.wantsConfigFile || claudeInjection) {
       await this.sweepStaleConfigFiles()
@@ -452,9 +479,17 @@ export class KleronMcpService {
     slog('session-revoked', { conversationId: binding.conversationId, requests })
   }
 
+  private hasSession(conversationId: string): boolean {
+    for (const b of this.bindings.values()) {
+      if (b.conversationId === conversationId && !b.widgetOnly) return true
+    }
+    return false
+  }
+
   revokeByConversation(conversationId: string): void {
     for (const [token, binding] of this.bindings) {
-      if (binding.conversationId === conversationId) this.revoke(token)
+      // A widget-only binding belongs to a delegate, which outlives the session and revokes its own.
+      if (binding.conversationId === conversationId && !binding.widgetOnly) this.revoke(token)
     }
     this.recentResults.delete(conversationId)
     clearKleronToolConversation(conversationId)
@@ -478,6 +513,10 @@ export class KleronMcpService {
     this.recentResults.set(conversationId, queue)
   }
 
+  /**
+   * An exact `(tool, args)` match first, so parallel calls to the same tool never swap results.
+   * Falls back to the tool name only when a single entry is pending for it.
+   */
   takeRecentToolResult(
     conversationId: string,
     tool: string,
@@ -655,12 +694,15 @@ export class KleronMcpService {
       const body = await this.readJsonBody(req)
       this.noteMcpRequest(binding, body)
 
-      const mcp = this.buildServerFor(binding)
+      const requestAbort = new AbortController()
+      if (res.destroyed && !res.writableEnded) requestAbort.abort()
+      const mcp = this.buildServerFor(binding, requestAbort.signal)
       const transport = new StreamableHTTPServerTransport({
         sessionIdGenerator: undefined,
         enableJsonResponse: true
       })
       res.on('close', () => {
+        if (!res.writableEnded) requestAbort.abort()
         void transport.close()
         void mcp.close()
       })
@@ -670,6 +712,8 @@ export class KleronMcpService {
       if (err instanceof RequestBodyTooLargeError) {
         slog('request-too-large', { path: req.url?.split('/')[1], maxBytes: err.maxBytes })
         if (!res.headersSent) {
+          // Connection: close so Node drops the socket instead of draining the rest of an oversized upload
+          // to keep it alive.
           res.writeHead(413, { 'Content-Type': 'application/json', Connection: 'close' })
           res.end(
             JSON.stringify({
@@ -691,6 +735,10 @@ export class KleronMcpService {
 
   private maxRequestBodyBytes = MAX_REQUEST_BODY_BYTES
 
+  /**
+   * Refuses up front on a declared Content-Length, else as soon as the byte count passes the cap.
+   * Later chunks are dropped, never buffered.
+   */
   private readJsonBody(req: IncomingMessage): Promise<unknown> {
     const maxBytes = this.maxRequestBodyBytes
     return new Promise((resolve, reject) => {
@@ -742,9 +790,10 @@ export class KleronMcpService {
     }
   }
 
-  private buildServerFor(binding: McpSessionBinding): McpServer {
+  private buildServerFor(binding: McpSessionBinding, requestSignal?: AbortSignal): McpServer {
     const mcp = new McpServer({ name: 'kleron', version: app.getVersion() })
     const adapter = getAdapter(binding.brand)
+    const root = toolRoot(binding)
     const gateInput = kleronToolGateInput({
       nativeInteractionTools: adapter.capabilities.nativeInteractionTools,
       transport: binding.transport,
@@ -753,26 +802,40 @@ export class KleronMcpService {
       hub: binding.hub,
       cwd: binding.cwd,
       conversationId: binding.conversationId,
-      root: toolRoot(binding)
+      root,
+      chatPeekable: isConversationPeekable({
+        conversationId: binding.conversationId,
+        hub: binding.hub,
+        root
+      })
     })
     const ctx = this.toolContext(binding)
     for (const tool of KLERON_TOOLS) {
-      if (exposesKleronTool(tool, gateInput)) this.registerKleronTool(mcp, ctx, tool)
+      if (exposesKleronTool(tool, gateInput)) {
+        this.registerKleronTool(mcp, ctx, tool, requestSignal)
+      }
     }
     return mcp
   }
 
-  private registerKleronTool(mcp: McpServer, ctx: KleronToolContext, tool: KleronTool): void {
+  private registerKleronTool(
+    mcp: McpServer,
+    ctx: KleronToolContext,
+    tool: KleronTool,
+    requestSignal?: AbortSignal
+  ): void {
     mcp.registerTool(
       tool.name,
       { description: toolDescription(tool), inputSchema: tool.inputSchema },
-      async (args: Record<string, unknown>) => {
+      async (args: Record<string, unknown>, extra) => {
         const safeArgs = args ?? {}
-        const result = await tool.handler(safeArgs, ctx)
-        if (ctx.brand === 'antigravity') {
-          this.recordRecentToolResult(ctx.conversationId, tool.name, safeArgs, result)
+        const signal = combineAbortSignals(extra?.signal, requestSignal)
+        const callCtx: KleronToolContext = signal ? { ...ctx, signal } : ctx
+        const result = await tool.handler(safeArgs, callCtx)
+        if (callCtx.brand === 'antigravity') {
+          this.recordRecentToolResult(callCtx.conversationId, tool.name, safeArgs, result)
         }
-        const nudges = result.isError ? [] : await nudgeBlocks(tool, ctx)
+        const nudges = result.isError ? [] : await nudgeBlocks(tool, callCtx)
         return toCallToolResult(result, nudges)
       }
     )
@@ -855,6 +918,8 @@ export class KleronMcpService {
         }
       }
 
+      // Claude, Kiro and Antigravity already prompted for this call natively. Codex, Cursor and
+      // delegate widget sessions must go through Kleron's approval gate here, never silently approved.
       const needsBridgeApproval =
         binding.widgetOnly === true || binding.brand === 'openai' || binding.brand === 'cursor'
 
@@ -889,6 +954,7 @@ export class KleronMcpService {
           return toCallToolResult(declined(`run ${attribution} tool "${toolName}"`, gate.message))
         }
 
+        // Re-check trust/enabled state after waiting on the user's decision.
         if (!widgetBackendManager.verifyMcpAccess(widgetId, binding.spaceId)) {
           return {
             content: [
@@ -945,14 +1011,16 @@ export class KleronMcpService {
       cwd: binding.cwd,
       emit: (partial) => this.emit(binding, partial),
 
-      requestDecision: (request) =>
-        requestKleronDecision({
-          conversationId: binding.conversationId,
-          sessionToken: binding.sessionToken,
-          emit: (partial) => this.emit(binding, partial),
-          request,
-          detachable: true
-        })
+      requestDecision: async (request) =>
+        this.hasSession(binding.conversationId)
+          ? requestKleronDecision({
+              conversationId: binding.conversationId,
+              sessionToken: binding.sessionToken,
+              emit: (partial) => this.emit(binding, partial),
+              request,
+              detachable: true
+            })
+          : SESSION_GONE_DECISION
     }
   }
 }

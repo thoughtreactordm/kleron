@@ -1,6 +1,6 @@
 <template>
-  <!-- Parked jobs list & clear popover (spec-squad-hardening SH4): lists parked
-       jobs (pause, quit, allowance, lost) with per-row Clear and Clear all. -->
+  <!-- Parked jobs list & clear popover: lists parked jobs (pause, quit, allowance, lost) with
+       per-row Clear and Clear all. -->
   <UPopover v-model:open="open">
     <slot />
     <template #content>
@@ -47,14 +47,14 @@
                   class="shrink-0"
                 />
               </div>
-              <div class="type-micro truncate text-muted">
+              <div class="type-supporting truncate text-muted">
                 <template v-if="!familiar">{{ nameFor(job.familiar) }} · </template>
                 {{ spaceName(job) }} · {{ clock(job.createdAt) }}
               </div>
             </div>
             <UTooltip text="Clear parked job">
               <UButton
-                icon="i-lucide-x"
+                icon="i-tabler-x"
                 size="xs"
                 color="neutral"
                 variant="ghost"

@@ -5,7 +5,7 @@
       class="flex flex-1 items-center justify-center"
     >
       <UIcon
-        name="i-lucide-loader-circle"
+        name="i-tabler-loader-2"
         class="size-8 animate-spin text-muted"
       />
     </div>
@@ -13,7 +13,7 @@
     <!-- A malformed diagram must read as an error, not an empty pane. -->
     <PanelEmpty
       v-else-if="error"
-      icon="i-lucide-alert-triangle"
+      icon="i-tabler-alert-triangle"
       title="Can't render this diagram"
       :description="error"
     />
@@ -38,8 +38,8 @@ import { themeEpoch } from '@renderer/utils/shiki'
 import { renderMermaid } from '@renderer/utils/mermaid'
 
 /**
- * `mermaid` artifacts: source → SVG in the renderer, then through the same
- * sanitizer the `svg` type uses (WS14-6).
+ * `mermaid` artifacts: source → SVG in the renderer, then through the same sanitizer the `svg`
+ * type uses.
  */
 
 const props = defineProps<{ source: string }>()

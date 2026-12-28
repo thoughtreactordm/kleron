@@ -117,7 +117,7 @@ describe('chat store — dropped DB writes and project switch', () => {
     await chat.loadConversations()
     chat.setCurrentConversation('c1')
     const termId = streamTerminal('c1')
-    chat.startAgentMessage(termId, 'Claude', 'i-lucide-bot', 'sonnet')
+    chat.startAgentMessage(termId, 'Claude', 'i-tabler-robot', 'sonnet')
 
     // applyAgentTitle keeps original title on null
     ;(h.api.chatUpdateConversation as Mock).mockResolvedValueOnce(null)
@@ -207,7 +207,7 @@ describe('chat store — dropped DB writes and project switch', () => {
     )
     await chat.loadConversations()
     chat.setCurrentConversation('space-1')
-    chat.startAgentMessage(streamTerminal('space-1'), 'Claude', 'i-lucide-bot', 'sonnet')
+    chat.startAgentMessage(streamTerminal('space-1'), 'Claude', 'i-tabler-robot', 'sonnet')
 
     let releaseWrite!: (val: unknown) => void
     ;(h.api.chatAddMessage as Mock).mockImplementationOnce(
@@ -218,7 +218,7 @@ describe('chat store — dropped DB writes and project switch', () => {
     )
     const inflight = chat.persistMessage('space-1', msg('m-late', 'closing mid-write'))
 
-    // Main ends the space's agent sessions (WS35-15); the store only drops its state.
+    // Main ends the space's agent sessions; the store only drops its state.
     await lifecycle.emitClose('space:/projects/a')
 
     expect(chat.isReadOnlyFor('space-1')).toBe(true)
@@ -247,7 +247,7 @@ describe('chat store — dropped DB writes and project switch', () => {
     )
     await chat.loadConversations()
     chat.setCurrentConversation('space-1')
-    chat.startAgentMessage(streamTerminal('space-1'), 'Antigravity', 'i-lucide-sparkles', 'gemini')
+    chat.startAgentMessage(streamTerminal('space-1'), 'Antigravity', 'i-tabler-sparkles', 'gemini')
     h.emitParserEvent(streamEvent('turn:start', streamTerminal('space-1')))
 
     await lifecycle.emitClose('space:/projects/a')

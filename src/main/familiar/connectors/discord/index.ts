@@ -1,4 +1,5 @@
-// connectors/discord/index.ts — the Discord ChatConnector (spec-familiar-connectors
+// The Discord ChatConnector: Gateway in, REST out. Interactions must be acked inside Discord's 3
+// s window.
 import { recordDiagnostic } from '../../../diagnostics/record'
 import { serializeError } from '@shared/diagnostics'
 import type {
@@ -48,6 +49,10 @@ const MAX_CHOICE_CHARS = 100
 
 const MISSING_PERMISSIONS = 50013
 
+/**
+ * After a refusal, webhooks are tried again this much later: you may have granted the
+ * permission.
+ */
 export const WEBHOOK_RETRY_MS = 10 * 60_000
 
 const WEBHOOK_NAME_LIMIT = 80
@@ -145,6 +150,7 @@ export class DiscordConnector implements ChatConnector {
 
   private toldWhy = false
 
+  /** One create or avatar upload per Familiar at a time, so two posts don't make two webhooks. */
   private readonly preparing = new Map<string, Promise<ConnectorWebhook | null>>()
 
   constructor(private readonly deps: DiscordConnectorDeps) {
@@ -425,6 +431,7 @@ export class DiscordConnector implements ChatConnector {
 
   private async message(m: DiscordMessage): Promise<void> {
     if (m.author.bot || m.webhook_id) {
+      // Our own posts (and other bots') never come back in as requests, but they move the floor.
       if (m.author.id === this.botUserId) await this.advance(m.channel_id, m.id)
       return
     }
@@ -560,6 +567,10 @@ export class DiscordConnector implements ChatConnector {
     }
   }
 
+  /**
+   * Messages typed in the paired channel and its active threads since the floor. With no floor
+   * yet, it only sets one: history from before pairing isn't replayed.
+   */
   private async catchUp(binding: ConnectorBinding): Promise<void> {
     const channels = [binding.channelId]
     if (binding.guildId) {
@@ -683,6 +694,7 @@ function isCommand(name: string | undefined): name is CommandName {
   return (COMMAND_NAMES as readonly string[]).includes(name ?? '')
 }
 
+/** Snowflakes are 64-bit: compare as BigInt, never as text. */
 function compareIds(a: string, b: string): number {
   const x = BigInt(a)
   const y = BigInt(b)
@@ -693,6 +705,10 @@ function clip(text: string, limit: number): string {
   return text.length <= limit ? text : `${text.slice(0, limit - 1)}…`
 }
 
+/**
+ * Only the owner can be mentioned, and only when asked; `@everyone` in the text pings nobody. An
+ * edit always sends `components`, so a decided approval loses its buttons.
+ */
 export function render(
   msg: OutboundMessage,
   binding: ConnectorBinding | null,

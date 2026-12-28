@@ -1,20 +1,7 @@
 /**
- * What an ACP chat session may touch: the one confinement check shared by the
- * permission bridge (`permissions.ts`) and Kiro's client fs/terminal handlers.
- * Spec `kiro-cli-acp-integration`, "Client-vended filesystem and terminal
- * operations".
- *
- * - **Allowed roots** are the conversation's resolved cwd (a worktree included)
- *   plus any extra workspace root Kleron also sent the agent as
- *   `additionalDirectories`. Nothing else, so the agent is never handed a root
- *   it wasn't told about.
- * - **Paths** must be absolute and land inside a root on their *real* path:
- *   agents send them un-normalized (`/ws/../outside.txt`), and a symlink inside
- *   a root that points out of it is an escape.
- * - **Shell** commands are not judged by content (an ACP chat is interactive,
- *   like Claude chat): only their cwd is confined here.
- *
- * Pure apart from `realpath` lookups; electron-free so vitest reaches it.
+ * The one confinement check for ACP sessions, shared by the permission bridge and Kiro's fs and
+ * terminal handlers. Paths must be absolute and inside a root on their real path, so a symlink
+ * pointing out is refused. Shell commands are confined by cwd only.
  */
 import path from 'node:path'
 import { isRealPathWithinRoot } from '../../util/pathConfinement'
@@ -72,10 +59,9 @@ function confine(
 }
 
 /**
- * Decide one file or shell operation against the session's roots. A shell
- * decision covers the cwd only; approving the command itself is the
- * permission card's job, and this runs *before* the user has answered.
- * `agent` names the agent in the refusal ("Kiro", "Antigravity").
+ * Decide one file or shell operation against the session's roots. A shell decision covers the cwd
+ * only: approving the command is the permission card's job, and this runs before the user has
+ * answered it. `agent` names the agent in refusals.
  */
 export function evaluateAcpExecution(
   op: AcpExecution,

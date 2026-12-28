@@ -1,4 +1,5 @@
-// =============================================================================
+// The live spaces and their workspaces: one context per live space, plus a pointer to the
+// visible one.
 import { serializeError } from '@shared/diagnostics'
 import { recordDiagnostic } from '../diagnostics/record'
 import path from 'path'
@@ -8,6 +9,7 @@ import {
   isWithinProjectRoot,
   realpathOrAncestor
 } from '../util/pathConfinement'
+import { isIsolationWorktree } from '../util/resolveCwd'
 import fs from 'fs'
 import { ulid } from 'ulid'
 import {
@@ -87,8 +89,11 @@ export function getCurrentProjectPath(): string | null {
   return getPmRoot()
 }
 
-export function getWorkspaceSteer(): string | null {
-  const ws = getWorkspace()
+/**
+ * Opus ignores lone MCP tool descriptions and assumes a single root, so `kleron_workspace_info`
+ * alone never gets called. This names the folders up front and points at the tool.
+ */
+export function getWorkspaceSteer(ws: Workspace | null = getWorkspace()): string | null {
   if (!ws || ws.folders.length <= 1) return null
   const { activeRepo } = ws
   const lines = ws.folders.map((f) => {
@@ -96,13 +101,34 @@ export function getWorkspaceSteer(): string | null {
     if (f.id === ws.pmRootId) roles.push('PM root')
     if (activeRepo.kind === 'folder' && f.id === activeRepo.folderId) roles.push('active repo')
     if (!f.available) roles.push('unavailable')
-    return `- ${f.name}${roles.length ? ` (${roles.join(', ')})` : ''}`
+    return `- ${f.name}${roles.length ? ` (${roles.join(', ')})` : ''}: ${f.path}`
   })
   return (
     `This Kleron workspace spans ${ws.folders.length} folders — they are separate roots ` +
     `on disk, so do not assume a single directory:\n${lines.join('\n')}\n` +
-    "Call the kleron_workspace_info tool for each folder's absolute path, git branch, dirty " +
-    'state, and worktrees before reading or editing files that may live outside the active repo.'
+    'Use absolute paths for files outside your working directory. Call the ' +
+    "kleron_workspace_info tool for each folder's git branch, dirty state, and worktrees before " +
+    'reading or editing files that may live outside the active repo.'
+  )
+}
+
+/** The workspace of the live space owning `root`, preferring the visible space. */
+export function workspaceOfLiveRoot(root: string): Workspace | null {
+  const ordered = [...spaces.values()].sort(
+    (a, b) => Number(b.id === visibleId) - Number(a.id === visibleId)
+  )
+  return ordered.find((ctx) => hasLocalPath(ownedRoots(ctx.workspace), root))?.workspace ?? null
+}
+
+/**
+ * The other available folders of the workspace an interactive session in `cwd` belongs to.
+ * Empty for bound sessions (`projectRoot`) and isolation worktrees, which stay in their checkout.
+ */
+export function getAdditionalWorkspaceDirs(opts: { cwd: string; projectRoot?: string }): string[] {
+  if (opts.projectRoot || !opts.cwd || isIsolationWorktree(opts.cwd)) return []
+  const folders = workspaceOfLiveRoot(opts.cwd)?.folders ?? []
+  return uniqueLocalPaths(
+    folders.filter((f) => f.available && !sameLocalPath(f.path, opts.cwd)).map((f) => f.path)
   )
 }
 
@@ -111,13 +137,8 @@ export function getLiveRoots(): string[] {
 }
 
 export function pmRootOfLiveRoot(root: string): string | null {
-  const ordered = [...spaces.values()].sort(
-    (a, b) => Number(b.id === visibleId) - Number(a.id === visibleId)
-  )
-  for (const ctx of ordered) {
-    if (hasLocalPath(ownedRoots(ctx.workspace), root)) return pmRootOf(ctx.workspace)
-  }
-  return null
+  const ws = workspaceOfLiveRoot(root)
+  return ws ? pmRootOf(ws) : null
 }
 
 export function getVisibleSpaceId(): SpaceId | null {
@@ -202,6 +223,8 @@ export function closeSpace(id: SpaceId, release: (root: string) => void): string
   if (visibleId === id) visibleId = null
   const held = getLiveRoots()
 
+  // Every folder, available or not: a folder this window couldn't claim isn't released by
+  // `release` (the registry only drops this process's own claim).
   const roots = [...ctx.workspace.folders.map((f) => f.path)]
   if (ctx.workspace.activeRepo.kind === 'worktree') roots.push(ctx.workspace.activeRepo.path)
   const released = uniqueLocalPaths(roots).filter((r) => !hasLocalPath(held, r))
@@ -320,6 +343,10 @@ export function renameWorkspace(name: string): boolean {
   return true
 }
 
+/**
+ * Folders outside every space that Kleron itself owns, whose files its editor opens and saves by
+ * absolute path: the squad's domain files. Only files inside them pass, never the folder itself.
+ */
 const appRoots = new Set<string>()
 
 export function allowAppRoot(dir: string): void {
@@ -339,6 +366,11 @@ function isRealPathStrictlyWithin(root: string, candidate: string): boolean {
   return isWithinProjectRoot(realRoot, realCandidate)
 }
 
+/**
+ * Covers every live space, so a hidden space's editors and agents can still save.
+ * Symlinks are resolved, so links pointing outside a root (dangling ones and loops too) are
+ * rejected, while new files inside a root pass.
+ */
 export function checkWithinWorkspace(filePath: string): WorkspaceBoundaryCheck {
   if (path.isAbsolute(filePath)) {
     const resolved = path.resolve(filePath)

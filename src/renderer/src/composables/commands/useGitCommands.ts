@@ -6,17 +6,9 @@ import { notifyError } from '@renderer/utils/notifyError'
 import { notifyGitSyncFailure, type GitSyncOp } from '../gitSyncFailure'
 
 /**
- * Git command palette wiring.
- *
- * Zero-arg ops (pull/push/fetch/stash/stash-pop) are registered as command
- * actions and run when their palette entry is selected. The input/confirm ops
- * are driven by CommandPalette.vue's in-palette git sub-phase, which collects
- * the branch/text/confirmation and then calls the exported `run*` helpers
- * below.
- *
- * Unlike `useGitActions` (panel-bound, surfaces errors into inline refs and
- * queues diffs for review), these helpers are headless: feedback is via toast
- * because the palette closes before the op resolves.
+ * Headless palette helpers for git ops. Zero-arg ops run as command actions; input/confirm ops are
+ * collected in CommandPalette.vue's git sub-phase and then call the exported `run*` helpers.
+ * Feedback is by toast, since the palette closes before the op resolves.
  */
 
 /** True (and warns) when no project is open — callers should bail. */
@@ -25,7 +17,7 @@ function noProject(): boolean {
   useToast().add({
     title: 'No project open',
     color: 'warning',
-    icon: 'i-lucide-alert-triangle'
+    icon: 'i-tabler-alert-triangle'
   })
   return true
 }
@@ -54,13 +46,11 @@ async function runGitOp(
   }
 }
 
-// ── Exported run* helpers — called by CommandPalette after collecting input ──
-
 export async function runCheckout(branch: string): Promise<void> {
   if (!branch.trim()) return
   await runGitOp(
     () => window.api.gitCheckoutBranch(branch),
-    { title: `Checked out ${branch}`, icon: 'i-lucide-git-branch' },
+    { title: `Checked out ${branch}`, icon: 'i-tabler-git-branch' },
     'Checkout failed'
   )
 }
@@ -69,7 +59,7 @@ export async function runMerge(branch: string): Promise<void> {
   if (!branch.trim()) return
   await runGitOp(
     () => window.api.gitMerge(branch),
-    { title: `Merged ${branch}`, icon: 'i-lucide-git-merge' },
+    { title: `Merged ${branch}`, icon: 'i-tabler-git-merge' },
     'Merge failed'
   )
 }
@@ -78,7 +68,7 @@ export async function runRebase(branch: string): Promise<void> {
   if (!branch.trim()) return
   await runGitOp(
     () => window.api.gitRebase(branch),
-    { title: `Rebased onto ${branch}`, icon: 'i-lucide-git-pull-request-arrow' },
+    { title: `Rebased onto ${branch}`, icon: 'i-tabler-git-pull-request' },
     'Rebase failed'
   )
 }
@@ -89,13 +79,13 @@ export async function runCreateBranch(name: string): Promise<void> {
     useToast().add({
       title: 'Branch name required',
       color: 'warning',
-      icon: 'i-lucide-alert-triangle'
+      icon: 'i-tabler-alert-triangle'
     })
     return
   }
   await runGitOp(
     () => window.api.gitCreateBranch(n, true),
-    { title: `Created & checked out ${n}`, icon: 'i-lucide-git-branch-plus' },
+    { title: `Created & checked out ${n}`, icon: 'i-tabler-git-branch' },
     'Create branch failed'
   )
 }
@@ -106,7 +96,7 @@ export async function runCommit(message: string): Promise<void> {
     useToast().add({
       title: 'Commit message required',
       color: 'warning',
-      icon: 'i-lucide-alert-triangle'
+      icon: 'i-tabler-alert-triangle'
     })
     return
   }
@@ -114,13 +104,13 @@ export async function runCommit(message: string): Promise<void> {
     useToast().add({
       title: 'Nothing staged to commit',
       color: 'warning',
-      icon: 'i-lucide-alert-triangle'
+      icon: 'i-tabler-alert-triangle'
     })
     return
   }
   await runGitOp(
     () => window.api.gitCommit(msg),
-    { title: 'Committed', icon: 'i-lucide-git-commit-horizontal' },
+    { title: 'Committed', icon: 'i-tabler-git-commit' },
     'Commit failed'
   )
 }
@@ -128,12 +118,10 @@ export async function runCommit(message: string): Promise<void> {
 export async function runDiscardAll(): Promise<void> {
   await runGitOp(
     () => window.api.gitDiscardAll(),
-    { title: 'Discarded all changes', icon: 'i-lucide-trash-2' },
+    { title: 'Discarded all changes', icon: 'i-tabler-trash' },
     'Discard failed'
   )
 }
-
-// ── Composable: registers the zero-arg ops ──────────────────────────────────
 
 export function useGitCommands(): void {
   const { registerAction } = useCommandRegistry()
@@ -141,7 +129,7 @@ export function useGitCommands(): void {
   registerAction('git:pull', () =>
     runGitOp(
       () => window.api.gitPull(),
-      { title: 'Pulled', icon: 'i-lucide-arrow-down' },
+      { title: 'Pulled', icon: 'i-tabler-arrow-down' },
       'Pull failed',
       'pull'
     )
@@ -149,7 +137,7 @@ export function useGitCommands(): void {
   registerAction('git:push', () =>
     runGitOp(
       () => window.api.gitPush(),
-      { title: 'Pushed', icon: 'i-lucide-arrow-up' },
+      { title: 'Pushed', icon: 'i-tabler-arrow-up' },
       'Push failed',
       'push'
     )
@@ -157,7 +145,7 @@ export function useGitCommands(): void {
   registerAction('git:fetch', () =>
     runGitOp(
       () => window.api.gitFetch(),
-      { title: 'Fetched', icon: 'i-lucide-refresh-cw' },
+      { title: 'Fetched', icon: 'i-tabler-refresh' },
       'Fetch failed',
       'fetch'
     )
@@ -165,14 +153,14 @@ export function useGitCommands(): void {
   registerAction('git:stash', () =>
     runGitOp(
       () => window.api.gitStash(),
-      { title: 'Stashed', icon: 'i-lucide-archive' },
+      { title: 'Stashed', icon: 'i-tabler-archive' },
       'Stash failed'
     )
   )
   registerAction('git:stash-pop', () =>
     runGitOp(
       () => window.api.gitStashPop(),
-      { title: 'Stash popped', icon: 'i-lucide-archive-restore' },
+      { title: 'Stash popped', icon: 'i-tabler-archive-restore' },
       'Stash pop failed'
     )
   )

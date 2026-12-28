@@ -1,8 +1,13 @@
-// Module-level helpers and constants shared by the chat store's modules (WS47-6).
+// Module-level helpers and constants shared by the chat store's modules.
 
 import type { ChatMessage, ChatMessagePart, EffortLevel } from '../../types'
 import type { AgentImageBlock } from '@shared/agentImages'
-import { STREAM_TERMINAL_PREFIX } from '@shared/streamEvents'
+import {
+  STREAM_TERMINAL_PREFIX,
+  type ActiveTurnSnapshot,
+  type StreamEvent
+} from '@shared/streamEvents'
+import { isAgentBrand } from '@shared/adapters/types'
 import { AGENT_BRAND_LABELS } from '@shared/agentBrands'
 import type { PersistedChatMessage } from '@shared/chatDb'
 
@@ -29,19 +34,14 @@ export interface SlashCommand {
   argumentHint?: string
   displayText?: string
   source: string
+  /** When set, restricts this command to chats using the matching agent brand (e.g. `'claude'`, `'cursor'`). */
+  brand?: string
 }
 
 /**
- * A user message composed while a turn was already running.
- *
- * The composer never disables, so anything typed mid-turn lands here instead of
- * being dropped. Queueing captures the *fully composed* agent prompt — context
- * cards are resolved at compose time — so a queued
- * message sends what the user had pinned when they hit Enter, not whatever the
- * context tray happens to hold when the queue eventually drains.
- *
- * Drains FIFO on turn completion, or jumps the queue via `pushQueued` (see
- * `takeQueued`), which interrupts the running turn first.
+ * A message typed while a turn is running, held until it can send. The prompt is fully composed at
+ * Enter, so context pins from that moment are kept. Drains FIFO on turn completion; `pushQueued`
+ * jumps the queue after interrupting the running turn.
  */
 export interface QueuedChatMessage {
   id: string
@@ -52,10 +52,9 @@ export interface QueuedChatMessage {
   /** Transcript-facing text (slash-command expansion, retry payloads, …). */
   displayContent: string
   /**
-   * Inline image content blocks for vision-capable stream sessions (Claude).
-   * Non-vision / non-Claude transports instead get a temp-file path baked into
-   * `agentPrompt` and Read it, so this stays empty for them. Snapshotted at
-   * compose time like everything else in the queued message.
+   * Inline image blocks for vision-capable stream sessions (Claude). Other transports get a
+   * temp-file path in `agentPrompt` that the agent reads instead, so this stays empty for them.
+   * Snapshotted at compose time.
    */
   imageBlocks?: AgentImageBlock[]
   /**
@@ -70,10 +69,9 @@ export interface QueuedChatMessage {
 export const STREAM_PREFIX = STREAM_TERMINAL_PREFIX
 
 /**
- * Sentinel key for the "draft" conversation — the in-memory thread used by the
- * project-less welcome embed before `ensureConversation` assigns a real id.
- * Every Dockview ChatPanel is created with a durable conversation id, so this
- * bucket is no longer used for panels.
+ * Sentinel key for the draft conversation: the in-memory thread the project-less welcome embed
+ * uses before `ensureConversation` assigns a real id. Dockview chat panels always have a durable
+ * id, so they never use it.
  */
 export const DRAFT_KEY = '__draft__'
 
@@ -121,6 +119,39 @@ export function parseEffort(raw: string | null | undefined): EffortLevel | null 
   return EFFORT_LEVELS.has(raw as EffortLevel) ? (raw as EffortLevel) : null
 }
 
+/** Whether a part is unchanged since it was saved. Nested values are replaced, never edited. */
+export function samePart(a: ChatMessagePart, b: ChatMessagePart): boolean {
+  const before = new Map(Object.entries(a))
+  const now = Object.entries(b)
+  return now.length === before.size && now.every(([key, value]) => before.get(key) === value)
+}
+
+const TOOL_CALLS: ReadonlySet<string> = new Set([
+  'agent:tool-use',
+  'agent:file-edit',
+  'agent:shell-cmd'
+])
+
+/**
+ * What to rebuild a running reply from after a reload. If the turn outgrew the journal, `head`
+ * holds the saved parts up to the first tool call both have, and the journal continues from there.
+ * With no shared call the two may overlap, but nothing is lost.
+ */
+export function joinReplay(
+  saved: readonly ChatMessagePart[],
+  snapshot: Pick<ActiveTurnSnapshot, 'events' | 'truncated'>
+): { head: ChatMessagePart[]; events: StreamEvent[] } {
+  const { events, truncated } = snapshot
+  if (!truncated) return { head: [], events }
+  for (let i = 1; i < events.length; i++) {
+    const { type, callId } = events[i]
+    if (!callId || !TOOL_CALLS.has(type)) continue
+    const at = saved.findIndex((p) => p.type === 'tool-use' && p.callId === callId)
+    if (at !== -1) return { head: saved.slice(0, at), events: [events[0], ...events.slice(i)] }
+  }
+  return { head: [...saved], events }
+}
+
 /** A label that is only a brand's key or name ('claude', 'Codex'), not a model. */
 export function isBareBrandName(label: string | undefined): boolean {
   const lower = label?.trim().toLowerCase()
@@ -140,6 +171,8 @@ export function toRuntimeMessage(p: PersistedChatMessage): ChatMessage {
     terminalId: p.terminalId ?? undefined,
     agentLabel: p.agentLabel ?? undefined,
     agentIcon: p.agentIcon ?? undefined,
+    brand: p.agentBrand && isAgentBrand(p.agentBrand) ? p.agentBrand : undefined,
+    model: p.agentModel ?? undefined,
     parts: p.parts.length ? p.parts : undefined
   }
 }

@@ -1,7 +1,7 @@
 /**
- * Start Kleron at login, hidden, so a background run can outlive the UI session.
- * Linux writes an XDG autostart entry. macOS uses a login item, which cannot
- * take arguments. Windows prefers the Run key and falls back to Task Scheduler.
+ * Starts Kleron at login, hidden, so a background run can outlive the UI. Linux writes an XDG
+ * autostart entry, macOS a login item (which takes no arguments), and Windows the Run key with a
+ * Task Scheduler fallback.
  */
 import { execFileSync } from './process'
 import fs from 'fs'
@@ -201,8 +201,7 @@ export function createLoginItem(deps: LoginItemDeps): LoginItem {
     return readDarwin()
   }
 
-  // Windows Run-key and Task Scheduler paths are unverified on a real machine
-  // (spec-familiar §14.3 "Still to verify").
+  // The Windows Run-key and Task Scheduler paths have not been verified on a real machine.
   const readWindows = (): StartAtLoginState => {
     if (deps.app.getLoginItemSettings({ args: [HIDDEN_FLAG] }).openAtLogin) {
       return { enabled: true, method: 'login-item' }
@@ -308,7 +307,6 @@ function sharedLoginItem(): LoginItem {
   return defaultLogin
 }
 
-/** Lazily-created default instance wired to Electron `app`, fs, and execFileSync. */
 export function setStartAtLogin(on: boolean): StartAtLoginState {
   return sharedLoginItem().setStartAtLogin(on)
 }

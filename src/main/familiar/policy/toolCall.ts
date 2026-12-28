@@ -1,7 +1,5 @@
-// familiar/policy/toolCall.ts — reading one tool call, whichever brand made
-// it: the tool-name tables (shell, file-writing), its shell command or patched
-// files, and the program a shell word names. The squad's hard lines, hand-backs
-// and threads build on these. Electron-free.
+// Reads one tool call whichever brand made it, for the squad's hard lines and hand-backs.
+// Electron-free.
 
 /** Shell tools across brands: Claude/Codex `Bash`, Cursor, HTTP `bash`, Kiro `shell`. */
 export const SHELL_TOOLS = new Set([
@@ -32,7 +30,6 @@ export const WRITE_TOOLS = new Set([
   'fs_write'
 ])
 
-/** Path fields the write tools use. */
 export const PATH_FIELDS = ['file_path', 'path', 'notebook_path', 'target_file', 'filePath', 'file']
 
 /** Programs that only read (`find`, `sed` and `sort` need their flags checked too). */
@@ -189,7 +186,7 @@ export function stripPrefixes(words: readonly string[]): string[] {
     } else if (w === 'timeout') {
       out.shift()
       while (out[0]?.startsWith('-')) out.shift()
-      out.shift() // the duration
+      out.shift()
     } else return out
   }
 }

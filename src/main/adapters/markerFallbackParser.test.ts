@@ -274,10 +274,6 @@ describe('scanMarkers — malformed input is preserved', () => {
   })
 })
 
-// ---------------------------------------------------------------------------
-// scanNativeJsonToolCalls — native JSON tool-call fallback
-// ---------------------------------------------------------------------------
-
 describe('scanNativeJsonToolCalls — shape recognition', () => {
   it('recognizes {"name":"<verb>","arguments":{…}}', () => {
     const text = '{"name":"read_file","arguments":{"path":"src/x.ts"}}'

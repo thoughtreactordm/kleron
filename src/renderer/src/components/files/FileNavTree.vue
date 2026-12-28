@@ -6,6 +6,7 @@
     <div
       ref="rootEl"
       :class="[{ 'flex-1': fill }, 'rounded-md data-[drop=into]:bg-primary/5']"
+      v-bind="rowAuxOpen"
       @contextmenu.capture="onContextMenu"
       @keydown="onKeydown"
       @dragover="onDragOver"
@@ -111,7 +112,6 @@ export interface FileNavChatDrag<T extends FileNavItem = FileNavItem> {
   ended?: (item: T, dropEffect: DataTransfer['dropEffect']) => void
 }
 
-/** How a row was opened: a click, or Enter / Space on the focused row. */
 export type FileNavOpenVia = 'pointer' | 'enter' | 'space'
 
 export const FILE_ENTRY_MIME = 'application/x-kleron-file-entry'
@@ -142,6 +142,7 @@ import { computed, ref } from 'vue'
 import type { ContextMenuItem } from '@nuxt/ui'
 import { CONTEXT_CARD_MIME } from '@shared/contextCards'
 import { setPillDragImage } from '@renderer/utils/dragImage'
+import { delegatedAuxOpen, type OpenIntent } from '@renderer/utils/auxOpen'
 
 const props = defineProps<{
   items: T[]
@@ -158,9 +159,9 @@ const props = defineProps<{
   /** Drop zones a row accepts from another row's drag. None: the tree takes no drops. */
   dropZones?: FileNavDropZone[]
   /**
-   * Multi-select: a click selects the row, Ctrl/Cmd+click toggles it, Shift+click
-   * and Shift+arrows extend from the last plain or toggled row, Ctrl/Cmd+A takes
-   * every visible row. `modelValue` may hold keys from other trees; they're kept.
+   * Multi-select: a click selects, Ctrl/Cmd+click toggles, and Shift+click or Shift+arrows extend
+   * from the last plain or toggled row. Ctrl/Cmd+A takes every visible row. modelValue may hold
+   * keys from other trees; they are kept.
    */
   multiple?: boolean
   modelValue?: string[]
@@ -181,6 +182,8 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   open: [item: T, via: FileNavOpenVia]
+  /** Middle-click on a file or tab row: reuses a panel, or opens a new one with Shift. */
+  'open-aux': [item: T, intent: OpenIntent]
   'update:expanded': [keys: string[]]
   'update:modelValue': [keys: string[]]
   move: [move: FileNavMove<T>]
@@ -318,6 +321,16 @@ function onSelect(e: Event, item: T): void {
   emit('open', original(item), via)
 }
 
+/** The openable row under a middle-click, looked up from its label's `data-file-key`. */
+function openableRowAt(el: HTMLElement): T | null {
+  const row = el.closest<HTMLElement>('[data-slot="link"]')
+  const key = row?.querySelector<HTMLElement>('[data-file-key]')?.dataset.fileKey
+  const item = key ? itemByKey.value.get(key) : undefined
+  return item && (item.kind === 'file' || item.kind === 'tab') && !item.disabled ? item : null
+}
+
+const rowAuxOpen = delegatedAuxOpen(openableRowAt, (item, intent) => emit('open-aux', item, intent))
+
 // A modifier click on a folder selects it without expanding or collapsing it.
 function onToggle(e: Event): void {
   if (!props.multiple) return
@@ -372,16 +385,15 @@ function onContextMenu(e: MouseEvent): void {
   target.value = rowOf(e)?.item ?? null
 }
 
-// Reka hands focus back to the right-clicked row once the menu has animated
-// shut, which is after an inline name input (Rename, New Doc) has focused
-// itself. Its blur then commits and closes it. Leave focus where the action put it.
+// Reka returns focus to the right-clicked row after the menu closes, which is after an inline name
+// input has focused itself; that focus-back would blur the input, commit and close it. Focus is
+// left where the action put it.
 function onCloseAutoFocus(e: Event): void {
   if (props.editingKey) e.preventDefault()
 }
 
-// ── Drag and drop (WS27-6) ──────────────────────────────────────────────────
-// Native drag events on the rows: reorder within a folder, or move into
-// another folder. The caller decides what a drop means.
+// Native drag events on the rows: reorder within a folder, or move into another folder. The caller
+// decides what a drop means.
 
 function draggableItem(item: FileNavItem): boolean {
   return (item.kind === 'file' || item.kind === 'dir') && !!item.path

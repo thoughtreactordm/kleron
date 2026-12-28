@@ -11,9 +11,8 @@
       class="group rounded-md px-2 py-1.5 flex flex-col gap-1 transition-colors hover:bg-elevated/60 focus-within:bg-elevated/60"
       :class="isDragging && 'opacity-40'"
     >
-      <!-- D7: the title area is the row's one click target and focuses the chat.
-         The action menu is its sibling, never a descendant, so the row holds no
-         nested interactive elements. -->
+      <!-- The title area is the row's one click target and focuses the chat. The action menu is its
+           sibling, never a descendant, so the row holds no nested interactive elements. -->
       <div class="flex items-start gap-1">
         <div
           v-if="renaming"
@@ -42,7 +41,7 @@
         <button
           v-else
           type="button"
-          class="flex-1 min-w-0 flex flex-col gap-0.5 rounded-sm text-left cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+          class="flex-1 min-w-0 flex flex-col gap-0.5 rounded-sm text-left cursor-pointer focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-primary"
           @click="focusConversation"
         >
           <!-- Line 1: icon · title · attention pill · status dot · trailing meta -->
@@ -55,23 +54,23 @@
             <span class="flex-1 min-w-0 type-item-title text-highlighted truncate">
               {{ group.title }}
             </span>
-            <!-- WS57-5: Needs input rows surface their parent group as a pill. -->
+            <!-- Needs input rows surface their parent group as a pill. -->
             <ChatGroupPill
               v-if="showGroupPill && resolvedChatGroup"
               :group="resolvedChatGroup"
               class="shrink-0"
             />
-            <!-- WS20-3: this conversation is cold-loading from the DB -->
+            <!-- This conversation is cold-loading from the DB. -->
             <UTooltip
               v-if="isHydrating || isDiscarding"
               :text="isDiscarding ? 'Discarding worktree' : 'Loading conversation'"
             >
               <UIcon
-                name="i-lucide-loader-circle"
+                name="i-tabler-loader-2"
                 class="size-3.5 shrink-0 animate-spin text-muted"
               />
             </UTooltip>
-            <!-- D5: only states that need attention earn a text pill. -->
+            <!-- Only states that need attention earn a text pill. -->
             <UBadge
               v-if="attention"
               :label="attention.label"
@@ -81,8 +80,8 @@
               size="sm"
               class="shrink-0"
             />
-            <!-- D5: role=img folds the label into the button's accessible name, so
-               the status is announced at every width without a separate tab stop. -->
+            <!-- role=img folds the label into the button's accessible name, so the status is
+                 announced at every width without a separate tab stop. -->
             <UTooltip :text="statusLabel">
               <span
                 role="img"
@@ -110,7 +109,7 @@
               :text="group.models.join(', ')"
               :disabled="extraModels === 0"
             >
-              <span class="min-w-0 shrink-999 truncate font-mono text-dimmed">
+              <span class="min-w-0 shrink-999 truncate text-muted">
                 {{ primaryModel }}<template v-if="extraModels"> +{{ extraModels }}</template>
               </span>
             </UTooltip>
@@ -126,7 +125,7 @@
               class="min-w-0 flex items-center gap-1"
             >
               <UIcon
-                name="i-lucide-git-branch"
+                name="i-tabler-git-branch"
                 class="size-3.5 shrink-0"
               />
               <span class="truncate font-mono">{{ group.branch }}</span>
@@ -141,9 +140,8 @@
         />
       </div>
 
-      <!-- Line 3 (D10): subagents and background tasks fold into one summary chip.
-         Live rows show it while they have work; any row can open it from the
-         menu. -->
+      <!-- Line 3: subagents and background tasks fold into one summary chip. Live rows show it while
+           they have work; any row can open it from the menu. -->
       <UCollapsible
         v-if="showSummary"
         v-model:open="expanded"
@@ -153,7 +151,7 @@
           color="neutral"
           variant="ghost"
           size="xs"
-          :icon="expanded ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
+          :icon="expanded ? 'i-tabler-chevron-down' : 'i-tabler-chevron-right'"
           class="px-0.5 py-0.5 text-muted"
         >
           <AgentRunWorkSummary :parts="summary" />
@@ -197,11 +195,9 @@ const props = defineProps<{
   group: ConversationRunGroup
   /** A slow panel-wide clock (epoch ms) that keeps the relative time fresh. */
   relativeNow: number
-  /** Parent chat group if the conversation belongs to one. */
   chatGroup?: ChatGroup | null
   /** Show the parent group pill beside the title (used in Needs input). */
   showGroupPill?: boolean
-  /** Visual state while this row is being dragged. */
   isDragging?: boolean
 }>()
 
@@ -209,9 +205,9 @@ const emit = defineEmits<{
   'open-subagent': [payload: { conversationId: string; taskId: string }]
 }>()
 
-// Background-attention: this conversation has a pending permission or question.
-// Surfaced here (an existing global surface) so a background request can be
-// found and focused without a second notification center (WS17-5).
+// Background attention: this conversation has a pending permission or question. Surfaced here, an
+// existing global surface, so a background request can be found and focused without a second
+// notification center.
 const chatStore = useChatStore()
 const resolvedChatGroup = computed<ChatGroup | null>(() => {
   if (props.chatGroup !== undefined) return props.chatGroup
@@ -220,8 +216,8 @@ const resolvedChatGroup = computed<ChatGroup | null>(() => {
   return chatStore.chatGroups.find((g) => g.id === conv.groupId) ?? null
 })
 
-// The title button focuses its conversation in chat — focus only; never starts
-// or stops a stream (D-PANEL). Grouped chats co-dock via openConversationInGroup.
+// The title button focuses its conversation in chat: focus only, never starts or stops a stream.
+// Grouped chats co-dock via openConversationInGroup.
 const layoutStore = useLayoutStore()
 async function focusConversation(): Promise<void> {
   const gid = resolvedChatGroup.value?.id ?? null
@@ -282,7 +278,7 @@ const needsInput = computed(() =>
   chatStore.conversationsNeedingInput.includes(props.group.conversationId)
 )
 
-// WS20-3: this conversation's cold DB hydrate is in flight (per-row projection).
+// This conversation's cold DB hydrate is in flight (per-row projection).
 const isHydrating = computed(() => chatStore.isHydratingFor(props.group.conversationId))
 
 // Needs input and Running rows get the second line; Idle and History stay one line.
@@ -297,8 +293,8 @@ const { showBackgroundTasks, hasWork, hasLiveWork, summary, expanded } = useRunG
   () => props.group.conversationId
 )
 
-// D14: `agents.showBackgroundTasks` gates the whole summary. Line 3 appears on
-// live rows that have work, and on any row the user expanded.
+// `agents.showBackgroundTasks` gates the whole summary. Line 3 appears on live rows that have
+// work, and on any row the user expanded.
 const showSummary = computed(
   () =>
     showBackgroundTasks.value &&

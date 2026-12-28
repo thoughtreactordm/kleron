@@ -15,7 +15,7 @@
       <UCard
         variant="outline"
         :ui="{ body: 'px-2.5! py-1.5!' }"
-        class="pointer-events-auto bg-default/95 backdrop-blur-sm shadow-lg"
+        class="fx-overlay pointer-events-auto bg-default/95 backdrop-blur-sm shadow-lg"
         role="toolbar"
         :aria-label="`Bulk actions for ${selectedCount} selected cards`"
       >
@@ -33,15 +33,14 @@
             class="h-4"
           />
 
-          <!-- Move to column -->
           <UDropdownMenu
             :items="moveItems"
             :content="{ side: 'top', align: 'center' }"
           >
             <UButton
               label="Move to"
-              icon="i-lucide-arrow-right-left"
-              trailing-icon="i-lucide-chevron-up"
+              icon="i-tabler-arrows-left-right"
+              trailing-icon="i-tabler-chevron-up"
               size="xs"
               variant="ghost"
               color="neutral"
@@ -50,15 +49,14 @@
             />
           </UDropdownMenu>
 
-          <!-- Set priority -->
           <UDropdownMenu
             :items="priorityItems"
             :content="{ side: 'top', align: 'center' }"
           >
             <UButton
               label="Priority"
-              icon="i-lucide-flag"
-              trailing-icon="i-lucide-chevron-up"
+              icon="i-tabler-flag"
+              trailing-icon="i-tabler-chevron-up"
               size="xs"
               variant="ghost"
               color="neutral"
@@ -67,7 +65,6 @@
             />
           </UDropdownMenu>
 
-          <!-- Set workstream -->
           <UDropdownMenu
             v-if="workstreamsEnabled"
             :items="workstreamItems"
@@ -75,8 +72,8 @@
           >
             <UButton
               label="Workstream"
-              icon="i-lucide-layers"
-              trailing-icon="i-lucide-chevron-up"
+              icon="i-tabler-stack-2"
+              trailing-icon="i-tabler-chevron-up"
               size="xs"
               variant="ghost"
               color="neutral"
@@ -99,7 +96,7 @@
 
           <UButton
             label="Delete"
-            icon="i-lucide-trash-2"
+            icon="i-tabler-trash"
             size="xs"
             variant="soft"
             color="error"
@@ -110,7 +107,7 @@
 
           <IconButton
             label="Clear selection"
-            icon="i-lucide-x"
+            icon="i-tabler-x"
             size="xs"
             variant="ghost"
             color="neutral"
@@ -190,7 +187,7 @@ const workstreamItems = computed<WorkstreamMenuItem[][]>(() => {
   const clearGroup: WorkstreamMenuItem[] = [
     {
       label: 'None',
-      icon: 'i-lucide-circle-dashed',
+      icon: 'i-tabler-circle-dashed',
       onSelect: () => void updateSelected({ workstream: '' }, `Couldn't clear workstream`)
     }
   ]

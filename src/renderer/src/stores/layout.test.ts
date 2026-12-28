@@ -276,11 +276,9 @@ describe('resolvePosition fallback ladder', () => {
   })
 })
 
-// Product rule (2026-10-09): a rail holds only what a preset seeded there
-// (Explorer, Agents, Git) plus what the user placed there via a rail's own
-// `+` or a drag. These exercise `resolvePosition` against the full range of
-// non-grid locations Dockview reports (edge, floating, popout), not just
-// edge, since a programmatic open must never land in any of them.
+// Product rule (2026-10-09): a rail holds only what a preset seeded (Explorer, Agents, Git) plus
+// what the user placed via a rail's `+` or a drag. These tests cover every non-grid location
+// Dockview reports (edge, floating, popout), since programmatic opens must never land in one.
 describe('resolvePosition', () => {
   beforeEach(() => {
     workspaceMode.value = 'chat'
@@ -329,10 +327,9 @@ describe('resolvePosition', () => {
   })
 
   it('a rail-only dock opens a fresh main-grid group instead of an unpositioned add', () => {
-    // Dockview resolves a position-less addPanel against the active group, and
-    // with only rails on screen the active group IS a rail (2026-10-10,
-    // alpha13: Editor Mode, empty grid, a markdown click put Prose into the
-    // rail). The ladder has to open the grid group itself.
+    // Dockview resolves a position-less addPanel against the active group. With only rails on
+    // screen that group is a rail, so the ladder must open the grid group itself (an empty grid
+    // once put a markdown click's Prose panel into the rail).
     const { api, groups, opened } = makeGridApi({
       groups: [
         { location: 'edge', panelIds: ['explorer'] },

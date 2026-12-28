@@ -1,37 +1,14 @@
-// =============================================================================
-// Godot grammars — GDScript, Godot shaders, and the resource/scene formats
-// =============================================================================
-// Every Godot-specific line of the *renderer* lives here. `languages.ts` holds
-// only table rows (extension → id, id → loader); removing Godot support means
-// deleting this file and those rows, plus the one catalog entry in
-// `main/services/lsp/catalog.ts`.
-//
-// All three loaders are called from lazy `import()`s, so a user who never opens
-// a `.gd` file never pays for any of it — including the legacy modes below,
-// which are only reached through this module.
-//
-// **Why a hand-written `StreamLanguage` and not a Lezer grammar.** There is no
-// maintained Lezer parser for GDScript, and writing one is its own project. A
-// stream tokenizer gets keywords, annotations, node paths, strings, comments
-// and numbers coloured correctly, which is the whole ask; what it gives up is
-// structural selection and folding by syntax node. The language *intelligence*
-// — completion, hover, diagnostics, go-to-definition — comes from Godot's own
-// language server, not from this file, so the parser does not have to be smart.
-// =============================================================================
+// Every Godot renderer line lives here; removing Godot means deleting this file, its
+// `languages.ts` rows and the catalog entry in `main/services/lsp/catalog.ts`. Hand-written
+// because no maintained Lezer GDScript grammar exists; intelligence comes from Godot's language
+// server.
 
 import { StreamLanguage, type StreamParser } from '@codemirror/language'
 import type { Extension } from '@codemirror/state'
 
-// ---------------------------------------------------------------------------
-// Word lists
-// ---------------------------------------------------------------------------
-// Deliberately small. The engine API is thousands of classes and there is no
-// value in enumerating them: Godot's own naming conventions are consistent
-// enough that `Node2D` and `MAX_HEALTH` can be told apart by shape (see
-// `identifierStyle`), so only words whose *category* cannot be inferred from
-// their spelling are listed.
+// Kept short on purpose: `identifierStyle` tells classes and constants apart by shape, so only
+// words whose category cannot be inferred from spelling are listed.
 
-/** Words that open a block or steer control flow. */
 const CONTROL_KEYWORDS = new Set([
   'if',
   'elif',
@@ -66,7 +43,6 @@ const DEFINITION_KEYWORDS = new Set([
 /** Word-shaped operators — GDScript spells several of its operators in prose. */
 const OPERATOR_KEYWORDS = new Set(['and', 'or', 'not', 'in', 'is', 'as'])
 
-/** Literal constants, styled as constants rather than identifiers. */
 const CONSTANTS = new Set(['PI', 'TAU', 'INF', 'NAN'])
 
 /**
@@ -159,10 +135,6 @@ const PRIMITIVE_TYPES = new Set(['bool', 'int', 'float', 'void', 'Variant'])
 /** Literals whose own token style says what they are. */
 const BOOLEANS = new Set(['true', 'false'])
 
-// ---------------------------------------------------------------------------
-// State
-// ---------------------------------------------------------------------------
-
 /** What a name means depends on the keyword that introduced it. */
 type PendingName = 'value' | 'type' | null
 
@@ -206,10 +178,6 @@ interface StringStreamLike {
 const IDENTIFIER_START = /[A-Za-z_]/
 const IDENTIFIER_CHAR = /[A-Za-z0-9_]/
 const OPERATOR_CHAR = /[+\-*/%<>=!&|^~:]/
-
-// ---------------------------------------------------------------------------
-// Tokenizers
-// ---------------------------------------------------------------------------
 
 /**
  * A `"""`/`'''` block, which survives across lines. Godot 4.3 also treats a
@@ -277,18 +245,15 @@ function tokenBase(stream: StringStreamLike, state: GdState): string | null {
   const ch = stream.peek()
   if (ch === undefined) return null
 
-  // ── Comments ────────────────────────────────────────────────────────────
-  // `##` is Godot's documentation comment. Both stop at the line end, and both
-  // are excluded from the block-structure bookkeeping below, so a comment line
-  // never moves the indentation baseline.
+  // `##` is Godot's documentation comment. Both comment forms stop at the line end and skip the
+  // block-structure bookkeeping, so a comment line never moves the indentation baseline.
   if (ch === '#') {
     stream.skipToEnd()
     return 'comment'
   }
 
-  // ── Annotations ─────────────────────────────────────────────────────────
-  // `@export`, `@onready`, `@tool`, and the whole `@export_*` family — matched
-  // by shape so new ones need no change here.
+  // `@export`, `@onready`, `@tool` and every `@export_` variant are matched by shape, so new
+  // annotations need no change here.
   if (ch === '@') {
     stream.next()
     stream.eatWhile(IDENTIFIER_CHAR)
@@ -296,15 +261,9 @@ function tokenBase(stream: StringStreamLike, state: GdState): string | null {
     return 'attributeName'
   }
 
-  // ── Node paths ──────────────────────────────────────────────────────────
-  // `$Node/Child`, `$"quoted name"`, and `%UniqueName`. The path body is part
-  // of the token: it names a node, not a chain of member accesses, so letting
-  // `/` and `.` through here keeps it from being retokenized as division.
-  //
-  // The sigil only binds when a name actually follows it — `%` is also the
-  // modulo operator, and `a % 2` must not become a node path. `a %b` is
-  // genuinely ambiguous (it *is* a unique-name node to Godot's own parser), and
-  // resolving it the same way is the right call.
+  // The path body is one token, so `/` and `.` inside it are not retokenized as division. The
+  // sigil binds only when a name follows, since `%` is also modulo. `a %b` is ambiguous and
+  // resolves as a unique-name node, as Godot's own parser does.
   if (ch === '$' || ch === '%') {
     const next = peekAhead(stream)
     if (IDENTIFIER_START.test(next) || next === '/' || next === '"' || next === "'") {
@@ -321,17 +280,15 @@ function tokenBase(stream: StringStreamLike, state: GdState): string | null {
     // Otherwise fall through: `%` is modulo, and a bare `$` is a typo.
   }
 
-  // ── Strings ─────────────────────────────────────────────────────────────
-  // `&"…"` is a StringName and `^"…"` a NodePath; `r"…"` is a raw string. The
-  // prefix is part of the literal.
+  // `&"…"` is a StringName, `^"…"` a NodePath and `r"…"` a raw string. The prefix is part of the
+  // literal.
   if ((ch === '&' || ch === '^' || ch === 'r') && /["']/.test(peekAhead(stream))) {
     stream.next()
     return openString(stream, state)
   }
   if (ch === '"' || ch === "'") return openString(stream, state)
 
-  // ── Numbers ─────────────────────────────────────────────────────────────
-  // Underscore separators are legal anywhere in the digits (`1_000_000`).
+  // Underscore separators are legal anywhere in the digits, as in `1_000_000`.
   if (/[0-9]/.test(ch) || (ch === '.' && /[0-9]/.test(peekAhead(stream)))) {
     if (stream.match(/^0[xX][0-9a-fA-F_]+/) || stream.match(/^0[bB][01_]+/)) {
       noteCode(state, false)
@@ -342,7 +299,6 @@ function tokenBase(stream: StringStreamLike, state: GdState): string | null {
     return 'number'
   }
 
-  // ── Words ───────────────────────────────────────────────────────────────
   if (IDENTIFIER_START.test(ch)) {
     stream.eatWhile(IDENTIFIER_CHAR)
     const word = stream.current()
@@ -380,7 +336,6 @@ function tokenBase(stream: StringStreamLike, state: GdState): string | null {
     return identifierStyle(word)
   }
 
-  // ── Punctuation and operators ───────────────────────────────────────────
   if (ch === '.') {
     stream.next()
     noteCode(state, false)
@@ -415,7 +370,6 @@ function tokenBase(stream: StringStreamLike, state: GdState): string | null {
   return null
 }
 
-/** Enter a string, choosing the single- or multi-line tokenizer. */
 function openString(stream: StringStreamLike, state: GdState): string {
   const quote = stream.next() as string
   noteCode(state, false)
@@ -438,29 +392,19 @@ function peekAhead(stream: StringStreamLike): string {
 }
 
 /**
- * Record that a code token was seen on the current line.
- *
- * This is the whole of the block-structure bookkeeping. Committing on *every*
- * token — rather than trying to detect the end of a line — means that at the
- * start of any line, `blockIndent`/`opensBlock` already describe the last code
- * token of the previous line, which is exactly what `indent` needs. Comments
- * deliberately do not call this, so a commented-out line never shifts the
- * baseline.
+ * Committing on every code token means that at the start of a line, `blockIndent` and `opensBlock`
+ * already describe the previous line's last code token, which `indent` needs. Comments must not
+ * call this, so a commented-out line never shifts the baseline.
  */
 function noteCode(state: GdState, opensBlock: boolean): void {
   state.blockIndent = state.lineIndent
   state.opensBlock = opensBlock
   state.afterDot = false
-  // A declaration keyword's expectation is satisfied by the very next token,
-  // whatever it turns out to be. Callers that *set* an expectation read the old
-  // value before calling this and assign the new one after, so clearing here
-  // stops `var a = MAX_HEALTH` from styling `MAX_HEALTH` as the declared name.
+  // A declaration keyword's expectation is satisfied by the next token, whatever it is. Callers
+  // that set an expectation read the old value first, then assign the new one, so `var a =
+  // MAX_HEALTH` does not style `MAX_HEALTH` as the declared name.
   state.pendingName = null
 }
-
-// ---------------------------------------------------------------------------
-// Parser
-// ---------------------------------------------------------------------------
 
 export const gdscriptParser: StreamParser<GdState> = {
   name: 'gdscript',
@@ -487,12 +431,9 @@ export const gdscriptParser: StreamParser<GdState> = {
   },
 
   /**
-   * GDScript is indentation-structured like Python, so the rule is the same:
-   * a line after one ending in `:` is indented one unit further, `elif`/`else`
-   * come back out one, and everything else lines up with the block it is in.
-   *
-   * Inside a multi-line string there is no meaningful answer — returning null
-   * leaves the user's own indentation alone rather than reflowing their text.
+   * Indentation-structured like Python: a line after one ending in `:` indents one unit, `elif`
+   * and `else` come back out one, and other lines align with their block. Inside a multi-line
+   * string it returns null, leaving the user's text alone.
    */
   indent(state, textAfter, context) {
     if (state.tokenize) return null
@@ -512,24 +453,15 @@ export const gdscriptParser: StreamParser<GdState> = {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Loaders
-// ---------------------------------------------------------------------------
-
 /** `.gd` — the hand-written tokenizer above. */
 export function gdscript(): Extension {
   return StreamLanguage.define(gdscriptParser)
 }
 
 /**
- * `.gdshader` / `.gdshaderinc`. Godot's shading language is GLSL with engine
- * built-ins bolted on, and the legacy `clike` package already ships a GLSL
- * (`shader`) mode — close enough that hand-writing one would be strictly worse.
- *
- * Note that Godot's language server does *not* serve these files (verified
- * against 4.7: no diagnostics, no symbols, no completions), so highlighting is
- * all they get. That is why `gdshader` is absent from the catalog entry's
- * `languageIds`.
+ * Godot's shading language is GLSL with engine built-ins, and the legacy clike `shader` mode is
+ * close enough. Godot's language server does not serve these files (verified against 4.7), so they
+ * get highlighting only and `gdshader` is absent from the catalog's `languageIds`.
  */
 export async function gdshader(): Promise<Extension> {
   const { shader } = await import('@codemirror/legacy-modes/mode/clike')

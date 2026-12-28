@@ -1,40 +1,18 @@
-// =============================================================================
-// LSP bridge — wire types
-// =============================================================================
-// One protocol path, three consumers: the main-process `LanguageServerManager`
-// that talks to real servers, the preload bridge that carries the payloads, and
-// the CodeMirror client extension that renders the answers.
-//
-// These are deliberately *narrow* mirrors of the LSP structures rather than a
-// dependency on `vscode-languageserver-protocol`: only the fields Kleron reads
-// are declared, everything crosses `contextBridge` as plain JSON, and the
-// numeric enums (completion kind, symbol kind, diagnostic severity) stay as
-// numbers so an unknown value from a future server degrades instead of failing
-// to parse. The renderer's converters own the number → editor concept mapping.
-//
-// Supersedes the `@shared/rustLanguage` bridge, which WS15-8 deleted once
-// rust-analyzer moved onto this one.
-// =============================================================================
+// Narrow mirrors of the LSP wire types, shared by main, the preload bridge and the CodeMirror
+// client. Plain JSON across contextBridge; numeric enums stay numbers, so an unknown value from a
+// newer server degrades instead of failing to parse.
 
 /**
- * The CodeMirror `LanguageId` a document was resolved to
- * (`renderer/src/codemirror/languages.ts`).
- *
- * Left as a bare string on purpose: main must not import renderer types, and
- * the server registry already treats an id it has no config for as "no server
- * for this file" — so a typo degrades to plain editing rather than a crash.
+ * The CodeMirror `LanguageId` the document resolved to. Kept a bare string: main must not import
+ * renderer types, and an id with no server config means no server for the file, so a typo degrades
+ * to plain editing instead of a crash.
  */
 export type LspLanguageId = string
 
-// ---------------------------------------------------------------------------
-// Positions and documents
-// ---------------------------------------------------------------------------
-
 /**
- * Zero-based line, and a zero-based character offset *in UTF-16 code units* —
- * the encoding we negotiate in `initialize` (`positionEncodings: ['utf-16']`).
- * That is also how JavaScript strings and CodeMirror documents count, so the
- * conversion to a document offset is a plain line-start plus character.
+ * Zero-based line and a zero-based character offset in UTF-16 code units, the encoding negotiated
+ * in `initialize` (`positionEncodings: ['utf-16']`). JavaScript strings and CodeMirror count the
+ * same way, so a document offset is a plain line start plus character.
  */
 export interface LspPosition {
   line: number
@@ -52,12 +30,9 @@ export interface LspTextEdit {
 }
 
 /**
- * A document as the renderer sees it, sent whole with every request.
- *
- * Full text rather than incremental deltas: the manager re-syncs a server from
- * these snapshots after a crash restart, and a delta stream would have nothing
- * to replay. `version` is monotonic per document and is what lets a late
- * response be discarded against a newer buffer.
+ * Sent whole with every request, not as incremental deltas: the manager re-syncs a restarted
+ * server from these snapshots, and a delta stream would have nothing to replay. `version` is
+ * monotonic per document, so a late response can be discarded against a newer buffer.
  */
 export interface LspTextDocument {
   /** `file://` URI — the key every server and diagnostic payload uses. */
@@ -81,10 +56,6 @@ export interface LspDocumentRequest {
 /** Every bridge call resolves rather than rejects — LSP failure is normal. */
 export type LspResult<T> = { ok: true; result: T } | { ok: false; error: string }
 
-// ---------------------------------------------------------------------------
-// Payloads
-// ---------------------------------------------------------------------------
-
 export interface LspDiagnostic {
   range: LspRange
   /** 1 = error, 2 = warning, 3 = information, 4 = hint. */
@@ -98,12 +69,9 @@ export interface LspDiagnosticsPayload {
   uri: string
   diagnostics: LspDiagnostic[]
   /**
-   * Registry id of the server that published this set.
-   *
-   * A `.vue` file is diagnosed by Volar *and* by typescript-language-server, and
-   * each publishes only its own findings. Without the id the renderer would
-   * treat the second payload as a correction of the first and show whichever
-   * arrived last instead of both.
+   * Registry id of the server that published this set. A `.vue` file is diagnosed by Volar and
+   * typescript-language-server, each publishing only its own findings. Without the id the renderer
+   * would treat the second payload as a correction of the first and show only the last one.
    */
   serverId: string
   /** Document version the server diagnosed, when it reports one. */
@@ -180,16 +148,9 @@ export interface LspSymbolInformation {
   containerName?: string
 }
 
-// ---------------------------------------------------------------------------
-// Requests — one channel, a typed map
-// ---------------------------------------------------------------------------
-
 /**
- * Every request the bridge carries, as `kind → { params, result }`.
- *
- * A single `lsp:request` channel with a discriminated payload beats a channel
- * per method: the preload bridge, the handler and the client each stay one
- * function, and adding a method is an entry here rather than four edits across
+ * Every request the bridge carries, as `kind` mapped to `{ params, result }`. One `lsp:request`
+ * channel with a discriminated payload means adding a method is one entry here, not edits across
  * three processes.
  */
 export interface LspRequestMap {
@@ -209,10 +170,6 @@ export type LspRequestEnvelope = {
   [K in LspRequestKind]: { kind: K; params: LspRequestParams<K> }
 }[LspRequestKind]
 
-// ---------------------------------------------------------------------------
-// Notifications — fire and forget
-// ---------------------------------------------------------------------------
-
 /**
  * Document lifecycle, sent one-way (`ipcRenderer.send`). These must not be
  * `invoke`: a `didChange` on every debounce tick that awaited a round trip
@@ -224,10 +181,6 @@ export type LspNotification =
   | { kind: 'didSave'; document: LspTextDocument }
   | { kind: 'didClose'; uri: string; filePath: string; languageId: LspLanguageId }
 
-// ---------------------------------------------------------------------------
-// Server status
-// ---------------------------------------------------------------------------
-
 export type LspServerState =
   /** No server is configured for this language (JSON, CSS, HTML, Markdown…). */
   | 'unavailable'
@@ -238,10 +191,9 @@ export type LspServerState =
   /** Died; a restart is scheduled. */
   | 'restarting'
   /**
-   * A server we do not own (a TCP peer) is not reachable — its port is closed —
-   * and we are reconnecting at a fixed interval. Neutral, not a fault: the peer
-   * being offline is the expected steady state, distinct from a crash we would
-   * `restart` or a binary we would call `failed`.
+   * A server we do not own (a TCP peer) is unreachable, its port closed, and we reconnect at a
+   * fixed interval. Neutral, not a fault: the peer being offline is the expected steady state,
+   * distinct from a crash we would `restart` or a binary we would call `failed`.
    */
   | 'waiting'
   /** Shut down deliberately (project closed, app quitting). */
@@ -288,11 +240,9 @@ export interface LspServerStatus {
 }
 
 /**
- * Pushed when a space hidden past its grace period gives up its servers
- * (WS35-14, spec-hub H23). The renderer forgets these sessions' statuses and
- * these documents' diagnostics from those servers, so a stale squiggle or a
- * `stopped` badge doesn't outlive them. Showing the space again reattaches the
- * documents and the fresh servers republish.
+ * Pushed when a space hidden past its grace period gives up its servers. The renderer forgets
+ * these sessions' statuses and diagnostics, so a stale squiggle or `stopped` badge doesn't outlive
+ * them.
  */
 export interface LspReleasedPayload {
   /**
@@ -303,15 +253,10 @@ export interface LspReleasedPayload {
   sessions: { serverId: string; root: string; uris: string[] }[]
 }
 
-// ---------------------------------------------------------------------------
-// Registry snapshot — what the Language Servers settings UI reads
-// ---------------------------------------------------------------------------
-
 /**
- * Where a registry entry entered from, flattened for the UI. The two `user`
- * layers (`~/.config/kleron/lsp.json` and `.kleron/lsp.json`) are split apart
- * into `global`/`project` here so the settings table can badge them distinctly
- * and open the right file to edit one.
+ * Where a registry entry entered from, flattened for the UI. The two `user` layers
+ * (`~/.config/kleron/lsp.json` and `.kleron/lsp.json`) are split into `global` and `project` here
+ * so the settings table can badge them and open the right file to edit one.
  */
 export type LspRegistryEntrySource = 'builtin' | 'catalog' | 'global' | 'project'
 
@@ -371,7 +316,6 @@ export interface LspRegistrySnapshot {
   projectConfigPath: string | null
 }
 
-/** Which lsp.json a user server lives in: `~/.config/kleron/lsp.json` or `.kleron/lsp.json`. */
 export type LspUserServerScope = 'global' | 'project'
 
 /**

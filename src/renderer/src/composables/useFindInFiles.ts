@@ -94,7 +94,6 @@ async function writeFileOrDirtyBuffer(
   codeStore.adoptExternalWrite(absPath, content)
 }
 
-/** Expand the replace pane, optionally seed the query, and ask for focus. */
 export function focusReplaceInFiles(initialQuery?: string): void {
   replaceExpanded.value = true
   if (initialQuery !== undefined && initialQuery.length > 0) {
@@ -104,7 +103,6 @@ export function focusReplaceInFiles(initialQuery?: string): void {
   replaceFocusRequest.value++
 }
 
-/** Drop the single-undo snapshot for Replace-in-Files. */
 export function clearReplaceSnapshot(): void {
   lastReplaceSnapshot.value = null
 }
@@ -157,14 +155,9 @@ export async function replaceSingleMatch(
 }
 
 /**
- * Replace every match across the current result groups. Groups are deduplicated
- * by absolute path so a file with multiple groups (shouldn't happen, but) is
- * only read/written once. Returns the recorded undo snapshot on success, or
- * `null` when nothing changed / the operation was refused.
- *
- * On failure, if any entries were already written to disk, the snapshot for
- * those entries is preserved in `lastReplaceSnapshot` so the user can still
- * undo the partial replace.
+ * Replaces every match in the result groups, each file read and written once. Returns the undo
+ * snapshot, or `null` when nothing changed or the run was refused. On failure, entries already
+ * written stay in `lastReplaceSnapshot` so the partial replace can be undone.
  */
 export async function replaceAllMatches(): Promise<ReplaceSnapshot | null> {
   if (replaceBusy.value || !findQuery.value || findGroups.value.length === 0) return null
@@ -204,7 +197,6 @@ export async function replaceAllMatches(): Promise<ReplaceSnapshot | null> {
     void runFind()
     return snapshot
   } catch (err) {
-    // Preserve partial progress in the undo snapshot so the user can revert.
     if (entries.length > 0) {
       lastReplaceSnapshot.value = {
         totalMatches,
@@ -223,7 +215,6 @@ export async function replaceAllMatches(): Promise<ReplaceSnapshot | null> {
   }
 }
 
-/** Restore the previous content of every file in the last Replace snapshot. */
 export async function undoLastReplace(): Promise<boolean> {
   const snapshot = lastReplaceSnapshot.value
   if (!snapshot || replaceBusy.value) return false
@@ -386,7 +377,6 @@ export function clearFind(): void {
   findStatus.value = 'idle'
 }
 
-/** Seed the query from the first trimmed line (max 200), focus, and run. */
 export function prefillFind(text: string): void {
   const firstLine = (text.split(/\r?\n/, 1)[0] ?? '').trim().slice(0, 200)
   if (firstLine) findQuery.value = firstLine
@@ -394,7 +384,6 @@ export function prefillFind(text: string): void {
   void runFind()
 }
 
-/** Ask the pane to focus its query input. */
 export function requestFindFocus(): void {
   findFocusRequest.value++
 }

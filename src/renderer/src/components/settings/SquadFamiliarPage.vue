@@ -1,6 +1,6 @@
 <template>
-  <!-- A Familiar's page (spec-settings-squad SQ4): what it's doing, then its Look and its
-       Domain file. A file that won't load gets the error and an Open file action instead. -->
+  <!-- A Familiar's page: what it's doing, then its Look and its Domain file. A file that won't load
+       gets the error and an Open file action instead. -->
   <div
     v-if="familiar"
     class="space-y-10"
@@ -70,7 +70,7 @@
             >
               <UButton
                 :label="squadDefaultAgentPlaceholder"
-                trailing-icon="i-lucide-chevron-down"
+                trailing-icon="i-tabler-chevron-down"
                 variant="outline"
                 color="neutral"
                 size="sm"
@@ -81,7 +81,7 @@
           </AgentSelector>
           <UButton
             v-if="familiar.agent"
-            icon="i-lucide-x"
+            icon="i-tabler-x"
             size="sm"
             color="neutral"
             variant="ghost"
@@ -121,7 +121,7 @@
           >
           <UButton
             label="Open in editor"
-            icon="i-lucide-file-pen"
+            icon="i-tabler-file-pencil"
             size="sm"
             color="neutral"
             variant="subtle"
@@ -139,13 +139,13 @@
     <UAlert
       color="error"
       variant="subtle"
-      icon="i-lucide-circle-alert"
+      icon="i-tabler-alert-circle"
       title="This file won't load"
       :description="broken.error"
       :actions="[
         {
           label: 'Open file',
-          icon: 'i-lucide-file-pen',
+          icon: 'i-tabler-file-pencil',
           color: 'neutral',
           variant: 'outline',
           onClick: () => openFile(broken!.id, `${broken!.id}.md`)
@@ -312,7 +312,7 @@ watch(
 )
 
 function saveLook(look: FamiliarLook): Promise<void> {
-  // The picker keeps the look's tone (R29, U20): the file keeps the animal, fur, accent and tone.
+  // The picker keeps the look's tone: the file keeps the animal, fur, accent and tone.
   return squad.setLook(props.id, {
     species: look.species,
     color: look.color,

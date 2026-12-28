@@ -2,21 +2,19 @@
   <!-- The window's footer landmark (role contentinfo): plan usage, waiting
        chats and the widget triggers. -->
   <footer
-    class="fixed bottom-0 inset-x-0 z-20 flex h-6 min-h-6 items-center gap-1 border-t border-default bg-canvas px-3 spaced:border-t-0 text-xs text-muted"
+    class="fx-footer fixed bottom-0 inset-x-0 z-20 flex h-6 min-h-6 items-center gap-1 border-t border-default bg-canvas px-3 spaced:border-t-0 spaced:bg-transparent text-xs text-muted"
   >
-    <!-- Left: always-visible plan usage per signed-in provider. (Branch info
-         moved to the top-bar Project Picker in WS19-4.) -->
+    <!-- Left: always-visible plan usage per signed-in provider. -->
     <BottomBarPlanUsage />
     <div class="ml-auto" />
-    <!-- The active repo's newest check run (K27); opens its log. -->
+    <!-- The active repo's newest check run; opens Checks. -->
     <CheckRunChip
       v-if="checks.activeRepoRun"
       :run="checks.activeRepoRun"
       size="xs"
     />
-    <!-- Global attention: background conversations awaiting a permission or
-         question. Reuses the run-card focus path — a single indicator, not a
-         second notification center (WS17-5). -->
+    <!-- Global attention: background conversations awaiting a permission or question. Reuses the
+         run-card focus path, a single indicator, not a second notification center. -->
     <UTooltip
       v-if="needsInputCount > 0"
       :text="`${needsInputCount} conversation${needsInputCount === 1 ? '' : 's'} waiting for your response`"
@@ -46,7 +44,7 @@
           :aria-label="`${signedOutLabel} — signed-out agent accounts`"
         >
           <UIcon
-            name="i-lucide-log-in"
+            name="i-tabler-login"
             class="size-3.5"
           />
           <span class="font-medium">{{ signedOutLabel }}</span>
@@ -78,7 +76,7 @@
               size="xs"
               variant="link"
               color="neutral"
-              trailing-icon="i-lucide-arrow-right"
+              trailing-icon="i-tabler-arrow-right"
               @click="openSettingsAt({ section: 'providers' })"
             />
           </div>
@@ -102,7 +100,6 @@ import { useChecksStore } from '@renderer/stores/checks'
 
 const checks = useChecksStore()
 
-// Global attention indicator for background conversations needing input.
 const chatStore = useChatStore()
 const layoutStore = useLayoutStore()
 const needsInputCount = computed(() => chatStore.conversationsNeedingInput.length)
@@ -111,7 +108,6 @@ function focusNeedsInput(): void {
   if (id) void layoutStore.showConversationPanel(id)
 }
 
-// Global attention indicator for signed-out agent accounts.
 const { signedOut, signIn } = useProviderAccounts()
 const signedOutLabel = computed(() =>
   signedOut.value.length === 1

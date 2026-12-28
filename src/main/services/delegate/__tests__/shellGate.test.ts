@@ -15,12 +15,16 @@ import { DELEGATE_BRANDS } from '../delegateId'
 import {
   adapterBrandOf,
   agyChatHookAnswer,
+  answerShellCheckHook,
   answerShellHook,
   gateShellCommand,
+  SHELL_GATE_FAIL_OPEN_ENV,
   SHELL_GATE_URL_ENV,
   shellHookCommand,
+  shellHookPass,
   shellHookRefusal,
   shellHookScriptSource,
+  windowsElectronCmdWrapper,
   type ShellGateContext,
   type ShellHookWire
 } from '../shellGate'
@@ -147,6 +151,73 @@ describe('before-shell-hook codec (Cursor)', () => {
   })
 })
 
+describe('answerShellCheckHook (fail-open C7)', () => {
+  const check = (cmd: string): string | null =>
+    cmd === 'npm run lint' ? 'Use kleron_run_checks instead.' : null
+
+  it('denies blocked commands and allows unbound/narrowed/unreadable calls on pretooluse-hook', () => {
+    const blocked = JSON.parse(
+      answerShellCheckHook('pretooluse-hook', claudeBash('npm run lint'), check)
+    )
+    expect(blocked.hookSpecificOutput).toEqual({
+      hookEventName: 'PreToolUse',
+      permissionDecision: 'deny',
+      permissionDecisionReason: 'Use kleron_run_checks instead.'
+    })
+    expect(
+      answerShellCheckHook('pretooluse-hook', claudeBash('npx vitest run a.test.ts'), check)
+    ).toBe('')
+    expect(
+      answerShellCheckHook(
+        'pretooluse-hook',
+        { tool_name: 'PowerShell', tool_input: { command: 'npm run lint' } },
+        check
+      )
+    ).toContain('Use kleron_run_checks instead.')
+    // Unreadable or non-shell payloads fail open (silence).
+    expect(
+      answerShellCheckHook('pretooluse-hook', { tool_name: 'Bash', tool_input: {} }, check)
+    ).toBe('')
+    expect(
+      answerShellCheckHook(
+        'pretooluse-hook',
+        { tool_name: 'Read', tool_input: { path: 'a.ts' } },
+        check
+      )
+    ).toBe('')
+  })
+
+  it('denies blocked commands and fails open on unreadable payloads for before-shell-hook', () => {
+    const blocked = JSON.parse(
+      answerShellCheckHook('before-shell-hook', cursorShell('npm run lint'), check)
+    )
+    expect(blocked).toEqual({
+      permission: 'deny',
+      user_message: 'Use kleron_run_checks instead.',
+      agent_message: 'Use kleron_run_checks instead.'
+    })
+    expect(
+      JSON.parse(answerShellCheckHook('before-shell-hook', cursorShell('git status'), check))
+    ).toEqual({ permission: 'allow' })
+    expect(JSON.parse(answerShellCheckHook('before-shell-hook', { command: '' }, check))).toEqual({
+      permission: 'allow'
+    })
+  })
+})
+
+describe('windowsElectronCmdWrapper', () => {
+  it('re-sets ELECTRON_RUN_AS_NODE=1 and escapes percent signs in paths', () => {
+    const bat = windowsElectronCmdWrapper(
+      'C:\\Program Files\\Kleron\\Kleron.exe',
+      'C:\\tmp\\100%\\shell-gate.cjs'
+    )
+    expect(bat).toContain('set "ELECTRON_RUN_AS_NODE=1"')
+    expect(bat).toContain(
+      '"C:\\Program Files\\Kleron\\Kleron.exe" "C:\\tmp\\100%%\\shell-gate.cjs" %*'
+    )
+  })
+})
+
 describe('shellHookCommand', () => {
   it('sets ELECTRON_RUN_AS_NODE on the exec so a stripped shell cannot launch the GUI app', () => {
     const command = shellHookCommand(
@@ -188,8 +259,12 @@ describe('adapter recipes', () => {
   it('codex bypasses hook trust and passes the command as an escaped TOML string', () => {
     const args = getAdapter('openai').shellGate.buildArgs!(hook)
     expect(args).toContain('--dangerously-bypass-hook-trust')
+    const expectedCmd =
+      process.platform === 'win32'
+        ? `& \\"/opt/Kleron\\" \\"/tmp/g/shell-gate.cjs\\" pretooluse-hook`
+        : `\\"/opt/Kleron\\" \\"/tmp/g/shell-gate.cjs\\" pretooluse-hook`
     expect(args.at(-1)).toBe(
-      'hooks.PreToolUse=[{matcher="Bash",hooks=[{type="command",command="\\"/opt/Kleron\\" \\"/tmp/g/shell-gate.cjs\\" pretooluse-hook",timeout=30}]}]'
+      `hooks.PreToolUse=[{matcher="Bash",hooks=[{type="command",command="${expectedCmd}",timeout=30}]}]`
     )
     expect(getAdapter('openai').shellGate.buildArgs!(tools).at(-1)).toMatch(
       /^hooks\.PreToolUse=\[\{matcher="\*",/
@@ -249,6 +324,11 @@ describe('the generated hook script', () => {
       const chunks: Buffer[] = []
       req.on('data', (c: Buffer) => chunks.push(c))
       req.on('end', () => {
+        if (req.url === '/error-500') {
+          res.statusCode = 500
+          res.end('boom')
+          return
+        }
         const wire = req.url!.slice(1) as ShellHookWire
         res.end(answerShellHook(wire, JSON.parse(Buffer.concat(chunks).toString()), ctx))
       })
@@ -260,9 +340,14 @@ describe('the generated hook script', () => {
   afterAll(() => new Promise<void>((r) => server.close(() => r())))
 
   /** Run the hook command through a shell, as the CLIs do. */
-  function runHook(wire: ShellHookWire, payload: unknown, gateUrl?: string): Promise<string> {
+  function runHook(
+    wire: GateHookWire,
+    payload: unknown,
+    gateUrl?: string,
+    extraEnv?: Record<string, string>
+  ): Promise<string> {
     return new Promise((resolve, reject) => {
-      const env = { ...process.env }
+      const env = { ...process.env, ...extraEnv }
       // Cursor's shell drops this before the hook runs. The command has to
       // set it itself; inheriting it from the parent is not the contract.
       delete env.ELECTRON_RUN_AS_NODE
@@ -321,10 +406,27 @@ describe('the generated hook script', () => {
     const out = await runHook('pretooluse-hook', claudeBash('npm run lint'), 'http://127.0.0.1:9/x')
     expect(out).toBe(shellHookRefusal('pretooluse-hook'))
   })
+
+  it.each(['pretooluse-hook', 'before-shell-hook', 'agy-pretooluse-hook'] as const)(
+    'fails open for %s when KLERON_SHELL_GATE_FAIL_OPEN=1 and gate is unreachable, missing, or 500',
+    async (wire) => {
+      const failOpen = { [SHELL_GATE_FAIL_OPEN_ENV]: '1' }
+      const expected = shellHookPass(wire)
+      expect(await runHook(wire, claudeBash('npm run lint'), undefined, failOpen)).toBe(expected)
+      expect(
+        await runHook(wire, claudeBash('npm run lint'), 'http://127.0.0.1:9/x', failOpen)
+      ).toBe(expected)
+      expect(await runHook(wire, claudeBash('npm run lint'), `${url}/error-500`, failOpen)).toBe(
+        expected
+      )
+    }
+  )
 })
 
-describe('agyChatHookAnswer (WS40-11)', () => {
-  const call = (name: string): unknown => ({ toolCall: { id: 't1', name, args: {} } })
+describe('agyChatHookAnswer (WS40-11, C7)', () => {
+  const call = (name: string, args: Record<string, unknown> = {}): unknown => ({
+    toolCall: { id: 't1', name, args }
+  })
   const FORCE = '{"decision":"force_ask"}'
   const PASS = '{"decision":"ask"}'
 
@@ -343,5 +445,35 @@ describe('agyChatHookAnswer (WS40-11)', () => {
     for (const mode of ['accept-edits', 'auto', 'plan']) {
       expect(agyChatHookAnswer(call('write_file'), mode)).toBe(PASS)
     }
+  })
+
+  it('blocks configured checks on run_command before the mode !== default early return and tracks binding dynamically', () => {
+    let bound = false
+    const checkShell = (cmd: string): string | null =>
+      bound && cmd === 'npm run lint'
+        ? 'Refused: "lint" is a configured check. Call kleron_run_checks or kleron_task_in_review.'
+        : null
+
+    const runLint = call('run_command', { CommandLine: 'npm run lint' })
+    const runTargeted = call('run_command', { CommandLine: 'npx vitest run src/foo.test.ts' })
+
+    // Unbound → allowed across every mode
+    for (const mode of ['default', 'auto', 'accept-edits', 'plan']) {
+      expect(agyChatHookAnswer(runLint, mode, checkShell)).toBe(PASS)
+    }
+
+    // Gains a card mid-session → denied across EVERY mode (including auto/accept-edits/plan)
+    bound = true
+    for (const mode of ['default', 'auto', 'accept-edits', 'plan', undefined]) {
+      const answer = JSON.parse(agyChatHookAnswer(runLint, mode, checkShell))
+      expect(answer.decision).toBe('deny')
+      expect(answer.reason).toContain('kleron_run_checks')
+    }
+    // Narrowed command still passes
+    expect(agyChatHookAnswer(runTargeted, 'auto', checkShell)).toBe(PASS)
+
+    // Loses the card mid-session → allowed again
+    bound = false
+    expect(agyChatHookAnswer(runLint, 'auto', checkShell)).toBe(PASS)
   })
 })

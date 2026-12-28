@@ -5,13 +5,13 @@
   >
     <template v-if="timer">
       <UIcon
-        name="i-lucide-timer"
+        name="i-tabler-stopwatch"
         class="text-3xl"
         :class="colorClass"
       />
       <span class="type-panel-title text-highlighted truncate max-w-full">{{ timer.name }}</span>
       <span
-        class="type-display text-4xl font-mono tabular-nums"
+        class="type-display text-4xl tabular-nums"
         :class="colorClass"
       >
         {{ countdown }}
@@ -19,7 +19,7 @@
     </template>
     <template v-else>
       <UIcon
-        name="i-lucide-timer-off"
+        name="i-tabler-clock-off"
         class="text-3xl text-muted"
       />
       <span class="text-sm text-muted">Timer not found</span>

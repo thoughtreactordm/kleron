@@ -1,4 +1,5 @@
-// The Kleron MCP bridge for a chat session: issued once when the session
+// The Kleron MCP bridge for a chat session: issued once when it starts, released when it ends.
+// Shared by the CLI and ACP sessions.
 import { serializeError } from '@shared/diagnostics'
 import { recordDiagnostic } from '../diagnostics/record'
 import { getAdapter } from '../../shared/adapters'
@@ -27,6 +28,11 @@ async function issue(opts: SessionMcpOpts): Promise<KleronMcpEndpoint | null> {
   return kleronMcpService.issueSession({ ...opts, transport: 'stream-session' })
 }
 
+/**
+ * Bind a CLI session's bridge through its brand's MCP injection. Best-effort: a bridge failure
+ * must never block the chat session itself, so it is handed to `onError` and the session runs
+ * without Kleron's tools.
+ */
 export async function bindCliSessionMcp(
   opts: SessionMcpOpts,
   onError: (err: unknown) => void

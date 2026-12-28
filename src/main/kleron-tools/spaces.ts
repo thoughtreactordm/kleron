@@ -1,9 +1,6 @@
-// spaces.ts — how a Hub chat's tools find the space they act on (spec-hub
-// H30–H33). A Hub chat has no space of its own, so every space-scoped call names
-// one by id or name, resolved here through the space registry.
-//
-// Electron-free: the registry lives behind `ipc/spaceHandlers.ts`, which hands
-// its list in through `setSpaceEntriesSource` at startup.
+// Electron-free: the registry is handed in by `ipc/spaceHandlers.ts` through
+// `setSpaceEntriesSource` at startup. A Hub chat has no space of its own, so every space-scoped
+// call names one by id or name.
 
 import fs from 'fs'
 import path from 'path'
@@ -28,8 +25,8 @@ export function listSpaceEntries(): SpaceEntry[] {
   return spaceEntries()
 }
 
-// The main window's last word on each live space's status (H7's peek data),
-// pushed on every change over `spaces:set-status`.
+// The main window's last word on each live space's status, pushed on every change over
+// `spaces:set-status`.
 let statusReports = new Map<SpaceId, SpaceStatusReport>()
 
 /** Replace the live spaces' status reports. `ipc/spaceHandlers.ts` feeds it. */
@@ -82,10 +79,9 @@ function spaceList(entries: readonly SpaceEntry[]): string {
 export type HubSpace = { root: string; entry: SpaceEntry } | { error: string }
 
 /**
- * The space a Hub chat's call names (H30), as the PM root its tools act on.
- * Reads reach every registered space, live or inactive, straight from its
- * `.kleron/` files (H33). Writes need the space live in this window, so no
- * write lands in a project another Kleron holds or nobody watches.
+ * The PM root a Hub chat's call names. Reads reach every registered space from its `.kleron/`
+ * files; writes need it live in this window, so no write lands in a project another Kleron holds
+ * or nobody watches.
  */
 export function resolveHubSpace(query: string | undefined, access: 'read' | 'write'): HubSpace {
   const entries = spaceEntries()

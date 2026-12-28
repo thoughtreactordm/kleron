@@ -16,8 +16,8 @@ function makeGroup(overrides: Partial<ChatGroup> = {}): ChatGroup {
   return {
     id: 'grp-1',
     name: 'Backend',
-    iconKind: 'lucide',
-    iconValue: 'i-lucide-database',
+    iconKind: 'tabler',
+    iconValue: 'i-tabler-database',
     color: 'emerald',
     sortOrder: 0,
     collapsed: false,
@@ -32,7 +32,7 @@ function makeConversation(overrides: Partial<ConversationSummary> = {}): Convers
     id: 'conv-1',
     title: 'Schema migration',
     pinned: false,
-    agentIcon: 'i-lucide-bot',
+    agentIcon: 'i-tabler-robot',
     createdAt: 1000,
     updatedAt: 1000,
     messageCount: 2,
@@ -113,21 +113,21 @@ describe('PanelTab chat group icon and tint', () => {
 
     expect(wrapper.find('[data-chat-group-tint]').exists()).toBe(false)
     expect(wrapper.find('[data-panel-tab-emoji]').exists()).toBe(false)
-    expect(tabIconName()).toBe('i-lucide-message-square')
+    expect(tabIconName()).toBe('i-tabler-message')
   })
 
-  it('uses the group Lucide icon and semantic tint for a grouped chat by default', async () => {
+  it('uses the group Tabler icon and semantic tint for a grouped chat by default', async () => {
     mountTab('chat:conv-1')
     const chat = useChatStore()
     chat.chatGroups = [
-      makeGroup({ iconKind: 'lucide', iconValue: 'i-lucide-database', color: 'emerald' })
+      makeGroup({ iconKind: 'tabler', iconValue: 'i-tabler-database', color: 'emerald' })
     ]
     chat.conversations = [makeConversation({ groupId: 'grp-1' })]
     await settle()
 
     expect(wrapper.find('[data-chat-group-tint="success"]').exists()).toBe(true)
     expect(wrapper.find('[data-panel-tab-emoji]').exists()).toBe(false)
-    expect(tabIconName()).toBe('i-lucide-database')
+    expect(tabIconName()).toBe('i-tabler-database')
   })
 
   it('renders an emoji group icon and semantic tint when the group uses an emoji', async () => {
@@ -147,12 +147,12 @@ describe('PanelTab chat group icon and tint', () => {
   it('renders the group icon without a tint attribute when the group has no color', async () => {
     mountTab('chat:conv-1')
     const chat = useChatStore()
-    chat.chatGroups = [makeGroup({ iconKind: 'lucide', iconValue: 'i-lucide-rocket', color: null })]
+    chat.chatGroups = [makeGroup({ iconKind: 'tabler', iconValue: 'i-tabler-rocket', color: null })]
     chat.conversations = [makeConversation({ groupId: 'grp-1' })]
     await settle()
 
     expect(wrapper.find('[data-chat-group-tint]').exists()).toBe(false)
-    expect(tabIconName()).toBe('i-lucide-rocket')
+    expect(tabIconName()).toBe('i-tabler-rocket')
   })
 
   it('falls back to the default chat icon and removes tint when chat.showGroupIconOnTabs is false', async () => {
@@ -171,6 +171,6 @@ describe('PanelTab chat group icon and tint', () => {
 
     expect(wrapper.find('[data-chat-group-tint]').exists()).toBe(false)
     expect(wrapper.find('[data-panel-tab-emoji]').exists()).toBe(false)
-    expect(tabIconName()).toBe('i-lucide-message-square')
+    expect(tabIconName()).toBe('i-tabler-message')
   })
 })

@@ -1,18 +1,6 @@
-// providers/ollama.ts — Ollama-native `/api/chat` provider.
-//
-// Why not the `/v1` OpenAI-compat shim: that endpoint ignores `options.num_ctx`,
-// so Ollama runs at the model's small DEFAULT context window (often 4096). With
-// the Kleron tool catalog + a system prompt + accumulating multi-turn history,
-// that window overflows on small models and Ollama silently truncates the OLDEST
-// tokens (system prompt + early turns) — the model "forgets" the conversation
-// mid-thread. The native endpoint honors `num_ctx`, so we use it for Ollama and
-// keep the OpenAI-compat provider for OpenRouter/Kimi (fixed cloud windows).
-//
-// Tool definitions are the SAME OpenAI-style `tools[]` (native `/api/chat`
-// accepts them); only the assistant's REPLAYED tool_calls need remapping to the
-// native shape (object-valued `arguments`, no `id`/`type`) on the way out.
-// Inbound parsing is the shared `parseOllamaNdjsonChunk` (already normalizes
-// native tool_calls back to the OpenAI shape the loop expects).
+// Native `/api/chat`, not the `/v1` shim: that ignores `options.num_ctx`, so Ollama silently
+// truncates the oldest tokens at its small default window. Tool definitions keep the OpenAI shape;
+// replayed tool_calls are remapped to native form on the way out.
 
 import { parseOllamaNdjsonChunk, type NormalizedDelta, type StreamState } from '../stream'
 import type { HttpProvider, ModelInfo } from './types'
@@ -106,7 +94,6 @@ export class OllamaProvider implements HttpProvider {
   }
 }
 
-/** Map a loop `ChatMessage` to Ollama's native `/api/chat` message shape. */
 function toNativeMessage(m: ChatMessage, includeThinking = true): Record<string, unknown> {
   if (m.role === 'assistant' && m.tool_calls && m.tool_calls.length > 0) {
     // Native wants object-valued arguments and no id/type on replayed tool_calls.

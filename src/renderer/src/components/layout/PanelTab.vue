@@ -70,7 +70,7 @@
           >
             <IconButton
               label="Close tab"
-              icon="i-lucide-x"
+              icon="i-tabler-x"
               size="xs"
               variant="ghost"
               color="neutral"
@@ -121,10 +121,9 @@ const settingsStore = useSettingsStore()
 const panelId = computed(() => props.params?.api?.id ?? '')
 const metaId = computed(() => panelKind(panelId.value))
 
-// ── Conversation status chrome (WS17-5) ────────────────────────────────
-// A chat panel's tab surfaces its own thread's state (streaming / waiting on
-// permission / parked) keyed by conversation id, so every tab in a grid reads
-// true independently rather than mirroring the focused conversation.
+// A chat panel's tab surfaces its own thread's state (streaming, waiting on permission, parked),
+// keyed by conversation id, so every tab in a grid reads true independently rather than mirroring
+// the focused conversation.
 const chatConvId = computed(() => convOfPanel(panelId.value))
 const tabStatus = computed(() =>
   chatConvId.value ? chatStore.tabStatusFor(chatConvId.value) : 'idle'
@@ -170,10 +169,9 @@ const widgetDevBadge = computed(() => {
 })
 const isSuffixed = computed(() => panelId.value !== metaId.value)
 
-// dockview-core's setTitle() mutates cached params but does NOT re-render a
-// custom Vue tab component (only the built-in default tab listens). Track the
-// title reactively via onDidTitleChange so dynamic titles (e.g. per-file media
-// tabs) surface instead of the static PANEL_METADATA title.
+// dockview-core's setTitle() mutates cached params but does not re-render a custom Vue tab, so the
+// title is tracked via onDidTitleChange. Otherwise dynamic titles, such as per-file media tabs,
+// never surface past the static PANEL_METADATA title.
 const liveTitle = ref(props.params?.api?.title)
 const titleSub = props.params?.api?.onDidTitleChange?.((e) => {
   liveTitle.value = e.title
@@ -207,11 +205,11 @@ const contextItems = computed<ContextMenuItem[][]>(() => {
 
   const closeGroup: ContextMenuItem[] = []
   if (c.closable) {
-    closeGroup.push({ label: 'Close', icon: 'i-lucide-x', onSelect: close })
+    closeGroup.push({ label: 'Close', icon: 'i-tabler-x', onSelect: close })
   }
   closeGroup.push({
     label: 'Close Others',
-    icon: 'i-lucide-minus',
+    icon: 'i-tabler-minus',
     onSelect: async () => {
       const group = panelApi.group
       for (const p of [...group.panels]) {
@@ -227,12 +225,12 @@ const contextItems = computed<ContextMenuItem[][]>(() => {
     groups.push([
       {
         label: 'Move Right',
-        icon: 'i-lucide-arrow-right',
+        icon: 'i-tabler-arrow-right',
         onSelect: () => panelApi.moveTo({ group: panelApi.group, position: 'right' })
       },
       {
         label: 'Move Below',
-        icon: 'i-lucide-arrow-down',
+        icon: 'i-tabler-arrow-down',
         onSelect: () => panelApi.moveTo({ group: panelApi.group, position: 'bottom' })
       }
     ])
@@ -247,14 +245,14 @@ const contextItems = computed<ContextMenuItem[][]>(() => {
       groups.push([
         {
           label: isAutoHide ? 'Auto-hide (On)' : 'Auto-hide (Off)',
-          icon: isAutoHide ? 'i-lucide-eye-off' : 'i-lucide-eye',
+          icon: isAutoHide ? 'i-tabler-eye-off' : 'i-tabler-eye',
           onSelect: () => {
             if (edgePos) layout.toggleEdgeAutoHide(edgePos)
           }
         },
         {
           label: 'Unpin from Sidebar',
-          icon: 'i-lucide-pin-off',
+          icon: 'i-tabler-pin-off',
           onSelect: () => layout.unpinFromEdge(panelId.value)
         }
       ])
@@ -262,17 +260,17 @@ const contextItems = computed<ContextMenuItem[][]>(() => {
       groups.push([
         {
           label: 'Pin Left',
-          icon: 'i-lucide-panel-left',
+          icon: 'i-tabler-layout-sidebar',
           onSelect: () => layout.pinToEdge(panelId.value, 'left')
         },
         {
           label: 'Pin Right',
-          icon: 'i-lucide-panel-right',
+          icon: 'i-tabler-layout-sidebar-right',
           onSelect: () => layout.pinToEdge(panelId.value, 'right')
         },
         {
           label: 'Pin Bottom',
-          icon: 'i-lucide-panel-bottom',
+          icon: 'i-tabler-layout-bottombar',
           onSelect: () => layout.pinToEdge(panelId.value, 'bottom')
         }
       ])
@@ -283,7 +281,7 @@ const contextItems = computed<ContextMenuItem[][]>(() => {
   groups.push([
     {
       label: isMaximized ? 'Restore' : 'Maximize',
-      icon: isMaximized ? 'i-lucide-minimize-2' : 'i-lucide-maximize-2',
+      icon: isMaximized ? 'i-tabler-arrows-minimize' : 'i-tabler-arrows-maximize',
       onSelect: () => {
         if (isMaximized) api.exitMaximizedGroup()
         else {
@@ -298,7 +296,7 @@ const contextItems = computed<ContextMenuItem[][]>(() => {
     groups.push([
       {
         label: 'Pop Out',
-        icon: 'i-lucide-external-link',
+        icon: 'i-tabler-external-link',
         onSelect: () => layout.popOutPanel(panelId.value)
       }
     ])
@@ -313,7 +311,7 @@ function convOfPanel(id: string): string | null {
 }
 
 async function close(): Promise<void> {
-  // Closing a chat with unapplied worktree changes prompts first (WS24-13).
+  // Closing a chat with unapplied worktree changes prompts first.
   if (!(await confirmLeaveChat(chatConvId.value))) return
   props.params.api.close()
 }

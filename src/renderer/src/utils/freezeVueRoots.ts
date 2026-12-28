@@ -1,21 +1,9 @@
 import type { EffectScope, VNode } from 'vue'
 
 /**
- * Pause every component effect rendered into `roots`, and return a function
- * that resumes them (WS35-12, spec-hub H21).
- *
- * A warm grid that isn't the shown space's stays mounted, but the stores'
- * shown views now answer for another space. Left running, its panels would
- * re-render and re-run their watchers against that space's state: a terminal
- * panel picking up the other space's tabs, an editor its files. Paused, a
- * change only marks the effect dirty, and `resume` re-runs what changed, now
- * against the grid's own space again. Watchers whose source ended up where it
- * started don't fire at all.
- *
- * Roots are the elements Dockview's Vue renderer mounts into. Each holds its
- * own render root (`container._vnode`), and every component under it has a
- * detached scope, so the walk collects each one. A component mounted while
- * frozen isn't paused; nothing in a hidden grid mounts one.
+ * Pauses every component effect under `roots` and returns a resume function, so a hidden grid's
+ * panels don't re-run against another space's state. Changes only mark effects dirty until resume.
+ * A component mounted while frozen is not paused.
  */
 export function freezeVueRoots(roots: Iterable<Element>): () => void {
   const scopes: EffectScope[] = []

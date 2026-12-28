@@ -1,7 +1,7 @@
 <template>
   <div class="flex items-center gap-1.5 px-1">
     <UIcon
-      name="i-lucide-send"
+      name="i-tabler-send"
       class="size-3.5 shrink-0 text-muted"
     />
     <span class="type-supporting min-w-0 flex-1 truncate text-default">
@@ -22,7 +22,7 @@
     </UTooltip>
     <UButton
       label="Open"
-      icon="i-lucide-arrow-up-right"
+      icon="i-tabler-arrow-up-right"
       variant="ghost"
       color="neutral"
       size="xs"
@@ -35,12 +35,10 @@
 
 <script setup lang="ts">
 /**
- * `space_dispatch` (WS35-25, spec-hub H35): the chat a Hub dispatch started in
- * a space, with where it stands and a way to it. The state is the chat's own,
- * read live from the chat store: a pending prompt is "needs you", a turn in
- * flight is running, then the reply to its prompt says done or failed. When the
- * thread isn't in memory (after a relaunch, or once it was evicted), main reads
- * it from the space's db, the way `kleron_space_result` does.
+ * The chat a Hub dispatch started in a space. Its state is read live from the chat store: a
+ * pending prompt means needs you, a turn in flight means running, and the reply to its prompt says
+ * done or failed. When the thread isn't in memory, main reads it from the space's db, as
+ * `kleron_space_result` does.
  */
 import { computed, ref, watch } from 'vue'
 import { dispatchOutcome, type DispatchStatus, type DispatchStatusSnapshot } from '@shared/spaces'

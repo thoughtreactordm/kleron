@@ -1,17 +1,7 @@
 /**
- * The built-in themes, and the mapping that turns two ramps into a full set of
- * surfaces, text weights and borders.
- *
- * A theme is a light variant and a dark variant, not one or the other. `theme.
- * name` picks the theme and `theme.mode` picks the variant, so following the
- * system swaps variants inside the theme the user chose rather than
- * throwing their choice away every sunset.
- *
- * The semantic mapping is shared. Every theme derives its surfaces and text
- * weights from its own neutral ramp by the same rules, which is what makes a
- * new theme two ramps rather than thirty colours — and it is why a theme that
- * wants something specific declares `values` to override just that one token
- * rather than restating the other twenty-nine.
+ * Built-in themes and the shared mapping that derives surfaces, text weights and borders from each
+ * theme's ramps. `theme.name` picks the theme and `theme.mode` its light or dark variant, so
+ * following the system keeps the choice. Themes override tokens via `values`.
  */
 
 import type { RampSpec } from './ramp'
@@ -43,14 +33,13 @@ const between = (role: ColorRoleId, s: string, to: string, amount: number): Sema
 })
 
 /**
- * Light. Mirrors what Nuxt UI generates, so moving onto the token layer is a
- * no-op rather than a redesign — except the accents, below.
+ * Mirrors what Nuxt UI generates, so moving onto the token layer is a no-op rather than a
+ * redesign, except the accents below.
  */
 const LIGHT_MAPPING: Readonly<Record<string, SemanticSource>> = {
   /*
-   * Canvas values replace the tab strip's old `color-mix(base p%, black)` and
-   * stay within one ramp step of it (spec-spaced-panels §9.1). Light's 97% mix
-   * landed on 100 almost exactly.
+   * Stays within one ramp step of the tab strip's former `color-mix(base p%, black)`. Light's 97%
+   * mix landed on 100 almost exactly.
    */
   'surface.canvas': step('neutral', '100'),
   'surface.base': WHITE,
@@ -60,16 +49,10 @@ const LIGHT_MAPPING: Readonly<Record<string, SemanticSource>> = {
   'surface.inverted': step('neutral', '900'),
 
   /*
-   * Nuxt UI's ladder, with the two lowest weights lifted to half steps.
-   *
-   * Both `dimmed` and `muted` must clear WCAG AA (4.5:1) on the window *and* on
-   * a raised panel (WS49-3): placeholder text uses `dimmed` and is not exempt,
-   * and on `surface.elevated` (neutral-100) the stock 500 `muted` only reached
-   * 4.28–4.54. Whole steps could not do it without either inverting the ladder
-   * or shifting every weight a step darker, so the two move part-way toward 600
-   * instead and nothing above them changes. Worst case across the built-ins:
-   * dimmed 4.70, muted 5.40 — `src/shared/theme/__tests__/contrast.test.ts`
-   * holds that line.
+   * `dimmed` and `muted` must clear WCAG AA (4.5:1) on the window and a raised panel; placeholder
+   * text uses `dimmed` and is not exempt. Whole steps would invert the ladder or darken every
+   * weight, so they sit 20% and 50% of the way to 600. `scripts/audit-colours.mjs` enforces this
+   * in lint.
    */
   'text.dimmed': between('neutral', '500', '600', 0.2),
   'text.muted': between('neutral', '500', '600', 0.5),
@@ -79,12 +62,9 @@ const LIGHT_MAPPING: Readonly<Record<string, SemanticSource>> = {
   'text.inverted': WHITE,
 
   /*
-   * Also Nuxt UI's, also on purpose. `accented` is 1.49:1 against white, which
-   * does not meet the 3:1 WCAG 1.4.11 asks of a control boundary — but that
-   * clause applies where the boundary is what identifies the control, and this
-   * app's inputs are identified by their fill as well. Shipping the hairline is
-   * a choice, and it is recorded here rather than implied by a checker that
-   * stays quiet.
+   * `accented` is 1.49:1 on white, below the 3:1 WCAG 1.4.11 asks of a control boundary. That
+   * clause applies where the boundary alone identifies the control; here inputs are also
+   * identified by their fill, so the hairline ships on purpose.
    */
   'border.muted': step('neutral', '200'),
   'border.base': step('neutral', '200'),
@@ -92,14 +72,9 @@ const LIGHT_MAPPING: Readonly<Record<string, SemanticSource>> = {
   'border.inverted': step('neutral', '900'),
 
   /*
-   * 700, not the 500 Nuxt UI would use.
-   *
-   * The warm roles are what force it. Amber at 500 is about 2:1 against white;
-   * at 600 it reaches 3.19 on the window but only 2.84 on a raised panel, which
-   * fails the same pair on half the surfaces in the app — the kind of
-   * almost-passing that a checker exists to catch. 700 clears 4.4 against both
-   * surfaces for every role, which also makes it safe where the accent is used
-   * as text rather than as a fill.
+   * 700, not Nuxt UI's 500: amber at 500 is about 2:1 on white, and at 600 it reaches 3.19 on the
+   * window but only 2.84 on a raised panel. 700 clears 4.4 on both surfaces for every role, so it
+   * is also safe as text.
    */
   'accent.primary': step('primary', '700'),
   'accent.secondary': step('secondary', '700'),
@@ -111,9 +86,9 @@ const LIGHT_MAPPING: Readonly<Record<string, SemanticSource>> = {
 
 const DARK_MAPPING: Readonly<Record<string, SemanticSource>> = {
   /*
-   * Half a step below the window. Full 950 drops ~7% OKLCH lightness below 900
-   * and reads too stark against the panels; halfway back toward 900 keeps the
-   * drop closer to light mode's ~3% step while preserving the neutral hue.
+   * Halfway between 950 and 900. Full 950 drops about 7% OKLCH lightness below 900 and reads too
+   * stark against the panels; halfway keeps the drop nearer light mode's ~3% step while preserving
+   * the neutral hue.
    */
   'surface.canvas': between('neutral', '950', '900', 0.5),
   'surface.base': step('neutral', '900'),
@@ -135,7 +110,7 @@ const DARK_MAPPING: Readonly<Record<string, SemanticSource>> = {
   'border.accented': step('neutral', '700'),
   'border.inverted': WHITE,
 
-  /* 400 on a dark surface, for the mirror-image reason. */
+  /* Accents use 400 on a dark surface for the same contrast reason as 700 in light mode. */
   'accent.primary': step('primary', '400'),
   'accent.secondary': step('secondary', '400'),
   'accent.success': step('success', '400'),
@@ -155,13 +130,9 @@ export const SEMANTIC_MAPPING: Readonly<
 export type ThemeMode = 'light' | 'dark'
 
 /**
- * How deep a dark variant's surfaces sit. `default` is the mapping above.
- *
- * Refinements *of* dark rather than themes of their own, because a user who
- * wants a darker window wants it in whichever theme they picked — and they are
- * layered under the theme's own `values` and under overrides, so a theme that
- * pins a surface keeps it. Light ignores the setting outright: dim and true
- * black are meaningless on a pale window.
+ * How deep a dark variant's surfaces sit; `default` is the mapping above. These refine dark rather
+ * than being themes, and sit under the theme's own `values` and overrides, so a pinned surface
+ * keeps its colour. Light ignores the setting.
  */
 export type DarkSurface = 'default' | 'dim' | 'oled'
 
@@ -170,9 +141,7 @@ export const DARK_SURFACES: readonly DarkSurface[] = ['default', 'dim', 'oled']
 export const DARK_SURFACE_MAPPING: Readonly<
   Record<Exclude<DarkSurface, 'default'>, Readonly<Record<string, SemanticSource>>>
 > = {
-  /* Every neutral background and border one step deeper. */
   dim: {
-    /* The next stop below 950. */
     'surface.canvas': BLACK,
     'surface.base': step('neutral', '950'),
     'surface.muted': step('neutral', '900'),
@@ -183,13 +152,9 @@ export const DARK_SURFACE_MAPPING: Readonly<
     'border.accented': step('neutral', '800')
   },
   /*
-   * True black for the window only. Raised surfaces and borders keep their
-   * dark-mode steps so a popover still reads as in front of the window rather
-   * than as a hole in it.
-   *
-   * The canvas is black too, the same as the window. A lifted canvas turns the
-   * flush tab strip into a grey band over black panels; in spaced mode the
-   * `border.base` outline separates the cards on its own.
+   * The window is true black; raised surfaces and borders keep their dark steps so popovers still
+   * read as in front. Canvas stays black too, since a lifted one turns the flush tab strip into a
+   * grey band over black panels; spaced mode relies on `border.base` to separate cards.
    */
   oled: {
     'surface.canvas': BLACK,
@@ -200,15 +165,9 @@ export const DARK_SURFACE_MAPPING: Readonly<
 }
 
 /**
- * Shape, type and motion defaults.
- *
- * Shared by every built-in because they are not what distinguishes a theme —
- * a user who wants square corners wants them in every theme, and that is
- * an override, not a reason to fork a palette. A theme that genuinely needs
- * different geometry still declares it in `values`.
- *
- * `shape.radius` is 0.25rem to match Nuxt UI's own `--ui-radius`, so the
- * built-in themes change nothing that was not already broken.
+ * Shape, type and motion defaults shared by every built-in, since geometry is an override rather
+ * than a reason to fork a palette; a theme that needs different geometry declares it in `values`.
+ * `shape.radius` is 0.25rem to match Nuxt UI's `--ui-radius`.
  */
 export const STRUCTURAL_DEFAULTS: Readonly<Record<string, string>> = {
   'shape.radius': '0.25rem',
@@ -233,13 +192,9 @@ export const STRUCTURAL_DEFAULTS: Readonly<Record<string, string>> = {
 export interface ThemeVariant {
   readonly ramps: Readonly<Record<ColorRoleId, RampSpec>>
   /**
-   * Applied over the derived semantic mapping and the structural defaults.
-   *
-   * Takes the same union the mapping does, so a theme can pin a token to a
-   * literal *or* move it to a different step of its own ramp. Restricting this
-   * to literals would force a theme that only wants `text.base` one step darker
-   * to hardcode the colour, which stops being that theme's colour the moment
-   * its neutral ramp changes.
+   * Applied over the derived mapping and structural defaults, with the same union as the mapping,
+   * so a theme can pin a token to a literal or move it to another step of its own ramp. Literals
+   * only would hardcode colours that stop matching once the ramp changes.
    */
   readonly values?: Readonly<Record<string, SemanticSource>>
 }
@@ -256,9 +211,8 @@ const palette = (name: string): RampSpec => ({ mode: 'palette', palette: name })
 const seed = (value: string): RampSpec => ({ mode: 'seed', seed: value })
 
 /**
- * The status ramps. Shared by the themes that have no reason to restate them —
- * an error being red is not a stylistic position, and a theme that recoloured
- * it would be trading legibility for coherence.
+ * Status ramps are shared by every theme: an error being red is not a stylistic choice, and
+ * recolouring it would trade legibility for coherence.
  */
 const STATUS_RAMPS = {
   success: palette('green'),
@@ -291,14 +245,9 @@ const KLERON = sameInBothModes(
 )
 
 /**
- * The off-palette one, and the reason it ships in this pass.
- *
- * Its primary sits at hue 197 — between Tailwind's `teal` at 183 and `cyan` at
- * 221, in a gap no shipped ramp occupies — and its neutral is a faintly cool
- * grey rather than a pure or warm one. Neither ramp can be produced by naming a
- * Tailwind palette, so a theme swap that lands correctly here is evidence that
- * the layer bought something real: the token layer is not an alias for Nuxt UI's
- * generated colours, it replaces them.
+ * Off-palette: primary at hue 197 sits between Tailwind's `teal` (183) and `cyan` (221), and the
+ * neutral is a faintly cool grey, so neither ramp can be named from Tailwind. It shows the token
+ * layer replaces Nuxt UI's generated colours rather than aliasing them.
  */
 const NOCTURNE: BuiltInTheme = {
   id: 'nocturne',
@@ -323,24 +272,9 @@ const NOCTURNE: BuiltInTheme = {
 }
 
 /**
- * High Contrast.
- *
- * The shared mapping is tuned so the app looks the way it should; this theme
- * is what happens when legibility is allowed to win every argument instead.
- * Text moves a full step further from its background at every weight, borders
- * stop being hairlines, and titles go to the darkest step the ramp has.
- *
- * That trade is the point of it being a theme rather than the default. Pushed
- * into the defaults it made light mode heavy and muddy for contrast nobody had
- * asked for — the four weights above `dimmed` already passed with room. Offered
- * as a choice, the same ladder is exactly what someone on a bright screen or a
- * cheap panel wants, and it is the standard shape of a high-contrast mode:
- * arbitrarily widen the gap between every shape and its background.
- *
- * It also keeps the checker honest. This is the one theme measured against the
- * strict pair set — including the two pairs the defaults deliberately do not
- * meet — so `CONTRAST_PAIRS` being lenient can never quietly become
- * `CONTRAST_PAIRS` being wrong.
+ * Legibility pushed further: text one full step further from its background at every weight,
+ * borders stop being hairlines, titles at the darkest step. It is the one theme checked against
+ * the strict contrast pairs, so the lenient defaults cannot quietly go wrong.
  */
 const HIGH_CONTRAST: BuiltInTheme = {
   id: 'high-contrast',
@@ -390,9 +324,8 @@ const HIGH_CONTRAST: BuiltInTheme = {
 }
 
 /*
- * The colour-variety set. Each takes a hue the themes above leave empty and pairs
- * it with one of Tailwind's tinted greys, so the neutral carries the mood as
- * much as the accent does.
+ * Each takes a hue the themes above leave empty and pairs it with a Tailwind tinted grey, so the
+ * neutral carries the mood as much as the accent.
  */
 const ROSE = sameInBothModes(
   {
@@ -458,7 +391,6 @@ export const BUILT_IN_THEMES: readonly BuiltInTheme[] = [
   HIGH_CONTRAST
 ]
 
-/** The theme measured against the strict pair set. */
 export const HIGH_CONTRAST_THEME_ID = HIGH_CONTRAST.id
 
 export const DEFAULT_THEME_ID = KLERON.id

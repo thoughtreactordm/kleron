@@ -6,9 +6,9 @@
   >
     <UTooltip text="Working directory — the agent runs here.">
       <UButton
-        icon="i-lucide-folder-git-2"
+        icon="i-tabler-folder-root"
         :label="iconOnly ? undefined : 'kleron'"
-        :trailing-icon="iconOnly ? undefined : 'i-lucide-chevron-down'"
+        :trailing-icon="iconOnly ? undefined : 'i-tabler-chevron-down'"
         variant="ghost"
         color="neutral"
         size="xs"
@@ -49,13 +49,13 @@ defineProps<{ stacked?: boolean; iconOnly?: boolean }>()
 const toggles = [
   {
     label: 'FAFO',
-    icon: 'i-lucide-bomb',
+    icon: 'i-tabler-bomb',
     color: 'error' as const,
     tooltip: 'FAFO — run without a worktree on the current branch.'
   },
   {
     label: 'Fresh',
-    icon: 'i-lucide-sparkles',
+    icon: 'i-tabler-sparkles',
     color: 'primary' as const,
     tooltip: 'Fresh Mode — start a new conversation with every send.'
   }

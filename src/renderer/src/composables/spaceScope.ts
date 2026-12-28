@@ -1,18 +1,6 @@
-// =============================================================================
-// Per-space store state (WS35-11, spec-hub H21)
-// =============================================================================
-// Every live space keeps its renderer state, so a background space's terminal
-// output, chat streams and prompts have somewhere to land, and switching back
-// finds everything where it was left.
-//
-// A store keeps one state object per space in `spaceSlots`. Its old refs become
-// `slots.field(key)` views onto the shown space's object, so components that
-// read the shown space keep working unchanged. Code that has to reach another
-// space (background events, a space's close) goes through `slots.for(id)` or
-// `slots.each()`, the `*For(id)` pattern, never through the shown views.
-//
-// Kept free of Pinia and .vue imports so node-only unit tests can use it.
-// =============================================================================
+// Per-space store state: each live space keeps its own state object in `spaceSlots`. Code reaching
+// another space (background events, a space's close) uses `slots.for(id)` or `slots.each()`, never
+// the shown views. Kept free of Pinia and .vue imports.
 
 import { computed, reactive, ref, shallowReactive, watch, type WritableComputedRef } from 'vue'
 import { isForSpace, shownSpaceAfter, type SpaceId, type SpaceTag } from '@shared/spaces'
@@ -32,7 +20,6 @@ export interface SpaceSlots<S extends object> {
   for(id: SlotKey): S
   /** The space's state, or undefined when it has none yet. */
   peek(id: SlotKey): S | undefined
-  /** The shown space's state. */
   readonly shown: S
   /** Every space's state, the no-space slot included. */
   each(): IterableIterator<[SlotKey, S]>

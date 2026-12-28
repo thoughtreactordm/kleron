@@ -1,19 +1,6 @@
-// decision/DecisionService.ts — electron-free core of the decision seam (WS23-2).
-//
-// decide() walks the configured transport order (`decision.transports`),
-// skipping transports that aren't registered or have no key; the first
-// transport whose answers validate wins. Each attempt gets its own timeout,
-// combined with the caller's AbortSignal. There is deliberately NO generic
-// fallback — when nothing succeeds it throws DecisionUnavailableError and the
-// consumer runs its own (the router's is the heuristic profiler).
-//
-// Circuit breaker (WS23-3, in-memory): after `failureThreshold` consecutive
-// breaker-worthy failures a transport is skipped for `cooldownMs`; an auth
-// error opens it at once. When the cooldown lapses the next call is a trial —
-// success closes the breaker, another failure re-opens it straight away.
-// Timeouts, oversize and 4xx usage errors don't count: Jev's latency is
-// bimodal (WS23-1), so counting timeouts would keep the breaker open for good,
-// and a bad request says nothing about the transport's health.
+// Electron-free. The first transport whose answers validate wins; there is no generic fallback, so
+// when none succeed the consumer runs its own. Timeouts, oversize and 4xx usage errors don't trip
+// the circuit breaker: latency is bimodal, so counting timeouts would keep it open for good.
 
 import type {
   DecisionRequest,
@@ -86,16 +73,10 @@ export class DecisionService {
   }
 
   /**
-   * Throws:
-   * - RangeError — malformed questions (programming error), before any call.
-   * - DecisionError('oversize') — state over the token budget; truncate with
-   *   `truncateState` first.
-   * - DecisionError('aborted') — the caller's signal fired.
-   * - DecisionUnavailableError — no transport returned valid answers; carries
-   *   each attempt's DecisionError.
-   *
-   * `opts.transports` overrides the configured order for this call only
-   * (the settings test pins one transport this way).
+   * Throws RangeError for malformed questions before any call; DecisionError('oversize') when
+   * state is over budget (truncate with truncateState first); DecisionError('aborted');
+   * DecisionUnavailableError when no transport answers. opts.transports overrides the order for
+   * this call only.
    */
   async decide(
     req: DecisionRequest,

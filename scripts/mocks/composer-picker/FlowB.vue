@@ -1,5 +1,4 @@
 <template>
-  <!-- B · Side pane: picker on the left, the selected model's settings on the right. -->
   <UPopover
     v-model:open="open"
     :modal="false"
@@ -67,7 +66,7 @@
               Effort
               <UIcon
                 v-if="state.streaming"
-                name="i-lucide-lock"
+                name="i-tabler-lock"
                 class="size-3.5 text-warning"
               />
             </h4>

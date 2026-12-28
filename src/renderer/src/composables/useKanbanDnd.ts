@@ -1,16 +1,6 @@
-// ---------------------------------------------------------------------------
-// Kanban drag-and-drop (C3)
-// ---------------------------------------------------------------------------
-// Native HTML5 DnD for moving cards between columns, following the lightweight
-// `src/shared/terminalDnd.ts` pattern (a custom MIME on the dataTransfer, no new
-// dependency). The drag *source* (a card) and the drop *target* (a column) live
-// in different component instances, so the active payload is held at module scope
-// and shared across every `useKanbanDnd()` call; per-column drop-indicator state
-// stays local to the instance.
-//
-// Human drags may target any column — including `done` — freely. The kickoff /
-// agent path (D3) gates `done` separately; the human DnD path does not.
-// ---------------------------------------------------------------------------
+// The active drag payload lives at module scope because the drag source and drop target are
+// different component instances. Human drags may drop on any column, including `done`; only the
+// kickoff and agent path gates `done`.
 
 import { notifyError } from '@renderer/utils/notifyError'
 import { ref } from 'vue'
@@ -22,7 +12,6 @@ import { buildKanbanContextCard } from '@renderer/utils/kanbanContextCard'
 import { setPillDragImage } from '@renderer/utils/dragImage'
 import { useKanbanStore } from '../stores/kanban'
 
-/** The card currently being dragged, shared across card/column instances. */
 const activeDrag = ref<KanbanCardDragPayload | null>(null)
 
 // eslint-disable-next-line @typescript-eslint/explicit-function-return-type
@@ -32,16 +21,12 @@ export function useKanbanDnd() {
   /** Insertion index highlighted in *this* column while a card hovers over it. */
   const dropIndex = ref<number | null>(null)
 
-  // ── drag source (card) ──────────────────────────────────────────────────────
-
   function buildContextCard(c: KanbanCard): ContextCard {
     const col = kanban.columns.find((x) => x.id === c.status)
     return buildKanbanContextCard(c, col?.title)
   }
 
   function onCardDragStart(e: DragEvent, card: KanbanCard): void {
-    // Dragging an unselected card selects just it; dragging a selected card moves
-    // the whole current selection.
     if (!kanban.isCardSelected(card.taskId)) kanban.selectCard(card.taskId, 'replace')
     const taskIds = [...kanban.selectedCardIds]
     const isGroup = taskIds.length > 1
@@ -68,7 +53,6 @@ export function useKanbanDnd() {
       )
 
       e.dataTransfer.effectAllowed = 'copyMove'
-      // Show a "N cards" pill rather than a single-card ghost for group drags.
       if (isGroup) setPillDragImage(e.dataTransfer, `${taskIds.length} cards`)
     }
   }
@@ -105,7 +89,6 @@ export function useKanbanDnd() {
     activeDrag.value = null
   }
 
-  /** Extract a drag payload from `dataTransfer`, falling back to `activeDrag`. */
   function readDragPayload(e: DragEvent): KanbanCardDragPayload | null {
     const raw = e.dataTransfer?.getData(KANBAN_CARD_MIME)
     if (raw) {
@@ -172,7 +155,6 @@ export function useKanbanDnd() {
     }
   }
 
-  // ── drop target (column) ─────────────────────────────────────────────────────
   function onColumnDragOver(e: DragEvent): void {
     if (!e.dataTransfer?.types.includes(KANBAN_CARD_MIME)) return
     e.preventDefault()
@@ -195,7 +177,6 @@ export function useKanbanDnd() {
     }
   }
 
-  /** DOM drop handler: decode the payload, compute the index, delegate to onDrop. */
   function onColumnDrop(e: DragEvent, targetStatus: string, fixedIndex?: number): void {
     e.preventDefault()
     const index = fixedIndex ?? dropIndex.value ?? computeDropIndex(e)
@@ -232,7 +213,6 @@ export function useKanbanDnd() {
     }
   }
 
-  /** The index a drop at the current pointer position would insert at. */
   function computeDropIndex(e: DragEvent): number {
     const body = e.currentTarget as HTMLElement
     const cardEls = Array.from(body.querySelectorAll<HTMLElement>('[data-kanban-card]'))

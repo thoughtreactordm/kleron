@@ -3,16 +3,13 @@ import { setupHarness, type ApiMock } from './_harness'
 import { useGitStore } from '../git'
 import { useAppStore } from '../app'
 import { useWorkspaceStore } from '../workspace'
+import { useProjectLifecycle } from '../../composables/useProjectLifecycle'
 import type { Project } from '../../types'
 import type { Workspace } from '../../../../shared/workspace'
 
-// ---------------------------------------------------------------------------
-// Every window gets one `git:changed` per workspace root. A refresh used to
-// ignore which root changed: it ran `git status` on every root plus the git
-// panel's commands for each event, and overlapping passes stacked up. A
-// five-folder workspace of large repos pegged the CPU with git processes on
-// macOS. These tests lock the scoping and the coalescing.
-// ---------------------------------------------------------------------------
+// Every window gets one `git:changed` per workspace root. A refresh must scope to the changed root
+// and coalesce overlapping passes: running git status on every root per event pegged the CPU on a
+// five-folder workspace on macOS.
 
 const ROOTS = ['/a', '/b', '/c']
 
@@ -111,5 +108,35 @@ describe('git store — refresh scope', () => {
 
     expect(mock.api.gitStatusesForRoots).toHaveBeenCalledTimes(2)
     expect(mock.api.gitStatusesForRoots).toHaveBeenLastCalledWith(['/b', '/c'])
+  })
+
+  it('drops an in-flight gitStatus from the left space so the old branch never shows under the new project', async () => {
+    const git = useGitStore()
+    let resolveOldStatus!: (value: { ok: true; branch: string; isDirty: boolean }) => void
+    const gitStatus = vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise<{ ok: true; branch: string; isDirty: boolean }>((resolve) => {
+            resolveOldStatus = resolve
+          })
+      )
+      .mockResolvedValue({ ok: true, branch: 'new-project-branch', isDirty: false })
+    Object.assign(mock.api, { gitStatus })
+
+    // Start a refresh while on Space A.
+    const inFlight = git.refresh()
+    await vi.waitFor(() => expect(gitStatus).toHaveBeenCalledTimes(1))
+
+    // Leave Space A before its gitStatus resolves.
+    await useProjectLifecycle().emitLeave('space:/a')
+    expect(git.branch).toBeNull()
+
+    // Space A's stale response lands after leave: it must be ignored.
+    resolveOldStatus({ ok: true, branch: 'stale-old-branch', isDirty: true })
+    await inFlight
+
+    expect(git.branch).toBeNull()
+    expect(git.isDirty).toBe(false)
   })
 })

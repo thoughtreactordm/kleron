@@ -8,7 +8,7 @@
           ref="searchInputRef"
           v-model="searchQuery"
           aria-label="Search settings"
-          icon="i-lucide-search"
+          icon="i-tabler-search"
           placeholder="Search settings..."
           size="sm"
           class="min-w-0 flex-1"
@@ -20,7 +20,7 @@
             #trailing
           >
             <UButton
-              icon="i-lucide-x"
+              icon="i-tabler-x"
               size="2xs"
               variant="ghost"
               color="neutral"
@@ -44,12 +44,10 @@
       </template>
     </PanelHeader>
 
-    <!-- Sidebar + content (normal mode) -->
     <div
       v-if="!hasQuery"
       class="flex flex-1 min-h-0"
     >
-      <!-- Sidebar nav -->
       <div class="w-56 border-r border-default shrink-0 p-3 overflow-auto">
         <UNavigationMenu
           :items="navItems"
@@ -60,20 +58,18 @@
         />
       </div>
 
-      <!-- Content area -->
       <div class="flex-1 p-8 overflow-auto">
         <component :is="SECTION_COMPONENTS[activeSection]" />
       </div>
     </div>
 
-    <!-- Search results (search mode) -->
     <div
       v-else
       class="flex flex-col flex-1 overflow-auto"
     >
       <PanelEmpty
         v-if="matchCount === 0"
-        icon="i-lucide-search-x"
+        icon="i-tabler-search-off"
         :title="noResultsTitle"
         description="Try a different search term"
       />
@@ -191,7 +187,7 @@ const activeSection = ref<SettingsSectionId>('general')
 const searchQuery = ref('')
 const searchInputRef = ref<{ inputRef: HTMLInputElement } | null>(null)
 const widgetStore = useWidgetStore()
-// Widgets are discovered at run time, so search learns their names here (WS45-6).
+// Widgets are discovered at run time, so search learns their names here.
 const widgetSearchEntries = (): SearchableEntry[] => [
   ...widgetStore.allWidgets.map((w) => ({
     id: itemEntryId('widgets', w.manifest.id),
@@ -206,7 +202,7 @@ const widgetSearchEntries = (): SearchableEntry[] => [
     description: s.id
   }))
 ]
-// So are external MCP servers (WS45-7). Their list loads the first time search is used.
+// So are external MCP servers. Their list loads the first time search is used.
 const mcpLibrary = useMcpLibrary()
 const mcpSearchEntries = (): SearchableEntry[] =>
   mcpLibrary.entries.value.map((e) => ({
@@ -215,7 +211,7 @@ const mcpSearchEntries = (): SearchableEntry[] =>
     label: e.name,
     description: `MCP server · ${e.client === 'claude' ? 'Claude Code' : 'Codex'} · ${e.source}`
   }))
-// And routing profiles, which share one record key (WS45-12).
+// And routing profiles, which share one record key.
 const settingsStore = useSettingsStore()
 const routingProfileSearchEntries = (): SearchableEntry[] =>
   listRoutingProfiles(settingsStore.get('agents.delegator.router.profiles')).map((e) => ({
@@ -224,7 +220,7 @@ const routingProfileSearchEntries = (): SearchableEntry[] =>
     label: e.profile.name,
     description: e.profile.description || 'Routing profile'
   }))
-// And each provider brand's page by name (spec-settings-providers PR3).
+// And each provider brand's page by name.
 const providerSearchEntries = (): SearchableEntry[] =>
   PROVIDER_BRANDS.filter((b) => !b.linksTo).map((b) => ({
     id: itemEntryId('providers', b.brand),
@@ -232,7 +228,7 @@ const providerSearchEntries = (): SearchableEntry[] =>
     label: b.name,
     description: `${b.access}: sign-in status, re-check and its settings`
   }))
-// And each Familiar's page by name, broken files by file name (spec-settings-squad SQ9).
+// And each Familiar's page by name, broken files by file name.
 const squad = useSquadStatusStore()
 const squadSearchEntries = (): SearchableEntry[] => [
   ...(squad.list?.familiars ?? []).map((f) => ({

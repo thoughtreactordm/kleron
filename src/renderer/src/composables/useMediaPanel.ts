@@ -2,22 +2,15 @@ import { reactive, type Ref } from 'vue'
 import type { DockviewApi } from 'dockview-core'
 import { dockviewApi, useLayoutStore } from '@renderer/stores/layout'
 import { useAppStore } from '@renderer/stores/app'
+import { useSettingsStore } from '@renderer/stores/settings'
 import { resolveProjectFilePath } from '@renderer/utils/resolveProjectFilePath'
 import { createProjectRecents } from '@renderer/composables/useProjectRecents'
 import { panelKind } from '@shared/panelId'
 
 /**
- * Media panel routing (WS9-3).
- *
- * A multi-instance panel: each opened media file gets its own dockview tab
- * (filename + media icon), and re-opening the same file activates the existing
- * tab. Files are read as raw bytes over IPC and held as in-memory blob URLs —
- * format support is bounded by Electron/Chromium codecs, so playback failures
- * degrade to a graceful message in the panel rather than a blank pane.
- *
- * A panel spawned empty (picker "New Media", or restored without a `path`)
- * offers recent media and accepts an Explorer drop; the next Explorer open
- * fills it in place rather than spawning another tab (WS9-14).
+ * Each opened media file gets its own dockview tab, and reopening a file activates it. Files are
+ * read over IPC into blob URLs, so format support is bounded by Chromium codecs. An empty panel
+ * fills in place on the next Explorer open.
  */
 
 export type MediaKind = 'image' | 'audio' | 'video'
@@ -138,7 +131,6 @@ async function readMedia(resolved: string): Promise<MediaEntry | null> {
   return { path: resolved, name: basename(resolved), kind, url, error }
 }
 
-/** Store `entry` under `instanceId`, revoking any URL that instance held. */
 function commit(instanceId: string, entry: MediaEntry): void {
   const prev = entries.get(instanceId)
   if (prev?.url) URL.revokeObjectURL(prev.url)
@@ -150,7 +142,6 @@ async function loadInto(instanceId: string, resolved: string): Promise<void> {
   if (entry) commit(instanceId, entry)
 }
 
-/** The instance already showing `resolved`, if any. */
 function instanceShowing(resolved: string): string | null {
   for (const [id, entry] of entries) {
     if (entry.path === resolved) return id
@@ -178,10 +169,9 @@ function emptyInstances(api: DockviewApi): string[] {
 }
 
 /**
- * Load `resolved` into an existing panel and bind it there: title, persisted
- * `path` (so layout restore rehydrates it) and focus. With `forgetOnError` a
- * read failure leaves the panel as it was and drops the path from recents —
- * the empty state's rows must not turn into error screens.
+ * Loads `resolved` into an existing panel and binds it: title, persisted `path` (so layout restore
+ * rehydrates it) and focus. With `forgetOnError`, a read failure leaves the panel as it was and
+ * drops the path from recents, so the empty state's rows never turn into error screens.
  */
 async function fillInstance(
   instanceId: string,
@@ -237,18 +227,93 @@ export async function ensureMediaLoaded(instanceId: string, path: string): Promi
   await loadInto(instanceId, path)
 }
 
-/** Tear down a media instance — revokes its object URL and drops the entry. */
 export function disposeMediaInstance(instanceId: string): void {
   const entry = entries.get(instanceId)
   if (entry?.url) URL.revokeObjectURL(entry.url)
   entries.delete(instanceId)
 }
 
+export interface OpenMediaDataUriOptions {
+  /** Stable virtual key used to reuse an existing tab for the same preview. */
+  key: string
+  /** Display title shown in the Media panel tab and header. */
+  title: string
+  /** Base64 data URI (e.g. `data:image/jpeg;base64,...`). */
+  dataUri: string
+  kind?: MediaKind
+}
+
+function dataUriToBlob(dataUri: string): Blob | null {
+  const match = /^data:([^;,]+);base64,([A-Za-z0-9+/=]+)$/.exec(dataUri)
+  if (!match) return null
+  try {
+    const binary = atob(match[2])
+    const bytes = new Uint8Array(binary.length)
+    for (let i = 0; i < binary.length; i += 1) {
+      bytes[i] = binary.charCodeAt(i)
+    }
+    return new Blob([bytes], { type: match[1] })
+  } catch {
+    return null
+  }
+}
+
 export function useMediaPanel(): {
   openMedia: (filepath: string) => Promise<void>
+  openMediaDataUri: (opts: OpenMediaDataUriOptions) => boolean
 } {
   const appStore = useAppStore()
   const layout = useLayoutStore()
+  const settingsStore = useSettingsStore()
+
+  function openMediaDataUri(opts: OpenMediaDataUriOptions): boolean {
+    if (settingsStore.get('panels.enabled.media') === false) return false
+    const api = dockviewApi.value
+    if (!api) return false
+
+    const blob = dataUriToBlob(opts.dataUri)
+    if (!blob) return false
+    const url = URL.createObjectURL(blob)
+    const entry: MediaEntry = {
+      path: opts.key,
+      name: opts.title,
+      kind: opts.kind ?? 'image',
+      url,
+      error: null
+    }
+
+    const showing = instanceShowing(opts.key)
+    if (showing) {
+      commit(showing, entry)
+      const panel = api.getPanel(showing)
+      panel?.api.setTitle(mediaTabLabel(opts.title))
+      panel?.api.setActive()
+      return true
+    }
+
+    // Fill an empty media panel without binding a persisted `path` param so
+    // layout restore never tries to read a virtual key from disk.
+    const empty = emptyInstances(api)[0]
+    if (empty) {
+      commit(empty, entry)
+      const panel = api.getPanel(empty)
+      panel?.api.setTitle(mediaTabLabel(opts.title))
+      panel?.api.setActive()
+      return true
+    }
+
+    const instanceId = layout.addInstancePanel('media', {
+      title: mediaTabLabel(opts.title),
+      extraParams: {}
+    })
+    if (!instanceId) {
+      URL.revokeObjectURL(url)
+      return false
+    }
+    commit(instanceId, entry)
+    api.getPanel(instanceId)?.api.setActive()
+    return true
+  }
 
   async function openMedia(filepath: string): Promise<void> {
     const api = dockviewApi.value
@@ -257,7 +322,6 @@ export function useMediaPanel(): {
     const resolved = resolveProjectFilePath(filepath, appStore.currentProject?.path)
     if (!isMediaPath(resolved)) return
 
-    // Reuse an existing tab for the same file.
     const showing = instanceShowing(resolved)
     if (showing) {
       api.getPanel(showing)?.api.setActive()
@@ -283,5 +347,5 @@ export function useMediaPanel(): {
     api.getPanel(instanceId)?.api.setActive()
   }
 
-  return { openMedia }
+  return { openMedia, openMediaDataUri }
 }

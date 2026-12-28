@@ -27,7 +27,7 @@ export const CID: MockFamiliar = {
   look: { species: 'owl', color: 'slate', eye: 'ink', tone: 'soft' } as FamiliarLook
 }
 
-/** Round 1 colour, kept for the side-by-side. */
+/** Amber look kept for the side-by-side comparison. */
 export const CID_AMBER: MockFamiliar = {
   ...CID,
   look: { species: 'owl', color: 'amber', eye: 'ink', tone: 'soft' } as FamiliarLook

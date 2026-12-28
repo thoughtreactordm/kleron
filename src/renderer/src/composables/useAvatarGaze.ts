@@ -1,11 +1,7 @@
 /**
- * Shared 2.5D cursor-gaze tracker for FamiliarAvatar hosts.
- *
- * Keeps a single window `pointermove` listener and one `requestAnimationFrame`
- * loop across all opted-in avatars, updating `--lx`, `--ly`, and `--near` CSS
- * variables on each `.fam-host`. The rAF loop stops completely as soon as every
- * avatar settles back to rest (0% CPU when idle). Respects `familiar.avatarGaze`
- * and `prefers-reduced-motion`.
+ * One window `pointermove` listener and one `requestAnimationFrame` loop serve every opted-in
+ * FamiliarAvatar host, and the loop stops once they all settle at rest. Respects
+ * `familiar.avatarGaze` and `prefers-reduced-motion`.
  */
 import { getActivePinia } from 'pinia'
 import { onUnmounted, watch, type Ref } from 'vue'

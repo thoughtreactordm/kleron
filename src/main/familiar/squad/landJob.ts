@@ -1,8 +1,6 @@
-// familiar/squad/landJob.ts — a finished card job lands on its workstream's
-// integration branch: the base is fast-forwarded to the job's branch, never
-// merged into. A base that moved on since the job was cut gets the job's
-// commits rebased onto it first; a rebase that conflicts is left for you.
-// Electron-free.
+// A finished card job lands on its integration branch by fast-forwarding the base to the job's
+// branch, never merging. A base that moved on gets the job's commits rebased first; a conflicting
+// rebase is left for you. Electron-free.
 
 import { execFile } from '../../platform/process'
 import path from 'path'
@@ -20,7 +18,6 @@ export type LandResult =
 /** One landing at a time: two jobs fast-forwarding one base would race. */
 let queue: Promise<unknown> = Promise.resolve()
 
-/** Fast-forward `base` to the job's `branch`, checked out in `worktree`. */
 export function landOnBase(worktree: string, branch: string, base: string): Promise<LandResult> {
   const run = queue.then(() => land(worktree, branch, base))
   queue = run.catch(() => {

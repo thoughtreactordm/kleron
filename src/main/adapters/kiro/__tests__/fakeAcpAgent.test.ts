@@ -18,7 +18,10 @@ interface Harness {
   files: Map<string, string>
 }
 
-/** A minimal ACP client with in-memory fs/terminal handlers, like WS28-6 will provide. */
+/**
+ * A minimal ACP client with in-memory fs/terminal handlers, standing in for the real client
+ * handlers.
+ */
 function connect(fixture: Parameters<typeof createFakeAcpAgent>[0]['fixture'], opts = {}): Harness {
   const fake = createFakeAcpAgent({ fixture, ...opts })
   const updates: Harness['updates'] = []

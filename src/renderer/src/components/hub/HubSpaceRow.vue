@@ -44,7 +44,7 @@
     size="sm"
   >
     <UButton
-      icon="i-lucide-ellipsis"
+      icon="i-tabler-dots"
       :aria-label="`Actions for ${row.entry.name}`"
       color="neutral"
       variant="ghost"
@@ -58,7 +58,6 @@
 import type { SpaceEntry } from '@shared/spaces'
 import type { StripSpace } from '@renderer/composables/useSpacesStrip'
 
-/** A registry entry with what the column shows for it. */
 export interface SpaceRowData {
   entry: SpaceEntry
   space: StripSpace

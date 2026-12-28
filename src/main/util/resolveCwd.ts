@@ -10,12 +10,14 @@ export function isReadableDirectory(dirPath: string): boolean {
   }
 }
 
+export function isIsolationWorktree(cwd: string | undefined): boolean {
+  return !!cwd && /[\\/]\.claude[\\/]worktrees[\\/]/.test(cwd)
+}
+
 /**
- * Resolve a working directory for an agent process, falling back to the user's
- * home directory when the requested cwd is empty or not a readable directory.
- *
- * The project-less welcome chat passes an empty cwd (no project is open); this
- * lands the agent in the home directory rather than the Electron process dir.
+ * Falls back to the user's home directory when the requested cwd is empty or unreadable. The
+ * project-less welcome chat passes an empty cwd, so it lands in home rather than the Electron
+ * process dir.
  */
 export function resolveAgentCwd(requestedCwd: string | undefined): string {
   if (requestedCwd && isReadableDirectory(requestedCwd)) return requestedCwd

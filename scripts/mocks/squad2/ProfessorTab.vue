@@ -7,7 +7,6 @@
           status="Idle"
           expression="idle"
         >
-          <!-- What changed and why: the weekly digest -->
           <div class="flex gap-2">
             <FamiliarAvatar
               :look="RYDIA.look"
@@ -33,7 +32,6 @@
             </div>
           </div>
 
-          <!-- A spaced quiz question -->
           <div class="flex gap-2">
             <FamiliarAvatar
               :look="RYDIA.look"
@@ -53,7 +51,7 @@
                   size="xs"
                   :color="i === 1 ? 'success' : 'neutral'"
                   :variant="i === 1 ? 'soft' : 'outline'"
-                  :icon="i === 1 ? 'i-lucide-check' : undefined"
+                  :icon="i === 1 ? 'i-tabler-check' : undefined"
                   class="justify-start text-start"
                   :ui="{ label: 'whitespace-normal' }"
                 />

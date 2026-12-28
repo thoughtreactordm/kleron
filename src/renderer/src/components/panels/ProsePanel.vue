@@ -40,7 +40,7 @@
           />
           <PanelEmpty
             v-else
-            icon="i-lucide-list-tree"
+            icon="i-tabler-list-tree"
             title="Contents"
             description="The open doc's headings show here."
           />
@@ -65,8 +65,8 @@
                   <UButton
                     :icon="
                       railCollapsed('navigator')
-                        ? 'i-lucide-panel-left-open'
-                        : 'i-lucide-panel-left-close'
+                        ? 'i-tabler-layout-sidebar-left-expand'
+                        : 'i-tabler-layout-sidebar-left-collapse'
                     "
                     size="xs"
                     color="neutral"
@@ -85,8 +85,8 @@
                   <UButton
                     :icon="
                       railCollapsed('toc')
-                        ? 'i-lucide-panel-right-open'
-                        : 'i-lucide-panel-right-close'
+                        ? 'i-tabler-layout-sidebar-right-expand'
+                        : 'i-tabler-layout-sidebar-right-collapse'
                     "
                     size="xs"
                     color="neutral"
@@ -113,7 +113,7 @@
                   class="flex items-center gap-1.5 px-3 py-1 border-b border-default text-xs text-dimmed truncate shrink-0"
                 >
                   <UIcon
-                    name="i-lucide-file-text"
+                    name="i-tabler-file-text"
                     class="size-3 shrink-0"
                   />
                   <span class="truncate">{{ tab.filepath }}</span>
@@ -131,7 +131,7 @@
                   v-if="tab.fidelity.kind === 'loss'"
                   color="warning"
                   variant="subtle"
-                  icon="i-lucide-triangle-alert"
+                  icon="i-tabler-alert-triangle"
                   orientation="horizontal"
                   title="Opened as markdown source"
                   :description="`The visual editor would drop or rewrite: ${tab.fidelity.lost.join(', ')}. Editing here keeps the file exactly as written.`"
@@ -206,7 +206,6 @@
                     :editor="editor"
                     :items="emojiItems"
                   />
-                  <!-- Selection-based drag handle: shown when text is selected in this tab -->
                   <UTooltip
                     v-if="hasSelection && proseStore.activeTabId === tab.id"
                     text="Drag selection to chat"
@@ -217,13 +216,12 @@
                       @dragstart="(e) => handleDragStart(e, tab)"
                     >
                       <UIcon
-                        name="i-lucide-grip-vertical"
+                        name="i-tabler-grip-vertical"
                         class="size-3"
                       />
                       <span>Drag to chat</span>
                     </div>
                   </UTooltip>
-                  <!-- Register selection + TOC listeners on mount via editor instance -->
                   <template v-if="editor">
                     {{ registerEditor(editor, tab.id) }}
                   </template>
@@ -234,7 +232,7 @@
 
             <PanelEmpty
               v-if="proseStore.tabs.length === 0"
-              icon="i-lucide-feather"
+              icon="i-tabler-feather"
               title="Open a markdown file from the file explorer"
             />
           </div>
@@ -338,19 +336,18 @@ async function saveTab(id: string): Promise<void> {
   try {
     // An untitled tab opens Save to… instead, which reports its own result.
     if (!(await saveDoc(id))) return
-    toast.add({ title: 'Saved', color: 'success', icon: 'i-lucide-check' })
+    toast.add({ title: 'Saved', color: 'success', icon: 'i-tabler-check' })
   } catch (err) {
     notifyError({
       title: 'Save failed',
       description: `${err instanceof Error ? err.message : 'Unknown error'}. Check the file is writable, then save again.`,
-      actions: [{ label: 'Retry', icon: 'i-lucide-rotate-ccw', onClick: () => saveTab(id) }]
+      actions: [{ label: 'Retry', icon: 'i-tabler-rotate', onClick: () => saveTab(id) }]
     })
   }
 }
 
-// ── Images (WS27-13) ───────────────────────────────────────────────────────
-// UEditor's own Image is swapped for one bound to the tab, so relative images
-// resolve against the doc's folder and paste/drop store into its assets/.
+// UEditor's own Image is swapped for one bound to the tab, so relative images resolve against the
+// doc's folder and paste or drop store into its assets/.
 
 const { imageExtension, onSourcePaste, onSourceDrop } = useProseImages()
 const extensionsByTab = new Map<string, Extensions>()
@@ -368,9 +365,8 @@ function extensionsFor(tabId: string): Extensions {
   return extensions
 }
 
-// ── Inline AI actions (WS27-14) ────────────────────────────────────────────
-// Bubble menu, slash items and the context menu all start a run through
-// useProseAi; the suggestion renders in the editor until accepted or rejected.
+// Bubble menu, slash items and the context menu all start a run through useProseAi; the suggestion
+// renders in the editor until accepted or rejected.
 
 const aiEnabled = computed(() => settingsStore.get('prose.ai.enabled') as boolean)
 const slashItems = computed(() => {
@@ -378,7 +374,7 @@ const slashItems = computed(() => {
   return aiEnabled.value ? [...items, aiItems] : items
 })
 
-/** What each rich block slash item inserts (WS27-17). */
+/** What each rich block slash item inserts. */
 const RICH_BLOCK_INSERTS: Record<
   ProseRichBlock,
   (chain: ReturnType<Editor['chain']>) => ReturnType<Editor['chain']>
@@ -429,8 +425,6 @@ function handlersFor(tabId: string): EditorCustomHandlers {
 function sourceView(tabId: string): EditorView | null {
   return sourceEditors.get(tabId)?.getEditor() ?? null
 }
-
-// ── Autosave and live reload (WS27-11) ─────────────────────────────────────
 
 const { flush: flushAutosave } = useProseSync(preserveView)
 
@@ -622,14 +616,11 @@ const splitterKey = computed(
 const closeConfirmOpen = ref(false)
 const tabToClose = ref<string | null>(null)
 
-// Track whether the active editor has a non-empty text selection
 const hasSelection = ref(false)
-// Store reference to selected text for use in drag handler
 const selectedText = ref('')
 // Defer blur-based clearing so dragstart can fire first
 let blurTimeout: ReturnType<typeof setTimeout> | undefined
 
-// Keep track of registered editors to avoid duplicate listeners
 const registeredEditors = new WeakSet<Editor>()
 // Live editor per tab, so the contents rail can read the active one's DOM.
 const editorsByTab = new Map<string, Editor>()
@@ -656,9 +647,8 @@ const tocTarget = computed(() => {
   return { container, scrollRoot: container.parentElement }
 })
 
-// ── Contents rail in source mode ────────────────────────────────────────────
-// Headings are parsed from the text; scroll-spy and navigation go through the
-// tab's CodeMirror view.
+// Headings are parsed from the text; scroll-spy and navigation go through the tab's CodeMirror
+// view.
 
 interface SourceEditor {
   getEditor: () => EditorView | null
@@ -677,7 +667,7 @@ function setSourceEditor(tabId: string, el: unknown): void {
   if (next && proseStore.revealMatch?.tabId === tabId) setTimeout(() => revealMatch(tabId), 0)
 }
 
-/** Put the caret at the end of a new doc's first line, its `# Title` (WS27-6). */
+/** Put the caret at the end of a new doc's first line, its `# Title`. */
 function focusTitle(tabId: string): void {
   if (proseStore.focusTitleTabId !== tabId) return
   proseStore.focusTitleTabId = null
@@ -693,7 +683,7 @@ function focusTitle(tabId: string): void {
   view.focus()
 }
 
-/** Select and scroll to a search hit's first match in a doc opened from search (WS27-7). */
+/** Select and scroll to a search hit's first match in a doc opened from search. */
 function revealMatch(tabId: string): void {
   const request = proseStore.revealMatch
   const tab = proseStore.getTab(tabId)
@@ -820,7 +810,6 @@ function registerEditor(editor: Editor, tabId: string): undefined {
   })
 
   editor.on('selectionUpdate', () => {
-    // Only track selection state for the currently active tab
     if (proseStore.activeTabId !== tabId) return
     const { selection } = editor.state
     if (selection.empty) {
@@ -901,7 +890,7 @@ function getProseContextItems(tab: MarkdownDoc): ContextMenuItem[][] {
     [
       {
         label: 'Pin to Chat',
-        icon: 'i-lucide-pin',
+        icon: 'i-tabler-pin',
         onSelect: () => pinSelectionToChat(tab)
       }
     ]
@@ -955,7 +944,6 @@ const docTabs = computed<DocTab[]>(() =>
 
 function onTabSelect(id: string): void {
   proseStore.setActive(id)
-  // Clear selection state when switching tabs
   hasSelection.value = false
   selectedText.value = ''
 }

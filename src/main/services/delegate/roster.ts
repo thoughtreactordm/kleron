@@ -1,11 +1,5 @@
-// delegate/roster.ts — electron-bound: what the router's ladder can run NOW
-// (WS23-8/11). One answer for every consumer — the router's eligibility deps,
-// the settings ladder editor's row badges, and the pre-flight check on an
-// explicit `kleron_delegate` model — built from the lists Kleron already
-// keeps: CLI detection, installed Ollama models, the (cached) keyed HTTP
-// catalogs, and the models a Gemini API key or Vertex `agy acp` session lists
-// (WS40-3). "Suggest from catalog" gathers from all four. Gemini ids
-// are runnable only with that sign-in, never on a Google subscription.
+// Electron-bound: what the router's ladder can run now, one answer for every consumer. Gemini ids
+// are runnable only with an API key or Vertex sign-in, never on a Google subscription.
 
 import { tmpdir } from 'os'
 
@@ -97,11 +91,9 @@ setAntigravityDelegateGate(() => agyDelegateSignIn() !== null)
 const AGY_CATALOG_WAIT_MS = 10_000
 
 /**
- * The Gemini sign-in's model list: cached, else read from a short `agy acp`
- * session (no prompt, so nothing is billed). `'not-installed'` without agy,
- * `{ error }` when agy refused the sign-in or fell back to a subscription,
- * null when the read was slow or failed some other way (ids then count as
- * runnable; the strict runner fails a miss at start, naming the real ids).
+ * Cached model list, else read from a short `agy acp` session that sends no prompt, so nothing is
+ * billed. `'not-installed'` without agy; `{ error }` when agy refused the sign-in or fell back to
+ * a subscription; null when the read failed or was slow, so ids count as runnable.
  */
 async function agyCatalog(): Promise<AgyCatalog | null | 'not-installed' | { error: string }> {
   await secretsReady()
@@ -160,7 +152,6 @@ async function loadBrandSources(brands: Set<DelegateBrand>): Promise<BrandSource
   return { ollama, capabilities, catalogs, antigravity }
 }
 
-/** One id's runnable status against loaded sources. */
 function entryStatus(
   id: string,
   brand: DelegateBrand,
@@ -250,8 +241,6 @@ export async function routeDeps(ladder: TierLadder): Promise<RouteDeps> {
   }
 }
 
-// ── Explicit-id pre-flight ───────────────────────────────────────────────────
-
 function qualify(brand: DelegateBrand, model: string, label?: string): DelegateModelId {
   return label && label !== model ? { id: `${brand}:${model}`, label } : { id: `${brand}:${model}` }
 }
@@ -282,12 +271,9 @@ export async function geminiDelegateModels(): Promise<DelegateModelId[]> {
 }
 
 /**
- * Whether a well-formed delegate id can run right now, with the brand's
- * runnable ids on a miss. The pre-flight for an explicit (or configured
- * default) `kleron_delegate` model: the caller gets the real list back
- * instead of a job that runs on something else or dies at start. Same
- * sources and conventions as `ladderRoster` (a catalog that fails to load
- * lets the id through; a definite miss stops it).
+ * Whether a well-formed delegate id can run right now, with the brand's runnable ids on a miss.
+ * This is the pre-flight for an explicit or configured `kleron_delegate` model. A catalog that
+ * fails to load lets the id through; a definite miss stops it.
  */
 export async function delegateAvailability(id: string): Promise<DelegateIdAvailability> {
   const { brand, model } = parseDelegateId(id)
@@ -299,30 +285,23 @@ export async function delegateAvailability(id: string): Promise<DelegateIdAvaila
 }
 
 /**
- * The cheapest model a delegate brand can run right now: the first id in its
- * known list whose family is cheap-tier by name (haiku, flash, -mini, nano).
- * Null when the brand lists nothing cheap, so callers skip the model call
- * rather than guess an id the brand may not accept.
+ * The cheapest model a delegate brand can run right now: the first id in its known list whose
+ * family is cheap-tier by name (haiku, flash, -mini, nano). Null when the brand lists nothing
+ * cheap, so callers skip the call rather than guess an id the brand may not accept.
  */
 export function cheapestDelegateModel(brand: string): string | null {
   const known = knownDelegateIds().find((k) => k.brand === brand)
   return known?.ids.find((m) => knownModelTier(m.id) === 'cheap')?.id ?? null
 }
 
-// ── What Kleron knows without asking anyone ──────────────────────────────────
-
 /** Claude CLI model aliases; a full `claude-*` model id works too. */
 const CLAUDE_CLI_ALIASES = ['haiku', 'sonnet', 'opus'] as const
 
 /**
- * The delegate ids Kleron can name RIGHT NOW without touching the network or
- * spawning anything — the tool description is built from this on every
- * advertise (each MCP server build, each HTTP-agentic turn). Ollama reports
- * what its last listing found; Gemini what the last key session listed, and
- * only while a Gemini API key or Vertex sign-in is set. Keyed HTTP brands advertise their featured subset (the catalogs
- * run to hundreds of ids) once a key is set, and are omitted without one.
- * CLI brands are omitted once detection has found their CLI missing; before
- * detection runs they are advertised, since the pre-flight catches a miss.
+ * Lists delegate ids with no network I/O, rebuilt into the tool description on every advertise.
+ * Ollama reports its last listing, Gemini its last key-session list (only with a sign-in), keyed
+ * HTTP brands their featured subset (omitted without a key). CLI brands drop out once their CLI is
+ * found missing.
  */
 export function knownDelegateIds(): KnownDelegateIds[] {
   const out: KnownDelegateIds[] = []

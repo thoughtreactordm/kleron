@@ -17,14 +17,9 @@
 
 <script setup lang="ts">
 /**
- * Global right-click menu (WS12-1). Electron draws no native context menu, so
- * main forwards Chromium's `context-menu` params (spelling suggestions, edit
- * flags) and this draws them in Nuxt UI; actions run back in main as Chromium
- * edit commands, so undo, paste handlers and editors behave like the keyboard.
- *
- * Chromium only raises the event when no DOM handler cancelled the right-click,
- * so component-level UContextMenus keep priority on their own. Surfaces that
- * own right-click semantics (CodeMirror, xterm) are excluded here.
+ * Main forwards Chromium's `context-menu` params, and actions run back in main as Chromium edit
+ * commands. Chromium only raises the event when no DOM handler cancelled the right-click, so
+ * component menus keep priority; CodeMirror and xterm are excluded.
  */
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useIpcListener } from '@renderer/composables/useIpcListener'
@@ -108,10 +103,9 @@ function selectAll(snap: Snapshot): void {
 }
 
 /**
- * ProseMirror (TipTap) owns its document: Chromium's replaceMisspelling edits
- * the DOM behind its back and the correction never reaches the editor state.
- * Replace the word with a transaction instead. False when the target isn't a
- * ProseMirror editor or the word can't be located, so Chromium handles it.
+ * ProseMirror (TipTap) owns its document: Chromium's replaceMisspelling edits the DOM behind its
+ * back and never reaches editor state, so replace the word with a transaction. Returns false when
+ * the target isn't ProseMirror or the word can't be found, leaving Chromium to handle it.
  */
 function replaceInProseMirror(snap: Snapshot, word: string, suggestion: string): boolean {
   const root = snap.focused?.closest<HTMLElement & { editor?: Editor }>('.ProseMirror')
@@ -157,7 +151,7 @@ function spellingItems(snap: Snapshot): DropdownMenuItem[] {
     ...(suggestions.length ? suggestions : [{ label: 'No suggestions', disabled: true }]),
     {
       label: 'Add to Dictionary',
-      icon: 'i-lucide-book-plus',
+      icon: 'i-tabler-bookmark-plus',
       onSelect: () => run(snap, () => window.api.contextMenuAddToDictionary(word))
     }
   ]
@@ -173,21 +167,21 @@ const items = computed<DropdownMenuItem[][]>(() => {
     [
       {
         label: 'Cut',
-        icon: 'i-lucide-scissors',
+        icon: 'i-tabler-scissors',
         kbds: ['meta', 'x'],
         disabled: !params.canCut,
         onSelect: () => run(snap, () => window.api.contextMenuEdit('cut'))
       },
       {
         label: 'Copy',
-        icon: 'i-lucide-copy',
+        icon: 'i-tabler-copy',
         kbds: ['meta', 'c'],
         disabled: !params.canCopy,
         onSelect: () => run(snap, () => window.api.contextMenuEdit('copy'))
       },
       {
         label: 'Paste',
-        icon: 'i-lucide-clipboard-paste',
+        icon: 'i-tabler-clipboard-text',
         kbds: ['meta', 'v'],
         disabled: !params.canPaste,
         onSelect: () => run(snap, () => window.api.contextMenuEdit('paste'))
@@ -196,7 +190,7 @@ const items = computed<DropdownMenuItem[][]>(() => {
     [
       {
         label: 'Select All',
-        icon: 'i-lucide-text-select',
+        icon: 'i-tabler-select',
         kbds: ['meta', 'a'],
         onSelect: () => selectAll(snap)
       }

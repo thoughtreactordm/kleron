@@ -1,18 +1,6 @@
-// CursorExecSession — multi-turn Cursor chat over the `agent` CLI with
-// `--resume <sessionId>`. Like Codex, there is NO live process between turns:
-// turn 1 spawns `agent -p --force ...` and captures the session_id from the
-// system/init event; later turns spawn `agent --resume <sessionId> ...`.
-// Session lifecycle, MCP bridge, and idle expiry live in PerTurnCliSession.
-//
-// MCP attachment never touches the user's project. Kleron keeps one local
-// Cursor plugin in its own data dir and passes it on every turn with
-// `--plugin-dir` (auto-approved via `--approve-mcps`). The plugin's `kleron`
-// server takes its URL from `${env:KLERON_MCP_URL}`, which each turn's spawn
-// env carries, so the file holds no token and two chats in one folder each
-// reach their own bridge (see CURSOR_MCP_PLUGIN_FILES).
-//
-// Earlier Kleron versions merged a token URL into `<cwd>/.cursor/mcp.json`; a
-// crash could leave it behind, so a session start sweeps such an entry away.
+// Multi-turn Cursor chat over the `agent` CLI with `--resume`; no process lives between turns. The
+// MCP plugin reads its URL from `${env:KLERON_MCP_URL}`, so no token lands on disk. A session
+// start sweeps any legacy `<cwd>/.cursor/mcp.json` entry.
 
 import { readFile, writeFile, rm } from 'fs/promises'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'fs'
@@ -151,7 +139,7 @@ export class CursorExecSession extends PerTurnCliSession<CursorSessionEntry> {
   // Deliver the prompt on stdin (matching cursorDelegateArgs) to avoid OS argv
   // length limits on large prompts/pins.
   protected readonly promptViaStdin = true
-  protected readonly resumeIdProbe = '"session_id"'
+  protected override readonly attachChatShellHook = true
 
   override async start(opts: StreamSessionStartOpts & { agentLabel?: string }): Promise<string> {
     try {
@@ -175,11 +163,12 @@ export class CursorExecSession extends PerTurnCliSession<CursorSessionEntry> {
       // Native Plan mode: read-only planning — never pass `--force`.
       args.push('-p', '--plan', '--trust', '--output-format', 'stream-json')
     } else {
-      // No `--sandbox enabled` (chat.cursorSandbox is retired): `--force` voids it
-      // silently, and without `--force` print mode rejects every MCP tool call,
-      // Kleron's included, even with `--approve-mcps` (agent 2026.11.22, WS11-10).
+      // No `--sandbox enabled` (chat.cursorSandbox is retired): `--force` voids it silently, and
+      // without `--force` print mode rejects every MCP tool call, Kleron's included, even with
+      // `--approve-mcps` (agent 2026.11.22).
       args.push('-p', '--force', '--trust', '--output-format', 'stream-json')
     }
+    for (const dir of this.siblingDirs(entry)) args.push('--add-dir', dir)
     if (entry.model) args.push('--model', entry.model)
     args.push(...entry.mcpArgs, ...entry.gateArgs)
     return args

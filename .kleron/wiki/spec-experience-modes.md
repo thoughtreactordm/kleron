@@ -41,7 +41,7 @@ The mode is the **first onboarding step** and a **hard gate**. Until a mode is p
 
 | Surface | Lite | Nimble | Advanced |
 |---|---|---|---|
-| Chat, Explorer, Markdown, Wiki, Artifacts, Kanban, Media, Wellbeing panels, Settings | ✓ | ✓ | ✓ |
+| Chat, Explorer, Markdown, Wiki, Artifacts, Kanban, Checks, Media, Wellbeing panels, Settings | ✓ | ✓ | ✓ |
 | Editor, Terminal, Git, Preview, Agents, Insights panels | – | ✓ | ✓ |
 | Editor Mode switch (`layout.allowEditorMode`) | – | ✓ | ✓ |
 | Multiple open chats (`chat.allowMultipleChats`) | – | ✓ | ✓ |
@@ -191,5 +191,13 @@ The audit on 2026-09-29 walked all 232 keys in `metadata.ts` and all 18 panels. 
 | ~~`panels.enabled.inspector`~~ (WS3-16, WS3-19; removed 2026-12-06 with the panel) | min nimble | spec-widget-sdk-inspectors W11 and §8: Advanced until a second project domain was validated. The worldbuilding vault held up in WS3-19, so it moved to Nimble. Lite waits on the vault findings §8 1–3 (duplicate basenames, where creates land, file-name ids). |
 | Delegator router, wellbeing timers, TTS/STT, `widgets.enabled` | ungated | Sub-settings of a flag that is already gated. |
 | Pending cards (WS24-9, -10, -13) | as § 3 | Their keys (`chat.allowFafo`, `chat.showEffortPicker`, `chat.effortCeiling`, `chat.allowAutoPermission`, `workspaces.enabled`) already carry tiers from WS24-1. They stay `hidden` until each card wires its control. WS24-9 unhid the four chat-bound keys (Settings → Chat → Guardrails). WS24-10 unhid `workspaces.enabled` (Settings → General). |
+| Distill to Wiki (WS62-5, spec-chat-compaction CC8) | via `wiki.enabled` | No key of its own. It only writes wiki docs, so the HUD button, divider action and palette command follow the Wiki's flag (any mode where the Wiki is on). |
+| `chat.compaction.httpEnabled` (WS62-6, spec-chat-compaction CC5, CC11) | min lite | On by default. It keeps long Ollama and HTTP gateway chats inside their context window with no setup, and never deletes scrollback, so Lite needs it as much as any mode. |
+| `chat.compaction.httpTriggerRatio`, `chat.compaction.httpKeepToolTurns` (WS62-6) | ungated | Sub-settings of `chat.compaction.httpEnabled`. |
+| Manual `/compact` on HTTP and Ollama chats (WS62-6, CC4) | ungated, every mode | No key of its own, like `/compact` on the CLI brands. It works even with `chat.compaction.httpEnabled` off, which only turns off the automatic stages. |
+| `chat.handoff.enabled` (WS73-4, WS73-5, spec-mid-chat-agent-handoff AH12) | min lite | On by default. Seamless mid-chat agent handoff and collapsible handoff dividers keep switching models or brands predictable with no setup, so Lite gets it alongside Nimble and Advanced. |
+| `chat.handoff.mode` (WS73-4, WS73-5, spec-mid-chat-agent-handoff AH12) | `values: { lite: 'auto' }` | Defaults to `'auto'` everywhere. Lite pins `'auto'` so users do not have to choose between verbatim and summarized handoff modes; Nimble and Advanced expose `'verbatim'` and `'summary'` overrides. |
+| `chat.handoff.verbatimTokenBudget`, `chat.handoff.keepRecentTurns` (WS73-4, WS73-5) | ungated | Sub-settings of `chat.handoff.enabled` (and inert when handoff is off). |
+| `checks` panel (WS70-5, spec-checks-handback C9) | min lite (ungated) | No `panels.enabled.checks` flag. Checks run in every mode whenever `.kleron/checks.json` is present (including Lite via Kanban In Review and chat checks cards), and clicking any checks badge opens this panel instead of a Terminal tab (which is hidden in Lite). |
 
 Copy check: the WS24-4 steer derives its "features off" list from these tiers, so it matches by construction. The shared mode copy that the WS24-5 step and switch modal use now names Editor Mode and FAFO under Nimble.

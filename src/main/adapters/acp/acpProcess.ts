@@ -1,8 +1,7 @@
 /**
- * One ACP agent child process (`kiro-cli acp`, `agy acp`) and its NDJSON
- * stream: the generic plumbing every ACP client in Kleron shares. Brand
- * specifics (argv, sign-in, `_meta.*`) stay in each adapter. Electron-free so
- * the sessions and runners built on it stay reachable from vitest.
+ * Generic plumbing for one ACP agent child process and its NDJSON stream. Brand specifics (argv,
+ * sign-in, _meta.*) stay in each adapter. Electron-free so vitest can reach the sessions and
+ * runners built on it.
  */
 import { spawn } from '../../platform/process'
 import { Readable, Writable } from 'stream'
@@ -10,6 +9,11 @@ import { ndJsonStream, type Stream } from '@agentclientprotocol/sdk'
 import { resolveSpawnTarget } from '../../platform/executable'
 import { buildAgentSpawnEnv } from '../../platform/environment'
 import { killProcessGroup } from '../../platform/processTree'
+import {
+  wrapAgentSpawn,
+  type AgentContainmentRequest,
+  type AgentOomResult
+} from '../../platform/agentContainment'
 
 /** stdin EOF often doesn't exit the child, so SIGTERM after this, then SIGKILL. */
 const TERMINATE_GRACE_MS = 2000
@@ -20,6 +24,8 @@ export interface AcpExit {
   signal: string | null
   /** Set when the process could not be spawned at all (e.g. ENOENT). */
   spawnError?: string
+  /** Set when the agent's Linux systemd scope was OOM-killed (`Result=oom-kill`). */
+  oom?: AgentOomResult
 }
 
 export interface AcpProcess {
@@ -43,6 +49,8 @@ export interface AcpSpawnOptions {
   secrets?: string[]
   /** Extra install directories to resolve the command through (see `wellKnownExecutableDirs`). */
   extraDirs?: string[]
+  /** Optional containment metadata (role, sessionKey, gated) for Linux memory scopes. */
+  containment?: Pick<AgentContainmentRequest, 'role' | 'sessionKey' | 'gated'>
   onStderrLine: (line: string) => void
 }
 
@@ -80,7 +88,14 @@ export function spawnAcpProcess(opts: AcpSpawnOptions): AcpProcess {
     opts.args,
     opts.extraDirs?.length ? { extraDirs: opts.extraDirs } : undefined
   )
-  const proc = spawn(target.command, target.args, {
+  const wrapped = wrapAgentSpawn(target, {
+    role: opts.containment?.role ?? `acp-${opts.command}`,
+    ...(opts.containment?.sessionKey !== undefined && {
+      sessionKey: opts.containment.sessionKey
+    }),
+    ...(opts.containment?.gated !== undefined && { gated: opts.containment.gated })
+  })
+  const proc = spawn(wrapped.command, wrapped.args, {
     cwd: opts.cwd,
     env: spawnEnv(opts.env),
     stdio: ['pipe', 'pipe', 'pipe'],
@@ -111,24 +126,33 @@ export function spawnAcpProcess(opts: AcpSpawnOptions): AcpProcess {
     }
   })
 
+  let terminating: Promise<AcpExit> | null = null
   const exited = new Promise<AcpExit>((resolve) => {
-    proc.once('exit', (code, signal) => resolve({ code, signal }))
+    proc.once('exit', (code, signal) => {
+      if (wrapped.scope && !terminating && (signal || (code ?? 0) !== 0)) {
+        void wrapped.scope
+          .inspectExit({ code, signal })
+          .then((oom) => resolve(oom.oomKilled ? { code, signal, oom } : { code, signal }))
+          .catch(() => {
+            // scope inspection failed: report the raw exit code/signal
+            resolve({ code, signal })
+          })
+        return
+      }
+      resolve({ code, signal })
+    })
     proc.once('error', (err) => resolve({ code: null, signal: null, spawnError: err.message }))
   })
   // A dead child's stdin raises EPIPE on the next write; the exit path reports it.
   proc.stdin?.on('error', () => {})
 
-  let terminating: Promise<AcpExit> | null = null
   const terminate = (): Promise<AcpExit> => {
     if (terminating) return terminating
     proc.stdin?.end()
-    // Give the agent a brief stdin-EOF grace window to flush session state and
-    // exit cleanly (critical on Windows where `killProcessGroup` runs
-    // `taskkill /T /F` immediately). If it does not exit on EOF within
-    // TERMINATE_GRACE_MS, escalate to `killProcessGroup` (walking the process
-    // tree on Windows or signalling the process group on POSIX so spawned
-    // shells do not outlive the root), then SIGKILL at 2× grace. Timers are
-    // unref'd so escalation can never keep the main process alive during quit.
+    // Stdin EOF gives the agent a grace window to flush and exit, since on Windows
+    // killProcessGroup runs taskkill /T /F at once. After TERMINATE_GRACE_MS it escalates to
+    // killProcessGroup, then SIGKILL at 2x grace. Unref'd timers keep escalation from holding the
+    // process open during quit.
     const term = setTimeout(() => killProcessGroup(proc, 'SIGTERM'), TERMINATE_GRACE_MS)
     term.unref?.()
     const kill = setTimeout(() => killProcessGroup(proc, 'SIGKILL'), TERMINATE_GRACE_MS * 2)

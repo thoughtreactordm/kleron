@@ -1,27 +1,27 @@
 <template>
-  <!-- The job brief (U16): the prompt the attempt started on, folded away. -->
+  <!-- The job brief: the prompt the attempt started on, folded away. -->
   <div
     :data-message-id="msg.id"
     class="chat-msg-root py-1"
   >
     <UCollapsible v-model:open="open">
       <UButton
-        icon="i-lucide-file-text"
+        icon="i-tabler-file-text"
         color="neutral"
         variant="ghost"
         size="xs"
-        :trailing-icon="open ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'"
+        :trailing-icon="open ? 'i-tabler-chevron-up' : 'i-tabler-chevron-down'"
         class="text-muted"
       >
         <span>{{ label }}</span>
         <UBadge
           v-if="modelLine"
           :label="modelLine"
-          :icon="isSmartRouted ? 'i-lucide-sparkles' : 'i-lucide-cpu'"
+          :icon="isSmartRouted ? 'i-tabler-sparkles' : 'i-tabler-cpu'"
           color="neutral"
           variant="subtle"
           size="xs"
-          class="ml-1 font-mono"
+          class="ml-1"
         />
       </UButton>
       <template #content>
@@ -38,9 +38,8 @@
 
 <script setup lang="ts">
 /**
- * A squad job's brief (WS37-13, U16; mock `scripts/mocks/squad2` tab C): the
- * playbook, the card or message, and where a resumed attempt picks back up.
- * Collapsed by default, with a label naming what it carries.
+ * A squad job's brief: the playbook, the card or message, and where a resumed attempt picks back
+ * up. Collapsed by default, with a label naming what it carries.
  */
 import { computed, ref } from 'vue'
 import { formatJobModelLine } from '@shared/familiar/squad'

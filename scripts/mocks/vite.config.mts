@@ -7,6 +7,7 @@ import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import ui from '@nuxt/ui/vite'
 import { THEME_COLORS, PALETTE_COLOR_MAP } from '../../src/shared/uiColors.ts'
+import { NUXT_UI_ICONS } from '../nuxtUiOptions.ts'
 
 const repo = resolve(__dirname, '../..')
 const mock = process.env.MOCK ?? 'squad'
@@ -29,6 +30,7 @@ export default defineConfig({
       theme: { colors: THEME_COLORS },
       ui: {
         colors: { primary: 'amber', neutral: 'stone', ...PALETTE_COLOR_MAP },
+        icons: { ...NUXT_UI_ICONS },
         header: { slots: { title: 'text-md font-bold font-mono' } }
       }
     })

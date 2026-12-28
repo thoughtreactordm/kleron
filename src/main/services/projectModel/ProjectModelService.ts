@@ -1,12 +1,7 @@
 /**
- * ProjectModelService: the data widgets read for one PM root. It serves the
- * built-in, read-only types (the board's cards and the wiki's docs, see
- * builtins.ts) with filter, search, sort and paging, and turns board and wiki
- * changes into `ModelChange`s.
- *
- * Electron-free on purpose: the registry (`registry.ts`) wires it to the live
- * spaces, the kanban and wiki services and the window broadcast, so this
- * class runs under vitest.
+ * Electron-free so vitest can run it: `registry.ts` wires in the live spaces, kanban, wiki and
+ * broadcast. Serves the built-in read-only types with filter, search, sort and paging, and turns
+ * board and wiki changes into `ModelChange`s.
  */
 import type {
   BuiltinModelSource,

@@ -1,9 +1,8 @@
 <template>
   <UApp>
     <UTheme :ui="{}">
-      <!-- Spaced mode (S20): no Dockview here, so the shell carries the same
-           rules itself — canvas behind the titlebar, and the panel as one
-           outlined card inset by the gap, with no tab strip. -->
+      <!-- Spaced mode: no Dockview here, so the shell carries the same rules itself: canvas behind
+           the titlebar, and the panel as one outlined card inset by the gap, with no tab strip. -->
       <div class="popout-shell flex flex-col h-screen bg-default spaced:bg-canvas">
         <div
           class="popout-titlebar titlebar-inset h-[34px] bg-elevated select-none shrink-0 spaced:bg-canvas"
@@ -25,7 +24,7 @@
             >
               <IconButton
                 label="Dock back into the main window"
-                icon="i-lucide-arrow-left-to-line"
+                icon="i-tabler-arrow-bar-to-left"
                 size="xs"
                 variant="ghost"
                 color="neutral"
@@ -34,7 +33,7 @@
               />
               <IconButton
                 label="Close window"
-                icon="i-lucide-x"
+                icon="i-tabler-x"
                 size="xs"
                 variant="ghost"
                 color="neutral"
@@ -97,6 +96,7 @@ import GlobalTooltip from '../GlobalTooltip.vue'
 
 import ChatPanel from '../panels/ChatPanel.vue'
 import TerminalPanel from '../panels/TerminalPanel.vue'
+import ChecksPanel from '../panels/checks/ChecksPanel.vue'
 import { AgentsPanel, FileExplorerPanel, GitPanel } from './panelBody'
 import HistoryPanel from '../panels/HistoryPanel.vue'
 import EditorPanel from '../panels/EditorPanel.vue'
@@ -114,6 +114,7 @@ const PANEL_COMPONENTS: Record<string, Component> = {
   explorer: FileExplorerPanel,
   chat: ChatPanel,
   terminal: TerminalPanel,
+  checks: ChecksPanel,
   agents: AgentsPanel,
   git: GitPanel,
   history: HistoryPanel,

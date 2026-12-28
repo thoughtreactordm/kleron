@@ -1,8 +1,9 @@
-// The chat store's internal context: every module's API, merged by the facade (WS47-6).
-// Modules take it and never import each other, so stores/chat/* stays cycle-free.
+// The chat store's internal context: every module's API, merged by the facade. Modules take it
+// instead of importing each other, which keeps stores/chat/* cycle-free.
 
-import type { ChatMessage } from '../../types'
+import type { ChatMessage, ChatMessagePart } from '../../types'
 import type { AgentBrand } from '@shared/adapters/types'
+import type { Conversation } from '@shared/chatDb'
 import type { ConversationState, SessionEndReason } from './types'
 import type { createChatState } from './state'
 import type { createComposer } from './composer'
@@ -33,6 +34,8 @@ export interface LateBound {
     model?: string,
     brand?: AgentBrand
   ): string
+  /** Drop this bubble at completion if it shows nothing (a `/compact` turn). */
+  markCommandBubble(messageId: string): void
   completeAgentMessage(
     terminalId: string,
     sessionEnd?: boolean,
@@ -41,9 +44,22 @@ export interface LateBound {
   ): void
   persistMessage(conversationId: string, msg: ChatMessage): Promise<boolean>
   persistMessageUpdate(conversationId: string, msg: ChatMessage): Promise<boolean>
+  persistAfter(conversationId: string, msg: ChatMessage, afterId?: string): Promise<boolean>
+  persistUnfinished(
+    conversationId: string,
+    msg: ChatMessage,
+    parts: ChatMessagePart[],
+    fromPart: number
+  ): Promise<boolean>
   trackPersist<T>(id: string, p: Promise<T>): Promise<T>
   setClaudeSessionId(sessionId: string, terminalId?: string): void
+  advanceSyncWatermark(
+    convId: string,
+    brand: AgentBrand | undefined,
+    messageId: string | undefined
+  ): void
   loadConversations(): Promise<void>
+  hydrateConversation(conversationId: string, restored?: Conversation): Promise<void>
 }
 
 export type ChatStateApi = ReturnType<typeof createChatState>

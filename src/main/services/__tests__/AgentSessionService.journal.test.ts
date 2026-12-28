@@ -1,10 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { StreamEvent } from '../../../shared/streamEvents'
 
-// A reloaded renderer replays the active turn from main's TurnJournal. Stop
-// closes the turn's bubble, so the stopped turn must not be replayable. Claude
-// drops a stopped turn's closer when a newer message is sent before it ends,
-// so its entry is forgotten at interrupt. Other brands are left as they were.
+// Reloads replay the active turn from TurnJournal. Stop closes the turn's bubble, so a stopped
+// turn must not be replayable. Claude forgets a stopped turn's entry at interrupt, because it
+// drops that turn's closer when a newer message is sent first. Other brands are left alone.
 
 const listeners = vi.hoisted(() => [] as Array<(channel: string, args: unknown[]) => void>)
 vi.mock('../windowBroadcast', () => ({
@@ -26,6 +25,11 @@ const kiro = vi.hoisted(() => ({
 }))
 vi.mock('../ClaudeStreamSession', () => ({ claudeStreamSessionService: claude }))
 vi.mock('../../adapters/kiro/session', () => ({ kiroAcpSession: kiro }))
+vi.mock('../../adapters/codex/appServerSession', () => ({
+  CodexAppServerSession: function CodexAppServerSession() {
+    return {}
+  }
+}))
 vi.mock('../../adapters/codex/session', () => ({ codexExecSession: {} }))
 vi.mock('../../adapters/cursor/session', () => ({ cursorExecSession: {} }))
 vi.mock('../../adapters/http-agentic/session', () => ({ httpAgenticSession: {} }))
@@ -40,6 +44,27 @@ const publish = (events: StreamEvent[]): void => {
 }
 
 describe('AgentSessionService turn journal', () => {
+  it('adds only the live Codex prompt to reload snapshots without journaling it', async () => {
+    const prompt = event('agent:permission-request')
+    const pendingPermission = vi.fn(() => prompt as StreamEvent | undefined)
+    const service = new AgentSessionService({
+      ...claude,
+      pendingPermission,
+      sendUser: () => true,
+      setPermissionMode: () => true,
+      respondToPermission: () => false,
+      stop: vi.fn(),
+      stopAll: vi.fn(),
+      getSessionId: () => undefined
+    })
+    await service.start({ conversationId: 'conv', cwd: '/tmp', brand: 'openai' })
+    const start = event('turn:start')
+    publish([start, prompt])
+    expect(service.getActiveTurn('conv')?.events).toEqual([start, prompt])
+    pendingPermission.mockReturnValue(undefined)
+    expect(service.getActiveTurn('conv')?.events).toEqual([start])
+  })
+
   it('forgets a Claude conversation active turn on interrupt', async () => {
     const service = new AgentSessionService()
     await service.start({ conversationId: 'conv', cwd: '/tmp' })

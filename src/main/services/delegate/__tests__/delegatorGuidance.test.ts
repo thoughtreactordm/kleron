@@ -13,9 +13,8 @@ import {
 const WRITE_OPT_IN =
   "Pass needs: ['write'] when the delegate should author files; without it the delegate is read-only."
 
-// The exact strings ClaudeStreamSession.ts's DELEGATOR_GUIDANCE map carried
-// before this module existed — pasted verbatim, not reformatted, so a future
-// edit to delegatorGuidance.ts can't silently change what ships to Claude.
+// Verbatim copy of the guidance strings, so a later edit to delegatorGuidance.ts cannot silently
+// change what ships to Claude.
 const CLAUDE_ENCOURAGE =
   'This session has Kleron delegate tools (kleron_delegate, kleron_delegate_await). ' +
   'For read-and-digest work — reading, summarizing, extracting from, or searching large files, ' +

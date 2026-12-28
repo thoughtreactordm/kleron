@@ -15,10 +15,10 @@ export const PROSE_AI_LABELS: Record<ProseAiAction, string> = {
 }
 
 export const PROSE_AI_ICONS: Record<ProseAiAction, string> = {
-  rewrite: 'i-lucide-wand-sparkles',
-  expand: 'i-lucide-unfold-vertical',
-  summarize: 'i-lucide-list-collapse',
-  continue: 'i-lucide-pen-line'
+  rewrite: 'i-tabler-wand',
+  expand: 'i-tabler-arrows-vertical',
+  summarize: 'i-tabler-list-details',
+  continue: 'i-tabler-pencil'
 }
 
 /** Present participle for the running state, e.g. "Rewriting…". */
@@ -81,10 +81,9 @@ export function sectionRange(doc: PMNode, pos: number): { from: number; to: numb
 }
 
 /**
- * What `action` works on from the current selection. A selection is used as
- * is; a bare caret takes its whole paragraph (or other text block). Continue
- * writes after the caret's top-level block, from the section up to there.
- * Null when there is nothing to work on (an empty block, or a code block).
+ * What action works on, from the selection: a selection is used as is; a bare caret takes its
+ * whole paragraph or text block. Continue writes after the caret's top-level block, from the
+ * section up to there. Null when there is nothing to work on (empty block or code block).
  */
 export function proseAiTarget(
   state: EditorState,
@@ -135,9 +134,8 @@ export function proseAiRangeTarget(
 }
 
 /**
- * What `action` works on from the block menu, for the block at `pos`. On a
- * top-level heading it is the whole section: the body under the heading (the
- * heading itself stays), and Continue writes at the section's end. Any other
+ * What action works on from the block menu, for the block at pos. On a top-level heading it is the
+ * whole section under it (the heading stays), and Continue writes at the section's end. Any other
  * block is taken whole; Continue writes after its top-level block.
  */
 export function proseAiBlockTarget(

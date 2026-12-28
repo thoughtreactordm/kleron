@@ -1,4 +1,5 @@
-// familiar/retiredData.ts — drops what the retired Familiar v1 (WS31) left in
+// Drops the data the retired first Familiar engine left in userData/familiar.
+// Kept for one release window; delete this file and its call in index.ts after that.
 import { recordDiagnostic } from '../diagnostics/record'
 import { serializeError } from '@shared/diagnostics'
 import { app } from 'electron'

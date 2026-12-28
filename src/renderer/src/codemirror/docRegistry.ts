@@ -1,34 +1,7 @@
 /**
- * Document registry — single owner of file-backed editor documents.
- *
- * Why this exists
- * ---------------
- * This is the CodeMirror port of the previous engine's model registry, and it
- * keeps the same contract the store already relies on:
- *
- *   - **One document per absolute path.** A file opened twice resolves to the
- *     same `Text`, so an open buffer with unsaved edits is never clobbered by a
- *     second, staler `initialContent` seed ("unchanged cross-instance dedup").
- *   - **Reference counted lifetime.** The entry is created on first `acquire`
- *     and dropped when the last holder `release`s it. The store dedups tabs by
- *     path, so counts stay at 0/1 in practice, but the counter keeps us honest
- *     if a file is ever shown in two places.
- *   - **Language detection on first acquire**, from the path, unless the caller
- *     names one explicitly.
- *
- * What is deliberately different from the previous engine
- * -------------------------------------------------------
- * Its models were mutable, shared, and *were* the editing state, so two views
- * on one model stayed in sync for free. CodeMirror state is immutable and lives
- * in the view. The registry therefore holds the most recent doc snapshot, which
- * the owning view pushes back via `syncDoc` on every change. That is enough for
- * dedup, reopen-without-reload, and save flows; live multi-view sync of one file
- * is explicitly out of scope (see spec §6 — a file focuses its existing tab
- * rather than opening twice).
- *
- * The module is engine-agnostic apart from `Text`, which is a pure data
- * structure from `@codemirror/state` — no DOM, no Electron, so it unit-tests in
- * a plain node environment.
+ * One document per absolute path, refcounted, with language detected on first acquire. The
+ * registry holds the latest snapshot the owning view pushes via `syncDoc`, unlike the previous
+ * engine's shared models, so live sync between views of one file is out of scope.
  */
 
 import { Text } from '@codemirror/state'
@@ -102,7 +75,6 @@ export function getDocForPath(filepath: string): DocEntry | null {
   return entries.get(normalizePath(filepath)) ?? null
 }
 
-/** True when a document is currently registered for `filepath`. */
 export function hasDocForPath(filepath: string): boolean {
   return entries.has(normalizePath(filepath))
 }

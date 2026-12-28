@@ -5,10 +5,8 @@ import { useSettingsStore } from '../settings'
 import { useAgentConfig } from '../../composables/useAgentConfig'
 import type { AgentConfig } from '../../types'
 
-// ---------------------------------------------------------------------------
-// Lite chat bounds (WS24-9): FAFO, the effort ceiling and the Auto permission
-// mode resolve at the store, so every send path inherits them.
-// ---------------------------------------------------------------------------
+// Lite chat bounds: FAFO, the effort ceiling and the Auto permission mode resolve at the store, so
+// every send path inherits them.
 
 function catalogAgent(id: string): AgentConfig {
   const agent = useAgentConfig().getAgentById(id)
@@ -55,11 +53,11 @@ describe('chat bounds', () => {
     expect(chat.cyclePermissionMode()).toBe('default')
   })
 
-  it('Codex keeps Auto — its exec has no Default mode to fall back to', async () => {
+  it('Codex falls back to its sandboxed Default when Auto is not allowed (App Server)', async () => {
     chat.setComposerAgent('c1', catalogAgent('codex-gpt-5.4'))
     chat.setPermissionModeFor('c1', 'auto')
     await settings.set('chat.allowAutoPermission', false)
-    expect(chat.permissionModeFor('c1')).toBe('auto')
+    expect(chat.permissionModeFor('c1')).toBe('default')
   })
 
   it('clamps composer and card efforts to the ceiling', async () => {

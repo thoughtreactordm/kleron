@@ -1,25 +1,12 @@
 /**
- * Prettier formatting — string in, string out.
- *
- * Implementation notes:
- * - A file on disk formats in main with its own project's Prettier
- *   (`formatterPrettierFormat`), so the result matches the project's CLI and
- *   editors exactly: version, config, overrides, plugins and ignore files.
- * - A project with no Prettier installed, or a buffer with no path, formats
- *   here with Prettier's standalone (browser) build, on Prettier's own defaults
- *   plus the nearest plain config file main found.
- * - Each parser plugin is imported lazily so the heavy WASM / parse tables are
- *   only loaded once per session rather than at startup.
- * - Errors are logged and the source comes back unchanged, so a formatter
- *   failure never prevents saving.
+ * A file on disk formats in main with its project's own Prettier, so output matches its CLI.
+ * Without a project Prettier or a path, the standalone build uses Prettier defaults plus the
+ * nearest plain config. Failures log and return the source, so saving never fails.
  */
 
 import type { Options as PrettierOptions } from 'prettier'
 import * as prettierStandalone from 'prettier/standalone'
 
-// ── Language → Prettier parser mapping ────────────────────────────────────────
-
-/** Editor language IDs that we support via Prettier. */
 type SupportedLanguage =
   | 'typescript'
   | 'javascript'
@@ -49,14 +36,10 @@ const LANGUAGE_TO_PARSER: Record<SupportedLanguage, string> = {
 
 const SUPPORTED_LANGUAGES = Object.keys(LANGUAGE_TO_PARSER) as SupportedLanguage[]
 
-// ── Plugin loader (lazy, cached) ──────────────────────────────────────────────
-
 type PrettierPlugin = NonNullable<PrettierOptions['plugins']>[number]
 
-/** Stable module-path keys used for the plugin cache. */
 type PluginKey = 'estree' | 'babel' | 'typescript' | 'postcss' | 'html' | 'markdown' | 'yaml'
 
-/** Cached plugin instances keyed by stable plugin name. */
 const pluginCache = new Map<PluginKey, PrettierPlugin>()
 
 async function loadPlugin(key: PluginKey): Promise<PrettierPlugin> {
@@ -104,7 +87,6 @@ async function loadPluginsForParser(parser: string): Promise<PrettierPlugin[]> {
       keys.push('estree', 'typescript')
       break
     case 'json':
-      // JSON uses the Babel parser with the estree plugin
       keys.push('estree', 'babel')
       break
     case 'css':
@@ -127,8 +109,6 @@ async function loadPluginsForParser(parser: string): Promise<PrettierPlugin[]> {
 
   return Promise.all(keys.map(loadPlugin))
 }
-
-// ── Core format helper ────────────────────────────────────────────────────────
 
 /**
  * Format `source` using Prettier for the given language ID. Returns the

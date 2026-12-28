@@ -1,8 +1,8 @@
+import { SHELL_CHECKS_NUDGE } from '@shared/checks'
 import type { ContextCard } from '@shared/contextCards'
 import type { KanbanCard } from '@shared/kanban'
 import type { ChatMessagePart } from '../types/chat'
 
-/** Compact body excerpt for chips / transcript previews. */
 export function kanbanBodyExcerpt(body: string, max = 160): string {
   const collapsed = body.replace(/\s+/g, ' ').trim()
   if (!collapsed) return ''
@@ -28,10 +28,9 @@ function kanbanFieldLines(f: KanbanCardFields): string[] {
 }
 
 /**
- * The agent-facing text of a pinned kanban card: its fields and the FULL body.
- * `preview` holds only a one-line excerpt cut mid-sentence for the chip; sent as
- * the prompt, that fragment made a pin-only turn end mid-word, and Opus 5.5 has
- * "finished" such turns in the user's voice and acted on the request it invented.
+ * The agent-facing text of a pinned kanban card: its fields and the full body. Not `preview`, a
+ * one-line excerpt cut mid-sentence: sent as the prompt, Opus 5.5 finished such turns in the
+ * user's voice and acted on a request it invented.
  */
 export function kanbanCardPromptText(card: ContextCard): string {
   const meta = (card.source?.metadata ?? {}) as Record<string, unknown>
@@ -46,7 +45,8 @@ export function kanbanCardPromptText(card: ContextCard): string {
     workstreamId: typeof meta.workstreamId === 'string' ? meta.workstreamId : undefined
   })
   const body = typeof card.content === 'string' ? card.content.trim() : ''
-  return body ? `${fields.join('\n')}\n\n${body}` : fields.join('\n')
+  const text = body ? `${fields.join('\n')}\n\n${body}` : fields.join('\n')
+  return `${text}\n\n${SHELL_CHECKS_NUDGE}`
 }
 
 /**
@@ -91,7 +91,6 @@ export function buildKanbanContextCard(card: KanbanCard, columnTitle?: string): 
   }
 }
 
-/** Snapshot a pinned kanban context card into a transcript message part. */
 export function kanbanContextCardToPart(
   card: ContextCard
 ): Extract<ChatMessagePart, { type: 'kanban-card' }> | null {

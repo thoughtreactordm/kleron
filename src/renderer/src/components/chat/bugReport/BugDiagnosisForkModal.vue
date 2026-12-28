@@ -12,7 +12,7 @@
           class="flex items-center justify-center gap-2 py-6 text-sm text-muted"
         >
           <UIcon
-            name="i-lucide-loader-circle"
+            name="i-tabler-loader-2"
             class="size-4 animate-spin text-primary"
           />
           <span>Checking GitHub CLI auth and local Kleron checkout…</span>
@@ -23,7 +23,7 @@
             v-if="env && (!env.ghAuth.available || !env.ghAuth.authenticated)"
             color="error"
             variant="subtle"
-            icon="i-lucide-shield-alert"
+            icon="i-tabler-shield-exclamation"
             :title="
               env.ghAuth.available ? 'GitHub CLI not authenticated' : 'GitHub CLI (gh) not found'
             "
@@ -31,12 +31,12 @@
             :actions="[
               {
                 label: 'Copy gh auth login',
-                icon: 'i-lucide-copy',
+                icon: 'i-tabler-copy',
                 onClick: () => void copyGhLoginCommand()
               },
               {
                 label: 'Re-check',
-                icon: 'i-lucide-refresh-cw',
+                icon: 'i-tabler-refresh',
                 onClick: () => void inspectEnvironment(false)
               }
             ]"
@@ -46,7 +46,7 @@
             v-else-if="env?.ghAuth.authenticated"
             color="success"
             variant="subtle"
-            icon="i-lucide-check-circle"
+            icon="i-tabler-circle-check"
             :title="
               env.ghAuth.login
                 ? `GitHub CLI authenticated as @${env.ghAuth.login}`
@@ -96,7 +96,7 @@
               v-if="willReuseLocalRepo"
               color="info"
               variant="subtle"
-              icon="i-lucide-git-branch"
+              icon="i-tabler-git-branch"
               title="Will create an isolated git worktree"
               :description="`Branch ${plannedBranch} at ${plannedPath}. Your main checkout stays untouched.`"
             />
@@ -105,7 +105,7 @@
               v-else
               color="warning"
               variant="subtle"
-              icon="i-lucide-hard-drive"
+              icon="i-tabler-disc"
               title="Will fork & clone Kleron to disk"
               :description="`Runs gh repo fork ${env.upstreamRepo} --clone into ${plannedPath} on branch ${plannedBranch}. Cloning and running checks can use ~500 MB–1.5 GB of disk space.`"
             />
@@ -115,7 +115,7 @@
             >
               <div class="flex items-center gap-1.5 font-medium text-default">
                 <UIcon
-                  name="i-lucide-folder-git-2"
+                  name="i-tabler-folder-root"
                   class="size-3.5 shrink-0 text-primary"
                 />
                 <span>Workspace path</span>
@@ -150,7 +150,7 @@
         <UButton
           color="primary"
           size="sm"
-          icon="i-lucide-git-fork"
+          icon="i-tabler-git-fork"
           :label="preparing ? 'Preparing workspace…' : 'Create Workspace & Start Session'"
           :loading="preparing"
           :disabled="!canSubmit"
@@ -246,7 +246,7 @@ async function copyGhLoginCommand(): Promise<void> {
     toast.add({
       title: 'Copied command',
       description: 'Run `gh auth login` in your terminal, then click Re-check.',
-      icon: 'i-lucide-check'
+      icon: 'i-tabler-check'
     })
   }
 }
@@ -270,7 +270,7 @@ async function inspectEnvironment(notifyMissingAuth: boolean): Promise<void> {
         actions: [
           {
             label: 'Copy gh auth login',
-            icon: 'i-lucide-copy',
+            icon: 'i-tabler-copy',
             onClick: () => void copyGhLoginCommand()
           }
         ]
@@ -370,7 +370,7 @@ async function confirmAndStart(): Promise<void> {
     toast.add({
       title: `Diagnosis workspace ready (#${handle.issueNumber})`,
       description: `Branch ${handle.branch} at ${handle.workspacePath}`,
-      icon: 'i-lucide-git-branch'
+      icon: 'i-tabler-git-branch'
     })
 
     void sendMessage(convId, queued).catch((error: unknown) => {
@@ -388,7 +388,7 @@ async function confirmAndStart(): Promise<void> {
             actions: [
               {
                 label: 'Copy gh auth login',
-                icon: 'i-lucide-copy',
+                icon: 'i-tabler-copy',
                 onClick: () => void copyGhLoginCommand()
               }
             ]

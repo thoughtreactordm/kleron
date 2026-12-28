@@ -136,9 +136,21 @@ const badges = computed(() => {
     } else if (ref.type === 'branch') {
       all.push({ key, label: ref.name, color: 'neutral', variant: 'outline', laneDot: true })
     } else if (ref.type === 'remote') {
-      all.push({ key, label: ref.name, color: 'neutral', variant: 'soft', icon: 'i-lucide-cloud' })
+      all.push({
+        key,
+        label: ref.name,
+        color: 'neutral',
+        variant: 'soft',
+        icon: 'i-tabler-cloud'
+      })
     } else {
-      all.push({ key, label: ref.name, color: 'warning', variant: 'subtle', icon: 'i-lucide-tag' })
+      all.push({
+        key,
+        label: ref.name,
+        color: 'warning',
+        variant: 'subtle',
+        icon: 'i-tabler-tag'
+      })
     }
   })
   return {

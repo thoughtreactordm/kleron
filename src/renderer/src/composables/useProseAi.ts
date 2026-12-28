@@ -1,13 +1,6 @@
-// ---------------------------------------------------------------------------
-// Inline AI actions for Prose (WS27-14, spec D15)
-// ---------------------------------------------------------------------------
-// Rewrite, Expand, Summarize and Continue run as delegate jobs, smart-routed
-// as writing work. Each tab holds at most one suggestion, and it never touches
-// the doc while it is pending: the target range is marked with a decoration
-// and the answer shows in a widget after it. So autosave can't write
-// suggestion text, and Reject leaves the file byte-for-byte as it was. Accept
-// replaces the range in one undoable step.
-// ---------------------------------------------------------------------------
+// Inline AI actions for Prose, run as delegate jobs. A tab holds one suggestion that never touches
+// the doc while pending; the range is decorated and the answer shows in a widget, so autosave
+// cannot write it and Reject leaves the file unchanged.
 
 import { reactive } from 'vue'
 import { Extension, type Editor, type JSONContent } from '@tiptap/core'
@@ -44,9 +37,7 @@ export interface ProseAiSuggestion {
   el: HTMLElement
 }
 
-/** tabId → its suggestion. */
 const suggestions = reactive(new Map<string, ProseAiSuggestion>())
-/** tabId → the WYSIWYG editor the suggestion lives in. */
 const editors = new Map<string, Editor>()
 let runs = 0
 
@@ -92,9 +83,9 @@ export function proseAiSuggestion(tabId: string): ProseAiSuggestion | undefined 
 }
 
 /**
- * Run `action` on the editor's selection (or the caret's block), or with
- * `blockPos`, on the block menu's block: a heading's whole section, or the
- * block itself. Replaces any suggestion the tab already has.
+ * Runs `action` on the selection or the caret's block, or on the block at `blockPos` from the
+ * block menu (a heading's whole section, or the block itself). Replaces any suggestion the tab
+ * already has.
  */
 export function startProseAi(
   tabId: string,
@@ -169,11 +160,11 @@ async function execute(tabId: string, run: number): Promise<void> {
         ? [
             {
               label: 'Open settings',
-              icon: 'i-lucide-settings',
+              icon: 'i-tabler-settings',
               onClick: () => openSettingsAt({ query: 'agents.delegator.defaultDelegate' })
             }
           ]
-        : [{ label: 'Retry', icon: 'i-lucide-rotate-ccw', onClick: () => retryProseAi(tabId) }]
+        : [{ label: 'Retry', icon: 'i-tabler-rotate', onClick: () => retryProseAi(tabId) }]
     })
   }
 
@@ -233,7 +224,6 @@ function redraw(tabId: string): void {
   if (editor) dispatch(editor, { redraw: true })
 }
 
-/** Drop the tab's suggestion, cancelling its job if it is still running. */
 function discard(tabId: string): void {
   const suggestion = suggestions.get(tabId)
   if (!suggestion) return
@@ -307,10 +297,9 @@ export function acceptProseAi(tabId: string): void {
 }
 
 /**
- * The suggestion plugin for one tab's editor: the target range keeps its place
- * through edits, is marked while pending, and carries the widget at its end.
- * Escape cancels or rejects; Mod-Enter accepts. If the range itself is deleted
- * (or the doc reloads), the suggestion goes with it.
+ * The suggestion plugin for one tab's editor. The target range keeps its place through edits and
+ * carries the widget at its end. Escape cancels or rejects, Mod-Enter accepts, and deleting the
+ * range or a doc reload drops the suggestion.
  */
 export function proseAiExtension(tabId: string): Extension {
   return Extension.create({

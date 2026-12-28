@@ -1,12 +1,11 @@
 <template>
   <div class="space-y-4">
-    <!-- Search + actions bar -->
     <div class="flex flex-wrap items-center gap-2">
       <UInput
         v-model="search"
         aria-label="Search shortcuts"
         placeholder="Search by action, scope, or binding..."
-        icon="i-lucide-search"
+        icon="i-tabler-search"
         class="min-w-56 flex-1"
       />
 
@@ -15,7 +14,7 @@
         size="sm"
         :color="conflictFilter ? 'warning' : 'neutral'"
         :variant="conflictFilter ? 'soft' : 'outline'"
-        icon="i-lucide-alert-triangle"
+        icon="i-tabler-alert-triangle"
         :label="
           conflictFilter
             ? 'Clear conflict filter'
@@ -28,21 +27,20 @@
         size="sm"
         color="neutral"
         variant="outline"
-        icon="i-lucide-rotate-ccw"
+        icon="i-tabler-rotate"
         label="Reset to platform defaults"
         :disabled="overriddenCount === 0"
         @click="resetAllOpen = true"
       />
     </div>
 
-    <!-- Active conflict filter banner -->
     <div
       v-if="conflictFilter"
       class="flex flex-wrap items-center justify-between gap-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs"
     >
       <div class="flex flex-wrap items-center gap-2 text-default">
         <UIcon
-          name="i-lucide-alert-triangle"
+          name="i-tabler-alert-triangle"
           class="size-4 shrink-0 text-warning"
         />
         <span v-if="conflictFilter.kind === 'binding'">
@@ -106,7 +104,7 @@
           <button
             v-if="row.original.conflicts.length > 0"
             type="button"
-            class="inline-flex cursor-pointer items-center focus-visible:outline-2 focus-visible:outline-primary rounded"
+            class="inline-flex cursor-pointer items-center focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-primary rounded"
             :aria-label="`Filter conflicting bindings for ${row.original.label}`"
             @click="filterByConflict(row.original)"
           >
@@ -114,7 +112,7 @@
               color="warning"
               variant="subtle"
               size="sm"
-              icon="i-lucide-alert-triangle"
+              icon="i-tabler-alert-triangle"
               :label="conflictBadgeLabel(row.original.conflicts)"
             />
           </button>
@@ -124,7 +122,7 @@
           >
             <button
               type="button"
-              class="inline-flex cursor-pointer items-center focus-visible:outline-2 focus-visible:outline-primary rounded"
+              class="inline-flex cursor-pointer items-center focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-primary rounded"
               :aria-label="`Filter shadowed binding for ${row.original.label}`"
               @click="filterByShadow(row.original)"
             >
@@ -132,7 +130,7 @@
                 color="info"
                 variant="subtle"
                 size="sm"
-                icon="i-lucide-layers"
+                icon="i-tabler-stack-2"
                 :label="`Shadowed by ${actionLabel(row.original.shadowedBy[0])}`"
               />
             </button>
@@ -161,11 +159,7 @@
             </span>
             <span>…</span>
           </template>
-          <span
-            v-else
-            class="font-mono"
-            >Press key combination…</span
-          >
+          <span v-else>Press key combination…</span>
         </span>
         <UButton
           v-else
@@ -194,7 +188,7 @@
           </span>
           <span
             v-else
-            class="font-mono italic opacity-40"
+            class="italic opacity-40"
             >unbound</span
           >
         </UButton>
@@ -233,7 +227,7 @@
           text="Reset to platform default"
         >
           <UButton
-            icon="i-lucide-rotate-ccw"
+            icon="i-tabler-rotate"
             size="xs"
             variant="ghost"
             color="neutral"
@@ -244,7 +238,6 @@
       </template>
     </UTable>
 
-    <!-- Conflict confirmation modal (when recording a colliding binding) -->
     <UModal
       v-model:open="conflictOpen"
       title="Binding conflict"
@@ -254,7 +247,7 @@
       <template #body>
         <div class="flex items-start gap-3">
           <UIcon
-            name="i-lucide-alert-triangle"
+            name="i-tabler-alert-triangle"
             class="size-5 shrink-0 text-warning mt-0.5"
           />
           <div class="space-y-2 text-sm">
@@ -308,7 +301,6 @@
       </template>
     </UModal>
 
-    <!-- Reset all confirmation modal -->
     <UModal
       v-model:open="resetAllOpen"
       title="Reset to platform defaults?"
@@ -316,7 +308,7 @@
       <template #body>
         <div class="flex items-start gap-3">
           <UIcon
-            name="i-lucide-rotate-ccw"
+            name="i-tabler-rotate"
             class="size-5 shrink-0 text-warning mt-0.5"
           />
           <p class="text-sm text-default">
@@ -374,9 +366,6 @@ const platformLabel = computed(() => {
   return 'Linux'
 })
 
-// ── Label utilities ────────────────────────────────────────────────────────
-
-/** Convert a camelCase identifier segment to Title Case words. */
 function camelToWords(str: string): string {
   return str
     .replace(/([A-Z])/g, ' $1')
@@ -385,7 +374,6 @@ function camelToWords(str: string): string {
     .replace(/\b\w/g, (c) => c.toUpperCase())
 }
 
-/** Derive a human-readable label from an action ID. */
 function actionLabel(action: string): string {
   const dot = action.indexOf('.')
   if (dot === -1) return camelToWords(action)
@@ -398,8 +386,6 @@ function conflictBadgeLabel(conflicts: ShortcutAction[]): string {
   if (conflicts.length === 1) return `Conflict · ${actionLabel(conflicts[0])}`
   return `${conflicts.length} conflicts`
 }
-
-// ── Row data & same-scope conflict detection ───────────────────────────────
 
 const actions = Object.keys(SHORTCUT_DEFAULTS) as ShortcutAction[]
 
@@ -496,8 +482,6 @@ const columns: TableColumn<ShortcutRow>[] = [
   { id: 'reset', header: '', meta: { class: { th: 'w-10' } } }
 ]
 
-// ── Search & conflict filter ───────────────────────────────────────────────
-
 type ConflictFilter =
   | { kind: 'all' }
   | { kind: 'binding'; scope: ShortcutScope; binding: string }
@@ -561,7 +545,7 @@ const filteredRows = computed(() => {
   )
 })
 
-// ── Key recording (supports single, raw_ctrl, Option dead keys, and chords) ─
+// Key recording supports single, raw_ctrl, Option dead keys, and chords.
 
 const recording = ref<ShortcutAction | null>(null)
 const chordFirstKey = ref<string | null>(null)
@@ -646,8 +630,6 @@ function saveOverride(action: ShortcutAction, binding: string): void {
   settingsStore.set('shortcuts', overrides)
 }
 
-// ── Reset (single row & reset all to platform defaults) ────────────────────
-
 const resetAllOpen = ref(false)
 
 function resetShortcut(action: ShortcutAction): void {
@@ -661,8 +643,6 @@ function confirmResetAll(): void {
   resetAllOpen.value = false
   conflictFilter.value = null
 }
-
-// ── Conflict dialog ────────────────────────────────────────────────────────
 
 const conflictOpen = ref(false)
 const pendingBinding = ref<{
@@ -686,8 +666,6 @@ function confirmConflict(): void {
   conflictOpen.value = false
   pendingBinding.value = null
 }
-
-// ── Cleanup ────────────────────────────────────────────────────────────────
 
 onUnmounted(() => {
   document.removeEventListener('keydown', onKeyDown, { capture: true })

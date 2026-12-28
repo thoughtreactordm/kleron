@@ -36,6 +36,8 @@ import {
 import { withSystemAccent } from '@shared/theme/systemAccent'
 import { notifyError } from '@renderer/utils/notifyError'
 import { applyTheme } from '@renderer/theme/applyTheme'
+import { applyCustomCss, CUSTOM_CSS_KEYS } from '@renderer/theme/customCss'
+import { applyPolish, POLISH_GLASS_KEYS, POLISH_KEYS } from '@renderer/theme/polish'
 import { hairlinePx } from '@renderer/composables/useTabJoin'
 
 /** Desktop palette snapshot shared by theme application and the Appearance control. */
@@ -60,8 +62,6 @@ export const currentTheme = shallowRef<SelectedTheme>(
   selectTheme({ themeId: DEFAULT_THEME_ID, mode: 'dark' })
 )
 
-// ── xterm Terminal registry ────────────────────────────────────────────────
-
 interface RegistryEntry {
   term: Terminal
   refit?: () => void
@@ -81,13 +81,9 @@ export function getTerminalInstance(id: string): Terminal | null {
   return _terminalRegistry.get(id)?.term ?? null
 }
 
-// ── xterm theme builder ────────────────────────────────────────────────────
-
 /**
- * Build an xterm ITheme from the resolved theme and merge in the requested
- * ANSI palette preset. The chrome is the same `surface.base` / `text.base` the
- * editor and the panels use, so the terminal and the tab around it read as one
- * surface in every theme.
+ * The chrome uses the same `surface.base` and `text.base` as the editor and panels, so the
+ * terminal and the tab around it read as one surface in every theme.
  */
 export function buildXtermTheme(theme: SelectedTheme, paletteId: string): ITheme {
   const isLight = theme.mode === 'light'
@@ -106,9 +102,6 @@ export function buildXtermTheme(theme: SelectedTheme, paletteId: string): ITheme
   }
 }
 
-// ── CodeMirror sync ───────────────────────────────────────────────────────
-
-/** The syntax-palette variant for the theme currently painted. */
 function currentVariant(): ThemeVariant {
   const settings = useSettingsStore()
   return resolveVariant(currentTheme.value.mode, settings.get('theme.darkSurface'))
@@ -118,13 +111,9 @@ function currentVariant(): ThemeVariant {
 let lastEditorThemeKey = ''
 
 /**
- * Push the derived theme to every live CodeMirror view, then to Shiki and
- * markdown so inline previews match. All three read the same resolved tokens
- * and the same curated syntax palette, so "the editor and the chat block
- * agree" is structural rather than something we maintain by hand.
- *
- * Deduplicated because `syncMarkdownTheme` re-registers a markdown-it plugin
- * each time it runs.
+ * Push the derived theme to every live CodeMirror view, then to Shiki and markdown so inline
+ * previews match. Deduplicated because `syncMarkdownTheme` re-registers a markdown-it plugin each
+ * time it runs.
  */
 async function syncEditorTheme(): Promise<void> {
   const settings = useSettingsStore()
@@ -145,8 +134,6 @@ async function syncEditorTheme(): Promise<void> {
   publishShikiTheme(shikiTheme)
 }
 
-// ── xterm sync ────────────────────────────────────────────────────────────
-
 export function currentXtermTheme(): ITheme {
   const settings = useSettingsStore()
   return buildXtermTheme(currentTheme.value, settings.get('appearance.terminalAnsiPalette'))
@@ -163,8 +150,6 @@ export function syncXtermTheme(): void {
   }
 }
 
-// ── Titlebar overlay color ────────────────────────────────────────────────
-
 /** Paint the Electron titlebar overlay from the same resolved surface as the header. */
 function applyTitleBarOverlay(): void {
   const chrome = windowChrome(currentTheme.value.resolved)
@@ -179,19 +164,10 @@ function cacheColorModePreference(preference: string): void {
   }
 }
 
-// ── Composable ────────────────────────────────────────────────────────────
-
 /**
- * Central theme orchestrator. Call once per window (App.vue, PopoutShell).
- *
- * Ownership is split rather than taken. VueUse owns the `dark`/`light` class
- * and the system query; `appearance.colorMode` owns persistence; the token
- * layer owns which colours a mode resolves to. From the theme inputs — mode,
- * `theme.name`, `theme.darkSurface`, `theme.overrides` and the OS
- * reduced-motion preference — this resolves one theme and pushes it to:
- *   1. CSS custom properties (`applyTheme` → `bridge.css` → Nuxt UI / Tailwind)
- *   2. The Electron titlebar overlay
- *   3. CodeMirror (plus Shiki/markdown previews) and xterm
+ * Call once per window. VueUse owns the `dark`/`light` class, `appearance.colorMode` owns
+ * persistence, and the token layer owns which colours a mode resolves to. The resolved theme is
+ * pushed to CSS variables, the titlebar overlay, CodeMirror and xterm.
  */
 export function useThemeSync(): void {
   const settings = useSettingsStore()
@@ -271,12 +247,9 @@ export function useThemeSync(): void {
   const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)')
 
   /*
-   * Everything outside the CSS variables follows on a throttle: the titlebar
-   * IPC, CodeMirror plus Shiki and markdown re-registration, and xterm with a
-   * refit. The leading call keeps a theme switch instant. During a colour
-   * drag, the window repaints every frame through the variables, and these
-   * catch up a few times a second plus once when the drag stops. Rebuilding
-   * them on every pointer move was most of the picker's lag.
+   * Titlebar, CodeMirror, Shiki, markdown and xterm update on a 150 ms throttle, with a leading
+   * call so theme switches stay instant. Rebuilding them on every pointer move during a colour
+   * drag was most of the picker's lag.
    */
   const syncDependents = useThrottleFn(
     () => {
@@ -311,7 +284,26 @@ export function useThemeSync(): void {
     void syncDependents()
   }
 
-  // ── Color mode (system / light / dark) ──────────────────────────────────
+  watch(
+    () => ({
+      depth: settings.get(POLISH_KEYS.depth),
+      sheen: settings.get(POLISH_KEYS.sheen),
+      glass: settings.get(POLISH_KEYS.glass),
+      glassCanvas: settings.get(POLISH_GLASS_KEYS.canvas),
+      glassCanvasOpacity: settings.get(POLISH_GLASS_KEYS.canvasOpacity)
+    }),
+    (flags) => applyPolish(flags),
+    { immediate: true }
+  )
+
+  // Custom CSS override layer: injected last in <head>, after base tokens and polish.css, and
+  // cleared immediately when `theme.customCssEnabled` is toggled off.
+  watch(
+    () => [settings.get(CUSTOM_CSS_KEYS.enabled), settings.get(CUSTOM_CSS_KEYS.css)] as const,
+    ([enabled, css]) => applyCustomCss(enabled, css),
+    { immediate: true }
+  )
+
   watch(
     () => settings.get('appearance.colorMode'),
     (preference) => {
@@ -333,11 +325,8 @@ export function useThemeSync(): void {
     { immediate: true }
   )
 
-  // ── Color mode class observer ──────────────────────────────────────────
-  //
-  // VueUse writes `dark`/`light` on `<html>` (including when the OS flips
-  // under `system`). Observing the class keeps the resolved mode in lockstep
-  // with what Nuxt UI is actually rendering.
+  // VueUse writes `dark`/`light` on `<html>`, including when the OS flips under `system`.
+  // Observing the class keeps the resolved mode in lockstep with what Nuxt UI renders.
   const colorModeObserver = new MutationObserver(() => {
     const mode = isLightColorMode() ? 'light' : 'dark'
     if (resolvedColorMode.value !== mode) resolvedColorMode.value = mode
@@ -348,10 +337,8 @@ export function useThemeSync(): void {
   })
   onScopeDispose(() => colorModeObserver.disconnect())
 
-  // ── The theme ───────────────────────────────────────────────────────────
-  //
-  // Live preview is this and nothing else: every input is reactive, so writing
-  // an override repaints on the next tick. There is no apply step.
+  // Live preview: every input is reactive, so writing an override repaints on the next tick. There
+  // is no apply step.
   watch(
     () => [
       resolvedColorMode.value,
@@ -369,7 +356,6 @@ export function useThemeSync(): void {
     { immediate: true, deep: true }
   )
 
-  // ── Editor syntax palette / terminal ANSI palette ───────────────────────
   watch(
     () => settings.get('editor.syntaxPalette'),
     () => void syncEditorTheme()
@@ -380,15 +366,9 @@ export function useThemeSync(): void {
     () => syncXtermTheme()
   )
 
-  // ── Device hairline ─────────────────────────────────────────────────────
-  //
-  // `--kleron-hairline` is one rendered border stroke in CSS px (`hairlinePx`):
-  // 1px at 100%/200%, 0.8px at 125%, 0.667px at 150%. Chromium snaps border
-  // widths to whole device pixels but not offsets, so the tab chrome's
-  // translates, insets and margins use this unit to land on the borders they
-  // cover at fractional OS scales and UI Scale zoom steps. Rounded up at the
-  // fourth decimal so a doubled hairline used as a border width (0.6666… × 2 at
-  // 150%) cannot land a hair under two device pixels and floor to one.
+  // `--kleron-hairline` is one rendered border stroke in CSS px. Chromium snaps border widths to
+  // device pixels but not offsets, so tab offsets use it to land on borders at fractional scales.
+  // Rounded up at the fourth decimal so a doubled hairline cannot floor to one device pixel.
   const { pixelRatio } = useDevicePixelRatio()
   watch(
     pixelRatio,

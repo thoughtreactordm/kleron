@@ -1,7 +1,8 @@
 <template>
-  <!-- A space's peek (spec-hub H7, H17): the strip's tiles and the Hub's live
-       cards. The default slot is the trigger, as PeekPopover's. -->
+  <!-- A space's peek: the strip's tiles and the Hub's live cards. The default slot is the trigger,
+       as PeekPopover's. -->
   <PeekPopover
+    ref="popover"
     :disabled="disabled"
     @peek="onPeek"
   >
@@ -15,16 +16,17 @@
         :current="current"
         :here="here"
         :hint="hint"
-        @open="emit('open')"
+        @open="onOpen"
         @toggle-pin="emit('toggle-pin')"
-        @suspend="emit('suspend')"
-        @close="emit('close')"
+        @suspend="onSuspend"
+        @close="onClose"
       />
     </template>
   </PeekPopover>
 </template>
 
 <script setup lang="ts">
+import { ref } from 'vue'
 import PeekPopover from './PeekPopover.vue'
 import SpacePeek from './SpacePeek.vue'
 import { peekBoard, type StripSpace } from '@renderer/composables/useSpacesStrip'
@@ -46,6 +48,23 @@ const emit = defineEmits<{
   suspend: []
   close: []
 }>()
+
+const popover = ref<InstanceType<typeof PeekPopover> | null>(null)
+
+function onOpen(): void {
+  popover.value?.dismiss()
+  emit('open')
+}
+
+function onSuspend(): void {
+  popover.value?.dismiss()
+  emit('suspend')
+}
+
+function onClose(): void {
+  popover.value?.dismiss()
+  emit('close')
+}
 
 function onPeek(value: boolean): void {
   emit('peek', value)

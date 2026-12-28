@@ -9,7 +9,6 @@ import { widgetIdFromMcpServerName, widgetMcpAttribution } from '../../../shared
 export const FILE_EDIT_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit'])
 export const SHELL_CMD_TOOLS = new Set(['Bash'])
 
-/** The event a call of tool `name` is shown as. */
 export function toolEventType(name: string): StreamEventType {
   return FILE_EDIT_TOOLS.has(name)
     ? 'agent:file-edit'
@@ -104,7 +103,10 @@ function formatBuiltinTool(name: string, input: ToolInput, summary: string): str
       return desc ? `Agent: ${clipText(desc, 60)}` : summary || 'Agent'
     }
     case 'TodoWrite':
+    case 'update_steps':
       return summary || 'Update steps'
+    case 'update_plan':
+      return summary || 'Update plan'
     default:
       return undefined
   }
@@ -112,7 +114,6 @@ function formatBuiltinTool(name: string, input: ToolInput, summary: string): str
 
 /** The chat line for each Kleron MCP tool, by its name after `kleron_`. */
 const KLERON_TOOL_LABELS: Record<string, (input: ToolInput) => string> = {
-  // Parity / chat tools
   ask_user: (i) => {
     const qs = Array.isArray(i.questions) ? i.questions : []
     const first = qs[0] as { question?: unknown } | undefined
@@ -132,13 +133,12 @@ const KLERON_TOOL_LABELS: Record<string, (input: ToolInput) => string> = {
   propose_plan: (i) => (str(i.title) ? `Propose plan: ${str(i.title)}` : 'Propose plan'),
   report_progress: (i) => str(i.message).slice(0, 80) || 'Progress',
   chat_search: (i) => `Search chats: ${clipText(str(i.query), 40) || '?'}`,
-  // Workspace / project / settings
+  chat_peek: (i) => (str(i.action) === 'read' ? 'Peek at related chat' : 'List related chats'),
   open_project: (i) =>
     str(i.projectPath) ? `Open project: ${str(i.projectPath)}` : 'Open project',
   create_project: (i) => `Create project: ${str(i.name) || 'untitled'}`,
   change_settings: () => 'Change settings',
   workspace_info: () => 'Workspace info',
-  // Kanban & workstreams
   kanban_create_card: (i) => `Create card: ${str(i.title) || 'untitled'}`,
   kanban_delete_card: () => 'Delete card',
   kanban_get_board: () => 'Get board',
@@ -164,14 +164,12 @@ const KLERON_TOOL_LABELS: Record<string, (input: ToolInput) => string> = {
   workstream_create: (i) => `Create workstream: ${str(i.name) || '?'}`,
   workstream_list: () => 'List workstreams',
   workstream_update: (i) => `Update workstream: ${str(i.tag) || '?'}`,
-  // Wiki
   wiki_create: (i) => `Create doc: ${str(i.title) || 'untitled'}`,
   wiki_list: () => 'List docs',
   wiki_read: (i) => `Read doc: ${str(i.name) || '?'}`,
   wiki_search: (i) => `Search: ${str(i.query).slice(0, 40) || '?'}`,
   wiki_update: (i) => `Update doc: ${str(i.name) || '?'}`,
   open_doc: (i) => `Open doc: ${str(i.path) || '?'}`,
-  // Preview
   preview_start: () => 'Start preview',
   preview_status: () => 'Preview status',
   preview_stop: () => 'Stop preview',
@@ -203,17 +201,14 @@ const KLERON_TOOL_LABELS: Record<string, (input: ToolInput) => string> = {
   preview_hover: (i) =>
     str(i.selector) ? `Hover preview: ${clipText(str(i.selector), 40)}` : 'Hover preview',
   preview_scroll: () => 'Scroll preview',
-  // Artifacts & widgets
   create_artifact: (i) => `Create artifact: ${str(i.title) || 'untitled'}`,
   screenshot_artifact: (i) =>
     str(i.id) ? `Screenshot artifact: ${str(i.id)}` : 'Screenshot artifact',
   widget_reload: (i) => (str(i.id) ? `Reload widget: ${str(i.id)}` : 'Reload widget'),
   widget_logs: (i) => (str(i.id) ? `Widget logs: ${str(i.id)}` : 'Widget logs'),
-  // Hub
   spaces_list: () => 'List spaces',
   space_dispatch: (i) => `Dispatch to ${str(i.space) || 'space'}`,
   space_result: () => 'Space result',
-  // Squad
   squad_ask: (i) => (str(i.kind) ? `Squad ask (${str(i.kind)})` : 'Squad ask'),
   squad_file_card: (i) => `File squad card: ${str(i.title) || 'untitled'}`,
   squad_remember: (i) =>
@@ -222,7 +217,6 @@ const KLERON_TOOL_LABELS: Record<string, (input: ToolInput) => string> = {
   squad_start_job: () => 'Start squad job',
   squad_message: (i) =>
     str(i.text) ? `Squad message: ${clipText(str(i.text), 50)}` : 'Squad message',
-  // Delegator
   delegate: (i) => {
     const head = str(i.prompt).slice(0, 60)
     return `Delegate: ${head || 'subtask'}${head && str(i.prompt).length > 60 ? '…' : ''}`
@@ -241,10 +235,9 @@ export function formatKleronTool(name: string, input?: ToolInput): string {
 }
 
 /**
- * Plain text from an Anthropic `tool_result` content field: a bare string, or
- * an array of content blocks (text blocks joined in order, other block types
- * dropped). Shared by the top-level `tool_result` and child tool_results
- * nested in `user` messages.
+ * Plain text from a `tool_result` content field: a bare string, or text blocks joined in order,
+ * other block types dropped. Shared by the top-level `tool_result` and child tool_results nested
+ * in user messages.
  */
 export function extractTextContent(raw: unknown): string {
   if (typeof raw === 'string') return raw
@@ -273,9 +266,9 @@ export interface ImageToolUseResult {
 }
 
 /**
- * One-line stand-in for an image tool_result, e.g. "Image: 2560×1640 PNG,
- * 244 KB (sent to the model at 2000×1281)". The base64 itself never leaves the
- * parser. Returns '' when the result carries no image.
+ * One-line stand-in for an image `tool_result`, e.g. 'Image: 2560×1640 PNG, 244 KB (sent to the
+ * model at 2000×1281)'. The base64 never leaves the parser. Returns an empty string when the
+ * result has no image.
  */
 export function describeImageResult(
   content: unknown,

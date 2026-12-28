@@ -1,37 +1,54 @@
-// Preview Mode — PreviewViewHost
-import { recordDiagnostic } from '../diagnostics/record'
-import { createRepeatCollapser, serializeError } from '@shared/diagnostics'
+// Owns each preview session's embedded WebContentsViews. Teardown must detach, call
+// removeChildView, then close, in that order.
+import { randomUUID } from 'node:crypto'
+import path from 'node:path'
+import { createDropRecorder, recordDiagnostic } from '../diagnostics/record'
+import { serializeError } from '@shared/diagnostics'
 import { isMac, isPrimaryModifier } from '@shared/platform'
 import { BrowserWindow, WebContentsView } from 'electron'
+import { getDiagnosticsLog } from '../diagnostics/mainDiagnostics'
 import { currentWindowChrome } from '../window/windowTheme'
-import { clampPreviewZoom, stepPreviewZoom } from '@shared/preview/preview'
+import { clampPreviewZoom, isFixedViewport, stepPreviewZoom } from '@shared/preview/preview'
 import { captureRetentionScreenshot } from './previewRetention'
 import {
   PREVIEW_NAV_TIMEOUT_MS,
+  buildDeviceMetricsOverrideParams,
+  fallbackTabTitle,
+  getActiveTab,
+  syncRecordFromTabs,
   type DebuggerAttachedEvent,
+  type InternalBrowserTab,
   type InternalPreviewSessionRecord,
   type PreviewSessionEvents
 } from './previewSessionRecord'
 
-const previewDrops = createRepeatCollapser(60_000)
-function previewDrop(context: string, err?: unknown, data?: Record<string, unknown>): void {
-  const { report, repeats } = previewDrops(context, Date.now())
-  if (!report) return
-  recordDiagnostic({
-    level: 'debug',
-    tag: 'preview:drop',
-    msg: 'preview best-effort step failed',
-    data: {
-      context,
-      ...data,
-      ...(repeats ? { repeats } : {}),
-      ...(err !== undefined ? { error: serializeError(err) } : {})
-    }
-  })
-}
+const previewDrop = createDropRecorder('preview:drop', 'preview best-effort step failed')
 
 type Bounds = { x: number; y: number; width: number; height: number }
 
+export interface MountTabOptions {
+  /** Whether the mounted tab is the session's active tab (default true). */
+  activate?: boolean
+  /** Restore a previously captured scroll position after load. */
+  restoreScrollY?: number
+  /** Keep an existing `tab.viewportOverride` across a fresh view mount (wake / restore). */
+  preserveViewportOverride?: boolean
+}
+
+export interface DisposeTabOptions {
+  /**
+   * True when tearing down the active surface (clears `record.view`, resets `debuggerAttached`,
+   * emits `session:view-disposed`). False for inactive or background hibernation and for closing a
+   * non-active tab, so InsightsBridge and PickerController are not disrupted.
+   */
+  emitViewDisposed: boolean
+}
+
+/**
+ * Browser-conventional zoom keys, matched on the physical key (`input.code`)
+ * so macOS Option-modified characters (Option+= → "≠") and numpad keys resolve
+ * the same way as the main-row keys.
+ */
 function zoomKeyFromCode(code: string): 'in' | 'out' | 'reset' | null {
   switch (code) {
     case 'Equal':
@@ -51,10 +68,15 @@ function zoomKeyFromCode(code: string): 'in' | 'out' | 'reset' | null {
 const RENDER_CRASH_LIMIT = 3
 const RENDER_CRASH_WINDOW_MS = 30_000
 
+/** Chromium's net::ERR_CONNECTION_REFUSED: nothing is listening at the address. */
 const ERR_CONNECTION_REFUSED = -102
 
+/** Cap on each CDP domain enable while arming a debugger; the mount must not hang on one. */
 const ARM_ENABLE_TIMEOUT_MS = 3_000
+/** Cap on scrollY capture before hibernation or tab switch. */
+const SCROLL_CAPTURE_TIMEOUT_MS = 300
 
+/** Chromium's net::ERR_ABORTED: the load was replaced by another navigation. */
 const ERR_ABORTED = -3
 
 function isAbortedLoad(err: unknown): boolean {
@@ -62,6 +84,20 @@ function isAbortedLoad(err: unknown): boolean {
   return e?.errno === ERR_ABORTED || e?.code === 'ERR_ABORTED'
 }
 
+export function isHttpUrl(raw: string): boolean {
+  try {
+    const parsed = new URL(raw)
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:'
+  } catch {
+    return false
+  }
+}
+
+/**
+ * After an aborted first load, wait for the navigation that replaced it. Resolves when it finishes
+ * or after `timeoutMs` (a slow page is still a page). Rejects, in `loadURL`'s wording, on a
+ * main-frame failure or if the webContents is destroyed mid-load.
+ */
 function waitForReplacementLoad(
   wc: WebContentsView['webContents'],
   timeoutMs: number
@@ -128,6 +164,7 @@ export interface PreviewKeyInputLike {
   shift: boolean
 }
 
+/** Checks `input.code` so macOS Option dead keys (`Option+R` → `®`) still forward. */
 export function shouldForwardPreviewInput(input: PreviewKeyInputLike): boolean {
   const key = input.key.toLowerCase()
   const code = input.code ?? ''
@@ -136,6 +173,11 @@ export function shouldForwardPreviewInput(input: PreviewKeyInputLike): boolean {
     ((key === 'i' || code === 'KeyI') && primary && !input.alt && !input.shift) ||
     ((key === 'k' || code === 'KeyK') && primary && !input.alt && !input.shift) ||
     ((key === 'r' || code === 'KeyR') && primary && input.alt && !input.shift) ||
+    // Mod+Alt+T — new browser tab
+    ((key === 't' || code === 'KeyT') && primary && input.alt && !input.shift) ||
+    // Mod+Alt+W — close browser tab
+    ((key === 'w' || code === 'KeyW') && primary && input.alt && !input.shift) ||
+    // Mod+Shift+. — pin selection as context card
     ((key === '>' || key === '.' || code === 'Period') && primary && !input.alt && input.shift) ||
     ((key === 'backspace' || code === 'Backspace') && primary && !input.alt && input.shift) ||
     (key === 'escape' && !input.control && !input.alt && !input.meta)
@@ -144,19 +186,42 @@ export function shouldForwardPreviewInput(input: PreviewKeyInputLike): boolean {
 
 export function forwardedPreviewKeyCode(input: PreviewKeyInputLike): string {
   if (input.alt && input.code === 'KeyR') return 'r'
+  if (input.alt && input.code === 'KeyT') return 't'
+  if (input.alt && input.code === 'KeyW') return 'w'
   if (input.shift && input.code === 'Period') return '.'
   return input.key
 }
 
-export class PreviewViewHost {
-  private parentWindow: BrowserWindow | null = null
+function safeRecordDiagnostic(
+  level: 'info' | 'warn' | 'error',
+  tag: string,
+  msg: string,
+  data?: Record<string, unknown>
+): void {
+  try {
+    getDiagnosticsLog().record({ src: 'main', level, tag, msg, data })
+  } catch {
+    // Unit tests run without initializing the diagnostics log file.
+  }
+}
 
+export class PreviewViewHost {
+  /**
+   * Null until index.ts creates the main window. Mounting before then fails loudly, so a preview
+   * is never silently lost.
+   */
+  private parentWindow: BrowserWindow | null = null
+  /** Views currently running `armTabDebugger`, to prevent concurrent attach races. */
   private readonly armingViews = new WeakSet<WebContentsView>()
 
   constructor(private readonly events: PreviewSessionEvents) {}
 
-  private isViewLive(record: InternalPreviewSessionRecord, view: WebContentsView): boolean {
-    return record.view === view && !view.webContents.isDestroyed()
+  private isTabViewLive(tab: InternalBrowserTab, view: WebContentsView): boolean {
+    return tab.view === view && !view.webContents.isDestroyed()
+  }
+
+  private isActiveTab(record: InternalPreviewSessionRecord, tab: InternalBrowserTab): boolean {
+    return record.activeTabId === tab.id
   }
 
   attachWindow(window: BrowserWindow): void {
@@ -170,6 +235,8 @@ export class PreviewViewHost {
       view.setBounds(this.toWindowBounds(bounds))
     } catch (err) {
       previewDrop('PreviewViewHost.ts:toWindowBounds', err)
+      // setBounds throws if the view has been removed mid-call. Safe to swallow — the next setBounds
+      // (or session teardown) will reconcile state.
     }
   }
 
@@ -183,17 +250,63 @@ export class PreviewViewHost {
     }
   }
 
+  showTab(record: InternalPreviewSessionRecord, tab: InternalBrowserTab): void {
+    const view = tab.view
+    if (!view || view.webContents.isDestroyed()) return
+    const bounds = record.lastBounds ?? { x: 0, y: 0, width: 0, height: 0 }
+    try {
+      view.setBounds(this.toWindowBounds(bounds))
+      view.setVisible(record.lastVisible)
+    } catch (err) {
+      previewDrop('PreviewViewHost.ts:setVisible', err)
+    }
+    this.applyZoomToTab(record, tab)
+  }
+
+  /** Hide a background warm tab view without disposing its WebContents. */
+  hideTab(tab: InternalBrowserTab): void {
+    const view = tab.view
+    if (!view || view.webContents.isDestroyed()) return
+    try {
+      view.setVisible(false)
+    } catch (err) {
+      previewDrop('PreviewViewHost.ts:setVisible', err)
+    }
+  }
+
   setZoom(record: InternalPreviewSessionRecord, factor: number): void {
     const next = clampPreviewZoom(factor)
     const changed = Math.abs(next - record.session.zoomFactor) > 0.001
     record.session.zoomFactor = next
-    this.applyZoom(record)
+    const active = getActiveTab(record)
+    if (active) {
+      this.applyZoomToTab(record, active)
+    } else if (record.view && !record.view.webContents.isDestroyed()) {
+      try {
+        if (Math.abs(record.view.webContents.getZoomFactor() - record.session.zoomFactor) > 0.001) {
+          record.view.webContents.setZoomFactor(record.session.zoomFactor)
+        }
+      } catch {
+        // View torn down mid-call — the next mount re-applies from the record.
+      }
+    }
     if (changed) this.events.emitChanged(record.session)
   }
 
-  private toWindowBounds(bounds: Bounds): Bounds {
+  /** Current zoom factor of the host BrowserWindow, defaulting to 1 in headless/mocked contexts. */
+  getParentZoomFactor(): number {
     const host = this.parentWindow
-    const zoom = host && !host.isDestroyed() ? host.webContents.getZoomFactor() : 1
+    if (!host || host.isDestroyed()) return 1
+    const fn = host.webContents?.getZoomFactor
+    return typeof fn === 'function' ? fn.call(host.webContents) : 1
+  }
+
+  /**
+   * Renderer CSS px → window DIP, which is what `setBounds` takes.
+   * Rounded because Electron's setBounds requires integers.
+   */
+  private toWindowBounds(bounds: Bounds): Bounds {
+    const zoom = this.getParentZoomFactor()
     return {
       x: Math.round(bounds.x * zoom),
       y: Math.round(bounds.y * zoom),
@@ -202,7 +315,12 @@ export class PreviewViewHost {
     }
   }
 
+  /**
+   * Re-place every active mounted view from its last reported rect. Called when
+   * the host zoom changes.
+   */
   reapplyBounds(records: Iterable<InternalPreviewSessionRecord>): void {
+    const appZoom = this.getParentZoomFactor()
     for (const record of records) {
       const view = record.view
       if (!view || !record.lastBounds || view.webContents.isDestroyed()) continue
@@ -211,11 +329,30 @@ export class PreviewViewHost {
       } catch (err) {
         previewDrop('PreviewViewHost.ts:toWindowBounds', err)
       }
+      const active = getActiveTab(record)
+      if (
+        active?.viewportOverride &&
+        isFixedViewport(active.viewportOverride) &&
+        view.webContents.debugger.isAttached()
+      ) {
+        void view.webContents.debugger
+          .sendCommand(
+            'Emulation.setDeviceMetricsOverride',
+            buildDeviceMetricsOverrideParams(
+              active.viewportOverride,
+              active.viewportFitScale,
+              appZoom
+            )
+          )
+          .catch(() => {
+            // Best-effort zoom sync; next resize or armTabDebugger re-applies.
+          })
+      }
     }
   }
 
-  private applyZoom(record: InternalPreviewSessionRecord): void {
-    const view = record.view
+  applyZoomToTab(record: InternalPreviewSessionRecord, tab: InternalBrowserTab): void {
+    const view = tab.view
     if (!view || view.webContents.isDestroyed()) return
     try {
       if (Math.abs(view.webContents.getZoomFactor() - record.session.zoomFactor) > 0.001) {
@@ -226,72 +363,201 @@ export class PreviewViewHost {
     }
   }
 
+  /** Capture a tab's current vertical scroll position before hibernation or switch. */
+  async captureTabScrollY(tab: InternalBrowserTab): Promise<number> {
+    const view = tab.view
+    if (!view || view.webContents.isDestroyed()) return tab.scrollY
+    const exec = view.webContents.executeJavaScript
+    if (typeof exec !== 'function') return tab.scrollY
+    try {
+      const value = await boundedWait(
+        exec.call(
+          view.webContents,
+          'Math.round(window.scrollY || document.documentElement.scrollTop || 0)'
+        ),
+        SCROLL_CAPTURE_TIMEOUT_MS,
+        'capture scrollY'
+      )
+      if (typeof value === 'number' && Number.isFinite(value) && value >= 0) {
+        tab.scrollY = Math.round(value)
+      }
+    } catch {
+      // Cross-origin frame, hung JS, or closing page: retain the last known scrollY.
+    }
+    return tab.scrollY
+  }
+
+  /** Snapshot live URL/title from a tab's WebContents before disposing its view. */
+  snapshotTabMetadata(tab: InternalBrowserTab): void {
+    const view = tab.view
+    if (!view || view.webContents.isDestroyed()) return
+    try {
+      const url = view.webContents.getURL()
+      if (url) tab.url = url
+      const title = view.webContents.getTitle()
+      if (title && title.trim()) tab.title = title.trim()
+      else if (!tab.title) tab.title = fallbackTabTitle(tab.url)
+    } catch {
+      // Closing view; retain last recorded metadata.
+    }
+  }
+
+  /**
+   * Compatibility wrapper for session-level mount: creates Tab 1 when no tabs
+   * exist yet, or mounts into the session's active tab.
+   */
   async mount(record: InternalPreviewSessionRecord, url: string): Promise<void> {
+    let tab = getActiveTab(record)
+    if (!tab) {
+      tab = record.tabs[0] ?? null
+    }
+    if (!tab) {
+      tab = {
+        id: randomUUID(),
+        url,
+        title: fallbackTabTitle(url),
+        state: 'active',
+        lastFocusedAt: Date.now(),
+        viewportOverride: null,
+        viewportFitScale: 1,
+        scrollY: 0,
+        canGoBack: false,
+        canGoForward: false,
+        view: null,
+        cdpMessageListener: null,
+        cdpDetachListener: null
+      }
+      record.tabs = [tab]
+      record.activeTabId = tab.id
+    } else {
+      record.activeTabId = tab.id
+      tab.url = url
+      tab.state = 'active'
+      tab.lastFocusedAt = Date.now()
+    }
+    syncRecordFromTabs(record)
+    await this.mountTab(record, tab, url, {
+      activate: true,
+      restoreScrollY: tab.scrollY,
+      preserveViewportOverride: tab.viewportOverride !== null
+    })
+  }
+
+  /**
+   * Security boundary: `sandbox: true` and `contextIsolation: true`. Non-static sessions attach
+   * the isolated `browserTab.js` preload only for middle-click `auxclick` interception; it exposes
+   * nothing to `window`.
+   */
+  async mountTab(
+    record: InternalPreviewSessionRecord,
+    tab: InternalBrowserTab,
+    url: string,
+    opts?: MountTabOptions
+  ): Promise<void> {
     if (!this.parentWindow || this.parentWindow.isDestroyed()) {
       throw new Error('parent BrowserWindow is not attached or has been destroyed')
     }
-    if (record.view) {
-      this.dispose(record)
+    const activate = opts?.activate !== false
+
+    if (tab.view) {
+      this.disposeTab(record, tab, { emitViewDisposed: activate })
     }
 
     const view = new WebContentsView({
       webPreferences: {
         sandbox: true,
         contextIsolation: true,
-
         backgroundThrottling: true,
-
+        ...(record.session.kind !== 'static'
+          ? { preload: path.join(__dirname, '../preload/browserTab.js') }
+          : {}),
         ...(record.partition ? { partition: record.partition } : {})
       }
     })
-
     view.setBackgroundColor(currentWindowChrome().view)
-    record.view = view
+    tab.view = view
+    if (activate) {
+      record.view = view
+    }
 
     try {
       this.parentWindow.contentView.addChildView(view)
     } catch (err) {
-      record.view = null
+      tab.view = null
+      if (record.view === view) record.view = null
+      try {
+        if (!view.webContents.isDestroyed()) view.webContents.close()
+      } catch {
+        // Best-effort cleanup of the orphaned WebContentsView.
+      }
       throw new Error(`addChildView failed: ${(err as Error).message}`)
     }
 
     try {
-      await this.wireSessionView(record, view, url)
+      await this.wireTabView(record, tab, view, url, {
+        activate,
+        restoreScrollY: opts?.restoreScrollY,
+        preserveViewportOverride: opts?.preserveViewportOverride
+      })
     } catch (err) {
-      if (record.view === view) this.dispose(record)
+      if (tab.view === view) {
+        this.disposeTab(record, tab, { emitViewDisposed: activate && record.view === view })
+      }
       throw err
     }
   }
 
-  private async wireSessionView(
+  private async wireTabView(
     record: InternalPreviewSessionRecord,
+    tab: InternalBrowserTab,
     view: WebContentsView,
-    url: string
+    url: string,
+    opts: MountTabOptions
   ): Promise<void> {
-    this.placeInitial(record, view)
-    this.forwardShortcuts(record, view)
-    this.trackZoomAndNavigation(record, view)
-    this.fanOutCdp(record, view)
-    await this.firstLoad(record, view, url)
-    if (!this.isViewLive(record, view)) {
+    const activate = opts.activate !== false
+    this.placeInitial(record, view, activate)
+    this.forwardShortcuts(record, tab, view)
+    this.interceptWindowOpen(record, view)
+    this.trackTabMetadata(record, tab, view)
+    this.trackZoomAndNavigation(record, tab, view)
+
+    if (activate) {
+      await this.firstLoadActive(record, tab, view, url, opts)
+    } else {
+      await this.firstLoadBackground(record, tab, view, url)
+    }
+
+    if (!this.isTabViewLive(tab, view)) {
       throw new Error('webContents was disposed during mount')
     }
-    this.watchPageHealth(record, view, url)
+    this.watchTabHealth(record, tab, view, url)
   }
 
-  private placeInitial(record: InternalPreviewSessionRecord, view: WebContentsView): void {
+  /**
+   * Apply bounds + visibility from whatever the renderer has already told us.
+   * Background warm tabs always mount hidden (`setVisible(false)`).
+   */
+  private placeInitial(
+    record: InternalPreviewSessionRecord,
+    view: WebContentsView,
+    activate: boolean
+  ): void {
     const initialBounds = record.lastBounds ?? { x: 0, y: 0, width: 0, height: 0 }
     try {
       view.setBounds(this.toWindowBounds(initialBounds))
-      view.setVisible(record.lastVisible)
+      view.setVisible(activate ? record.lastVisible : false)
     } catch (err) {
       previewDrop('PreviewViewHost.ts:setVisible', err)
     }
   }
 
-  private forwardShortcuts(record: InternalPreviewSessionRecord, view: WebContentsView): void {
+  private forwardShortcuts(
+    record: InternalPreviewSessionRecord,
+    tab: InternalBrowserTab,
+    view: WebContentsView
+  ): void {
     view.webContents.on('before-input-event', (event, input) => {
-      if (!this.isViewLive(record, view)) return
+      if (!this.isTabViewLive(tab, view) || !this.isActiveTab(record, tab)) return
       if (input.type !== 'keyDown') return
       const pw = this.parentWindow
       if (!pw || pw.isDestroyed()) return
@@ -323,135 +589,233 @@ export class PreviewViewHost {
     })
   }
 
+  /**
+   * Intercept `window.open` / `target="_blank"` / Electron middle-clicks so no
+   * stray popup window ever escapes the Browser panel.
+   */
+  private interceptWindowOpen(record: InternalPreviewSessionRecord, view: WebContentsView): void {
+    const wc = view.webContents
+    if (typeof wc.setWindowOpenHandler !== 'function') return
+    wc.setWindowOpenHandler((details) => {
+      const targetUrl = details?.url ?? ''
+      const disposition = details?.disposition
+      if (record.session.kind !== 'static' && isHttpUrl(targetUrl)) {
+        const activate = disposition !== 'background-tab'
+        this.events.openLinkInNewTab?.(record.session.id, targetUrl, { activate, disposition })
+      } else {
+        safeRecordDiagnostic('info', 'browser:popup-blocked', 'Blocked popup in Browser view', {
+          sessionId: record.session.id,
+          url: targetUrl,
+          disposition,
+          openedInTab: false
+        })
+      }
+      return { action: 'deny' }
+    })
+  }
+
+  private trackTabMetadata(
+    record: InternalPreviewSessionRecord,
+    tab: InternalBrowserTab,
+    view: WebContentsView
+  ): void {
+    view.webContents.on('page-title-updated', (_event, title) => {
+      if (!this.isTabViewLive(tab, view)) return
+      const next = (title ?? '').trim() || fallbackTabTitle(tab.url)
+      if (tab.title === next) return
+      tab.title = next
+      syncRecordFromTabs(record)
+      this.events.emitChanged(record.session)
+    })
+    view.webContents.on('page-favicon-updated', (_event, favicons) => {
+      if (!this.isTabViewLive(tab, view)) return
+      const next = favicons?.[0] || undefined
+      if (tab.faviconUrl === next) return
+      tab.faviconUrl = next
+      syncRecordFromTabs(record)
+      this.events.emitChanged(record.session)
+    })
+  }
+
   private trackZoomAndNavigation(
     record: InternalPreviewSessionRecord,
+    tab: InternalBrowserTab,
     view: WebContentsView
   ): void {
     view.webContents.on('zoom-changed', (_event, direction) => {
-      if (!this.isViewLive(record, view)) return
+      if (!this.isTabViewLive(tab, view) || !this.isActiveTab(record, tab)) return
       const next = stepPreviewZoom(record.session.zoomFactor, direction)
       setImmediate(() => {
-        if (!this.isViewLive(record, view)) return
+        if (!this.isTabViewLive(tab, view) || !this.isActiveTab(record, tab)) return
         this.setZoom(record, next)
       })
     })
-
     view.webContents.on('did-navigate', (_event, navigatedUrl) => {
-      if (!this.isViewLive(record, view)) return
-      this.applyZoom(record)
+      if (!this.isTabViewLive(tab, view)) return
+      this.applyZoomToTab(record, tab)
       if (navigatedUrl === 'about:blank' && record.session.status !== 'ready') return
-      this.emitNavigated(record, view, navigatedUrl)
+      this.handleTabNavigated(record, tab, view, navigatedUrl)
     })
-
     view.webContents.on('did-navigate-in-page', (_event, navigatedUrl, isMainFrame) => {
-      if (!isMainFrame || !this.isViewLive(record, view)) return
-      this.emitNavigated(record, view, navigatedUrl)
+      if (!isMainFrame || !this.isTabViewLive(tab, view)) return
+      this.handleTabNavigated(record, tab, view, navigatedUrl)
     })
   }
 
-  private emitNavigated(
+  private handleTabNavigated(
     record: InternalPreviewSessionRecord,
+    tab: InternalBrowserTab,
     view: WebContentsView,
     navigatedUrl: string
   ): void {
+    const prevFallback = fallbackTabTitle(tab.url)
     if (navigatedUrl) {
-      record.session.url = navigatedUrl
+      tab.url = navigatedUrl
+      if (!tab.title || tab.title === prevFallback) {
+        tab.title = fallbackTabTitle(navigatedUrl)
+      }
     }
     const history = view.webContents.navigationHistory
-    this.events.emit('session:navigated', {
-      sessionId: record.session.id,
-      url: navigatedUrl,
-      canGoBack: history?.canGoBack() ?? false,
-      canGoForward: history?.canGoForward() ?? false
-    })
-  }
-
-  private fanOutCdp(record: InternalPreviewSessionRecord, view: WebContentsView): void {
-    view.webContents.debugger.on('message', (_event, method: string, params: unknown) => {
-      if (!this.isViewLive(record, view)) return
-      for (const listener of record.cdpListeners) {
-        try {
-          listener(method, params)
-        } catch (err) {
-          recordDiagnostic({
-            level: 'warn',
-            tag: 'preview:lifecycle',
-            msg: 'a CDP listener threw',
-            data: { sessionId: record.session.id, method, error: serializeError(err) }
-          })
-        }
-      }
-    })
-
-    view.webContents.debugger.on('detach', (_event, reason: string) => {
-      if (record.view !== view) return
-      recordDiagnostic({
-        level: 'warn',
-        tag: 'preview:lifecycle',
-        msg: 'CDP debugger detached',
-        data: { sessionId: record.session.id, reason }
+    tab.canGoBack = history?.canGoBack() ?? false
+    tab.canGoForward = history?.canGoForward() ?? false
+    syncRecordFromTabs(record)
+    if (this.isActiveTab(record, tab)) {
+      this.events.emit('session:navigated', {
+        sessionId: record.session.id,
+        tabId: tab.id,
+        url: navigatedUrl,
+        canGoBack: tab.canGoBack,
+        canGoForward: tab.canGoForward
       })
-      if (record.session.debuggerAttached) {
-        record.session.debuggerAttached = false
-        this.events.emitChanged(record.session)
-      }
-    })
+    } else {
+      this.events.emitChanged(record.session)
+    }
   }
 
-  private async firstLoad(
+  private async firstLoadActive(
     record: InternalPreviewSessionRecord,
+    tab: InternalBrowserTab,
     view: WebContentsView,
-    url: string
+    url: string,
+    opts: MountTabOptions
   ): Promise<void> {
     if (view.webContents.isDestroyed()) {
       throw new Error('webContents was destroyed before debugger.attach')
     }
-
+    // Load about:blank first so CDP domain enables have a target document.
     await view.webContents.loadURL('about:blank').catch((err) => {
       previewDrop('PreviewViewHost.ts:Error', err)
       return undefined
     })
-    if (!this.isViewLive(record, view)) {
+    if (!this.isTabViewLive(tab, view)) {
       throw new Error('webContents was destroyed before debugger.attach')
     }
     try {
-      await this.armDebugger(record, view, true)
+      await this.armTabDebugger(record, tab, true, opts.preserveViewportOverride ?? false)
     } catch (err) {
       throw new Error(`debugger.attach failed: ${(err as Error).message}`)
     }
-    if (!this.isViewLive(record, view)) {
+    if (!this.isTabViewLive(tab, view)) {
       throw new Error('webContents was destroyed before loadURL')
     }
 
-    try {
-      await view.webContents.loadURL(url)
-    } catch (err) {
-      if (!this.isViewLive(record, view)) {
+    if (url !== 'about:blank') {
+      try {
+        await view.webContents.loadURL(url)
+      } catch (err) {
+        if (!this.isTabViewLive(tab, view)) {
+          throw new Error('webContents was destroyed during loadURL')
+        }
+        if (!isAbortedLoad(err)) throw new Error(`loadURL failed: ${(err as Error).message}`)
+        await waitForReplacementLoad(view.webContents, PREVIEW_NAV_TIMEOUT_MS)
+      }
+      if (!this.isTabViewLive(tab, view)) {
         throw new Error('webContents was destroyed during loadURL')
       }
-      if (!isAbortedLoad(err)) throw new Error(`loadURL failed: ${(err as Error).message}`)
-
-      await waitForReplacementLoad(view.webContents, PREVIEW_NAV_TIMEOUT_MS)
     }
-    if (!this.isViewLive(record, view)) {
-      throw new Error('webContents was destroyed during loadURL')
+
+    if (
+      opts.restoreScrollY &&
+      opts.restoreScrollY > 0 &&
+      typeof view.webContents.executeJavaScript === 'function'
+    ) {
+      const y = Math.round(opts.restoreScrollY)
+      await view.webContents
+        .executeJavaScript(
+          `(() => { const y = ${y}; window.scrollTo(0, y); requestAnimationFrame(() => window.scrollTo(0, y)); })()`
+        )
+        .catch(() => {
+          // Best-effort scroll restore on newly loaded pages.
+        })
     }
 
     const history = view.webContents.navigationHistory
     if (history?.canGoBack()) {
       history.clear()
-      this.emitNavigated(record, view, view.webContents.getURL() || url)
+      this.handleTabNavigated(record, tab, view, view.webContents.getURL() || url)
+    } else {
+      tab.url = view.webContents.getURL() || url
+      tab.canGoBack = history?.canGoBack() ?? false
+      tab.canGoForward = history?.canGoForward() ?? false
     }
-    this.applyZoom(record)
+    const title = view.webContents.getTitle()
+    if (title && title.trim()) {
+      tab.title = title.trim()
+    } else if (!tab.title) {
+      tab.title = fallbackTabTitle(tab.url)
+    }
+    syncRecordFromTabs(record)
+    this.applyZoomToTab(record, tab)
   }
 
-  private watchPageHealth(
+  private async firstLoadBackground(
     record: InternalPreviewSessionRecord,
+    tab: InternalBrowserTab,
+    view: WebContentsView,
+    url: string
+  ): Promise<void> {
+    try {
+      await view.webContents.loadURL(url)
+    } catch (err) {
+      if (!this.isTabViewLive(tab, view)) return
+      if (!isAbortedLoad(err)) {
+        recordDiagnostic({
+          level: 'warn',
+          tag: 'preview:lifecycle',
+          msg: 'background tab load failed',
+          data: { sessionId: record.session.id, error: serializeError(err) }
+        })
+        return
+      }
+      await waitForReplacementLoad(view.webContents, PREVIEW_NAV_TIMEOUT_MS).catch(() => {
+        // Background tab failure stays contained to that tab.
+      })
+    }
+    if (!this.isTabViewLive(tab, view)) return
+    const history = view.webContents.navigationHistory
+    tab.url = view.webContents.getURL() || url
+    tab.canGoBack = history?.canGoBack() ?? false
+    tab.canGoForward = history?.canGoForward() ?? false
+    const title = view.webContents.getTitle()
+    if (title && title.trim()) {
+      tab.title = title.trim()
+    } else if (!tab.title) {
+      tab.title = fallbackTabTitle(tab.url)
+    }
+    this.applyZoomToTab(record, tab)
+    syncRecordFromTabs(record)
+    this.events.emitChanged(record.session)
+  }
+
+  /** Crash recovery, responsiveness breadcrumbs, re-attach on reload, dead-server detection. */
+  private watchTabHealth(
+    record: InternalPreviewSessionRecord,
+    tab: InternalBrowserTab,
     view: WebContentsView,
     url: string
   ): void {
     view.webContents.on('render-process-gone', (_event, details) => {
-      if (!this.isViewLive(record, view)) return
+      if (!this.isTabViewLive(tab, view)) return
       if (record.session.status !== 'ready') return
 
       recordDiagnostic({
@@ -464,6 +828,16 @@ export class PreviewViewHost {
           exitCode: details.exitCode
         }
       })
+      // Background tab crash: hibernate just that tab so the active tab stays healthy.
+      if (!this.isActiveTab(record, tab)) {
+        tab.state = 'hibernated'
+        tab.canGoBack = false
+        tab.canGoForward = false
+        this.disposeTab(record, tab, { emitViewDisposed: false })
+        syncRecordFromTabs(record)
+        this.events.emitChanged(record.session)
+        return
+      }
 
       const now = Date.now()
       record.renderCrashes = record.renderCrashes.filter((t) => now - t < RENDER_CRASH_WINDOW_MS)
@@ -478,12 +852,12 @@ export class PreviewViewHost {
         })
         return
       }
-
-      if (record.session.url) {
-        view.webContents.loadURL(record.session.url).catch((err) => {
+      if (tab.url) {
+        view.webContents.loadURL(tab.url).catch((err) => {
           previewDrop('PreviewViewHost.ts:render-process-gone reload', err, {
             sessionId: record.session.id
           })
+          // If reload also fails, the screenshot loop surfaces it and user can restart.
         })
       }
     })
@@ -506,17 +880,29 @@ export class PreviewViewHost {
     })
 
     view.webContents.on('did-finish-load', () => {
-      if (!this.isViewLive(record, view)) return
-      this.applyZoom(record)
-      if (record.session.status !== 'ready') return
+      if (!this.isTabViewLive(tab, view)) return
+      this.applyZoomToTab(record, tab)
+      const prevUrl = tab.url
+      const prevTitle = tab.title
+      const liveUrl = view.webContents.getURL()
+      const liveTitle = view.webContents.getTitle()
+      if (liveUrl) tab.url = liveUrl
+      if (liveTitle && liveTitle.trim()) tab.title = liveTitle.trim()
+      if (tab.url !== prevUrl || tab.title !== prevTitle) {
+        syncRecordFromTabs(record)
+        this.events.emitChanged(record.session)
+      }
+      if (record.session.status !== 'ready' || !this.isActiveTab(record, tab)) return
 
       if (!view.webContents.debugger.isAttached() && !this.armingViews.has(view)) {
-        this.armDebugger(record, view, false).then(
+        this.armTabDebugger(record, tab, false, true).then(
           () => {
-            if (this.isViewLive(record, view)) this.events.emitChanged(record.session)
+            if (this.isTabViewLive(tab, view) && this.isActiveTab(record, tab)) {
+              this.events.emitChanged(record.session)
+            }
           },
           (err) => {
-            if (!this.isViewLive(record, view)) return
+            if (!this.isTabViewLive(tab, view) || !this.isActiveTab(record, tab)) return
             recordDiagnostic({
               level: 'warn',
               tag: 'preview:lifecycle',
@@ -535,7 +921,7 @@ export class PreviewViewHost {
     view.webContents.on(
       'did-fail-load',
       (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
-        if (!this.isViewLive(record, view)) return
+        if (!this.isTabViewLive(tab, view)) return
         if (record.session.status !== 'ready') return
         if (errorCode !== ERR_ABORTED) {
           recordDiagnostic({
@@ -551,8 +937,8 @@ export class PreviewViewHost {
             }
           })
         }
-
         if (
+          this.isActiveTab(record, tab) &&
           errorCode === ERR_CONNECTION_REFUSED &&
           isMainFrame &&
           serverOrigin !== null &&
@@ -573,36 +959,86 @@ export class PreviewViewHost {
     )
   }
 
-  private async armDebugger(
+  /**
+   * Removes any prior tracked `'message'` and `'detach'` listeners before installing new ones, so
+   * tab switches never leak listeners. Then re-enables claimed domains and applies the tab's
+   * `viewportOverride`.
+   */
+  async armTabDebugger(
     record: InternalPreviewSessionRecord,
-    view: WebContentsView,
-    freshView: boolean
+    tab: InternalBrowserTab,
+    freshView: boolean,
+    preserveViewportOverride = true
   ): Promise<void> {
-    if (!this.isViewLive(record, view)) {
+    const view = tab.view
+    if (!view || !this.isTabViewLive(tab, view) || !this.isActiveTab(record, tab)) {
       if (freshView) throw new Error('webContents was destroyed before debugger.attach')
       return
     }
     if (this.armingViews.has(view)) return
     this.armingViews.add(view)
     try {
-      if (!view.webContents.debugger.isAttached()) {
-        view.webContents.debugger.attach('1.3')
+      const dbg = view.webContents.debugger
+      if (tab.cdpMessageListener) {
+        dbg.removeListener('message', tab.cdpMessageListener)
+        tab.cdpMessageListener = null
       }
-      if (!this.isViewLive(record, view)) {
+      if (tab.cdpDetachListener) {
+        dbg.removeListener('detach', tab.cdpDetachListener)
+        tab.cdpDetachListener = null
+      }
+
+      const onMessage = (_event: Electron.Event, method: string, params: unknown): void => {
+        if (!this.isTabViewLive(tab, view) || !this.isActiveTab(record, tab)) return
+        for (const listener of record.cdpListeners) {
+          try {
+            listener(method, params)
+          } catch (err) {
+            recordDiagnostic({
+              level: 'warn',
+              tag: 'preview:lifecycle',
+              msg: 'a CDP listener threw',
+              data: { sessionId: record.session.id, method, error: serializeError(err) }
+            })
+          }
+        }
+      }
+      const onDetach = (_event: Electron.Event, reason: string): void => {
+        if (!this.isTabViewLive(tab, view) || !this.isActiveTab(record, tab)) return
+        recordDiagnostic({
+          level: 'warn',
+          tag: 'preview:lifecycle',
+          msg: 'CDP debugger detached',
+          data: { sessionId: record.session.id, reason }
+        })
+        if (record.session.debuggerAttached) {
+          record.session.debuggerAttached = false
+          this.events.emitChanged(record.session)
+        }
+      }
+
+      tab.cdpMessageListener = onMessage
+      tab.cdpDetachListener = onDetach
+      dbg.on('message', onMessage)
+      dbg.on('detach', onDetach)
+
+      if (!dbg.isAttached()) {
+        dbg.attach('1.3')
+      }
+      if (!this.isTabViewLive(tab, view) || !this.isActiveTab(record, tab)) {
         if (freshView) throw new Error('webContents was destroyed during debugger.attach')
         return
       }
       record.session.debuggerAttached = true
       record.debuggerEpoch += 1
-
       for (const domain of record.domainRefs.domains()) {
-        if (!this.isViewLive(record, view) || !view.webContents.debugger.isAttached()) {
+        if (!this.isTabViewLive(tab, view) || !this.isActiveTab(record, tab) || !dbg.isAttached()) {
           if (freshView) throw new Error('webContents was destroyed while enabling CDP domains')
           return
         }
         try {
           await boundedWait(
-            view.webContents.debugger.sendCommand(`${domain}.enable`),
+            dbg.sendCommand(`${domain}.enable`),
             ARM_ENABLE_TIMEOUT_MS,
             `${domain}.enable`
           )
@@ -613,17 +1049,28 @@ export class PreviewViewHost {
           })
         }
       }
-      if (!this.isViewLive(record, view) || !view.webContents.debugger.isAttached()) {
+      if (!this.isTabViewLive(tab, view) || !this.isActiveTab(record, tab) || !dbg.isAttached()) {
         if (freshView) throw new Error('webContents was destroyed during debugger arm')
         return
       }
-
-      if (freshView) record.viewportOverride = null
-      if (record.viewportOverride) {
+      if (freshView && !preserveViewportOverride) {
+        tab.viewportOverride = null
+        tab.viewportFitScale = 1
+      }
+      record.viewportOverride = tab.viewportOverride
+      if (tab.viewportOverride) {
         try {
-          await view.webContents.debugger.sendCommand(
-            'Emulation.setDeviceMetricsOverride',
-            record.viewportOverride
+          await boundedWait(
+            dbg.sendCommand(
+              'Emulation.setDeviceMetricsOverride',
+              buildDeviceMetricsOverrideParams(
+                tab.viewportOverride,
+                tab.viewportFitScale,
+                this.getParentZoomFactor()
+              )
+            ),
+            ARM_ENABLE_TIMEOUT_MS,
+            'Emulation.setDeviceMetricsOverride'
           )
         } catch (err) {
           previewDrop('PreviewViewHost.ts:re-apply-viewport', err, {
@@ -631,23 +1078,22 @@ export class PreviewViewHost {
           })
         }
       }
-      if (!this.isViewLive(record, view)) {
+      if (!this.isTabViewLive(tab, view) || !this.isActiveTab(record, tab)) {
         if (freshView) throw new Error('webContents was destroyed before debugger-attached emit')
         return
       }
       const event: DebuggerAttachedEvent = {
         sessionId: record.session.id,
         epoch: record.debuggerEpoch,
-        freshView
+        freshView,
+        tabId: tab.id
       }
-
       record.pendingEnables = []
       try {
         this.events.emit('session:debugger-attached', event)
       } finally {
         const pending = record.pendingEnables
         record.pendingEnables = null
-
         await boundedWait(Promise.all(pending), ARM_ENABLE_TIMEOUT_MS, 'domain enables').catch(
           (err) =>
             previewDrop('PreviewViewHost.ts:domain-enables', err, { sessionId: record.session.id })
@@ -658,17 +1104,52 @@ export class PreviewViewHost {
     }
   }
 
-  dispose(record: InternalPreviewSessionRecord): void {
-    const view = record.view
-    if (!view) return
-    record.view = null
-
+  /**
+   * Explicitly remove tracked CDP listeners and detach the debugger from a tab's
+   * `WebContentsView` so inactive/warm tabs have zero CDP overhead and never
+   * leak events or listeners.
+   */
+  disarmTabDebugger(_record: InternalPreviewSessionRecord, tab: InternalBrowserTab): void {
+    const view = tab.view
+    const msgListener = tab.cdpMessageListener
+    const detachListener = tab.cdpDetachListener
+    tab.cdpMessageListener = null
+    tab.cdpDetachListener = null
+    if (!view || view.webContents.isDestroyed()) return
+    const dbg = view.webContents.debugger
     try {
-      if (!view.webContents.isDestroyed() && view.webContents.debugger.isAttached()) {
-        view.webContents.debugger.detach()
-      }
+      if (msgListener) dbg.removeListener('message', msgListener)
+    } catch {
+      // Debugger may already be torn down.
+    }
+    try {
+      if (detachListener) dbg.removeListener('detach', detachListener)
+    } catch {
+      // Debugger may already be torn down.
+    }
+    try {
+      if (dbg.isAttached()) dbg.detach()
     } catch (err) {
       previewDrop('PreviewViewHost.ts:detach', err)
+      // Detach failures are logged by Electron; do not halt teardown or switch.
+    }
+  }
+
+  /**
+   * Tear down a single tab's `WebContentsView` using the strict
+   * disarm/detach → removeChildView → close ordering.
+   */
+  disposeTab(
+    record: InternalPreviewSessionRecord,
+    tab: InternalBrowserTab,
+    opts: DisposeTabOptions
+  ): void {
+    const view = tab.view
+    if (!view) return
+    this.disarmTabDebugger(record, tab)
+    tab.view = null
+    if (record.view === view) {
+      record.view = null
     }
 
     try {
@@ -677,6 +1158,7 @@ export class PreviewViewHost {
       }
     } catch (err) {
       previewDrop('PreviewViewHost.ts:removeChildView', err)
+      // removeChildView throws if the view was never attached or parent is closing.
     }
 
     try {
@@ -687,8 +1169,51 @@ export class PreviewViewHost {
       previewDrop('PreviewViewHost.ts:close', err)
     }
 
-    record.session.debuggerAttached = false
+    if (opts.emitViewDisposed) {
+      record.session.debuggerAttached = false
+      this.events.emit('session:view-disposed', { sessionId: record.session.id })
+    }
+  }
 
-    this.events.emit('session:view-disposed', { sessionId: record.session.id })
+  disposeAll(record: InternalPreviewSessionRecord): void {
+    let hadActiveView = record.view !== null
+    for (const tab of record.tabs) {
+      if (tab.view) {
+        if (record.activeTabId === tab.id) hadActiveView = true
+        this.disposeTab(record, tab, { emitViewDisposed: false })
+      }
+    }
+    if (record.view) {
+      const stray = record.view
+      record.view = null
+      try {
+        if (!stray.webContents.isDestroyed() && stray.webContents.debugger.isAttached()) {
+          stray.webContents.debugger.detach()
+        }
+      } catch (err) {
+        previewDrop('PreviewViewHost.ts:detach', err)
+      }
+      try {
+        if (this.parentWindow && !this.parentWindow.isDestroyed()) {
+          this.parentWindow.contentView.removeChildView(stray)
+        }
+      } catch (err) {
+        previewDrop('PreviewViewHost.ts:removeChildView', err)
+      }
+      try {
+        if (!stray.webContents.isDestroyed()) stray.webContents.close()
+      } catch (err) {
+        previewDrop('PreviewViewHost.ts:close', err)
+      }
+    }
+    if (hadActiveView) {
+      record.session.debuggerAttached = false
+      this.events.emit('session:view-disposed', { sessionId: record.session.id })
+    }
+  }
+
+  /** Compatibility alias: dispose all views owned by the session record. */
+  dispose(record: InternalPreviewSessionRecord): void {
+    this.disposeAll(record)
   }
 }

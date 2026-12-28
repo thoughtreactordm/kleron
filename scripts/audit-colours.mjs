@@ -13,20 +13,12 @@ import {
   resolveTheme
 } from '../src/shared/theme/index.ts'
 
-// Every colour in the renderer (and the shared code it imports) should come from the theme token layer: Nuxt UI
-// semantic classes (`text-error`, `bg-elevated`), the themed ramps (`primary-*`,
-// `neutral-*`, …) or `--ui-*` variables. This flags colours that bypass it.
+// Every colour in the renderer and the shared code it imports must come from the theme token layer.
+// A colour fixed on purpose opts out with `raw-colour-ok: <reason>` on its line or the line above.
 //
-// A colour that is fixed on purpose (categorical ramps, QR ink, video
-// letterboxing) opts out with a `raw-colour-ok: <reason>` comment on the same
-// line or the line above. Files that are categorical throughout are listed below.
-//
-// Two contrast checks run alongside it (WS49-3), so a regression fails lint:
-//  - every built-in theme, in every mode and dark surface, meets CONTRAST_PAIRS;
-//  - a `text-<token>/NN` opacity class still clears WCAG AA (4.5:1) on the
-//    window and on a raised panel in every built-in. Fading a text token is how
-//    secondary text used to slip under AA; use a lower text weight instead, or
-//    mark a non-text use with `contrast-ok: <reason>`.
+// Contrast also fails lint: every built-in theme must meet CONTRAST_PAIRS, and a `text-<token>/NN`
+// class must clear WCAG AA (4.5:1) on the window and a raised panel. Use a lower text weight instead of
+// fading, or mark a non-text use with `contrast-ok: <reason>`.
 //
 // Runs under vite-node so it can import the theme layer's TypeScript directly.
 
@@ -77,11 +69,6 @@ const CONTRAST_OPT_OUT = 'contrast-ok'
 const findings = []
 const contrastFindings = []
 
-/* -------------------------------------------------------------------------- */
-/* Token contrast                                                              */
-/* -------------------------------------------------------------------------- */
-
-/** Every built-in, both modes, and each dark surface depth. */
 const RESOLVED = BUILT_IN_THEMES.flatMap((theme) =>
   [
     { mode: 'light', darkSurface: 'default' },

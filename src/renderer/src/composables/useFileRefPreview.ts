@@ -3,6 +3,7 @@ import { useFileOpen } from '@renderer/composables/useFileOpen'
 import { useChatFileRoots } from '@renderer/composables/chatFileRoots'
 import { copyToClipboard } from '@renderer/utils/clipboard'
 import { openExternal } from '@renderer/utils/openExternal'
+import { delegatedAuxOpen, type AuxOpenListeners } from '@renderer/utils/auxOpen'
 
 interface ActiveFileRef {
   filePath: string
@@ -17,6 +18,8 @@ export interface UseFileRefPreviewReturn {
   activeFileRef: Ref<ActiveFileRef | null>
   fileRefOverlayStyle: ComputedRef<Record<string, string>>
   onMarkdownClick: (event: MouseEvent) => void
+  /** Middle-click on a `.chat-file-ref` pill, bound on each message root. */
+  fileRefAuxOpen: AuxOpenListeners
   closePreview: () => void
 }
 
@@ -26,12 +29,9 @@ const OVERLAY_MARGIN = 8
 const OVERLAY_PANEL_RATIO = 0.9
 
 /**
- * File-reference hover/preview interactivity for chat markdown. The markdown
- * plugin emits plain `.chat-file-ref` spans (we cannot embed Vue inside
- * `v-html`); this composable handles click delegation on the wrapper, opening
- * files in the editor vs. toggling the preview overlay, plus overlay
- * positioning and outside-click dismissal. Extracted verbatim from
- * ChatMessageItem.vue.
+ * Click delegation for chat `.chat-file-ref` spans: opens the file in the editor or toggles the
+ * preview overlay, plus overlay positioning and outside-click dismissal. The markdown plugin emits
+ * plain spans because Vue cannot be embedded inside `v-html`.
  */
 export function useFileRefPreview(): UseFileRefPreviewReturn {
   const activeFileRef = ref<ActiveFileRef | null>(null)
@@ -73,10 +73,8 @@ export function useFileRefPreview(): UseFileRefPreviewReturn {
   })
 
   /**
-   * Handle clicks inside a `.chat-markdown` wrapper.
-   * - Clicks on `.chat-file-ref` with a toggle intent (right half of the badge
-   *   or a dedicated toggle) → toggle the preview overlay.
-   * - Clicks on `.chat-file-ref` → open the file in EditorPanel.
+   * Handles clicks inside a `.chat-markdown` wrapper: on a `.chat-file-ref`, the right quarter
+   * toggles the preview and the rest opens the file in EditorPanel.
    */
   function onMarkdownClick(event: MouseEvent): void {
     const target = event.target as HTMLElement
@@ -105,7 +103,6 @@ export function useFileRefPreview(): UseFileRefPreviewReturn {
       }
     }
 
-    // Code block copy button
     const copyBtn = target.closest<HTMLElement>('.code-copy-btn')
     if (copyBtn) {
       event.preventDefault()
@@ -140,12 +137,12 @@ export function useFileRefPreview(): UseFileRefPreviewReturn {
 
     const line = lineStr ? parseInt(lineStr, 10) : undefined
 
-    // If clicking the currently-active ref's expand toggle area (right 20% of element)
-    // or if a preview is already shown for this path — toggle
+    // Clicking the right quarter of a `.chat-file-ref` toggles its preview: if this ref is already
+    // the active one the preview closes, otherwise it opens.
     const rect = ref.getBoundingClientRect()
     const panelRect = ref.closest('[data-panel-body]')?.getBoundingClientRect() ?? null
     const clickX = event.clientX - rect.left
-    const isToggle = clickX > rect.width * 0.75 // right quarter → toggle preview
+    const isToggle = clickX > rect.width * 0.75
 
     if (isToggle) {
       if (activeFileRef.value?.filePath === filePath && activeFileRef.value?.line === line) {
@@ -154,19 +151,28 @@ export function useFileRefPreview(): UseFileRefPreviewReturn {
         activeFileRef.value = { filePath, line, rect, panelRect }
       }
     } else {
-      // Left part → open in editor
       void openChatFile(referencedPath, { line, roots: fileRoots() })
-      // Close any open preview
       activeFileRef.value = null
     }
   }
 
-  /** Close the active preview overlay */
+  // Middle-click opens the file pinned, reusing its tab; Shift+middle-click
+  // opens it in a new panel. The whole pill opens: no preview-toggle zone.
+  const fileRefAuxOpen = delegatedAuxOpen(
+    (el) => el.closest<HTMLElement>('.chat-file-ref'),
+    (ref, intent) => {
+      const path = ref.dataset.path
+      if (!path) return
+      const line = ref.dataset.line ? parseInt(ref.dataset.line, 10) : undefined
+      activeFileRef.value = null
+      void openChatFile(path, { line, roots: fileRoots(), pin: true, newPanel: intent.newPanel })
+    }
+  )
+
   function closePreview(): void {
     activeFileRef.value = null
   }
 
-  /** Close overlay when clicking anywhere outside `.file-ref-overlay` or `.chat-file-ref` */
   function onDocumentClick(event: MouseEvent): void {
     if (!activeFileRef.value) return
     const target = event.target as HTMLElement
@@ -186,6 +192,7 @@ export function useFileRefPreview(): UseFileRefPreviewReturn {
     activeFileRef,
     fileRefOverlayStyle,
     onMarkdownClick,
+    fileRefAuxOpen,
     closePreview
   }
 }

@@ -26,7 +26,7 @@ const outside = join(base, 'outside')
 mkdirSync(ws)
 mkdirSync(outside)
 writeFileSync(join(outside, 'secret.txt'), 'nope')
-symlinkSync(outside, join(ws, 'escape'))
+symlinkSync(outside, join(ws, 'escape'), 'junction')
 
 afterAll(() => rmSync(base, { recursive: true, force: true }))
 
@@ -39,7 +39,13 @@ interface Rig {
   approve(command: string): void
 }
 
-function rig(opts: { sessionId?: string; spawnShell?: KiroShellSpawn } = {}): Rig {
+function rig(
+  opts: {
+    sessionId?: string
+    spawnShell?: KiroShellSpawn
+    checkShellCommand?: (command: string) => string | null
+  } = {}
+): Rig {
   const approvals = new KiroApprovals()
   const logs: Rig['logs'] = []
   const tools = new KiroClientTools({
@@ -48,6 +54,7 @@ function rig(opts: { sessionId?: string; spawnShell?: KiroShellSpawn } = {}): Ri
     approvals,
     spawnEnv: () => ({ PATH: process.env.PATH ?? '' }),
     log: (event, meta) => void logs.push({ event, meta }),
+    ...(opts.checkShellCommand ? { checkShellCommand: opts.checkShellCommand } : {}),
     ...(opts.spawnShell ? { spawnShell: opts.spawnShell } : {})
   })
   const approve = (command: string): void => {
@@ -177,6 +184,54 @@ describe('KiroClientTools terminals', () => {
     const logged = JSON.stringify(r.logs)
     expect(logged).not.toContain('abc123')
     expect(logged).not.toContain('https://x.y/z')
+  })
+
+  it('intercepts configured checks in createTerminal and tracks dynamic card binding (C7)', () => {
+    let bound = false
+    const fakeChild = {
+      pid: 123,
+      stdout: null,
+      stderr: null,
+      once: vi.fn(),
+      kill: vi.fn()
+    } as unknown as ReturnType<KiroShellSpawn>
+    const spawn = vi.fn<KiroShellSpawn>(() => fakeChild)
+    const r = rig({
+      spawnShell: spawn,
+      checkShellCommand: (cmd) =>
+        bound && cmd === 'npm run lint'
+          ? 'Refused: "lint" is a configured check. Use kleron_run_checks or kleron_task_in_review.'
+          : null
+    })
+
+    // Unbound initially → allowed once approved
+    r.approve('npm run lint')
+    expect(r.tools.createTerminal({ sessionId: SID, command: 'npm run lint' })).toEqual({
+      terminalId: 'term-1'
+    })
+    expect(spawn).toHaveBeenCalledTimes(1)
+
+    // Gains a card mid-session → blocked before spawning (even when approved)
+    bound = true
+    r.approve('npm run lint')
+    expect(() => r.tools.createTerminal({ sessionId: SID, command: 'npm run lint' })).toThrow(
+      /kleron_run_checks/
+    )
+    expect(spawn).toHaveBeenCalledTimes(1)
+
+    // Narrowed run stays allowed
+    r.approve('npx vitest run src/foo.test.ts')
+    expect(
+      r.tools.createTerminal({ sessionId: SID, command: 'npx vitest run src/foo.test.ts' })
+    ).toEqual({ terminalId: 'term-2' })
+    expect(spawn).toHaveBeenCalledTimes(2)
+
+    // Loses the card mid-session → allowed again (approval was not consumed by the refusal)
+    bound = false
+    expect(r.tools.createTerminal({ sessionId: SID, command: 'npm run lint' })).toEqual({
+      terminalId: 'term-3'
+    })
+    expect(spawn).toHaveBeenCalledTimes(3)
   })
 })
 

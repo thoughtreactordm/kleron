@@ -1,7 +1,5 @@
-// request.ts — NormalizedRequest → OpenAI-compatible `/chat/completions` wire
-// body. Provider-agnostic request shaping owned by the core; per-provider wire
-// quirks (e.g. OpenRouter referer headers) layer on top via
-// `HttpProvider.buildBody()`. See [[kra-runtime-design]] Q1/Q4.
+// Shapes the NormalizedRequest into an OpenAI-compatible `/chat/completions` body. Per-provider
+// wire quirks (e.g. OpenRouter referer headers) layer on top via `HttpProvider.buildBody()`.
 
 import type { ToolResultImage } from '../../kleron-tools/toolResult'
 import type { ReasoningEffort } from '../../../shared/modelCapabilities'
@@ -21,9 +19,9 @@ export interface ChatMessage {
   content: string
   thinking?: string
   tool_name?: string
-  /** Present on assistant turns that requested tools (tool loop — card 3). */
+  /** Present on assistant turns that requested tools (the tool loop). */
   tool_calls?: ToolCall[]
-  /** Present on `tool` role replies — correlates to a ToolCall.id (card 3). */
+  /** Present on tool-role replies; correlates to a ToolCall.id. */
   tool_call_id?: string
   /**
    * The gateway's `reasoning_details` from an assistant turn that requested
@@ -39,7 +37,13 @@ export interface ChatMessage {
   images?: ToolResultImage[]
 }
 
-/** OpenAI `tools[]` function descriptor — populated by the catalog (cards 3/5). */
+/**
+ * Opens the user turn the loop feeds tool-result images back in, so a later
+ * capture (or compaction) can find and supersede it.
+ */
+export const TOOL_IMAGES_PREFIX = '[Image output from'
+
+/** OpenAI `tools[]` function descriptor, populated by the catalog. */
 export interface ToolDefinition {
   type: 'function'
   function: { name: string; description?: string; parameters?: Record<string, unknown> }
@@ -51,7 +55,6 @@ export type { OllamaThinkSetting }
 export interface NormalizedRequest {
   model: string
   messages: ChatMessage[]
-  /** Native tool catalog — empty in the skeleton (no-tool single turn). */
   tools?: ToolDefinition[]
   /** Sampling temperature; omitted leaves the provider/model default in place. */
   temperature?: number
@@ -77,11 +80,9 @@ export interface NormalizedRequest {
 }
 
 /**
- * Rewrite native tool exchanges as plain text, in place, for a session that
- * just dropped to the marker grammar: without `tools[]` on the request, many
- * upstreams reject `tool_calls` / `tool`-role messages. Assistant tool requests
- * become a bracketed note on the assistant turn; tool results become a user turn
- * (the same channel the marker loop feeds results through).
+ * Rewrites native tool exchanges as plain text, in place, for a session that dropped to the marker
+ * grammar, since many upstreams reject `tool_calls` and `tool`-role messages without `tools[]`.
+ * Requests become a bracketed assistant note; results become a user turn.
  */
 export function flattenToolHistory(messages: ChatMessage[]): void {
   const names = new Map<string, string>()
@@ -104,10 +105,9 @@ export function flattenToolHistory(messages: ChatMessage[]): void {
 }
 
 /**
- * Answer, in place, the tool calls an interrupted turn left without a reply:
- * the turn was aborted mid-tool, and most upstreams reject a history whose
- * `tool_calls` have no matching `tool` message. Only the last assistant turn
- * can be open, since the loop replies to every call before it asks again.
+ * Answers, in place, the tool calls an interrupted turn left without a reply, since most upstreams
+ * reject `tool_calls` with no matching `tool` message. Only the last assistant turn can be open,
+ * because the loop answers every call before asking again.
  */
 export function closeOpenToolCalls(messages: ChatMessage[]): void {
   for (const m of messages) {

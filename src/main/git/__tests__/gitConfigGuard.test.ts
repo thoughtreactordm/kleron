@@ -96,7 +96,7 @@ describe('snapshotGitConfig / restoreGitConfig (S9)', () => {
 
     expect(await restoreGitConfig(snap, label)).toHaveLength(2)
     expect(git(repo, 'config', '--get', 'core.hooksPath')).toBe('.husky')
-    expect(git(repo, 'config', '--get-all', 'credential.helper').split('\n')).toEqual([
+    expect(git(repo, 'config', '--local', '--get-all', 'credential.helper').split('\n')).toEqual([
       'store',
       'cache'
     ])

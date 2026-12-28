@@ -14,8 +14,8 @@ import { fileManagerName, revealInFileManager } from '@renderer/utils/revealInFi
 export { fileManagerName, revealInFileManager }
 
 /**
- * Explorer move, copy, staged delete and the in-app file clipboard (WS29).
- * One clipboard for every root: cut/copy in one tree pastes into another.
+ * Explorer move, copy, staged delete and the in-app file clipboard. One clipboard for every root:
+ * cut or copy in one tree pastes into another.
  */
 export const fileClipboard = ref<{ mode: 'cut' | 'copy'; paths: string[] } | null>(null)
 
@@ -88,18 +88,9 @@ export function sameRoot(paths: string[], targetDir: string): boolean {
 }
 
 /**
- * Point open code tabs at `to` after `from` moves.
- *
- * Tabs sit in each editor instance's list and are keyed by id, so this writes
- * `filepath` and `title` the same way open does. The next save uses the new
- * path. Deepest paths first is the caller's job when several pairs overlap;
- * one pair covers everything under a moved folder.
- *
- * TODO(WS29): `docRegistry`, and the LSP client on the mounted view, keep the
- * path captured when the editor was created. A store helper needs to rekey
- * that entry. Until then the registry releases it under the old path when the
- * tab closes. Diff tabs are not retargeted either — their apply path would
- * need the same helper.
+ * Point open code tabs at `to` after `from` moves, writing `filepath` and `title` as open does;
+ * callers pass deepest paths first when pairs overlap. Known gap: `docRegistry` and the LSP client
+ * keep the old path until the tab closes; diff tabs are not retargeted.
  */
 export function rebaseOpenTabs(from: string, to: string): void {
   const source = toPosix(from)
@@ -217,7 +208,7 @@ export async function transfer(
       actions: [
         {
           label: 'Retry',
-          icon: 'i-lucide-rotate-ccw',
+          icon: 'i-tabler-rotate',
           onClick: () => void transfer(op, pending, targetDir, options)
         }
       ]
@@ -258,7 +249,7 @@ export async function transfer(
       done.length === 1 ? `${verb} ${basename(done[0].to)}` : `${verb} ${done.length} items`
     useToast().add({
       title,
-      icon: moving ? 'i-lucide-folder-input' : 'i-lucide-copy',
+      icon: moving ? 'i-tabler-folder-up' : 'i-tabler-copy',
       color: 'success',
       actions: moving
         ? [
@@ -318,9 +309,9 @@ async function undoMove(done: MovedPair[]): Promise<void> {
 }
 
 /**
- * Stage `paths` for delete, close clean tabs under them, and toast an Undo.
- * The toast expiring sends the stage to the OS trash. Undo failure leaves the
- * stage in the holding folder and shows the toast again so it can be retried.
+ * Stage `paths` for delete and close clean tabs under them. The toast expiring sends the stage to
+ * the OS trash; if Undo fails, the stage stays in the holding folder and the toast shows again so
+ * it can be retried.
  */
 export async function stagedDelete(paths: string[], undoSeconds: number): Promise<boolean> {
   const label = countLabel(paths)
@@ -337,7 +328,7 @@ export async function stagedDelete(paths: string[], undoSeconds: number): Promis
       actions: [
         {
           label: 'Retry',
-          icon: 'i-lucide-rotate-ccw',
+          icon: 'i-tabler-rotate',
           onClick: () => void stagedDelete(plainPaths, undoSeconds)
         }
       ]
@@ -357,7 +348,7 @@ export async function stagedDelete(paths: string[], undoSeconds: number): Promis
     const token = ++generation
     const entry = toast.add({
       title: `Deleted ${label}`,
-      icon: 'i-lucide-trash-2',
+      icon: 'i-tabler-trash',
       color: 'neutral',
       duration: undoSeconds * 1000,
       actions: [
@@ -444,7 +435,7 @@ export async function copyPaths(paths: string[], relative: boolean): Promise<voi
   }
   useToast().add({
     title: paths.length === 1 ? 'Copied path' : `Copied ${paths.length} paths`,
-    icon: 'i-lucide-check',
+    icon: 'i-tabler-check',
     color: 'success',
     duration: 1500
   })

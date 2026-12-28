@@ -7,320 +7,313 @@
       data-tour-id="kanban"
       @keydown="onPanelKeydown"
     >
-      <!-- No project open -->
-      <div
-        v-if="!appStore.currentProject"
-        class="flex-1 flex flex-col items-center justify-center p-8 text-muted"
-      >
-        <UIcon
-          name="i-lucide-layout-dashboard"
-          class="size-10 text-muted mb-3"
-        />
-        <p class="text-sm text-muted">No project open</p>
-      </div>
-
-      <!-- Loading (or initial frame before first load settles): hold off showing
-           the spinner for 150ms so fast local board reads never flash. -->
-      <div
-        v-else-if="(loading || !hasLoaded) && !snapshot"
-        class="flex-1 flex flex-col items-center justify-center p-8 text-muted"
-      >
-        <UIcon
-          v-if="showLoadingSpinner"
-          name="i-lucide-loader-circle"
-          class="size-8 text-muted animate-spin motion-reduce:animate-none"
-        />
-      </div>
-
-      <!-- Error -->
-      <div
-        v-else-if="error"
-        class="flex-1 flex flex-col items-center justify-center p-8 text-muted"
-      >
-        <UIcon
-          name="i-lucide-alert-circle"
-          class="size-8 text-error mb-2"
-        />
-        <p class="text-sm text-error">{{ error }}</p>
-        <UButton
-          size="sm"
-          variant="ghost"
-          label="Retry"
-          class="mt-2"
-          @click="load"
-        />
-      </div>
-
-      <!-- Board not initialized -->
-      <div
-        v-else-if="!snapshot"
-        class="flex-1 flex flex-col items-center justify-center p-8 text-muted"
-      >
-        <UIcon
-          name="i-lucide-kanban-square"
-          class="size-10 text-muted mb-3"
-        />
-        <p class="text-sm text-muted mb-4">No board found for this project.</p>
-        <UFieldGroup>
-          <UButton
-            icon="i-lucide-plus"
-            label="Initialize Board"
-            :loading="initializing"
-            @click="initBoard(selectedInitStorage)"
+      <template v-if="hasBeenShown">
+        <div
+          v-if="!appStore.currentProject"
+          class="flex-1 flex flex-col items-center justify-center p-8 text-muted"
+        >
+          <UIcon
+            name="i-tabler-layout-kanban"
+            class="size-10 text-muted mb-3"
           />
-          <UDropdownMenu
-            :items="initStorageMenuItems"
-            :content="{ align: 'end' }"
-          >
-            <UButton
-              icon="i-lucide-chevron-down"
-              color="primary"
-              aria-label="Choose board storage mode"
-              :disabled="initializing"
-            />
-          </UDropdownMenu>
-        </UFieldGroup>
-        <p class="type-micro text-muted mt-2">{{ initStorageCaption }}</p>
-      </div>
+          <p class="text-sm text-muted">No project open</p>
+        </div>
 
-      <!-- Board loaded -->
-      <template v-else>
-        <DefineBoardCanvas>
-          <div class="flex flex-col flex-1 min-w-0 min-h-0 overflow-hidden">
-            <KanbanTriageQueue
-              v-if="kanban.activeScope === 'triage'"
-              :cards="triageCards"
-              :columns="columns"
-              :active-task-id="sidePanel.editingCard.value?.taskId"
-              @accept="onAcceptTriage"
-              @dismiss="onDismissTriage"
-              @open="(card) => openCardInspector(card.taskId)"
+        <!-- Loading (or initial frame before first load settles): hold off showing
+           the spinner for 150ms so fast local board reads never flash. -->
+        <div
+          v-else-if="(loading || !hasLoaded) && !snapshot"
+          class="flex-1 flex flex-col items-center justify-center p-8 text-muted"
+        >
+          <UIcon
+            v-if="showLoadingSpinner"
+            name="i-tabler-loader-2"
+            class="size-8 text-muted animate-spin motion-reduce:animate-none"
+          />
+        </div>
+
+        <div
+          v-else-if="error"
+          class="flex-1 flex flex-col items-center justify-center p-8 text-muted"
+        >
+          <UIcon
+            name="i-tabler-alert-circle"
+            class="size-8 text-error mb-2"
+          />
+          <p class="text-sm text-error">{{ error }}</p>
+          <UButton
+            size="sm"
+            variant="ghost"
+            label="Retry"
+            class="mt-2"
+            @click="load"
+          />
+        </div>
+
+        <div
+          v-else-if="!snapshot"
+          class="flex-1 flex flex-col items-center justify-center p-8 text-muted"
+        >
+          <UIcon
+            name="i-tabler-layout-kanban"
+            class="size-10 text-muted mb-3"
+          />
+          <p class="text-sm text-muted mb-4">No board found for this project.</p>
+          <UFieldGroup>
+            <UButton
+              icon="i-tabler-plus"
+              label="Initialize Board"
+              :loading="initializing"
+              @click="initBoard(selectedInitStorage)"
             />
-            <KanbanWorkstreamsManager v-else-if="kanban.activeScope === 'workstreams'" />
-            <KanbanBoard
-              v-else-if="effectiveView === 'board'"
-              ref="boardRef"
-              :columns="visibleColumns"
-              :all-columns="columns"
-              :cards="scopedFilteredCards"
+            <UDropdownMenu
+              :items="initStorageMenuItems"
+              :content="{ align: 'end' }"
+            >
+              <UButton
+                icon="i-tabler-chevron-down"
+                color="primary"
+                aria-label="Choose board storage mode"
+                :disabled="initializing"
+              />
+            </UDropdownMenu>
+          </UFieldGroup>
+          <p class="type-micro text-muted mt-2">{{ initStorageCaption }}</p>
+        </div>
+
+        <template v-else>
+          <DefineBoardCanvas>
+            <div class="flex flex-col flex-1 min-w-0 min-h-0 overflow-hidden">
+              <KanbanTriageQueue
+                v-if="kanban.activeScope === 'triage'"
+                :cards="triageCards"
+                :columns="columns"
+                :active-task-id="sidePanel.editingCard.value?.taskId"
+                @accept="onAcceptTriage"
+                @dismiss="onDismissTriage"
+                @open="(card) => openCardInspector(card.taskId)"
+              />
+              <KanbanWorkstreamsManager v-else-if="kanban.activeScope === 'workstreams'" />
+              <KanbanBoard
+                v-else-if="effectiveView === 'board'"
+                ref="boardRef"
+                :columns="visibleColumns"
+                :all-columns="columns"
+                :cards="scopedFilteredCards"
+                :card-properties="cardProperties"
+                :board-group-by="boardGroupBy"
+                :has-hidden-columns="hiddenColumnIds.length > 0"
+                @edit="(card) => openCardInspector(card.taskId)"
+                @pin-to-chat="pinToChat"
+                @delete="requestDelete"
+                @create="createCard"
+                @hide-column="setColumnHidden($event, true)"
+                @delete-selected="requestDeleteSelected"
+              />
+              <KanbanListView
+                v-else
+                :workstreams="kanban.workstreams"
+                :cards="scopedFilteredCards"
+                :columns="columns"
+                :list-group-by="listGroupBy"
+                :workstreams-enabled="workstreamsEnabled"
+                :filter-empty="kanban.boardFilterActive"
+                :active-task-id="sidePanel.editingCard.value?.taskId"
+                @update:list-group-by="listGroupBy = $event"
+                @edit="(card) => openCardInspector(card.taskId)"
+                @pin-to-chat="pinToChat"
+                @delete="requestDelete"
+                @delete-selected="requestDeleteSelected"
+              />
+            </div>
+          </DefineBoardCanvas>
+
+          <!-- Canvas Push: inspector expands to fill only the Kanban panel canvas (zero modal backdrop) -->
+          <KanbanCardInspector
+            v-if="isPushMode && sidePanel.editingCard.value"
+            ref="inspectorRef"
+            :card="sidePanel.editingCard.value"
+            :columns="columns"
+            mode="push"
+            :card-index="inspectorCardIndex"
+            :card-total="inspectorVisibleCards.length"
+            :initial-edit-body="openBodyEditOnMount"
+            class="flex-1 min-h-0"
+            @close="sidePanel.close()"
+            @toggle-mode="toggleInspectorMode"
+            @step="stepInspectorCard"
+            @dock-tab="onDockTab"
+            @open-card="openCardInspector"
+            @open-file="openFile"
+            @pin-to-chat="pinToChat"
+            @scope-changed="onPeekScopeChanged"
+            @edit-workstream="onPeekEditWorkstream"
+          />
+
+          <template v-else>
+            <KanbanToolbar
+              ref="toolbarRef"
+              :cards="scopedBoardCards"
+              :shown="scopedFilteredCards.length"
               :card-properties="cardProperties"
               :board-group-by="boardGroupBy"
-              :has-hidden-columns="hiddenColumnIds.length > 0"
-              @edit="(card) => openCardInspector(card.taskId)"
-              @pin-to-chat="pinToChat"
-              @delete="requestDelete"
-              @create="createCard"
-              @hide-column="setColumnHidden($event, true)"
-              @delete-selected="requestDeleteSelected"
-            />
-            <KanbanListView
-              v-else
-              :workstreams="kanban.workstreams"
-              :cards="scopedFilteredCards"
-              :columns="columns"
               :list-group-by="listGroupBy"
+              :columns="columns"
+              :hidden-column-ids="hiddenColumnIds"
+              :view-mode="effectiveView"
               :workstreams-enabled="workstreamsEnabled"
-              :filter-empty="kanban.boardFilterActive"
-              :active-task-id="sidePanel.editingCard.value?.taskId"
+              :refreshing="refreshing"
+              @update:card-properties="cardProperties = $event"
+              @update:board-group-by="boardGroupBy = $event"
               @update:list-group-by="listGroupBy = $event"
-              @edit="(card) => openCardInspector(card.taskId)"
-              @pin-to-chat="pinToChat"
-              @delete="requestDelete"
-              @delete-selected="requestDeleteSelected"
+              @update:view-mode="viewMode = $event"
+              @toggle-column="toggleColumnVisibility"
+              @refresh="refresh"
             />
-          </div>
-        </DefineBoardCanvas>
+            <KanbanLocalBoardBanner />
+            <KanbanChecksBanner />
+            <KanbanActiveFilterStrip
+              v-if="!isDedicatedView && kanban.boardFilterActive"
+              :shown="scopedFilteredCards.length"
+              :total="scopedBoardCards.length"
+            />
+            <KanbanWorkstreamContextStrip
+              v-if="activeScopedWorkstream"
+              :workstream="activeScopedWorkstream"
+            />
 
-        <!-- Canvas Push: inspector expands to fill only the Kanban panel canvas (zero modal backdrop) -->
-        <KanbanCardInspector
-          v-if="isPushMode && sidePanel.editingCard.value"
-          ref="inspectorRef"
-          :card="sidePanel.editingCard.value"
-          :columns="columns"
-          mode="push"
-          :card-index="inspectorCardIndex"
-          :card-total="inspectorVisibleCards.length"
-          :initial-edit-body="openBodyEditOnMount"
-          class="flex-1 min-h-0"
-          @close="sidePanel.close()"
-          @toggle-mode="toggleInspectorMode"
-          @step="stepInspectorCard"
-          @dock-tab="onDockTab"
-          @open-card="openCardInspector"
-          @open-file="openFile"
-          @pin-to-chat="pinToChat"
-          @scope-changed="onPeekScopeChanged"
-          @edit-workstream="onPeekEditWorkstream"
+            <USplitter
+              v-if="isBottomSplit && sidePanel.editingCard.value"
+              orientation="vertical"
+              :items="verticalSplitterItems"
+              :hit-area-margins="{ coarse: 8, fine: 4 }"
+              class="flex-1 min-h-0"
+              :ui="{ handle: panelSashClass('vertical') }"
+              data-kanban-vertical-splitter
+              @layout="onVerticalLayout"
+            >
+              <template #board>
+                <ReuseBoardCanvas />
+              </template>
+              <template #inspector>
+                <KanbanCardInspector
+                  ref="inspectorRef"
+                  :card="sidePanel.editingCard.value"
+                  :columns="columns"
+                  mode="bottom"
+                  :card-index="inspectorCardIndex"
+                  :card-total="inspectorVisibleCards.length"
+                  :initial-edit-body="openBodyEditOnMount"
+                  @close="sidePanel.close()"
+                  @toggle-mode="toggleInspectorMode"
+                  @step="stepInspectorCard"
+                  @dock-tab="onDockTab"
+                  @open-card="openCardInspector"
+                  @open-file="openFile"
+                  @pin-to-chat="pinToChat"
+                  @scope-changed="onPeekScopeChanged"
+                  @edit-workstream="onPeekEditWorkstream"
+                />
+              </template>
+            </USplitter>
+
+            <ReuseBoardCanvas v-else />
+          </template>
+        </template>
+
+        <KanbanCardActionDialogs :actions="cardMenu" />
+
+        <KanbanImportTicketModal
+          v-if="kanban.importTicketModalOpen"
+          :open="kanban.importTicketModalOpen"
+          :target-workstream-tag="kanban.importTicketTargetTag"
+          @close="kanban.closeImportTicketModal()"
         />
 
-        <!-- Board / List (with optional Bottom Split USplitter inspector) -->
-        <template v-else>
-          <KanbanToolbar
-            ref="toolbarRef"
-            :cards="scopedBoardCards"
-            :shown="scopedFilteredCards.length"
-            :card-properties="cardProperties"
-            :board-group-by="boardGroupBy"
-            :list-group-by="listGroupBy"
-            :columns="columns"
-            :hidden-column-ids="hiddenColumnIds"
-            :view-mode="effectiveView"
-            :workstreams-enabled="workstreamsEnabled"
-            :refreshing="refreshing"
-            @update:card-properties="cardProperties = $event"
-            @update:board-group-by="boardGroupBy = $event"
-            @update:list-group-by="listGroupBy = $event"
-            @update:view-mode="viewMode = $event"
-            @toggle-column="toggleColumnVisibility"
-            @refresh="refresh"
-          />
-          <KanbanLocalBoardBanner />
-          <KanbanChecksBanner />
-          <KanbanActiveFilterStrip
-            v-if="!isDedicatedView && kanban.boardFilterActive"
-            :shown="scopedFilteredCards.length"
-            :total="scopedBoardCards.length"
-          />
-          <KanbanWorkstreamContextStrip
-            v-if="activeScopedWorkstream"
-            :workstream="activeScopedWorkstream"
-          />
+        <KanbanTicketDriftModal
+          v-if="kanban.driftModalTag !== null"
+          :open="kanban.driftModalTag !== null"
+          :workstream-tag="kanban.driftModalTag"
+          @close="kanban.closeDriftModal()"
+        />
 
-          <USplitter
-            v-if="isBottomSplit && sidePanel.editingCard.value"
-            orientation="vertical"
-            :items="verticalSplitterItems"
-            :hit-area-margins="{ coarse: 8, fine: 4 }"
-            class="flex-1 min-h-0"
-            :ui="{
-              handle:
-                'h-px bg-(--ui-border) hover:bg-primary data-[resize-handle-state=drag]:bg-primary transition-colors'
-            }"
-            data-kanban-vertical-splitter
-            @layout="onVerticalLayout"
-          >
-            <template #board>
-              <ReuseBoardCanvas />
-            </template>
-            <template #inspector>
-              <KanbanCardInspector
-                ref="inspectorRef"
-                :card="sidePanel.editingCard.value"
-                :columns="columns"
-                mode="bottom"
-                :card-index="inspectorCardIndex"
-                :card-total="inspectorVisibleCards.length"
-                :initial-edit-body="openBodyEditOnMount"
-                @close="sidePanel.close()"
-                @toggle-mode="toggleInspectorMode"
-                @step="stepInspectorCard"
-                @dock-tab="onDockTab"
-                @open-card="openCardInspector"
-                @open-file="openFile"
-                @pin-to-chat="pinToChat"
-                @scope-changed="onPeekScopeChanged"
-                @edit-workstream="onPeekEditWorkstream"
+        <UModal
+          :open="sidePanel.confirmDiscardOpen.value"
+          title="Discard changes?"
+          @update:open="
+            (v) => {
+              if (!v) sidePanel.resolveDiscard(false)
+            }
+          "
+        >
+          <template #body>
+            <p class="text-sm text-default">You have unsaved changes in this card. Discard them?</p>
+          </template>
+          <template #footer>
+            <div class="flex items-center justify-end gap-2">
+              <UButton
+                variant="ghost"
+                label="Keep editing"
+                @click="sidePanel.resolveDiscard(false)"
               />
-            </template>
-          </USplitter>
+              <UButton
+                color="error"
+                label="Discard"
+                @click="sidePanel.resolveDiscard(true)"
+              />
+            </div>
+          </template>
+        </UModal>
 
-          <ReuseBoardCanvas v-else />
-        </template>
+        <UModal
+          :open="bulkDeleteOpen"
+          title="Delete selected cards?"
+          @update:open="
+            (v) => {
+              if (!v) bulkDeleteOpen = false
+            }
+          "
+        >
+          <template #body>
+            <p
+              v-if="archiveKanban"
+              class="text-sm text-default"
+            >
+              Delete <strong>{{ kanban.selectedCount }}</strong>
+              {{ kanban.selectedCount === 1 ? 'card' : 'cards' }}? The card files move to
+              <code>.kleron/board/.arch/</code>, so you can restore them from there.
+            </p>
+            <p
+              v-else
+              class="text-sm text-default"
+            >
+              Permanently delete <strong>{{ kanban.selectedCount }}</strong>
+              {{ kanban.selectedCount === 1 ? 'card' : 'cards' }}? This cannot be undone.
+            </p>
+          </template>
+          <template #footer>
+            <div class="flex items-center justify-end gap-2">
+              <UButton
+                variant="ghost"
+                label="Cancel"
+                @click="bulkDeleteOpen = false"
+              />
+              <UButton
+                color="error"
+                :label="`Delete ${kanban.selectedCount}`"
+                @click="doDeleteSelected"
+              />
+            </div>
+          </template>
+        </UModal>
       </template>
-
-      <KanbanCardActionDialogs :actions="cardMenu" />
-
-      <KanbanImportTicketModal
-        v-if="kanban.importTicketModalOpen"
-        :open="kanban.importTicketModalOpen"
-        :target-workstream-tag="kanban.importTicketTargetTag"
-        @close="kanban.closeImportTicketModal()"
-      />
-
-      <KanbanTicketDriftModal
-        v-if="kanban.driftModalTag !== null"
-        :open="kanban.driftModalTag !== null"
-        :workstream-tag="kanban.driftModalTag"
-        @close="kanban.closeDriftModal()"
-      />
-
-      <!-- Discard unsaved changes confirm -->
-      <UModal
-        :open="sidePanel.confirmDiscardOpen.value"
-        title="Discard changes?"
-        @update:open="
-          (v) => {
-            if (!v) sidePanel.resolveDiscard(false)
-          }
-        "
-      >
-        <template #body>
-          <p class="text-sm text-default">You have unsaved changes in this card. Discard them?</p>
-        </template>
-        <template #footer>
-          <div class="flex items-center justify-end gap-2">
-            <UButton
-              variant="ghost"
-              label="Keep editing"
-              @click="sidePanel.resolveDiscard(false)"
-            />
-            <UButton
-              color="error"
-              label="Discard"
-              @click="sidePanel.resolveDiscard(true)"
-            />
-          </div>
-        </template>
-      </UModal>
-
-      <!-- Bulk delete confirm -->
-      <UModal
-        :open="bulkDeleteOpen"
-        title="Delete selected cards?"
-        @update:open="
-          (v) => {
-            if (!v) bulkDeleteOpen = false
-          }
-        "
-      >
-        <template #body>
-          <p
-            v-if="archiveKanban"
-            class="text-sm text-default"
-          >
-            Delete <strong>{{ kanban.selectedCount }}</strong>
-            {{ kanban.selectedCount === 1 ? 'card' : 'cards' }}? The card files move to
-            <code>.kleron/board/.arch/</code>, so you can restore them from there.
-          </p>
-          <p
-            v-else
-            class="text-sm text-default"
-          >
-            Permanently delete <strong>{{ kanban.selectedCount }}</strong>
-            {{ kanban.selectedCount === 1 ? 'card' : 'cards' }}? This cannot be undone.
-          </p>
-        </template>
-        <template #footer>
-          <div class="flex items-center justify-end gap-2">
-            <UButton
-              variant="ghost"
-              label="Cancel"
-              @click="bulkDeleteOpen = false"
-            />
-            <UButton
-              color="error"
-              :label="`Delete ${kanban.selectedCount}`"
-              @click="doDeleteSelected"
-            />
-          </div>
-        </template>
-      </UModal>
     </div>
   </DockviewProviders>
 </template>
 
 <script setup lang="ts">
 import { notifyError } from '@renderer/utils/notifyError'
+import { panelSashClass } from '../_shared/panelSash'
 import {
   ref,
   computed,
@@ -352,6 +345,10 @@ import { useKanbanStore } from '@renderer/stores/kanban'
 import { useLayoutStore } from '@renderer/stores/layout'
 import { useKanbanSidePanel } from '@renderer/composables/useKanbanSidePanel'
 import { useKanbanCardActions } from '@renderer/composables/useKanbanCardActions'
+import {
+  usePanelFirstShown,
+  type PanelVisibilityApi
+} from '@renderer/composables/usePanelFirstShown'
 import DockviewProviders from '../DockviewProviders.vue'
 import KanbanToolbar from './KanbanToolbar.vue'
 import KanbanActiveFilterStrip from './KanbanActiveFilterStrip.vue'
@@ -378,6 +375,15 @@ const MIN_BOTTOM_SIZE = 20
 const MAX_BOTTOM_SIZE = 75
 
 const [DefineBoardCanvas, ReuseBoardCanvas] = createReusableTemplate()
+
+const props = defineProps<{
+  params?: {
+    api?: PanelVisibilityApi
+    params?: Record<string, unknown>
+  }
+}>()
+
+const hasBeenShown = usePanelFirstShown(props.params?.api)
 
 const appStore = useAppStore()
 const settingsStore = useSettingsStore()
@@ -554,7 +560,7 @@ function onPeekEditWorkstream(): void {
 }
 
 const { pinToChat, requestDelete } = useKanbanCardActions()
-// One card-menu instance for every card and List row on this board (WS30-3).
+// One card-menu instance for every card and List row on this board.
 const cardMenu = useKanbanCardMenu({
   onEdit: (card) => openCardEditor(card.taskId),
   onPinToChat: pinToChat,
@@ -564,10 +570,9 @@ const cardMenu = useKanbanCardMenu({
 provide(KANBAN_CARD_MENU, cardMenu)
 const toast = useToast()
 
-// The board snapshot, columns, and card groupings all live in the kanban store
-// (C3) — the single source of truth shared with the card popovers and worktree
-// badges. The panel keeps only view-local state: search, density, hidden
-// columns, and the edit/delete modals.
+// The board snapshot, columns and card groupings live in the kanban store, the single source of
+// truth shared with the card popovers and worktree badges. The panel keeps only view-local state:
+// search, density, hidden columns, and the edit/delete modals.
 const { snapshot, loading, hasLoaded, refreshing, error, triageCards } = storeToRefs(kanban)
 
 // Delay the loading spinner so fast local disk reads (~5-15ms) never flash.
@@ -583,7 +588,7 @@ function clearSpinnerTimer(): void {
 }
 
 watch(
-  () => (loading.value || !hasLoaded.value) && !snapshot.value,
+  () => hasBeenShown.value && (loading.value || !hasLoaded.value) && !snapshot.value,
   (waiting) => {
     clearSpinnerTimer()
     if (!waiting) {
@@ -671,8 +676,8 @@ const listGroupBy = computed<KanbanListGroupBy>({
 const boardRef = ref<InstanceType<typeof KanbanBoard> | null>(null)
 const bulkDeleteOpen = ref(false)
 
-// Board ⇄ List layout. The chosen mode persists in settings so the palette
-// toggle and the toolbar tabs share one source.
+// The chosen mode persists in settings so the palette toggle and the toolbar tabs share one
+// source.
 const workstreamsEnabled = computed(() => settingsStore.get('workstreams.enabled'))
 const viewMode = computed<KanbanViewMode>({
   get: () => settingsStore.get('kanban.viewMode') as KanbanViewMode,
@@ -680,7 +685,7 @@ const viewMode = computed<KanbanViewMode>({
 })
 const effectiveView = computed<KanbanViewMode>(() => viewMode.value)
 
-// Agent To Do appears only when Familiar Squad is enabled or cards already live in it (V3).
+// Agent To Do appears only when Familiar Squad is enabled or cards already live in it.
 const showAgentTodo = computed(
   () =>
     Boolean(settingsStore.get('familiar.enabled')) ||
@@ -700,11 +705,9 @@ watch(
   }
 )
 
-// Panel-scoped keyboard handling:
-// - Ctrl/Cmd+F jumps to board filter (when not in CodeMirror or Canvas Push)
-// - G opens Scope Deck (when not typing or in Canvas Push)
-// - [ / ] step through visible cards in the inspector / board selection
-// - Escape closes the card inspector (running dirty-edit guard first)
+// Ctrl/Cmd+F focuses the board filter (not in CodeMirror or Canvas Push); G opens the Scope Deck
+// (not while typing or in Canvas Push); [ and ] step through visible cards; Escape closes the
+// inspector after the dirty-edit guard.
 const { resolve: resolveShortcut } = useShortcuts()
 
 function isTextEntry(el: EventTarget | null): boolean {
@@ -815,10 +818,9 @@ function onPanelKeydown(e: KeyboardEvent): void {
   sidePanel.close()
 }
 
-// Hidden columns persist in settings as a local view preference (like density) —
-// driven by the toolbar's Columns menu and each column's hide button, not the
-// settings tab. The board renders only visible columns; the toolbar, edit modal,
-// and triage section still see every column so cards can move anywhere.
+// Hidden columns persist as a local view preference (like density), set from the toolbar's Columns
+// menu and each column's hide button, not the settings tab. The board renders only visible
+// columns; the toolbar, edit modal and triage see every column so cards can move anywhere.
 const hiddenColumnIds = computed<string[]>({
   get: () => settingsStore.get('kanban.hiddenColumns') as string[],
   set: (v: string[]) => settingsStore.set('kanban.hiddenColumns', v)
@@ -931,7 +933,7 @@ async function doDeleteSelected(): Promise<void> {
   } else {
     toast.add({
       title: `Deleted ${cards.length} ${cards.length === 1 ? 'card' : 'cards'}`,
-      icon: 'i-lucide-trash-2',
+      icon: 'i-tabler-trash',
       color: 'neutral'
     })
   }
@@ -972,17 +974,33 @@ function onWindowFocus(): void {
   passiveRefreshTickets()
 }
 
-onMounted(() => {
+const isMounted = ref(false)
+let didInit = false
+
+function activateKanban(): void {
+  if (didInit || !isMounted.value || !hasBeenShown.value) return
+  didInit = true
   window.addEventListener('focus', onWindowFocus)
   void kanban.init().then(() => {
     passiveRefreshTickets()
   })
+}
+
+watch(hasBeenShown, () => {
+  activateKanban()
+})
+
+onMounted(() => {
+  isMounted.value = true
+  activateKanban()
 })
 
 onBeforeUnmount(() => {
   clearSpinnerTimer()
   if (bottomSplitTimer) clearTimeout(bottomSplitTimer)
-  window.removeEventListener('focus', onWindowFocus)
-  kanban.teardown()
+  if (didInit) {
+    window.removeEventListener('focus', onWindowFocus)
+    kanban.teardown()
+  }
 })
 </script>

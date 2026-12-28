@@ -1,6 +1,6 @@
 <template>
-  <!-- Activate Familiars (spec-familiar-squad U10, U12): the first-run card as
-       a modal, for a profile that met onboarding with the squad off. -->
+  <!-- Activate Familiars: the first-run card as a modal, for a profile that met onboarding with the
+       squad off. -->
   <UModal
     v-model:open="open"
     title="Meet your squad"
@@ -13,7 +13,7 @@
       <div class="flex w-full items-center gap-2">
         <UButton
           label="Start the squad"
-          icon="i-lucide-play"
+          icon="i-tabler-player-play"
           :loading="starting"
           :disabled="!draft.loaded.value || !draft.familiars.value.length"
           @click="start"

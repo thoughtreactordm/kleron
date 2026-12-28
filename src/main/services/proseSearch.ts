@@ -21,10 +21,9 @@ export interface ProseSearchPin {
 }
 
 /**
- * Scored title + content search over the markdown under every pin, with the
- * Wiki's scoring (WS27-7). A doc under nested pins is credited to the innermost
- * one. `isStale` is polled between directories and files; once it turns true
- * the walk stops and the search resolves to null.
+ * Scored title and content search over the markdown under every pin, scored like the wiki. A doc
+ * under nested pins is credited to the innermost one. `isStale` is polled between directories and
+ * files; once it turns true the walk stops and the search resolves to null.
  */
 export async function searchProsePins(
   pins: ProseSearchPin[],
@@ -63,8 +62,8 @@ export async function searchProsePins(
 }
 
 /**
- * The markdown docs under `dir` for a folder context card (WS27-9): the first
- * `limit` that fit the size cap, plus counts of what was left out.
+ * The markdown docs under `dir` for a folder context card: the first `limit` that fit the size
+ * cap, plus counts of what was left out.
  */
 export async function listProseDocs(dir: string, limit: number): Promise<ProseDocListing> {
   const listing: ProseDocListing = { paths: [], total: 0, oversized: 0 }

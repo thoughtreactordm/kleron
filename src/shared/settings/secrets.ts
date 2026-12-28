@@ -78,10 +78,9 @@ function holdsSecret(key: string, value: unknown): boolean {
 }
 
 /**
- * Fold a settings.json edited in the editor, which only ever saw secrets
- * blanked by `redactSecrets`, back over the file on disk. A secret left blank
- * takes its stored value back. Setting, changing or removing a secret throws,
- * naming the keys: secrets are written through SecretsService, not as text.
+ * Folds a settings.json edited in the editor back over the file on disk. A secret left blank takes
+ * its stored value back. Setting, changing or removing a secret throws, naming the keys: secrets
+ * go through SecretsService, not as text.
  */
 export function restoreRedactedSecrets(
   incoming: Record<string, unknown>,

@@ -1,0 +1,66 @@
+{
+  "observed": {
+    "exec": [
+      { "type": "thread.started", "thread_id": "thread-a" },
+      { "type": "turn.started" },
+      {
+        "type": "item.completed",
+        "item": { "id": "item_1", "type": "agent_message", "text": "OK" }
+      },
+      { "type": "turn.completed", "usage": { "input_tokens": 0, "output_tokens": 0 } }
+    ],
+    "resume": {
+      "id": 4,
+      "method": "thread/resume",
+      "params": { "threadId": "thread-a", "sandbox": "read-only", "approvalPolicy": "on-request" }
+    },
+    "resumed": {
+      "id": 4,
+      "result": {
+        "thread": {
+          "id": "thread-a",
+          "turns": [
+            {
+              "items": [
+                { "type": "userMessage", "content": [{ "type": "text", "text": "FIRST" }] },
+                { "type": "agentMessage", "text": "OK" }
+              ]
+            }
+          ]
+        },
+        "sandbox": { "type": "readOnly", "networkAccess": false },
+        "approvalPolicy": "on-request"
+      }
+    },
+    "serverStart": { "result": { "thread": { "id": "thread-b" } } },
+    "execResume": { "type": "thread.started", "thread_id": "thread-b" },
+    "signedOut": { "account": null, "requiresOpenaiAuth": true },
+    "local": { "account": null, "requiresOpenaiAuth": false },
+    "write": {
+      "exitCode": 1,
+      "stderr": "touch: cannot touch 'probe-file': Read-only file system\n"
+    }
+  },
+  "synthetic": {
+    "oldCli": { "id": 1, "error": { "code": -32601, "message": "Method not found" } },
+    "expired": {
+      "method": "error",
+      "params": {
+        "threadId": "thread-a",
+        "turnId": "turn-a",
+        "willRetry": false,
+        "error": {
+          "message": "Login expired",
+          "codexErrorInfo": "unauthorized",
+          "additionalDetails": null
+        }
+      }
+    },
+    "approval": {
+      "id": 9,
+      "method": "item/commandExecution/requestApproval",
+      "params": { "threadId": "thread-a", "turnId": "turn-a", "itemId": "command-a" }
+    },
+    "deny": { "id": 9, "result": { "decision": "decline" } }
+  }
+}

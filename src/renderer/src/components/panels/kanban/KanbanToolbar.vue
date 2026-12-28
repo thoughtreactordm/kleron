@@ -1,7 +1,6 @@
 <template>
   <PanelHeader>
     <div class="flex min-w-0 flex-1 items-center gap-2">
-      <!-- Left: Scope Deck + Board/List tabs + ambient jumps -->
       <div class="flex items-center gap-1.5 shrink-0">
         <KanbanScopeDeck :workstreams-enabled="workstreamsEnabled" />
 
@@ -20,14 +19,13 @@
           @update:model-value="(v) => emit('update:view-mode', v as KanbanViewMode)"
         />
 
-        <!-- Quiet ambient jump pills when viewing All Work -->
         <template v-if="kanban.activeScope === 'all'">
           <UButton
             v-if="kanban.liveCards.length > 0"
             size="xs"
             variant="ghost"
             color="neutral"
-            icon="i-lucide-activity"
+            icon="i-tabler-activity"
             :label="`${kanban.liveCards.length} live`"
             class="shrink-0 text-muted hover:text-highlighted"
             data-kanban-ambient-live
@@ -38,7 +36,7 @@
             size="xs"
             variant="ghost"
             color="warning"
-            icon="i-lucide-inbox"
+            icon="i-tabler-inbox"
             :label="`${kanban.triageCards.length} triage`"
             class="shrink-0"
             data-kanban-ambient-triage
@@ -47,7 +45,6 @@
         </template>
       </div>
 
-      <!-- Center: Search + compact multi-facet Filter popover -->
       <div
         v-if="!isDedicatedView"
         class="flex min-w-0 flex-1 items-center justify-center gap-1.5"
@@ -57,7 +54,7 @@
           v-model="text"
           aria-label="Filter cards"
           size="xs"
-          icon="i-lucide-search"
+          icon="i-tabler-search"
           placeholder="Filter by title, ID, label…"
           class="w-full min-w-32 max-w-64"
           :ui="{ trailing: 'gap-1' }"
@@ -70,7 +67,7 @@
             <span class="type-micro text-muted tabular-nums">{{ shown }}/{{ cards.length }}</span>
             <UButton
               v-if="text"
-              icon="i-lucide-x"
+              icon="i-tabler-x"
               size="xs"
               variant="link"
               color="neutral"
@@ -110,8 +107,8 @@
           size="xs"
           variant="ghost"
           color="neutral"
-          icon="i-lucide-columns-3"
-          trailing-icon="i-lucide-chevron-down"
+          icon="i-tabler-columns-3"
+          trailing-icon="i-tabler-chevron-down"
         >
           <UBadge
             v-if="hiddenColumnIds.length"
@@ -127,7 +124,7 @@
         size="xs"
         variant="ghost"
         color="neutral"
-        icon="i-lucide-refresh-cw"
+        icon="i-tabler-refresh"
         :loading="refreshing"
         @click="emit('refresh')"
       />
@@ -199,11 +196,10 @@ const showTriageJump = computed(
 )
 
 const viewTabItems: TabsItem[] = [
-  { label: 'Board', value: 'board', icon: 'i-lucide-columns-3' },
-  { label: 'List', value: 'list', icon: 'i-lucide-list' }
+  { label: 'Board', value: 'board', icon: 'i-tabler-columns-3' },
+  { label: 'List', value: 'list', icon: 'i-tabler-list' }
 ]
 
-// ── Board filter text ─────────────────────────────────────────────────────
 const TEXT_DEBOUNCE_MS = 120
 const text = ref(kanban.boardFilter.text)
 const filterInput = useTemplateRef<{ inputRef?: HTMLInputElement }>('filterInput')

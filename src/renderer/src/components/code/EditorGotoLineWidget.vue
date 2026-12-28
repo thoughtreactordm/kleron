@@ -4,7 +4,7 @@
   <UCard
     v-if="isOpen"
     variant="subtle"
-    class="bg-elevated absolute top-2 left-1/2 z-20 -translate-x-1/2 shadow-lg"
+    class="fx-overlay bg-elevated absolute top-2 left-1/2 z-20 -translate-x-1/2 shadow-lg"
     :ui="{ body: 'p-1 sm:p-1' }"
     @keydown.esc.stop.prevent="dismiss"
   >
@@ -26,7 +26,7 @@
           <UButton
             color="neutral"
             variant="outline"
-            icon="i-lucide-corner-down-right"
+            icon="i-tabler-corner-down-right"
             aria-label="Go to line"
             :disabled="!valid || spec.length === 0"
             @click="submit"
@@ -53,7 +53,7 @@
           size="xs"
           color="neutral"
           variant="ghost"
-          icon="i-lucide-x"
+          icon="i-tabler-x"
           aria-label="Close go to line"
           @click="dismiss"
         />
@@ -64,16 +64,9 @@
 
 <script setup lang="ts">
 /**
- * Go-to-line prompt, as a widget rather than a dialog.
- *
- * A modal is the wrong weight for this: it dims the document you are trying to
- * navigate and blocks the rest of the app for what is a one-field jump. This
- * floats at the top of the editor like the find widget, and previews as you
- * type — each keystroke scrolls the target into view without moving the caret,
- * so dismissing puts the scroll position back exactly as it was and only Enter
- * actually commits.
- *
- * Centred rather than right-aligned so it never collides with the find widget.
+ * Go-to-line prompt as a widget, not a dialog: a modal would dim the document being navigated. It
+ * previews as you type without moving the caret, so dismissing restores the scroll position and
+ * only Enter commits. Centred so it never collides with the find widget.
  */
 
 import { computed, nextTick, ref, watch } from 'vue'

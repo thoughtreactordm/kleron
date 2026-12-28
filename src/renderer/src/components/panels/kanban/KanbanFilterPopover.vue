@@ -14,9 +14,9 @@
       size="xs"
       :variant="kanban.boardFacetCount ? 'soft' : 'ghost'"
       :color="kanban.boardFacetCount ? 'primary' : 'neutral'"
-      icon="i-lucide-list-filter"
+      icon="i-tabler-filter"
       :label="kanban.boardFacetCount ? `Filter · ${kanban.boardFacetCount}` : 'Filter'"
-      trailing-icon="i-lucide-chevron-down"
+      trailing-icon="i-tabler-chevron-down"
       :class="triggerClass"
       data-kanban-filter-trigger
     />
@@ -33,7 +33,6 @@
           </p>
 
           <template v-else>
-            <!-- Work state -->
             <div class="space-y-1.5">
               <span class="type-section-label text-muted">Work state</span>
               <div class="flex flex-wrap gap-1">
@@ -51,7 +50,6 @@
               </div>
             </div>
 
-            <!-- Readiness -->
             <div class="space-y-1.5">
               <span class="type-section-label text-muted">Readiness</span>
               <div class="flex flex-wrap gap-1">
@@ -69,7 +67,6 @@
               </div>
             </div>
 
-            <!-- Updated -->
             <div class="space-y-1.5">
               <span class="type-section-label text-muted">Updated</span>
               <div class="flex flex-wrap gap-1">
@@ -87,7 +84,6 @@
               </div>
             </div>
 
-            <!-- Priority -->
             <div
               v-if="priorityOptions.length"
               class="space-y-1.5"
@@ -108,7 +104,6 @@
               </div>
             </div>
 
-            <!-- Effort -->
             <div
               v-if="effortOptions.length"
               class="space-y-1.5"
@@ -143,7 +138,7 @@
                 :filter-fields="['label', 'description', 'value']"
                 multiple
                 size="xs"
-                icon="i-lucide-layers"
+                icon="i-tabler-stack-2"
                 placeholder="Any workstream"
                 :search-input="{ placeholder: 'Search workstreams…' }"
                 :ui="{ content: 'min-w-64', viewport: 'max-h-52' }"
@@ -167,7 +162,6 @@
               </USelectMenu>
             </div>
 
-            <!-- Agent -->
             <div
               v-if="agentFilterOptions.length"
               class="space-y-1.5"
@@ -181,7 +175,7 @@
                 :filter-fields="['label', 'description', 'value']"
                 multiple
                 size="xs"
-                icon="i-lucide-bot"
+                icon="i-tabler-robot"
                 placeholder="Any agent"
                 :search-input="{ placeholder: 'Search agents…' }"
                 :ui="{ content: 'min-w-64', viewport: 'max-h-52' }"
@@ -190,7 +184,6 @@
               />
             </div>
 
-            <!-- Labels -->
             <div
               v-if="labelOptions.length"
               class="space-y-1.5"
@@ -204,7 +197,7 @@
                 :filter-fields="['label', 'description']"
                 multiple
                 size="xs"
-                icon="i-lucide-tag"
+                icon="i-tabler-tag"
                 placeholder="Any label"
                 :search-input="{ placeholder: 'Search labels…' }"
                 :ui="{ content: 'min-w-52', viewport: 'max-h-52' }"
@@ -215,7 +208,6 @@
           </template>
         </div>
 
-        <!-- Footer -->
         <div class="flex items-center justify-between gap-2 border-t border-default px-3 py-2">
           <span class="type-micro text-muted tabular-nums">
             {{
@@ -228,7 +220,7 @@
             size="xs"
             variant="ghost"
             color="neutral"
-            icon="i-lucide-filter-x"
+            icon="i-tabler-filter-x"
             label="Clear all"
             :disabled="!kanban.boardFilterActive"
             @click="kanban.clearBoardFilter()"
@@ -305,7 +297,7 @@ function countLabel(n: number): string {
 const PRIORITY_ORDER: KanbanPriority[] = ['urgent', 'high', 'medium', 'low', 'none']
 
 const WORK_OPTIONS: { value: KanbanCardWorkState; label: string; icon: string }[] = [
-  { value: 'unbound', label: 'Not started', icon: 'i-lucide-circle' },
+  { value: 'unbound', label: 'Not started', icon: 'i-tabler-circle' },
   ...(['bound', 'running', 'merge-ready'] as const).map((state) => ({
     value: state,
     label: CARD_WORKTREE_BADGE[state].label,
@@ -314,14 +306,14 @@ const WORK_OPTIONS: { value: KanbanCardWorkState; label: string; icon: string }[
 ]
 
 const READINESS_OPTIONS: { value: KanbanCardReadiness; label: string; icon: string }[] = [
-  { value: 'ready', label: 'Ready to start', icon: 'i-lucide-circle-play' },
-  { value: 'blocked', label: 'Blocked', icon: 'i-lucide-octagon-pause' }
+  { value: 'ready', label: 'Ready to start', icon: 'i-tabler-circle-play' },
+  { value: 'blocked', label: 'Blocked', icon: 'i-tabler-octagon' }
 ]
 
 const UPDATED_OPTIONS: { value: KanbanCardRecency; label: string; icon: string }[] = [
-  { value: 'today', label: 'Today', icon: 'i-lucide-sun' },
-  { value: 'week', label: 'Past 7 days', icon: 'i-lucide-calendar-days' },
-  { value: 'stale', label: 'Stale (30+ days)', icon: 'i-lucide-hourglass' }
+  { value: 'today', label: 'Today', icon: 'i-tabler-sun' },
+  { value: 'week', label: 'Past 7 days', icon: 'i-tabler-calendar-event' },
+  { value: 'stale', label: 'Stale (30+ days)', icon: 'i-tabler-hourglass' }
 ]
 
 const priorityOptions = computed(() => {
@@ -348,7 +340,7 @@ const effortOptions = computed(() => {
     label: effortOptionLabel(e)
   }))
   if (items.length > 0 && hasUnset) {
-    items.push({ value: KANBAN_FILTER_UNSET, label: 'None', icon: 'i-lucide-circle-dashed' })
+    items.push({ value: KANBAN_FILTER_UNSET, label: 'None', icon: 'i-tabler-circle-dashed' })
   }
   return items
 })
@@ -390,7 +382,7 @@ const workstreamFilterOptions = computed(() => {
       label: 'None',
       description: countLabel(unsetCount),
       value: KANBAN_FILTER_UNSET,
-      icon: 'i-lucide-circle-dashed'
+      icon: 'i-tabler-circle-dashed'
     })
   }
   return items
@@ -414,7 +406,7 @@ const agentFilterOptions = computed(() => {
     return {
       label: agent?.label ?? id,
       description: meta.join(' · '),
-      icon: agent?.icon ?? 'i-lucide-bot',
+      icon: agent?.icon ?? 'i-tabler-robot',
       value: id
     }
   })
@@ -425,7 +417,7 @@ const agentFilterOptions = computed(() => {
     items.push({
       label: 'None',
       description: countLabel(unsetCount),
-      icon: 'i-lucide-circle-dashed',
+      icon: 'i-tabler-circle-dashed',
       value: KANBAN_FILTER_UNSET
     })
   }

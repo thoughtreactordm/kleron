@@ -4,7 +4,7 @@
     color="neutral"
     variant="subtle"
     orientation="horizontal"
-    icon="i-lucide-eye-off"
+    icon="i-tabler-eye-off"
     title="Keep this board local?"
     :description="bannerDescription"
     :actions="[
@@ -23,10 +23,9 @@
 
 <script setup lang="ts">
 /**
- * One-time opt-in migration offer for repos that track `.kleron/` board files
- * in git (WS50-2, spec-kanban-v2 §4.1 V6). Never runs automatically: the user
- * reviews the files that `git rm --cached` will untrack and picks `.git/info/exclude`
- * (default) or `.gitignore`, plus an optional `.kleron/` wholesale toggle.
+ * One-time opt-in migration offer for repos that track `.kleron/` board files in git. Never runs
+ * automatically: the user reviews the files that `git rm --cached` will untrack and picks
+ * `.git/info/exclude` (default) or `.gitignore`, plus an optional `.kleron/` wholesale toggle.
  */
 import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import type { KanbanLocalBoardStatus } from '@shared/kanban'
@@ -83,7 +82,7 @@ async function openModal(): Promise<void> {
       title: 'Not a git repository',
       description: 'Local board excludes only apply inside a git repository.',
       color: 'warning',
-      icon: 'i-lucide-alert-triangle'
+      icon: 'i-tabler-alert-triangle'
     })
     return
   }

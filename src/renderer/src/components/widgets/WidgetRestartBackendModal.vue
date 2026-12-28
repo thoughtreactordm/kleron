@@ -9,7 +9,7 @@
           v-if="!allowBackends"
           color="warning"
           variant="subtle"
-          icon="i-lucide-shield-off"
+          icon="i-tabler-shield-off"
           title="Companion backends are disabled"
           description="Turn on “Allow widget backends” in Settings → Widgets before starting or restarting companion processes."
         />
@@ -17,7 +17,7 @@
         <UEmpty
           v-if="backendWidgets.length === 0"
           variant="naked"
-          icon="i-lucide-terminal"
+          icon="i-tabler-terminal-2"
           title="No widget backends active"
           description="Approved, enabled v3 widgets that declare a companion backend appear here."
         />
@@ -58,7 +58,7 @@
               </p>
             </div>
             <UButton
-              icon="i-lucide-rotate-cw"
+              icon="i-tabler-rotate-clockwise"
               label="Restart"
               color="neutral"
               variant="outline"

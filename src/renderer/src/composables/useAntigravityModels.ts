@@ -1,16 +1,6 @@
-// ---------------------------------------------------------------------------
-// useAntigravityModels — renderer seam for the Antigravity model catalog
-// ---------------------------------------------------------------------------
-//
-// Lists the models `agy acp` offers (WS40-5), from a short session on the
-// configured sign-in (`agy` owns a Google sign-in; a key or Vertex is passed
-// through), with the plan it reported in `account`. `health` explains why a
-// list is short or empty.
-//
-// Everything here sits behind the `antigravity.enabled` opt-in (WS40-2): while
-// it's off the catalog is empty, `installed` is false, and nothing asks main
-// to probe or spawn `agy`. Switching the sign-in drops the catalog, since each
-// lists different models.
+// Antigravity model catalog: the models `agy acp` offers, from a short session on the configured
+// sign-in. `health` explains a short or empty list. While `antigravity.enabled` is off the catalog
+// stays empty and nothing probes or spawns `agy`. Switching sign-in drops the catalog.
 
 import { computed, effectScope, ref, watch, type ComputedRef } from 'vue'
 import type {
@@ -48,11 +38,9 @@ let installProbe: Promise<void> | null = null
 /** When the last discovery came back degraded (0: not since the last reset). */
 let failedAt = 0
 /**
- * How long a degraded result stands before an unforced call tries again.
- * Callers that re-run whenever the catalog changes (the chat store's
- * `availableAgents` watcher, for each chat on an Antigravity model) otherwise
- * turn one failed read into a loop: each failure writes a fresh `health`,
- * which re-fires them, and each try spawns `agy`.
+ * How long a degraded result stands before an unforced call retries. Without this, callers that
+ * re-run whenever the catalog changes would loop: each failure writes a fresh `health`, which
+ * re-fires them, and each try spawns `agy`.
  */
 const RETRY_GAP_MS = 30_000
 
@@ -111,13 +99,9 @@ function checkInstalled(): Promise<void> {
 }
 
 /**
- * Whether the cached catalog can be trusted without re-fetching. A successful
- * discovery always qualifies. A degraded one only qualifies when main marked
- * it `retryable: false` (`not-installed`, a key sign-in with no key: causes
- * that won't change on the next picker open). A `not-running`/`not-signed-in`
- * degradation is the opposite case: the user can fix it without restarting
- * Kleron, so the next picker open should try again rather than show a stale
- * banner indefinitely.
+ * Whether the cached catalog can be reused without re-fetching. A success always qualifies; a
+ * degraded one only when main marks it `retryable: false` (not-installed, or a key sign-in with no
+ * key). not-running and not-signed-in retry on the next picker open.
  */
 function cachedCatalogIsAuthoritative(): boolean {
   return health.value.state === 'ok' || health.value.retryable === false
@@ -162,22 +146,15 @@ const store = createModelCatalogStore({
 const loading = store.loading
 
 /**
- * Fetch the Antigravity model catalog. A catalog already in memory is left
- * alone (no re-fetch) unless `force` is passed, or the cached result came
- * from a retryable degraded discovery (see `cachedCatalogIsAuthoritative`),
- * so opening several pickers in one session doesn't start a short `agy acp`
- * session on every open for a catalog that essentially never changes
- * mid-session. A degraded result also stands for `RETRY_GAP_MS`.
+ * Fetches the Antigravity model catalog. A catalog already in memory is kept unless `force` is
+ * passed or it came from a retryable degraded discovery, so picker opens don't each spawn `agy
+ * acp`. A degraded result stands for `RETRY_GAP_MS`.
  */
 const listModels = store.load
 
 /**
- * The lazy-discovery trigger every picker (AgentSelector,
- * CommandPalette, the two Kanban pickers) should call from its own open/mount
- * hook, instead of hand-rolling `void listModels()` plus a duplicated
- * explanatory comment. Discovery stays deliberately lazy here — it spawns
- * `agy` — this only centralizes the trigger and the "already loaded" guard, it
- * does not make discovery eager.
+ * Lazy-discovery trigger for every picker's open or mount hook. Discovery stays deliberately lazy
+ * because it spawns `agy`; this only centralizes the trigger and the already-loaded guard.
  */
 function ensureModelsLoaded(): void {
   void listModels()
@@ -186,10 +163,9 @@ function ensureModelsLoaded(): void {
 const OFF_NOTICE_KEY = 'kleron.antigravity.offNoticeShown'
 
 /**
- * Tell a user whose chat used Antigravity why it's gone. Shown once per
- * install: it explains the migration to off, and a user who later turns
- * Antigravity off again did it themselves. The chat falls back to the default
- * agent (useAgentConfig treats the brand as unavailable while it's off).
+ * Tells a user whose chat used Antigravity why it's gone. Shown once per install, since it
+ * explains the move to off; a user who turns it off again did it themselves. The chat falls back
+ * to the default agent, as useAgentConfig treats the brand as unavailable while off.
  */
 function noticeAntigravityOff(): void {
   try {
@@ -202,11 +178,11 @@ function noticeAntigravityOff(): void {
     title: 'Antigravity is now off',
     description:
       "Antigravity is off until you turn it on, because of Google's terms for third-party use. Kleron now chats through Google's own Antigravity CLI (`agy`). Chats that used it now use your default agent.",
-    icon: 'i-lucide-shield-alert',
+    icon: 'i-tabler-shield-exclamation',
     actions: [
       {
         label: 'Open settings',
-        icon: 'i-lucide-settings',
+        icon: 'i-tabler-settings',
         onClick: () => openSettingsAt({ query: 'antigravity.enabled' })
       }
     ]
@@ -214,10 +190,9 @@ function noticeAntigravityOff(): void {
 }
 
 /**
- * The same trigger for a restored or sticky agent selection: loads only when
- * `agentId` is an Antigravity model, or explains why it can't while the opt-in
- * is off. The literal prefix stands in for `ANTIGRAVITY_AGENT_PREFIX`, since
- * useAgentConfig already imports this module.
+ * Trigger for a restored or sticky agent selection: loads only when `agentId` is an Antigravity
+ * model, or explains why not while the opt-in is off. The literal prefix stands in for
+ * `ANTIGRAVITY_AGENT_PREFIX`, since useAgentConfig imports this module.
  */
 export function ensureModelsForAgent(agentId: string | null | undefined): void {
   if (!agentId?.startsWith('antigravity:')) return

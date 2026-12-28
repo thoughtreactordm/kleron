@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { PUBLIC_TOKENS, TOKENS, TOKEN_GROUPS, type ThemeOverrides } from '@shared/theme'
-import { buildTokenRows, groupTokenIds, isOverridden } from '../tokenRows'
+import {
+  ORPHAN_GROUP_ID,
+  buildTokenRows,
+  countOverridesByGroup,
+  groupTokenIds,
+  isOverridden
+} from '../tokenRows'
 
 /**
  * The token editor's row model — the half of the editor that can be checked
@@ -228,5 +234,47 @@ describe('isOverridden', () => {
 
   it('does not see inherited properties', () => {
     expect(isOverridden('toString', NONE)).toBe(false)
+  })
+})
+
+describe('category scoping and override counts', () => {
+  const overrides: ThemeOverrides = {
+    'shape.radius': '0rem',
+    'surface.base': 'oklch(12% 0 0)',
+    'legacy.sidebar.tint': 'oklch(50% 0.1 200)'
+  }
+  const unknown = ['legacy.sidebar.tint']
+
+  it('scopes rows to a single TOKEN_GROUPS id while keeping the global overridden count', () => {
+    const built = buildTokenRows({ overrides, unknown, groupId: 'shape' })
+    expect(groupIds(built.rows)).toEqual(['shape'])
+    expect(tokenIds(built.rows)).toEqual(
+      PUBLIC_TOKENS.filter((token) => token.group === 'shape')
+        .sort((a, b) => a.order - b.order || a.label.localeCompare(b.label))
+        .map((token) => token.id)
+    )
+    expect(built.rows.some((row) => row.kind === 'orphan')).toBe(false)
+    expect(built.overridden).toBe(2)
+  })
+
+  it('scopes rows to orphans when groupId is ORPHAN_GROUP_ID', () => {
+    const built = buildTokenRows({ overrides, unknown, groupId: ORPHAN_GROUP_ID })
+    expect(groupIds(built.rows)).toEqual([ORPHAN_GROUP_ID])
+    expect(built.rows.filter((row) => row.kind === 'orphan').map((row) => row.id)).toEqual(unknown)
+    expect(tokenIds(built.rows)).toEqual([])
+  })
+
+  it('returns all groups and orphans when groupId is null', () => {
+    const built = buildTokenRows({ overrides, unknown, groupId: null })
+    expect(groupIds(built.rows).at(-1)).toBe(ORPHAN_GROUP_ID)
+    expect(built.matched).toBe(PUBLIC_TOKENS.length + 1)
+  })
+
+  it('counts overrides per group and for orphans', () => {
+    const counts = countOverridesByGroup(overrides, unknown)
+    expect(counts.shape).toBe(1)
+    expect(counts.surface).toBe(1)
+    expect(counts.motion).toBe(0)
+    expect(counts[ORPHAN_GROUP_ID]).toBe(1)
   })
 })

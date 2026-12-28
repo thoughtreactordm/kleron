@@ -3,9 +3,8 @@ import { setupHarness } from './_harness'
 import { registerProseFidelityChecker, useProseStore } from '../prose'
 import { checkFidelity } from '../../utils/proseFidelity'
 
-// The fidelity guard as the store applies it (WS27-4): opening never dirties a
-// tab, and anything WYSIWYG emits that still serializes to the loaded body maps
-// back to the exact original text.
+// The fidelity guard as the store applies it: opening never dirties a tab, and anything WYSIWYG
+// emits that still serializes to the loaded body maps back to the exact original text.
 
 function open(content: string, filepath = '/p/doc.md'): ReturnType<typeof useProseStore> {
   const prose = useProseStore()

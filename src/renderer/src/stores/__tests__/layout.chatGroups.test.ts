@@ -35,8 +35,8 @@ function makeGroup(id: string, name: string): ChatGroup {
   return {
     id,
     name,
-    iconKind: 'lucide',
-    iconValue: 'i-lucide-folder',
+    iconKind: 'tabler',
+    iconValue: 'i-tabler-folder',
     color: null,
     sortOrder: 0,
     collapsed: false,

@@ -4,9 +4,8 @@ import os from 'os'
 import path from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-// The fs:* IPC contract (WS26-4): fs:exists answers instead of throwing, the
-// read handlers report a missing file as null, and every other failure throws a
-// sentence a toast can show as-is.
+// The fs:exists handler answers instead of throwing, the read handlers report a missing file as
+// null, and every other failure throws a sentence a toast can show as-is.
 
 const h = vi.hoisted(() => ({
   handlers: new Map<string, (...args: unknown[]) => unknown>()
@@ -245,7 +244,7 @@ describe('write, create, rename, duplicate and reveal', () => {
 
 describe('fs:readDirectory / fs:listAllFiles / fs:recentFiles containment', () => {
   it('refuses directories outside the workspace and symlink escapes', async () => {
-    fs.symlinkSync(outside, path.join(root, 'escape'))
+    fs.symlinkSync(outside, path.join(root, 'escape'), 'junction')
     await expect(invoke('fs:readDirectory', outside)).rejects.toThrow(
       /outside the workspace, so Kleron won't read it/
     )

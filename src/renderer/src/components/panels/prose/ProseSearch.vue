@@ -4,7 +4,7 @@
       ref="inputRef"
       v-model="query"
       aria-label="Search pins"
-      icon="i-lucide-search"
+      icon="i-tabler-search"
       placeholder="Search pins"
       size="xs"
       class="w-full"
@@ -19,7 +19,7 @@
         #trailing
       >
         <UButton
-          icon="i-lucide-x"
+          icon="i-tabler-x"
           size="xs"
           color="neutral"
           variant="link"
@@ -61,7 +61,7 @@
         >
           <span class="flex items-center gap-1.5 min-w-0">
             <UIcon
-              name="i-lucide-file-text"
+              name="i-tabler-file-text"
               class="size-3.5 shrink-0 text-dimmed"
             />
             <span class="truncate type-item-title text-default">{{ result.title }}</span>
@@ -92,7 +92,7 @@ import { useProseStore } from '@renderer/stores/prose'
 import { useProseFiles } from '@renderer/composables/useProseFiles'
 import { notifyError } from '@renderer/utils/notifyError'
 
-/** Search across pinned folders (WS27-7). The navigator hides its sections while `query` has text. */
+/** Search across pinned folders. The navigator hides its sections while `query` has text. */
 const query = defineModel<string>('query', { required: true })
 const props = defineProps<{ pinLabels: Record<string, string> }>()
 
@@ -152,7 +152,6 @@ async function runSearch(q: string): Promise<void> {
   }
 }
 
-/** Pin label, then the folders between the pin and the doc. */
 function breadcrumb(result: ProseSearchResult): string {
   const pin = proseStore.pins.find((p) => p.id === result.pinId)
   const label = props.pinLabels[result.pinId] ?? 'Pinned folder'

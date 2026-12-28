@@ -1,6 +1,5 @@
-// previewInput — agent-driven interaction with the live preview (WS18-4, WS18-13).
-import { recordDiagnostic } from '../diagnostics/record'
-import { createRepeatCollapser, serializeError } from '@shared/diagnostics'
+import { matchViewportPreset, type ViewportSpec } from '@shared/preview/preview'
+import { createDropRecorder } from '../diagnostics/record'
 import { getPreviewSessionManager } from './PreviewSessionManager'
 import { getPreviewReadback } from './previewReadback'
 import {
@@ -28,22 +27,8 @@ import {
   type WaitCondition
 } from './previewSettle'
 
-const previewDrops = createRepeatCollapser(60_000)
-function previewDrop(context: string, err?: unknown, data?: Record<string, unknown>): void {
-  const { report, repeats } = previewDrops(context, Date.now())
-  if (!report) return
-  recordDiagnostic({
-    level: 'debug',
-    tag: 'preview:drop',
-    msg: 'preview best-effort step failed',
-    data: {
-      context,
-      ...data,
-      ...(repeats ? { repeats } : {}),
-      ...(err !== undefined ? { error: serializeError(err) } : {})
-    }
-  })
-}
+/** Every CDP round-trip is raced against this — a wedged debugger must not hang the turn. */
+const previewDrop = createDropRecorder('preview:drop', 'preview best-effort step failed')
 
 const CDP_TIMEOUT_MS = 8000
 
@@ -108,8 +93,9 @@ export interface PreviewWaitForResult {
 }
 
 export interface PreviewViewportResult {
-  override: { width: number; height: number; deviceScaleFactor: number; mobile: boolean } | null
-
+  /** The emulated metrics, or null when the page fills the Preview panel again. */
+  override: ViewportSpec | null
+  /** The layout viewport the page now reports (CSS px). */
   width: number
   height: number
   settledBy: SettledBy
@@ -353,12 +339,18 @@ export async function setPreviewViewport(
     if (!opts.width || !opts.height) {
       throw new Error('Pass width and height to emulate a viewport, or reset:true to clear it.')
     }
+    const width = Math.round(opts.width)
+    const height = Math.round(opts.height)
+    const mobile = opts.mobile ?? false
+    const match = matchViewportPreset(width, height, mobile)
     override = {
-      width: Math.round(opts.width),
-      height: Math.round(opts.height),
-
+      presetId: match.presetId,
+      width,
+      height,
+      // 0 keeps the display's own scale factor.
       deviceScaleFactor: opts.deviceScaleFactor ?? 0,
-      mobile: opts.mobile ?? false
+      mobile,
+      ...(match.rotated ? { rotated: true } : {})
     }
   }
   await withTimeout(
@@ -367,6 +359,7 @@ export async function setPreviewViewport(
     'Emulation.setDeviceMetricsOverride'
   )
 
+  // Media queries flip and the page re-renders; let that paint before a screenshot.
   const settled = await settlePreview(sessionId, SETTLE_QUIET_MS)
   const size = await viewportSize(cdpFor(sessionId))
   return { override, width: size.width, height: size.height, settledBy: settled.settledBy }
@@ -440,6 +433,8 @@ async function centerPoint(
   selector: string,
   verb: ActionVerb
 ): Promise<Point> {
+  // Bring off-screen targets into view before measuring — a click at stale coordinates hits
+  // nothing.
   await cdp.sendCommand('DOM.scrollIntoViewIfNeeded', { nodeId }).catch((err) => {
     previewDrop('previewInput.ts:sendCommand', err)
     return undefined
@@ -496,6 +491,10 @@ async function typeChar(cdp: CdpSession, char: string): Promise<void> {
   await pressKey(cdp, { definition, modifiers: [], mask: 0, label: char })
 }
 
+/**
+ * Select the focused field's contents and delete them with a real Backspace, so the framework
+ * sees an input event rather than a silent value reset.
+ */
 async function clearFocusedField(cdp: CdpSession, selector: string): Promise<void> {
   const { result: selected } = await evaluate<boolean>(cdp, {
     awaitPromise: false,

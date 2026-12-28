@@ -1,4 +1,4 @@
-// Per-terminal parser turning Claude CLI stream-json output into StreamEvents.
+// One instance per terminal.
 import { stripAnsi } from '../../shared/stripAnsi'
 import type {
   StreamEvent,
@@ -27,12 +27,23 @@ import {
   toolEventType,
   type ImageToolUseResult
 } from './streamParser/toolMessages'
+import {
+  buildClaudeAgentCommands,
+  extractLocalCommandOutput,
+  parseClaudeCommandsChanged,
+  type ClaudeRichCommand
+} from './streamParser/claudeCommands'
 
 const MAX_RING_BUFFER = 1000
 const streamParseDrops = createRepeatCollapser(60_000)
 
 const TURN_CLOSERS = new Set<string>(['turn:end', 'turn:waiting', 'agent:error', 'agent:complete'])
 
+/**
+ * Drops an interrupted turn's start and content, plus `agent:error`, which would end the whole
+ * chat session. Session facts still pass: `agent:started` (carries the session id), usage, task
+ * events and permission requests, since the CLI waits on an answer.
+ */
 const INTERRUPTED_TURN_EVENTS = new Set<string>([
   'turn:start',
   'agent:error',
@@ -46,11 +57,22 @@ const INTERRUPTED_TURN_EVENTS = new Set<string>([
   'agent:raw'
 ])
 
+/**
+ * Closing events pass while nothing newer was sent, because the Agents panel and background-wait
+ * chip need them.
+ * Once a newer message is sent they are dropped too, or they would close that message's bubble.
+ */
 const INTERRUPTED_TURN_CLOSERS = new Set<string>(['turn:end', 'turn:waiting', 'agent:handoff'])
 
+// Real events get big: one Read of a ~250 KB PNG is a ~1 MB line, because the CLI carries the
+// base64 twice. The old 512 KB cap reset the parser mid-object and desynced it for the rest of
+// the process's life.
 const MAX_EVENT_CHARS = 64 * 1024 * 1024
 const MAX_STDERR_BUFFER = 4096
 
+// Per-event logging is a synchronous (blocking) pipe write on Windows and sits directly in the
+// parse hot path. Off by default; set KLERON_STREAM_DEBUG=1 to re-enable when diagnosing the
+// stream.
 export const STREAM_DEBUG = process.env.KLERON_STREAM_DEBUG === '1'
 
 interface TurnAccumulator {
@@ -106,6 +128,7 @@ function blockPreview(kind: StreamedKind, text: string): string {
     : `Thinking: ${preview}${text.length > PREVIEW_CHARS[kind] ? '…' : ''}`
 }
 
+/** The input usage on an `assistant` line (`output_tokens` is a placeholder until `result`). */
 interface AssistantUsage {
   input_tokens?: number
   output_tokens?: number
@@ -152,7 +175,12 @@ export class ClaudeStreamParser {
   private streamedMessages = new Map<string, StreamedMessage>()
 
   private apiErrorShown = false
-
+  private emittedTextThisTurn = false
+  private initSlashCommands: string[] = []
+  private richCommands: ClaudeRichCommand[] = []
+  private skillNames = new Set<string>()
+  private terminalCommands = new Set<string>()
+  private lastCommandsKey = ''
   private model: string | undefined
 
   private configuredModel: string | undefined
@@ -201,6 +229,8 @@ export class ClaudeStreamParser {
     this.transportMode = transportMode
     this.usageSource = usageSource
 
+    // Seed the limit from the model id so the HUD percentage is right from the first usage event.
+    // `result.modelUsage` overrides it at the end of the turn.
     if (configuredModel) {
       this.configuredModel = configuredModel
       this.contextLimit = fallbackContextLimit(configuredModel)
@@ -226,18 +256,37 @@ export class ClaudeStreamParser {
     }
   }
 
+  /**
+   * A parked session waiting on a background task prints nothing, so the idle reaper would kill it
+   * before the CLI can auto-resume. The session layer checks this to defer the reap.
+   */
   hasPendingBackgroundTasks(): boolean {
     return this.tasks.hasPending()
   }
 
+  /**
+   * True between `turn:start` and the turn's closing event. The CLI also starts turns by itself (a
+   * finished background task), so this is the only signal that a turn is running which Kleron did
+   * not send.
+   */
   hasOpenTurn(): boolean {
     return this.turnOpen
   }
 
+  /**
+   * Drops the rest of the interrupted turn up to and including its `result`: a late `turn:start`
+   * would open a phantom bubble.
+   * Only call this when a `result` is coming, or the next real turn is lost.
+   */
   markTurnInterrupted(): void {
     this.interruptedTurn = 'stopped'
   }
 
+  /**
+   * A newer message was sent before the interrupted turn's `result`. The chat has opened that
+   * message's bubble, so drop the interrupted turn's closing events (`INTERRUPTED_TURN_CLOSERS`)
+   * too. No-op unless a turn is marked.
+   */
   supersedeInterruptedTurn(): void {
     if (this.interruptedTurn) this.interruptedTurn = 'superseded'
   }
@@ -249,11 +298,20 @@ export class ClaudeStreamParser {
     return tail.slice(0, 500) || 'Agent process exited with an error'
   }
 
-  finalize(exitCode?: number, diedMidTurn?: string): void {
+  finalize(
+    exitCode?: number,
+    diedMidTurn?: string,
+    errorOverride?: {
+      message: string
+      errorCode?: StreamEvent['errorCode']
+      oom?: StreamEvent['oom']
+    }
+  ): void {
     const isErrorExit = exitCode != null && exitCode !== 0
     const hasStderr = this.stderrBuffer.trim().length > 0
 
     if (this.transportMode === 'stream-session') {
+      // A final event the CLI wrote without its trailing newline.
       if (this.lineBuffer && !this.discardingLine) this.emitLine(this.lineBuffer)
       this.lineBuffer = ''
 
@@ -268,7 +326,15 @@ export class ClaudeStreamParser {
         ])
         this.emitCostFn(this.buildCostData())
       }
-      if (isErrorExit && hasStderr) {
+      if (errorOverride) {
+        this.emitEvents([
+          this.makeEvent('agent:error', errorOverride.message, {
+            ...costPayload,
+            ...(errorOverride.errorCode !== undefined && { errorCode: errorOverride.errorCode }),
+            ...(errorOverride.oom !== undefined && { oom: errorOverride.oom })
+          })
+        ])
+      } else if (isErrorExit && hasStderr) {
         this.emitEvents([this.makeEvent('agent:error', this.extractMeaningfulError(), costPayload)])
       } else if (diedMidTurn) {
         const why = hasStderr ? `${diedMidTurn} ${this.extractMeaningfulError()}` : diedMidTurn
@@ -314,10 +380,33 @@ export class ClaudeStreamParser {
     ])
   }
 
-  completeStaleTurn(): void {
+  /**
+   * A per-turn CLI's process exited (Cursor `agent --resume`). Emit the final line if it lacked
+   * its newline, then a `turn:end` if the turn never got its `result`: an interrupt kills the
+   * process before it writes one.
+   */
+  completeStaleTurn(
+    _reason?: string,
+    errorOverride?: {
+      message: string
+      errorCode?: StreamEvent['errorCode']
+      oom?: StreamEvent['oom']
+    }
+  ): void {
     if (this.transportMode !== 'stream-session') return
     if (this.lineBuffer && !this.discardingLine) this.emitLine(this.lineBuffer)
     this.lineBuffer = ''
+    if (errorOverride) {
+      this.turnOpen = false
+      this.emitEvents([
+        this.makeEvent('agent:error', errorOverride.message, {
+          ...this.buildCostPayload(),
+          ...(errorOverride.errorCode !== undefined && { errorCode: errorOverride.errorCode }),
+          ...(errorOverride.oom !== undefined && { oom: errorOverride.oom })
+        })
+      ])
+      return
+    }
     if (this.turnOpen) {
       this.emitEvents([
         this.makeEvent('turn:end', 'Turn finished (process exit)', this.buildCostPayload())
@@ -326,6 +415,8 @@ export class ClaudeStreamParser {
   }
 
   feed(chunk: string): void {
+    // A pipe is exact NDJSON, so frame on newlines and one event can never bleed into the next. The
+    // brace counter below stays for PTY output, which may be wrapped or full of ANSI.
     if (this.transportMode === 'stream-session') {
       this.feedLines(chunk)
       return
@@ -334,6 +425,9 @@ export class ClaudeStreamParser {
     const clean = stripAnsi(chunk)
 
     for (const ch of clean) {
+      // Skip all control characters (charCode < 0x20) — these are PTY artifacts from line wrapping,
+      // cursor movement, etc. Valid JSON never contains raw control chars; they're always escaped
+      // (\\n, \\t, \\uXXXX).
       if (ch.charCodeAt(0) < 0x20) continue
 
       if (this.escapeNext) {
@@ -366,6 +460,8 @@ export class ClaudeStreamParser {
         }
 
         if (ch === '}') {
+          // A stray `}` outside any object is noise. Counting it would drive the depth negative, and from
+          // there no later object ever closes at 0.
           if (this.braceDepth === 0) continue
           this.braceDepth--
           this.jsonBuffer += ch
@@ -419,6 +515,7 @@ export class ClaudeStreamParser {
   private emitLine(line: string): void {
     const trimmed = line.trim()
 
+    // The CLI writes only JSON to stdout; anything else is stray noise.
     if (trimmed.startsWith('{')) this.emitParsedObject(trimmed)
   }
 
@@ -466,6 +563,7 @@ export class ClaudeStreamParser {
       })
     }
 
+    // An unexpected shape must cost one event, not the stdout handler.
     try {
       this.emitEvents(this.processStreamObject(parsed))
     } catch (err) {
@@ -637,6 +735,8 @@ export class ClaudeStreamParser {
     switch (obj.subtype) {
       case 'init':
         return this.onInit(obj)
+      case 'commands_changed':
+        return this.onCommandsChanged(obj)
       case 'background_tasks_changed':
         return this.tasks.onTasksChanged(obj)
       case 'task_started':
@@ -645,9 +745,46 @@ export class ClaudeStreamParser {
         return this.tasks.onTaskUpdated(obj)
       case 'task_notification':
         return this.tasks.onTaskNotification(obj)
+      case 'status':
+        return this.onStatus(obj)
+      case 'compact_boundary':
+        return this.onCompactBoundary(obj)
       default:
         return []
     }
+  }
+
+  private onStatus(obj: Record<string, unknown>): StreamEvent[] {
+    if (obj.status === 'compacting') {
+      return [
+        this.makeEvent('agent:compaction', 'Compacting context…', { compactionPhase: 'started' })
+      ]
+    }
+    const result = obj.compact_result
+    if (typeof result !== 'string' || result === 'success') return []
+    const error =
+      typeof obj.compact_error === 'string' && obj.compact_error ? obj.compact_error : result
+    return [
+      this.makeEvent('agent:compaction', `Context compaction failed: ${error}`, {
+        compactionPhase: 'failed',
+        compactionError: error
+      })
+    ]
+  }
+
+  private onCompactBoundary(obj: Record<string, unknown>): StreamEvent[] {
+    const meta = (obj.compact_metadata ?? {}) as Record<string, unknown>
+    const trigger = meta.trigger === 'manual' ? 'manual' : 'auto'
+    const preTokens = this.numberField(meta, ['pre_tokens'])
+    const postTokens = this.numberField(meta, ['post_tokens'])
+    return [
+      this.makeEvent('agent:compaction', `Context compacted (${trigger})`, {
+        compactionPhase: 'completed',
+        compactionTrigger: trigger,
+        ...(preTokens != null && { compactionPreTokens: preTokens }),
+        ...(postTokens != null && { compactionPostTokens: postTokens })
+      })
+    ]
   }
 
   private onInit(obj: Record<string, unknown>): StreamEvent[] {
@@ -658,6 +795,7 @@ export class ClaudeStreamParser {
     this.model = model
     this.turn = emptyTurn()
     this.apiErrorShown = false
+    this.emittedTextThisTurn = false
     this.messageUsage.clear()
     this.streamedMessages.clear()
     this.cacheMissReason = undefined
@@ -665,6 +803,8 @@ export class ClaudeStreamParser {
       this.contextLimit = fallbackContextLimit(this.configuredModel ?? model)
     this.initCount++
     if (this.initCount === 1) this.sessionStartedAt = Date.now()
+
+    const commandEvent = this.ingestInitCommands(obj)
 
     if (this.transportMode === 'stream-session') {
       this.turnStartIndex = this.ringBuffer.length
@@ -679,6 +819,7 @@ export class ClaudeStreamParser {
         )
         events.push(this.makeUsageEvent())
       }
+      if (commandEvent) events.push(commandEvent)
       events.push(
         this.makeEvent('turn:start', `Turn started (${model})`, {
           model,
@@ -699,16 +840,70 @@ export class ClaudeStreamParser {
     if (this.initCount === 1) {
       events.push(this.makeUsageEvent())
     }
+    if (commandEvent) events.push(commandEvent)
     return events
+  }
+
+  /** Record `slash_commands`, `skills`, and `terminal_slash_commands` from `system/init`. */
+  private ingestInitCommands(obj: Record<string, unknown>): StreamEvent | null {
+    if (Array.isArray(obj.terminal_slash_commands)) {
+      this.terminalCommands = new Set(
+        obj.terminal_slash_commands
+          .filter((s): s is string => typeof s === 'string')
+          .map((s) => s.trim().toLowerCase())
+          .filter(Boolean)
+      )
+    }
+    if (Array.isArray(obj.skills)) {
+      this.skillNames = new Set(
+        obj.skills
+          .filter((s): s is string => typeof s === 'string')
+          .map((s) => s.trim().toLowerCase())
+          .filter(Boolean)
+      )
+    }
+    if (Array.isArray(obj.slash_commands)) {
+      this.initSlashCommands = obj.slash_commands.filter(
+        (s): s is string => typeof s === 'string' && s.trim().length > 0
+      )
+    }
+    if (this.initSlashCommands.length === 0 && this.richCommands.length === 0) return null
+    return this.buildCommandsEventIfChanged()
+  }
+
+  /** `system/commands_changed`: full slash-command catalog with descriptions and hints. */
+  private onCommandsChanged(obj: Record<string, unknown>): StreamEvent[] {
+    const parsed = parseClaudeCommandsChanged(obj.commands)
+    if (parsed.length === 0) return []
+    this.richCommands = parsed
+    const event = this.buildCommandsEventIfChanged()
+    return event ? [event] : []
+  }
+
+  private buildCommandsEventIfChanged(): StreamEvent | null {
+    const commands = buildClaudeAgentCommands({
+      initNames: this.initSlashCommands,
+      richCommands: this.richCommands,
+      skillNames: this.skillNames,
+      terminalCommands: this.terminalCommands
+    })
+    const key = JSON.stringify(commands)
+    if (key === this.lastCommandsKey) return null
+    this.lastCommandsKey = key
+    return this.makeEvent('agent:commands', '', { commands })
   }
 
   private onAssistant(obj: Record<string, unknown>): StreamEvent[] {
     const msg = obj.message as AssistantMessage | undefined
     if (!msg) return []
 
+    // A non-null `parent_tool_use_id` means the message came from inside a subagent. It must not
+    // count toward the parent's reasoning, tool use or usage; its blocks become steps on the
+    // spawning task.
     const parentToolUseId = obj.parent_tool_use_id as string | null | undefined
     if (parentToolUseId) return this.routeSubagentMessage(obj, msg, parentToolUseId)
 
+    // `<synthetic>` marks CLI-written lines (slash-command output, API errors), not a real model.
     if (msg.model && msg.model !== SYNTHETIC_MODEL) {
       this.model = msg.model
       if (this.contextLimit == null)
@@ -744,7 +939,11 @@ export class ClaudeStreamParser {
           })
         )
       } else if (b.type === 'text' && b.text?.trim()) {
-        const full = b.text.trim()
+        const isLocal =
+          msg.model === SYNTHETIC_MODEL || typeof obj.local_command_source === 'string'
+        const full = (isLocal ? stripAnsi(b.text) : b.text).trim()
+        if (!full) continue
+        this.emittedTextThisTurn = true
         if (typeof obj.error === 'string') {
           this.apiErrorShown = true
           results.push(this.makeEvent('agent:warning', full))
@@ -815,6 +1014,11 @@ export class ClaudeStreamParser {
     return events
   }
 
+  /**
+   * Add an assistant message's input usage to the turn and the session. Claude repeats the same
+   * usage on every content block's line of one message, so only the growth since the message's
+   * last line counts.
+   */
   private countUsage(messageId: string | undefined, usage: AssistantUsage): StreamEvent[] {
     const inTok = usage.input_tokens ?? 0
     const cacheCreate = usage.cache_creation_input_tokens ?? 0
@@ -857,9 +1061,41 @@ export class ClaudeStreamParser {
     return []
   }
 
+  /**
+   * Claude never emits a top-level `tool_result`; this is the only path its results arrive on, so
+   * dropping this case leaves every tool card without output.
+   * With `parent_tool_use_id` the result belongs to a subagent and becomes a step on its task.
+   */
   private onUser(obj: Record<string, unknown>): StreamEvent[] {
     const parentToolUseId = obj.parent_tool_use_id as string | null | undefined
-    const msg = obj.message as { content?: unknown[] } | undefined
+    const msg = obj.message as { content?: unknown } | undefined
+
+    // Local commands run without the model (e.g. `/context`, or `/usage` on older CLI builds or
+    // replayed frames) return string content wrapped in `<local-command-stdout>` or
+    // `<local-command-stderr>`. Skip `/compact`: `system/compact_boundary` already renders its
+    // divider.
+    if (typeof msg?.content === 'string') {
+      if (parentToolUseId) return []
+      const localRun = obj.local_command_run as { command?: unknown } | undefined
+      if (localRun?.command === 'compact') return []
+      const output = extractLocalCommandOutput(msg.content)
+      if (!output) return []
+      const events: StreamEvent[] = []
+      if (output.stdout) {
+        this.emittedTextThisTurn = true
+        events.push(
+          this.makeEvent('agent:reasoning', blockPreview('text', output.stdout), {
+            content: output.stdout
+          })
+        )
+      }
+      if (output.stderr) {
+        this.emittedTextThisTurn = true
+        events.push(this.makeEvent('agent:warning', output.stderr))
+      }
+      return events
+    }
+
     if (!Array.isArray(msg?.content)) return []
     const events: StreamEvent[] = []
     for (const block of msg.content) {
@@ -904,6 +1140,9 @@ export class ClaudeStreamParser {
     const usage = this.extractUsage(obj)
     const modelUsage = obj.modelUsage as Record<string, ModelUsageEntry> | undefined
 
+    // `result` tokens are per turn and exclude subagents, but total_cost_usd is cumulative across
+    // the CLI session. Correct the running totals by the delta, so a turn doesn't overwrite earlier
+    // ones.
     if (usage?.inputTokens != null) {
       this.cost.inputTokens += usage.inputTokens - this.turn.inputTokens
       this.turn.inputTokens = usage.inputTokens
@@ -944,8 +1183,29 @@ export class ClaudeStreamParser {
     )
     this.emitCostFn(this.buildCostData())
 
+    // A failed turn has `is_error` while its subtype can still be `success`. Warn only:
+    // `agent:error` would end a session whose process is healthy. A user interrupt
+    // (`aborted_streaming`) is not a failure.
     const alreadyShown = this.apiErrorShown
+    const hadText = this.emittedTextThisTurn
     this.apiErrorShown = false
+    this.emittedTextThisTurn = false
+
+    // Fallback for local-command turns whose output arrived only on `result`.
+    if (
+      !hadText &&
+      obj.is_error !== true &&
+      typeof obj.local_command === 'string' &&
+      obj.local_command !== 'compact' &&
+      typeof obj.result === 'string'
+    ) {
+      const text = stripAnsi(obj.result).trim()
+      if (text) {
+        events.push(
+          this.makeEvent('agent:reasoning', blockPreview('text', text), { content: text })
+        )
+      }
+    }
     if (
       obj.is_error === true &&
       obj.terminal_reason !== 'aborted_streaming' &&
@@ -964,6 +1224,8 @@ export class ClaudeStreamParser {
       const errMsg = (obj.error as string) ?? 'Agent error'
       events.push(this.makeEvent('agent:error', errMsg))
     } else if (this.transportMode === 'stream-session') {
+      // A turn can end while background tasks still run; the CLI auto-resumes when they finish. It is
+      // parked, not finished, so emit `turn:waiting`.
       const pendingTasks = this.tasks.pending()
       if (pendingTasks.length > 0) {
         const label =

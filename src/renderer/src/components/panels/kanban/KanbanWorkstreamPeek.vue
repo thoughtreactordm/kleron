@@ -14,7 +14,7 @@
       size="xs"
       variant="ghost"
       color="neutral"
-      trailing-icon="i-lucide-chevron-down"
+      trailing-icon="i-tabler-chevron-down"
       :aria-label="`Workstream ${workstream.tag}: ${workstream.name}`"
       class="max-w-64 font-medium"
       :class="triggerClass"
@@ -36,7 +36,6 @@
         class="w-80 max-w-[calc(100vw-2rem)] p-3 space-y-2.5 overflow-hidden rounded-[inherit]"
         data-kanban-workstream-peek-content
       >
-        <!-- Header & progress -->
         <div class="space-y-1.5">
           <div class="flex items-center gap-2 min-w-0">
             <span
@@ -63,7 +62,6 @@
           </div>
         </div>
 
-        <!-- Description snippet -->
         <p
           v-if="descriptionSnippet"
           class="type-supporting text-muted line-clamp-3 break-words"
@@ -71,7 +69,6 @@
           {{ descriptionSnippet }}
         </p>
 
-        <!-- Clickable metadata rows: Spec / Integration branch / Linked ticket -->
         <div
           v-if="hasMetadata"
           class="space-y-1 border-t border-default pt-2"
@@ -85,7 +82,7 @@
               size="xs"
               variant="ghost"
               color="neutral"
-              icon="i-lucide-book-open"
+              icon="i-tabler-book"
               :label="workstream.spec"
               class="min-w-0 max-w-full justify-start h-6 px-1.5"
               :ui="{ label: 'truncate' }"
@@ -104,8 +101,8 @@
                 size="xs"
                 variant="ghost"
                 color="neutral"
-                icon="i-lucide-git-merge"
-                trailing-icon="i-lucide-copy"
+                icon="i-tabler-git-merge"
+                trailing-icon="i-tabler-copy"
                 :label="workstream.integrationBranch"
                 class="min-w-0 max-w-full justify-start h-6 px-1.5 font-mono"
                 :ui="{ label: 'truncate' }"
@@ -134,9 +131,9 @@
                   variant="link"
                   color="primary"
                   size="xs"
-                  trailing-icon="i-lucide-external-link"
+                  trailing-icon="i-tabler-external-link"
                   :label="workstream.ticket.key || workstream.ticket.url"
-                  class="min-w-0 max-w-full px-0 font-mono"
+                  class="min-w-0 max-w-full px-0 font-medium tabular-nums"
                   :ui="{ label: 'truncate' }"
                   data-kanban-peek-ticket
                   @click="onOpenTicket"
@@ -146,7 +143,7 @@
                   size="xs"
                   variant="subtle"
                   color="warning"
-                  icon="i-lucide-git-compare-arrows"
+                  icon="i-tabler-git-compare"
                   label="Updated"
                   class="h-5 px-1.5"
                   @click="onOpenDrift"
@@ -154,25 +151,24 @@
               </template>
               <UBadge
                 v-else-if="workstream.ticketKey"
-                icon="i-lucide-ticket"
+                icon="i-tabler-ticket"
                 :label="workstream.ticketKey"
                 color="neutral"
                 variant="subtle"
-                size="xs"
-                class="font-mono"
+                size="sm"
+                class="tabular-nums"
               />
             </div>
           </div>
         </div>
 
-        <!-- Explicit actions -->
         <div class="border-t border-default pt-2 flex flex-col gap-0.5">
           <UButton
             block
             size="xs"
             variant="ghost"
             :color="isScoped ? 'neutral' : 'primary'"
-            :icon="isScoped ? 'i-lucide-filter-x' : 'i-lucide-filter'"
+            :icon="isScoped ? 'i-tabler-filter-x' : 'i-tabler-filter'"
             :label="isScoped ? 'Clear scope' : `Scope board to ${workstream.tag}`"
             class="justify-start"
             data-kanban-peek-scope
@@ -191,7 +187,7 @@
               size="xs"
               variant="ghost"
               color="neutral"
-              icon="i-lucide-sparkles"
+              icon="i-tabler-sparkles"
               label="Refine in chat"
               class="justify-start"
               :loading="refining"
@@ -205,7 +201,7 @@
             size="xs"
             variant="ghost"
             color="neutral"
-            icon="i-lucide-pencil"
+            icon="i-tabler-pencil"
             :label="`Edit ${typeNameLower} details…`"
             class="justify-start"
             data-kanban-peek-edit
@@ -332,7 +328,7 @@ async function onCopyBranch(): Promise<void> {
     toast.add({
       title: 'Branch copied',
       description: branch,
-      icon: 'i-lucide-copy',
+      icon: 'i-tabler-copy',
       color: 'success'
     })
   } catch (error) {

@@ -1,8 +1,7 @@
 <template>
-  <!-- The squad roster (spec-settings-squad SQ3, spec-familiar-squad U7, U9, R11): every
-       domain file as a drill row, Built in then Yours, with what each is doing and its
-       on/off switch. A row opens the Familiar's page (or a broken file's). It reads the
-       familiars folder even while the squad is off, so you can pick who starts. -->
+  <!-- Every domain file as a drill row, Built in then Yours, with what each is doing and its on/off
+       switch. A row opens the Familiar's page, or a broken file's. It reads the familiars folder
+       even while the squad is off, so you can pick who starts. -->
   <div v-if="!filter || rows.length">
     <InventoryList
       title="Squad"
@@ -19,7 +18,7 @@
         squad.listError ? { title: `Couldn't read the squad`, description: squad.listError } : null
       "
       :empty="{
-        icon: 'i-lucide-paw-print',
+        icon: 'i-tabler-paw',
         title: 'No Familiars in the squad',
         description: list?.removedBuiltIns.length
           ? 'Add one with New Familiar, or restore the built-ins from the ⋯ menu.'
@@ -30,7 +29,7 @@
     >
       <template #toolbar>
         <UButton
-          icon="i-lucide-plus"
+          icon="i-tabler-plus"
           label="New Familiar"
           size="sm"
           variant="subtle"
@@ -38,7 +37,7 @@
         />
         <UDropdownMenu :items="headerMenu">
           <UButton
-            icon="i-lucide-ellipsis"
+            icon="i-tabler-dots"
             size="sm"
             color="neutral"
             variant="ghost"
@@ -57,17 +56,14 @@
         />
         <UIcon
           v-else
-          name="i-lucide-file-warning"
+          name="i-tabler-file-alert"
           class="size-7 p-0.5 text-error block"
         />
       </template>
 
       <template #name-cell="{ row }">
         <div class="min-w-0">
-          <p
-            class="type-item-title truncate"
-            :class="!row.original.familiar && 'font-mono'"
-          >
+          <p class="type-item-title truncate">
             {{ row.original.name }}
           </p>
           <p class="text-xs text-muted truncate max-w-md">{{ row.original.line }}</p>
@@ -145,7 +141,7 @@ import SquadNewFamiliarModal from './SquadNewFamiliarModal.vue'
 
 const props = withDefaults(
   defineProps<{
-    /** The Settings search filter (RS14): a match on a page's field notes every row. */
+    /** The Settings search filter: a match on a page's field notes every row. */
     filter?: Set<string> | null
     /** The row a Familiar's page just came back to (SettingsDrill). */
     glow?: string | null
@@ -243,7 +239,7 @@ const newOpen = ref(false)
 const headerMenu = computed((): DropdownMenuItem[] => [
   {
     label: 'Restore removed built-ins',
-    icon: 'i-lucide-rotate-ccw',
+    icon: 'i-tabler-rotate',
     disabled: !list.value?.removedBuiltIns.length,
     onSelect: () => void act('restore the built-in Familiars', () => squad.restoreBuiltIns())
   }

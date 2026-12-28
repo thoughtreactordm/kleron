@@ -14,12 +14,12 @@ import { useProseStore } from '@renderer/stores/prose'
 import { useWorkspaceStore } from '@renderer/stores/workspace'
 
 /**
- * The Explorer's selection (WS29-7): one list of absolute `/` paths across every
- * workspace root, so a Ctrl+click in one root keeps the rows picked in another.
+ * The Explorer's selection: one list of absolute `/` paths across every workspace root, so a
+ * Ctrl+click in one root keeps the rows picked in another.
  */
 export const explorerSelection = ref<string[]>([])
 
-/** The Files | Search tab strip at the top of the Explorer (WS29-12). */
+/** The Files | Search tab strip at the top of the Explorer. */
 export const explorerTab = ref<'files' | 'search'>('files')
 
 /** The Files tab's name filter as typed; empty shows the ordinary tree. */
@@ -85,9 +85,8 @@ export function requestExplorerAction(
 }
 
 /**
- * Where a root-level command lands (WS29-6). With the Explorer the active panel,
- * the selected row's folder (the row itself when it's a folder); otherwise the
- * root of the active repo, or the first root.
+ * Where a root-level command lands. With the Explorer the active panel, the selected row's folder
+ * (the row itself when it's a folder); otherwise the root of the active repo, or the first root.
  */
 export function explorerCommandTarget(): { rootId: string; dir: string | null } | null {
   const roots = useWorkspaceStore().displayRoots
@@ -134,8 +133,8 @@ export function isUnderRoot(path: string, root: string): boolean {
 }
 
 /**
- * Find in Files (WS29-12): show the Search tab, seeded from the editor's
- * selection (or any selected text) when there is one.
+ * Find in Files: show the Search tab, seeded from the editor's selection (or any selected text)
+ * when there is one.
  */
 export function openFindInFiles(): void {
   const card = useCodeStore().getActiveSelectionCard()
@@ -150,7 +149,7 @@ export function openFindInFiles(): void {
   else requestFindFocus()
 }
 
-/** Replace in Files (WS29-13): show the Search tab with the Replace input expanded. */
+/** Replace in Files: show the Search tab with the Replace input expanded. */
 export function openReplaceInFiles(): void {
   const card = useCodeStore().getActiveSelectionCard()
   const selected =
@@ -163,7 +162,6 @@ export function openReplaceInFiles(): void {
   focusReplaceInFiles(text || undefined)
 }
 
-/** Reveal the active editor or Prose file in the Explorer tree. */
 export function revealActiveInExplorer(): boolean {
   const path = useCodeStore().activeTab?.filepath ?? useProseStore().activeTab?.filepath
   if (!path) return false

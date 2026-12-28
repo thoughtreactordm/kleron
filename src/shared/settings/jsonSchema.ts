@@ -1,11 +1,6 @@
-// ---------------------------------------------------------------------------
-// Settings JSON Schema — generated from SETTINGS_METADATA
-// ---------------------------------------------------------------------------
-//
-// One draft-07 schema describing every key settings.json accepts. It drives the
-// `codemirror-json-schema` linter, completion and hover when settings.json is
-// open in an editor tab, so the file gets the same validation the settings UI
-// enforces through `SettingsService.validateValue`.
+// Draft-07 schema for every key settings.json accepts. It drives the `codemirror-json-schema`
+// linter, completion and hover in an open settings.json tab, so the file gets the same validation
+// the settings UI enforces through `SettingsService.validateValue`.
 
 import { SETTINGS_METADATA } from './metadata'
 
@@ -31,24 +26,24 @@ export function buildSettingsJsonSchema(): SettingsJsonSchema {
 
     switch (meta.valueType) {
       case 'boolean':
-        prop.type = 'boolean'
+        prop.type = meta.nullable ? ['boolean', 'null'] : 'boolean'
         break
       case 'number':
-        prop.type = 'number'
+        prop.type = meta.nullable ? ['number', 'null'] : 'number'
         if (meta.min !== undefined) prop.minimum = meta.min
         if (meta.max !== undefined) prop.maximum = meta.max
         if (meta.enum) prop.enum = meta.enum.map(Number)
         break
       case 'string':
-        prop.type = 'string'
+        prop.type = meta.nullable ? ['string', 'null'] : 'string'
         if (meta.enum) prop.enum = [...meta.enum]
         break
       case 'string[]':
-        prop.type = 'array'
+        prop.type = meta.nullable ? ['array', 'null'] : 'array'
         prop.items = { type: 'string' }
         break
       case 'record':
-        prop.type = 'object'
+        prop.type = meta.nullable ? ['object', 'null'] : 'object'
         prop.additionalProperties = { type: 'string' }
         break
     }

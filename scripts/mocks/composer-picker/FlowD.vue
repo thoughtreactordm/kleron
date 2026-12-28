@@ -1,5 +1,4 @@
 <template>
-  <!-- D · Split chip: one UFieldGroup, each segment opens its own popover. -->
   <UFieldGroup
     size="sm"
     class="shrink-0"
@@ -40,7 +39,7 @@
         v-if="model.effort || model.ctx"
         color="neutral"
         variant="outline"
-        :icon="model.effort ? 'i-lucide-brain' : 'i-lucide-brain-cog'"
+        :icon="model.effort ? 'i-tabler-brain' : 'i-tabler-brain-circuit'"
         :label="
           model.effort
             ? state.compact

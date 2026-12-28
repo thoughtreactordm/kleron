@@ -13,7 +13,11 @@ export async function openExternal(url: string): Promise<void> {
       title: "Couldn't open the link",
       error,
       actions: [
-        { label: 'Copy link', icon: 'i-lucide-copy', onClick: () => void copyToClipboard(url) }
+        {
+          label: 'Copy link',
+          icon: 'i-tabler-copy',
+          onClick: () => void copyToClipboard(url)
+        }
       ]
     })
   }

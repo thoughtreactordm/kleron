@@ -29,7 +29,7 @@ describe('GeneratingIndicator', () => {
     const startedAt = new Date('2026-12-11T12:00:06.000Z').getTime()
     const status = ref<LiveBusyStatus>({
       phase: 'delegating',
-      icon: 'i-lucide-bot',
+      icon: 'i-tabler-robot',
       label: 'Waiting on 1 delegate…',
       detail: 'Researcher · sonnet-4-6',
       startedAt
@@ -55,7 +55,7 @@ describe('GeneratingIndicator', () => {
     const startedAt = new Date('2026-12-11T12:00:00.000Z').getTime()
     const status = ref<LiveBusyStatus>({
       phase: 'connecting',
-      icon: 'i-lucide-loader-circle',
+      icon: 'i-tabler-loader-2',
       label: 'Connecting…',
       startedAt
     })
@@ -77,10 +77,9 @@ describe('GeneratingIndicator', () => {
     await nextTick()
     expect(liveRegion.text()).toBe('Connecting…')
 
-    // Phase transition connecting -> tool updates the live region.
     status.value = {
       phase: 'tool',
-      icon: 'i-lucide-file-text',
+      icon: 'i-tabler-file-text',
       label: 'Reading layout.ts…',
       startedAt
     }
@@ -90,7 +89,7 @@ describe('GeneratingIndicator', () => {
     // Same-phase tool swap updates visual label without spamming the live region.
     status.value = {
       phase: 'tool',
-      icon: 'i-lucide-file-pen-line',
+      icon: 'i-tabler-file-pencil',
       label: 'Editing WikiEditView.vue…',
       startedAt
     }
@@ -98,10 +97,9 @@ describe('GeneratingIndicator', () => {
     expect(wrapper.find('.busy-shimmer').text()).toBe('Editing WikiEditView.vue…')
     expect(liveRegion.text()).toBe('Reading layout.ts…')
 
-    // Next phase transition tool -> writing announces again.
     status.value = {
       phase: 'writing',
-      icon: 'i-lucide-pen-line',
+      icon: 'i-tabler-pencil',
       label: 'Writing reply…',
       startedAt
     }

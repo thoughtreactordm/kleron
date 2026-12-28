@@ -7,10 +7,9 @@
       to="body"
       :disabled="!isFullscreen"
     >
-      <!-- Explorer (or Git changes) file drags drop in here, filling the panel.
-           "Fullscreen" is a fixed overlay — the native Fullscreen API is a no-op
-           in this frameless window — on a black ground that keeps the transport
-           bar legible. -->
+      <!-- Explorer and Git changes file drags drop here. "Fullscreen" is a fixed overlay (the native
+           Fullscreen API is a no-op in this frameless window) on a black ground that keeps the
+           transport bar legible. -->
       <!-- raw-colour-ok: fullscreen video ground -->
       <div
         class="flex size-full flex-col overflow-hidden"
@@ -32,7 +31,7 @@
           class="flex min-h-0 flex-1 items-center justify-center overflow-hidden p-3"
         >
           <PanelEmpty
-            icon="i-lucide-file-x"
+            icon="i-tabler-file-x"
             title="Can't open media"
             :description="entry.error"
           />
@@ -44,17 +43,16 @@
           class="flex min-h-0 flex-1 items-center justify-center overflow-hidden p-3"
         >
           <PanelEmpty
-            icon="i-lucide-triangle-alert"
+            icon="i-tabler-alert-triangle"
             title="Unsupported media"
             description="This file's format can't be displayed by the built-in player."
           />
         </div>
 
-        <!-- Loaded — render the appropriate element with rich controls -->
         <template v-else-if="entry?.url">
-          <!-- The file name is the Scope Deck trigger; images add the zoom
-               toolbar. PanelHeader has no background of its own, so it reads
-               as part of the tab above it. Hidden in fullscreen video. -->
+          <!-- The file name is the Scope Deck trigger; images add the zoom toolbar. PanelHeader has
+               no background of its own, so it reads as part of the tab above it. Hidden in
+               fullscreen video. -->
           <PanelHeader v-if="!isFullscreen">
             <PanelScopeDeck
               v-model:open="deckOpen"
@@ -76,7 +74,7 @@
             >
               <IconButton
                 label="Zoom out"
-                icon="i-lucide-zoom-out"
+                icon="i-tabler-zoom-out"
                 size="xs"
                 variant="ghost"
                 color="neutral"
@@ -88,7 +86,7 @@
               >
               <IconButton
                 label="Zoom in"
-                icon="i-lucide-zoom-in"
+                icon="i-tabler-zoom-in"
                 size="xs"
                 variant="ghost"
                 color="neutral"
@@ -96,7 +94,7 @@
                 @click="zoomBy(ZOOM_STEP)"
               />
               <UButton
-                icon="i-lucide-maximize"
+                icon="i-tabler-maximize"
                 size="xs"
                 variant="ghost"
                 color="neutral"
@@ -107,7 +105,6 @@
             </div>
           </PanelHeader>
 
-          <!-- Stage -->
           <div
             class="flex min-h-0 flex-1 items-center justify-center overflow-hidden"
             :class="{ 'p-3': entry.kind !== 'image' }"
@@ -169,14 +166,13 @@
             </div>
           </div>
 
-          <!-- Transport (audio + video) -->
           <div
             v-if="entry.kind !== 'image'"
             class="flex items-center gap-2 border-t border-default bg-elevated px-2.5 py-1.5"
           >
             <IconButton
               :label="isPlaying ? 'Pause' : 'Play'"
-              :icon="isPlaying ? 'i-lucide-pause' : 'i-lucide-play'"
+              :icon="isPlaying ? 'i-tabler-player-pause' : 'i-tabler-player-play'"
               size="xs"
               variant="ghost"
               color="neutral"
@@ -221,7 +217,7 @@
             <IconButton
               v-if="entry.kind === 'video'"
               :label="isFullscreen ? 'Exit full screen' : 'Full screen'"
-              :icon="isFullscreen ? 'i-lucide-minimize-2' : 'i-lucide-maximize-2'"
+              :icon="isFullscreen ? 'i-tabler-arrows-minimize' : 'i-tabler-arrows-maximize'"
               size="xs"
               variant="ghost"
               color="neutral"
@@ -230,13 +226,12 @@
           </div>
         </template>
 
-        <!-- Reading bytes -->
         <div
           v-else-if="hydrating"
           class="flex min-h-0 flex-1 items-center justify-center overflow-hidden p-3"
         >
           <UIcon
-            name="i-lucide-loader-circle"
+            name="i-tabler-loader-2"
             class="size-8 text-muted animate-spin"
           />
         </div>
@@ -289,9 +284,9 @@ const instanceId = computed(() => props.params?.api?.id ?? '')
 const entry = computed(() => getMediaEntry(instanceId.value))
 
 const MEDIA_KIND_ICONS: Record<MediaKind, string> = {
-  image: 'i-lucide-image',
-  video: 'i-lucide-film',
-  audio: 'i-lucide-audio-lines'
+  image: 'i-tabler-photo',
+  video: 'i-tabler-movie',
+  audio: 'i-tabler-wave-sine'
 }
 
 const deckOpen = ref(false)
@@ -320,7 +315,6 @@ const PLAYBACK_SPEED_ITEMS = [
   { label: '2x', value: 2 }
 ]
 
-// ── Image: zoom + pan ──────────────────────────────────────────────────────
 const ZOOM_STEP = 1.25
 const MIN_ZOOM = 0.2
 const MAX_ZOOM = 8
@@ -393,7 +387,6 @@ watch(imageZoom, (z) => {
   api.updateParameters({ ...live, imageZoom: z })
 })
 
-// ── Audio / video: transport ───────────────────────────────────────────────
 const mediaEl = ref<HTMLMediaElement | null>(null)
 const isPlaying = ref(false)
 const currentTime = ref(0)
@@ -463,11 +456,9 @@ function ratioFromPointer(el: HTMLElement, clientX: number): number {
   return rect.width > 0 ? (clientX - rect.left) / rect.width : 0
 }
 
-// Video fullscreen — the native HTML Fullscreen API is a no-op in this
-// frameless/hidden-titlebar Electron window (requestFullscreen() resolves
-// never, so the element never enters fullscreen). Use a CSS fixed-overlay
-// "maximize" that fills the renderer viewport instead — fully reliable and
-// keeps the transport controls in view.
+// Video fullscreen uses a CSS fixed overlay that fills the renderer viewport, because the native
+// HTML Fullscreen API is a no-op in this frameless window: requestFullscreen() never resolves. The
+// overlay keeps the transport controls in view.
 const isFullscreen = ref(false)
 function toggleFullscreen(): void {
   isFullscreen.value = !isFullscreen.value
@@ -479,7 +470,6 @@ function onFsKeydown(e: KeyboardEvent): void {
   }
 }
 
-// ── Audio waveform (Web Audio API) ──────────────────────────────────────────
 const ENVELOPE_SAMPLES = 4096
 const waveformCanvas = ref<HTMLCanvasElement | null>(null)
 const envelope = ref<Float32Array | null>(null)
@@ -572,7 +562,6 @@ function onWaveformPointer(e: PointerEvent): void {
   seekToRatio(ratioFromPointer(canvas, e.clientX))
 }
 
-// Redraw on progress + resolution changes.
 watch([progressRatio, waveformResolution], () => drawWaveform())
 
 // The canvas only exists once audio is bound — which, for a panel filled in
@@ -585,10 +574,9 @@ watch(waveformCanvas, (el) => {
   resizeObserver.observe(el)
 })
 
-// ── Drop a file in from the Explorer ─────────────────────────────────────────
-// Explorer rows (and Git changes) drag a file context card; its `filePath` is
-// what we open. Only the MIME type is readable until the drop lands, so a
-// non-media file is rejected on drop rather than while hovering.
+// Explorer rows (and Git changes) drag a file context card; its `filePath` is what we open. Only
+// the MIME type is readable until the drop lands, so a non-media file is rejected on drop rather
+// than while hovering.
 const toast = useToast()
 const dragDepth = ref(0)
 const isDragOver = ref(false)
@@ -641,16 +629,15 @@ function onDrop(e: DragEvent): void {
       title: 'Not a media file',
       description: 'Drop an image, audio, or video file to open it here.',
       color: 'warning',
-      icon: 'i-lucide-alert-triangle'
+      icon: 'i-tabler-alert-triangle'
     })
     return
   }
   void openMediaIn(instanceId.value, path)
 }
 
-// ── Lifecycle: react to the bound entry changing ────────────────────────────
-// `resetImageView` is false on the first bind so a zoom restored from persisted
-// params survives; a genuine path change (new file) resets the view.
+// `resetImageView` is false on the first bind so a zoom restored from persisted params survives; a
+// genuine path change (new file) resets the view.
 async function bindEntry(resetImageView = false): Promise<void> {
   failed.value = false
   if (resetImageView) resetView()

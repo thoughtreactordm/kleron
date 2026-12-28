@@ -5,7 +5,7 @@ import { PROSE_AI_ICONS, PROSE_AI_LABELS } from '@renderer/utils/proseAi'
 /** Handler kind for the AI slash items; the editor supplies it via `UEditor`'s `handlers`. */
 export const PROSE_AI_HANDLER = 'proseAi'
 
-/** Handler kind for the rich block slash items (WS27-17); see `ProsePanel`'s `handlers`. */
+/** Handler kind for the rich block slash items; see `ProsePanel`'s `handlers`. */
 export const PROSE_RICH_BLOCK_HANDLER = 'proseRichBlock'
 
 export type ProseRichBlock = 'table' | 'callout' | 'mathBlock' | 'mathInline' | 'mermaid'
@@ -34,28 +34,28 @@ export function useEditorMenuItems() {
         kind: 'paragraph',
         label: 'Paragraph',
         description: 'Plain text block',
-        icon: 'i-lucide-text'
+        icon: 'i-tabler-typography'
       },
       {
         kind: 'heading',
         level: 1,
         label: 'Heading 1',
         description: 'Top-level heading',
-        icon: 'i-lucide-heading-1'
+        icon: 'i-tabler-h-1'
       },
       {
         kind: 'heading',
         level: 2,
         label: 'Heading 2',
         description: 'Section heading',
-        icon: 'i-lucide-heading-2'
+        icon: 'i-tabler-h-2'
       },
       {
         kind: 'heading',
         level: 3,
         label: 'Heading 3',
         description: 'Sub-section heading',
-        icon: 'i-lucide-heading-3'
+        icon: 'i-tabler-h-3'
       }
     ],
     [
@@ -64,19 +64,19 @@ export function useEditorMenuItems() {
         kind: 'bulletList',
         label: 'Bullet List',
         description: 'Unordered list',
-        icon: 'i-lucide-list'
+        icon: 'i-tabler-list'
       },
       {
         kind: 'orderedList',
         label: 'Numbered List',
         description: 'Ordered list',
-        icon: 'i-lucide-list-ordered'
+        icon: 'i-tabler-list-numbers'
       },
       {
         kind: 'taskList',
         label: 'Task List',
         description: 'Checkboxes',
-        icon: 'i-lucide-list-checks'
+        icon: 'i-tabler-list-check'
       }
     ],
     [
@@ -85,19 +85,19 @@ export function useEditorMenuItems() {
         kind: 'blockquote',
         label: 'Blockquote',
         description: 'Quoted text',
-        icon: 'i-lucide-text-quote'
+        icon: 'i-tabler-blockquote'
       },
       {
         kind: 'codeBlock',
         label: 'Code Block',
         description: 'Fenced code',
-        icon: 'i-lucide-square-code'
+        icon: 'i-tabler-code-circle'
       },
       {
         kind: 'horizontalRule',
         label: 'Divider',
         description: 'Horizontal rule',
-        icon: 'i-lucide-minus'
+        icon: 'i-tabler-minus'
       }
     ]
   ]
@@ -107,11 +107,11 @@ export function useEditorMenuItems() {
     { type: 'label', label: 'Rich blocks' },
     ...(
       [
-        ['table', 'Table', 'Rows and columns', 'i-lucide-table'],
-        ['callout', 'Callout', 'Note, tip or warning box', 'i-lucide-message-square-quote'],
-        ['mathBlock', 'Math Block', 'Display equation ($$)', 'i-lucide-sigma'],
-        ['mathInline', 'Inline Math', 'Equation in the text ($)', 'i-lucide-radical'],
-        ['mermaid', 'Mermaid Diagram', 'Diagram from source', 'i-lucide-workflow']
+        ['table', 'Table', 'Rows and columns', 'i-tabler-table'],
+        ['callout', 'Callout', 'Note, tip or warning box', 'i-tabler-message-2'],
+        ['mathBlock', 'Math Block', 'Display equation ($$)', 'i-tabler-sum'],
+        ['mathInline', 'Inline Math', 'Equation in the text ($)', 'i-tabler-square-root'],
+        ['mermaid', 'Mermaid Diagram', 'Diagram from source', 'i-tabler-sitemap']
       ] as const
     ).map(([block, label, description, icon]) => ({
       kind: PROSE_RICH_BLOCK_HANDLER,
@@ -123,7 +123,6 @@ export function useEditorMenuItems() {
   ]
 
   const emojiItems: EmojiItem[] = [
-    // Status / review
     {
       name: 'check mark',
       emoji: '✅',
@@ -167,7 +166,6 @@ export function useEditorMenuItems() {
       group: 'Status'
     },
 
-    // Progress
     {
       name: 'rocket',
       emoji: '🚀',
@@ -197,7 +195,6 @@ export function useEditorMenuItems() {
       group: 'Progress'
     },
 
-    // Ideas / notes
     {
       name: 'light bulb',
       emoji: '💡',
@@ -234,7 +231,6 @@ export function useEditorMenuItems() {
       group: 'Ideas'
     },
 
-    // Tech
     { name: 'bug', emoji: '🐛', shortcodes: ['bug'], tags: ['issue', 'fix'], group: 'Tech' },
     {
       name: 'wrench',
@@ -279,7 +275,6 @@ export function useEditorMenuItems() {
       group: 'Tech'
     },
 
-    // People / communication
     {
       name: 'person',
       emoji: '👤',
@@ -309,7 +304,6 @@ export function useEditorMenuItems() {
       group: 'People'
     },
 
-    // Time / priority
     {
       name: 'fire',
       emoji: '🔥',
@@ -340,7 +334,7 @@ export function useEditorMenuItems() {
     }
   ]
 
-  // Inline AI actions (WS27-14): only editors that pass a `proseAi` handler add these.
+  // Inline AI actions: only editors that pass a `proseAi` handler add these.
   const aiItems: EditorSuggestionMenuItem[] = [
     { type: 'label', label: 'AI' },
     ...PROSE_AI_ACTIONS.map((action) => ({

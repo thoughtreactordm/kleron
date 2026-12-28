@@ -1,14 +1,11 @@
-// familiar/connectors/types.ts — the chat connector seam (spec-familiar-connectors
-// C3, §3.1). One `ChatConnector` per provider, behind the one `ConnectorHub`.
-// Adapters know nothing about Familiar: they send `OutboundMessage`s and the
-// hub dispatches their `InboundEvent`s. Nothing outside
-// `src/main/familiar/` imports this module (C4).
+// One `ChatConnector` per provider, behind the one `ConnectorHub`. Adapters know nothing about
+// Familiar: they send `OutboundMessage`s and the hub dispatches their `InboundEvent`s. Nothing
+// outside `src/main/familiar/` imports this module.
 
 import type { SettingsSchema } from '../../../shared/settings/types'
 
 export type ConnectorProvider = SettingsSchema['familiar.connector.provider']
 
-/** The chat app's name, as the owner knows it. */
 export function appName(provider: ConnectorProvider): string {
   return provider === 'discord' ? 'Discord' : 'Telegram'
 }
@@ -33,15 +30,13 @@ export interface OutboundMessage {
   /** Approvals and parked runs: forces a phone ping. */
   mentionOwner?: boolean
   /**
-   * The Familiar who says it (spec-familiar-squad U30). On Discord a message
-   * without buttons goes through that Familiar's channel webhook, so it shows
-   * under its name and avatar. One with buttons, or one sent while webhooks
-   * can't be used, comes from the bot with the Familiar as the embed author.
+   * The Familiar who says it. On Discord a message without buttons goes through that Familiar's
+   * channel webhook, so it shows under its name and avatar. One with buttons, or one sent while
+   * webhooks can't be used, comes from the bot with the Familiar as embed author.
    */
   speaker?: ConnectorSpeaker
 }
 
-/** A Familiar as the chat app shows it. */
 export interface ConnectorSpeaker {
   /** The Familiar's id: its webhook's key. */
   id: string
@@ -58,9 +53,9 @@ export interface SpeakerAvatar {
 }
 
 /**
- * A Familiar's channel webhook (U30). Its avatar is uploaded to the chat app
- * once, which then serves it from its own CDN: that URL is the embed author's
- * icon on the bot's posts too, so Kleron serves nothing itself.
+ * A Familiar's channel webhook. Its avatar is uploaded to the chat app once, which then serves it
+ * from its own CDN: that URL is the embed author's icon on the bot's posts too, so Kleron serves
+ * nothing itself.
  */
 export interface ConnectorWebhook {
   provider: ConnectorProvider
@@ -93,9 +88,9 @@ export interface MessageRef {
 }
 
 /**
- * Something that happened in the chat app. `channelId` is the channel the event
- * came from, also for a reply in a thread (the thread's own id is `threadId`),
- * so the hub's owner check (C8) is one comparison.
+ * Something that happened in the chat app. `channelId` is the channel the event came from, also
+ * for a reply in a thread (the thread's own id is `threadId`), so the hub's owner check is one
+ * comparison.
  */
 export type InboundEvent =
   | {
@@ -157,7 +152,7 @@ export interface ChatConnector {
   prepareSpeakers?(speakers: ConnectorSpeaker[]): Promise<void>
 }
 
-/** The pairing (C8): one owner in one channel; every other user and channel is ignored. */
+/** The pairing: one owner in one channel; every other user and channel is ignored. */
 export interface ConnectorBinding {
   provider: ConnectorProvider
   /** Discord's server; a Telegram chat has none. */
@@ -167,7 +162,7 @@ export interface ConnectorBinding {
   pairedAt: number
 }
 
-/** What a thread-map row points at (§3.2); `ask` is a squad ask (spec-familiar-squad U31). */
+/** What a thread-map row points at; `ask` is a squad ask. */
 export type ConnectorRefKind = 'approval' | 'request' | 'brief' | 'ask'
 
 /** One sent message in the thread map (`connector_refs`). */
@@ -199,9 +194,9 @@ export interface ConnectorAdapterContext {
   markSeen(channelId: string, messageId: string): void
   /** A fresh session finished catching up (§3.4): the hub refreshes the webhooks and goes live. */
   caughtUp(): void
-  /** A Familiar's webhook in a channel, or null (U30). Absent where the store keeps none. */
+  /** A Familiar's webhook in a channel, or null. Absent where the store keeps none. */
   webhook?(channelId: string, familiar: string): ConnectorWebhook | null
-  /** Keep a webhook, its token encrypted (WS38-1). Rejects when the token can't be kept. */
+  /** Keep a webhook, its token encrypted. Rejects when the token can't be kept. */
   saveWebhook?(hook: ConnectorWebhook): void | Promise<void>
   dropWebhook?(channelId: string, familiar: string): void
   /**

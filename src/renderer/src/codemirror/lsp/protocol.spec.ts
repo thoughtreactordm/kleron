@@ -261,10 +261,10 @@ describe('symbols', () => {
   it('names and illustrates every kind', () => {
     for (let kind = 1; kind <= 26; kind++) {
       expect(symbolKindName(kind)).not.toBe('Symbol')
-      expect(symbolKindIcon(kind)).toMatch(/^i-lucide-/)
+      expect(symbolKindIcon(kind)).toMatch(/^i-tabler-/)
     }
     expect(symbolKindName(99)).toBe('Symbol')
-    expect(symbolKindIcon(99)).toBe('i-lucide-circle-dot')
+    expect(symbolKindIcon(99)).toBe('i-tabler-circle-dot')
   })
 
   it('flattens a hierarchy into depths and container paths', () => {

@@ -1,8 +1,7 @@
 <template>
-  <!-- The shared settings inventory (spec-settings-inventories IN1–IN6): a header with
-       count + toolbar + refresh, notices, a filter past INVENTORY_FILTER_AT items, then one
-       or more groups of rows. Rows expand in place when `expandable` says so (one open at a
-       time), or emit `open` in drill mode. -->
+  <!-- The shared settings inventory: a header with count, toolbar and refresh, notices, a filter
+       past INVENTORY_FILTER_AT items, then one or more groups of rows. Rows expand in place when
+       `expandable` says so (one open at a time), or emit `open` in drill mode. -->
   <section>
     <!-- A nested list (Storage's chats) has none of these, so no header row at all. -->
     <div
@@ -38,7 +37,7 @@
           :text="refreshLabel"
         >
           <UButton
-            icon="i-lucide-refresh-cw"
+            icon="i-tabler-refresh"
             variant="ghost"
             color="neutral"
             size="sm"
@@ -61,7 +60,7 @@
       v-if="list.filterable.value"
       v-model="list.query.value"
       aria-label="Filter"
-      icon="i-lucide-search"
+      icon="i-tabler-search"
       placeholder="Filter…"
       size="sm"
       class="w-64 mb-3"
@@ -72,7 +71,7 @@
       v-if="error"
       color="error"
       variant="subtle"
-      icon="i-lucide-circle-alert"
+      icon="i-tabler-alert-circle"
       :title="error.title"
       :description="error.description"
       :actions="[
@@ -84,7 +83,7 @@
     <!-- Loading: skeleton rows in the same frame the list will fill. -->
     <div
       v-if="list.view.value === 'loading'"
-      class="rounded-lg ring ring-default divide-y divide-default"
+      class="fx-card rounded-lg ring ring-default divide-y divide-default"
     >
       <div
         v-for="n in 3"
@@ -124,7 +123,7 @@
             variant="ghost"
             color="neutral"
             size="xs"
-            trailing-icon="i-lucide-chevron-down"
+            trailing-icon="i-tabler-chevron-down"
             class="-ml-2 text-muted"
             :aria-expanded="list.groupOpen(g)"
             :ui="{ trailingIcon: ['transition-transform', list.groupOpen(g) && 'rotate-180'] }"
@@ -155,7 +154,7 @@
           :get-row-id="rowId"
           :meta="meta"
           :ui="{
-            root: 'rounded-lg ring ring-default',
+            root: 'fx-card rounded-lg ring ring-default',
             thead: 'hidden',
             tr: 'group data-[expanded=true]:bg-elevated/40',
             td: 'py-2.5',
@@ -204,12 +203,12 @@
           <template #chevron-cell="{ row }">
             <UIcon
               v-if="drill && drillable(row.original)"
-              :name="drillIcon?.(row.original) ?? 'i-lucide-chevron-right'"
+              :name="drillIcon?.(row.original) ?? 'i-tabler-chevron-right'"
               class="size-4 text-dimmed transition-transform motion-safe:group-hover:translate-x-0.5 group-hover:text-muted"
             />
             <UIcon
               v-else-if="expandable(row.original)"
-              name="i-lucide-chevron-down"
+              name="i-tabler-chevron-down"
               class="size-4 text-dimmed transition-transform duration-200 group-hover:text-muted"
               :class="row.getIsExpanded() && 'rotate-180'"
             />
@@ -273,11 +272,9 @@ const props = withDefaults(
     rowClass?: (item: T, index: number) => string
     /** A row to glow briefly: the one a drill page just came back from (SettingsDrill). */
     glow?: string | null
-    /** What the filter matches on. */
     searchText?: (item: T) => string
     /** Tooltip for the refresh button, naming what it re-reads. No label, no button. */
     refreshLabel?: string
-    /** Show the item count beside the title. */
     counted?: boolean
     /** Offer the filter past INVENTORY_FILTER_AT items; off for a fixed set of rows. */
     filterable?: boolean
@@ -339,7 +336,6 @@ function glowClass(id: string): string {
   return glowLit.value ? 'bg-primary/10' : 'transition-colors duration-700'
 }
 
-// Only rows that do something on click look clickable.
 const meta: TableProps<T>['meta'] = {
   class: {
     tr: (row) =>
@@ -357,7 +353,6 @@ const meta: TableProps<T>['meta'] = {
 
 const rowId = (i: T): string => i.id
 
-/** The add row lives at the top of the first group's table. */
 const hasAddRow = (gi: number): boolean => gi === 0 && !!slots['add-row']
 
 function expandedFor(g: InventoryGroup<T>): Record<string, boolean> {

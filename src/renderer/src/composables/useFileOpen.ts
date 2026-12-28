@@ -11,14 +11,9 @@ import { notifyError } from '@renderer/utils/notifyError'
 import { parseArtifactPath } from '@shared/artifacts'
 
 /**
- * Central file open routing (M1 — WS-E; wiki routing added 0.9 — B1;
- * media routing added WS9-3; artifact routing added WS14-10):
- * - inside `.kleron/artifacts/`  → ArtifactPanel (rendered, not raw source)
- * - .md inside `.kleron/`        → WikiPanel (browser-style reader/editor)
- * - .md under a Prose pin        → ProsePanel (TipTap rich editor)
- * - .md elsewhere                → `prose.openIn`: ProsePanel or EditorPanel (WS27-8)
- * - image / audio / video        → MediaPanel (display + native playback)
- * - any other file               → EditorPanel (transient or pinned tab)
+ * Routes by type: `.kleron/artifacts/` opens in ArtifactPanel; `.md` inside `.kleron/` in
+ * WikiPanel; `.md` under a Prose pin in ProsePanel; other `.md` per `prose.openIn`; image, audio
+ * and video in MediaPanel; any other file in EditorPanel.
  */
 export interface OpenFileOptions {
   preview?: boolean
@@ -30,12 +25,16 @@ export interface OpenFileOptions {
    */
   raw?: boolean
   /**
-   * Land the caret in the editor once it mounts. Set by open paths the user
-   * drove from a dismissable overlay — the command palette — where the next
-   * thing they want to do is type. Only honoured by the EditorPanel branch;
-   * the wiki, markdown and media panels manage their own focus.
+   * Lands the caret in the editor once it mounts. Set for opens from a dismissable overlay such as
+   * the command palette, where the user's next step is typing. Only the EditorPanel branch honours
+   * it; wiki, markdown and media panels manage their own focus.
    */
   focus?: boolean
+  /**
+   * Open in a new panel beside the current one where the target's panel takes several instances
+   * (Shift+middle-click). See `EditorOpenOptions.newPanel`.
+   */
+  newPanel?: boolean
 }
 
 /** True when `filepath` lives inside a project's `.kleron/` directory. */
@@ -60,7 +59,7 @@ export function useFileOpen(): {
   const settingsStore = useSettingsStore()
   const editorPanel = useEditorPanel()
 
-  /** Where a markdown file opens (spec D14): wiki vault, then pins, then the setting. */
+  /** Where a markdown file opens: wiki vault, then pins, then the setting. */
   function markdownTarget(filepath: string): 'wiki' | 'prose' | 'editor' {
     if (isKleronMarkdown(filepath)) return 'wiki'
     if (inPin(filepath)) return 'prose'
@@ -72,14 +71,19 @@ export function useFileOpen(): {
     try {
       if (await openInRoutedPanel(filepath, options)) return
     } catch (err) {
-      notifyError({ title: `Couldn't open ${filepath}`, error: err, icon: 'i-lucide-file-x' })
+      notifyError({
+        title: `Couldn't open ${filepath}`,
+        error: err,
+        icon: 'i-tabler-file-x'
+      })
       return
     }
     await editorPanel.openFile(filepath, {
       pin: !(options?.preview ?? true),
       line: options?.reveal?.line,
       column: options?.reveal?.column,
-      focus: options?.focus
+      focus: options?.focus,
+      newPanel: options?.newPanel
     })
   }
 
@@ -93,7 +97,7 @@ export function useFileOpen(): {
     if (!options?.raw) {
       const artifact = parseArtifactPath(filepath)
       if (artifact) {
-        await openArtifact(artifact)
+        await openArtifact(artifact, { newPanel: options?.newPanel })
         return true
       }
     }
@@ -101,7 +105,7 @@ export function useFileOpen(): {
     if (ext === 'md') {
       const target = markdownTarget(filepath)
       if (target === 'wiki') {
-        openWiki(filepath)
+        openWiki(filepath, { newPanel: options?.newPanel })
         return true
       }
       if (target === 'prose') {
@@ -129,12 +133,16 @@ export function useFileOpen(): {
         const found = await lookupProjectFile(filepath, roots)
         const target = found.path ? markdownTarget(found.path) : 'editor'
         if (found.path && target !== 'editor') {
-          if (target === 'wiki') openWiki(found.path)
+          if (target === 'wiki') openWiki(found.path, { newPanel: options?.newPanel })
           else await openProse(found.path)
           return
         }
       } catch (err) {
-        notifyError({ title: `Couldn't open ${filepath}`, error: err, icon: 'i-lucide-file-x' })
+        notifyError({
+          title: `Couldn't open ${filepath}`,
+          error: err,
+          icon: 'i-tabler-file-x'
+        })
         return
       }
     }

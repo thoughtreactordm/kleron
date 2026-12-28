@@ -32,7 +32,7 @@
                 @keydown.enter.prevent="submit"
               />
               <UButton
-                icon="i-lucide-folder-open"
+                icon="i-tabler-folder-open"
                 label="Browse…"
                 color="neutral"
                 variant="outline"
@@ -61,7 +61,7 @@
                 @keydown.enter.prevent="submit"
               />
               <UButton
-                icon="i-lucide-folder-open"
+                icon="i-tabler-folder-open"
                 label="Browse…"
                 color="neutral"
                 variant="outline"
@@ -89,7 +89,7 @@
           v-if="error"
           color="error"
           variant="subtle"
-          icon="i-lucide-circle-alert"
+          icon="i-tabler-alert-circle"
           :description="error"
         />
       </div>
@@ -105,7 +105,7 @@
           @click="emit('close', null)"
         />
         <UButton
-          icon="i-lucide-link"
+          icon="i-tabler-link"
           label="Link widget"
           :loading="busy"
           :disabled="!canSubmit"
@@ -134,8 +134,8 @@ const emit = defineEmits<{
 }>()
 
 const MODE_TABS: TabsItem[] = [
-  { label: 'Watched Folder', value: 'folder', icon: 'i-lucide-folder-sync' },
-  { label: 'Vite Server (HMR)', value: 'vite', icon: 'i-lucide-zap' }
+  { label: 'Watched Folder', value: 'folder', icon: 'i-tabler-folder-bolt' },
+  { label: 'Vite Server (HMR)', value: 'vite', icon: 'i-tabler-bolt' }
 ]
 
 const widgetStore = useWidgetStore()

@@ -39,9 +39,12 @@ export function gateShellCommand(
   req: ShellGateRequest,
   ctx: ShellGateContext
 ): DelegateCommandDecision {
+  // Real paths: a symlinked directory inside the root must not carry the shell out of it.
   if (req.cwd && !isRealPathWithinRoot(ctx.root, req.cwd)) {
     const reason = `Refused: working directory ${JSON.stringify(req.cwd)} is outside the project root.`
 
+    // Not a command decision, so it bypasses `enforceDelegateCommand` — but the review tooling greps
+    // `[delegate-policy]` lines, so match that shape.
     logPolicyDecision(ctx.brand, 'refuse', req.command, reason)
     return { allow: false, reason }
   }
@@ -68,6 +71,11 @@ function nonEmptyString(value: unknown): string | undefined {
   return typeof value === 'string' && value.length > 0 ? value : undefined
 }
 
+/**
+ * Matched on the tool name, because Codex's `apply_patch` also carries `tool_input.command`.
+ * An allow is silence: an explicit `permissionDecision: "allow"` would skip the CLI's own
+ * checks, including the user's deny rules.
+ */
 const SHELL_TOOL_NAMES = new Set(['Bash', 'PowerShell'])
 
 const PRETOOLUSE_CODEC: ShellHookCodec = {
@@ -136,6 +144,19 @@ export function answerShellHook(
   return codec.format(gateShellCommand(input.request, ctx))
 }
 
+/** A cost guard, not a security gate, so an unreadable payload allows the call. */
+export function answerShellCheckHook(
+  wire: ShellHookWire,
+  payload: unknown,
+  checkShellCommand: (command: string, cwd?: string) => string | null
+): string {
+  const codec = SHELL_HOOK_CODECS[wire]
+  const input = codec.parse(payload)
+  if (!input || input.kind === 'pass') return codec.pass
+  const refusal = checkShellCommand(input.request.command, input.request.cwd)
+  return refusal ? codec.format({ allow: false, reason: refusal }) : codec.pass
+}
+
 export type ToolHookInput = { kind: 'tool'; call: ToolGateCall } | { kind: 'pass' } | null
 
 export interface ToolHookCodec {
@@ -162,12 +183,21 @@ const CURSOR_FORMAT = (v: ToolGateVerdict): string => BEFORE_SHELL_CODEC.format(
 
 export type AgyHookDecision = 'allow' | 'deny' | 'ask' | 'force_ask'
 
+/**
+ * agy hook stdout for one decision. `ask` is the only "no opinion": agy reads `{}` (no decision)
+ * as a deny, so a pass-through hook must say `ask`.
+ */
 export function agyHookAnswer(decision: AgyHookDecision, reason?: string): string {
   return JSON.stringify(reason ? { decision, reason } : { decision })
 }
 
 export const AGY_HOOK_PASS = agyHookAnswer('ask')
 
+/**
+ * The hook wire is camelCase with capitalised args, and `conversationId` is the ACP `sessionId`. A
+ * gate allow answers `ask`, not `allow`, which would skip the user's deny rules. Calls use agy's
+ * ACP request names, so a request raised after `ask` gets the hook's verdict from the ledger.
+ */
 const AGY_PRETOOLUSE_CODEC: ToolHookCodec = {
   parse(payload) {
     const toolCall = field(payload, 'toolCall')
@@ -231,9 +261,27 @@ function agyGateCall(
   return { tool, input, cwd }
 }
 
-export function agyChatHookAnswer(payload: unknown, mode: string | undefined): string {
+/**
+ * agy's `default` mode asks before a write only in a trusted folder, so the hook forces one
+ * permission request per write there. The configured-checks block runs first, in every mode. An unknown mode counts as `default`.
+ */
+export function agyChatHookAnswer(
+  payload: unknown,
+  mode: string | undefined,
+  checkShellCommand?: (command: string) => string | null
+): string {
+  const toolCall = field(payload, 'toolCall')
+  const tool = nonEmptyString(field(toolCall, 'name'))
+  if (tool === 'run_command' && checkShellCommand) {
+    const args = field(toolCall, 'args')
+    const command =
+      nonEmptyString(field(args, 'CommandLine')) ?? nonEmptyString(field(args, 'command'))
+    if (command) {
+      const refusal = checkShellCommand(command)
+      if (refusal) return agyHookAnswer('deny', refusal)
+    }
+  }
   if (mode && mode !== 'default') return AGY_HOOK_PASS
-  const tool = nonEmptyString(field(field(payload, 'toolCall'), 'name'))
   return tool && AGY_WRITE_TOOLS.has(tool) ? agyHookAnswer('force_ask') : AGY_HOOK_PASS
 }
 
@@ -365,6 +413,9 @@ export function answerToolHook(wire: GateHookWire, payload: unknown, gate: ToolG
 
 export const SHELL_GATE_URL_ENV = 'KLERON_SHELL_GATE_URL'
 
+/** `'1'` makes the relay allow the call on an error instead of refusing it. */
+export const SHELL_GATE_FAIL_OPEN_ENV = 'KLERON_SHELL_GATE_FAIL_OPEN'
+
 const GATE_UNREACHABLE =
   "Refused: Kleron's policy gate could not be reached, so this call cannot be approved."
 
@@ -372,10 +423,19 @@ export function shellHookRefusal(wire: GateHookWire): string {
   return TOOL_HOOK_CODECS[wire].format({ allow: false, reason: GATE_UNREACHABLE })
 }
 
+export function shellHookPass(wire: GateHookWire): string {
+  return TOOL_HOOK_CODECS[wire].pass
+}
+
 export const GATE_WIRE_HEADER = 'x-kleron-hook-wire'
 
 const RELAY_DEADLINE_MS = 10_000
 
+/**
+ * Runs on Electron's binary, so it needs no Node on PATH. A failure prints the wire's refusal,
+ * since CLIs treat a crashed or silent hook as an allow, unless the hook is set to fail open. A
+ * workspace wire (agy) with no URL set is the user's own CLI and answers "no opinion".
+ */
 export function shellHookScriptSource(): string {
   const wires: GateHookWire[] = [
     'pretooluse-hook',
@@ -385,13 +445,15 @@ export function shellHookScriptSource(): string {
     'agy-pretooluse-hook'
   ]
   const refusals = Object.fromEntries(wires.map((wire) => [wire, shellHookRefusal(wire)]))
+  const passes = Object.fromEntries(wires.map((wire) => [wire, shellHookPass(wire)]))
   const unguarded = { 'agy-pretooluse-hook': AGY_HOOK_PASS }
   return `// Generated by Kleron (delegate/shellGate.ts). Relays a CLI pre-tool hook to Kleron's gate.
 'use strict'
 const REFUSALS = ${JSON.stringify(refusals)}
+const PASSES = ${JSON.stringify(passes)}
 const UNGUARDED = ${JSON.stringify(unguarded)}
 const wire = REFUSALS[process.argv[2]] ? process.argv[2] : 'pretooluse-hook'
-const refusal = REFUSALS[wire]
+const fallback = process.env.${SHELL_GATE_FAIL_OPEN_ENV} === '1' ? PASSES[wire] : REFUSALS[wire]
 let done = false
 function finish(body) {
   if (done) return
@@ -405,31 +467,31 @@ function finish(body) {
 }
 
 if (UNGUARDED[wire] && process.env.${SHELL_GATE_URL_ENV} === undefined) finish(UNGUARDED[wire])
-process.on('uncaughtException', () => finish(refusal))
-process.on('unhandledRejection', () => finish(refusal))
-setTimeout(() => finish(refusal), ${RELAY_DEADLINE_MS})
+process.on('uncaughtException', () => finish(fallback))
+process.on('unhandledRejection', () => finish(fallback))
+setTimeout(() => finish(fallback), ${RELAY_DEADLINE_MS})
 try {
   const http = require('http')
   const url = process.env.${SHELL_GATE_URL_ENV}
   const chunks = []
   process.stdin.on('data', (c) => chunks.push(c))
-  process.stdin.on('error', () => finish(refusal))
+  process.stdin.on('error', () => finish(fallback))
   process.stdin.on('end', () => {
-    if (!url) return finish(refusal)
+    if (!url) return finish(fallback)
     const headers = { 'Content-Type': 'application/json', '${GATE_WIRE_HEADER}': wire }
     const req = http.request(url, { method: 'POST', headers, timeout: ${RELAY_DEADLINE_MS} }, (res) => {
       const out = []
       res.on('data', (c) => out.push(c))
-      res.on('end', () => finish(res.statusCode === 200 ? Buffer.concat(out).toString('utf8') : refusal))
-      res.on('error', () => finish(refusal))
+      res.on('end', () => finish(res.statusCode === 200 ? Buffer.concat(out).toString('utf8') : fallback))
+      res.on('error', () => finish(fallback))
     })
-    req.on('timeout', () => { req.destroy(); finish(refusal) })
-    req.on('error', () => finish(refusal))
+    req.on('timeout', () => { req.destroy(); finish(fallback) })
+    req.on('error', () => finish(fallback))
     req.end(Buffer.concat(chunks))
   })
 } catch (e) {
   
-  finish(refusal)
+  finish(fallback)
 }
 `
 }
@@ -438,8 +500,22 @@ function quoteArg(arg: string): string {
   return `"${arg.replace(/"/g, '\\"')}"`
 }
 
+/**
+ * Cursor's agent shell unsets `ELECTRON_RUN_AS_NODE` before every command. Without it
+ * `process.execPath` is the packaged app, and on macOS each shell attempt opens a new Kleron
+ * window. `/usr/bin/env` sets it on the exec itself; stdin still reaches the script.
+ */
 export function shellHookCommand(execPath: string, scriptPath: string, wire: GateHookWire): string {
   const invocation = `${quoteArg(execPath)} ${quoteArg(scriptPath)} ${wire}`
   if (isWindows()) return invocation
   return `/usr/bin/env ELECTRON_RUN_AS_NODE=1 ${invocation}`
+}
+
+/**
+ * Cursor strips `ELECTRON_RUN_AS_NODE` from its hook shell, which on Windows would open a second
+ * Kleron window, so the wrapper sets it again.
+ */
+export function windowsElectronCmdWrapper(execPath: string, scriptPath: string): string {
+  const esc = (p: string): string => p.replace(/%/g, '%%')
+  return `@echo off\r\nsetlocal\r\nset "ELECTRON_RUN_AS_NODE=1"\r\n"${esc(execPath)}" "${esc(scriptPath)}" %*\r\n`
 }

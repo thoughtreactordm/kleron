@@ -1,4 +1,3 @@
-// Clipboard access for the renderer, with fallbacks.
 import { serializeError } from '@shared/diagnostics'
 import { diagEvent } from '@renderer/diagnostics/install'
 
@@ -89,5 +88,6 @@ export async function readFromClipboard(): Promise<string> {
     diagEvent('clipboard', 'web clipboard read failed', { error: serializeError(err) }, 'warn')
   }
 
+  // There is no execCommand('paste') equivalent — Chromium removed it.
   return ''
 }

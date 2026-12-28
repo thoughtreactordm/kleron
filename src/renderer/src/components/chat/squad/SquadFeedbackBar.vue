@@ -1,13 +1,12 @@
 <template>
-  <!-- Hover-only feedback bar for Familiar thread messages and job updates
-       (spec-familiar-conversational-feed CF7). Silent 👍 persists on the
-       message with zero LLM turn; 👎 / Teach opens an inline note that sends
-       a conversational turn so the Familiar compiles its own memory. -->
+  <!-- Hover-only feedback bar for Familiar thread messages and job updates. Silent 👍 persists on
+       the message with zero LLM turn; 👎 / Teach opens an inline note that sends a conversational
+       turn so the Familiar compiles its own memory. -->
   <div class="flex flex-col gap-1.5">
     <div class="flex min-h-6 items-center gap-1.5">
       <UButton
         v-if="reaction === 'up'"
-        icon="i-lucide-thumbs-up"
+        icon="i-tabler-thumb-up"
         label="1"
         color="success"
         variant="soft"
@@ -17,7 +16,7 @@
       />
       <UButton
         v-if="reaction === 'down'"
-        icon="i-lucide-thumbs-down"
+        icon="i-tabler-thumb-down"
         color="warning"
         variant="soft"
         size="xs"
@@ -36,7 +35,7 @@
         <UTooltip text="Good (silent note)">
           <UButton
             v-if="reaction !== 'up'"
-            icon="i-lucide-thumbs-up"
+            icon="i-tabler-thumb-up"
             color="neutral"
             variant="ghost"
             size="xs"
@@ -47,7 +46,7 @@
         <UTooltip text="Correct or teach">
           <UButton
             v-if="reaction !== 'down'"
-            icon="i-lucide-thumbs-down"
+            icon="i-tabler-thumb-down"
             color="neutral"
             variant="ghost"
             size="xs"
@@ -56,7 +55,7 @@
           />
         </UTooltip>
         <UButton
-          icon="i-lucide-pen-line"
+          icon="i-tabler-pencil"
           label="Teach"
           color="neutral"
           variant="ghost"

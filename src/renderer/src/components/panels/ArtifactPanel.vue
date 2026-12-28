@@ -8,7 +8,7 @@
       <!-- Artifact directory is gone / store read failed -->
       <PanelEmpty
         v-if="entry?.error"
-        icon="i-lucide-file-x"
+        icon="i-tabler-file-x"
         title="Can't open artifact"
         :description="entry.error"
       />
@@ -19,21 +19,20 @@
         class="flex flex-1 items-center justify-center"
       >
         <UIcon
-          name="i-lucide-loader-circle"
+          name="i-tabler-loader-2"
           class="size-8 animate-spin text-muted"
         />
       </div>
 
       <template v-else-if="entry?.meta">
-        <!-- Header — title, type, version switcher (WS14-8). Its height feeds
-             the native view's rect, measured from the view area below. -->
+        <!-- Its height feeds the native view's rect, measured from the view area below. -->
         <PanelHeader>
           <div class="flex flex-1 items-center gap-2 min-w-0">
             <!-- The title is the Scope Deck trigger: switch to another artifact here. -->
             <PanelScopeDeck
               v-model:open="deckOpen"
               :deck-id="instanceId"
-              icon="i-lucide-shapes"
+              icon="i-tabler-category"
               :label="entry.meta.title"
               :aria-label="`Artifact: ${entry.meta.title}. Open the Artifacts Scope Deck`"
               placeholder="Search artifacts…"
@@ -64,8 +63,8 @@
                   size="xs"
                   variant="ghost"
                   color="neutral"
-                  trailing-icon="i-lucide-chevron-down"
-                  class="shrink-0 font-mono"
+                  trailing-icon="i-tabler-chevron-down"
+                  class="shrink-0 tabular-nums"
                 />
               </UTooltip>
 
@@ -73,21 +72,14 @@
                 <UCommandPalette
                   v-model:search-term="versionSearch"
                   :groups="versionPaletteGroups"
+                  :loading="versionsRefreshing"
                   placeholder="Search versions…"
                   preserve-group-order
-                  :fuse="{
-                    fuseOptions: {
-                      ignoreLocation: true,
-                      threshold: 0.25,
-                      keys: ['label', 'description']
-                    },
-                    resultLimit: 80,
-                    matchAllWhenSearchEmpty: true
-                  }"
+                  :fuse="versionFuse"
                   :ui="{
                     root: 'max-h-72',
                     input: '[&>input]:text-xs',
-                    viewport: 'max-h-56',
+                    viewport: `max-h-56 ${versionListClass}`,
                     item: 'py-1.5'
                   }"
                   @update:model-value="onVersionPaletteSelect"
@@ -103,7 +95,7 @@
                       />
                       <UIcon
                         v-if="item.active"
-                        name="i-lucide-check"
+                        name="i-tabler-check"
                         class="size-3.5 text-primary shrink-0"
                       />
                     </div>
@@ -116,7 +108,7 @@
             </UPopover>
             <span
               v-else
-              class="shrink-0 font-mono text-xs text-dimmed"
+              class="shrink-0 text-xs tabular-nums text-dimmed"
               >{{ versionLabel }}</span
             >
 
@@ -127,7 +119,7 @@
             >
               <UButton
                 label="Latest"
-                icon="i-lucide-history"
+                icon="i-tabler-history"
                 size="xs"
                 variant="soft"
                 color="warning"
@@ -137,11 +129,10 @@
             </UTooltip>
 
             <div class="ml-auto flex items-center gap-0.5">
-              <!-- Hand this artifact to any configured model, whatever agent is
-                 driving chat (WS14-11). -->
+              <!-- Hand this artifact to any configured model, whatever agent is driving chat. -->
               <UTooltip text="Refine with…">
                 <UButton
-                  icon="i-lucide-wand-sparkles"
+                  icon="i-tabler-wand"
                   size="xs"
                   variant="ghost"
                   color="neutral"
@@ -156,7 +147,7 @@
                  reaches for it. -->
               <UTooltip text="Reload">
                 <UButton
-                  icon="i-lucide-refresh-cw"
+                  icon="i-tabler-refresh"
                   size="xs"
                   variant="ghost"
                   color="neutral"
@@ -169,7 +160,7 @@
                 text="Save a screenshot"
               >
                 <UButton
-                  icon="i-lucide-camera"
+                  icon="i-tabler-camera"
                   size="xs"
                   variant="ghost"
                   color="neutral"
@@ -181,7 +172,7 @@
               </UTooltip>
               <UTooltip text="Open in browser">
                 <UButton
-                  icon="i-lucide-external-link"
+                  icon="i-tabler-external-link"
                   size="xs"
                   variant="ghost"
                   color="neutral"
@@ -191,7 +182,7 @@
               </UTooltip>
               <UTooltip text="Save as…">
                 <UButton
-                  icon="i-lucide-download"
+                  icon="i-tabler-download"
                   size="xs"
                   variant="ghost"
                   color="neutral"
@@ -205,7 +196,7 @@
               >
                 <UTooltip text="More actions">
                   <UButton
-                    icon="i-lucide-ellipsis-vertical"
+                    icon="i-tabler-dots-vertical"
                     size="xs"
                     variant="ghost"
                     color="neutral"
@@ -217,14 +208,15 @@
           </div>
         </PanelHeader>
 
-        <!-- Refinement run state. The artifact underneath stays live and
-             unchanged throughout — a new version only appears once the run
-             lands, and a failure says so instead of no-op'ing (WS14-11). -->
+        <!-- Refinement run state. The artifact underneath stays live and unchanged throughout; a new
+             version only appears once the run lands, and a failure says so instead of no-op'ing. -->
         <UAlert
           v-if="refineRun"
           :icon="refineNotice.icon"
           :color="refineNotice.color"
-          :description="refineNotice.description"
+          :description="
+            [refineNotice.description, refineRun.unmergedWork].filter(Boolean).join(' ')
+          "
           variant="subtle"
           :ui="{ root: 'rounded-none border-x-0 border-t-0', description: 'text-xs' }"
           :actions="refineNotice.actions"
@@ -237,7 +229,7 @@
         <UAlert
           v-if="isHtml && blocked"
           :description="`Blocked ${blocked.url} — ${blocked.reason}. Add the host under Settings → Artifacts → Network Allowlist.`"
-          icon="i-lucide-shield-alert"
+          icon="i-tabler-shield-exclamation"
           color="warning"
           variant="subtle"
           :ui="{ root: 'rounded-none border-x-0 border-t-0', description: 'truncate text-xs' }"
@@ -257,7 +249,7 @@
             class="absolute inset-0 z-1"
           >
             <PanelEmpty
-              icon="i-lucide-alert-triangle"
+              icon="i-tabler-alert-triangle"
               title="Can't render this artifact"
               :description="viewError"
             />
@@ -267,7 +259,7 @@
             class="absolute inset-0 z-1 flex items-center justify-center"
           >
             <UIcon
-              name="i-lucide-loader-circle"
+              name="i-tabler-loader-2"
               class="size-8 animate-spin text-muted"
             />
           </div>
@@ -282,22 +274,21 @@
           />
         </div>
 
-        <!-- svg / markdown / mermaid render inline, straight in the renderer —
-             no WebContentsView, so every one of them is sanitized or parsed
-             before it reaches the DOM (WS14-6). -->
+        <!-- svg, markdown and mermaid render inline, straight in the renderer with no
+             WebContentsView, so every one is sanitized or parsed before it reaches the DOM. -->
         <div
           v-else-if="contentLoading"
           class="flex flex-1 items-center justify-center"
         >
           <UIcon
-            name="i-lucide-loader-circle"
+            name="i-tabler-loader-2"
             class="size-8 animate-spin text-muted"
           />
         </div>
 
         <PanelEmpty
           v-else-if="contentError"
-          icon="i-lucide-file-x"
+          icon="i-tabler-file-x"
           title="Can't read this artifact"
           :description="contentError"
         />
@@ -315,21 +306,21 @@
         <MarkdownViewer
           v-else-if="entry.meta.type === 'markdown'"
           :content="content ?? ''"
+          @wikilink-click="(target, meta) => openDoc(target, { newPanel: meta.aux?.newPanel })"
         />
 
         <!-- Unreachable through the store (it validates on ingest and on read),
              but a hand-edited `meta.json` should say what went wrong. -->
         <PanelEmpty
           v-else
-          icon="i-lucide-file-question"
+          icon="i-tabler-file-unknown"
           title="Can't render this artifact"
           :description="unsupportedArtifactTypeMessage(entry.meta.type)"
         />
       </template>
 
-      <!-- Nothing bound (e.g. spawned without an artifactId param) — the empty
-           state doubles as the artifact browser, so the panel is a way *in*
-           rather than a dead end (WS14-10). -->
+      <!-- Nothing bound (e.g. spawned without an artifactId param): the empty state doubles as the
+           artifact browser, so the panel is a way in rather than a dead end. -->
       <ArtifactEmptyState
         v-else
         :instance-id="instanceId"
@@ -368,6 +359,7 @@ import type {
   CommandPaletteItem,
   DropdownMenuItem
 } from '@nuxt/ui'
+import { paletteFuse, usePaletteGroups } from '@renderer/composables/usePaletteGroups'
 import CommandPickerModal from '../shared/CommandPickerModal.vue'
 import DockviewProviders from './DockviewProviders.vue'
 import PanelEmpty from './_shared/PanelEmpty.vue'
@@ -378,6 +370,7 @@ import ArtifactRefineDialog from './artifacts/ArtifactRefineDialog.vue'
 import ArtifactSvgView from './artifacts/ArtifactSvgView.vue'
 import ArtifactMermaidView from './artifacts/ArtifactMermaidView.vue'
 import MarkdownViewer from '../shared/markdown/MarkdownViewer.vue'
+import { useWikiPanel } from '@renderer/composables/useWikiPanel'
 import {
   getArtifactEntry,
   ensureArtifactLoaded,
@@ -407,6 +400,7 @@ const props = defineProps<{
 
 const toast = useToast()
 const layout = useLayoutStore()
+const { openDoc } = useWikiPanel()
 const grid = useSpaceGrid()
 const { startWidgetCreation } = useWidgetCreation()
 
@@ -428,30 +422,23 @@ const { onKeydown: onDeckKey, hint: deckKeyHint } = useScopeDeckKey(
 )
 const hydrating = ref(false)
 
-/** Only `html` mounts a web view; the rest render in the renderer (WS14-6). */
+/** Only `html` mounts a web view; the rest render in the renderer. */
 const isHtml = computed(() => entry.value?.meta?.type === 'html')
 
 const viewAreaRef = ref<HTMLElement | null>(null)
 
 /**
- * Hidden while this panel is an inactive tab in its group — otherwise the
- * overlay would paint straight over whichever sibling panel is showing.
- *
- * `isVisible`, **not** `isActive`. Dockview defines active as
- * `group.api.isActive && isPanelVisible` (dockviewPanel.ts `runEvents`), so
- * `isActive` goes false the moment focus lands in any other group — clicking a
- * terminal would blank the artifact until you clicked back into it. `isVisible`
- * is the selected-tab-in-its-group signal this actually wants, and it is
- * indifferent to focus.
+ * Hidden while this panel is an inactive tab in its group, so the overlay doesn't paint over a
+ * sibling. Use `isVisible`, not `isActive`: Dockview's active also needs group focus, so
+ * `isActive` goes false when focus moves to another group and would blank the artifact.
  */
 const panelVisible = ref(props.params?.api?.isVisible ?? true)
 let disposeVisibilityWatch: { dispose: () => void } | null = null
 
 /**
- * The controller registers watchers and window listeners, so it is created
- * unconditionally in setup rather than lazily once the type resolves. It only
- * mounts a view while `artifactId` is non-null, which the `isHtml` guard below
- * ensures for every other artifact type.
+ * The controller registers watchers and window listeners, so it is created unconditionally in
+ * setup rather than lazily. It only mounts a view while `artifactId` is non-null, which the
+ * `isHtml` guard ensures for every other artifact type.
  */
 const view = useArtifactView({
   artifactId: computed(() => (isHtml.value ? (entry.value?.artifactId ?? null) : null)),
@@ -464,9 +451,9 @@ const { ready: viewReady, error: viewError, lastBlocked: blocked, screenshotUri 
 const capturing = ref(false)
 
 /**
- * Inline types need the source text itself. `html` is excluded: its bytes go
- * straight to the web view over `kleron-artifact://` and pulling them into the
- * renderer would be a pointless copy of a whole page.
+ * Inline types need the source text itself. `html` is excluded: its bytes go straight to the web
+ * view over the `kleron-artifact` scheme, and pulling them into the renderer would be a pointless
+ * copy of a whole page.
  */
 const {
   content,
@@ -484,8 +471,6 @@ function reload(): void {
   else void reloadContent()
 }
 
-// ── Version history (WS14-8) ────────────────────────────────────────────────
-
 /**
  * Newest first — the switcher is overwhelmingly used to step *back* from the
  * latest, and a long history should not push v1 off the top of the menu.
@@ -501,7 +486,6 @@ function selectVersion(version: number): void {
   setArtifactVersion(instanceId.value, version)
 }
 
-/** A bare list of version numbers says nothing about which one you want. */
 function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes < 0) return ''
   if (bytes < 1024) return `${bytes} B`
@@ -537,20 +521,30 @@ interface ArtifactVersionItem extends CommandPaletteItem {
   active: boolean
 }
 
-const versionPaletteGroups = computed<CommandPaletteGroup[]>(() => [
-  {
-    id: 'versions',
-    label: `Versions (${versions.value.length})`,
-    items: versions.value.map((v) => ({
-      label: `v${v.version}`,
-      description: versionSubtitle(v.created, v.bytes),
-      icon: 'i-lucide-history',
-      version: v.version,
-      isLatest: v.version === latestVersion.value,
-      active: v.version === entry.value?.version
-    }))
-  }
-])
+const versionFuse = paletteFuse(['label', 'description'])
+
+const {
+  groups: versionPaletteGroups,
+  refreshing: versionsRefreshing,
+  listClass: versionListClass
+} = usePaletteGroups<CommandPaletteItem>({
+  open: () => versionPopoverOpen.value,
+  view: [() => versionSearch.value],
+  build: () => [
+    {
+      id: 'versions',
+      label: `Versions (${versions.value.length})`,
+      items: versions.value.map((v) => ({
+        label: `v${v.version}`,
+        description: versionSubtitle(v.created, v.bytes),
+        icon: 'i-tabler-history',
+        version: v.version,
+        isLatest: v.version === latestVersion.value,
+        active: v.version === entry.value?.version
+      }))
+    }
+  ]
+})
 
 function onVersionPaletteSelect(item: unknown): void {
   const picked = item as ArtifactVersionItem | undefined
@@ -577,7 +571,7 @@ const compareGroups = computed<CommandPaletteGroup<ArtifactVersionItem>[]>(() =>
           v.bytes,
           typeof currentBytes === 'number' ? v.bytes - currentBytes : undefined
         ),
-        icon: 'i-lucide-git-compare',
+        icon: 'i-tabler-git-compare',
         version: v.version,
         isLatest: v.version === latestVersion.value,
         active: false
@@ -616,19 +610,19 @@ const actionItems = computed<DropdownMenuItem[][]>(() => {
     [
       {
         label: 'Open source in Editor',
-        icon: 'i-lucide-file-code',
+        icon: 'i-tabler-file-code',
         onSelect: () =>
           void runVersionAction(openVersionSource(current.artifactId, current.version))
       }
     ]
   ]
 
-  // §4.6 item 1: the artifact is the authoring loop; a widget keeps the result.
+  // The artifact is the authoring loop; a widget keeps the result.
   if (current.meta?.type === 'html' && layout.isPanelAvailable('widget')) {
     groups.push([
       {
         label: 'Make this a widget…',
-        icon: 'i-lucide-puzzle',
+        icon: 'i-tabler-puzzle',
         onSelect: () =>
           void startWidgetCreation({
             artifact: {
@@ -647,7 +641,7 @@ const actionItems = computed<DropdownMenuItem[][]>(() => {
     groups.push([
       {
         label: `Compare v${current.version} with…`,
-        icon: 'i-lucide-git-compare',
+        icon: 'i-tabler-git-compare',
         onSelect: () => {
           comparePickerOpen.value = true
         }
@@ -658,8 +652,6 @@ const actionItems = computed<DropdownMenuItem[][]>(() => {
   return groups
 })
 
-// ── Refine with… (WS14-11) ──────────────────────────────────────────────────
-
 const refineOpen = ref(false)
 const starting = ref(false)
 
@@ -667,9 +659,8 @@ const refine = useArtifactRefine(computed(() => entry.value?.artifactId ?? null)
 const { run: refineRun, running: refineRunning } = refine
 
 /**
- * One alert covering the whole lifecycle. The failure and cancellation copy is
- * the point of it: a run that produced nothing has to say so, since the panel
- * otherwise looks identical either way.
+ * One alert covers the whole refine lifecycle. The failure and cancellation copy matters: a run
+ * that produced nothing must say so, since the panel otherwise looks identical either way.
  */
 const refineNotice = computed(
   (): {
@@ -681,7 +672,7 @@ const refineNotice = computed(
     const current = refineRun.value
     if (current?.status === 'running') {
       return {
-        icon: 'i-lucide-loader-circle',
+        icon: 'i-tabler-loader-2',
         color: 'info',
         description: `Refining v${current.fromVersion} with ${current.target}…`,
         actions: [
@@ -699,28 +690,28 @@ const refineNotice = computed(
     }
     if (current?.status === 'failed') {
       return {
-        icon: 'i-lucide-alert-circle',
+        icon: 'i-tabler-alert-circle',
         color: 'error',
         description: `Refinement failed — ${current.error ?? 'the model returned nothing usable'}. v${current.fromVersion} is unchanged.`
       }
     }
     if (current?.status === 'cancelled') {
       return {
-        icon: 'i-lucide-ban',
+        icon: 'i-tabler-ban',
         color: 'neutral',
         description: `Refinement cancelled. v${current.fromVersion} is unchanged.`
       }
     }
     if (current?.unchanged) {
       return {
-        icon: 'i-lucide-equal',
+        icon: 'i-tabler-equal',
         color: 'warning',
         description: `${current.target} returned the same document — no new version was added.`
       }
     }
     return {
-      icon: 'i-lucide-check',
-      color: 'success',
+      icon: current?.unmergedWork ? 'i-tabler-alert-triangle' : 'i-tabler-check',
+      color: current?.unmergedWork ? 'warning' : 'success',
       description: `${current?.target ?? 'The model'} produced v${current?.version ?? ''}.`
     }
   }
@@ -776,8 +767,6 @@ onBeforeUnmount(() => {
   disposeVisibilityWatch?.dispose()
 })
 
-// ── Toolbar actions ─────────────────────────────────────────────────────────
-
 type ToolbarResult = { saved: boolean; path?: string; error?: string }
 
 /** Toast a toolbar action's outcome, including an IPC call that rejected. */
@@ -798,7 +787,12 @@ async function report(
   }
   // `saved: false` with no error is a cancelled dialog — say nothing.
   if (!result.saved) return
-  toast.add({ title: action, description: result.path, color: 'success', icon: 'i-lucide-check' })
+  toast.add({
+    title: action,
+    description: result.path,
+    color: 'success',
+    icon: 'i-tabler-check'
+  })
 }
 
 async function openExternal(): Promise<void> {

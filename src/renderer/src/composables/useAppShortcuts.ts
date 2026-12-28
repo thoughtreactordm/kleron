@@ -7,8 +7,9 @@ import {
   type ShortcutAction
 } from '@shared/shortcuts'
 import { useAppStore } from '@renderer/stores/app'
+import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
 import { useChatStore } from '@renderer/stores/chat'
-import { useTerminalStore } from '@renderer/stores/terminal'
+import { PRIMARY_TERMINAL_GROUP_ID, useTerminalStore } from '@renderer/stores/terminal'
 import { useLayoutStore, dockviewApi } from '@renderer/stores/layout'
 import { usePreviewSessionsStore } from '@renderer/stores/previewSessions'
 import { usePreviewStore } from '@renderer/stores/preview'
@@ -32,6 +33,8 @@ import { useDialog } from './useDialog'
 import { useProjectPicker } from './useProjectPicker'
 import { useSpeech, speakableText } from './useSpeech'
 import { useSpeechToText } from './useSpeechToText'
+import { useChatSend } from './useChatSend'
+import { useChatSpinOff } from './useChatSpinOff'
 import { resolvedColorMode } from './useThemeSync'
 import { openSettingsAt } from './openSettingsAt'
 import { resolvePreviewRoot } from './usePreviewRoot'
@@ -49,12 +52,20 @@ type CaptureBinding = readonly [ShortcutAction, () => boolean | void]
 
 const PERMISSION_MODE_TOAST: Record<'default' | 'auto' | 'plan', { label: string; icon: string }> =
   {
-    default: { label: 'Permission mode: Default — prompt per tool', icon: 'i-lucide-shield-check' },
-    auto: { label: 'Permission mode: Auto — tools run without prompting', icon: 'i-lucide-zap' },
-    plan: { label: 'Permission mode: Plan — present a plan first', icon: 'i-lucide-clipboard-list' }
+    default: {
+      label: 'Permission mode: Default — prompt per tool',
+      icon: 'i-tabler-shield-check'
+    },
+    auto: {
+      label: 'Permission mode: Auto — tools run without prompting',
+      icon: 'i-tabler-bolt'
+    },
+    plan: {
+      label: 'Permission mode: Plan — present a plan first',
+      icon: 'i-tabler-clipboard-list'
+    }
   }
 
-/** How long a chord leader waits for its second key. */
 const CHORD_TIMEOUT_MS = 1500
 
 const PALETTE_ACTIONS = new Set<ShortcutAction>(COMMAND_PALETTE_MODES.map(([action]) => action))
@@ -63,7 +74,6 @@ const PALETTE_ACTIONS = new Set<ShortcutAction>(COMMAND_PALETTE_MODES.map(([acti
 export const DIRECT_GLOBAL_SHORTCUT_ACTIONS: ReadonlySet<ShortcutAction> = new Set<ShortcutAction>([
   ...PALETTE_ACTIONS,
   'settings.toggle',
-  // Chord-family actions
   'terminal.newPanel',
   'panel.addToGroup',
   'preview.togglePicker',
@@ -84,7 +94,6 @@ export const DIRECT_GLOBAL_SHORTCUT_ACTIONS: ReadonlySet<ShortcutAction> = new S
   'spaces.toggleStrip',
   'spaces.suspendSpace',
   'spaces.closeSpace',
-  // Capture-phase single keys
   'contextCards.clearAll',
   'contextCards.pinSelection',
   'editor.goToDefinition',
@@ -95,11 +104,14 @@ export const DIRECT_GLOBAL_SHORTCUT_ACTIONS: ReadonlySet<ShortcutAction> = new S
   'chat.permissionMode.cycle',
   'chat.agent.select',
   'chat.attach',
+  'chat.spinOff',
   'chat.effort.increase',
   'chat.effort.decrease',
   'chat.fafo.toggle',
-  'chat.freshMode.toggle',
   'chat.queue.pushNext',
+  'chat.stopDelegates',
+  'chat.runDelegatesAgain',
+  'chat.continueTurn',
   'chat.speech.speakMessage',
   'chat.speech.stop',
   'chat.speech.dictate',
@@ -112,6 +124,7 @@ export const DIRECT_GLOBAL_SHORTCUT_ACTIONS: ReadonlySet<ShortcutAction> = new S
   'panel.nextGroup',
   'panel.previousGroup',
   'terminal.toggle',
+  'checks.toggle',
   'fileExplorer.toggle',
   'fileExplorer.toggleAlt',
   'agents.toggle',
@@ -121,7 +134,6 @@ export const DIRECT_GLOBAL_SHORTCUT_ACTIONS: ReadonlySet<ShortcutAction> = new S
   'editor.toggle',
   'preview.toggle',
   'insights.toggle',
-  // Bubble-phase actions
   'explorer.findInFiles',
   'project.open',
   'project.openAlt',
@@ -130,6 +142,7 @@ export const DIRECT_GLOBAL_SHORTCUT_ACTIONS: ReadonlySet<ShortcutAction> = new S
   'preset.writing',
   'preset.designer',
   'preset.agentic',
+  'preset.reset',
   'layout.toggleMode',
   'widgets.reload',
   'widgets.openFolder',
@@ -167,20 +180,22 @@ export interface AppShortcuts {
 }
 
 /**
- * The main window's keyboard layer. Every shortcut — capture, chord, bubble,
- * and command-registry fallback — routes through `shortcutMatch.ts` so macOS
- * primary modifier normalization, `raw_ctrl`, and Option dead keys (`e.code`
- * fallback) behave uniformly everywhere.
+ * Every shortcut (capture, chord, bubble and command-registry fallback) routes through
+ * `shortcutMatch.ts`, so macOS primary modifier normalization, `raw_ctrl` and Option dead keys
+ * (`e.code` fallback) behave the same everywhere.
  */
 export function useAppShortcuts(): AppShortcuts {
   const store = useAppStore()
   const chatStore = useChatStore()
+  const backgroundTasks = useBackgroundTasksStore()
+  const { continueTurn } = useChatSend()
   const terminalStore = useTerminalStore()
   const layoutStore = useLayoutStore()
   const previewSessionsStore = usePreviewSessionsStore()
   const settingsStore = useSettingsStore()
   const settingsNavigation = useSettingsNavigationStore()
   const contextCardsStore = useContextCardsStore()
+  const chatSpinOff = useChatSpinOff()
   const codeStore = useCodeStore()
   const spacesStrip = useSpacesStrip()
   const speech = useSpeech()
@@ -202,7 +217,7 @@ export function useAppShortcuts(): AppShortcuts {
     }
   }
 
-  // WS3-22: "New widget…" and "Customize view" open a modal, so set up here.
+  // "New widget…" and "Customize view" open a modal, so set up here.
 
   function toggleSetting(
     key: 'preview.captureScreenshots' | 'explorer.hideIgnoredFiles' | 'widgets.devMode'
@@ -210,10 +225,8 @@ export function useAppShortcuts(): AppShortcuts {
     settingsStore.set(key, !(settingsStore.get(key) as boolean))
   }
 
-  // ── Chords ───────────────────────────────────────────────────────────────
-  // Space-separated bindings (e.g. "ctrl_k ctrl_p"). The first key arms
-  // `chordPending`; the next key fires. These actions also work when the user
-  // rebinds them to a single key.
+  // Space-separated bindings (e.g. "ctrl_k ctrl_p"). The first key arms `chordPending`; the next
+  // key fires. These actions also work when the user rebinds them to a single key.
 
   const chordActionHandlers: Partial<Record<ShortcutAction, () => void>> = {
     'terminal.newPanel': () => layoutStore.addTerminalGroupPanel(),
@@ -234,25 +247,23 @@ export function useAppShortcuts(): AppShortcuts {
     'explorer.revealActive': () => void revealActiveInExplorer(),
     'projectPicker.open': () => useProjectPicker().toggleProjectPicker(),
     'workspace.addFolder': () => void addFolderToWorkspace(),
-    // WS43-11: reports its own failures.
+    // Reports its own failures.
     'checks.run': () => void useChecksStore().runAndReport(),
-    // Spaces (WS35-8): single keys by default, here so a chord rebinding works too.
-    // Straight to the destination, in the Hub as in a space.
+    // Spaces: single keys by default, here so a chord rebinding works too. Straight to the
+    // destination, in the Hub as in a space.
     'spaces.goToHub': () => spacesStrip.toggleHub(),
     'spaces.backToLast': () => spacesStrip.backToLast(),
     'spaces.toggleStrip': () => spacesStrip.toggle(),
-    // WS35-15: the space on screen, as the Spaces menu's items (no-ops in the Hub).
+    // The space on screen, as the Spaces menu's items (no-ops in the Hub).
     'spaces.suspendSpace': () => spacesStrip.runMenuAction('spaces:suspend'),
     'spaces.closeSpace': () => spacesStrip.runMenuAction('spaces:close')
   }
-
-  // ── Capture-phase single keys ────────────────────────────────────────────
 
   function cycleEffort(step: 1 | -1): void {
     const result = chatStore.cycleEffort(step)
     toast.add({
       title: result ? `Effort: ${result.label}` : 'Selected agent has no adjustable effort',
-      icon: 'i-lucide-brain'
+      icon: 'i-tabler-brain'
     })
   }
 
@@ -276,7 +287,7 @@ export function useAppShortcuts(): AppShortcuts {
   const togglePanel = (panelId: string): (() => boolean) =>
     inDock(() => layoutStore.togglePanel(panelId))
 
-  /** Gated on the matching palette command being offered in this mode (WS24-2/3). */
+  /** Gated on the matching palette command being offered in this mode. */
   const ifOffered =
     (commandId: string, fn: () => void): (() => boolean) =>
     () => {
@@ -299,7 +310,6 @@ export function useAppShortcuts(): AppShortcuts {
     ['contextCards.clearAll', () => contextCardsStore.clearAll()],
     ['contextCards.pinSelection', () => contextCardsStore.pinCurrentSelection()],
 
-    // Editor code navigation.
     ['editor.goToDefinition', inEditor('go:definition')],
     ['editor.findReferences', inEditor('go:references')],
 
@@ -311,7 +321,7 @@ export function useAppShortcuts(): AppShortcuts {
       () => {
         const tool = chatStore.allowFocusedPermission()
         if (!tool) return false
-        toast.add({ title: `Allowed ${tool}`, icon: 'i-lucide-check', color: 'success' })
+        toast.add({ title: `Allowed ${tool}`, icon: 'i-tabler-check', color: 'success' })
         return true
       }
     ],
@@ -320,7 +330,7 @@ export function useAppShortcuts(): AppShortcuts {
       () => {
         const tool = chatStore.denyFocusedPermission()
         if (!tool) return false
-        toast.add({ title: `Denied ${tool}`, icon: 'i-lucide-x', color: 'warning' })
+        toast.add({ title: `Denied ${tool}`, icon: 'i-tabler-x', color: 'warning' })
         return true
       }
     ],
@@ -345,10 +355,17 @@ export function useAppShortcuts(): AppShortcuts {
       }
     ],
 
-    // Composer selection — agent picker, effort cycle, FAFO/Fresh toggles. All
+    // Composer selection — agent picker, effort cycle, FAFO toggle. All
     // use ctrl+alt combos, so they never collide with typing into an input.
     ['chat.agent.select', () => chatStore.requestAgentPicker(chatStore.currentConversationId)],
     ['chat.attach', () => contextCardsStore.requestAttachPicker(chatStore.currentConversationId)],
+    [
+      'chat.spinOff',
+      ifOffered('chat:spin-off', () => {
+        // spinOffFromChat reports its own failures and empty cases.
+        void chatSpinOff.spinOffFromChat(chatStore.currentConversationId)
+      })
+    ],
     ['chat.effort.increase', ifOffered('chat:effort-increase', () => cycleEffort(1))],
     ['chat.effort.decrease', ifOffered('chat:effort-decrease', () => cycleEffort(-1))],
     [
@@ -357,24 +374,47 @@ export function useAppShortcuts(): AppShortcuts {
         const on = chatStore.toggleFafo()
         toast.add({
           title: on ? 'FAFO ON — next kickoff runs on the current branch, no worktree' : 'FAFO off',
-          icon: 'i-lucide-bomb',
+          icon: 'i-tabler-bomb',
           color: on ? 'warning' : 'neutral'
         })
       })
     ],
-    [
-      'chat.freshMode.toggle',
-      () => {
-        const on = chatStore.toggleFresh()
-        toast.add({
-          title: on ? 'Fresh Mode ON — every send starts a new conversation' : 'Fresh Mode off',
-          icon: 'i-lucide-sparkles',
-          color: on ? 'primary' : 'neutral'
-        })
-      }
-    ],
     // Push the next queued message past the running turn; free when nothing is queued.
     ['chat.queue.pushNext', () => chatStore.requestQueuePush()],
+    // Free when the chat has no delegates.
+    [
+      'chat.stopDelegates',
+      () => {
+        const convId = chatStore.currentConversationId
+        if (!convId || !backgroundTasks.hasDelegates(convId)) return false
+        void backgroundTasks.stopDelegates(convId)
+        return true
+      }
+    ],
+    // Free when no delegate of the chat was interrupted.
+    [
+      'chat.runDelegatesAgain',
+      () => {
+        const convId = chatStore.currentConversationId
+        const lost = backgroundTasks.lostDelegates(convId)
+        if (!convId || !lost.length) return false
+        void backgroundTasks.runAgain(convId, lost)
+        return true
+      }
+    ],
+    // Free when the last turn was not cut off.
+    [
+      'chat.continueTurn',
+      () => {
+        const convId = chatStore.currentConversationId
+        const cutOff = chatStore.cutOffFor(convId)
+        if (!convId || !cutOff) return false
+        continueTurn(convId, cutOff.reason).catch((error) =>
+          notifyError({ title: "Couldn't continue the turn", error })
+        )
+        return true
+      }
+    ],
 
     // Speech: each only swallows the key when it has something to do.
     [
@@ -433,14 +473,20 @@ export function useAppShortcuts(): AppShortcuts {
         const opening = !layoutStore.isPanelOpen('terminal')
         layoutStore.togglePanel('terminal')
         if (!opening) return
-        if (terminalStore.allTabs.length === 0) {
-          terminalStore.openTab({ cwd: terminalStore.resolveNewTerminalCwd(), pending: true })
+        // Extra terminals put away with another layout do not fill this one.
+        if (!terminalStore.getGroup(PRIMARY_TERMINAL_GROUP_ID)?.panes.length) {
+          terminalStore.openTab({
+            cwd: terminalStore.resolveNewTerminalCwd(),
+            groupId: PRIMARY_TERMINAL_GROUP_ID,
+            pending: true
+          })
         } else {
           terminalStore.pendingFocusTabId = terminalStore.activeTabId
         }
       })
     ],
     ['fileExplorer.toggle', togglePanel('explorer')],
+    ['checks.toggle', togglePanel('checks')],
     ['fileExplorer.toggleAlt', togglePanel('explorer')],
     ['agents.toggle', togglePanel('agents')],
     ['git.toggle', togglePanel('git')],
@@ -459,6 +505,7 @@ export function useAppShortcuts(): AppShortcuts {
     ['preset.writing', () => layoutStore.applyPreset('Writing')],
     ['preset.designer', () => layoutStore.applyPreset('Designer')],
     ['preset.agentic', () => layoutStore.applyPreset('Agentic')],
+    ['preset.reset', () => void layoutStore.resetActivePreset()],
     [
       'layout.toggleMode',
       () => void layoutStore.toggleWorkspaceMode(),
@@ -480,8 +527,6 @@ export function useAppShortcuts(): AppShortcuts {
         )
     ]
   ]
-
-  // ── Generic command-registry fallback ────────────────────────────────────
 
   function runCommandFallback(action: ShortcutAction): boolean {
     const commandId = SHORTCUT_COMMAND_MAP[action]
@@ -516,8 +561,6 @@ export function useAppShortcuts(): AppShortcuts {
     }
     return false
   }
-
-  // ── Chord state & matching (unified through matchesNuxtShortcut) ─────────
 
   let chordPending: {
     candidates: ChordCandidate[]
@@ -602,12 +645,9 @@ export function useAppShortcuts(): AppShortcuts {
     }
   }
 
-  // ── Bubble phase ─────────────────────────────────────────────────────────
-
-  // After panels: Ctrl+Shift+F means the Prose navigator's search inside Prose
-  // (which claims it with preventDefault), Find in Files elsewhere. Then
-  // bubble-phase actions and bound command-registry fallback actions run here
-  // (all through `matchesNuxtShortcut` so macOS Cmd/Option/raw_ctrl work).
+  // Ctrl+Shift+F goes to the Prose navigator's search when Prose claims it with preventDefault,
+  // else Find in Files. Bubble-phase and bound command-registry fallback actions run after that,
+  // all through `matchesNuxtShortcut` so macOS Cmd/Option/raw_ctrl work.
   function handleBubbleKeydown(e: KeyboardEvent): void {
     if (e.defaultPrevented || isModifierOnlyEvent(e)) return
 

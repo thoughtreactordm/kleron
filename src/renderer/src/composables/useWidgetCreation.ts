@@ -7,7 +7,6 @@ import { isProjectWidgetId } from '@shared/widgets'
 import type { WidgetScaffoldResult, WidgetScaffoldScope } from '@shared/widgetScaffold'
 
 export interface WidgetCreationOptions {
-  /** The HTML artifact to make a widget (§4.6 item 1). */
   artifact: { id: string; title: string; version?: number }
   name?: string
   scope?: WidgetScaffoldScope
@@ -18,8 +17,8 @@ export interface WidgetCreationOptions {
 }
 
 /**
- * "Make this a widget" (WS3-22): the modal drafts and creates the widget,
- * then this turns it on, opens its panel and offers its source for editing.
+ * Make this a widget: the modal drafts and creates the widget, then this turns it on, opens its
+ * panel and offers its source for editing.
  */
 export function useWidgetCreation(): {
   startWidgetCreation: (options: WidgetCreationOptions) => Promise<void>
@@ -46,7 +45,7 @@ export function useWidgetCreation(): {
     const panelId = useLayoutStore().openWidgetPanel(result.widgetId, { beside })
     const edit = {
       label: 'Edit source',
-      icon: 'i-lucide-file-code',
+      icon: 'i-tabler-file-code',
       onClick: () => void useEditorPanel().openFile(result.editPath)
     }
     toast.add({
@@ -57,7 +56,7 @@ export function useWidgetCreation(): {
           : 'After you edit its files, reload the widget to see the change.',
         ...result.warnings
       ].join(' '),
-      icon: 'i-lucide-puzzle',
+      icon: 'i-tabler-puzzle',
       color: result.warnings.length ? 'warning' : 'success',
       actions: [edit]
     })

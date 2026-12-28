@@ -5,12 +5,10 @@ import { getRecents, pushRecent } from './recents'
 import type { PaletteContext, PaletteGroup } from './types'
 
 export interface TerminalMode {
-  /** Run a command in a new terminal tab (Enter, or a recent). */
   run: (command: string) => void
   groups: (query: string) => PaletteGroup[]
 }
 
-/** `!` — run a shell command in a new terminal. */
 export function useTerminalMode(ctx: PaletteContext): TerminalMode {
   const terminalStore = useTerminalStore()
   const workspaceStore = useWorkspaceStore()
@@ -29,7 +27,7 @@ export function useTerminalMode(ctx: PaletteContext): TerminalMode {
       return
     }
 
-    // New terminals default to the active repo (WS19-13).
+    // New terminals default to the active repo.
     terminalStore.openTab({ cwd: workspaceStore.activeRepoPath ?? projectPath, command })
     layoutStore.ensurePanel(terminalStore.activeGroupId ?? 'terminal')
 
@@ -48,7 +46,7 @@ export function useTerminalMode(ctx: PaletteContext): TerminalMode {
         items: recentCmds.map((cmd) => ({
           id: `recent-term-${cmd}`,
           label: cmd,
-          icon: 'i-lucide-terminal',
+          icon: 'i-tabler-terminal-2',
           onSelect: () => run(cmd)
         }))
       }

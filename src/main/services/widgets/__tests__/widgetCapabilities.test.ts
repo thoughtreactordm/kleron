@@ -128,7 +128,7 @@ function manifest(id: string): WidgetManifest {
     name: id,
     author: 'you',
     type: 'rich',
-    icon: 'i-lucide-box',
+    icon: 'i-tabler-box',
     trigger: {},
     permissions: { 'fs.widget': true }
   } as WidgetManifest
@@ -907,7 +907,7 @@ describe('v3 companion backend capabilities (WS55-6)', () => {
         name: 'With Backend',
         author: 'you',
         type: 'rich',
-        icon: 'i-lucide-terminal',
+        icon: 'i-tabler-terminal-2',
         trigger: {},
         backend: { entry: 'server.js' },
         permissions: { 'backend.process': true }
@@ -918,7 +918,7 @@ describe('v3 companion backend capabilities (WS55-6)', () => {
         name: 'No Backend',
         author: 'you',
         type: 'rich',
-        icon: 'i-lucide-box',
+        icon: 'i-tabler-box',
         trigger: {},
         permissions: {}
       } as WidgetManifest

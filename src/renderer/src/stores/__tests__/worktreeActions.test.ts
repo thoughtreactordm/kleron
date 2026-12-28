@@ -6,14 +6,12 @@ import { useGitStore } from '../git'
 import { useTerminalStore } from '../terminal'
 import { useSettingsStore } from '../settings'
 import { useAppStore } from '../app'
+import { useCodeStore } from '../code'
 import type { WorktreeInfo } from '../../types/worktree'
 
-// ---------------------------------------------------------------------------
-// C4 regression guards: worktree ops on run cards operate on the CORRECT
-// worktree (Merge/Delete), Preview launches the right session, and the action
-// surface only exists for worktree-isolated runs (FAFO runs expose none — that
-// gating is the card's `byConversationId(convId)[0]` lookup).
-// ---------------------------------------------------------------------------
+// Worktree ops on run cards act on the correct worktree (Merge and Delete), Preview launches the
+// right session, and the action surface exists only for worktree-isolated runs: FAFO runs expose
+// none, gated by the card's `byConversationId(convId)[0]` lookup.
 
 function worktree(convId: string, overrides: Partial<WorktreeInfo> = {}): WorktreeInfo {
   return {
@@ -33,11 +31,13 @@ const flush = (): Promise<void> => new Promise((r) => setTimeout(r, 0))
 
 describe('useWorktreeActions — worktree ops for run cards (C4)', () => {
   let mock: ApiMock
+  let toasts: Array<{ title: string; description?: string }>
 
   beforeEach(() => {
     mock = setupHarness()
-    vi.stubGlobal('useToast', () => ({ add: vi.fn() }))
-    // The harness window.api lacks worktree merge/discard/diff — add them.
+    toasts = []
+    vi.stubGlobal('useToast', () => ({ add: (t: (typeof toasts)[number]) => toasts.push(t) }))
+    // The harness window.api lacks worktree merge, discard and diff, so they are added here.
     const api = mock.api as Record<string, unknown>
     api.worktreeMerge = vi.fn(async () => ({ success: true, merged: true }))
     api.worktreeDiscard = vi.fn(async () => {})
@@ -53,9 +53,80 @@ describe('useWorktreeActions — worktree ops for run cards (C4)', () => {
     await useWorktreeActions().mergeWorktree(wt)
 
     expect(window.api.worktreeMerge).toHaveBeenCalledWith(wt.branch, wt.path)
-    // Clean merge → worktree cleaned up + dropped from the store.
-    expect(window.api.worktreeDiscard).toHaveBeenCalledWith(wt.path, wt.branch)
+    // Main cleaned it up, so it only leaves the store. Discard would force-delete it.
+    expect(window.api.worktreeDiscard).not.toHaveBeenCalled()
     expect(wts.byId(wt.id)).toBeUndefined()
+    expect(toasts).toMatchObject([{ title: 'Worktree merged and cleaned up' }])
+  })
+
+  it.each([
+    [true, 'Merged, but the worktree was kept'],
+    [false, 'Nothing merged, and the worktree was kept']
+  ])(
+    'keeps the entry and says why when new changes came in (merged: %s)',
+    async (merged, title) => {
+      const wts = useWorktreesStore()
+      ;(mock.api as Record<string, unknown>).worktreeMerge = vi.fn(async () => ({
+        success: true,
+        merged,
+        kept: { reason: 'new-changes' }
+      }))
+      const wt = worktree('conv-kept')
+      wts.add(wt)
+
+      await useWorktreeActions().mergeWorktree(wt)
+
+      expect(window.api.worktreeDiscard).not.toHaveBeenCalled()
+      expect(wts.byId(wt.id)).toBeDefined()
+      expect(toasts).toMatchObject([
+        { title, description: expect.stringContaining('new changes that are not in your checkout') }
+      ])
+    }
+  )
+
+  it("passes on git's reason when it would not remove the worktree", async () => {
+    ;(mock.api as Record<string, unknown>).worktreeMerge = vi.fn(async () => ({
+      success: true,
+      merged: true,
+      kept: { reason: 'refused', detail: 'working trees containing submodules cannot be removed' }
+    }))
+    await useWorktreeActions().mergeWorktree(worktree('conv-refused'))
+    expect(toasts[0].description).toContain('containing submodules cannot be removed')
+  })
+
+  it('names the worktree inside when that is why it was kept', async () => {
+    ;(mock.api as Record<string, unknown>).worktreeMerge = vi.fn(async () => ({
+      success: true,
+      merged: true,
+      kept: { reason: 'nested-worktrees', detail: 'Another worktree is inside it: /tmp/inner.' }
+    }))
+    await useWorktreeActions().mergeWorktree(worktree('conv-nested'))
+    expect(toasts).toMatchObject([
+      {
+        title: 'Merged, but the worktree was kept',
+        description:
+          'Another worktree is inside it: /tmp/inner. You can remove this one after that.'
+      }
+    ])
+  })
+
+  it('keeps the entry and says why when a discard is refused', async () => {
+    const wts = useWorktreesStore()
+    ;(mock.api as Record<string, unknown>).worktreeDiscard = vi.fn(async () => {
+      throw new Error('Another worktree is inside it: /tmp/inner.')
+    })
+    const wt = worktree('conv-refused-discard')
+    wts.add(wt)
+
+    const actions = useWorktreeActions()
+    actions.openDiscardDialog(wt)
+    actions.confirmDiscard()
+    await flush()
+
+    expect(wts.byId(wt.id)?.status).toBe('running')
+    expect(toasts).toMatchObject([
+      { title: 'Discard failed', description: 'Another worktree is inside it: /tmp/inner.' }
+    ])
   })
 
   it('does NOT discard on merge conflict (keeps the worktree)', async () => {
@@ -63,6 +134,7 @@ describe('useWorktreeActions — worktree ops for run cards (C4)', () => {
     ;(mock.api as Record<string, unknown>).worktreeMerge = vi.fn(async () => ({
       success: false,
       merged: false,
+      conflict: true,
       error: 'conflict'
     }))
     const wt = worktree('conv-conflict')
@@ -72,6 +144,23 @@ describe('useWorktreeActions — worktree ops for run cards (C4)', () => {
 
     expect(window.api.worktreeDiscard).not.toHaveBeenCalled()
     expect(wts.byId(wt.id)).toBeDefined()
+  })
+
+  it('keeps the worktree and shows the reason when the merge fails for another cause', async () => {
+    const wts = useWorktreesStore()
+    ;(mock.api as Record<string, unknown>).worktreeMerge = vi.fn(async () => ({
+      success: false,
+      merged: false,
+      error: 'lint failed: a.txt'
+    }))
+    const wt = worktree('conv-hook')
+    wts.add(wt)
+
+    await useWorktreeActions().mergeWorktree(wt)
+
+    expect(window.api.worktreeDiscard).not.toHaveBeenCalled()
+    expect(wts.byId(wt.id)).toBeDefined()
+    expect(toasts).toMatchObject([{ title: 'Merge failed', description: 'lint failed: a.txt' }])
   })
 
   it('discards the correct worktree on confirm and removes it from the store', async () => {
@@ -121,9 +210,22 @@ describe('useWorktreeActions — worktree ops for run cards (C4)', () => {
     expect(openTab).toHaveBeenCalledWith(expect.objectContaining({ cwd: wt.path }))
   })
 
+  it("opens a review whose Apply writes to the worktree's file, not the main checkout's", async () => {
+    Object.assign(mock.api, {
+      worktreeGetDiff: vi.fn(async () => ({ files: ['src/a.ts'] })),
+      fsReadFileCapped: vi.fn(async () => ({ status: 'ok', content: 'agent' })),
+      gitGetFileAtRefCapped: vi.fn(async () => ({ status: 'ok', content: 'base' }))
+    })
+    const wt = worktree('conv-review', { path: 'C:\\wt\\feat' })
+
+    await useWorktreeActions().reviewWorktree(wt)
+
+    const diffs = useCodeStore().instances.flatMap((i) => i.diffTabs)
+    expect(diffs.map((t) => t.applyPath)).toEqual(['C:/wt/feat/src/a.ts'])
+  })
+
   it('FAFO run owns no worktree, so byConversationId yields none (card hides actions)', () => {
     const wts = useWorktreesStore()
-    // A worktree-isolated conv and a FAFO conv with no binding.
     wts.add(worktree('isolated'))
     expect(wts.byConversationId('isolated')).toHaveLength(1)
     expect(wts.byConversationId('fafo-conv')).toHaveLength(0)

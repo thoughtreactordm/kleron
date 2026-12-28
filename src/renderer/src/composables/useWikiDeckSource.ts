@@ -4,17 +4,19 @@ import { WIKI_DIR } from '@shared/wiki'
 import { useWikiStore } from '@renderer/stores/wiki'
 import { useAppStore } from '@renderer/stores/app'
 import { onlyShown } from './spaceScope'
+import { useSpaceGrid } from './spaceGrids'
 import { useIpcListener } from './useIpcListener'
 import type { RecentEntry, RecentGroup } from './useRecentDiskFiles'
 import type { ScopeDeckAction } from './useScopeDeck'
+import { openWikiInNewPanel } from './useWikiPanel'
+import type { OpenIntent } from '@renderer/utils/auxOpen'
 
-/** How many recent entries to surface. */
 const MAX_SHOWN = 8
 
 function docEntry(doc: WikiDoc): RecentEntry<WikiDoc> {
   return {
     key: doc.name,
-    icon: 'i-lucide-file-text',
+    icon: 'i-tabler-file-text',
     label: doc.title,
     ...(doc.title !== doc.name ? { detail: doc.name } : {}),
     stamp: doc.updated,
@@ -35,7 +37,7 @@ export function useWikiDeckSource(
   groups: ComputedRef<RecentGroup<WikiDoc>[]>
   items: ComputedRef<RecentEntry<WikiDoc>[]>
   actions: ScopeDeckAction[]
-  open: (doc: WikiDoc) => void
+  open: (doc: WikiDoc, intent?: OpenIntent) => void
   create: () => void
 } {
   const wikiStore = useWikiStore()
@@ -74,9 +76,19 @@ export function useWikiDeckSource(
       : []
   )
 
+  // `wikiList` answers for the space main shows, so inside a warm grid list only while that grid
+  // is shown. A hidden grid's IPC listener still fires (freezing pauses effects, not callbacks)
+  // and would fill this space's deck with the shown space's docs. Showing the grid reloads.
+  const grid = useSpaceGrid()
+  const gridShown = (): boolean => grid?.shown.value ?? true
+  const live = (): boolean => active() && gridShown()
+
   async function loadDocs(): Promise<void> {
     try {
-      docs.value = await window.api.wikiList()
+      const list = await window.api.wikiList()
+      // The grid was hidden mid-request: the answer may be another space's.
+      if (!gridShown()) return
+      docs.value = list
     } catch (err) {
       console.warn('[wiki:recents] could not list wiki docs', err)
       docs.value = []
@@ -84,7 +96,7 @@ export function useWikiDeckSource(
   }
 
   watch(
-    active,
+    live,
     (on) => {
       if (on) void loadDocs()
     },
@@ -93,7 +105,7 @@ export function useWikiDeckSource(
   useIpcListener(
     window.api.onWikiChanged,
     onlyShown(() => {
-      if (active()) void loadDocs()
+      if (live()) void loadDocs()
     })
   )
 
@@ -103,16 +115,16 @@ export function useWikiDeckSource(
     wikiStore.newDoc(instanceId())
   }
 
-  function open(doc: WikiDoc): void {
+  /** A pick or middle-click opens here; Shift+middle-click opens a new Wiki panel. */
+  function open(doc: WikiDoc, intent?: OpenIntent): void {
     const root = appStore.currentProject?.path ?? ''
-    wikiStore.openTab(
-      { path: `${root}/${WIKI_DIR}/${doc.name}.md`, title: doc.title },
-      instanceId()
-    )
+    const path = `${root}/${WIKI_DIR}/${doc.name}.md`
+    if (intent?.newPanel && openWikiInNewPanel(path, { title: doc.title })) return
+    wikiStore.openTab({ path, title: doc.title }, instanceId())
   }
 
   const actions: ScopeDeckAction[] = [
-    { id: 'new-doc', label: 'New wiki doc', icon: 'i-lucide-file-plus', onSelect: create }
+    { id: 'new-doc', label: 'New wiki doc', icon: 'i-tabler-file-plus', onSelect: create }
   ]
 
   return { docs, groups, items, actions, open, create }

@@ -14,7 +14,7 @@
     >
       <UButton
         ref="triggerRef"
-        icon="i-lucide-plus"
+        icon="i-tabler-plus"
         color="neutral"
         variant="ghost"
         size="sm"
@@ -33,9 +33,8 @@
         class="flex flex-col h-[min(25rem,var(--reka-popover-content-available-height,25rem))] overflow-hidden rounded-[inherit]"
       >
         <div class="flex items-stretch flex-1 min-h-0">
-          <!-- Source rail. Hidden while searching so a query spans every source.
-               mousedown is suppressed so a rail click keeps focus in the search
-               input and arrow-key navigation survives it. -->
+          <!-- Hidden while searching so a query spans every source. mousedown is suppressed so a
+               rail click keeps focus in the search input and arrow-key navigation survives it. -->
           <div
             v-if="!searching"
             class="w-[5.5rem] shrink-0 border-e border-default bg-(--kleron-tab-surface) p-1 overflow-y-auto"
@@ -57,24 +56,16 @@
           <UCommandPalette
             v-model:search-term="searchTerm"
             :groups="groups"
-            :loading="loading"
+            :loading="loading || refreshing"
             :placeholder="searching || sources.length < 2 ? 'Search…' : `Search everything…`"
             preserve-group-order
             class="flex-1 min-w-0"
-            :fuse="{
-              fuseOptions: {
-                ignoreLocation: true,
-                threshold: 0.3,
-                keys: ['label', 'suffix']
-              },
-              resultLimit: 40,
-              matchAllWhenSearchEmpty: true
-            }"
+            :fuse="fuse"
             :ui="{
               root: 'min-h-0',
               input: '[&>input]:text-sm',
               content: 'flex-1 min-h-0',
-              viewport: 'min-h-0',
+              viewport: `min-h-0 ${listClass}`,
               item: 'py-2',
               footer: 'shrink-0 px-2 py-1.5'
             }"
@@ -82,7 +73,7 @@
             <template #empty>
               <div class="flex flex-col items-center justify-center py-8 gap-1 text-muted">
                 <UIcon
-                  name="i-lucide-search-x"
+                  name="i-tabler-search-off"
                   class="size-5"
                 />
                 <span class="text-sm">{{ emptyLabel }}</span>
@@ -114,6 +105,7 @@
 import { computed, ref, shallowRef, watch } from 'vue'
 import { join as joinPath } from 'path-browserify'
 import type { CommandPaletteGroup, CommandPaletteItem, NavigationMenuItem } from '@nuxt/ui'
+import { paletteFuse, usePaletteGroups } from '@renderer/composables/usePaletteGroups'
 import type { ArtifactMeta } from '@shared/artifacts'
 import type { KanbanCard } from '@shared/kanban'
 import { errorMessage } from '@shared/errorStrategy'
@@ -132,10 +124,10 @@ import TabJoinSeam from '@renderer/components/layout/TabJoinSeam.vue'
 type Source = 'files' | 'wiki' | 'artifact' | 'kanban'
 
 const SOURCE_META: Record<Source, { label: string; icon: string; noun: string }> = {
-  files: { label: 'Files', icon: 'i-lucide-file', noun: 'files' },
-  wiki: { label: 'Wiki', icon: 'i-lucide-book-open', noun: 'wiki docs' },
-  artifact: { label: 'Artifacts', icon: 'i-lucide-shapes', noun: 'artifacts' },
-  kanban: { label: 'Cards', icon: 'i-lucide-square-kanban', noun: 'kanban cards' }
+  files: { label: 'Files', icon: 'i-tabler-file', noun: 'files' },
+  wiki: { label: 'Wiki', icon: 'i-tabler-book', noun: 'wiki docs' },
+  artifact: { label: 'Artifacts', icon: 'i-tabler-category', noun: 'artifacts' },
+  kanban: { label: 'Cards', icon: 'i-tabler-layout-kanban', noun: 'kanban cards' }
 }
 
 /** Without a query, the Files tab lists this many recently changed files. */
@@ -169,10 +161,10 @@ const activeSource = ref<Source>('files')
 const searching = computed(() => searchTerm.value.trim().length > 0)
 
 /**
- * The trigger joins the sheet over the source rail, so the tab takes the
- * rail's tint (useTabJoin's `--kleron-tab-surface`). Mixed opaque, as the model
- * picker's `bg-elevated/40` would composite differently on the trigger than
- * on the sheet. While searching the rail is hidden and the tab joins the list.
+ * The trigger joins the sheet over the source rail, so the tab takes the rail's tint (useTabJoin's
+ * `--kleron-tab-surface`). Mixed opaque: the model picker's `bg-elevated/40` would composite
+ * differently on the trigger than on the sheet. While searching the rail is hidden and the tab
+ * joins the list.
  */
 const railSurface = computed(() =>
   searching.value
@@ -206,7 +198,6 @@ const sources = computed<Source[]>(() =>
   )
 )
 
-// ── Data ─────────────────────────────────────────────────────────────────
 // Lists load on each open, so a file, artifact or card made since shows up.
 
 const projectPath = computed(() => appStore.currentProject?.path ?? '')
@@ -247,8 +238,6 @@ watch(open, (isOpen) => {
   // load() settles every source and reports none; nothing to catch.
   void load()
 })
-
-// ── Picks ────────────────────────────────────────────────────────────────
 
 function pin(card: Parameters<typeof contextCards.add>[0]): void {
   contextCards.add(card, props.conversationId)
@@ -292,8 +281,6 @@ function pickCard(card: KanbanCard): void {
   pin(buildKanbanContextCard(card, column?.title))
 }
 
-// ── Groups ───────────────────────────────────────────────────────────────
-
 type Group = CommandPaletteGroup<CommandPaletteItem>
 
 const folderOf = (name: string): string => name.split('/').slice(0, -1).join('/')
@@ -305,14 +292,14 @@ function filesGroup(): Group {
     id: `file:${rel}`,
     label: rel.split('/').pop() ?? rel,
     suffix: folderOf(rel),
-    icon: 'i-lucide-file',
+    icon: 'i-tabler-file',
     onSelect: () => pickFile(rel)
   }))
   if (!searching.value) {
     items.unshift({
       id: 'browse',
       label: 'Browse your computer…',
-      icon: 'i-lucide-hard-drive',
+      icon: 'i-tabler-disc',
       onSelect: () => {
         open.value = false
         emit('browse')
@@ -331,7 +318,7 @@ function wikiGroup(): Group {
       id: `wiki:${entry.name}`,
       label: entry.title || entry.name,
       suffix: folderOf(entry.name),
-      icon: 'i-lucide-file-text',
+      icon: 'i-tabler-file-text',
       onSelect: () =>
         pin(
           pathContextCard({
@@ -353,7 +340,7 @@ function artifactGroup(): Group {
       id: `artifact:${meta.id}`,
       label: meta.title || meta.id,
       suffix: meta.type,
-      icon: 'i-lucide-shapes',
+      icon: 'i-tabler-category',
       // pickArtifact reports its own failures.
       onSelect: () => void pickArtifact(meta)
     }))
@@ -368,7 +355,7 @@ function kanbanGroup(): Group {
       id: `card:${card.taskId}`,
       label: card.title,
       suffix: card.workstreamId ?? '',
-      icon: 'i-lucide-square-kanban',
+      icon: 'i-tabler-layout-kanban',
       onSelect: () => pickCard(card)
     }))
   }
@@ -381,13 +368,16 @@ const GROUP_BUILDERS: Record<Source, () => Group> = {
   kanban: kanbanGroup
 }
 
-const groups = computed<Group[]>(() =>
-  searching.value
-    ? sources.value.map((s) => GROUP_BUILDERS[s]())
-    : [GROUP_BUILDERS[activeSource.value]()]
-)
+const fuse = paletteFuse(['label', 'suffix'], { threshold: 0.3, resultLimit: 40 })
 
-// ── Rail and chrome ──────────────────────────────────────────────────────
+const { groups, refreshing, listClass } = usePaletteGroups({
+  open: () => open.value,
+  view: [() => searchTerm.value, () => activeSource.value],
+  build: () =>
+    searching.value
+      ? sources.value.map((s) => GROUP_BUILDERS[s]())
+      : [GROUP_BUILDERS[activeSource.value]()]
+})
 
 const railItems = computed<NavigationMenuItem[][]>(() => [
   sources.value.map((source) => ({

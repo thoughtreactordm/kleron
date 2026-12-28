@@ -38,7 +38,7 @@ describe('seedActivityFromMessages', () => {
     ]
 
     expect(seedActivityFromMessages(messages)).toEqual({
-      icon: 'i-lucide-file-pen-line',
+      icon: 'i-tabler-file-pencil',
       text: "I'm editing FamiliarThreadPopover.vue…"
     })
   })
@@ -89,7 +89,7 @@ describe('useFamiliarLiveActivity', () => {
     )!
 
     expect(activity.value).toEqual({
-      icon: 'i-lucide-flask-conical',
+      icon: 'i-tabler-flask',
       text: 'Running tests now…'
     })
   })
@@ -128,7 +128,7 @@ describe('useFamiliarLiveActivity', () => {
       })
     )
     expect(activity.value).toEqual({
-      icon: 'i-lucide-shield-check',
+      icon: 'i-tabler-shield-check',
       text: 'Running project checks and tests…'
     })
   })

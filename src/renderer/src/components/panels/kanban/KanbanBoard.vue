@@ -4,7 +4,7 @@
     <div
       ref="boardEl"
       tabindex="0"
-      class="flex flex-row items-stretch gap-3 p-3 flex-1 min-h-0 overflow-x-auto overflow-y-hidden outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--ui-text-highlighted)"
+      class="flex flex-row items-stretch gap-3 p-3 flex-1 min-h-0 overflow-x-auto overflow-y-hidden focus:outline-none focus-visible:outline-solid focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-primary"
       @keydown="onKeydown"
       @click.self="kanban.clearSelection()"
     >
@@ -30,7 +30,7 @@
         class="flex-1 flex flex-col items-center justify-center gap-1 text-center text-muted self-center"
       >
         <UIcon
-          name="i-lucide-columns-3"
+          name="i-tabler-columns-3"
           class="size-6"
         />
         <p class="type-supporting">All columns hidden — show them from the Columns menu.</p>
@@ -152,7 +152,6 @@ const MOVE_KEYS: [ShortcutAction, KanbanMoveDirection][] = [
   ['kanban.moveCardRight', 'right']
 ]
 
-/** The rendered cards of a column, top to bottom. */
 function columnCardEls(columnId: string): HTMLElement[] {
   const column = boardEl.value?.querySelector(`[data-column-id="${CSS.escape(columnId)}"]`)
   return Array.from(column?.querySelectorAll<HTMLElement>('[data-kanban-card]') ?? [])
@@ -210,9 +209,9 @@ function onCardKeydown(e: KeyboardEvent, card: KanbanCard): boolean {
   return false
 }
 
-// Board-level keyboard. A focused card takes its own keys first (above). Then
-// Enter opens the selected column's add-card input; Delete/Backspace deletes the
-// selected cards; Escape clears selection. Ignored while typing in an input.
+// A focused card handles its own keys first. Otherwise Enter opens the selected column's add-card
+// input, Delete/Backspace deletes the selected cards, and Escape clears selection. Ignored while
+// typing in an input.
 function onKeydown(e: KeyboardEvent): void {
   if (isTextEntry(e.target)) return
   const taskId = (e.target as HTMLElement).dataset?.kanbanCard

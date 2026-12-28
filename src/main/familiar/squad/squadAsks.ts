@@ -1,8 +1,6 @@
-// familiar/squad/squadAsks.ts — what a job's hand-back names, read into what a
-// click on it does (spec-familiar-squad §6.2, R14). A `post` ask's target
-// becomes a `gh` command that Send runs with the draft. A `delete` ask's
-// target becomes the branch, card, doc or file that Delete removes. The host
-// does the running (`SquadHost.actOnAsk`); this file only reads. Electron-free.
+// Reads a job's hand-back into what a click does: a `post` target becomes a `gh` command that Send
+// runs with the draft; a `delete` target names the branch, card, doc or file that Delete removes.
+// `SquadHost.actOnAsk` runs it; this file only reads. Electron-free.
 
 import path from 'path'
 import { SQUAD_DELETE_TARGETS } from '../../../shared/familiar/squad'

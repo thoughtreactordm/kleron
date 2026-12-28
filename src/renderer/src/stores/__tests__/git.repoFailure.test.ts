@@ -5,12 +5,9 @@ import { useAppStore } from '../app'
 import type { Project } from '../../types'
 import type { GitRepoFailure, GitStatusResult } from '../../../../shared/gitHealth'
 
-// ---------------------------------------------------------------------------
-// A repo git refuses to read (e.g. "dubious ownership") fails on every 5s poll.
-// These tests lock that the store reports it once, stops the rest of the git
-// polling while it persists, never rejects from `refresh()` (its poll callers
-// don't catch), and recovers when git can read the repo again.
-// ---------------------------------------------------------------------------
+// A repo git refuses to read (e.g. "dubious ownership") fails every 5s poll. The store reports it
+// once, stops other git polling while it persists, never rejects from `refresh()` (poll callers
+// don't catch), and recovers when git reads the repo again.
 
 const UNSAFE: GitRepoFailure = {
   kind: 'unsafe-repository',

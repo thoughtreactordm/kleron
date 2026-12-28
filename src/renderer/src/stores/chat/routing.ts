@@ -1,9 +1,7 @@
-// Conversation routing (WS47-6): which conversation owns a terminal, which
-// space a conversation belongs to, and which conversation has focus.
-//
-// The chat store writes these and the stores below it (backgroundTasks, usage,
-// contextCards) read them. It imports no other store, so those stores can ask
-// without importing chat, which would close an import cycle.
+// Conversation routing: which conversation owns a terminal, which space it belongs to, and which
+// has focus. The chat store writes these, and backgroundTasks, usage and contextCards read them.
+// It imports no other store, so they can ask without importing chat, which would close an import
+// cycle.
 
 import { defineStore } from 'pinia'
 import { markRaw, reactive, ref } from 'vue'
@@ -14,10 +12,9 @@ export const useChatRoutingStore = defineStore('chatRouting', () => {
   /** Terminal id → owning conversation key. The authoritative routing map. Not reactive on purpose. */
   const terminalOwner = markRaw(new Map<string, string>())
   /**
-   * The space each space chat belongs to, recorded when its space's list
-   * loads. A space's close drops exactly these threads. Kept after the close
-   * (it is tiny), so every store's close handler can still ask, whatever order
-   * they run in. Hub chats never appear here.
+   * The space each space chat belongs to, recorded when its list loads; a space's close drops
+   * exactly these threads. Kept after the close so every store's close handler can still ask, in
+   * any order. Hub chats never appear here.
    */
   const convSpace = markRaw(new Map<string, SpaceId>())
   /** Conversations whose space closed in this window; their terminals route nowhere. */
@@ -30,11 +27,9 @@ export const useChatRoutingStore = defineStore('chatRouting', () => {
   }
 
   /**
-   * Resolve the conversation key that owns a terminal. The owner map is
-   * authoritative; stream terminals also fall back to their `stream:{convId}`
-   * shape so a session's events resolve even if the owner map was never
-   * populated (e.g. after restart). Returns null only for an unknown
-   * non-stream terminal, or one whose space has closed.
+   * Resolves a terminal's owning conversation. The owner map is authoritative; `stream:{convId}`
+   * terminals fall back to that shape, so events resolve after a restart when the map is empty.
+   * Null only for an unknown non-stream terminal or a closed space.
    */
   function ownerKeyOf(terminalId: string): string | null {
     const owner = terminalOwner.get(terminalId)
@@ -60,6 +55,17 @@ export const useChatRoutingStore = defineStore('chatRouting', () => {
     return convSpace.get(convId) ?? null
   }
 
+  let turnCheck: (convId: string) => boolean = () => false
+
+  /** The chat store supplies the answer, because it owns the turn state. */
+  function setTurnCheck(check: (convId: string) => boolean): void {
+    turnCheck = check
+  }
+
+  function isTurnRunning(convId: string): boolean {
+    return turnCheck(convId)
+  }
+
   return {
     terminalOwner,
     convSpace,
@@ -68,6 +74,8 @@ export const useChatRoutingStore = defineStore('chatRouting', () => {
     setFocusedConversation,
     ownerKeyOf,
     convIdForTerminal,
-    spaceOfConversation
+    spaceOfConversation,
+    setTurnCheck,
+    isTurnRunning
   }
 })

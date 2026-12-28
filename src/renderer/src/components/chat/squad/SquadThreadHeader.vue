@@ -30,7 +30,7 @@
           />
           <UButton
             label="Open job chat"
-            icon="i-lucide-arrow-up-right"
+            icon="i-tabler-arrow-up-right"
             color="neutral"
             variant="ghost"
             size="xs"
@@ -82,9 +82,8 @@
 
 <script setup lang="ts">
 /**
- * The top of a Familiar's thread in the Hub (WS37-8, WS60-6): mirrors
- * FamiliarThreadPopover's top tab/action bar and compact identity strip,
- * integrating the Hub Chats trigger into the leading edge of the tab bar.
+ * The top of a Familiar's thread in the Hub: mirrors `FamiliarThreadPopover`'s top tab/action bar
+ * and compact identity strip, with the Hub Chats trigger on the leading edge of the tab bar.
  */
 import { computed } from 'vue'
 import type { TabsItem } from '@nuxt/ui'
@@ -106,8 +105,8 @@ const props = withDefaults(
 const emit = defineEmits<{ 'update:tab': [value: 'chat' | 'library'] }>()
 
 const TAB_ITEMS: TabsItem[] = [
-  { label: 'Chat', value: 'chat', icon: 'i-lucide-message-square' },
-  { label: 'Library', value: 'library', icon: 'i-lucide-book-marked' }
+  { label: 'Chat', value: 'chat', icon: 'i-tabler-message' },
+  { label: 'Library', value: 'library', icon: 'i-tabler-bookmark' }
 ]
 
 const activeTab = computed<'chat' | 'library'>({

@@ -161,16 +161,13 @@ describe('WS57-3: kleron_chat_group_* self-grouping MCP tools', () => {
     seedConv(SPACE_A, 'conv-self', 'Self chat')
     const { ctx } = makeCtx({ conversationId: 'conv-self' })
 
-    // Read-only list emits nothing.
     await dispatchKleronTool('kleron_chat_group_list', {}, ctx)
     expect(broadcasted).toEqual([])
 
-    // First create creates & broadcasts.
     const r1 = await dispatchKleronTool('kleron_chat_group_create', { name: 'Release Prep' }, ctx)
     const g1 = (parseJson(r1) as { group: { id: string }; reused: boolean }).group
     expect(broadcasted).toEqual(['chat:groups-changed'])
 
-    // Case-insensitive duplicate without assignSelf reuses and does not broadcast.
     broadcasted.length = 0
     const r2 = await dispatchKleronTool(
       'kleron_chat_group_create',
@@ -184,7 +181,6 @@ describe('WS57-3: kleron_chat_group_* self-grouping MCP tools', () => {
     expect(listGroups(SPACE_A)).toHaveLength(1)
     expect(broadcasted).toEqual([])
 
-    // Case-insensitive duplicate WITH assignSelf reuses group, assigns self, and broadcasts.
     const r3 = await dispatchKleronTool(
       'kleron_chat_group_create',
       { name: 'RELEASE PREP', assignSelf: true },
@@ -222,7 +218,6 @@ describe('WS57-3: kleron_chat_group_* self-grouping MCP tools', () => {
     expect(getConversation(SPACE_A, 'conv-other')?.groupId).toBeNull()
     expect(broadcasted).toEqual(['chat:groups-changed'])
 
-    // Unknown groupId fails cleanly without broadcasting.
     broadcasted.length = 0
     const badRes = await dispatchKleronTool(
       'kleron_chat_group_assign',

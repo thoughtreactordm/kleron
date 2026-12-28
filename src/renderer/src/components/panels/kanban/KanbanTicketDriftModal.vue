@@ -7,7 +7,6 @@
   >
     <template #body>
       <div class="space-y-4">
-        <!-- Context bar: provider, clickable key, timestamps -->
         <div
           v-if="snapshot"
           class="flex flex-wrap items-center gap-2 text-xs text-muted"
@@ -23,9 +22,9 @@
             variant="link"
             color="primary"
             size="xs"
-            trailing-icon="i-lucide-external-link"
+            trailing-icon="i-tabler-external-link"
             :label="snapshot.ticketKey"
-            class="px-0 font-mono font-medium"
+            class="px-0 font-medium tabular-nums"
             @click="void openExternal(snapshot.url)"
           />
           <span v-if="reviewedLabel">Last reviewed {{ reviewedLabel }}</span>
@@ -37,7 +36,7 @@
           class="flex items-center justify-center gap-2 py-8 text-sm text-muted"
         >
           <UIcon
-            name="i-lucide-loader-circle"
+            name="i-tabler-loader-2"
             class="size-4 animate-spin"
           />
           <span>Loading ticket diff…</span>
@@ -56,7 +55,6 @@
           class="space-y-4 max-h-[60vh] overflow-y-auto pr-1"
           data-testid="drift-changes-list"
         >
-          <!-- Title change -->
           <section
             v-if="changes.title"
             class="space-y-1.5"
@@ -73,7 +71,6 @@
             </div>
           </section>
 
-          <!-- Status change -->
           <section
             v-if="changes.status"
             class="space-y-1.5"
@@ -89,7 +86,7 @@
                 "
               />
               <UIcon
-                name="i-lucide-arrow-right"
+                name="i-tabler-arrow-right"
                 class="size-3.5 text-muted"
               />
               <UBadge
@@ -102,7 +99,6 @@
             </div>
           </section>
 
-          <!-- Labels change -->
           <section
             v-if="changes.labels"
             class="space-y-1.5"
@@ -130,7 +126,6 @@
             </div>
           </section>
 
-          <!-- Description change -->
           <section
             v-if="changes.description"
             class="space-y-1.5"
@@ -195,7 +190,6 @@
             </div>
           </section>
 
-          <!-- Sub-tasks change -->
           <section
             v-if="changes.subtasks"
             class="space-y-1.5"
@@ -215,7 +209,7 @@
                   label="Added"
                   class="shrink-0"
                 />
-                <span class="font-mono text-muted shrink-0">{{ st.key }}</span>
+                <span class="font-medium text-toned tabular-nums shrink-0">{{ st.key }}</span>
                 <span class="min-w-0 flex-1 truncate text-default">{{ st.title }}</span>
               </li>
 
@@ -231,7 +225,9 @@
                   label="Removed"
                   class="shrink-0"
                 />
-                <span class="font-mono text-muted shrink-0 line-through">{{ st.key }}</span>
+                <span class="font-medium text-muted tabular-nums shrink-0 line-through">{{
+                  st.key
+                }}</span>
                 <span class="min-w-0 flex-1 truncate text-muted line-through">{{ st.title }}</span>
               </li>
 
@@ -240,7 +236,7 @@
                 :key="`chg-${st.key}`"
                 class="flex flex-wrap items-center gap-2 px-2.5 py-1.5"
               >
-                <span class="font-mono text-muted shrink-0">{{ st.key }}</span>
+                <span class="font-medium text-toned tabular-nums shrink-0">{{ st.key }}</span>
                 <span class="min-w-0 flex-1 truncate text-default">{{ st.title }}</span>
                 <div class="flex items-center gap-1 shrink-0">
                   <UBadge
@@ -250,7 +246,7 @@
                     :label="statusCategoryLabel(st.before)"
                   />
                   <UIcon
-                    name="i-lucide-arrow-right"
+                    name="i-tabler-arrow-right"
                     class="size-3 text-muted"
                   />
                   <UBadge
@@ -278,7 +274,7 @@
         <UButton
           v-if="drift?.hasDrift"
           color="primary"
-          icon="i-lucide-check"
+          icon="i-tabler-check"
           label="Mark reviewed"
           :loading="marking"
           data-testid="drift-mark-reviewed-btn"
@@ -372,7 +368,7 @@ async function handleMarkReviewed(): Promise<void> {
     toast.add({
       title: 'Ticket changes marked reviewed',
       description: snapshot.value?.ticketKey ?? tag,
-      icon: 'i-lucide-check',
+      icon: 'i-tabler-check',
       color: 'success'
     })
     emit('reviewed', tag)

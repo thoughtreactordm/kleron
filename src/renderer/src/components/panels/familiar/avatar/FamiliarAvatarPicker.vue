@@ -1,7 +1,6 @@
 <template>
   <div class="space-y-4">
     <div class="flex flex-wrap items-start gap-6">
-      <!-- The preview, with the expression it's shown in right under it -->
       <div
         class="border-default bg-elevated/50 flex w-36 flex-col items-center gap-3 rounded-lg border p-3"
       >
@@ -115,7 +114,7 @@
             >
               <UIcon
                 v-if="accent === 'ink' && !inkIsColour"
-                name="i-lucide-ban"
+                name="i-tabler-ban"
                 class="text-dimmed size-4"
               />
               <span
@@ -156,10 +155,9 @@
 
 <script setup lang="ts">
 /**
- * Pick what a Familiar looks like (spec-familiar-avatar §9): an animal, its fur,
- * tone and eyes, previewed in each expression. `save` writes the look where the
- * caller keeps it: the old Familiar's store, or a squad Familiar's domain file
- * (whose tone is always soft, so it hides Tone).
+ * Pick what a Familiar looks like: an animal, its fur, tone and eyes, previewed in each
+ * expression. `save` writes the look where the caller keeps it: the old Familiar's store, or a
+ * squad Familiar's domain file (whose tone is always soft, so it hides Tone).
  */
 import { computed, ref, watch } from 'vue'
 import {
@@ -180,7 +178,6 @@ const INK_SWATCH = PAL.stone[900]
 
 const props = withDefaults(
   defineProps<{
-    /** The saved look. */
     look: FamiliarLook
     save: (look: FamiliarLook) => Promise<unknown>
     /** For the error toast: `Couldn't save Pip's look`. */

@@ -10,11 +10,9 @@
           <template #hint>
             <SettingTierBadge setting-key="prose.openIn" />
           </template>
-          <USelect
-            v-model="openIn"
+          <SettingControl
+            setting-key="prose.openIn"
             :items="OPEN_IN_ITEMS"
-            value-key="value"
-            class="w-48"
           />
         </UFormField>
         <UFormField
@@ -33,14 +31,7 @@
           :label="label('prose.autosaveDelayMs')"
           :description="desc('prose.autosaveDelayMs')"
         >
-          <UInput
-            v-model.number="autosaveDelay"
-            type="number"
-            :min="250"
-            :max="10000"
-            :step="250"
-            class="w-32"
-          />
+          <SettingControl setting-key="prose.autosaveDelayMs" />
         </UFormField>
         <UFormField
           v-show="vis('prose.rails.navigator')"
@@ -88,6 +79,7 @@
 <script setup lang="ts">
 import { useSettingsFields, settingModel } from '@renderer/composables/useSettingsFields'
 import SettingsSection from './SettingsSection.vue'
+import SettingControl from './SettingControl.vue'
 import SettingTierBadge from './SettingTierBadge.vue'
 
 const props = defineProps<{
@@ -97,13 +89,11 @@ const props = defineProps<{
 const { vis, label, desc } = useSettingsFields(props)
 
 const OPEN_IN_ITEMS = [
-  { label: 'Prose', value: 'prose', icon: 'i-lucide-feather' },
-  { label: 'Editor', value: 'editor', icon: 'i-lucide-code' }
+  { label: 'Prose', value: 'prose', icon: 'i-tabler-feather' },
+  { label: 'Editor', value: 'editor', icon: 'i-tabler-code' }
 ]
 
-const openIn = settingModel('prose.openIn')
 const autosave = settingModel('prose.autosave')
-const autosaveDelay = settingModel('prose.autosaveDelayMs')
 const navigatorRail = settingModel('prose.rails.navigator')
 const showAssets = settingModel('prose.navigator.showAssets')
 const aiActions = settingModel('prose.ai.enabled')

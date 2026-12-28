@@ -1,4 +1,4 @@
-// delegate/index.ts — electron-bound wiring for the delegate harness (WS7-1).
+// Electron-bound wiring for the delegate harness, which keeps `./runners` electron-free.
 import { recordDiagnostic } from '../../diagnostics/record'
 import { createRepeatCollapser, serializeError } from '@shared/diagnostics'
 
@@ -158,6 +158,11 @@ function delegateCommandAllowlist(): readonly string[] {
   }
 }
 
+/**
+ * The catalog guard refuses tools that were never advertised, because a small model can name
+ * `bash` from its priors. Exported so a test can prove the command policy is consulted before
+ * `dispatchToolCall`.
+ */
 export function makeRunTool(
   cwd: string,
   signal: AbortSignal,
@@ -178,6 +183,9 @@ export function makeRunTool(
       return { content: `Invalid JSON arguments for '${name}'.`, isError: true }
     }
 
+    // `bash` passes the catalog guard only when the setting is on; the command itself still has to
+    // clear the policy, because `shell: true` means the string reaches cmd.exe/sh intact (see
+    // `./commandPolicy`).
     if (name === BASH_TOOL) {
       const command = String(input.command ?? '')
 
@@ -496,7 +504,9 @@ async function attachDelegateWidgetMcp(opts: {
       mcpEnv: { [CURSOR_MCP_URL_ENV]: endpoint.url },
       close: async () => {
         revoke()
-        await fs.rm(pluginDir, { recursive: true, force: true }).catch(() => {})
+        await fs.rm(pluginDir, { recursive: true, force: true }).catch(() => {
+          // best-effort cleanup of the temp plugin dir
+        })
       }
     }
   }
@@ -653,6 +663,8 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
   const wiki = delegateWiki(opts.projectRoot)
   const preload = await buildPreload(cwd, opts.files, opts.wikiDocs, wiki)
 
+  // A doc the caller asked for and did not get fails the job here: a delegate that starts without
+  // it answers from nothing and looks like it succeeded.
   const unloaded = preload.filter((d) => d.error !== undefined)
   if (unloaded.length > 0) {
     return fail(
@@ -685,6 +697,8 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
   }
 
   if (target.brand === 'claude' || target.brand === 'codex' || target.brand === 'cursor') {
+    // With the shell on, every command goes through the brand's hook; a gate that cannot be attached
+    // refuses the run rather than spawn an open shell.
     let hook: OpenGateHook | null = null
     if (allowBash) {
       try {
@@ -728,6 +742,7 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
   }
 
   if (target.brand === 'antigravity') {
+    // The gate in `parseDelegateId` passed, but the opt-in or sign-in may have changed since.
     const signIn = agyDelegateSignIn()
     if (!signIn) {
       return fail(
@@ -926,6 +941,11 @@ export type DelegateAgentLookup = (
 
 let agentLookup: DelegateAgentLookup = () => undefined
 
+/**
+ * Registered at wiring time in `src/main/index.ts` with `agentSessionService.getAgent`. Injected
+ * rather than imported because AgentSessionService imports this module to cancel a
+ * conversation's jobs.
+ */
 export function registerDelegateAgentLookup(fn: DelegateAgentLookup): void {
   agentLookup = fn
 }
@@ -1050,6 +1070,7 @@ async function recordDelegateJob(record: DelegateJobRecord): Promise<void> {
     )
   )
 
+  // The PM root, not the worktree cwd, so a bound job's spend lands on its project.
   const projectPath = record.params.projectRoot ?? record.params.cwd ?? getCurrentProjectPath()
   routeLogStore().insert(
     buildRouteRow(record, {

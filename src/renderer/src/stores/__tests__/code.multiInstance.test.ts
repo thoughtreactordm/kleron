@@ -3,24 +3,9 @@ import { setupHarness } from './_harness'
 import { useCodeStore, PRIMARY_EDITOR_INSTANCE_ID } from '../code'
 import { PANEL_METADATA } from '@shared/panels'
 
-// ---------------------------------------------------------------------------
-// Integration tests: editor multi-instance panels.
-//
-// What IS tested here (pure store logic, runs in Node):
-//   • Panel metadata invariants (multiInstance: true)
-//   • Instance lifecycle — ensure / get / remove
-//   • Per-instance tab isolation
-//   • Cross-instance file dedup
-//   • Backward-compatible sugar delegates to active instance
-//   • Tab movement between instances
-//   • Active-instance tracking through setActive / setActiveDiff
-//   • clearSpace resets all instances
-//
-// What is NOT tested here (requires DOM + Dockview + CodeMirror):
-//   • EditorPanel component receiving instanceId from Dockview params
-//   • Editor view registration / reveal / font options
-//   • Drag-to-move UI interactions
-// ---------------------------------------------------------------------------
+// Pure store logic for editor multi-instance panels, runs in Node. Not covered: the EditorPanel
+// component, view registration, reveal, font options and drag-to-move, which need DOM, Dockview
+// and CodeMirror.
 
 describe('editor multi-instance — panel metadata', () => {
   it('editor panel supports multi-instance', () => {
@@ -455,7 +440,7 @@ describe('editor — review an outside change in place', () => {
     code.openFile('/a.ts', 'a', 'typescript')
     const tabId = code.openFile('/b.ts', 'before', 'typescript')
     const diffId = code.reviewInPlace(tabId, 'before', 'after', 'after')!
-    code.updateDiffModified(diffId, 'before') // reviewer reverted the change
+    code.updateDiffModified(diffId, 'before')
 
     code.closeDiffTab(diffId)
 
@@ -474,7 +459,7 @@ describe('editor — review an outside change in place', () => {
     const diffId = code.reviewInPlace(tabId, 'theirs', 'mine, edited', 'theirs')!
     expect(code.getDiffTab(diffId)!.modifiedFromBuffer).toBe(true)
 
-    code.adoptExternalWrite('/b.ts', 'mine, edited') // DiffTab apply
+    code.adoptExternalWrite('/b.ts', 'mine, edited')
     code.closeDiffTab(diffId)
 
     const restored = code.getInstance(PRIMARY_EDITOR_INSTANCE_ID)!.tabs[0]

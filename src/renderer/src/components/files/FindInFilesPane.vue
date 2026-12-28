@@ -3,7 +3,7 @@
     <div class="flex flex-col gap-1 p-1 shrink-0">
       <div class="flex items-center gap-1">
         <UButton
-          :icon="replaceExpanded ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
+          :icon="replaceExpanded ? 'i-tabler-chevron-down' : 'i-tabler-chevron-right'"
           size="xs"
           variant="ghost"
           color="neutral"
@@ -17,7 +17,7 @@
           aria-label="Find in files"
           size="sm"
           class="w-full"
-          icon="i-lucide-search"
+          icon="i-tabler-search"
           placeholder="Find in files…"
           @update:model-value="scheduleFind"
           @keydown.enter="runNow"
@@ -53,13 +53,13 @@
           size="xs"
           placeholder="Replace"
           aria-label="Replace in files"
-          icon="i-lucide-replace"
+          icon="i-tabler-replace"
           class="min-w-0 flex-1"
           @keydown.enter="openReplaceAllPreview"
         />
         <UTooltip text="Replace all matches">
           <UButton
-            icon="i-lucide-replace-all"
+            icon="i-tabler-replace"
             size="xs"
             variant="soft"
             color="primary"
@@ -95,7 +95,7 @@
           class="inline-flex items-center gap-1"
         >
           <UIcon
-            name="i-lucide-loader-circle"
+            name="i-tabler-loader-2"
             class="size-3.5 animate-spin"
           />
           Searching…
@@ -122,7 +122,7 @@
         <span class="flex items-center gap-1 shrink-0">
           <UButton
             label="Undo"
-            icon="i-lucide-undo-2"
+            icon="i-tabler-arrow-back-up"
             size="xs"
             variant="soft"
             color="primary"
@@ -130,7 +130,7 @@
             @click="void undoLastReplace()"
           />
           <UButton
-            icon="i-lucide-x"
+            icon="i-tabler-x"
             size="xs"
             variant="ghost"
             color="neutral"
@@ -142,7 +142,7 @@
     </div>
     <PanelEmpty
       v-if="findStatus === 'idle' && findQuery === ''"
-      icon="i-lucide-text-search"
+      icon="i-tabler-file-text-search"
       title="Find in files"
       description="Search every workspace folder. Respects .gitignore."
     />
@@ -160,7 +160,7 @@
           @click="toggleGroup(group.key)"
         >
           <UIcon
-            :name="collapsed.has(group.key) ? 'i-lucide-chevron-right' : 'i-lucide-chevron-down'"
+            :name="collapsed.has(group.key) ? 'i-tabler-chevron-right' : 'i-tabler-chevron-down'"
             class="size-3.5 text-dimmed shrink-0"
           />
           <UIcon
@@ -232,7 +232,7 @@
             </button>
             <UButton
               v-if="replaceExpanded"
-              icon="i-lucide-replace"
+              icon="i-tabler-replace"
               size="xs"
               variant="ghost"
               color="neutral"
@@ -359,9 +359,9 @@ const collapsed = ref(new Set<string>())
 const runFindDebounced = useDebounceFn(() => void runFind(), 250)
 const scheduleFind = (): void => void runFindDebounced()
 const toggles = [
-  { label: 'Match Case', icon: 'i-lucide-case-sensitive', flag: findCaseSensitive },
-  { label: 'Match Whole Word', icon: 'i-lucide-whole-word', flag: findWholeWord },
-  { label: 'Use Regular Expression', icon: 'i-lucide-regex', flag: findIsRegex }
+  { label: 'Match Case', icon: 'i-tabler-letter-case', flag: findCaseSensitive },
+  { label: 'Match Whole Word', icon: 'i-tabler-abc', flag: findWholeWord },
+  { label: 'Use Regular Expression', icon: 'i-tabler-regex', flag: findIsRegex }
 ]
 const multiRoot = computed(() => new Set(findGroups.value.map((group) => group.rootId)).size > 1)
 const summary = computed(() => {

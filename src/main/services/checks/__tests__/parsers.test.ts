@@ -4,15 +4,8 @@ import { join } from 'path'
 import { describe, expect, it } from 'vitest'
 import { errorExcerpt, formatFailure, parseCheckOutput, type CheckOutput } from '../parsers'
 
-// Fixtures are real output captured for WS43-7, with machine paths and host
-// names rewritten (/work/kleron, /work/app, build-host):
-// - typecheck.txt, lint.txt, vitest.json, vitest-junit.xml: this repo's
-//   `npm run typecheck`, `npm run lint` and vitest's json/junit reporters, run
-//   on a scratch file with a type error and a lint error and a failing test.
-// - gcc.txt, gcc.sarif (gcc 16, -fdiagnostics-format=sarif-stderr), rustc.txt,
-//   cargo-test.txt, go.txt (`go build`), go-vet.txt, go-test.txt, pytest.txt
-//   and pytest-junit.xml (pytest 9 --junitxml), each on a small project with
-//   deliberate errors or a failing test.
+// Fixtures are real tool output, with machine paths and host names rewritten to /work/kleron,
+// /work/app and build-host. Each comes from a project with deliberate errors or a failing test.
 const fixture = (name: string): string => readFileSync(join(__dirname, 'fixtures', name), 'utf8')
 const out = (over: Partial<CheckOutput>): CheckOutput => ({
   stdout: '',

@@ -49,7 +49,6 @@
               class="min-w-0 flex-1"
               :class="contentSpacingClass"
             >
-              <!-- Familiar header: Name + timestamp + muted model (CF2, CF3) -->
               <div
                 v-if="familiar && !grouped"
                 class="flex flex-wrap items-baseline gap-2"
@@ -64,7 +63,6 @@
                 </span>
               </div>
 
-              <!-- Standard chat: brand avatar + agent label & timestamp header -->
               <div
                 v-else-if="!familiar && (msg.agentLabel || msg.agentIcon)"
                 class="flex items-center gap-2.5"
@@ -113,7 +111,6 @@
                 @open-plan-markdown="(part) => emit('openPlanMarkdown', part)"
               />
 
-              <!-- Fallback: plain content -->
               <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events, kleron-a11y/no-static-element-interactions -- delegated clicks on links in rendered markdown; a focused link's Enter fires the same click -->
               <div
                 v-else-if="fallbackContentHtml"
@@ -122,7 +119,8 @@
                 v-html="fallbackContentHtml"
               />
 
-              <!-- Quiet inline chip + apply ask when the Familiar proposed a playbook / you.md edit (FP5) -->
+              <!-- Quiet inline chip and apply ask when the Familiar proposed a playbook or you.md
+                   edit. -->
               <div
                 v-if="familiar && editProposed && !msg.streaming"
                 class="flex flex-col gap-1.5"
@@ -132,7 +130,7 @@
                   class="flex items-center gap-1.5 text-xs text-muted"
                 >
                   <UIcon
-                    name="i-lucide-file-pen-line"
+                    name="i-tabler-file-pencil"
                     class="size-3.5 text-primary"
                   />
                   <span>{{
@@ -145,18 +143,16 @@
                 />
               </div>
 
-              <!-- The user cut this reply short. -->
               <UBadge
                 v-if="stopped"
                 :label="STOP_MARKER_LABEL.stopped"
-                icon="i-lucide-square"
+                icon="i-tabler-square"
                 color="error"
                 variant="subtle"
                 size="md"
                 class="w-fit"
               />
 
-              <!-- Contextual live busy status strip -->
               <Transition name="chat-fade">
                 <GeneratingIndicator
                   v-if="showBusyIndicator && liveBusyStatus"
@@ -164,14 +160,12 @@
                 />
               </Transition>
 
-              <!-- Familiar hover feedback + pinned reactions (CF7) -->
               <SquadFeedbackBar
                 v-if="familiar && !msg.streaming"
                 :msg="msg"
                 :familiar="familiar"
               />
 
-              <!-- Action bar: copy + retry — revealed on hover, hidden while streaming -->
               <div
                 v-if="!msg.streaming"
                 class="pointer-events-none flex items-center gap-0.5 opacity-0 transition-opacity group-hover/msg:pointer-events-auto group-hover/msg:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100"
@@ -179,7 +173,7 @@
                 <IconButton
                   :label="isMsgCopied ? 'Copied!' : 'Copy'"
                   :tooltip="armed"
-                  :icon="isMsgCopied ? 'i-lucide-check' : 'i-lucide-copy'"
+                  :icon="isMsgCopied ? 'i-tabler-check' : 'i-tabler-copy'"
                   size="xs"
                   variant="ghost"
                   color="neutral"
@@ -189,7 +183,7 @@
                   v-if="speechEnabled"
                   :label="isThisSpeaking ? 'Stop' : 'Speak'"
                   :tooltip="armed"
-                  :icon="isThisSpeaking ? 'i-lucide-square' : 'i-lucide-volume-2'"
+                  :icon="isThisSpeaking ? 'i-tabler-square' : 'i-tabler-volume'"
                   :loading="isThisBusy"
                   size="xs"
                   variant="ghost"
@@ -197,10 +191,20 @@
                   @click="toggleSpeak"
                 />
                 <IconButton
+                  v-if="spinOffAllowed"
+                  label="Spin off side chat"
+                  :tooltip="armed"
+                  icon="i-tabler-layout-board-split"
+                  size="xs"
+                  variant="ghost"
+                  color="neutral"
+                  @click="spinOffMessage()"
+                />
+                <IconButton
                   v-if="isLastAssistantMessage"
                   label="Retry"
                   :tooltip="armed"
-                  icon="i-lucide-rotate-ccw"
+                  icon="i-tabler-rotate"
                   size="xs"
                   variant="ghost"
                   color="neutral"
@@ -224,7 +228,10 @@ import { agentBrandIcon } from '@shared/agentBrands'
 import { deriveLiveBusyStatus, type LiveBusyStatus } from '@shared/chat/liveActivity'
 import { useChatStore } from '@renderer/stores/chat'
 import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
-import { useChatConversation } from '@renderer/composables/useChatConversation'
+import { useChecksStore } from '@renderer/stores/checks'
+import { useTaskBindingsStore } from '@renderer/stores/taskBindings'
+import { provideChatMessage, useChatConversation } from '@renderer/composables/useChatConversation'
+import { useChatSpinOff } from '@renderer/composables/useChatSpinOff'
 import { useSettingsStore } from '@renderer/stores/settings'
 import type { ChatDensity } from '@shared/settings/schema'
 import { useSpeech, speakableText } from '@renderer/composables/useSpeech'
@@ -252,13 +259,11 @@ import type { ChatMessage } from '../../types'
 
 const props = defineProps<{
   msg: ChatMessage
-  /** The user stopped this reply part-way. */
   stopped?: boolean
-  /** When inside a Familiar's thread, renders with the Familiar's avatar & voice. */
   familiar?: SquadRosterEntry | null
   /** True when this Familiar reply continues the previous Familiar item on the same model. */
   grouped?: boolean
-  /** Target proposed via `kleron_squad_propose_edit` on this Familiar reply (FP5). */
+  /** Target proposed via `kleron_squad_propose_edit` on this Familiar reply. */
   editProposed?: SquadDocEditTarget
   /** Delegated click handler for `.chat-markdown` wrappers (file refs etc.). */
   onMarkdownClick: (event: MouseEvent) => void
@@ -271,7 +276,7 @@ const standardAgentIcon = computed(
   () =>
     props.msg.agentIcon ||
     (props.msg.brand ? agentBrandIcon(props.msg.brand) : undefined) ||
-    'i-lucide-bot'
+    'i-tabler-robot'
 )
 
 const emit = defineEmits<{
@@ -285,6 +290,8 @@ const emit = defineEmits<{
 
 const chatStore = useChatStore()
 const backgroundTasksStore = useBackgroundTasksStore()
+const checksStore = useChecksStore()
+const taskBindingsStore = useTaskBindingsStore()
 const settingsStore = useSettingsStore()
 const squadStatus = useSquadStatusStore()
 const entranceClass = useMountEntrance()
@@ -319,6 +326,20 @@ const proposedOpenAsks = computed(() => {
 // Retry belongs to the thread this message is rendered in — the panel that owns
 // it, not whichever conversation currently has focus.
 const { conversationId } = useChatConversation()
+provideChatMessage(computed(() => props.msg.id))
+const { canSpinOff, spinOff } = useChatSpinOff()
+const spinOffAllowed = canSpinOff(conversationId)
+
+/** Spin off a side chat seeded with this reply, or the part of it that's selected. */
+function spinOffMessage(selection = ''): void {
+  if (!conversationId.value) return
+  void spinOff({
+    conversationId: conversationId.value,
+    messageId: props.msg.id,
+    kind: 'assistant-block',
+    text: selection || props.msg.content
+  })
+}
 const convIsStreaming = computed(() => chatStore.isStreamingFor(conversationId.value))
 
 /** Flex gap (not space-y) scaled 1× / 1.5× / 2× with `chat.density`. */
@@ -368,9 +389,11 @@ const showBusyIndicator = computed(() => {
   if (!status) return false
   if (status.phase === 'waiting-permission') {
     const convId = conversationId.value
+    const boundCardIds = taskBindingsStore.taskIdsForConversation(convId)
     const waitingBarVisible =
       chatStore.getWaitingTasksFor(convId).length > 0 ||
-      backgroundTasksStore.tasksFor(convId).length > 0
+      backgroundTasksStore.tasksFor(convId).length > 0 ||
+      checksStore.inFlightRunsForConversation(convId, boundCardIds).length > 0
     const permissionPromptVisible = chatStore.getPermissionsFor(convId).length > 0
     if (waitingBarVisible || permissionPromptVisible) return false
   }
@@ -382,8 +405,6 @@ const showBusyIndicator = computed(() => {
  * message in a long thread (see LazyTooltip).
  */
 const armed = ref(false)
-
-// ── Message copy ──────────────────────────────────────────────────────────────
 
 const isMsgCopied = ref(false)
 let msgCopyTimeout: ReturnType<typeof setTimeout> | null = null
@@ -401,9 +422,8 @@ onBeforeUnmount(() => {
   if (msgCopyTimeout) clearTimeout(msgCopyTimeout)
 })
 
-// ── Right-click menu ──────────────────────────────────────────────────────────
-// It takes the right-click from the global edit menu, so it copies too: the
-// selection when there is one inside this message, else the whole message.
+// Takes the right-click from the global edit menu, so it copies too: the selection when there is
+// one inside this message, else the whole message.
 
 const bodyRef = ref<HTMLElement | null>(null)
 const menuItems = ref<ContextMenuItem[][]>([])
@@ -426,10 +446,23 @@ function onMenuOpen(open: boolean): void {
       excerpt
         ? {
             label: 'Copy',
-            icon: 'i-lucide-copy',
+            icon: 'i-tabler-copy',
             onSelect: () => void copyToClipboard(excerpt)
           }
-        : { label: 'Copy message', icon: 'i-lucide-copy', onSelect: () => void copyMessage() }
+        : {
+            label: 'Copy message',
+            icon: 'i-tabler-copy',
+            onSelect: () => void copyMessage()
+          },
+      ...(spinOffAllowed.value && !props.msg.streaming
+        ? [
+            {
+              label: excerpt ? 'Spin off side chat from selection' : 'Spin off side chat',
+              icon: 'i-tabler-layout-board-split',
+              onSelect: () => spinOffMessage(excerpt)
+            }
+          ]
+        : [])
     ]
   ]
 }
@@ -438,8 +471,6 @@ const isLastAssistantMessage = computed(() => {
   if (props.msg.role !== 'agent') return false
   return chatStore.retryTargetIdFor(conversationId.value) === props.msg.id
 })
-
-// ── Speak / Stop ──────────────────────────────────────────────────────────────
 
 const { state: speechState, speak, stop } = useSpeech()
 

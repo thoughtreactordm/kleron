@@ -1,7 +1,6 @@
 <template>
-  <!-- Stuck work's three ways out (U17): Give a hint and retry, Take over (U14),
-       Move to To Do. A stuck squad job's (SquadStuckActions) and a chat card's
-       stuck in Verify (VerifyStuckRow). A way the caller doesn't pass is hidden. -->
+  <!-- Stuck work's three ways out: give a hint and retry, take over, or move to To Do. Used by
+       SquadStuckActions and VerifyStuckRow; a way the caller doesn't pass is hidden. -->
   <div class="flex flex-col gap-1.5">
     <UTextarea
       v-if="hinting"
@@ -17,7 +16,7 @@
     <div class="flex flex-wrap gap-1.5">
       <template v-if="hinting">
         <UButton
-          icon="i-lucide-rotate-ccw"
+          icon="i-tabler-rotate"
           label="Retry"
           size="xs"
           color="primary"
@@ -37,7 +36,7 @@
       </template>
       <template v-else>
         <UButton
-          icon="i-lucide-lightbulb"
+          icon="i-tabler-bulb"
           label="Give a hint and retry"
           size="xs"
           color="primary"
@@ -47,7 +46,7 @@
         />
         <UButton
           v-if="actions.takeOver"
-          icon="i-lucide-hand"
+          icon="i-tabler-hand-stop"
           label="Take over"
           size="xs"
           color="neutral"
@@ -58,7 +57,7 @@
         />
         <UButton
           v-if="actions.moveToTodo"
-          icon="i-lucide-undo-2"
+          icon="i-tabler-arrow-back-up"
           label="Move to To Do"
           size="xs"
           color="neutral"

@@ -1,6 +1,5 @@
-// runnerCore.ts — what every delegate runner shares: the result shape and
-// defaults, the run budget (`startDeadline`), failure results, the diagnostics
-// logger, and the non-answer rules. Electron-free (see `runners.ts`).
+// Electron-free: every delegate runner shares its result shape and defaults, run budget
+// (`startDeadline`), failure results, diagnostics logger and non-answer rules. See `runners.ts`.
 
 import type { OllamaRuntimeOverride } from '../../../shared/ollamaRuntime'
 
@@ -12,7 +11,6 @@ export interface DelegatePerf {
   promptTps?: number
   /** Milliseconds spent loading the model, summed over the run's calls. */
   loadMs?: number
-  /** Provider calls the run made. */
   calls: number
   /** The last call's stop reason: `stop`, or `length` at the output cap or context limit. */
   doneReason?: string
@@ -36,8 +34,8 @@ export interface DelegateRunResult {
    */
   costUsd?: number
   /**
-   * The run cost real money but the CLI reports no USD figure (Codex, Cursor
-   * subscriptions). Budgets (WS23-9) treat it as unknown spend rather than $0.
+   * The run cost real money but the CLI reports no USD figure (Codex, Cursor subscriptions).
+   * Budgets treat it as unknown spend rather than $0.
    */
   costUnknown?: boolean
   durationMs: number
@@ -61,7 +59,6 @@ export interface PreloadDoc {
   error?: string
 }
 
-/** What became of a run's preloaded docs, for the caller. */
 export interface PreloadReport {
   /** Bytes the preload was allowed, after the prompt and the context window. */
   budgetBytes: number
@@ -75,10 +72,9 @@ export interface PreloadReport {
 
 export const DELEGATE_DEFAULTS = {
   /**
-   * Job wall-clock when nothing sets one, and the most anything may set. The
-   * idle timeout is what catches a hung run, so the wall-clock only has to stop
-   * one that keeps working forever. `agents.delegator.timeoutMinutes` sets
-   * the per-job value.
+   * Wall-clock default when nothing sets one, and the cap anything may set. The idle timeout
+   * catches a hung run, so the wall-clock only stops one that works forever.
+   * `agents.delegator.timeoutMinutes` sets the per-job value.
    */
   timeoutMs: 1_800_000,
   maxTimeoutMs: 14_400_000,
@@ -94,7 +90,10 @@ export const DELEGATE_DEFAULTS = {
   maxPreloadBytes: 200_000
 } as const
 
-/** Clamp a caller-requested timeout to the [0, cap] range, falling back to the default. */
+/**
+ * Clamps a caller-requested timeout to the cap. Zero, negative or non-finite values fall back to
+ * the default.
+ */
 export function resolveTimeoutMs(requested?: number): number {
   if (typeof requested !== 'number' || !Number.isFinite(requested) || requested <= 0) {
     return DELEGATE_DEFAULTS.timeoutMs
@@ -109,8 +108,6 @@ export function resolveIdleTimeoutMs(requested?: number): number {
   }
   return Math.min(requested, DELEGATE_DEFAULTS.maxTimeoutMs)
 }
-
-// ── KRA bounded runner (every HTTP-agentic brand with a wired provider) ──────
 
 /** Matches the cap Antigravity's session applies to a tool result before emitting. */
 export const MAX_STEP_RESULT_CHARS = 2000
@@ -139,7 +136,6 @@ interface Deadline {
   timedOut(): boolean
   /** Why it ran out; meaningful only once `timedOut()`. */
   timeoutMessage(): string
-  /** Record activity: restarts the idle timer. */
   touch(): void
   /** Pause the idle timer while `work` runs (a tool that is busy but silent). */
   hold<T>(work: Promise<T>): Promise<T>
@@ -147,10 +143,9 @@ interface Deadline {
 }
 
 /**
- * The budget every runner shares. The wall-clock bounds the whole run; the
- * idle timer (off at 0) aborts only a run that has gone quiet, so a delegate
- * that keeps streaming or calling tools is never cut off for being slow.
- * Both messages start "Delegate timed out" so `routeLog` files them as timeouts.
+ * The wall-clock bounds the whole run; the idle timer (off at 0) aborts only a run gone quiet, so
+ * a delegate still streaming or calling tools is never cut off for being slow. Both messages start
+ * "Delegate timed out", which `routeLog` files as timeouts.
  */
 export function startDeadline(timeoutMs: number, idleMs: number, external?: AbortSignal): Deadline {
   const controller = new AbortController()
@@ -233,11 +228,9 @@ export function failedResult(
 const MAX_LOGGED_ERROR_CHARS = 500
 
 /**
- * A runner's diagnostics: one `[delegate-runner]` JSON line per event, which
- * main's console tee writes to diagnostics.jsonl. `jobId` is the id on the
- * job's card, so a line can be tied to what the user saw. `ids` adds what a
- * runner only learns once it is under way (a session id). Pass counts, names
- * and paths only: never prompt, file or reply text.
+ * One `[delegate-runner]` JSON line per event, written to diagnostics.jsonl by main's console tee.
+ * `jobId` ties a line to the job's card. `ids` adds what a runner learns mid-run, such as a
+ * session id. Pass counts, names and paths only: never prompt, file or reply text.
  */
 export function runnerLogger(
   brand: string,
@@ -306,15 +299,11 @@ export function nonAnswerReason(text: string): string | undefined {
 }
 
 /**
- * The no-answer rule for the one-shot CLI runners: a "successful" run with
- * nothing to show fails, so it escalates like any other failed delegate. Only
- * emptiness is checked here. The wording rules (`nonAnswerKind`) are for the
- * HTTP runner's small local models; these runners drive full agents whose short
- * replies are usually real answers.
+ * The no-answer rule for the one-shot CLI runners: a "successful" run with nothing to show fails,
+ * so it escalates like any failed delegate. Only emptiness is checked; the wording rules
+ * (`nonAnswerKind`) are for small local HTTP models.
  */
 export function requireAnswer(result: DelegateRunResult): DelegateRunResult {
   if (!result.success || result.text.trim().length > 0) return result
   return { ...result, success: false, error: 'Delegate returned an empty answer.' }
 }
-
-// ── One-shot CLI runners (Claude, Codex, Cursor) ─────────────────────────────

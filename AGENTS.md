@@ -89,6 +89,16 @@ Panel metadata (ids, titles, default slots, tiers) lives in `src/shared/panels.t
 - A `catch {}` or `.catch(() => {})` needs a comment saying why the failure is expected; otherwise it logs.
 - Put IDs (conversation, space, IPC channel, tab) in `data`, not interpolated into `msg`.
 
+### Code Comments
+
+- **Comment only what the code can't say**: a constraint, a platform quirk, or a bug that would come back. Keep it to 1–3 lines.
+- Don't restate names or types, add dividers, or narrate card history. A card or spec id is not a reason on its own.
+- **Removing comments is a review, not a sweep**: keep the ones above, shorten the rest or drop them, and never leave a header cut off mid-sentence. Bulk removals go in their own PR, never inside a feature or fix.
+- **Treat a comment as a claim, not a fact.** Check it against the code before relying on it. If they disagree, work out which is right and fix the wrong one.
+- **Update or delete a comment in the same change as the code it describes.** A wrong comment is worse than none.
+- **Never commit commented-out code.** Git history keeps it.
+- Reasoning, evidence and sources: `docs/CODE-COMMENTS.md`.
+
 ### File References in Chat
 
 - **Always use workspace-relative paths**: e.g. `src/main/adapters/kiro/session.ts` or `[session.ts](src/main/adapters/kiro/session.ts)`.

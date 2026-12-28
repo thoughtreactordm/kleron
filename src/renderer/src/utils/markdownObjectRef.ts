@@ -1,23 +1,7 @@
-// ---------------------------------------------------------------------------
-// markdown-it object-reference plugin (spec-familiar-sidekick §4.7)
-// ---------------------------------------------------------------------------
-// Turns the things Familiar names in its text into icon chips: files, wiki
-// docs, kanban cards, artifacts, delegate jobs, runs, requests and tools.
-//
-// Two ways in:
-// - Auto-detected forms in prose and inline code: workspace-relative paths,
-//   `[[doc]]` wikilinks, board static ids (`WS31-12`, only for the board's
-//   real workstream tags), card and artifact ids the board and artifact store
-//   know, delegate job ids (`dlg-k3f9-3`) and tool names (`kleron_*`, `mcp__s__t`,
-//   and an agent's built-in tools in backticks).
-// - Explicit `kleron://<kind>/<target>` links for anything else or ambiguous.
-//   They render as chips and never navigate the window.
-//
-// Chips are plain spans carrying `data-ref-kind` / `data-ref-target`; the
-// surface showing them (FamiliarMarkdown.vue) delegates clicks and drags off
-// those attributes, as chat does for `.chat-file-ref`. What is "known" is
-// threaded through markdown-it's `env`, so rendering stays synchronous.
-// ---------------------------------------------------------------------------
+// Chips for files, wiki docs, cards, artifacts, delegate jobs, runs, requests and tools. Known ids
+// come through markdown-it's env, so rendering stays synchronous. Explicit links in the kleron
+// scheme render as chips and never navigate. FamiliarMarkdown.vue reads data-ref-kind and
+// data-ref-target.
 
 import type MarkdownIt from 'markdown-it'
 import type StateCore from 'markdown-it/lib/rules_core/state_core.mjs'
@@ -31,14 +15,14 @@ export type ObjectRefKind =
 
 /** One icon per kind; the attachment chips use the same ones. */
 export const OBJECT_REF_ICONS: Readonly<Record<ObjectRefKind, string>> = {
-  file: 'i-lucide-file',
-  doc: 'i-lucide-book-open',
-  card: 'i-lucide-square-kanban',
-  artifact: 'i-lucide-shapes',
-  delegate: 'i-lucide-bot',
-  run: 'i-lucide-play',
-  request: 'i-lucide-message-square',
-  tool: 'i-lucide-wrench'
+  file: 'i-tabler-file',
+  doc: 'i-tabler-book',
+  card: 'i-tabler-layout-kanban',
+  artifact: 'i-tabler-category',
+  delegate: 'i-tabler-robot',
+  run: 'i-tabler-player-play',
+  request: 'i-tabler-message',
+  tool: 'i-tabler-tool'
 }
 
 /** The kinds a `kleron://` link may name. Tools are detected, never linked. */
@@ -91,7 +75,6 @@ const EMPTY_INDEX: ObjectRefIndex = { tags: [], cards: new Map(), artifacts: new
  * they're ordinary English ("Read the spec").
  */
 export const BUILTIN_TOOLS: ReadonlySet<string> = new Set([
-  // Claude Code
   'Read',
   'Write',
   'Edit',
@@ -108,7 +91,6 @@ export const BUILTIN_TOOLS: ReadonlySet<string> = new Set([
   'TodoWrite',
   'Skill',
   'ToolSearch',
-  // Codex
   'apply_patch',
   'update_plan',
   'view_image'
@@ -216,13 +198,11 @@ export function parseKleronHref(href: string): ObjectRef | null {
   return path ? { kind, target: path, ...(line ? { line: parseInt(line[1], 10) } : {}) } : null
 }
 
-// ── Chip markup ────────────────────────────────────────────────────────────
-
 /** Nuxt UI's soft neutral badge, inline in a line of text. */
 const CHIP_CLASS =
   'familiar-ref inline-flex max-w-full items-center gap-1 rounded-sm bg-elevated px-1 align-middle text-[0.9em] leading-snug font-medium text-default ring ring-inset ring-accented'
 const CHIP_ACTIVE_CLASS =
-  'cursor-pointer hover:bg-accented/75 focus-visible:outline-2 focus-visible:outline-primary'
+  'cursor-pointer hover:bg-accented/75 focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-primary'
 const ICON_CLASS = 'iconify size-[1.1em] shrink-0 text-muted'
 const MONO_CLASS = 'font-mono text-[0.85em]'
 
@@ -341,8 +321,6 @@ function detectedLabel(
   }
   return { text: written, mono: true }
 }
-
-// ── The plugin ─────────────────────────────────────────────────────────────
 
 /**
  * Split each run of prose into text and `object_ref` tokens. A core rule, not

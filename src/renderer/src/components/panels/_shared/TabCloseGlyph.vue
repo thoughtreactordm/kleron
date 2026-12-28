@@ -6,7 +6,7 @@
     @click.stop="emit('close')"
   >
     <UIcon
-      name="i-lucide-x"
+      name="i-tabler-x"
       class="size-3"
     />
   </span>
@@ -14,11 +14,9 @@
 
 <script setup lang="ts">
 /**
- * The close "x" inside an in-panel tab (Editor, Terminal, Wiki, Markdown).
- * It sits inside the tab's own button, where a second control is invalid and
- * unreachable, so it is a mouse target only and stays out of the tab order and
- * the accessibility tree. The owning strip closes the focused tab on Delete
- * (see `tabIdFromTrigger` in panelTabs.ts).
+ * Close x in an in-panel tab (Editor, Terminal, Wiki, Markdown). Nested in the tab's own button,
+ * so it is a mouse target only, kept out of the tab order and the accessibility tree. The owning
+ * strip closes the focused tab on Delete (see `tabIdFromTrigger` in panelTabs.ts).
  */
 withDefaults(defineProps<{ title?: string }>(), { title: 'Close tab (Delete)' })
 

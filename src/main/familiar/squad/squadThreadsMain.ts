@@ -1,4 +1,5 @@
-// familiar/squad/squadThreadsMain.ts — the electron side of the Familiars' Hub
+// The electron side of the Hub threads: wires steers and thread tools to the running squad and
+// serves the renderer's thread store.
 import { recordDiagnostic } from '../../diagnostics/record'
 import { serializeError } from '@shared/diagnostics'
 import { app } from 'electron'
@@ -120,6 +121,10 @@ export function askWindow(
 }
 
 export function startThreads({ roster, host }: ThreadDeps): RunningThreads {
+  /**
+   * The Familiar a Hub job's chat starts a job for. Only once the brief's own turn is over: what
+   * follows is the owner talking in that chat, so the unattended run never starts work by itself.
+   */
   const hubJobStarter = (conversationId: string): Familiar => {
     const familiar = hubJobFamiliar(roster, conversationId)
     if (!familiar) throw new Error("This chat isn't a Familiar's thread or Hub job.")
@@ -269,7 +274,7 @@ export function installThreadIpc(get: () => ThreadDeps | null): void {
       input: {
         conversationId: string
         foldIds: string[]
-        summary: Omit<CreateMessageInput, 'sortOrder'>
+        summary: Omit<CreateMessageInput, 'before'>
       }
     ) => {
       const origin = getConversation(SCRATCH_PROJECT_KEY, input.conversationId)?.origin

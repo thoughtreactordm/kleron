@@ -6,8 +6,8 @@ import type { ToolGateCall, ToolGateVerdict } from '../../../../shared/permissio
 import { hardLineVerdict, type HardLines } from '../hardLines'
 import { parseDeleteTarget, parsePostTarget, postCommand } from '../squadAsks'
 
-// WS37-4: the four things that wait for you (spec-familiar-squad §6.2, R14),
-// on the same gate as the hard lines, read with the shell and git parsers.
+// The four things that wait for you, on the same gate as the hard lines, read with the shell and
+// git parsers.
 
 let tmp: string
 let wt: string
@@ -160,7 +160,7 @@ describe('delete', () => {
   it("hands back rm outside the worktree, and passes the job's own files and scratch", () => {
     const v = bash('rm -rf ../../../../elsewhere/build')
     expect(handedBack(v)).toBe('delete')
-    expect(v.reason).toMatch(/target "file \//)
+    expect(v.reason).toMatch(/target "file (\/|[A-Za-z]:\\)/)
     expect(shell('rm ~/notes.txt')).toBe('delete')
     expect(shell('rm -rf dist node_modules/.cache')).toBeNull()
     expect(shell(`rm -f ${path.join(scratch, 'out.log')}`)).toBeNull()
@@ -224,7 +224,7 @@ describe('ask targets', () => {
     })
     expect(parseDeleteTarget('card 01M808')).toEqual({ kind: 'card', id: '01M808' })
     expect(parseDeleteTarget('doc spec-old.md')).toEqual({ kind: 'doc', name: 'spec-old' })
-    expect(parseDeleteTarget('file /tmp/x')).toEqual({ kind: 'file', path: '/tmp/x' })
+    expect(parseDeleteTarget('file /tmp/x')).toEqual({ kind: 'file', path: path.resolve('/tmp/x') })
     expect(parseDeleteTarget('file build')).toHaveProperty('error')
     expect(parseDeleteTarget('the old branch')).toHaveProperty('error')
     expect(parseDeleteTarget('branch --force')).toHaveProperty('error')

@@ -3,19 +3,15 @@
     v-model:open="open"
     :ui="{ content: 'w-96' }"
   >
-    <!--
-      The strip is the control. Eleven swatches say more about a ramp than any
-      label could, and they are the affordance as well as the readout — there is
-      no separate Edit button to find. Colours come from the resolved values at
-      runtime; nothing here names one.
-    -->
+    <!-- The strip is the control: there is no separate Edit button. Colours come from the resolved
+         values at runtime; nothing here names one. -->
     <UTooltip :text="summary">
       <UButton
         color="neutral"
         variant="outline"
         size="xs"
         :disabled="disabled"
-        trailing-icon="i-lucide-chevron-down"
+        trailing-icon="i-tabler-chevron-down"
         class="min-w-0 flex-1"
         :aria-label="`Edit the ${descriptor.label} ramp, ${summary}`"
       >
@@ -167,23 +163,9 @@ import {
 } from '@shared/theme'
 
 /**
- * A colour role, and the three ways to author one.
- *
- * A role is eleven colours, and asking for eleven is absurd for the user who
- * wants a different accent — so the surface here is one seed, and the other two
- * modes live behind Advanced. That ordering is the decision: the default public
- * API stays one colour per role while full control stays reachable, rather than
- * the editor being small because it cannot do the thing.
- *
- * The mode is *read back* from the ramp with `describeRamp` rather than stored
- * beside it, which is why this opens on whatever the user last used instead
- * of always on `custom`. A ramp that exactly matches Tailwind's `violet` is a
- * palette ramp whether or not anyone recorded that it was.
- *
- * Switching mode commits nothing on its own. Moving from a seed to eleven hand
- * steps shows the eleven the seed produced, unchanged, and waits — a control
- * that rewrote the theme because a radio button moved would make trying the
- * other modes a destructive act.
+ * A role is one seed by default; the other two modes sit behind Advanced, so the default API stays
+ * one colour per role while full control stays reachable. Switching mode commits nothing until the
+ * user edits.
  */
 const props = defineProps<{
   descriptor: TokenDescriptor
@@ -223,12 +205,8 @@ const paletteItems = computed(() =>
 const palette = computed(() => (props.spec.mode === 'palette' ? props.spec.palette : undefined))
 
 /**
- * What the seed field shows.
- *
- * A ramp authored any other way still has a 500, and that is the step a seed
- * *is* — so the field opens on the colour the role already reads as rather than
- * on empty, and a user who switches to seed mode sees where they are
- * starting from.
+ * The seed field opens on the colour the role already reads as, not on empty, so switching to seed
+ * mode shows where the user starts. A non-seed ramp still has a 500 step, which is the seed.
  */
 const seed = computed(() => (props.spec.mode === 'seed' ? props.spec.seed : props.steps[SEED_STEP]))
 

@@ -1,4 +1,5 @@
-// =============================================================================
+// Pure builders for the renderer's structured reports: no DOM, Vue or IPC, so they test without
+// a browser. `install.ts` wires them to real events.
 import { serializeError, truncateText, type DiagReport } from '@shared/diagnostics'
 
 export interface DiagContext {
@@ -80,6 +81,11 @@ export function rejectionReport(reason: unknown, ctx: DiagContext): DiagReport {
 const BENIGN_MESSAGE =
   /ResizeObserver loop (completed with undelivered notifications|limit exceeded)/
 
+/**
+ * True for failures that should not toast: aborted or cancelled fetches (`AbortError`) and the
+ * ResizeObserver loop notices. A window `error` event for the latter carries no Error, only
+ * `message`, so that is checked too.
+ */
 export function isBenignError(err: unknown, message?: string): boolean {
   const error = serializeError(err)
   if (error.name === 'AbortError') return true
@@ -108,6 +114,10 @@ export function uncaughtErrorToast(err: unknown, fallback?: string): ErrorToastC
   return { title: 'Unexpected error', description: clip(errorSummary(err, fallback)) }
 }
 
+/**
+ * A Vue component error. Production builds pass `info` as an error-reference URL rather than the
+ * hook name, which tells the user nothing, so it is dropped.
+ */
 export function vueErrorToast(
   err: unknown,
   info: string,
@@ -231,6 +241,10 @@ export interface AutoReloadDecision {
   nextCount: number
 }
 
+/**
+ * Only an HMR update may reload: a broken mount means the code itself is broken, and reloading
+ * would loop. Capped at `maxReloads` in a row, reset by a healthy probe.
+ */
 export function decideAutoReload(
   reason: string,
   level: DiagReport['level'],
@@ -345,6 +359,10 @@ export interface LongFrameParts {
   scripts: Array<{ what: string; ms: number }>
 }
 
+/**
+ * Unlike long tasks, these frames include the rendering work at the end and split script time
+ * from style and layout, so lag that Vue render timing can't see is attributed.
+ */
 export function longFrameReport(
   samples: ReadonlyArray<LongTaskSample & { parts: LongFrameParts }>,
   context: Record<string, unknown>,

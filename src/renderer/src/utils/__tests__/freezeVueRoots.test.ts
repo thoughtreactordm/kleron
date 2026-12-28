@@ -11,10 +11,9 @@ import {
 } from 'vue'
 import { freezeVueRoots } from '../freezeVueRoots'
 
-// WS35-12: a hidden warm grid's panels are frozen so they don't re-render
-// against another space's store state. The node test env has no DOM, so the
-// components render through a minimal in-memory renderer; it sets
-// `container._vnode` exactly as runtime-dom's does.
+// A hidden warm grid's panels are frozen so they don't re-render against another space's store
+// state. The node test env has no DOM, so the components render through a minimal in-memory
+// renderer; it sets container._vnode exactly as runtime-dom's does.
 
 interface FakeNode {
   tag: string

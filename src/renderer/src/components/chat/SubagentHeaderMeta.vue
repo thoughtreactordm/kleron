@@ -1,7 +1,7 @@
 <template>
   <div class="flex min-w-0 flex-wrap items-center gap-2">
     <UIcon
-      name="i-lucide-bot"
+      name="i-tabler-robot"
       class="size-4 shrink-0 text-primary"
       :class="wrapTitle && 'mt-1 self-start'"
     />
@@ -25,14 +25,13 @@
       size="sm"
       variant="subtle"
       color="neutral"
-      class="font-mono"
     />
     <UBadge
       :label="statusLabel"
       :color="statusColor"
       size="sm"
       variant="subtle"
-      :leading-icon="isRunning ? 'i-lucide-loader-circle' : undefined"
+      :leading-icon="isRunning ? 'i-tabler-loader-2' : undefined"
       :ui="isRunning ? { leadingIcon: 'animate-spin' } : undefined"
     />
     <span
@@ -47,17 +46,9 @@
 import type { SUBAGENT_STATUS_COLORS } from '@renderer/composables/useSubagentStatus'
 
 /**
- * One subagent's identity line — icon, title, role/model badges, status pill
- * and duration. Shared by SubagentModal and ChatSubagentDrawer, which present
- * the same subagent in two different containers.
- *
- * ChatSubagentCard deliberately does NOT use this: its header splits the same
- * values across two flex groups either side of a collapse chevron, so folding
- * it in here would need enough slots to cost more than it saves.
- *
- * Values come from `useSubagentStatus` — pass them straight through rather
- * than calling it again here, so the caller keeps ownership of the live clock
- * (which only ticks while its own container is visible).
+ * Shared by SubagentModal and ChatSubagentDrawer. ChatSubagentCard doesn't use it: its header
+ * splits these values around a collapse chevron. Pass the caller's `useSubagentStatus` values in;
+ * don't call it again here, so the caller keeps the live clock, which ticks only while visible.
  */
 defineProps<{
   title: string

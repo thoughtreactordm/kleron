@@ -3,14 +3,9 @@ import { isReactive } from 'vue'
 import { setupHarness, streamTerminal, type ApiMock } from './_harness'
 import { useChatStore, type QueuedChatMessage } from '../chat'
 
-// ---------------------------------------------------------------------------
-// Message queue (WS10-4) + push semantics (WS10-6).
-//
-// The store owns the queue data and the two invariants that protect it: a
-// manual Stop must not be undone by the backlog firing, and two Chat panels
-// bound to one conversation must not drain it concurrently. Dispatch itself
-// lives in the composer and is not covered here.
-// ---------------------------------------------------------------------------
+// The store owns the message queue data and two invariants: a manual Stop must not be undone by
+// the backlog firing, and two Chat panels bound to one conversation must not drain it
+// concurrently. Dispatch lives in the composer and is not covered here.
 
 function queued(id: string, text: string): QueuedChatMessage {
   return {
@@ -30,6 +25,15 @@ describe('chat store — message queue', () => {
     h = setupHarness()
     chat = useChatStore()
     chat.currentConversationId = 'conv-1'
+  })
+
+  it('keeps queued Codex work paused after an uncertain turn', () => {
+    const term = streamTerminal('conv-1')
+    chat.startAgentMessage(term, 'Codex', undefined, '', 'openai')
+    chat.enqueueMessage('conv-1', queued('a', 'next'))
+    chat.completeAgentMessage(term, true, 'error')
+    expect(chat.isQueuePaused('conv-1')).toBe(true)
+    expect(chat.getQueueFor('conv-1').map((m) => m.id)).toEqual(['a'])
   })
 
   it('queues per conversation and drains FIFO', () => {
@@ -59,10 +63,9 @@ describe('chat store — message queue', () => {
   })
 
   it('hands back plain objects, not reactive proxies, so image blocks survive IPC', () => {
-    // A queued message with an image sat in the reactive queue; the item that
-    // comes back out must be cloneable by ipcRenderer.invoke. A text-only
-    // message would pass even against the old code (strings clone fine) — the
-    // object-valued field is the whole test.
+    // A queued message with an image sat in the reactive queue; the item that comes back out must
+    // be cloneable by ipcRenderer.invoke. A text-only message would pass even against the old
+    // code, so the object-valued field is the whole test.
     const withImage = (id: string): QueuedChatMessage => ({
       ...queued(id, 'look at this'),
       imageBlocks: [

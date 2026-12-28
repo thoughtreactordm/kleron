@@ -1,12 +1,7 @@
-// Typed event bus for cross-store notifications (WS47-6, spec-codebase-hardening B5).
-//
-// A store lower in the import graph tells a higher one something happened
-// without importing it, which would close a value cycle (`npm run audit:cycles`).
-// Use it for notifications only: a query that needs an answer belongs in a
-// store lower down (see `stores/chat/routing.ts`).
-//
-// Listeners are kept per Pinia instance. Stores register in their setup, so a
-// test that installs a fresh Pinia never hears an earlier test's stores.
+// Typed event bus for cross-store notifications: a lower store announces without importing a
+// higher one, which would close a value cycle. Queries belong in a lower store (see
+// `stores/chat/routing.ts`). Listeners are per Pinia instance, so a new Pinia never hears earlier
+// stores.
 
 import { getActivePinia, type Pinia } from 'pinia'
 import type { BackgroundTask, SubagentStep } from '@shared/streamEvents'

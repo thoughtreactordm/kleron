@@ -1,6 +1,5 @@
-// =============================================================================
-import { recordDiagnostic } from '../diagnostics/record'
-import { serializeError, createRepeatCollapser } from '@shared/diagnostics'
+import { createDropRecorder, recordDiagnostic } from '../diagnostics/record'
+import { serializeError } from '@shared/diagnostics'
 import { isMac, isPrimaryModifier, isWindows } from '@shared/platform'
 import { COMMAND_SHORTCUT_MAP } from '@shared/commands'
 import { getDefaultShortcut, shortcutToAccelerator } from '@shared/shortcuts'
@@ -23,34 +22,26 @@ import { getPreviewSessionManager } from '../preview/PreviewSessionManager'
 import { closeAllPopoutWindows } from './PopoutWindowManager'
 import { setMainWindow } from './mainWindowRef'
 import { shouldReloadAppAfterFailedLoad } from './failedLoad'
-import { currentWindowChrome, titleBarOverlayOptions } from './windowTheme'
+import {
+  currentWindowChrome,
+  MAIN_TITLEBAR_OVERLAY_HEIGHT,
+  markSeeThrough,
+  seeThroughWindowOptions,
+  titleBarOverlayOptions
+} from './windowTheme'
 import { installAppZoom } from './appZoom'
 import { forwardEditContextMenu } from './editContextMenu'
 import { devRendererUrl } from './rendererUrl'
 import { decideWindowNavigation } from './permissionPolicy'
 import { guardedQuit, mayClose, resetCloseGuard } from './closeGuard'
 
-const windowDrops = createRepeatCollapser(60_000)
-function windowDrop(context: string, err?: unknown, data?: Record<string, unknown>): void {
-  const { report, repeats } = windowDrops(context, Date.now())
-  if (!report) return
-  recordDiagnostic({
-    level: 'debug',
-    tag: 'window:probe',
-    msg: 'a best-effort probe failed; using the fallback',
-    data: {
-      context,
-      ...data,
-      ...(repeats ? { repeats } : {}),
-      ...(err !== undefined ? { error: serializeError(err) } : {})
-    }
-  })
-}
+const windowDrop = createDropRecorder('window:probe')
 
 const resourcesDir = app.isPackaged
   ? process.resourcesPath
   : path.join(__dirname, '../../resources')
 
+// Windows decodes this synchronously during both window creation and show.
 const icon = path.join(resourcesDir, isWindows() ? 'icons/256x256.png' : 'icon.png')
 
 export const appIconPath = icon
@@ -73,6 +64,7 @@ let hooks: WindowLifecycleHooks | null = null
 export function installWindowLifecycle(next: WindowLifecycleHooks): void {
   hooks = next
 
+  // Every quit closes the window on the way out; those closes must not hide it.
   app.on('before-quit', () => {
     appQuitting = true
   })
@@ -136,6 +128,7 @@ function spacesNativeMenu(model: SpacesMenuModel): MenuItemConstructorOptions {
     submenu: model.sections.flatMap((section, i): MenuItemConstructorOptions[] => [
       ...(i > 0 ? [{ type: 'separator' as const }] : []),
 
+      // A disabled item as the heading: `type: 'header'` needs macOS 14
       ...(section.label ? [{ label: section.label, enabled: false }] : []),
       ...section.items
         .filter((item) => isSpacesMenuAction(item.action))
@@ -181,6 +174,8 @@ export function setupApplicationMenu(): void {
       ...section
         .filter((item) => !item.dynamic)
         .map((item): Electron.MenuItemConstructorOptions =>
+          // Edit roles keep the native accelerators and focused-field behavior; without them macOS text
+          // fields lose Cmd+C/V/Z entirely.
           item.role
             ? { label: item.label, role: item.role }
             : {
@@ -210,11 +205,14 @@ export function setupApplicationMenu(): void {
   Menu.setApplicationMenu(Menu.buildFromTemplate([macAppMenu, ...schemaMenus]))
 }
 
-const TRAFFIC_LIGHTS = { x: 52, y: 19 }
+// Clears the 40px logo button (x=12..52 in the 64px cell) with an 8px gap.
+const TRAFFIC_LIGHTS = { x: 60, y: 19 }
 
 export function createWindow(opts: { hidden?: boolean } = {}): void {
   resetCloseGuard()
   const chrome = currentWindowChrome()
+  const seeThrough = seeThroughWindowOptions()
+  const isSeeThrough = Boolean(seeThrough.backgroundColor)
   mainWindow = new BrowserWindow({
     width: 1440,
     height: 920,
@@ -222,11 +220,17 @@ export function createWindow(opts: { hidden?: boolean } = {}): void {
     title: 'Kleron',
     backgroundColor: chrome.background,
     titleBarStyle: 'hidden',
-    titleBarOverlay: titleBarOverlayOptions(chrome),
-
+    titleBarOverlay: titleBarOverlayOptions(
+      chrome,
+      MAIN_TITLEBAR_OVERLAY_HEIGHT,
+      process.env,
+      process.platform,
+      isSeeThrough
+    ),
     ...(isMac() ? { trafficLightPosition: TRAFFIC_LIGHTS } : {}),
     autoHideMenuBar: true,
     ...(!isMac() ? { icon } : {}),
+    ...seeThrough,
     webPreferences: {
       preload: path.join(__dirname, '../preload/index.js'),
       sandbox: true,
@@ -235,6 +239,7 @@ export function createWindow(opts: { hidden?: boolean } = {}): void {
     }
   })
   setMainWindow(mainWindow)
+  markSeeThrough(mainWindow, seeThrough)
 
   mainWindow.on('ready-to-show', () => {
     if (!isMac()) {
@@ -259,6 +264,9 @@ export function createWindow(opts: { hidden?: boolean } = {}): void {
 
     closeAllPopoutWindows()
 
+    // Stop previews first: an attached CDP debugger can keep the main process alive past window
+    // close and hang Electron. stopAll()'s work is synchronous in practice, so it finishes before
+    // this handler returns.
     getPreviewSessionManager()
       .stopAll()
       .catch((err) => {
@@ -270,6 +278,7 @@ export function createWindow(opts: { hidden?: boolean } = {}): void {
         })
       })
 
+    // Covers every session kind, not only Claude's, so none leaks for the life of the main process.
     agentSessionService.stopAll()
 
     for (const term of Array.from(ptyRegistry.values())) {
@@ -305,6 +314,8 @@ export function createWindow(opts: { hidden?: boolean } = {}): void {
     if (decision === 'open-external') void shell.openExternal(new URL(url).toString())
   })
 
+  // Chromium's built-in Ctrl/Cmd+W closes the whole window mid-session and causes a crash dialog,
+  // so forward it as a close-tab action.
   mainWindow.webContents.on('before-input-event', (event, input) => {
     if (input.type === 'keyDown') {
       const hasOnlyPrimary =
@@ -321,6 +332,8 @@ export function createWindow(opts: { hidden?: boolean } = {}): void {
         mainWindow?.webContents.toggleDevTools()
       }
 
+      // Intercepted so the key never reaches Chromium's zoom roles: Electron's default menu on Windows
+      // and Linux would zoom the focused webContents without the setting knowing.
       if (isPrimaryModifier(input) && !input.alt) {
         const action = appZoomActionFromCode(input.code)
         if (action) {
@@ -343,6 +356,8 @@ export function createWindow(opts: { hidden?: boolean } = {}): void {
     const indexPath = path.join(__dirname, '../renderer/index.html')
     mainWindow.loadFile(indexPath)
 
+    // A failed load of any other file: URL would leave Chromium's blank error page up for good (a
+    // grey window); send the window back to the app.
     mainWindow.webContents.on('did-fail-load', (_e, code, description, url, isMainFrame) => {
       if (!shouldReloadAppAfterFailedLoad(url, code, isMainFrame, indexPath)) return
       recordDiagnostic({
@@ -356,12 +371,21 @@ export function createWindow(opts: { hidden?: boolean } = {}): void {
   }
 }
 
+/**
+ * A template image, so the system tints it and only alpha counts. Use the bare logo mark: the
+ * app icon's opaque tile would become a solid blob.
+ */
 function menuBarIcon(): NativeImage {
   const image = nativeImage.createFromPath(path.join(resourcesDir, 'trayTemplate.png'))
   image.setTemplateImage(true)
   return image
 }
 
+/**
+ * Linux/Windows tray icon, downscaled from the full-size app icon. Electron 45's Linux
+ * StatusNotifier export can crash on oversized images; trays draw at 16–32px, so 64px leaves
+ * HiDPI headroom.
+ */
 function trayIcon(): NativeImage {
   return nativeImage.createFromPath(icon).resize({ width: 64, height: 64, quality: 'best' })
 }
@@ -387,6 +411,9 @@ export function refreshTray(): void {
     { label: 'Quit', click: () => guardedQuit(mainWindow) }
   ]
 
+  // Every settings change lands here, and on Linux each set re-exports the whole menu over D-Bus.
+  // Skip it when nothing visible changed; the click handlers read live state, so the old menu
+  // still acts correctly.
   const shape = (items: MenuItemConstructorOptions[]): unknown[] =>
     items.map(({ label, type, enabled, submenu }) => [
       label,
@@ -402,6 +429,10 @@ export function refreshTray(): void {
   tray.setContextMenu(Menu.buildFromTemplate(template))
 }
 
+/**
+ * Show `count` waiting items on the tray and the app badge. Linux trays have no badge, so the
+ * tooltip carries it there; 0 clears both.
+ */
 export function setTrayBadge(count: number): void {
   trayBadge = Math.max(0, count)
   app.setBadgeCount(trayBadge)

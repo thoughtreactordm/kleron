@@ -1,3 +1,4 @@
+import { useCapabilitiesStore } from '../../stores/capabilities'
 import { afterEach, describe, expect, it } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
 
@@ -14,6 +15,18 @@ import { resolveEffectiveEffort } from '@shared/agents/chatBounds'
 import type { AgentConfig } from '@renderer/types'
 
 describe('useAgentConfig', () => {
+  it('uses discovered Codex effort levels while retaining persisted IDs', () => {
+    setActivePinia(createPinia())
+    const { agents, availableAgents } = useAgentConfig()
+    useCapabilitiesStore().codexModels = [
+      { model: 'new', label: 'New', efforts: ['low'], default: true }
+    ]
+    expect(agents.value.some((a) => a.id === 'codex-gpt-5.5')).toBe(true)
+    expect(availableAgents.value.filter((a) => a.brand === 'openai')).toMatchObject([
+      { id: 'codex-new', validEfforts: ['low'] }
+    ])
+  })
+
   it('registers the complete GPT 5.6 family for Codex', () => {
     setActivePinia(createPinia())
 
@@ -98,9 +111,22 @@ describe('usesStreamSession', () => {
   })
 
   it('follows chat.codexMultiTurn for resume-exec adapters', () => {
-    const codex = agent({ brand: 'openai' })
-    expect(usesStreamSession(codex, settingsWith('chat.codexMultiTurn'))).toBe(true)
-    expect(usesStreamSession(codex, settingsWith())).toBe(false)
+    const cursor = agent({ brand: 'cursor' })
+    expect(usesStreamSession(cursor, settingsWith('chat.codexMultiTurn'))).toBe(true)
+    expect(usesStreamSession(cursor, settingsWith())).toBe(false)
+  })
+
+  it('always runs Codex on App Server as a session, whatever chat.codexMultiTurn says', () => {
+    const base = adapterOf(agent({ brand: 'openai' }))!
+    const appServer = {
+      ...base,
+      capabilities: { ...base.capabilities, multiTurn: 'stream-session' as const }
+    }
+    expect(usesStreamSession(agent({ brand: 'openai', adapter: appServer }), settingsWith())).toBe(
+      true
+    )
+    // Claude's stream-session adapter still follows its own switch.
+    expect(usesStreamSession(agent({ brand: 'claude' }), settingsWith())).toBe(false)
   })
 
   it('builds the provisional Antigravity agent like a discovered one', () => {
@@ -128,19 +154,19 @@ describe('usesStreamSession', () => {
       const gemini = getAgentById('antigravity:gemini-3.8-flash-high')
       const opus = getAgentById('antigravity:claude-opus-5-5-high')
       const gptOss = getAgentById('antigravity:gpt-oss-120b-medium')
-      // One brand (the picker's Google group) for all three...
+      // One brand for all three: the picker's Google group.
       expect([gemini, opus, gptOss].map((a) => a?.brand)).toEqual([
         'antigravity',
         'antigravity',
         'antigravity'
       ])
-      // ...the Google glyph on each, since chat and other surfaces show the group...
+      // Each gets the Google glyph, since chat and other surfaces show the group.
       expect([gemini, opus, gptOss].map((a) => a?.icon)).toEqual([
         'simple-icons:google',
         'simple-icons:google',
         'simple-icons:google'
       ])
-      // ...and the vendor rides along so pickers can draw its glyph with a Google badge.
+      // The vendor rides along so pickers can draw its glyph with a Google badge.
       expect([gemini, opus, gptOss].map((a) => a?.vendor)).toEqual([
         'Google',
         'Anthropic',
@@ -234,7 +260,7 @@ describe('Kiro catalog agents', () => {
     expect(auto.validEfforts).toBeUndefined()
     expect(opus.supportsEffort).toBe(true)
     expect(opus.validEfforts).toEqual(['low', 'medium', 'high'])
-    // The WS24-9 ceiling clamps to the model's own levels.
+    // The ceiling clamps to the model's own levels.
     expect(resolveEffectiveEffort(opus, 'high', { ceiling: 'medium', pickerShown: true })).toBe(
       'medium'
     )

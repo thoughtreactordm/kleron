@@ -1,26 +1,18 @@
-// HttpAgenticSession — the in-process agentic runtime for HTTP chat providers
-// (Ollama, OpenRouter, Kimi). Unlike Claude/Codex/Cursor, these providers have
-// no CLI process to inject Kleron's MCP server into, so the loop lives HERE in
-// main: we own request shaping, streaming, the (future) tool loop, abort, and
-// StreamEvent emission. See [[kra-runtime-design]] Q1/Q4/Q6.
-//
-// The session is a sibling of CodexExecSession: it presents the SAME
-// AgentSessionImpl surface so AgentSessionService routes to it transparently.
-// Multi-turn is `prompt-replay` — the full message history is replayed on each
-// turn (these endpoints are stateless), so there is no server-side resume id.
-//
-// KEY CALL — no text parser. We synthesize StreamEvents directly at the source
-// (exactly like KleronMcpService.emit), broadcasting `parser:event` with
-// `agentId = stream:<convId>`, so every existing rich-UI card lights up
-// unchanged and StreamParserService.attach()'s parser dispatch is bypassed.
+// In-process agent loop for HTTP chat providers, which have no CLI to inject MCP into. Endpoints
+// are stateless, so each turn replays the stored chat, and compaction.ts keeps it in the window.
+// Events are synthesized and sent as parser:event, bypassing StreamParserService's parser
+// dispatch.
 
 import { randomUUID } from 'node:crypto'
 import { settingsService } from '../../services/SettingsService'
+import { recordSessionStop } from '../../services/sessionStop'
+import type { SessionStopReason } from '@shared/sessionStop'
 import { secretsReady } from '../../services/secretsHost'
 import { resolveAgentCwd } from '../../util/resolveCwd'
 import { SessionRegistry, type IdleTimer, type SessionEntryBase } from '../sessionLifecycle'
 import { broadcast, queueBroadcast } from '../../services/windowBroadcast'
 import { kleronMcpInteractionBroker } from '../../services/KleronMcpInteractionBroker'
+import { checkBlockedShellCommand } from '../../services/checks/shellCheckGuard'
 import {
   gatedRunDecision,
   requestKleronDecision,
@@ -41,6 +33,7 @@ import { isToolRejection } from './providerErrors'
 import { resolveProvider } from './providers/resolve'
 import { buildToolCatalog } from './tools/catalog'
 import { sessionSteer } from '../../kleron-tools/modeSteer'
+import { getAdditionalWorkspaceDirs } from '../../services/projectState'
 import { ollamaKeepAliveValue } from '../../../shared/ollama'
 import type { ResolvedOllamaRuntime } from '../../../shared/ollamaRuntime'
 import { ollamaRuntimeFor } from '../../services/ollamaRuntime'
@@ -55,6 +48,7 @@ import {
   dispatchKleronTool,
   exposesKleronTool,
   getKleronTool,
+  isConversationPeekable,
   isKleronTool,
   kleronToolGateInput,
   toolRoot,
@@ -63,6 +57,30 @@ import {
 } from '../../kleron-tools'
 import type { HttpProvider } from './providers/types'
 import { closeOpenToolCalls, flattenToolHistory, type ChatMessage, type ToolCall } from './request'
+import {
+  calibrateCharsPerToken,
+  estimateHistoryTokens,
+  hydrateHistory,
+  isCheckpointMessage,
+  planCheckpoint,
+  replaceCheckpointSummary,
+  replayView,
+  requestChars,
+  runCheckpoint,
+  type TokenBudget
+} from './compaction'
+import {
+  editCheckpoint,
+  latestCheckpointId,
+  loadForResume,
+  recordCheckpoint,
+  saveCheckpoint,
+  summarizeCheckpoint,
+  type UserTurnRef
+} from './checkpointStore'
+import { CHARS_PER_TOKEN } from '../../../shared/chatTranscript'
+import { formatHandoffMessage } from '../../services/chatHandoffFormat'
+import type { CompactionTrigger } from '../../../shared/streamEvents'
 import type { PermissionDecision } from '../../services/ClaudeStreamSession'
 import type { ToolGate } from '../../../shared/permissions'
 import type { MarkerDirective } from '../../../shared/adapters/markerGrammar'
@@ -74,9 +92,9 @@ interface HttpSessionEntry extends SessionEntryBase {
   cwd: string
   /** The PM root the session's Kleron tools are bound to; unset → the open project. */
   projectRoot: string | undefined
-  /** The chat's own space, pinned at start (WS35-9; see `KleronToolContext.spaceRoot`). */
+  /** The chat's own space, pinned at start; see `KleronToolContext.spaceRoot`. */
   spaceRoot: string | undefined
-  /** A Hub-scope chat (spec-hub H30; see `KleronToolContext.hub`). */
+  /** A Hub-scope chat; see `KleronToolContext.hub`. */
   hub: boolean
   brand: AgentBrand
   model: string
@@ -85,9 +103,9 @@ interface HttpSessionEntry extends SessionEntryBase {
   capabilities: AdapterCapabilities
   /** Gate for the shared Kleron MCP tools, or null when `agents.mcp.enabled` is off. */
   kleronGate: KleronToolGateInput | null
-  /** Decides every tool call before it runs (a Familiar run, WS31-9). Replaces the permission card. */
+  /** Decides every tool call before it runs (a Familiar run). Replaces the permission card. */
   toolGate: ToolGate | undefined
-  /** Replayed in full on each turn (prompt-replay multi-turn strategy). */
+  /** Replayed on each turn (prompt-replay), pruned and checkpointed by compaction.ts. */
   history: ChatMessage[]
   /** The in-flight turn's controller, or null between turns. */
   abort: AbortController | null
@@ -117,6 +135,24 @@ interface HttpSessionEntry extends SessionEntryBase {
   contextLength?: number
   /** The chat's effort, kept only when the model's catalog lists it (gateways only). */
   reasoningEffort?: ReasoningEffort
+  /**
+   * The history's genuine user turns (not tool images, marker results or steers) and where each is
+   * stored: checkpoints fold whole turns and point at stored message ids.
+   */
+  userTurns: WeakMap<ChatMessage, UserTurnRef>
+  /** Characters per token, calibrated from the last prompt size the provider reported. */
+  charsPerToken: number
+  /** Characters the last request carried, for that calibration. */
+  lastSentChars: number
+  /** Characters of the tool catalog every request carries. */
+  overheadChars: number
+}
+
+/** The compaction settings, read fresh per turn. */
+interface CompactionSettings {
+  enabled: boolean
+  triggerRatio: number
+  keepToolTurns: number
 }
 
 function slog(event: string, conversationId: string, meta?: Record<string, unknown>): void {
@@ -175,7 +211,7 @@ export class HttpAgenticSession {
     const cwd = resolveAgentCwd(opts.cwd)
     const terminalId = makeTerminalId(conversationId)
 
-    if (this.sessions.has(conversationId)) this.stop(conversationId)
+    if (this.sessions.has(conversationId)) this.stop(conversationId, 'superseded')
 
     // Ollama has a settings default; remote HTTP brands require an explicit
     // model from the picker (their catalogs are large and key-gated).
@@ -211,6 +247,13 @@ export class HttpAgenticSession {
     const resumeId = opts.toolGate ? opts.resumeSessionId : undefined
     const kept = resumeId ? this.kept.get(resumeId) : undefined
     if (resumeId) this.kept.delete(resumeId)
+    // A chat replays its stored talk (from the latest checkpoint on), so a
+    // restart, idle timeout or model switch picks up where it left off.
+    const hydrated = opts.toolGate ? null : this.hydrate(conversationId)
+    const userTurns = new WeakMap<ChatMessage, UserTurnRef>()
+    for (const [msg, messageId] of hydrated?.userTurnIds ?? []) {
+      userTurns.set(msg, { messageId, sentAt: 0 })
+    }
 
     const entry: HttpSessionEntry = {
       conversationId,
@@ -226,7 +269,7 @@ export class HttpAgenticSession {
       capabilities,
       kleronGate,
       toolGate: opts.toolGate,
-      history: kept ?? [],
+      history: kept ?? hydrated?.messages ?? [],
       abort: null,
       dead: false,
       idle: this.idleTimerFor(conversationId, terminalId),
@@ -235,12 +278,16 @@ export class HttpAgenticSession {
       turnTotals: { inputTokens: 0, outputTokens: 0 },
       steers: [],
       ...(opts.toolGate && { sessionId: kept ? resumeId : `http-${randomUUID()}` }),
-      lostResume: !!resumeId && !kept,
+      lostResume: (!!resumeId && !kept) || hydrated === undefined,
       ...(numCtx && { numCtx }),
       markerCallSeq: 0,
       permissionMode: 'default',
       contextLength,
-      ...(reasoningEffort && { reasoningEffort })
+      ...(reasoningEffort && { reasoningEffort }),
+      userTurns,
+      charsPerToken: CHARS_PER_TOKEN,
+      lastSentChars: 0,
+      overheadChars: 0
     }
     // A resumed history already opens with a system prompt; this replaces it.
     this.refreshKleronGate(entry)
@@ -251,17 +298,36 @@ export class HttpAgenticSession {
       brand,
       model,
       ...(reasoningEffort && { effort: reasoningEffort }),
-      ...(resumeId && { resumed: !!kept })
+      ...(resumeId && { resumed: !!kept }),
+      ...(hydrated && { hydratedMessages: hydrated.messages.length })
     })
     return terminalId
   }
 
   /**
-   * Check a gated (Familiar) run's model, and return its Ollama `num_ctx`.
-   * The gate and Familiar's own tools ride native tool calls, so a model on
-   * the marker grammar can't run; nor can one whose known window is under
-   * FAMILIAR_MIN_CONTEXT_TOKENS. Ollama's window is ours to set: a run gets at
-   * least that much, or the setting when it is larger.
+   * The chat's stored talk as a history, or null when it has none. Undefined when it couldn't be
+   * read: the session starts empty and reports `lostResume`, so the renderer replays the thread
+   * into the first prompt.
+   */
+  private hydrate(conversationId: string): ReturnType<typeof hydrateHistory> | null | undefined {
+    try {
+      const loaded = loadForResume(conversationId)
+      if (!loaded || loaded.stored.length === 0) return null
+      return hydrateHistory(loaded.stored, loaded.checkpoint, {
+        formatAssistantMessage: formatHandoffMessage
+      })
+    } catch (err) {
+      console.warn(
+        `[HttpAgenticSession] ${JSON.stringify({ event: 'hydrate-failed', conversationId, error: String(err) })}`
+      )
+      return undefined
+    }
+  }
+
+  /**
+   * A gated (Familiar) run rides native tool calls, so a marker-grammar model can't run it, nor
+   * can one whose known window is under FAMILIAR_MIN_CONTEXT_TOKENS. Ollama's num_ctx for the run
+   * is at least that minimum, or the setting when it is larger.
    */
   private gatedRunContext(
     brand: AgentBrand,
@@ -301,7 +367,8 @@ export class HttpAgenticSession {
           hub,
           cwd,
           conversationId,
-          root
+          root,
+          chatPeekable: isConversationPeekable({ conversationId, hub, root })
         })
       : null
   }
@@ -326,10 +393,9 @@ export class HttpAgenticSession {
   }
 
   /**
-   * Context window (Ollama `num_ctx`). The default model window is small enough
-   * that the tool catalog + system prompt + a few turns overflow it, so we set a
-   * roomier one here; the native Ollama provider applies it (the `/v1` shim could
-   * not). Undefined falls back to the model default.
+   * Ollama `num_ctx`. The model's default window overflows with the tool catalog, system prompt
+   * and a few turns, so a roomier one is set here. Only the native Ollama provider applies it (the
+   * `/v1` shim could not). Undefined falls back to the model default.
    */
   private contextWindow(): number | undefined {
     try {
@@ -367,20 +433,17 @@ export class HttpAgenticSession {
   }
 
   /**
-   * The session's system prompt. Unlike the CLI brands (whose harness owns this),
-   * the http loop sends none by default. The guardrails here matter most for the
-   * smaller local models this loop targets: handed a large tool menu, they tend to
-   * confabulate multi-step workflows (e.g. "make a card" → inventing a wiki
-   * dashboard). So we steer them to do exactly what's asked with the single most
-   * direct tool, and to route genuine ambiguity through the structured
-   * `kleron_ask_user` card (when exposed) rather than free-text prose, which the
-   * renderer no longer scrapes for HTTP-agentic brands.
+   * Unlike CLI brands, the http loop sends no system prompt by default. Small local models given a
+   * big tool menu invent multi-step workflows, so this steers them to the most direct tool and to
+   * ask via `kleron_ask_user`, not prose, which the renderer no longer scrapes for HTTP-agentic
+   * brands.
    */
   private buildSystemPrompt(
     kleronGate: KleronToolGateInput | null,
     capabilities: AdapterCapabilities,
     cwd: string,
-    conversationId: string
+    conversationId: string,
+    extraRoots: readonly string[]
   ): string | null {
     const lines = [
       'You are an agent inside Kleron, a desktop development workspace. You have tools to read and' +
@@ -400,7 +463,7 @@ export class HttpAgenticSession {
       )
     }
     if (kleronGate) {
-      const modeSteer = sessionSteer(cwd, conversationId)
+      const modeSteer = sessionSteer(cwd, conversationId, { workspaceRoots: [cwd, ...extraRoots] })
       if (modeSteer) lines.push(modeSteer)
     }
     if (capabilities.usesMarkerFallback) {
@@ -476,7 +539,6 @@ export class HttpAgenticSession {
     }
   }
 
-  /** Append the user message to history and run one turn. */
   sendUser(conversationId: string, text: string, imageBlocks?: AgentImageBlock[]): boolean {
     const entry = this.sessions.get(conversationId)
     if (!entry || entry.dead) {
@@ -501,7 +563,9 @@ export class HttpAgenticSession {
     const images = imageBlocks
       ?.filter((b) => b.type === 'image' && b.source?.type === 'base64' && Boolean(b.source.data))
       .map((b) => ({ mimeType: b.source.media_type, base64: b.source.data }))
-    entry.history.push({ role: 'user', content, ...(images?.length ? { images } : {}) })
+    const userTurn: ChatMessage = { role: 'user', content, ...(images?.length ? { images } : {}) }
+    entry.history.push(userTurn)
+    entry.userTurns.set(userTurn, { sentAt: Date.now() })
     entry.turnTotals = { inputTokens: 0, outputTokens: 0 }
 
     const controller = new AbortController()
@@ -522,16 +586,18 @@ export class HttpAgenticSession {
       },
       usage: (u) => {
         const usageFields = accumulateUsage(entry.usageTotals, u, entry.turnTotals)
-        // The chat HUD's context-window bar is driven by contextUsedTokens /
-        // contextLimit. History is replayed each turn, so this turn's prompt
-        // (inputTokens) already reflects the whole conversation; + the response
-        // ≈ how full the window is now. Ollama uses num_ctx; catalog brands use
-        // their probed context window (Kimi has no catalog list, so undefined).
+        // Ollama's prompt_eval_count leaves out a reused KV-cache prefix, so
+        // only the gateways' full prompt counts calibrate the estimate.
+        const calibrated =
+          entry.brand !== 'ollama' &&
+          calibrateCharsPerToken(entry.lastSentChars, u.inputTokens ?? 0)
+        if (calibrated) entry.charsPerToken = calibrated
+        // Context bar: contextUsedTokens / contextLimit. History is replayed each turn, so
+        // inputTokens already covers the whole conversation; the response added gives how full the
+        // window is. Ollama uses num_ctx; catalog brands use their probed window (Kimi has none,
+        // so undefined).
         const contextUsedTokens = (u.inputTokens ?? 0) + (u.outputTokens ?? 0)
-        const contextLimit =
-          entry.brand === 'ollama'
-            ? (entry.ollamaRuntime?.numCtx ?? entry.numCtx ?? this.contextWindow())
-            : entry.contextLength
+        const contextLimit = this.contextLimit(entry)
         this.emit(entry, {
           type: 'agent:usage',
           message: '',
@@ -545,39 +611,46 @@ export class HttpAgenticSession {
     }
 
     slog('turn-start', conversationId, { historyLength: entry.history.length, model: entry.model })
-    this.runTurn(entry, controller, emitter)
+    this.runTurn(entry, controller, emitter, true)
 
     entry.idle.reset()
     return true
   }
 
   /**
-   * Run the loop for the current turn. If an upstream rejects native tool calling
-   * that the catalog advertised (and the provider couldn't reroute around it),
-   * drop the session to the marker grammar and continue the SAME turn: the user
-   * message is already in history and finished tool exchanges are flattened, so
-   * nothing is re-sent or re-run.
+   * If an upstream rejects native tool calling the catalog advertised, and the provider couldn't
+   * reroute, drop to the marker grammar and continue the same turn. The user message is already in
+   * history and finished tool exchanges are flattened, so nothing is re-sent or re-run.
    */
   private runTurn(
     entry: HttpSessionEntry,
     controller: AbortController,
-    emitter: TurnEmitter
+    emitter: TurnEmitter,
+    compactFirst = false
   ): void {
     const { conversationId } = entry
     // Tool-less models drive the loop through marker directives (taught in the
     // system prompt), so the native tool catalog is omitted to save context.
     const useMarkers = entry.capabilities.usesMarkerFallback
     let continued = false
+    const tools = useMarkers
+      ? []
+      : buildToolCatalog(entry.kleronGate, entry.capabilities.visionInput)
+    entry.overheadChars = tools.length ? JSON.stringify(tools).length : 0
 
     this.turnRuntime(entry)
+      .then(async (ollamaRuntime) => {
+        // A new message may push the window past the checkpoint threshold.
+        if (compactFirst) await this.autoCheckpoint(entry)
+        return ollamaRuntime
+      })
       .then((ollamaRuntime) =>
         runLoop({
           provider: entry.provider,
           model: entry.model,
           messages: entry.history, // mutated in place across iterations (prompt-replay)
-          tools: useMarkers
-            ? []
-            : buildToolCatalog(entry.kleronGate, entry.capabilities.visionInput),
+          replayView: (messages) => this.replayView(entry, messages),
+          tools,
           visionInput: entry.capabilities.visionInput,
           temperature: this.samplingTemperature(),
           numCtx: entry.numCtx ?? this.contextWindow(),
@@ -641,11 +714,214 @@ export class HttpAgenticSession {
     this.emit(entry, { type: 'turn:end', message })
   }
 
+  /** The context window the HUD and compaction measure against; undefined when unknown. */
+  private contextLimit(entry: HttpSessionEntry): number | undefined {
+    return entry.brand === 'ollama'
+      ? (entry.ollamaRuntime?.numCtx ?? entry.numCtx ?? this.contextWindow())
+      : entry.contextLength
+  }
+
+  private compactionSettings(): CompactionSettings {
+    try {
+      return {
+        enabled: settingsService.get('chat.compaction.httpEnabled'),
+        triggerRatio: settingsService.get('chat.compaction.httpTriggerRatio'),
+        keepToolTurns: settingsService.get('chat.compaction.httpKeepToolTurns')
+      }
+    } catch {
+      // settings not readable: compaction stays on at its defaults
+      return { enabled: true, triggerRatio: 0.78, keepToolTurns: 4 }
+    }
+  }
+
+  private budget(entry: HttpSessionEntry): TokenBudget {
+    return {
+      contextLimit: this.contextLimit(entry),
+      charsPerToken: entry.charsPerToken,
+      overheadChars: entry.overheadChars
+    }
+  }
+
+  /** What one request sends (Stage 1 pruning past 60%), noted for calibration. */
+  private replayView(entry: HttpSessionEntry, messages: ChatMessage[]): ChatMessage[] {
+    const settings = this.compactionSettings()
+    const view = settings.enabled
+      ? replayView(messages, this.budget(entry), settings.keepToolTurns)
+      : messages
+    entry.lastSentChars = requestChars(view, entry.overheadChars)
+    return view
+  }
+
+  /** Stage 2 at a turn's start, once the pruned history still passes the trigger ratio. */
+  private async autoCheckpoint(entry: HttpSessionEntry): Promise<void> {
+    const settings = this.compactionSettings()
+    const budget = this.budget(entry)
+    if (!settings.enabled || !budget.contextLimit) return
+    const view = replayView(entry.history, budget, settings.keepToolTurns)
+    if (estimateHistoryTokens(view, budget) < budget.contextLimit * settings.triggerRatio) return
+    await this.checkpoint(entry, 'auto')
+  }
+
+  /**
+   * Fold the older turns into a checkpoint (Stage 2), emitting
+   * `agent:compaction` started → completed (or failed). Never throws: a
+   * failure leaves the history as it was and the turn goes ahead.
+   */
+  private async checkpoint(
+    entry: HttpSessionEntry,
+    trigger: CompactionTrigger,
+    focus?: string
+  ): Promise<void> {
+    const { conversationId, brand } = entry
+    let started = false
+    try {
+      const outcome = await runCheckpoint(
+        {
+          messages: entry.history,
+          isUserTurn: (m) => entry.userTurns.has(m),
+          budget: this.budget(entry),
+          trigger,
+          ...(focus && { focus }),
+          minKeepTurns: trigger === 'manual' ? 1 : 2,
+          onStart: () => {
+            started = true
+            this.emit(entry, {
+              type: 'agent:compaction',
+              message: 'Compacting context…',
+              compactionPhase: 'started',
+              compactionTrigger: trigger
+            })
+            recordCheckpoint('info', 'context checkpoint started', {
+              conversationId,
+              brand,
+              trigger,
+              phase: 'started'
+            })
+          }
+        },
+        {
+          summarize: (prompt) =>
+            summarizeCheckpoint(prompt, brand === 'ollama' ? `ollama:${entry.model}` : undefined),
+          persist: ({ tailTurn, ...rest }) => {
+            const ref = entry.userTurns.get(tailTurn)
+            return ref ? saveCheckpoint(conversationId, { tailTurn: ref, ...rest }) : null
+          }
+        }
+      )
+      if (outcome.status === 'skipped') {
+        if (started) throw new Error(outcome.reason)
+        if (trigger === 'manual') {
+          recordCheckpoint('info', 'context checkpoint skipped', {
+            conversationId,
+            brand,
+            trigger,
+            phase: 'skipped'
+          })
+        }
+        return
+      }
+      this.emit(entry, {
+        type: 'agent:compaction',
+        message: 'Context compacted',
+        compactionPhase: 'completed',
+        compactionTrigger: trigger,
+        compactionPreTokens: outcome.preTokens,
+        compactionPostTokens: outcome.postTokens,
+        compactionSummary: outcome.summary,
+        ...(outcome.checkpointId && { compactionCheckpointId: outcome.checkpointId })
+      })
+      recordCheckpoint(outcome.fallback ? 'warn' : 'info', 'context checkpoint completed', {
+        conversationId,
+        brand,
+        trigger,
+        phase: 'completed',
+        preTokens: outcome.preTokens,
+        postTokens: outcome.postTokens,
+        fallback: outcome.fallback
+      })
+      slog('checkpoint', conversationId, {
+        trigger,
+        preTokens: outcome.preTokens,
+        postTokens: outcome.postTokens,
+        stored: !!outcome.checkpointId,
+        fallback: outcome.fallback
+      })
+    } catch (err) {
+      const error = err instanceof Error ? err.message : String(err)
+      if (started) {
+        this.emit(entry, {
+          type: 'agent:compaction',
+          message: 'Context compaction failed',
+          compactionPhase: 'failed',
+          compactionTrigger: trigger,
+          compactionError: error
+        })
+      }
+      recordCheckpoint('warn', 'context checkpoint failed', {
+        conversationId,
+        brand,
+        trigger,
+        phase: 'failed',
+        error
+      })
+    }
+  }
+
+  /**
+   * Compact now (`/compact [focus]`): a turn of its own that folds the older
+   * turns into a checkpoint. False while a turn runs; a reason when there is
+   * nothing to fold yet.
+   */
+  compact(conversationId: string, focus?: string): boolean | string {
+    const entry = this.sessions.get(conversationId)
+    if (!entry || entry.dead || entry.abort) return false
+    if (!planCheckpoint(entry.history, (m) => entry.userTurns.has(m), this.budget(entry), 1)) {
+      return 'This chat has no earlier turns to compact yet.'
+    }
+    const controller = new AbortController()
+    entry.abort = controller
+    this.emit(entry, { type: 'turn:start', message: '', model: entry.model })
+    void this.turnRuntime(entry)
+      .then(() => this.checkpoint(entry, 'manual', focus?.trim() || undefined))
+      .catch((err: unknown) => {
+        // checkpoint() never throws; this is the runtime lookup, which only sizes the window
+        console.warn('[http-agentic] compaction runtime lookup failed', err)
+      })
+      .finally(() => {
+        this.endTurn(entry, controller, '')
+        entry.idle.reset()
+      })
+    return true
+  }
+
+  /**
+   * A checkpoint summary edited from its divider: store it and, when it is
+   * the one the live session stands on, swap it into the history too.
+   */
+  updateCheckpoint(conversationId: string, checkpointId: string, summary: string): boolean {
+    const text = summary.trim()
+    if (!text) return false
+    const saved = editCheckpoint(conversationId, checkpointId, text)
+    if (!saved) return false
+    const entry = this.sessions.get(conversationId)
+    // Only the newest checkpoint stands in the history; an older one is history itself.
+    if (entry && !entry.dead && latestCheckpointId(conversationId) === checkpointId) {
+      replaceCheckpointSummary(entry.history, text)
+    }
+    slog('checkpoint-edit', conversationId, { checkpointId })
+    return true
+  }
+
   /** Switch a live session to the marker grammar (tools, prompt, and history). */
   private fallBackToMarkers(entry: HttpSessionEntry): void {
     entry.capabilities = toolLessCapabilities(entry.brand)
     flattenToolHistory(entry.history)
     this.refreshKleronGate(entry)
+  }
+
+  /** The workspace's other folders the chat may use; a gated run stays in its own. */
+  private extraRoots(entry: HttpSessionEntry): string[] {
+    return entry.toolGate ? [] : getAdditionalWorkspaceDirs(entry)
   }
 
   /** Recompute the gate from current settings and swap in the matching system prompt. */
@@ -661,9 +937,17 @@ export class HttpAgenticSession {
       entry.kleronGate,
       entry.capabilities,
       entry.cwd,
-      entry.conversationId
+      entry.conversationId,
+      this.extraRoots(entry)
     )
-    if (entry.history[0]?.role === 'system') {
+    // The base prompt is the leading system message; a checkpoint or plan
+    // block may lead instead (a hydrated history), and stays.
+    const head = entry.history[0]
+    if (
+      head?.role === 'system' &&
+      !isCheckpointMessage(head) &&
+      !head.content.startsWith(HttpAgenticSession.PLAN_SENTINEL)
+    ) {
       if (prompt) entry.history[0] = { role: 'system', content: prompt }
       else entry.history.shift()
     } else if (prompt) {
@@ -682,10 +966,9 @@ export class HttpAgenticSession {
   }
 
   /**
-   * Hand the turn in flight an owner instruction (a steered Familiar run). The
-   * loop takes it before its next provider call, so it lands between tool
-   * calls; an answer that came first gets another round. False when no turn is
-   * running, so the caller sends it as the next turn instead.
+   * Hand the turn in flight an owner instruction (a steered Familiar run). The loop takes it
+   * before its next provider call, so it lands between tool calls; an answer that came first gets
+   * another round. False when no turn runs, so the caller sends it as the next turn.
    */
   steer(conversationId: string, text: string): boolean {
     const entry = this.sessions.get(conversationId)
@@ -695,17 +978,10 @@ export class HttpAgenticSession {
     return true
   }
 
-  // ── Tool execution: events + permission gating + dispatch ───────────────────
-
   /**
-   * Run one model-requested tool call. Surfaces the invocation as the right
-   * rich-UI event (diff card / shell card / tool chip), gates mutating tools
-   * through the permission broker, dispatches, and surfaces the result. Never
-   * throws — a failure becomes an error tool-result the model sees.
-   *
-   * Kleron MCP tools are handled separately: they self-gate and emit their own
-   * semantic StreamEvents (plan/question/task cards), so we run them via the
-   * shared registry without a generic tool-use chip or a consumer-side gate.
+   * Runs one model-requested tool call. Never throws: a failure becomes an error tool result the
+   * model sees. Kleron MCP tools self-gate and emit their own StreamEvents, so they run via the
+   * shared registry with no generic tool chip or consumer-side gate.
    */
   private async runTool(
     entry: HttpSessionEntry,
@@ -752,6 +1028,24 @@ export class HttpAgenticSession {
       return dispatchKleronTool(toolName, input, this.kleronCtx(entry))
     }
 
+    // Block configured project checks in-process before the permission card so the user
+    // is never prompted for a command the check guard immediately refuses (C7).
+    if (tool?.surface === 'shell-cmd' && !entry.toolGate) {
+      const command = typeof input.command === 'string' ? input.command : undefined
+      if (command) {
+        const refusal = checkBlockedShellCommand({
+          command,
+          conversationId: entry.conversationId,
+          projectRoot: toolRoot(entry),
+          cwd: entry.cwd
+        })
+        if (refusal) {
+          this.emitToolResult(entry, call.id, refusal, true)
+          return { content: refusal, isError: true }
+        }
+      }
+    }
+
     // Mutating tools gate FIRST so a denied tool never shows a misleading
     // edited/ran chip. The renderer auto-allows per Auto mode / always-allow.
     // A gated run's tool gate already decided, and no card may override it.
@@ -765,10 +1059,13 @@ export class HttpAgenticSession {
       if (decision.updatedInput) input = decision.updatedInput
     }
 
-    // Snapshot the prior body for write_file BEFORE emit + execute so the
-    // renderer can show a true before/after slice mid-stream (WS10-7).
+    // Snapshot the prior body for write_file BEFORE emit + execute so the renderer can show a true
+    // before/after slice mid-stream.
     if (toolName === 'write_file') {
-      input = await attachWriteFileBeforeSnapshot(input, entry.cwd)
+      input = await attachWriteFileBeforeSnapshot(input, {
+        cwd: entry.cwd,
+        extraRoots: this.extraRoots(entry)
+      })
     }
 
     const eventType =
@@ -785,17 +1082,19 @@ export class HttpAgenticSession {
       message: describeToolUse(toolName, input)
     })
 
-    const result = await dispatchToolCall(toolName, input, { cwd: entry.cwd, signal })
+    const result = await dispatchToolCall(toolName, input, {
+      cwd: entry.cwd,
+      extraRoots: this.extraRoots(entry),
+      signal
+    })
     this.emitToolResult(entry, call.id, result.content, result.isError)
     return result
   }
 
   /**
-   * Execute one marker-fallback directive (tool-less models). Maps the verb to
-   * its backing tool, synthesizes a ToolCall, and runs it through `runTool` so
-   * the rich-UI events, permission gating, and dispatch are identical to the
-   * native path. Returns the tool result for the loop to inject as a marker
-   * result envelope.
+   * Runs one marker directive (tool-less models) by mapping its verb to a backing tool and
+   * synthesizing a ToolCall, so rich-UI events, permission gating and dispatch match the native
+   * path. Returns the result for the loop to inject as a marker result envelope.
    */
   private async runMarkerDirective(
     entry: HttpSessionEntry,
@@ -837,11 +1136,9 @@ export class HttpAgenticSession {
   }
 
   /**
-   * Block on a permission card. Not detachable: this loop calls tool handlers
-   * in-process, so there is no MCP client request timeout to duck under, and
-   * the tool result carries the answer directly instead of a replayed turn.
-   * Backs both the core-tool consumer gate (`requestPermission`) and the
-   * self-gating Kleron tool handlers (via `kleronCtx`).
+   * Blocks on a permission card and is not detachable: the loop calls tool handlers in-process, so
+   * no MCP client request timeout applies, and the tool result carries the answer. Backs the
+   * core-tool gate (`requestPermission`) and the Kleron handlers via `kleronCtx`.
    */
   private requestDecision(
     entry: HttpSessionEntry,
@@ -893,12 +1190,9 @@ export class HttpAgenticSession {
   }
 
   /**
-   * Store the permission mode on the session and sync the system prompt. In Plan
-   * mode the plan-discipline block is appended so the model calls
-   * `kleron_propose_plan` instead of implementing; switching away removes it.
-   *
-   * The facade passes `ClaudePermissionMode` (CLI-centric); we map to the
-   * adapter-level `PermissionMode` used internally.
+   * Stores the permission mode and syncs the system prompt: in Plan mode the plan-discipline block
+   * is appended so the model calls `kleron_propose_plan` instead of implementing. The facade
+   * passes CLI-centric `ClaudePermissionMode`, mapped here to `PermissionMode`.
    */
   setPermissionMode(conversationId: string, mode: string): boolean {
     const entry = this.sessions.get(conversationId)
@@ -925,10 +1219,15 @@ export class HttpAgenticSession {
     return false
   }
 
-  stop(conversationId: string): void {
+  stop(conversationId: string, reason: SessionStopReason): void {
     const entry = this.sessions.get(conversationId)
     if (!entry) return
-    slog('stop', conversationId, { lifetimeMs: Date.now() - entry.startedAt })
+    recordSessionStop({
+      conversationId,
+      reason,
+      lifetimeMs: Date.now() - entry.startedAt,
+      turnRunning: !!entry.abort
+    })
     entry.dead = true
     entry.idle.clear()
     kleronMcpInteractionBroker.cancelByConversation(conversationId, 'Session ended')
@@ -971,10 +1270,8 @@ export class HttpAgenticSession {
   }
 
   stopAll(): void {
-    for (const conversationId of this.sessions.ids()) this.stop(conversationId)
+    for (const conversationId of this.sessions.ids()) this.stop(conversationId, 'app-quit')
   }
-
-  // ── Synthetic StreamEvent emission (mirrors KleronMcpService.emit) ──────────
 
   private emit(entry: HttpSessionEntry, partial: Omit<StreamEvent, 'agentId' | 'timestamp'>): void {
     const event: StreamEvent = {
@@ -985,8 +1282,6 @@ export class HttpAgenticSession {
     }
     queueBroadcast('parser:event', event)
   }
-
-  // ── Idle timer — sole expiry mechanism; mirrors Codex (same setting) ────────
 
   private idleTimerFor(conversationId: string, terminalId: string): IdleTimer {
     return this.sessions.idleTimer(conversationId, {
@@ -999,7 +1294,7 @@ export class HttpAgenticSession {
           timeoutMinutes: settingsService.get('chat.claudeSessionIdleTimeoutMinutes')
         })
         broadcast('stream:idle-end', { conversationId, terminalId })
-        this.stop(conversationId)
+        this.stop(conversationId, 'idle')
       }
     })
   }

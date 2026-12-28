@@ -9,7 +9,7 @@
       @click="collapsed = !collapsed"
     >
       <UIcon
-        name="i-lucide-list-checks"
+        name="i-tabler-list-check"
         class="size-4 shrink-0 text-primary"
       />
       <span class="type-item-title text-highlighted">Tasks</span>
@@ -21,7 +21,7 @@
           >{{ activeItem }}</span
         >
         <UIcon
-          name="i-lucide-chevron-down"
+          name="i-tabler-chevron-down"
           class="size-4 shrink-0 text-muted transition-transform"
           :class="collapsed ? '-rotate-90' : ''"
         />
@@ -81,11 +81,11 @@ const activeItem = computed(() => {
 function iconFor(status: AgentTask['status']): string {
   switch (status) {
     case 'completed':
-      return 'i-lucide-circle-check'
+      return 'i-tabler-circle-check'
     case 'in_progress':
-      return 'i-lucide-loader-circle'
+      return 'i-tabler-loader-2'
     default:
-      return 'i-lucide-circle'
+      return 'i-tabler-circle'
   }
 }
 

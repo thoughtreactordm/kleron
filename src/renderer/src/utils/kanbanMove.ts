@@ -18,7 +18,6 @@ export type KanbanMovePlan =
 export interface KanbanMoveInput {
   card: KanbanCard
   direction: KanbanMoveDirection
-  /** The board's visible columns, in display order. */
   columns: KanbanColumn[]
   /** Every card in the card's column, in manual order. */
   columnCards: KanbanCard[]
@@ -29,10 +28,9 @@ export interface KanbanMoveInput {
 }
 
 /**
- * Work out what a keyboard move does. Reorders step past the neighbour the board
- * shows (a filtered-out card in between doesn't eat the keypress), then renumber
- * the whole column: drag drops write the insertion index as the order, so ties
- * are common and swapping two orders isn't enough.
+ * Reorders step past the neighbour the board shows, so a filtered-out card doesn't eat the
+ * keypress. The whole column is renumbered, because drag drops write insertion indexes as orders:
+ * ties are common and swapping two orders isn't enough.
  */
 export function planKanbanMove(input: KanbanMoveInput): KanbanMovePlan {
   const { card, direction, columns } = input

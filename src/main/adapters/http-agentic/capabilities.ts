@@ -1,14 +1,6 @@
-// capabilities.ts — effective per-model capability resolution. The static brand
-// descriptor (`getAdapter(brand).capabilities`) is the FLOOR; a per-model probe
-// flips the tool-related flags when the selected model supports native tool
-// calls (Q3).
-//
-// No cache lives here: the probe itself is cached by the provider (Ollama's
-// `OllamaService.supportsTools`, invalidated on pull/delete), so a second cache
-// keyed on the effective caps would only go stale on a re-pull. resolve runs
-// once per session start, and the flip is a pure cheap transform — so we probe
-// (cache-hit) + flip each time. The follow-up card adds TTL / manual override at
-// the probe layer where invalidation already lives.
+// No cache here: the provider caches the probe (Ollama's `OllamaService.supportsTools`,
+// invalidated on pull/delete), and a second cache on the effective caps would go stale on a
+// re-pull. The static brand descriptor is the floor; the flip is applied on every resolve.
 
 import { getAdapter } from '../../../shared/adapters'
 import type { AdapterCapabilities, AgentBrand } from '../../../shared/adapters/types'
@@ -23,22 +15,17 @@ export interface ModelCapabilities {
   vision?: boolean
   /** The model's context window from the provider catalog, when known. */
   contextLength?: number
-  /** Indicates the model supports a thinking flag. */
   thinking?: boolean
-  /** Indicates the model supports multiple think levels. */
   thinkLevels?: boolean
   /** Reasoning effort levels the gateway catalog lists for the model. */
   efforts?: ReasoningEffort[]
 }
 
 /**
- * Layer a model's probed capabilities on top of the static descriptor. A
- * tool-capable model flips `planFlow: 'none' → 'emulated'` (so kleron_propose_plan
- * surfaces and Plan mode works), `taskSource: 'none' → 'mcp'`, and
- * `usesMarkerFallback: true → false`, and records `visionInput` so tool-result
- * images reach a vision model. Vision alone changes nothing: without native
- * tools there are no tool results to carry images. The static descriptor stays
- * the floor.
+ * A tool-capable model flips `planFlow: 'none' → 'emulated'`, `taskSource: 'none' → 'mcp'` and
+ * `usesMarkerFallback: true → false`, and records `visionInput`. Vision alone changes nothing:
+ * without native tools there are no tool results to carry images. The static descriptor stays the
+ * floor.
  */
 function applyProbe(base: AdapterCapabilities, probe: ModelCapabilities): AdapterCapabilities {
   if (!probe.tools) return base
@@ -65,9 +52,7 @@ export function toolLessCapabilities(brand: AgentBrand): AdapterCapabilities {
 export interface ResolvedCapabilities {
   capabilities: AdapterCapabilities
   contextLength?: number
-  /** Indicates the model supports a thinking flag. */
   thinking?: boolean
-  /** Indicates the model supports multiple think levels. */
   thinkLevels?: boolean
   /** Reasoning effort levels the gateway catalog lists for the model. */
   efforts?: ReasoningEffort[]

@@ -8,6 +8,7 @@
       ref="contentEl"
       class="wiki-prose"
       :class="compact ? 'wiki-prose--compact px-3 py-2.5' : 'mx-auto max-w-3xl px-6 py-6'"
+      v-bind="wikilinkAuxOpen"
       @click="onContentClick"
       @keydown.enter="onContentClick"
       v-html="html"
@@ -17,8 +18,9 @@
 
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import type { WikilinkResolver } from '@renderer/utils/markdownWikilink'
+import type { WikilinkClickMeta, WikilinkResolver } from '@renderer/utils/markdownWikilink'
 import { renderWikiMarkdown } from '@renderer/utils/markdown'
+import { delegatedAuxOpen } from '@renderer/utils/auxOpen'
 
 const props = withDefaults(
   defineProps<{
@@ -37,7 +39,7 @@ const props = withDefaults(
 )
 
 const emit = defineEmits<{
-  'wikilink-click': [target: string, meta: { heading?: string; ctrlKey: boolean }]
+  'wikilink-click': [target: string, meta: WikilinkClickMeta]
 }>()
 
 const scrollEl = ref<HTMLElement | null>(null)
@@ -62,6 +64,17 @@ watch(html, () => {
   })
 })
 
+/** A middle-click on a wikilink: `meta.aux` carries the open intent. */
+const wikilinkAuxOpen = delegatedAuxOpen(
+  (el) => el.closest<HTMLElement>('[data-wikilink-target]'),
+  (el, intent) => {
+    const target = el.getAttribute('data-wikilink-target')
+    if (!target) return
+    const heading = el.getAttribute('data-wikilink-heading') ?? undefined
+    emit('wikilink-click', target, { heading, ctrlKey: false, aux: intent })
+  }
+)
+
 function onContentClick(event: MouseEvent | KeyboardEvent): void {
   const el = (event.target as HTMLElement | null)?.closest<HTMLElement>('[data-wikilink-target]')
   if (!el) return
@@ -78,14 +91,11 @@ function onContentClick(event: MouseEvent | KeyboardEvent): void {
 </script>
 
 <style>
-/* ---------------------------------------------------------------------------
- * MarkdownViewer typography. Scoped CSS is intentionally NOT used here: the
- * markdown is injected via v-html, so styles must reach into raw generated
- * HTML (headings, lists, callouts, wikilink spans) which scoped data
- * attributes would not match. Kept on MarkdownViewer (not WikiReadView) so
- * every consumer — Wiki, Kanban cards, Workstream tickets — gets full prose
- * styling even when the Wiki panel has never been opened.
- * ------------------------------------------------------------------------- */
+/*
+ * Scoped CSS is not used: the markdown is injected via v-html, so these styles must reach raw
+ * generated HTML, which scoped data attributes would not match. Kept here, not in WikiReadView, so
+ * every consumer gets prose styling even if the Wiki panel was never opened.
+ */
 .wiki-prose {
   color: var(--ui-text);
   line-height: 1.7;
@@ -256,7 +266,6 @@ function onContentClick(event: MouseEvent | KeyboardEvent): void {
   object-fit: contain;
 }
 
-/* ── Wikilinks ───────────────────────────────────────────────────────────── */
 .wiki-prose .wiki-link {
   cursor: pointer;
   border-radius: 0.25rem;
@@ -288,7 +297,6 @@ function onContentClick(event: MouseEvent | KeyboardEvent): void {
   text-underline-offset: 2px;
 }
 
-/* ── Callouts ────────────────────────────────────────────────────────────── */
 .wiki-prose .wiki-callout {
   margin: 1rem 0;
   padding: 0.75rem 1rem;
@@ -321,5 +329,58 @@ function onContentClick(event: MouseEvent | KeyboardEvent): void {
 .wiki-prose .wiki-callout--success,
 .wiki-prose .wiki-callout--note {
   border-left-color: var(--ui-success);
+}
+
+.wiki-prose details {
+  margin: 0.9rem 0;
+  padding: 0.5rem 0.85rem;
+  border: 1px solid var(--ui-border-muted, var(--ui-border));
+  border-radius: var(--ui-radius);
+  background: var(--ui-bg-elevated);
+}
+.wiki-prose details > summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--ui-text-highlighted);
+  list-style: revert;
+}
+.wiki-prose details[open] > summary {
+  margin-bottom: 0.5rem;
+}
+.wiki-prose details > :last-child {
+  margin-bottom: 0;
+}
+.wiki-prose kbd {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 0.85em;
+  padding: 0.1rem 0.4rem;
+  border: 1px solid var(--ui-border);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background: var(--ui-bg-elevated);
+  color: var(--ui-text-highlighted);
+}
+.wiki-prose mark {
+  background: var(--ui-primary);
+  color: var(--ui-bg);
+  padding: 0 0.2em;
+  border-radius: 2px;
+}
+.wiki-prose sub,
+.wiki-prose sup {
+  font-size: 0.75em;
+  line-height: 0;
+  position: relative;
+  vertical-align: baseline;
+}
+.wiki-prose sup {
+  top: -0.5em;
+}
+.wiki-prose sub {
+  bottom: -0.25em;
+}
+.wiki-prose abbr {
+  text-decoration: underline dotted;
+  cursor: help;
 }
 </style>

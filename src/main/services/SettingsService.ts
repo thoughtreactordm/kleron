@@ -19,12 +19,16 @@ import {
   restoreRedactedSecrets,
   SECRET_SETTING_KEYS,
   SETTINGS_DEFAULTS,
-  SETTINGS_METADATA,
+  validateSettingValue,
   type SettingsSchema,
   type StoredExperienceMode
 } from '@shared/settings'
 import { SECRET_ENC_PREFIX, SECRET_PLAIN_PREFIX } from '@shared/settings/secrets'
 
+/**
+ * Strip single-line (//) and block (/* *\/) comments from a JSON string, leaving string literals
+ * alone: a URL value's `//` is not a comment.
+ */
 function stripJsonComments(text: string): string {
   let out = ''
   let i = 0
@@ -86,6 +90,10 @@ const STORED_SECRET_LITERAL = new RegExp(
 
 const SETTINGS_FILE_MODE = 0o600
 
+/**
+ * Write in place rather than temp + rename, so the fs.watch on the file keeps its inode. `mode`
+ * only applies on create, so an older file is tightened before the new content lands in it.
+ */
 function writeSettingsFile(filePath: string, text: string): void {
   fs.mkdirSync(path.dirname(filePath), { recursive: true })
   tightenSettingsFile(filePath)
@@ -120,37 +128,6 @@ function writeJsonFile(filePath: string, data: Record<string, unknown>): void {
   writeSettingsFile(filePath, JSON.stringify(data, null, 2))
 }
 
-function validateValue(key: keyof SettingsSchema, value: unknown): string | null {
-  const meta = SETTINGS_METADATA.find((m) => m.key === key)
-  if (!meta) return `${key}: unknown settings key`
-
-  if (meta.valueType === 'boolean' && typeof value !== 'boolean') {
-    return `${key}: expected boolean`
-  }
-  if (meta.valueType === 'number') {
-    if (typeof value !== 'number') return `${key}: expected number`
-    if (meta.min !== undefined && value < meta.min) return `${key}: must be >= ${meta.min}`
-    if (meta.max !== undefined && value > meta.max) return `${key}: must be <= ${meta.max}`
-  }
-  if (meta.valueType === 'string') {
-    if (typeof value !== 'string') return `${key}: expected string`
-    if (meta.enum && !meta.enum.includes(value)) {
-      return `${key}: must be one of ${meta.enum.join(', ')}`
-    }
-  }
-  if (meta.valueType === 'string[]') {
-    if (!Array.isArray(value) || !value.every((v) => typeof v === 'string')) {
-      return `${key}: expected string[]`
-    }
-  }
-  if (meta.valueType === 'record') {
-    if (typeof value !== 'object' || value === null) {
-      return `${key}: expected object`
-    }
-  }
-  return null
-}
-
 export class SettingsService extends EventEmitter {
   private userOverrides: Partial<SettingsSchema> = {}
   private fileWatcher: fs.FSWatcher | null = null
@@ -159,9 +136,15 @@ export class SettingsService extends EventEmitter {
   constructor() {
     super()
 
+    // 14 'changed' subscribers register once at startup, past Node's default of 10 and not a leak.
+    // Keep a finite cap so the warning still catches a real one.
     this.setMaxListeners(25)
   }
 
+  /**
+   * Resolved on each use, not in the constructor: the singleton below is built at import time,
+   * before the dev build re-paths userData to `<name>-dev`.
+   */
   private get filePath(): string {
     return path.join(app.getPath('userData'), 'settings.json')
   }
@@ -169,6 +152,8 @@ export class SettingsService extends EventEmitter {
   load(): void {
     const raw = readJsonFile(this.filePath)
 
+    // Read before the migration drops the old brief's keys; the squad moves it into Orin's file.
+    // Load runs twice at launch (diagnostics first), and the second read finds it migrated.
     this.legacyBrief = legacyBriefSchedule(raw) ?? this.legacyBrief
     const migrated = migrateStoredSettings(raw)
     this.userOverrides = raw as Partial<SettingsSchema>
@@ -218,8 +203,13 @@ export class SettingsService extends EventEmitter {
     return Object.keys(this.userOverrides) as (keyof SettingsSchema)[]
   }
 
+  /**
+   * Validate, write to file, update in-memory overrides, and broadcast. Throws if validation
+   * fails. A value equal to the default is still stored: it is an explicit choice, and must
+   * outlive a mode switch.
+   */
   set<K extends keyof SettingsSchema>(key: K, value: SettingsSchema[K]): void {
-    const error = validateValue(key, value)
+    const error = validateSettingValue(key, value)
     if (error) throw new Error(error)
 
     this.userOverrides[key] = value
@@ -256,6 +246,8 @@ export class SettingsService extends EventEmitter {
         this.debounceTimer = null
         const raw = readJsonFile(this.filePath)
 
+        // Migrate in memory only — the user may be mid-edit in an editor tab, and writing back
+        // underneath them would fight the buffer.
         migrateStoredSettings(raw)
         this.userOverrides = raw as Partial<SettingsSchema>
         this.emit('changed', this.getAll())
@@ -290,6 +282,11 @@ export class SettingsService extends EventEmitter {
     }
   }
 
+  /**
+   * The editor saw secrets blanked, so a blank secret keeps the stored value and an edit that
+   * changes one is refused. Content that doesn't parse is refused too: it would read back as `{}`,
+   * and the next save would wipe every setting and key.
+   */
   writeFileContent(content: string): void {
     let incoming: Record<string, unknown>
     try {
@@ -355,7 +352,7 @@ export class SettingsService extends EventEmitter {
         continue
       }
 
-      const error = validateValue(schemaKey, val)
+      const error = validateSettingValue(schemaKey, val)
       if (error) {
         recordDiagnostic({
           level: 'warn',

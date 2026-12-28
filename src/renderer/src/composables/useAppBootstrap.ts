@@ -31,6 +31,7 @@ import { usePreviewSessionsStore } from '@renderer/stores/previewSessions'
 import { useTaskBindingsStore } from '@renderer/stores/taskBindings'
 import { useProjectGitStore } from '@renderer/stores/projectGit'
 import { useSettingsStore, initSettingsListener } from '@renderer/stores/settings'
+import { useCustomThemesStore } from '@renderer/stores/customThemes'
 import { useCapabilitiesStore } from '@renderer/stores/capabilities'
 import { useOnboardingStore } from '@renderer/stores/onboarding'
 import { useBugReportStore } from '@renderer/stores/bugReport'
@@ -107,10 +108,9 @@ export function useAppBootstrap(opts: AppBootstrapOptions): { appReady: Ref<bool
   const toast = useToast()
 
   /**
-   * Fade out and remove the boot splash baked into index.html (shown from the
-   * window's first frame so the app never looks blank during startup). Idempotent,
-   * so both the `appReady` path and the safety fallback below can call it. Removes
-   * the node after the CSS fade so it never eats pointer events.
+   * Fades out and removes the boot splash from index.html. Idempotent, so both the `appReady` path
+   * and the safety fallback can call it. Removes the node after the CSS fade so it never eats
+   * pointer events.
    */
   let splashDismissed = false
   function dismissSplash(): void {
@@ -122,11 +122,10 @@ export function useAppBootstrap(opts: AppBootstrapOptions): { appReady: Ref<bool
     window.setTimeout(() => el.remove(), 450)
   }
 
-  // Quit / window close (WS24-13): unsaved editor tabs, then chats with unapplied
-  // worktree changes, get their prompts first. Any failure lets the close go
-  // ahead, so a bug here can never trap the window. The ack goes out only when a prompt will wait on
-  // the user: until then main's no-answer timeout stands, so a check that stalls
-  // lets the close go ahead instead of swallowing it.
+  // On quit or window close, unsaved editor tabs, then chats with unapplied worktree changes, get
+  // their prompts first. Any failure lets the close go ahead, so a bug here can't trap the window.
+  // The ack is sent only when a prompt will wait on the user, so main's no-answer timeout still
+  // covers a stalled check.
   async function handleRequestClose(): Promise<void> {
     let proceed = true
     try {
@@ -164,7 +163,7 @@ export function useAppBootstrap(opts: AppBootstrapOptions): { appReady: Ref<bool
       return
     }
     if (payload.kind === 'terminal') {
-      // New terminals default to the active repo (WS19-13).
+      // New terminals default to the active repo.
       terminalStore.openTab({
         cwd: workspaceStore.activeRepoPath ?? projectPath ?? '',
         command: payload.command
@@ -209,7 +208,7 @@ export function useAppBootstrap(opts: AppBootstrapOptions): { appReady: Ref<bool
       toast.add({
         title: 'Pinned to chat',
         description: payload.card.title,
-        icon: 'i-lucide-pin',
+        icon: 'i-tabler-pin',
         color: 'success'
       })
       return
@@ -231,9 +230,9 @@ export function useAppBootstrap(opts: AppBootstrapOptions): { appReady: Ref<bool
           if (!opened.ok) notifyClaimRefused(name, opened.holder)
         })
       }),
-      // No fs:changed subscription here: the main-process watcher already follows
-      // every working-tree change with a root-tagged git:changed.
-      // A hidden space's git changes are dropped: showing it reloads (WS35-11).
+      // No fs:changed subscription here: the main-process watcher already follows every
+      // working-tree change with a root-tagged git:changed. A hidden space's git changes are
+      // dropped; showing it reloads.
       window.api.onGitChanged((change) => {
         if (isShown(change)) void gitStore.refresh(change)
       }),
@@ -250,17 +249,16 @@ export function useAppBootstrap(opts: AppBootstrapOptions): { appReady: Ref<bool
       window.api.onPopoutDispatch((payload) => {
         void handlePopoutDispatch(payload)
       }),
-      // Main intercepts Ctrl+W (before-input-event) so Chromium can't hard-close the
-      // window, forwarding it here instead. The raw key never reaches the DOM, so a
-      // `ctrl_k`-family chord whose second key is `ctrl_w` (e.g. Open Project Picker)
-      // has to be resolved from this IPC rather than the keydown path.
+      // Main intercepts Ctrl+W before Chromium can hard-close the window and forwards it here. The
+      // raw key never reaches the DOM, so a `ctrl_k`-family chord whose second key is `ctrl_w`
+      // (e.g. Open Project Picker) must resolve from this IPC, not the keydown path.
       window.api.onCloseTab(opts.onCloseTab),
       window.api.onRequestClose(() => void handleRequestClose()),
-      // The notifications layer (spec-notifications §3.1): main has already brought
-      // the window up on a click; this opens what the notification points at.
+      // The notifications layer: main has already brought the window up on a click; this opens
+      // what the notification points at.
       window.api.onNotificationActivate((target) => {
-        // The squad's asks wait in the Hub's Needs you (spec-familiar-squad §7), and
-        // a finished job lands in its Familiar's thread. openThread reports its own failures.
+        // The squad's asks wait in the Hub's Needs you, and a finished job lands in its Familiar's
+        // thread. openThread reports its own failures.
         if (target.kind === 'familiar') {
           if (target.open === 'thread' && target.familiar) {
             void squadThreads.openThread(target.familiar)
@@ -271,13 +269,13 @@ export function useAppBootstrap(opts: AppBootstrapOptions): { appReady: Ref<bool
           .openConversationPanel(target.conversationId)
           .catch((err) => notifyError({ title: "Couldn't open the conversation", error: err }))
       }),
-      // The OS refused a notification (N9), so it shows here instead.
+      // The OS refused a notification, so it shows here instead.
       window.api.onNotificationToast(({ title, description, color, icon }) => {
         toast.add({
           title,
           description,
           color: (color ?? 'info') as ToastProps['color'],
-          icon: icon ?? 'i-lucide-bell'
+          icon: icon ?? 'i-tabler-bell'
         })
       })
     )
@@ -286,10 +284,9 @@ export function useAppBootstrap(opts: AppBootstrapOptions): { appReady: Ref<bool
   onMounted(async () => {
     const elapsed = (): number => Math.round(performance.now())
     const mountedMs = elapsed()
-    // The composables wired up after the awaits below call inject() and
-    // onScopeDispose(), and an `await` drops the component's instance and effect
-    // scope. Capture both now and re-enter them, so injections resolve against the
-    // app and scope cleanups actually run when App unmounts.
+    // The composables wired after the awaits below call inject() and onScopeDispose(), and an
+    // await drops the component's instance and scope. Capture both now and re-enter them, so
+    // injections resolve against the app and cleanups run when App unmounts.
     const mountScope = getCurrentScope()
     const app = getCurrentInstance()?.appContext.app
     const inAppContext = <T>(fn: () => T): T | undefined => {
@@ -305,26 +302,23 @@ export function useAppBootstrap(opts: AppBootstrapOptions): { appReady: Ref<bool
     window.addEventListener('beforeunload', handleBeforeUnload)
 
     subscribeMain()
-    // Card↔worktree bindings (D1/D3). The store keeps a reactive mirror for the
-    // kanban card badges/popovers, reloads per-project, and surfaces the optional
-    // toast main attaches (e.g. a discard that left a card's status as-is). The
-    // board itself reconciles separately via the kanban watcher.
+    // Card-to-worktree bindings: a reactive mirror for kanban card badges and popovers, reloaded
+    // per project. Surfaces the optional toast main attaches (e.g. a discard that left a card's
+    // status as-is). The board reconciles separately via the kanban watcher.
     taskBindingsStore.init()
 
-    // Forced isolation (WS24-12): offer `git init` when a non-git project opens
-    // while FAFO is disallowed.
+    // Forced isolation: offer `git init` when a non-git project opens while FAFO is disallowed.
     useProjectGitStore().init()
 
-    // Settings first: the startup project open below goes through the experience
-    // mode gate (WS24-5), which reads `experience.mode`.
-    // WS31-10: named spans around the startup suspects, for perf correlation.
+    // Settings first: the startup project open below goes through the experience mode gate, which
+    // reads `experience.mode`. Named spans around the startup suspects, for perf correlation.
     const endSettingsSpan = startStartupSpan('settings.hydrate')
     await settingsStore.hydrate()
     endSettingsSpan()
     const settingsMs = elapsed()
 
-    // The spaces main brought back from the last quit (WS35-18, H26). On a
-    // failure the app boots to the Hub with whatever did come back.
+    // The spaces main brought back from the last quit. On a failure the app boots to the Hub with
+    // whatever did come back.
     const endSpacesSpan = startStartupSpan('spaces.restore')
     try {
       await store.restoreLiveSpaces()
@@ -356,10 +350,9 @@ export function useAppBootstrap(opts: AppBootstrapOptions): { appReady: Ref<bool
       })
     )
 
-    // Pre-warm chunks (and Kanban board data when Kanban is visible) for panels
-    // that will mount immediately in the restored space so they render on the
-    // first frame after splash dismissal instead of flashing blank → spinner.
-    // Bounded so a slow/broken chunk never holds the splash screen up.
+    // Pre-warm chunks (and Kanban board data when Kanban is visible) for panels that mount
+    // immediately in the restored space, so they render on the first frame after splash dismissal.
+    // Bounded so a slow or broken chunk never holds the splash up.
     if (store.currentProject) {
       const visibleComponents = extractVisiblePanelComponents(layoutStore.savedState)
       if (visibleComponents.size > 0) {
@@ -378,13 +371,14 @@ export function useAppBootstrap(opts: AppBootstrapOptions): { appReady: Ref<bool
       initSettingsListener()
       initPreviewConfigListener()
       useThemeSync()
+      void useCustomThemesStore().hydrate()
       useCatalogSync()
       useQueueDrain()
-      // Hub chats' kleron_space_dispatch starts its chat here (WS35-24).
+      // Hub chats' kleron_space_dispatch starts its chat here.
       useHubDispatch()
-      // Verify's failed checks go back into the card's chat (WS43-9).
+      // Verify's failed checks go back into the card's chat.
       useVerifyChat()
-      // Familiar threads: job lines, routed messages, compaction (WS37-8).
+      // Familiar threads: job lines, routed messages, compaction.
       squadThreads.install()
       useAgentRunsStore().init()
       useBackgroundTasksStore().init()

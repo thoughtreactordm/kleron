@@ -1,6 +1,6 @@
 <template>
-  <!-- The Squad tab (spec-settings-squad). Each Familiar (SQ4) and the Discord chat app
-       (SQ6) is a row that drills into its own page through the shared shell. -->
+  <!-- Each Familiar and the Discord chat app is a row that drills into its own page through the
+       shared shell. -->
   <SettingsDrill
     v-model="openId"
     section="squad"
@@ -10,7 +10,7 @@
   >
     <template #list="{ glowId, open }">
       <div class="space-y-10">
-        <!-- Familiars: the master switch. On goes through Meet your squad (U10, U12). -->
+        <!-- Familiars: the master switch. On goes through Meet your squad. -->
         <section
           v-show="vis('familiar.enabled')"
           class="space-y-3"
@@ -30,13 +30,13 @@
             v-if="!squadOn"
             color="neutral"
             variant="subtle"
-            icon="i-lucide-power"
+            icon="i-tabler-power"
             title="Familiars are off"
             description="Your picks below are kept. Activate Familiars to start the squad."
             :actions="[
               {
                 label: 'Activate Familiars',
-                icon: 'i-lucide-play',
+                icon: 'i-tabler-player-play',
                 color: 'primary',
                 variant: 'soft',
                 onClick: () => (activateOpen = true)
@@ -52,7 +52,7 @@
           @open="(id) => openAt(id, FAMILIAR_PAGE_FIELDS, open)"
         />
 
-        <!-- Everything below follows the tab's one off rule (SQ2): disabled, still readable. -->
+        <!-- Everything below follows the tab's one off rule: disabled, still readable. -->
         <fieldset
           :disabled="!squadOn"
           class="min-w-0 space-y-10 transition-opacity"
@@ -167,12 +167,12 @@
               :label="label(m.key)"
               :description="desc(m.key)"
             >
-              <UInputNumber
-                :model-value="settingsStore.get(m.key) as number"
-                v-bind="settingBounds(m.key)"
+              <SettingControl
+                :setting-key="m.key"
                 :format-options="formatOf(m.key, m.max)"
-                class="w-40"
-                @update:model-value="setNumber(m.key, $event)"
+                :display-scale="m.max === 1 ? 100 : undefined"
+                :unit="m.max === 1 ? '%' : undefined"
+                width-class="w-40"
               />
             </UFormField>
           </section>
@@ -212,7 +212,7 @@
             drill
             :glow="glowId"
             :filterable="false"
-            :empty="{ icon: 'i-lucide-message-circle', title: 'No chat apps' }"
+            :empty="{ icon: 'i-tabler-message-circle', title: 'No chat apps' }"
             @open="(r) => openAt(r.id, DISCORD_ENTRIES, open)"
           >
             <template #glyph-cell="{ row }">
@@ -272,7 +272,7 @@
               </p>
             </div>
             <UButton
-              icon="i-lucide-file-pen-line"
+              icon="i-tabler-file-pencil"
               label="Edit you.md"
               color="neutral"
               variant="soft"
@@ -303,14 +303,10 @@
         />
         <UIcon
           v-else
-          name="i-lucide-file-warning"
+          name="i-tabler-file-alert"
           class="size-6 shrink-0 text-error"
         />
-        <span
-          class="truncate"
-          :class="id !== 'discord' && !openFamiliar && 'font-mono'"
-          >{{ itemLabel }}</span
-        >
+        <span class="truncate">{{ itemLabel }}</span>
       </span>
     </template>
 
@@ -345,11 +341,7 @@ import { brandEfforts, clampEffort } from '@shared/agents/chatBounds'
 import type { ReasoningEffort } from '@shared/modelCapabilities'
 import { SETTINGS_METADATA, type SettingsSchema } from '@shared/settings'
 import { useAgentConfig } from '@renderer/composables/useAgentConfig'
-import {
-  settingBounds,
-  settingNumberValue,
-  useSettingsFields
-} from '@renderer/composables/useSettingsFields'
+import { useSettingsFields } from '@renderer/composables/useSettingsFields'
 import AgentSelector from '@renderer/components/shared/AgentSelector.vue'
 import { ALLOWANCE_FORMAT, ALLOWANCE_KEY } from '@renderer/composables/useSquadAllowance'
 import { itemEntries, itemsMatching, settingRowId } from '@renderer/composables/useSettingsItems'
@@ -373,6 +365,7 @@ import SettingsDrill from './SettingsDrill.vue'
 import InventoryList from './InventoryList.vue'
 import StatusDot from './StatusDot.vue'
 import SquadChatApp from './SquadChatApp.vue'
+import SettingControl from './SettingControl.vue'
 import SettingTierBadge from './SettingTierBadge.vue'
 import SquadFamiliarMenu from './SquadFamiliarMenu.vue'
 import SquadFamiliarPage from './SquadFamiliarPage.vue'
@@ -462,7 +455,7 @@ async function setSquadDefaultAgent(agentId: string): Promise<void> {
   }
 }
 
-// Caps and pings come straight from the metadata `squad` group (SQ7), in its order.
+// Caps and pings come straight from the metadata `squad` group, in its order.
 const SQUAD_KEYS = SETTINGS_METADATA.filter((m) => m.group === 'squad' && !m.hidden)
 const CAPS = SQUAD_KEYS.filter(
   (m) => m.key.startsWith('familiar.squad.') && m.valueType === 'number'
@@ -481,15 +474,7 @@ async function setBool(key: keyof SettingsSchema, value: boolean): Promise<void>
   await settingsStore.set(key, value)
 }
 
-/** A cleared input goes back to the default instead of being dropped (SQ7). */
-async function setNumber(
-  key: keyof SettingsSchema,
-  value: number | null | undefined
-): Promise<void> {
-  await settingsStore.set(key, settingNumberValue(key, value))
-}
-
-/** The master switch: on opens Meet your squad, the one activate modal on the tab (SQ1). */
+/** The master switch: on opens Meet your squad, the one activate modal on the tab. */
 const activateOpen = ref(false)
 const squadOn = computed({
   get: () => !!settingsStore.get('familiar.enabled'),
@@ -499,8 +484,6 @@ const squadOn = computed({
     else void settingsStore.set('familiar.enabled', false)
   }
 })
-
-// ── Pages: a Familiar (SQ4) or the chat app (SQ6) ───────────────────────────
 
 const squad = useSquadStatusStore()
 
@@ -524,7 +507,7 @@ watch([openId, () => squad.list], ([id, list]) => {
   }
 })
 
-/** In search, a page opens at its first matched field (RS14). */
+/** In search, a page opens at its first matched field. */
 async function openAt(
   id: string,
   entries: readonly string[],
@@ -540,15 +523,13 @@ async function openAt(
   }
 }
 
-// ── The chat app (SQ6, SQ9) ─────────────────────────────────────────────────
-
 const connector = useFamiliarConnector()
 
 interface ChatAppRow {
   id: string
   name: string
   status: ConnectorStatusView
-  /** In search: the matched entries on this row's page (RS14's pattern). */
+  /** In search: the matched entries on this row's page. */
   notes: string[]
 }
 

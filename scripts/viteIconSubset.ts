@@ -3,25 +3,22 @@ import { join, resolve } from 'path'
 import type { Plugin } from 'vite'
 
 /**
- * Iconify collections the production build trims to the icons the source
- * names (spec-codebase-hardening D5). `lucide` stays whole: widgets and
- * template-literal names (`i-lucide-${x}`) pick lucide icons at runtime, and a
- * name the scanner cannot see must never draw blank.
+ * Iconify collections the production build trims to the icons the source names. tabler stays
+ * whole: widgets and template-literal names pick its icons at runtime, and a name the scanner
+ * cannot see must never draw blank.
  */
 export const SUBSET_COLLECTIONS = ['simple-icons', 'devicon-plain'] as const
 
 /**
- * simple-icons / devicon-plain names the scanner cannot see — built at runtime
- * or arriving from outside the source tree. Add a name here, not a template
- * literal, when one is composed dynamically. Colon form (`simple-icons:x`):
- * the `i-simple-icons-x` class form draws blank.
+ * Names for simple-icons and devicon-plain that the scanner cannot see, built at runtime or
+ * outside the source tree. Add a dynamically composed name here, not a template literal. Use the
+ * colon form (simple-icons:x): the i-simple-icons-x class form draws blank.
  */
 export const EXTRA_BUNDLED_ICONS: string[] = []
 
 /** Repo-relative source directories whose icon names the build keeps. */
 export const ICON_SCAN_DIRS = ['src/renderer', 'src/shared'] as const
 
-/** Every non-test `.ts` / `.vue` source file under `dir`. */
 export function iconSourceFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
     const path = join(dir, name)
@@ -30,16 +27,15 @@ export function iconSourceFiles(dir: string): string[] {
   })
 }
 
-/** Quoted literals and whitespace-separated class tokens that look like icon names. */
 const ICON_TOKEN = /(?<=["'`\s])(i-[a-z0-9-]+|[a-z0-9-]+:[a-z0-9-]+)(?=["'`\s])/g
 
-/** Every icon-shaped token in `text`, raw (`i-lucide-x`, `simple-icons:x`, …). */
+/** Every icon-shaped token in `text`, raw (`i-tabler-x`, `simple-icons:x`, …). */
 export function iconTokens(text: string): string[] {
   return [...text.matchAll(ICON_TOKEN)].map((m) => m[1])
 }
 
 /**
- * `i-lucide-x` / `lucide:x` → [prefix, name] against the known `prefixes`
+ * `i-tabler-x` / `tabler:x` → [prefix, name] against the known `prefixes`
  * (longest first), or null when the token is not an icon name. An `i-` token
  * with no known prefix comes back as `['?', rest]` so a caller can flag it.
  */
@@ -97,7 +93,6 @@ export function subsetCollection(collection: IconifyJson, names: Iterable<string
   }
 }
 
-/** The names per subset collection that `roots` mention, plus {@link EXTRA_BUNDLED_ICONS}. */
 export function scanSubsetIconNames(roots: readonly string[]): Map<string, Set<string>> {
   const prefixes = [...SUBSET_COLLECTIONS].sort((a, b) => b.length - a.length)
   const found = new Map<string, Set<string>>(SUBSET_COLLECTIONS.map((p) => [p, new Set()]))

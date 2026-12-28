@@ -7,9 +7,9 @@
     :content="{ align: 'start' }"
   >
     <UButton
-      icon="i-lucide-brain"
+      icon="i-tabler-brain"
       :label="EFFORT_LABEL[effort]"
-      trailing-icon="i-lucide-chevron-down"
+      trailing-icon="i-tabler-chevron-down"
       variant="ghost"
       color="neutral"
       size="xs"
@@ -27,7 +27,7 @@
       <UButton
         :icon="MODES[mode].icon"
         :label="MODES[mode].label"
-        trailing-icon="i-lucide-chevron-down"
+        trailing-icon="i-tabler-chevron-down"
         :variant="mode === 'default' ? 'ghost' : 'soft'"
         :color="MODES[mode].color"
         size="xs"
@@ -41,7 +41,7 @@
     class="flex items-center gap-1.5 px-1"
   >
     <UIcon
-      name="i-lucide-brain-cog"
+      name="i-tabler-brain-circuit"
       class="size-3.5 shrink-0 text-muted"
     />
     <USlider
@@ -76,7 +76,7 @@ defineProps<{ stacked?: boolean }>()
 const effortItems = computed<DropdownMenuItem[]>(() =>
   (model.value.effort ?? []).map((e) => ({
     label: EFFORT_LABEL[e],
-    icon: effort.value === e ? 'i-lucide-check' : 'i-lucide-circle',
+    icon: effort.value === e ? 'i-tabler-check' : 'i-tabler-circle',
     onSelect: () => (effort.value = e)
   }))
 )

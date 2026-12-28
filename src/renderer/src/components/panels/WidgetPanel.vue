@@ -12,18 +12,17 @@
       :actions="unavailable.actions"
     />
 
-    <!-- Builtin: render its flyout component full-bleed (no popover chrome).
-         Wrapped in DockviewProviders so Nuxt UI / reka-ui components (tooltips,
-         menus) find the ConfigProvider/TooltipProvider context — Dockview mounts
-         panels outside the app's provider tree. -->
+    <!-- Builtin: flyout component full-bleed, no popover chrome. Wrapped in DockviewProviders so
+         Nuxt UI and reka-ui components (tooltips, menus) find the ConfigProvider and TooltipProvider
+         context, since Dockview mounts panels outside the app's provider tree. -->
     <DockviewProviders v-else-if="widget!.source === 'builtin' && widget!.flyoutComponent">
       <div class="h-full w-full min-h-0">
         <component :is="widget!.flyoutComponent" />
       </div>
     </DockviewProviders>
 
-    <!-- External: borrow the widget's running iframe while mounted, or run
-         this panel's own frame for a further instance (W7). -->
+    <!-- External: borrow the widget's running iframe while mounted, or run this panel's own frame
+         for a further instance. -->
     <WidgetIframeHost
       v-else
       :widget-id="widgetId"
@@ -82,7 +81,7 @@ const instanceId = computed(() => {
   const id = props.params?.api?.id
   return id && isWidgetInstancePanelId(id) ? id : undefined
 })
-// The instance's params (W7), persisted with the panel in the Dockview snapshot.
+// The instance's params, persisted with the panel in the Dockview snapshot.
 const widgetParams = computed<WidgetPanelParams>(() => {
   const raw = props.params?.params?.widgetParams
   return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}
@@ -98,19 +97,19 @@ interface Unavailable {
 const unavailable = computed<Unavailable | null>(() => {
   const w = widget.value
   if (!w || !widgetHasPanelSurface(w.manifest)) {
-    return { icon: 'i-lucide-blocks', title: 'Widget not available' }
+    return { icon: 'i-tabler-components', title: 'Widget not available' }
   }
-  // A custom widget turns on through the consent step in Settings → Widgets
-  // (W5), which shows its permissions first.
+  // A custom widget turns on through the consent step in Settings → Widgets, which shows its
+  // permissions first.
   const review: ButtonProps = {
     label: 'Review permissions',
-    icon: 'i-lucide-shield-check',
+    icon: 'i-tabler-shield-check',
     onClick: () => openSettingsAt({ section: 'widgets', item: widgetId.value })
   }
   if (w.approval) {
     const state = w.approval.state
     return {
-      icon: 'i-lucide-shield-alert',
+      icon: 'i-tabler-shield-exclamation',
       title:
         state === 'new'
           ? `${w.manifest.name} needs your approval`
@@ -133,7 +132,7 @@ const unavailable = computed<Unavailable | null>(() => {
           ? review
           : {
               label: 'Turn on',
-              icon: 'i-lucide-power',
+              icon: 'i-tabler-power',
               onClick: () => store.toggleWidget(widgetId.value, true)
             }
       ]
@@ -141,13 +140,13 @@ const unavailable = computed<Unavailable | null>(() => {
   }
   if (w.status === 'error') {
     return {
-      icon: 'i-lucide-circle-alert',
+      icon: 'i-tabler-alert-circle',
       title: `${w.manifest.name} failed to load`,
       description: w.error,
       actions: [
         {
           label: 'Reload widgets',
-          icon: 'i-lucide-refresh-cw',
+          icon: 'i-tabler-refresh',
           color: 'neutral',
           variant: 'subtle',
           onClick: () => void store.reloadExternalWidgets()

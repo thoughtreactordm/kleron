@@ -1,14 +1,7 @@
-// ---------------------------------------------------------------------------
-// File / directory icons
-// ---------------------------------------------------------------------------
-// Monotone devicon-plain glyphs with lucide fallbacks. Lifted out of
-// the Explorer tree so surfaces that list files outside the tree — the editor's
-// empty state — label them the same way the explorer does.
-// ---------------------------------------------------------------------------
+// Monotone devicon-plain icons with Tabler fallbacks for files and folders. Shared so surfaces
+// outside the Explorer tree, like the editor's empty state, label files the same way.
 
-/** File-extension → icon. */
 const extIconMap: Record<string, string> = {
-  // Languages
   ts: 'devicon-plain:typescript',
   tsx: 'devicon-plain:typescript',
   js: 'devicon-plain:javascript',
@@ -38,20 +31,17 @@ const extIconMap: Record<string, string> = {
   bash: 'devicon-plain:bash',
   ps1: 'devicon-plain:powershell',
 
-  // Markup & style
   html: 'devicon-plain:html5',
   htm: 'devicon-plain:html5',
   css: 'devicon-plain:css3',
   xml: 'devicon-plain:xml',
 
-  // Data & config
   json: 'devicon-plain:json',
   yaml: 'devicon-plain:yaml',
   yml: 'devicon-plain:yaml',
-  md: 'i-lucide-file-text',
-  mdx: 'i-lucide-file-text',
+  md: 'i-tabler-file-text',
+  mdx: 'i-tabler-file-text',
 
-  // Tooling
   astro: 'devicon-plain:astro'
 }
 
@@ -77,7 +67,6 @@ const nameIconMap: Record<string, string> = {
   'vitest.config.js': 'devicon-plain:vitest'
 }
 
-/** Directory name → icon. */
 const dirIconMap: Record<string, string> = {
   node_modules: 'devicon-plain:nodejs',
   '.git': 'devicon-plain:git',
@@ -93,7 +82,7 @@ export function fileIcon(nameOrPath: string, ext?: string): string {
   const name = (nameOrPath.split(/[/\\]/).pop() ?? nameOrPath).toLowerCase()
   if (nameIconMap[name]) return nameIconMap[name]
   const extension = (ext ?? name.split('.').slice(1).pop() ?? '').toLowerCase()
-  return extIconMap[extension] ?? 'i-lucide-file'
+  return extIconMap[extension] ?? 'i-tabler-file'
 }
 
 /**
@@ -102,5 +91,5 @@ export function fileIcon(nameOrPath: string, ext?: string): string {
  * chevron to toggle and keeps a static one.
  */
 export function directoryIcon(name: string, hasChildren = false): string | undefined {
-  return dirIconMap[name] ?? (hasChildren ? undefined : 'i-lucide-folder')
+  return dirIconMap[name] ?? (hasChildren ? undefined : 'i-tabler-folder')
 }

@@ -1,4 +1,5 @@
-// familiar/squad/squadPump.ts — the SquadHost's scheduling and pumping
+// The SquadHost's pump: reads running jobs' chats to their outcome, then starts the waiting jobs
+// the caps allow. Electron-free.
 import { recordDiagnostic } from '../../diagnostics/record'
 import { serializeError } from '@shared/diagnostics'
 import type { AgentBrand } from '../../../shared/adapters/types'
@@ -38,6 +39,10 @@ export interface ResolvedJobModel {
   routeReason?: string
 }
 
+/**
+ * Precedence: the card or job, Smart Routing, the Familiar's default, the Squad default, the app
+ * default. Never inherits `chat.lastComposerSelection`.
+ */
 export function resolveJobModel(
   job: Pick<Job, 'agent' | 'effort'>,
   familiar: Pick<Familiar, 'agent' | 'effort'>,
@@ -131,6 +136,10 @@ export class SquadPump {
     return this.core.deps
   }
 
+  /**
+   * Begin pumping. A job still `running` was cut off by a crash: it parks like a quit, so it
+   * resumes with the rest.
+   */
   start(): void {
     for (const job of this.deps.store.listJobs(['running'])) {
       this.core.update(job.id, {
@@ -205,6 +214,7 @@ export class SquadPump {
       return false
     }
 
+    // an unreadable skip setting means "don't skip": the slot's job runs as queued
     return !!(await this.deps.familiarsSkip?.(job.spaceId).catch((err) => {
       recordDiagnostic({
         level: 'warn',
@@ -317,6 +327,11 @@ export class SquadPump {
     }
   }
 
+  /**
+   * A Hub job's turn ended: its reply is the brief, kept whole before the job is done, so the
+   * thread line, the pin and Discord all read it. Its reply names other jobs' PRs, so it is never
+   * read as its own.
+   */
   private finishHubJob(job: Job, reply: string | null | undefined, progress: JobPatch): void {
     const body = reply?.trim()
     if (body) {
@@ -350,6 +365,7 @@ export class SquadPump {
   }
 
   private async startWaiting(): Promise<void> {
+    // One at a time, each awaited: a start is recorded before the next job's caps are read.
     for (const job of this.waiting()) {
       const block = await this.parts.allowance.blockFor(job)
       if (block?.spend) this.parts.asks.raiseSpendAsk(job, block.reason)
@@ -456,6 +472,8 @@ export class SquadPump {
     resolved: ResolvedJobModel
   ): void {
     if (!outcome.ok) {
+      // A space another instance holds, or one that can't be reached, stays that way: stuck for you,
+      // rather than starting the moment it frees up.
       if (outcome.lasting) {
         this.core.stick(job, outcome.error, `"${job.title}" can't start: ${outcome.error}`)
       } else {

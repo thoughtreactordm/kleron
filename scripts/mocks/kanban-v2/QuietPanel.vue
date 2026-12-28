@@ -14,7 +14,7 @@
         :content="{ align: 'end' }"
       >
         <UButton
-          icon="i-lucide-ellipsis"
+          icon="i-tabler-dots"
           color="neutral"
           variant="ghost"
           size="xs"
@@ -22,7 +22,7 @@
         />
       </UDropdownMenu>
       <UButton
-        icon="i-lucide-x"
+        icon="i-tabler-x"
         color="neutral"
         variant="ghost"
         size="xs"
@@ -36,14 +36,13 @@
         {{ card.title }}
       </h2>
 
-      <!-- Where it is, and the one thing to do next -->
       <div class="flex flex-col gap-2.5">
         <p
           class="type-supporting flex items-start gap-2"
           :class="state ? state.cls.replace('text-dimmed', 'text-muted') : 'text-muted'"
         >
           <UIcon
-            :name="state?.icon ?? 'i-lucide-circle-dashed'"
+            :name="state?.icon ?? 'i-tabler-circle-dashed'"
             :class="['mt-0.5 size-3.5 shrink-0', state?.spin && 'animate-spin']"
           />
           {{ state?.text ?? 'Not started.' }}
@@ -59,7 +58,7 @@
           >
             <UButton
               label="Work with"
-              trailing-icon="i-lucide-chevron-down"
+              trailing-icon="i-tabler-chevron-down"
               color="neutral"
               variant="ghost"
               size="sm"
@@ -125,13 +124,13 @@ const primary = computed(() => {
 
 const startWith: DropdownMenuItem[][] = [
   [
-    { label: 'Vivi', icon: 'i-lucide-paw-print' },
-    { label: 'Cid', icon: 'i-lucide-paw-print' }
+    { label: 'Vivi', icon: 'i-tabler-paw' },
+    { label: 'Cid', icon: 'i-tabler-paw' }
   ],
   [
-    { label: 'Claude Code', icon: 'i-lucide-bot' },
-    { label: 'Codex', icon: 'i-lucide-bot' },
-    { label: 'Kiro', icon: 'i-lucide-bot' }
+    { label: 'Claude Code', icon: 'i-tabler-robot' },
+    { label: 'Codex', icon: 'i-tabler-robot' },
+    { label: 'Kiro', icon: 'i-tabler-robot' }
   ]
 ]
 

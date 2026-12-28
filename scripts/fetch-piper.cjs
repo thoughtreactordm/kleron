@@ -1,25 +1,7 @@
 /* eslint-disable @typescript-eslint/no-require-imports, @typescript-eslint/explicit-function-return-type */
-// ---------------------------------------------------------------------------
-// fetch-piper — download the pinned Piper binary + default voice for a target
-// ---------------------------------------------------------------------------
-//
-// Piper is NOT an npm module: it's a standalone binary shipped with a sibling
-// espeak-ng-data/ dir and shared libs, plus separate .onnx/.onnx.json voice
-// files. This script populates the per-platform tree that electron-builder
-// bundles via `extraResources` (see electron-builder.yml):
-//
-//   resources/piper/<platform>-<arch>/{piper(.exe), espeak-ng-data/, libs}
-//   resources/voices/<voice>.onnx(.json)
-//
-// Run BEFORE electron-builder, on a host matching the target OS (CI matrix).
-// Defaults to the host platform/arch; override with --platform / --arch.
-// These outputs are gitignored — this script is the source of truth for the
-// pinned Piper version.
-//
-// Usage:
-//   node scripts/fetch-piper.cjs                 # host platform/arch
-//   node scripts/fetch-piper.cjs --platform win32 --arch x64
-//   node scripts/fetch-piper.cjs --force         # re-download even if present
+// Downloads the pinned Piper binary and default voice for one target, before electron-builder.
+// Piper is not an npm module. Run on a host matching the target OS; outputs are gitignored, so
+// this script is the source of the pinned version.
 
 const fs = require('fs')
 const path = require('path')
@@ -27,7 +9,6 @@ const https = require('https')
 const crypto = require('crypto')
 const { execFileSync } = require('child_process')
 
-// ── Pinned release ─────────────────────────────────────────────────────────
 const PIPER_VERSION = '2023.11.14-2'
 const PIPER_BASE = `https://github.com/rhasspy/piper/releases/download/${PIPER_VERSION}`
 
@@ -40,7 +21,6 @@ const PIPER_ASSETS = {
   'win32-x64': 'piper_windows_amd64.zip'
 }
 
-// ── Default bundled voice (Piper voices live on Hugging Face) ───────────────
 const VOICE_ID = 'en_US-lessac-medium'
 const VOICE_BASE = 'https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium'
 
@@ -58,7 +38,6 @@ const SHA256 = {
     'efe19c417bed055f2d69908248c6ba650fa135bc868b0e6abb3da181dab690a0'
 }
 
-// ── Args ───────────────────────────────────────────────────────────────────
 const argv = process.argv.slice(2)
 const argOf = (name, fallback) => {
   const i = argv.indexOf(`--${name}`)

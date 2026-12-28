@@ -1,12 +1,6 @@
-// ---------------------------------------------------------------------------
-// useCatalogModels — renderer seam for key-gated HTTP-agentic model catalogs
-// ---------------------------------------------------------------------------
-//
-// Lists a brand's models via main (`httpAgentic:listModels`) once its API key
-// is configured. The catalog is the same source the HttpProvider probe uses, so
-// picker badges (tools / vision) match session-start capability resolution.
-// State is a module-level singleton per brand; it refreshes when secrets:changed
-// reports that brand's key (CATALOG_BRANDS[brand].secretKey) flipping on or off.
+// Lists a brand's models via main (`httpAgentic:listModels`) once its key is set, from the same
+// source as the HttpProvider probe so picker badges match session-start capability. Per-brand
+// module singleton, refreshed when `secrets:changed` flips that key.
 
 import { ref, watch, type Ref } from 'vue'
 import { CATALOG_BRANDS, catalogBrands, type CatalogModelInfo } from '@shared/httpAgentic'

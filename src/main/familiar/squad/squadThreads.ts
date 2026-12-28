@@ -1,4 +1,5 @@
-// familiar/squad/squadThreads.ts — a Familiar's Hub thread on the main side
+// A Familiar's Hub thread on the main side: its steer and a read-only tool gate, so anything
+// that changes code becomes a job.
 import { recordDiagnostic } from '../../diagnostics/record'
 import { serializeError } from '@shared/diagnostics'
 import type { AgentBrand } from '../../../shared/adapters/types'
@@ -180,6 +181,10 @@ function refuse(name: string, what: string): ToolGateVerdict {
   }
 }
 
+/**
+ * Kleron tools a thread never calls, and why: a Familiar never modifies itself, and code changes
+ * go through jobs, not a chat dispatched to a space.
+ */
 const REFUSED_KLERON: Record<string, string> = {
   kleron_change_settings: "kleron_change_settings changes Kleron's settings",
   kleron_space_dispatch: 'kleron_space_dispatch starts a chat that can change code'
@@ -247,6 +252,11 @@ export function hubJobVerdict(call: ToolGateCall, name: string): ToolGateVerdict
   }))
 }
 
+/**
+ * The gate for a session of a Familiar's thread or Hub job, or undefined for any other chat.
+ * Both only read. Throws for a brand whose tool calls can't be gated, so neither runs where it
+ * could change code inline.
+ */
 export function squadThreadGateFor(
   conversationId: string,
   brand: AgentBrand

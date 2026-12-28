@@ -1,5 +1,4 @@
-// chat.ts — the in-chat parity verbs (ask_user / propose_plan / task_* /
-// report_progress) and chat-history search.
+// In-chat parity verbs (ask_user, propose_plan, task_*, report_progress) and chat-history search.
 
 import { z } from 'zod'
 import { searchMessages } from '../services/ChatDatabase'
@@ -7,8 +6,6 @@ import { INTERACTION_DETACHED_MESSAGE } from '../../shared/streamEvents'
 import { textResult, errMessage, isDetached, defineTool, toolRoot } from './core'
 import { gateAlways, gateAskUser, gateTaskTools, gateProposePlan } from './gate'
 import { nextTaskId } from './conversation'
-
-// ── Parity verbs: propose_plan / ask_user / task_* / report_progress ─────────
 
 export const proposePlan = defineTool({
   name: 'kleron_propose_plan',
@@ -135,7 +132,7 @@ export const taskCreate = defineTool({
     ctx.emit({
       type: 'agent:tool-use',
       toolName: 'TaskCreate',
-      toolInput: { subject, activeForm },
+      toolInput: { taskId: String(count), subject, activeForm },
       message: `Task created: ${subject}`
     })
     return textResult(JSON.stringify({ taskId: String(count) }))
@@ -180,8 +177,6 @@ export const reportProgress = defineTool({
     return textResult(JSON.stringify({ ok: true }))
   }
 })
-
-// ── Chat history ───────────────────────────────────────────────────────────
 
 export const chatSearch = defineTool({
   name: 'kleron_chat_search',

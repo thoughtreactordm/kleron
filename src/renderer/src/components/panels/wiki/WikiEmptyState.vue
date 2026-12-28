@@ -1,6 +1,6 @@
 <template>
   <RecentFilesEmptyState
-    icon="i-lucide-book-open-text"
+    icon="i-tabler-book-2"
     :title="hasDocs ? 'Pick up where you left off' : 'No wiki entries yet'"
     :description="
       hasDocs
@@ -13,7 +13,7 @@
     <template #primary>
       <div class="flex flex-wrap justify-center gap-2">
         <UButton
-          icon="i-lucide-file-plus"
+          icon="i-tabler-file-plus"
           :label="hasDocs ? 'New wiki doc' : 'Create wiki doc'"
           color="primary"
           @click="create"
@@ -22,7 +22,7 @@
           cta
           cta-variant="outline"
           :deck-id="instanceId ?? PRIMARY_WIKI_INSTANCE_ID"
-          icon="i-lucide-search"
+          icon="i-tabler-search"
           label="Find doc…"
           placeholder="Search wiki docs…"
           search-label="Docs"

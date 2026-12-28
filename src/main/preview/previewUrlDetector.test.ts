@@ -4,7 +4,6 @@ import { URL_SETTLE_MS, createPreviewUrlDetector, stripTerminalCodes } from './p
 const ESC = '\u001b'
 const BEL = '\u0007'
 
-/** A detector that records what it emits. */
 function detect(): {
   feed: (chunk: string) => void
   urls: string[]

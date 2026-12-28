@@ -17,7 +17,6 @@ export function parseExternalHttpUrl(rawUrl: string): string | null {
   }
 }
 
-/** True when an IPv4 dotted-quad belongs to loopback, private, link-local, or reserved space. */
 function isPrivateOrReservedIpv4(ip: string): boolean {
   const parts = ip.split('.').map(Number)
   if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
@@ -39,7 +38,6 @@ function isPrivateOrReservedIpv4(ip: string): boolean {
 
 /** Expand an IPv6 address into 8 16-bit groups, or return null if invalid. */
 function expandIpv6(raw: string): number[] | null {
-  // Strip zone ID (e.g. fe80::1%eth0)
   const ip = raw.split('%')[0].toLowerCase()
   const halves = ip.split('::')
   if (halves.length > 2) return null
@@ -51,7 +49,6 @@ function expandIpv6(raw: string): number[] | null {
     for (let i = 0; i < tokens.length; i++) {
       const tok = tokens[i]
       if (tok.includes('.')) {
-        // Embedded IPv4 tail (e.g. ::ffff:127.0.0.1)
         if (i !== tokens.length - 1) return null
         const v4 = tok.split('.').map(Number)
         if (v4.length !== 4 || v4.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
@@ -88,7 +85,6 @@ export function isPrivateOrReservedIp(rawIp: string): boolean {
   const groups = expandIpv6(ip)
   if (!groups) return true
 
-  // :: (unspecified) and ::1 (loopback)
   const leadingZero =
     groups[0] === 0 &&
     groups[1] === 0 &&

@@ -1,4 +1,6 @@
-// BoardBackupService — git-immune local board mirror & auto-recovery
+// BoardBackupService: a local board mirror git can't touch.
+// Checking out a branch that still tracks `.kleron/board` overwrites the ignored files, and
+// switching back deletes them.
 import { recordDiagnostic } from '../diagnostics/record'
 import { createRepeatCollapser, serializeError } from '@shared/diagnostics'
 
@@ -64,6 +66,7 @@ async function readGitHeadSha(cwd: string): Promise<string | null> {
     const { stdout } = await execFileAsync('git', ['rev-parse', 'HEAD'], { cwd })
     return stdout.trim() || null
   } catch {
+    // Not a git repo or unborn HEAD — no SHA to track.
     return null
   }
 }
@@ -138,6 +141,8 @@ export async function snapshotBoard(pmRoot: string, opts?: { force?: boolean }):
         return false
       }
 
+      // Anti-clobber: never overwrite a healthy mirror with missing board/workstreams or an abrupt
+      // bulk drop of cards (classic git checkout wipe).
       if (existingMeta.hasBoard && !hasBoard) return false
       if (existingMeta.hasWorkstreams && !hasWorkstreams) return false
       const dropped = existingMeta.cardCount - cardFiles.length
@@ -174,7 +179,11 @@ export async function snapshotBoard(pmRoot: string, opts?: { force?: boolean }):
     await Promise.all(
       existingMirrorCards
         .filter((f) => !diskSet.has(f))
-        .map((f) => fs.rm(path.join(mirrorCardsDir, f), { force: true }).catch(() => {}))
+        .map((f) =>
+          fs.rm(path.join(mirrorCardsDir, f), { force: true }).catch(() => {
+            // already removed by a concurrent write
+          })
+        )
     )
 
     await writeMeta(mirrorDir, {
@@ -237,7 +246,9 @@ export async function mirrorWriteCard(
       await fs.mkdir(mirrorCardsDir, { recursive: true })
       await atomicWriteFile(path.join(mirrorCardsDir, filename), content)
       if (removedOldFilename && removedOldFilename !== filename) {
-        await fs.rm(path.join(mirrorCardsDir, removedOldFilename), { force: true }).catch(() => {})
+        await fs.rm(path.join(mirrorCardsDir, removedOldFilename), { force: true }).catch(() => {
+          // old mirror filename already absent
+        })
       }
       const [prev, headSha, cardFiles, tracked] = await Promise.all([
         readMeta(mirrorDir),
@@ -271,7 +282,9 @@ export async function mirrorRemoveCard(pmRoot: string, filename: string): Promis
   try {
     await serialByRoot(pmRoot, async () => {
       const mirrorCardsDir = path.join(mirrorDir, KANBAN_CARDS_DIR)
-      await fs.rm(path.join(mirrorCardsDir, filename), { force: true }).catch(() => {})
+      await fs.rm(path.join(mirrorCardsDir, filename), { force: true }).catch(() => {
+        // card not present in the mirror
+      })
       const [prev, cardFiles] = await Promise.all([
         readMeta(mirrorDir),
         listMdFiles(mirrorCardsDir)
@@ -351,6 +364,12 @@ export function readMirroredWorkstreamsSync(pmRoot: string): string | null {
   }
 }
 
+/**
+ * Heals only when a git `HEAD` change, a missing board or workstreams file, or a bulk wipe (3+
+ * cards) points to git.
+ * Never acts while `HEAD` tracks the board files: there, a branch switch is meant to change
+ * them.
+ */
 export async function detectAndHealGitWipe(pmRoot: string): Promise<BoardHealResult> {
   const noop: BoardHealResult = {
     healed: false,
@@ -367,6 +386,7 @@ export async function detectAndHealGitWipe(pmRoot: string): Promise<BoardHealRes
 
     const gitStatus = await probeKanbanGitStatus(pmRoot)
 
+    // On a branch where board files are tracked in git, don't fight git's checkout.
     if (gitStatus.inGitRepo && gitStatus.trackedFiles.length > 0) {
       return noop
     }
@@ -508,6 +528,7 @@ export async function withLocalBoardPreserved<T>(cwd: string, fn: () => Promise<
             data: { cwd, ...(repeats ? { repeats } : {}), error: serializeError(err) }
           })
         }
+        // Best-effort mirror refresh before git op; in-memory snapshot below still protects us.
       })
       const snap = await captureInMemorySnapshot(cwd)
       if (snap.boardJson !== null || snap.workstreamsJson !== null || snap.cards.size > 0) {
@@ -521,7 +542,15 @@ export async function withLocalBoardPreserved<T>(cwd: string, fn: () => Promise<
         level: 'debug',
         tag: 'kanban:recovery',
         msg: 'probing the board before a git operation failed; continuing',
-        data: { cwd, ...(repeats ? { repeats } : {}), error: serializeError(err) }
+        data: {
+          cwd,
+          ...(repeats
+            ? { repeats }
+            : {
+                // Probe failure must never block the git operation itself.
+              }),
+          error: serializeError(err)
+        }
       })
     }
   }

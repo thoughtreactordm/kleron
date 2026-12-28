@@ -11,11 +11,11 @@
     @suspend="strip.suspend"
     @close-space="strip.close"
   >
-    <!-- The squad's tiles, apart from the spaces (spec-familiar-squad R24). -->
+    <!-- The squad's tiles, apart from the spaces. -->
     <template #bottom>
       <FamiliarTiles>
         <div
-          class="my-0.5 w-6 border-t border-default"
+          class="fx-divider-h my-0.5 w-6 border-t border-default"
           aria-hidden="true"
         />
       </FamiliarTiles>

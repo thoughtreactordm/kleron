@@ -1,29 +1,7 @@
 /**
- * The renderer's single point of contact with the language servers.
- *
- * Everything that has to exist exactly once lives here: the two push
- * subscriptions, the per-document version counter, the diagnostics fan-out to
- * open views, and the reactive record of what each server can do. `client.ts`
- * builds CodeMirror extensions on top of it and owns no IPC of its own.
- *
- * Two details worth stating plainly, because they are the ones that bite:
- *
- *   - **Versions are per path and monotonic for the life of the session.**
- *     A server rejects (or worse, silently mis-applies) a `didChange` whose
- *     version is not greater than the last it saw, and a file closed and
- *     reopened in the same session would otherwise start again at 1 while the
- *     server still remembered the old numbering.
- *   - **Diagnostics are held even when nothing is listening.** They arrive
- *     asynchronously and a tab can easily mount after its file has already been
- *     diagnosed, so the last payload per path is retained and replayed to a
- *     view that registers later.
- *   - **A path can have more than one server, and so more than one of
- *     everything.** A `.vue` file is served by Volar *and* by
- *     typescript-language-server (Volar 3 has no standalone mode), each
- *     publishing only its own findings and advertising only its own
- *     capabilities. Both are therefore stored per server and combined on read —
- *     storing them per path would make the second payload look like a
- *     correction of the first.
+ * Versions never reset within a session, since a server rejects a `didChange` not newer than its
+ * last. Diagnostics are kept per server and replayed to late views, so Volar and tsserver on one
+ * `.vue` file do not overwrite each other.
  */
 
 import { reactive, readonly, type DeepReadonly } from 'vue'
@@ -43,13 +21,8 @@ import type {
 import { normalizePath } from '@renderer/utils/samePath'
 import { pathToUri, uriToPath } from './protocol'
 
-// ---------------------------------------------------------------------------
-// Document versions
-// ---------------------------------------------------------------------------
-
 const versions = new Map<string, number>()
 
-/** Bump and return the version for `path`. */
 export function nextVersion(path: string): number {
   const key = normalizePath(path)
   const version = (versions.get(key) ?? 0) + 1
@@ -57,12 +30,10 @@ export function nextVersion(path: string): number {
   return version
 }
 
-/** Current version for `path`, without bumping it. */
 export function currentVersion(path: string): number {
   return versions.get(normalizePath(path)) ?? 0
 }
 
-/** Build the wire document for `path`. */
 export function textDocument(
   path: string,
   languageId: LspLanguageId,
@@ -72,17 +43,9 @@ export function textDocument(
   return { uri: pathToUri(path), filePath: path, languageId, text, version }
 }
 
-// ---------------------------------------------------------------------------
-// Transport
-// ---------------------------------------------------------------------------
-
 /**
- * Ask a server something.
- *
- * Never throws: an unconfigured language, a crashed server and a timeout all
- * come back as `{ ok: false }`, and a missing bridge (unit tests, a preload
- * that has not loaded) is the same answer. Callers treat all of them
- * identically — carry on without LSP — so there is nothing to distinguish.
+ * Never throws: an unconfigured language, a crashed server, a timeout and a missing bridge all
+ * return `{ ok: false }`. Callers treat them alike and carry on without LSP.
  */
 export async function lspRequest<K extends LspRequestKind>(
   kind: K,
@@ -101,10 +64,6 @@ export function lspNotify(notification: LspNotification): void {
   window.api?.lspNotify?.(notification)
 }
 
-// ---------------------------------------------------------------------------
-// Diagnostics
-// ---------------------------------------------------------------------------
-
 export type DiagnosticsSink = (diagnostics: LspDiagnostic[]) => void
 
 const sinks = new Map<string, Set<DiagnosticsSink>>()
@@ -118,7 +77,6 @@ function combinedDiagnostics(key: string): LspDiagnostic[] {
   return [...byServer.keys()].sort().flatMap((serverId) => byServer.get(serverId) ?? [])
 }
 
-/** Hand the views showing `key` what every server now says about it. */
 function deliver(key: string): void {
   const set = sinks.get(key)
   if (!set) return
@@ -150,22 +108,15 @@ export function registerDiagnosticsSink(path: string, sink: DiagnosticsSink): ()
   }
 }
 
-// ---------------------------------------------------------------------------
-// Server status
-// ---------------------------------------------------------------------------
-
 /**
- * Keyed by server *and* root, not by language: two servers can claim one
- * language, and one server can be running against two roots at once (a monorepo
- * with a package open on either side). Collapsing either would make the last
- * status win and the editor report whichever server spoke most recently.
+ * Keyed by server and root, not language: two servers can claim one language, and one server can
+ * run against two roots at once. Collapsing either would let the last status win.
  */
 const statuses = reactive(new Map<string, LspServerStatus>())
 
 const statusKey = (status: Pick<LspServerStatus, 'serverId' | 'root'>): string =>
   `${status.serverId} ${status.root}`
 
-/** Live status per server, for settings/status UI. */
 export const serverStatuses: DeepReadonly<Map<string, LspServerStatus>> = readonly(statuses)
 
 /** Every server that claims `languageId`, in the order they were announced. */
@@ -174,11 +125,9 @@ export function statusesForLanguage(languageId: LspLanguageId): LspServerStatus[
 }
 
 /**
- * The status worth showing for `languageId`.
- *
- * Trouble outranks health: with Volar running and tsserver dead, a `.vue` file
- * is half an editor, and saying "running" would be a lie of omission. Ordering
- * the states by how much the user needs to know about them is what picks.
+ * Trouble outranks health: with Volar running and tsserver dead, a `.vue` file is half an editor,
+ * so "running" would be a lie of omission. The states are ordered by how much the user needs to
+ * know.
  */
 const STATUS_PRIORITY: Record<LspServerStatus['state'], number> = {
   failed: 0,
@@ -201,15 +150,9 @@ export function statusFor(languageId: LspLanguageId): LspServerStatus | null {
 }
 
 /**
- * What is answerable for `languageId`, or null when nothing has initialized
- * yet. Null means "we do not know", not "it cannot" — the client optimistically
- * asks in that case, and the main process answers with whatever the server
- * says.
- *
- * The union across servers, because the manager fans a request out to all of
- * them: `references` is available for a `.vue` file if *either* Volar or
- * tsserver can answer it, and gating on one server's answer would suppress the
- * other's.
+ * Null means unknown, not unsupported: the client then asks optimistically and the server answers.
+ * The union across servers, since requests fan out to all of them, so `references` on a `.vue`
+ * file works if either Volar or tsserver can answer.
  */
 export function capabilitiesFor(languageId: LspLanguageId): LspServerCapabilities | null {
   const known = statusesForLanguage(languageId)
@@ -230,25 +173,12 @@ export function capabilitiesFor(languageId: LspLanguageId): LspServerCapabilitie
   }
 }
 
-// ---------------------------------------------------------------------------
-// Subscriptions
-// ---------------------------------------------------------------------------
-
 let started = false
 
-// ---------------------------------------------------------------------------
-// Capable languages
-// ---------------------------------------------------------------------------
-
 /**
- * Language ids some registered server claims — the answer to "is a document even
- * worth opening for this file?". Read from the main-process registry rather than
- * hardcoded, so a server added there (bundled, detected or user-declared) becomes
- * editable here with no second list to keep in step.
- *
- * A *disabled* server stays in this set: turning it back on should light up the
- * files already open, and main reattaches them (`setDisabledServerIds`) without
- * the renderer re-asking.
+ * Language ids that some registered server claims, read from the main-process registry rather than
+ * hardcoded. A disabled server stays in the set so re-enabling lights up open files, which main
+ * reattaches without the renderer re-asking.
  */
 const capableLanguages = reactive(new Set<string>())
 
@@ -295,8 +225,8 @@ export function startLspBridge(): void {
       console.warn('[lsp] could not seed server statuses', err)
     })
 
-  // Which languages have a server at all. One fetch: the set is static for the
-  // life of the window until a source changes (WS15-13/14), which will push.
+  // Which languages have a server at all. One fetch suffices: the set is static for the life of
+  // the window until a source changes, which will push.
   window.api
     .lspLanguages?.()
     .then((languages) => {
@@ -309,13 +239,9 @@ export function startLspBridge(): void {
 }
 
 /**
- * A space hidden past its grace gave up its servers (WS35-14). Forget their
- * statuses and what they said about its files, so returning shows no stale
- * squiggles or `stopped` badges while fresh servers start and republish.
- *
- * Versions are kept on purpose. The documents are still open, and main replays
- * them to the new servers at the version it last saw. Restarting the count here
- * would make the next `didChange` older than that `didOpen`.
+ * Forget a released space's statuses and diagnostics so no stale squiggles or badges show.
+ * Versions are kept on purpose: main replays open documents at the version it last saw, and a
+ * reset count would make the next `didChange` older than that `didOpen`.
  */
 export function forgetReleasedSessions(payload: LspReleasedPayload): void {
   for (const session of payload.sessions) {

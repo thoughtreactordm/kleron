@@ -6,11 +6,9 @@ import type { ConversationSummary } from '@shared/chatDb'
 import type { StreamEvent } from '@shared/streamEvents'
 import { useAntigravityModels } from '@renderer/composables/useAntigravityModels'
 
-// ---------------------------------------------------------------------------
-// Characterization: chat-store conversation lifecycle — switch, Fresh, retry,
-// session binding, stop, and status derivation. These are the single-stream
-// invariants the per-conversation refactor (B2) must preserve.
-// ---------------------------------------------------------------------------
+// Characterization of chat-store conversation lifecycle (switch, Fresh, retry, session binding,
+// stop, status derivation). These are the single-stream invariants the per-conversation refactor
+// must preserve.
 
 function userMsg(id: string, content: string): ChatMessage {
   return { id, role: 'user', content, timestamp: '2026-06-01T00:00:00Z' }
@@ -53,9 +51,9 @@ describe('chat store — conversation switching', () => {
     await chat.switchConversation(c1)
     expect(chat.currentConversationId).toBe(c1)
     expect(chat.messages).toHaveLength(c1MessageCount)
-    // Streamed deltas land in reactive `parts` (batched, flushed once per frame);
-    // `content` is only materialized at turn completion (WS20-5). The output must
-    // survive the background/restore round-trip.
+    // Streamed deltas land in reactive `parts` (batched, flushed once per frame); `content` is
+    // only materialized at turn completion. The output must survive the background/restore
+    // round-trip.
     await flushFrame()
     const restored = chat.messages.find((m) => m.role === 'agent')
     expect(restored?.parts?.some((p) => p.type === 'text' && p.text === 'c1 output')).toBe(true)
@@ -112,6 +110,25 @@ describe('chat store — conversation switching', () => {
     await chat.switchConversation('live')
     expect(chat.hasPersistentStream('live')).toBe(true)
     expect(chat.chatSession.claudeSessionId).toBe('sess-live')
+  })
+
+  it('restores one live Codex escalation on reload even in Auto', async () => {
+    const permission = {
+      requestId: 'kleron-mcp:native:1',
+      toolName: 'CodexCommand',
+      toolInput: { command: 'echo test' }
+    }
+    const prompt = { type: 'agent:permission-request', agentId: 'stream:live', permission }
+    ;(h.api.claudeStreamIsAlive as ReturnType<typeof vi.fn>).mockResolvedValueOnce(true)
+    ;(h.api.claudeStreamGetActiveTurn as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      terminalId: 'stream:live',
+      events: [{ type: 'turn:start', agentId: 'stream:live' }, prompt, prompt]
+    })
+    ;(h.api.chatGetConversation as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ id: 'live' })
+    chat.setPermissionModeFor('live', 'auto')
+    await chat.switchConversation('live')
+    await flushFrame()
+    expect(chat.focusedPermissions).toMatchObject([permission])
   })
 
   it('replays an active turn on switch-in when session is alive', async () => {
@@ -245,10 +262,8 @@ describe('chat store — Fresh (start new chat)', () => {
     expect(h.api.storeSet).toHaveBeenCalledWith('chat.lastConversationId', null)
   })
 
-  // B4: post-B2 the outgoing stream is no longer orphaned by Fresh — it's
-  // tracked per-conversation and finalizes on its own. The decision is to keep
-  // it running in the background (reachable via sidebar / future Agents panel),
-  // NOT to kill it. These guards lock that intent.
+  // On Fresh the outgoing stream keeps running in the background, tracked per conversation and
+  // reachable via the sidebar; it is not killed. These guards lock that intent.
   it('keeps the outgoing stream alive in the background on Fresh — does not kill it (B4)', () => {
     const c1 = 'conv-out'
     chat.currentConversationId = c1
@@ -352,7 +367,7 @@ describe('chat store — retry / replay', () => {
   })
 
   it('removeLastTurn on a conversation with no live state removes nothing', () => {
-    chat.messages = [userMsg('u1', 'q'), agentMsg('a1', streamTerminal('c'))] // the draft
+    chat.messages = [userMsg('u1', 'q'), agentMsg('a1', streamTerminal('c'))]
     const removed = chat.removeLastTurn('never-loaded')
     expect(removed).toEqual({ userMsg: null, agentMsg: null })
     expect(chat.messages).toHaveLength(2)
@@ -389,9 +404,8 @@ describe('chat store — stop semantics', () => {
     expect(h.api.claudeStreamEnd).not.toHaveBeenCalled()
     expect(chat.streamingTurnTerminalId).toBeNull()
     expect(chat.lastSubmittedPrompt).toBe('')
-    // B6 FIX: stopCurrentTurn now captures lastSubmittedPrompt BEFORE the inner
-    // completeAgentMessage clears it, so the prompt is reinstated into the input
-    // box. (Previously this returned '' — the latent quirk B1 locked.)
+    // stopCurrentTurn captures lastSubmittedPrompt before the inner completeAgentMessage clears
+    // it, so the prompt is reinstated into the input box.
     expect(prompt).toBe('do the thing')
   })
 
@@ -483,24 +497,23 @@ describe('chat store — session status & streaming ids', () => {
     chat.startAgentMessage(streamTerminal(convId), 'Claude')
     expect(chat.getSessionStatus(convId)).toBe('streaming')
 
-    chat.endSession(convId)
+    chat.endSession(convId, 'model-switch')
 
     // The CLI process is ended, the idle marker dropped, and the run finalizes.
-    expect(h.api.claudeStreamEnd).toHaveBeenCalledWith(convId)
+    expect(h.api.claudeStreamEnd).toHaveBeenCalledWith(convId, 'model-switch')
     expect(chat.hasPersistentStream(convId)).toBe(false)
     expect(chat.getSessionStatus(convId)).toBe('closed')
   })
 
   it('endSession is a no-op for a conversation with no live session', () => {
-    chat.endSession('conv-idle')
+    chat.endSession('conv-idle', 'model-switch')
     expect(h.api.claudeStreamEnd).not.toHaveBeenCalled()
   })
 
   it('clearChat(convId) empties a bound background conversation without stealing focus', () => {
-    // A bound chat panel renders `effectiveConvId` (its own conversation), which
-    // can differ from the store's focus pointer. Clear must target that
-    // conversation — clearing only the focus pointer left the visible transcript
-    // untouched ("Clear button does nothing" after a model/conversation switch).
+    // A bound chat panel renders its own conversation, which can differ from the store's focus
+    // pointer. Clear must target that conversation; clearing only the focus pointer left the
+    // visible transcript untouched.
     const focused = 'conv-focused'
     const bound = 'conv-bound-panel'
     chat.currentConversationId = focused
@@ -518,9 +531,9 @@ describe('chat store — session status & streaming ids', () => {
   })
 
   it('clearChat ends the live CLI session — Clear means the session is over', () => {
-    // Regression: Clear used to only wipe renderer state, leaving the persistent
-    // CLI process running for hours (20–40h phantom "runs", HUD lifetime timer
-    // pinned to the dead session, run never renamed). Clear must tear it down.
+    // Clear must tear down the persistent CLI process. Clearing only renderer state left it
+    // running for 20–40h as phantom runs, with the HUD lifetime timer pinned to the dead session
+    // and the run never renamed.
     const convId = 'conv-clear-ends-session'
     chat.markPersistentStream(convId)
     chat.startAgentMessage(streamTerminal(convId), 'Claude')
@@ -528,9 +541,16 @@ describe('chat store — session status & streaming ids', () => {
 
     chat.clearChat(convId)
 
-    expect(h.api.claudeStreamEnd).toHaveBeenCalledWith(convId)
+    expect(h.api.claudeStreamEnd).toHaveBeenCalledWith(convId, 'cleared')
     expect(chat.hasPersistentStream(convId)).toBe(false)
     expect(chat.getMessagesFor(convId)).toEqual([])
+  })
+
+  it('Clear and Delete reach main with no live session, since delegates can outlive one', async () => {
+    chat.clearChat('conv-idle-clear')
+    expect(h.api.claudeStreamEnd).toHaveBeenCalledWith('conv-idle-clear', 'cleared')
+    await chat.deleteConversation('conv-idle-delete')
+    expect(h.api.claudeStreamEnd).toHaveBeenCalledWith('conv-idle-delete', 'deleted')
   })
 
   it('clearChat() with no arg still resets the focused draft panel', () => {
@@ -588,13 +608,9 @@ describe('chat store — session id persistence (resume binding)', () => {
     })
   })
 
-  // Antigravity resume: the main process now emits
-  // `sessionId` on `turn:start` for every brand, same as Claude. These guard
-  // that the renderer attributes the persisted slot to the brand that actually
-  // produced it (`sessionIds[<brand>]`) instead of the fixed 'claude' key,
-  // and that doing so cannot silently drop another brand's own resumable
-  // session — `chatUpdateConversation` replaces the whole `sessionIds` column,
-  // it does not merge, so the renderer must merge before writing.
+  // The main process emits sessionId on turn:start for every brand. The renderer must store it
+  // under sessionIds[<brand>] for the brand that produced it, merged with the persisted slots
+  // first: chatUpdateConversation replaces the whole sessionIds column rather than merging it.
   describe('brand-keyed sessionIds (antigravity)', () => {
     afterEach(() => {
       // `useAntigravityModels()`'s `models` ref is a module-level singleton
@@ -614,11 +630,9 @@ describe('chat store — session id persistence (resume binding)', () => {
 
       await chat.switchConversation('conv-mixed')
 
-      // Brand is captured once, at the moment a stream actually starts (see
-      // ChatSession.brand doc in chat.ts) — hydration alone can't infer it
-      // here since sessionIds has no antigravity slot yet. This mutation is
-      // what Chat.vue's streamSessionKickoff / useKickoff.ts's kickoff()
-      // perform unconditionally right after claudeStreamStart().
+      // Brand is captured once when a stream starts (see the ChatSession.brand doc in chat.ts);
+      // hydration cannot infer it because sessionIds has no antigravity slot yet. Chat.vue's
+      // streamSessionKickoff and useKickoff.ts's kickoff() set it right after claudeStreamStart().
       chat.chatSession.brand = 'antigravity'
 
       chat.ingestStreamEvent({
@@ -633,15 +647,12 @@ describe('chat store — session id persistence (resume binding)', () => {
     })
 
     it("does not re-attribute a running stream's session id to a brand the composer switched to mid-turn (regression guard)", () => {
-      // The bug: setClaudeSessionId used to re-derive brand from the
-      // conversation's CURRENT composer selection at write time
-      // (agentConfigFor(convKey)?.brand) instead of the brand that actually
-      // started the stream. Switching the composer to a different brand
-      // while a turn is still running would silently attribute that turn's
-      // session id to the NEW brand's slot, corrupting both.
+      // setClaudeSessionId must attribute the session id to the brand that actually started the
+      // stream, not re-derive it from agentConfigFor(convKey)?.brand at write time. Otherwise
+      // switching brands mid-turn silently corrupts both brands' slots.
       chat.currentConversationId = 'conv-switch'
       chat.bindChatWorktree('wt-1', '/tmp/wt-1', 'claude')
-      // Captured at stream-start, same as Chat.vue/useKickoff.ts now do.
+      // Brand is captured at stream start, as Chat.vue and useKickoff.ts do.
       chat.chatSession.brand = 'claude'
 
       // Composer moves to a different brand while the claude stream above is

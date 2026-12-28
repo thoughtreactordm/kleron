@@ -3,10 +3,9 @@ import { join } from 'node:path'
 import { describe, it, expect } from 'vitest'
 import { SETTINGS_DEFAULTS, SETTINGS_METADATA } from '@shared/settings'
 
-// A setting's description is one short sentence. It is the single copy that
-// the Settings tab (via `desc()`), settings search, the JSON schema and the
-// agent settings tool all show, so detail and caveats belong in the tab's own
-// alert or hint, not here.
+// A setting's description is one short sentence and the single copy shown by the Settings tab (via
+// `desc()`), settings search, the JSON schema and the agent settings tool. Put detail and caveats
+// in the tab's own alert or hint.
 const MAX_DESCRIPTION = 120
 
 const SETTINGS_DIR = join(__dirname, '../../../renderer/src/components/settings')

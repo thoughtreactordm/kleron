@@ -22,8 +22,8 @@
         size="xs"
         variant="ghost"
         color="secondary"
-        :icon="isVertical ? 'i-lucide-chevron-down' : undefined"
-        :trailing-icon="isVertical ? undefined : 'i-lucide-chevron-down'"
+        :icon="isVertical ? 'i-tabler-chevron-down' : undefined"
+        :trailing-icon="isVertical ? undefined : 'i-tabler-chevron-down'"
         :label="String(overflowCount)"
         :aria-label="`Show all ${panels.length} tabs (${overflowCount} hidden)`"
         class="tabular-nums"
@@ -174,7 +174,7 @@ function panelIconFor(panelId: string): string {
   return (
     (widgetId && widgetStore.widgets[widgetId]?.manifest.icon) ||
     PANEL_METADATA[kind]?.icon ||
-    'i-lucide-panel-top'
+    'i-tabler-layout-navbar'
   )
 }
 

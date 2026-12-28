@@ -124,4 +124,90 @@ describe('agent:commands ingestion', () => {
     await chat.deleteConversation('conv-A')
     expect(chat.agentCommandsFor('conv-A')).toEqual([])
   })
+
+  it('merges file and agent commands per brand while letting Kleron builtins win', () => {
+    const input = ref('/')
+    const brand = ref<string | undefined>('claude')
+    chat.slashCommands = [
+      {
+        name: 'doc-refine',
+        description: 'File description',
+        argumentHint: '<phase>',
+        displayText: 'Refine docs',
+        source: 'project-command',
+        brand: 'claude'
+      },
+      {
+        name: 'undocumented',
+        description: '',
+        source: 'project-skill',
+        brand: 'claude'
+      },
+      {
+        name: 'cursor-only',
+        description: 'Cursor command',
+        source: 'project-command',
+        brand: 'cursor'
+      }
+    ]
+    const builtinCommands = computed(() => [
+      { name: 'clear', description: 'Kleron clear', source: 'kleron' },
+      { name: 'compact', description: 'Kleron compact', source: 'kleron' }
+    ])
+    const agentCommands = computed(() => [
+      { name: 'clear', description: 'Agent clear', source: 'agent' },
+      { name: 'compact', description: 'Agent compact', source: 'agent' },
+      { name: 'doc-refine', description: 'Claude command', source: 'agent' },
+      {
+        name: 'undocumented',
+        description: 'Filled by commands_changed',
+        argumentHint: '[arg]',
+        source: 'agent'
+      },
+      {
+        name: 'frontend-design:frontend-design',
+        description: 'Design skill',
+        source: 'agent-skill'
+      }
+    ])
+
+    const { slashMenu } = useChatTypeaheads({
+      input,
+      projectFiles: computed(() => []),
+      builtinCommands,
+      agentCommands,
+      brand: computed(() => brand.value)
+    })
+
+    const byName = (name: string): (typeof slashMenu.filtered.value)[number] | undefined =>
+      slashMenu.filtered.value.find((c) => c.name === name)
+    // Kleron builtins win over same-named agent commands
+    expect(byName('clear')?.source).toBe('kleron')
+    expect(byName('compact')?.source).toBe('kleron')
+    // File description & displayText beat agent fallback
+    expect(byName('doc-refine')).toMatchObject({
+      description: 'File description',
+      argumentHint: '<phase>',
+      displayText: 'Refine docs',
+      source: 'project-command'
+    })
+    // Empty file description gets enriched from agent command while keeping skill source
+    expect(byName('undocumented')).toMatchObject({
+      description: 'Filled by commands_changed',
+      argumentHint: '[arg]',
+      source: 'project-skill'
+    })
+    // Plugin skill appears
+    expect(byName('frontend-design:frontend-design')).toBeDefined()
+    // Cursor-only file command is hidden in a Claude chat
+    expect(byName('cursor-only')).toBeUndefined()
+
+    // Switching brand to Cursor shows Cursor file commands and hides Claude file commands
+    brand.value = 'cursor'
+    expect(byName('cursor-only')).toBeDefined()
+    // Claude's file-only command disappears (the remaining `doc-refine` is from the mock agentCommands ref)
+    expect(byName('doc-refine')?.source).toBe('agent')
+    expect(byName('undocumented')).toBeDefined()
+    expect(byName('undocumented')?.source).toBe('agent')
+  })
 })

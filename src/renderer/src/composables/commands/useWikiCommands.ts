@@ -6,9 +6,9 @@ import { useWikiStore } from '@renderer/stores/wiki'
 import { useCommandPaletteStore } from '@renderer/stores/commandPalette'
 
 /**
- * Wire the palette-only Wiki commands to WikiPanel actions (B1). Back/forward
- * also have keyboard bindings (Alt+Left/Right) handled panel-scoped inside
- * `WikiPanel.vue`; here they act on the active tab from anywhere.
+ * Wire the palette-only Wiki commands to WikiPanel actions. Back/forward also have keyboard
+ * bindings (Alt+Left/Right) handled panel-scoped inside `WikiPanel.vue`; here they act on the
+ * active tab from anywhere.
  */
 export function useWikiCommands(): void {
   const appStore = useAppStore()
@@ -22,7 +22,11 @@ export function useWikiCommands(): void {
   /** True (and warns) when no project is open — callers should bail. */
   function noProject(): boolean {
     if (appStore.currentProject) return false
-    toast.add({ title: 'No project open', color: 'warning', icon: 'i-lucide-alert-triangle' })
+    toast.add({
+      title: 'No project open',
+      color: 'warning',
+      icon: 'i-tabler-alert-triangle'
+    })
     return true
   }
 

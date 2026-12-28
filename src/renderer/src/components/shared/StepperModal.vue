@@ -16,7 +16,6 @@
       <div class="relative flex h-full min-h-0">
         <slot name="backdrop" />
 
-        <!-- Sidebar: brand + step navigation -->
         <aside
           class="relative z-10 flex w-60 shrink-0 flex-col gap-8 border-r border-default bg-elevated/40 px-5 py-6"
         >
@@ -51,9 +50,9 @@
                 <UIcon
                   :name="
                     item.error
-                      ? 'i-lucide-circle-alert'
+                      ? 'i-tabler-alert-circle'
                       : item.completed
-                        ? 'i-lucide-check'
+                        ? 'i-tabler-check'
                         : item.icon
                   "
                   class="size-4"
@@ -65,7 +64,6 @@
           <slot name="sidebar-footer" />
         </aside>
 
-        <!-- Main pane -->
         <section class="relative z-10 flex min-w-0 flex-1 flex-col">
           <header class="flex items-start gap-4 px-8 pt-7 pb-5">
             <div class="min-w-0 flex-1">
@@ -76,7 +74,7 @@
               <p class="mt-1 text-base text-toned">{{ current.description }}</p>
             </div>
             <UButton
-              icon="i-lucide-x"
+              icon="i-tabler-x"
               variant="ghost"
               color="neutral"
               :aria-label="closeLabel"
@@ -136,7 +134,6 @@ import { computed } from 'vue'
 const props = defineProps<{
   open: boolean
   steps: StepperModalStep[]
-  /** Index of the step being shown. */
   step: number
   /** Sidebar state per step, by index. */
   stepState?: (index: number) => StepperModalStepState

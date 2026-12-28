@@ -1,19 +1,18 @@
 <template>
   <div>
-    <!-- Prompt -->
     <div class="chat-card-section">
       <div class="chat-card-section-label">
         <span
           class="chat-card-section-icon"
           aria-hidden="true"
         >
-          <UIcon name="i-lucide-message-square" />
+          <UIcon name="i-tabler-message" />
         </span>
         <span class="chat-card-section-text">Prompt</span>
         <IconButton
           v-if="prompt"
           :label="isCopied ? 'Copied!' : 'Copy prompt'"
-          :icon="isCopied ? 'i-lucide-check' : 'i-lucide-copy'"
+          :icon="isCopied ? 'i-tabler-check' : 'i-tabler-copy'"
           size="xs"
           variant="ghost"
           color="neutral"
@@ -54,7 +53,7 @@
           class="chat-card-section-icon"
           aria-hidden="true"
         >
-          <UIcon name="i-lucide-activity" />
+          <UIcon name="i-tabler-activity" />
         </span>
         <span class="chat-card-section-text">Activity</span>
       </div>
@@ -82,7 +81,6 @@
       />
     </div>
 
-    <!-- Result -->
     <template v-if="!props.hideResult">
       <div
         v-if="result"
@@ -93,7 +91,7 @@
             class="chat-card-section-icon"
             aria-hidden="true"
           >
-            <UIcon name="i-lucide-check-circle" />
+            <UIcon name="i-tabler-circle-check" />
           </span>
           <span class="chat-card-section-text">Result</span>
         </div>
@@ -113,7 +111,11 @@
         class="chat-card-section"
       >
         <p class="text-xs italic text-muted">
-          Stopped waiting — Kleron is no longer tracking this task; it may still be running.
+          {{
+            props.task?.lostWhile
+              ? LOST_DELEGATE_TEXT[props.task.lostWhile]
+              : 'Stopped waiting — Kleron is no longer tracking this task; it may still be running.'
+          }}
         </p>
       </div>
       <div
@@ -139,7 +141,7 @@ import {
   createStepItemsBuilder,
   type StepRenderItem
 } from '@renderer/composables/subagentStepItems'
-import type { SubagentStatus } from '@renderer/composables/useSubagentStatus'
+import { LOST_DELEGATE_TEXT, type SubagentStatus } from '@renderer/composables/useSubagentStatus'
 import type { BackgroundTask, SubagentStep } from '@shared/streamEvents'
 
 /**
@@ -171,7 +173,6 @@ function htmlFor(step: SubagentStep): string {
   return html
 }
 
-// ── Copy prompt ──────────────────────────────────────────────────────────────
 const isCopied = ref(false)
 let copyTimeout: ReturnType<typeof setTimeout> | null = null
 async function copyPrompt(): Promise<void> {
@@ -189,8 +190,8 @@ const PROMPT_LINE_THRESHOLD = 8
 const promptExpanded = ref(false)
 const promptIsLong = computed(() => (prompt.value?.split('\n').length ?? 0) > PROMPT_LINE_THRESHOLD)
 
-// ── Steps → the same round-part shapes RoundGroupView already renders ────────
-// Built incrementally: each appended step costs the same however long the list is.
+// Steps use the same round-part shapes RoundGroupView renders. They are built incrementally, so
+// each appended step costs the same however long the list is.
 const NO_STEPS: SubagentStep[] = []
 const buildStepItems = createStepItemsBuilder(htmlFor)
 const stepItems = computed<StepRenderItem[]>(() => buildStepItems(props.steps ?? NO_STEPS))

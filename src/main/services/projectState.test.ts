@@ -7,6 +7,8 @@ import {
   assertWithinWorkspace,
   checkWithinWorkspace,
   addFolder,
+  getAdditionalWorkspaceDirs,
+  setActiveRepo,
   getActiveRepoPath,
   getPmRoot,
   getWorkspace,
@@ -159,29 +161,37 @@ describe('checkWithinWorkspace — the non-throwing boundary check (WS26-4)', ()
     fs.mkdirSync(outside, { recursive: true })
     fs.writeFileSync(path.join(outside, 'secret.txt'), 'secret')
     fs.writeFileSync(path.join(ws, 'real.txt'), 'ok')
-    fs.symlinkSync(path.join(outside, 'secret.txt'), path.join(ws, 'leak.txt'))
-    fs.symlinkSync(outside, path.join(ws, 'escape-dir'))
-    fs.symlinkSync(path.join(outside, 'future.txt'), path.join(ws, 'dangle.txt'))
-    fs.symlinkSync(path.join(ws, 'real.txt'), path.join(ws, 'alias.txt'))
+    fs.symlinkSync(outside, path.join(ws, 'escape-dir'), 'junction')
+    let hasFileSymlink = true
+    try {
+      fs.symlinkSync(path.join(outside, 'secret.txt'), path.join(ws, 'leak.txt'), 'file')
+      fs.symlinkSync(path.join(outside, 'future.txt'), path.join(ws, 'dangle.txt'), 'file')
+      fs.symlinkSync(path.join(ws, 'real.txt'), path.join(ws, 'alias.txt'), 'file')
+    } catch {
+      // Windows without Developer Mode cannot create file symlinks.
+      hasFileSymlink = false
+    }
 
     try {
       showOnlyFolder(ws)
-      expect(checkWithinWorkspace(path.join(ws, 'leak.txt'))).toEqual({
-        ok: false,
-        reason: 'outside-workspace'
-      })
       expect(checkWithinWorkspace(path.join(ws, 'escape-dir', 'new.txt'))).toEqual({
         ok: false,
         reason: 'outside-workspace'
       })
-      expect(checkWithinWorkspace(path.join(ws, 'dangle.txt'))).toEqual({
-        ok: false,
-        reason: 'outside-workspace'
-      })
-      expect(checkWithinWorkspace(path.join(ws, 'alias.txt'))).toEqual({
-        ok: true,
-        resolved: path.join(ws, 'alias.txt')
-      })
+      if (hasFileSymlink) {
+        expect(checkWithinWorkspace(path.join(ws, 'leak.txt'))).toEqual({
+          ok: false,
+          reason: 'outside-workspace'
+        })
+        expect(checkWithinWorkspace(path.join(ws, 'dangle.txt'))).toEqual({
+          ok: false,
+          reason: 'outside-workspace'
+        })
+        expect(checkWithinWorkspace(path.join(ws, 'alias.txt'))).toEqual({
+          ok: true,
+          resolved: path.join(ws, 'alias.txt')
+        })
+      }
       expect(checkWithinWorkspace(path.join(ws, 'new-dir', 'leaf.ts'))).toEqual({
         ok: true,
         resolved: path.join(ws, 'new-dir', 'leaf.ts')
@@ -244,6 +254,46 @@ describe('getWorkspaceSteer — the multi-root agent steer (WS19-15)', () => {
     expect(steer).toContain('lib')
     expect(steer).toContain('(PM root, active repo)')
     expect(steer).toContain('kleron_workspace_info')
+  })
+})
+
+describe('getAdditionalWorkspaceDirs — sibling folders for a session', () => {
+  const LIB = path.resolve('/other/lib')
+
+  const multiRoot = (): string => {
+    showOnlyFolder(ROOT)
+    const added = addFolder(LIB)
+    if (!added.ok) throw new Error('folder not added')
+    return added.folder.id
+  }
+
+  it('gives the PM root to a session in a secondary active repo, and the reverse', () => {
+    const folderId = multiRoot()
+    setActiveRepo({ kind: 'folder', folderId })
+    expect(getAdditionalWorkspaceDirs({ cwd: LIB })).toEqual([ROOT])
+    expect(getAdditionalWorkspaceDirs({ cwd: ROOT })).toEqual([LIB])
+  })
+
+  it('uses the space that owns the cwd, not the visible one', () => {
+    multiRoot()
+    showWorkspace(buildSingleFolderWorkspace(path.resolve('/elsewhere'))!)
+    expect(getAdditionalWorkspaceDirs({ cwd: LIB })).toEqual([ROOT])
+  })
+
+  it('keeps bound, worktree and unowned sessions to their own folder', () => {
+    const folderId = multiRoot()
+    const worktree = path.join(LIB, '.claude', 'worktrees', 'wt-1')
+    setActiveRepo({ kind: 'worktree', folderId, path: worktree, branch: 'wt/1' })
+    expect(getAdditionalWorkspaceDirs({ cwd: worktree })).toEqual([])
+    expect(getAdditionalWorkspaceDirs({ cwd: LIB, projectRoot: ROOT })).toEqual([])
+    expect(getAdditionalWorkspaceDirs({ cwd: path.resolve('/elsewhere') })).toEqual([])
+    expect(getAdditionalWorkspaceDirs({ cwd: '' })).toEqual([])
+  })
+
+  it('leaves out folders this window could not claim', () => {
+    multiRoot()
+    getWorkspace()!.folders[0].available = false
+    expect(getAdditionalWorkspaceDirs({ cwd: LIB })).toEqual([])
   })
 })
 
@@ -395,8 +445,6 @@ describe('restoreWorkspace — rehydrate a persisted snapshot across reboot (WS1
     expect(getWorkspace()!.folders.find((f) => f.path === b)!.available).toBe(false)
   })
 })
-
-// ── Live spaces (WS35-9) ─────────────────────────────────────────────────────
 
 describe('space contexts — several live spaces, one visible', () => {
   const A = path.resolve('/work/a')

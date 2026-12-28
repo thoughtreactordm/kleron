@@ -4,7 +4,7 @@
   <UCard
     v-if="request"
     variant="subtle"
-    class="bg-elevated absolute top-2 left-1/2 z-20 w-[min(38rem,calc(100%-2rem))] -translate-x-1/2 shadow-lg"
+    class="fx-overlay bg-elevated absolute top-2 left-1/2 z-20 w-[min(38rem,calc(100%-2rem))] -translate-x-1/2 shadow-lg"
     :ui="{ body: 'p-0 sm:p-0' }"
     @keydown.esc.stop.prevent="dismiss"
   >
@@ -31,7 +31,7 @@
            list; the icon column carries it so the label column stays aligned. -->
       <template #item-leading="{ item }">
         <UIcon
-          :name="rowOf(item).icon ?? 'i-lucide-circle-dot'"
+          :name="rowOf(item).icon ?? 'i-tabler-circle-dot'"
           class="size-4 shrink-0 text-dimmed"
           :style="indentStyle(rowOf(item).depth)"
         />
@@ -40,7 +40,7 @@
       <template #empty>
         <div class="flex flex-col items-center justify-center gap-1 py-6 text-muted">
           <UIcon
-            name="i-lucide-search-x"
+            name="i-tabler-search-off"
             class="size-5"
           />
           <span class="text-sm">{{ request.emptyMessage }}</span>
@@ -52,16 +52,9 @@
 
 <script setup lang="ts">
 /**
- * The list half of the LSP navigation commands — "find all references" and
- * "go to symbol in file".
- *
- * Same division of labour as the find and go-to-line widgets: the command in
- * `codemirror/lsp/navigation.ts` decides what belongs in the list, the
- * `editorOverlay` facet carries the request across, and this component decides
- * what it looks like. Filtering, keyboard navigation and the empty state are
- * `UCommandPalette`'s, which is also why it floats over the document in a card
- * rather than opening a modal — a jump-to-place list should not dim the place
- * you are jumping from.
+ * The list half of the LSP navigation commands, for find all references and go to symbol in file.
+ * The command decides what goes in the list; this decides how it looks. Floats in a card rather
+ * than a modal so a jump list does not dim the place you are jumping from.
  */
 
 import { computed, ref } from 'vue'
@@ -105,9 +98,8 @@ const groups = computed<CommandPaletteGroup<PickRow>[]>(() => {
 })
 
 /**
- * Setting `value-key` narrows the slot's item type to `{ id }`, so the extra
- * fields the group put on the row are invisible to the template until they are
- * named again here.
+ * Setting value-key narrows the slot's item type to { id }, so the extra fields the group puts on
+ * each row are invisible to the template until they are named again here.
  */
 function rowOf(item: unknown): PickRow {
   return item as PickRow

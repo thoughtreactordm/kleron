@@ -2,8 +2,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { DelegateJobService, type DelegateRunner } from '../DelegateJobService'
 import type { DelegateRunResult } from '../runners'
 
-// WS2-27: jobs that share an exclusive resource (a local Ollama server) run one
-// at a time, across conversations; every other job keeps its usual slots.
+// Jobs that share an exclusive resource (a local Ollama server) run one at a time, across
+// conversations; every other job keeps its usual slots.
 
 const ok: DelegateRunResult = { success: true, text: 'ok', model: 'm', durationMs: 1 }
 

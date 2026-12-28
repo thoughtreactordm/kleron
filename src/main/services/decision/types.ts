@@ -1,5 +1,5 @@
-// decision/types.ts — transport seam + typed errors for the DecisionService.
-// Electron-free: vitest reaches everything under this folder except index.ts.
+// Transport seam and typed errors for DecisionService. Electron-free, so vitest reaches everything
+// in this folder except index.ts.
 
 import type {
   DecisionAnswer,

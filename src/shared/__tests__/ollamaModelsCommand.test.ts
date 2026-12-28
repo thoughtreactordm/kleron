@@ -16,7 +16,7 @@ describe('Ollama models commands', () => {
       id: 'ollama:pull-model',
       label: 'Ollama: Pull a Model…',
       category: 'Panels',
-      icon: 'i-lucide-download'
+      icon: 'i-tabler-download'
     })
   })
 
@@ -25,7 +25,7 @@ describe('Ollama models commands', () => {
       id: 'settings:open-provider-keys',
       label: 'Settings: Open Provider API Keys',
       category: 'Panels',
-      icon: 'i-lucide-key-round'
+      icon: 'i-tabler-key'
     })
   })
 
@@ -34,7 +34,7 @@ describe('Ollama models commands', () => {
       id: 'openrouter:refresh-models',
       label: 'OpenRouter: Refresh Models',
       category: 'Panels',
-      icon: 'i-lucide-refresh-cw'
+      icon: 'i-tabler-refresh'
     })
   })
 })

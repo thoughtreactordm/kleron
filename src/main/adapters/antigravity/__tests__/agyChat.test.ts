@@ -1,8 +1,8 @@
-// The Antigravity chat over `agy acp` (WS40-5), driven by the fake ACP agent
-// with the probe's real transcripts (`__fixtures__/agy-acp/`, agy 1.5.18, wiki
-// `spike-agy-acp-probe`) and scripted sessions in the same wire shapes.
+// The Antigravity chat over `agy acp`, driven by the fake ACP agent with the probe's real
+// transcripts (`__fixtures__/agy-acp/`, agy 1.5.18, wiki `spike-agy-acp-probe`) and scripted
+// sessions in the same wire shapes.
 import { readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { StreamEvent } from '../../../../shared/streamEvents'
@@ -29,8 +29,8 @@ function fixture(name: string): FixtureEntry[] {
     .split('\n')
     .filter((l) => l.trim())
     .map((l) => JSON.parse(l) as FixtureEntry)
-  // The probe's Google transcripts open a session with no `authenticate`; agy
-  // 1.5.18 now asks for `oauth-personal` first (WS40-12), so Kleron sends it.
+  // The probe's Google transcripts open a session with no `authenticate`; agy 1.5.18 now asks for
+  // `oauth-personal` first, so Kleron sends it.
   if (!name.startsWith('login-')) return entries
   const initAt = entries.findIndex((e) => e.dir === 'agent' && e.msg.id === 1)
   return [
@@ -134,8 +134,6 @@ afterEach(async () => {
   current = null
 })
 
-// ── Scripted sessions in the probe's shapes ────────────────────────────────
-
 const SESSION_ID = '0b6e1d0e-2f53-4bfe-9a84-0d6f7f3c9a11'
 const OPTIONS = [
   {
@@ -224,7 +222,7 @@ function scripted(opts: {
   return [
     request('initialize'),
     result(INIT),
-    // Every sign-in authenticates: Google with `oauth-personal` (WS40-12).
+    // Every sign-in authenticates: Google with `oauth-personal`.
     request('authenticate'),
     result({}),
     request('session/new'),
@@ -243,8 +241,6 @@ function scripted(opts: {
       : [])
   ]
 }
-
-// ── Tests ───────────────────────────────────────────────────────────────────
 
 describe('AgyAcpChat on the probe transcripts', () => {
   it('maps agy tool calls onto the chips every brand renders', async () => {
@@ -285,6 +281,71 @@ describe('AgyAcpChat on the probe transcripts', () => {
     expect(h.of('agent:usage').some((e) => e.contextLimit === 1_048_576)).toBe(true)
     expect(h.of('agent:usage').some((e) => e.turnInputTokens === 16454)).toBe(true)
     expect(h.of('agent:title')[0]?.title).toBe('Execute File And Shell Tasks')
+    expect(h.of('agent:warning')).toEqual([])
+  })
+
+  // Live capture (agy 1.6.0): ask_question is a tool_call left `pending` while agy prints the
+  // question and ends the turn; the next session/prompt carries the answer and completes the call.
+  it("bridges agy's native ask_question into Kleron's question card, answered by the next prompt", async () => {
+    const ask = fixture('login-ask-question')
+    const raised: unknown[] = []
+    let turnEndsWhenRaised = -1
+    let signal: AbortSignal | undefined
+    const h = (current = harness([ask], {
+      raiseTurnQuestion: (opts) => {
+        turnEndsWhenRaised = h.of('turn:end').length
+        raised.push(opts.request)
+        signal = opts.signal
+        opts.emit({
+          type: 'agent:permission-request',
+          message: opts.request.message,
+          permission: { requestId: 'q1', ...opts.request }
+        })
+        return true
+      }
+    }))
+    await h.chat.start({ conversationId: 'c', cwd: cwdOf(ask) })
+    expect(h.chat.sendUser('c', 'ask me tabs or spaces')).toBe(true)
+    await until(() => raised.length === 1)
+
+    // The card is raised strictly after turn:end so an instant answer never queues behind the turn.
+    expect(turnEndsWhenRaised).toBe(1)
+    expect(h.events.findIndex((e) => e.type === 'turn:end')).toBeLessThan(
+      h.events.findIndex((e) => e.type === 'agent:permission-request')
+    )
+
+    const use = h.of('agent:tool-use').find((e) => e.toolName === 'AskUserQuestion')
+    expect(use).toBeDefined()
+    expect(raised).toEqual([
+      {
+        toolName: 'AskUserQuestion',
+        toolInput: {
+          questions: [
+            {
+              question: 'Tabs or spaces?',
+              options: [{ label: 'Tabs' }, { label: 'Spaces' }],
+              multiSelect: false
+            }
+          ]
+        },
+        toolUseId: use?.callId,
+        message: 'Question from agent'
+      }
+    ])
+    // The turn ended on the question; its chip stays open instead of erroring.
+    expect(h.of('agent:tool-result').filter((e) => e.callId === use?.callId)).toEqual([])
+    expect(signal?.aborted).toBe(false)
+
+    // The card's answers go out as the next prompt, which retires the card
+    // and lets agy complete the call.
+    expect(h.chat.sendUser('c', 'Answers to your questions:\n\n**Tabs or spaces?**\nSpaces')).toBe(
+      true
+    )
+    expect(signal?.aborted).toBe(true)
+    await until(() => h.of('turn:end').length === 2)
+    const result = h.of('agent:tool-result').filter((e) => e.callId === use?.callId)
+    expect(result).toHaveLength(1)
+    expect(result[0]?.isError).toBe(false)
     expect(h.of('agent:warning')).toEqual([])
   })
 
@@ -693,8 +754,6 @@ describe('AgyAcpChat scripted', () => {
   })
 })
 
-// ── Edit approval cards (WS40-11) ──────────────────────────────────────────
-
 const EDIT_CWD = '/tmp/agy-edit'
 const EDIT_CALL = 'call_edit_1'
 
@@ -814,7 +873,7 @@ describe('AgyAcpChat edit approvals', () => {
     let closed = 0
     const h = (current = harness([scripted({ setConfig: 1 })], {
       attachEditHook: async (opts) => {
-        expect(opts).toMatchObject({ conversationId: 'c', cwd: EDIT_CWD })
+        expect(opts).toMatchObject({ conversationId: 'c', cwd: EDIT_CWD, projectRoot: '/pm/root' })
         mode = opts.mode
         return {
           env: { KLERON_SHELL_GATE_URL: 'http://127.0.0.1:1/gate/t' },
@@ -822,13 +881,13 @@ describe('AgyAcpChat edit approvals', () => {
         }
       }
     }))
-    await h.chat.start({ conversationId: 'c', cwd: EDIT_CWD })
+    await h.chat.start({ conversationId: 'c', cwd: EDIT_CWD, projectRoot: '/pm/root' })
     expect(h.spawned[0].opts.env).toMatchObject({
       KLERON_SHELL_GATE_URL: 'http://127.0.0.1:1/gate/t',
       GEMINI_API_KEY: undefined
     })
     expect(mode?.()).toBe('default')
-    h.chat.stop('c')
+    h.chat.stop('c', 'model-switch')
     await h.chat.whenIdle()
     await until(() => closed === 1)
     expect(h.of('agent:warning')).toEqual([])
@@ -851,8 +910,6 @@ describe('AgyAcpChat edit approvals', () => {
   })
 })
 
-// ── Familiar runs: a gated session (WS40-10) ───────────────────────────────
-
 const GATE: ToolGate = {
   decide: () => ({ allow: true, reason: 'ok' }),
   covers: () => true
@@ -861,6 +918,125 @@ const KEY = (): AgySignIn => ({ kind: 'api-key', apiKey: 'AIza-test-key-0001' })
 const okHook = async (): Promise<AgyEditHook> => ({
   env: { KLERON_SHELL_GATE_URL: 'http://g' },
   close: async () => {}
+})
+
+describe('AgyAcpChat in a multi-root workspace', () => {
+  const PM_ROOT = '/work/app'
+  const SITE = '/work/site'
+
+  /** Advertise the capability live agy 1.6.1 does. */
+  const withDirs = (entries: FixtureEntry[]): FixtureEntry[] => {
+    const out = structuredClone(entries)
+    const init = out
+      .flatMap((e) => (e.dir === 'agent' ? [e.msg.result] : []))
+      .find((r) => !!(r as { agentCapabilities?: unknown } | undefined)?.agentCapabilities) as {
+      agentCapabilities: Record<string, unknown>
+    }
+    init.agentCapabilities.sessionCapabilities = { load: {}, additionalDirectories: {} }
+    return out
+  }
+  const readAsk = (path: string): FixtureEntry => ({
+    dir: 'agent',
+    t: 0,
+    msg: {
+      jsonrpc: '2.0',
+      id: 7001,
+      method: 'session/request_permission',
+      params: {
+        sessionId: SESSION_ID,
+        toolCall: {
+          toolCallId: 'read-1',
+          title: 'File polish.css',
+          kind: 'read',
+          locations: [{ path }],
+          rawInput: { Path: path }
+        },
+        options: [
+          { optionId: 'allow', name: 'Allow', kind: 'allow_once' },
+          { optionId: 'deny', name: 'Deny', kind: 'reject_once' }
+        ]
+      }
+    } as WireMessage
+  })
+  const paramsOf = (h: Harness, method: string): Record<string, unknown> =>
+    h.spawned[0].fake.received.find((r) => r.method === method)!.params as Record<string, unknown>
+
+  it('opens on a secondary folder with the PM root as an extra root', async () => {
+    const asked: unknown[] = []
+    const h = (current = harness([withDirs(scripted({ setConfig: 1 }))], {
+      additionalDirectories: (opts) => {
+        asked.push(opts)
+        return [PM_ROOT]
+      }
+    }))
+    await h.chat.start({ conversationId: 'c', cwd: SITE })
+    expect(asked).toEqual([{ cwd: SITE, projectRoot: undefined }])
+    expect(paramsOf(h, 'session/new')).toMatchObject({
+      cwd: SITE,
+      additionalDirectories: [PM_ROOT]
+    })
+  })
+
+  it('sends the extra roots again when it reloads a session', async () => {
+    const entries = fixture('login-load-b')
+    const h = (current = harness([entries], { additionalDirectories: () => [PM_ROOT] }))
+    const load = entries
+      .flatMap((e) => (e.dir === 'client' ? [e.msg] : []))
+      .find((msg) => msg.method === 'session/load')!
+    const { sessionId } = load.params as { sessionId: string }
+    await h.chat.start({ conversationId: 'c', cwd: cwdOf(entries), resumeSessionId: sessionId })
+    expect(paramsOf(h, 'session/load')).toMatchObject({ additionalDirectories: [PM_ROOT] })
+  })
+
+  it.each([
+    ['lets the user decide on a sibling-folder read', [PM_ROOT], 'allow'],
+    ['refuses the same read when the folder is not a root', [], 'deny']
+  ])('%s', async (_name, dirs, optionId) => {
+    const requestDecision = vi.fn(async () => ({ requestId: 'r', behavior: 'allow' as const }))
+    const h = (current = harness(
+      [
+        withDirs(
+          scripted({ setConfig: 1, turn: [readAsk(`${PM_ROOT}/src/polish.css`), say('Done.')] })
+        )
+      ],
+      { additionalDirectories: () => dirs, requestDecision }
+    ))
+    await h.chat.start({ conversationId: 'c', cwd: SITE })
+    h.chat.sendUser('c', 'read it')
+    await until(() => h.of('turn:end').length === 1)
+    const ask = h.spawned[0].fake.exchanges.find((x) => x.method === 'session/request_permission')
+    expect(ask?.reply).toEqual({ outcome: { outcome: 'selected', optionId } })
+    expect(requestDecision).toHaveBeenCalledTimes(dirs.length)
+  })
+
+  it('gives the steer the enforced roots, and keeps the param from an agent without it', async () => {
+    const modeSteer = vi.fn(() => null)
+    const h = (current = harness([scripted({ setConfig: 1, turn: [say('Done.')] })], {
+      additionalDirectories: () => [PM_ROOT],
+      modeSteer,
+      attachMcp: async () => ({
+        server: { type: 'http', name: 'kleron', url: 'http://127.0.0.1:1/mcp', headers: [] },
+        release: () => {}
+      })
+    }))
+    await h.chat.start({ conversationId: 'c', cwd: SITE })
+    h.chat.sendUser('c', 'hi')
+    await until(() => h.of('turn:end').length === 1)
+    expect(paramsOf(h, 'session/new')).not.toHaveProperty('additionalDirectories')
+    expect(modeSteer).toHaveBeenCalledWith(SITE, 'c', undefined, [resolve(SITE), resolve(PM_ROOT)])
+  })
+
+  it('never widens a gated run', async () => {
+    const additionalDirectories = vi.fn(() => [PM_ROOT])
+    const h = (current = harness([withDirs(scripted({ setConfig: 1 }))], {
+      signIn: KEY,
+      attachEditHook: okHook,
+      additionalDirectories
+    }))
+    await h.chat.start({ conversationId: 'c', cwd: SITE, toolGate: GATE })
+    expect(additionalDirectories).not.toHaveBeenCalled()
+    expect(paramsOf(h, 'session/new')).not.toHaveProperty('additionalDirectories')
+  })
 })
 
 describe('AgyAcpChat gated (a Familiar run)', () => {
@@ -1078,5 +1254,202 @@ describe('AgyAcpChat active-tool liveness & turn hooks', () => {
     expect(cleanedUp).toBe(true)
     expect(h.of('agent:warning').some((e) => e.message.includes('12.0 MB'))).toBe(true)
     expect(h.of('turn:end')[0].message).toBe('interrupted')
+  })
+})
+
+describe('AgyAcpChat ask_question settling', () => {
+  const askCall = (status: string): FixtureEntry => ({
+    dir: 'agent',
+    t: 0,
+    msg: {
+      jsonrpc: '2.0',
+      method: 'session/update',
+      params: {
+        sessionId: SESSION_ID,
+        update: {
+          sessionUpdate: status === 'in_progress' ? 'tool_call' : 'tool_call_update',
+          toolCallId: 'call_ask_open',
+          name: 'ask_question',
+          kind: 'other',
+          status,
+          title: 'Run ask_question',
+          rawInput: {
+            questions: [
+              { question: 'Tabs or spaces?', options: ['Tabs', 'Spaces'], is_multi_select: false }
+            ]
+          }
+        }
+      }
+    } as WireMessage
+  })
+
+  const askUpdate = (status: string): FixtureEntry => ({
+    dir: 'agent',
+    t: 0,
+    msg: {
+      jsonrpc: '2.0',
+      method: 'session/update',
+      params: {
+        sessionId: SESSION_ID,
+        update: {
+          sessionUpdate: 'tool_call_update',
+          toolCallId: 'call_ask_open',
+          name: 'ask_question',
+          kind: 'other',
+          status,
+          title: 'Run ask_question',
+          rawInput: {
+            questions: [
+              { question: 'Tabs or spaces?', options: ['Tabs', 'Spaces'], is_multi_select: false }
+            ]
+          }
+        }
+      }
+    } as WireMessage
+  })
+
+  const awaitClientCancel: FixtureEntry = {
+    dir: 'client',
+    t: 0,
+    msg: {
+      jsonrpc: '2.0',
+      method: 'session/cancel',
+      params: { sessionId: SESSION_ID }
+    } as WireMessage
+  }
+
+  it('quietly cancels an open ask_question prompt and raises the card after turn:end (agy 1.6.1)', async () => {
+    const script: FixtureEntry[] = [
+      ...scripted({ setConfig: 1 }),
+      request('session/prompt'),
+      askCall('in_progress'),
+      askUpdate('pending'),
+      awaitClientCancel,
+      askUpdate('in_progress'),
+      askUpdate('failed'),
+      result({ stopReason: 'cancelled' }),
+      request('session/prompt'),
+      say('ANSWER=Spaces'),
+      result({ stopReason: 'end_turn' })
+    ]
+    let raisedAfterTurnEnd = false
+    let instantSendOk = false
+    let signal: AbortSignal | undefined
+    const h = (current = harness([script], {
+      questionSettleMs: 25,
+      raiseTurnQuestion: (opts) => {
+        raisedAfterTurnEnd = h.of('turn:end').length === 1
+        signal = opts.signal
+        opts.emit({
+          type: 'agent:permission-request',
+          message: opts.request.message,
+          permission: { requestId: 'q-open', ...opts.request }
+        })
+        // Answering immediately on card appearance succeeds instead of rejecting as turn-in-flight.
+        instantSendOk = h.chat.sendUser('c', 'Spaces')
+        return true
+      }
+    }))
+
+    await h.chat.start({ conversationId: 'c', cwd: '/tmp/agy' })
+    expect(h.chat.sendUser('c', 'ask me tabs or spaces')).toBe(true)
+    await until(() => h.of('turn:end').length === 2)
+
+    expect(raisedAfterTurnEnd).toBe(true)
+    expect(instantSendOk).toBe(true)
+    expect(signal?.aborted).toBe(true)
+    expect(h.events.findIndex((e) => e.type === 'turn:end')).toBeLessThan(
+      h.events.findIndex((e) => e.type === 'agent:permission-request')
+    )
+    // Quiet cancel must not emit an interrupted notice, warning, or spurious failed tool result.
+    expect(h.of('turn:end').map((e) => e.message)).toEqual(['', ''])
+    expect(h.of('agent:warning')).toEqual([])
+    expect(h.of('agent:tool-result').filter((e) => e.callId === 'call_ask_open')).toEqual([])
+    expect(
+      h
+        .of('agent:reasoning')
+        .map((e) => e.content)
+        .join('')
+    ).toBe('ANSWER=Spaces')
+  })
+
+  it('recovers and accepts the answer when a hung ask_question prompt ignores session/cancel', async () => {
+    const wedgedScript: FixtureEntry[] = [
+      ...scripted({ setConfig: 1 }),
+      request('session/prompt'),
+      askCall('in_progress'),
+      askUpdate('pending')
+      // Intentionally no result: prompt hangs even after session/cancel.
+    ]
+    const respawnScript: FixtureEntry[] = [
+      request('initialize'),
+      result(INIT),
+      request('authenticate'),
+      result({}),
+      request('session/load'),
+      say('replayed prior turn'),
+      result({ models: MODELS, configOptions: OPTIONS }),
+      request('session/set_config_option'),
+      result({ configOptions: OPTIONS }),
+      request('session/prompt'),
+      say('ANSWER=Spaces'),
+      result({ stopReason: 'end_turn' })
+    ]
+    const raised: unknown[] = []
+    const h = (current = harness([wedgedScript, respawnScript], {
+      questionSettleMs: 25,
+      cancelGraceMs: 25,
+      raiseTurnQuestion: (opts) => {
+        raised.push(opts.request)
+        return true
+      }
+    }))
+
+    await h.chat.start({ conversationId: 'c', cwd: '/tmp/agy' })
+    expect(h.chat.sendUser('c', 'ask me tabs or spaces')).toBe(true)
+    await until(() => raised.length === 1)
+
+    expect(h.of('turn:end')).toHaveLength(1)
+    expect(h.of('turn:end')[0].message).toBe('')
+    expect(h.of('agent:warning')).toEqual([])
+
+    expect(h.chat.sendUser('c', 'Spaces')).toBe(true)
+    await until(() => h.of('turn:end').length === 2)
+    expect(h.spawned).toHaveLength(2)
+    expect(
+      h
+        .of('agent:reasoning')
+        .map((e) => e.content)
+        .join('')
+    ).toBe('ANSWER=Spaces')
+  })
+
+  it('still reports interrupted and suppresses the card when the user explicitly stops the turn', async () => {
+    const script: FixtureEntry[] = [
+      ...scripted({ setConfig: 1 }),
+      request('session/prompt'),
+      askCall('in_progress'),
+      askUpdate('pending'),
+      awaitClientCancel,
+      askUpdate('failed'),
+      result({ stopReason: 'cancelled' })
+    ]
+    const raised: unknown[] = []
+    const h = (current = harness([script], {
+      questionSettleMs: 5_000,
+      raiseTurnQuestion: (opts) => {
+        raised.push(opts.request)
+        return true
+      }
+    }))
+
+    await h.chat.start({ conversationId: 'c', cwd: '/tmp/agy' })
+    expect(h.chat.sendUser('c', 'ask me tabs or spaces')).toBe(true)
+    await until(() => h.of('agent:tool-use').some((e) => e.toolName === 'AskUserQuestion'))
+    h.chat.interrupt('c')
+    await until(() => h.of('turn:end').length === 1)
+
+    expect(h.of('turn:end')[0].message).toBe('interrupted')
+    expect(raised).toEqual([])
   })
 })

@@ -13,7 +13,7 @@ import { OpenAiCompatProvider } from '../providers/openaiCompat'
 import { isMalformedToolCall, ProviderHttpError } from '../providerErrors'
 import type { ChatMessage } from '../request'
 
-// WS2-29: the server could not parse the tool call the model emitted.
+// The server could not parse the tool call the model emitted.
 
 const provider = new OpenAiCompatProvider({ id: 'ollama', baseUrl: 'http://x' })
 const PARSE_ERROR = 'error parsing tool call: unexpected end of JSON input'

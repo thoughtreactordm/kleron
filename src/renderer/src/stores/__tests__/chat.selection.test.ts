@@ -11,11 +11,8 @@ import { EMPTY_KIRO_CATALOG, type KiroCatalogResult } from '@shared/kiroCatalog'
 import type { AgentConfig } from '../../types'
 import type { CapabilityMap } from '@shared/capabilities'
 
-// ---------------------------------------------------------------------------
-// Per-conversation composer selection (WS16-6). Agent / effort / FAFO / Fresh
-// used to be module-level refs shared by every chat; they now live on
-// ConversationState and the exported store fields are focused computed views.
-// ---------------------------------------------------------------------------
+// Per-conversation composer selection: agent, effort and FAFO live on ConversationState, and the
+// exported store fields are focused computed views over it.
 
 function catalogAgent(id: string): AgentConfig {
   const agent = useAgentConfig().getAgentById(id)
@@ -117,24 +114,6 @@ describe('per-conversation composer selection', () => {
     expect(chat.fafoMode).toBe(false)
   })
 
-  it('Fresh is per-chat and a new chat seeds from the settings default', async () => {
-    chat.currentConversationId = 'conv-A'
-    chat.freshMode = true
-
-    await chat.switchConversation('conv-B')
-    expect(chat.freshMode).toBe(false)
-
-    chat.currentConversationId = 'conv-A'
-    expect(chat.freshMode).toBe(true)
-
-    chat.startNewChat()
-    expect(chat.freshMode).toBe(false)
-
-    settings.set('chat.freshMode', true)
-    chat.startNewChat()
-    expect(chat.freshMode).toBe(true)
-  })
-
   it('new chat inherits the sticky last composer selection, not the app default', () => {
     const codex = catalogAgent('codex-gpt-5.4')
     chat.selectedAgent = codex
@@ -150,8 +129,7 @@ describe('per-conversation composer selection', () => {
     expect(chat.selectedEffort).toBe('high')
   })
 
-  it('restores composer selection from SQLite and leaves FAFO and Fresh off', async () => {
-    settings.set('chat.freshMode', true)
+  it('restores composer selection from SQLite and leaves FAFO off', async () => {
     ;(h.api.chatGetConversation as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
       id: 'cold',
       composerSelection: { agentId: 'codex-gpt-5.4', effort: 'high' }
@@ -161,14 +139,11 @@ describe('per-conversation composer selection', () => {
     expect(chat.selectedAgent?.id).toBe('codex-gpt-5.4')
     expect(chat.selectedEffort).toBe('high')
     expect(chat.fafoMode).toBe(false)
-    expect(chat.freshMode).toBe(false)
   })
 
-  // ── Simultaneous panels (the WS16-6 gap) ────────────────────────────────
-  // The focused computeds above only isolate when focus MOVES between chats.
-  // A spawned panel is visible alongside the primary and must drive its own
-  // conversation without changing focus — so it addresses agent/effort/FAFO/
-  // Fresh/permission mode by explicit convId through these accessors.
+  // The focused computeds only isolate when focus moves. A spawned panel is visible alongside the
+  // primary and must drive its own conversation without changing focus, so it addresses agent,
+  // effort, FAFO and permission mode by explicit convId through these accessors.
   it('per-conv accessors scope selection to a conversation without touching focus', () => {
     const codex = catalogAgent('codex-gpt-5.4')
     const claude = catalogAgent('claude-sonnet')
@@ -178,27 +153,23 @@ describe('per-conversation composer selection', () => {
     chat.setComposerAgent('conv-A', codex)
     chat.setComposerEffort('conv-A', 'high')
     chat.setFafoFor('conv-A', true)
-    chat.setFreshFor('conv-A', true)
 
     // Spawned panel drives conv-B while conv-A stays focused.
     chat.setComposerAgent('conv-B', claude)
     chat.setComposerEffort('conv-B', 'medium')
     chat.setFafoFor('conv-B', false)
-    chat.setFreshFor('conv-B', false)
 
     // Focus never moved — the spawned panel's writes did not leak into A.
     expect(chat.currentConversationId).toBe('conv-A')
     expect(chat.agentConfigFor('conv-A')?.id).toBe('codex-gpt-5.4')
     expect(chat.effortFor('conv-A')).toBe('high')
     expect(chat.fafoFor('conv-A')).toBe(true)
-    expect(chat.freshFor('conv-A')).toBe(true)
     expect(chat.selectedAgent?.id).toBe('codex-gpt-5.4')
 
     // And conv-B holds its own independent selection.
     expect(chat.agentConfigFor('conv-B')?.id).toBe('claude-sonnet')
     expect(chat.effortFor('conv-B')).toBe('medium')
     expect(chat.fafoFor('conv-B')).toBe(false)
-    expect(chat.freshFor('conv-B')).toBe(false)
   })
 
   it('permission mode is scoped per conversation for simultaneous panels', () => {
@@ -212,20 +183,13 @@ describe('per-conversation composer selection', () => {
     expect(chat.focusedPermissionMode).toBe('plan')
   })
 
-  // ── syncPermissionMode's live-control-channel gate ──────────────────────
-  // Regression guard (WS-gemini-orchestration): this used to key off
-  // `adapter.capabilities.nativeInteractionTools`, which happened to also mean
-  // "has a live control channel" for every brand UNTIL Antigravity flipped
-  // nativeInteractionTools to false (to unlock kleron_ask_user over MCP) while
-  // keeping a fully live setPermissionMode(). The gate must track
-  // `multiTurn === 'resume-exec'` (Codex/Cursor re-spawn per turn, no live
-  // channel) instead, or Antigravity permission-mode changes silently stop
-  // reaching main.
+  // syncPermissionMode gates on multiTurn === 'resume-exec' (Codex and Cursor re-spawn per turn,
+  // no live channel). Not nativeInteractionTools: Antigravity turned that off while keeping a live
+  // setPermissionMode(), so permission changes would silently stop reaching main.
   it('pushes a permission-mode change over IPC for a stream-session brand (Antigravity)', () => {
-    // useAntigravityModels' `models` ref is a module-level singleton (like
-    // useOllamaModels/useCatalogModels), not pinia state -- setupHarness()
-    // does not reset it, so seed it here and undo it below rather than let it
-    // leak into other test files.
+    // useAntigravityModels' models ref is a module-level singleton, not pinia state, and
+    // setupHarness() does not reset it. Seed it here and undo it below so it does not leak into
+    // other test files.
     const antigravityModels = useAntigravityModels().models
     antigravityModels.value = [
       { key: 'gemini-3-flash-agent', displayName: 'Gemini 3.5 Flash (High)' }
@@ -251,13 +215,13 @@ describe('per-conversation composer selection', () => {
     expect(h.api.claudeStreamSetPermissionMode).toHaveBeenCalledWith('conv-A', 'plan')
   })
 
-  it('skips the IPC round-trip for a resume-exec brand with no live control channel (Codex)', () => {
+  it('syncs advisory Plan for the next Codex turn', () => {
     const codex = catalogAgent('codex-gpt-5.4')
     chat.setComposerAgent('conv-A', codex)
 
     chat.setPermissionModeFor('conv-A', 'plan')
 
-    expect(h.api.claudeStreamSetPermissionMode).not.toHaveBeenCalled()
+    expect(h.api.claudeStreamSetPermissionMode).toHaveBeenCalledWith('conv-A', 'plan')
   })
 
   it('pushes permission-mode changes over IPC for a resume-exec brand with native planFlow (Cursor)', () => {
@@ -269,10 +233,9 @@ describe('per-conversation composer selection', () => {
     expect(h.api.claudeStreamSetPermissionMode).toHaveBeenCalledWith('conv-A', 'plan')
   })
 
-  // ── Unsent panels (the real "shared command bar" bug) ───────────────────
-  // Every panel is born with a durable conversation id. Each must keep its
-  // own composer selection, otherwise every unsent panel reads/writes the
-  // single shared DRAFT_KEY and the command bars mirror each other.
+  // Every panel is born with a durable conversation id, and each must keep its own composer
+  // selection. Otherwise every unsent panel reads and writes the single shared DRAFT_KEY, and the
+  // command bars mirror each other.
   it('each conversation keeps an independent composer selection', async () => {
     const codex = catalogAgent('codex-gpt-5.4')
     const claude = catalogAgent('claude-sonnet')
@@ -288,7 +251,6 @@ describe('per-conversation composer selection', () => {
 
     chat.setComposerAgent(convA, codex)
     chat.setFafoFor(convA, true)
-    chat.setFreshFor(convA, true)
 
     chat.setComposerAgent(convB, claude)
     chat.setComposerEffort(convB, 'medium')
@@ -296,10 +258,8 @@ describe('per-conversation composer selection', () => {
     // Conversation A's selection is untouched by writes to B…
     expect(chat.agentConfigFor(convA)?.id).toBe('codex-gpt-5.4')
     expect(chat.fafoFor(convA)).toBe(true)
-    expect(chat.freshFor(convA)).toBe(true)
     expect(chat.agentConfigFor(convB)?.id).toBe('claude-sonnet')
     expect(chat.effortFor(convB)).toBe('medium')
-    expect(chat.freshFor(convB)).toBe(false)
     // …and neither leaks into the welcome draft's explicit selection.
     expect(chat.selectedAgent?.id).toBe('codex-gpt-5.4')
     expect(chat.selectedEffort).toBe('high')
@@ -322,11 +282,9 @@ describe('per-conversation composer selection', () => {
     expect(chat.draftFor(convB)).toBe('hello from B')
   })
 
-  // ── Hydration vs. the panel-open placeholder ────────────────────────────
-  // Opening a conversation panel (e.g. clicking an agent card) calls
-  // `ensureConvState` before the panel mounts, seeding an empty placeholder.
-  // `hydrateConversation` must still load persisted messages — a stale guard
-  // that skipped on mere presence left the chat blank.
+  // Opening a conversation panel calls ensureConvState first, seeding an empty placeholder.
+  // hydrateConversation must still load persisted messages; a guard that skipped on mere presence
+  // left the chat blank.
   it('hydrate loads persisted messages even when a placeholder state exists', async () => {
     ;(h.api.chatGetMessages as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
       messages: [

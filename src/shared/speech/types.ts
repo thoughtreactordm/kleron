@@ -1,13 +1,6 @@
-// ---------------------------------------------------------------------------
-// Shared Speech Types — TTS/STT shapes agreed across main, preload, renderer
-// ---------------------------------------------------------------------------
-//
-// Two provider families coexist, distinguished by WHERE they execute:
-//   - `system`  → Web Speech API, runs renderer-only (no IPC)
-//   - `piper`/`whisper` → native binaries, run in main, reached over IPC
-// `openai` is reserved so cloud providers slot in later without interface
-// churn. The renderer composable (useSpeech) is the single seam that routes
-// between renderer-native and IPC-backed providers transparently.
+// Shared speech shapes. The `system` provider runs in the renderer (Web Speech API, no IPC);
+// `piper` and `whisper` run native binaries in main, reached over IPC. The `useSpeech` composable
+// is the only seam that routes between them.
 
 /** Text-to-speech provider id. `openai` reserved for a future cloud provider. */
 export type TtsProviderId = 'system' | 'piper'
@@ -113,9 +106,8 @@ export interface SpeechErrorPayload {
   message: string
 }
 
-// ── Main-process provider contracts ────────────────────────────────────────
-// The `system` provider has NO main-side object — it lives entirely in the
-// renderer composable. These interfaces describe the IPC-backed providers.
+// The `system` provider has no main-side object: it lives entirely in the renderer composable.
+// These interfaces describe the IPC-backed providers.
 
 export interface MainTtsProvider {
   readonly id: TtsProviderId

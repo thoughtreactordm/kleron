@@ -25,7 +25,7 @@
         text="Expand"
       >
         <UButton
-          icon="i-lucide-maximize-2"
+          icon="i-tabler-arrows-maximize"
           size="xs"
           variant="ghost"
           color="neutral"
@@ -88,8 +88,8 @@ const canExpand = computed(
 
 const icon = computed(() =>
   props.part.isDirectory
-    ? 'i-lucide-folder'
-    : (CONTEXT_CARD_ICONS[props.part.cardType] ?? 'i-lucide-file')
+    ? 'i-tabler-folder'
+    : (CONTEXT_CARD_ICONS[props.part.cardType] ?? 'i-tabler-file')
 )
 
 function openFile(): void {

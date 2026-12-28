@@ -1,6 +1,5 @@
 <template>
   <section class="flex min-w-0 flex-col rounded-xl border border-default bg-elevated/40">
-    <!-- Variant header -->
     <header class="flex items-start justify-between gap-2 border-b border-default px-3.5 py-2.5">
       <div class="min-w-0">
         <div class="flex items-center gap-2">
@@ -17,7 +16,6 @@
       </div>
     </header>
 
-    <!-- Geometry measurement bar (Option 3 inspector) -->
     <div
       v-if="showGuides"
       class="flex items-center border-b border-dashed border-default bg-canvas/80 px-2 py-1 text-[11px] font-mono tabular-nums text-muted"
@@ -41,9 +39,8 @@
       </span>
     </div>
 
-    <!-- Real TopMenu bar (h-[2.2rem] = 35.2px) + SpacesStrip + Dockview rail + workspace card -->
+    <!-- Real TopMenu bar (35.2px) above the SpacesStrip, Dockview rail and workspace card. -->
     <div class="relative flex flex-col overflow-hidden bg-canvas">
-      <!-- TopMenu bar -->
       <div
         class="relative z-20 flex h-[2.2rem] shrink-0 items-center bg-canvas"
         :class="logoAlignment === 'current' ? 'gap-2 px-2' : 'pe-2'"
@@ -78,7 +75,6 @@
           </UTooltip>
         </div>
 
-        <!-- Top menu items (Spaces, File, Edit, View) matching TopMenu.vue -->
         <div class="flex min-w-0 items-center overflow-hidden">
           <UButton
             v-for="item in TOP_MENU_ITEMS"
@@ -92,16 +88,14 @@
           />
         </div>
 
-        <!-- Right-side compact mode/settings chrome hint -->
         <div class="ms-auto flex shrink-0 items-center gap-0.5 text-muted">
           <UIcon
-            name="i-lucide-settings"
+            name="i-tabler-settings"
             class="size-3.5"
           />
         </div>
       </div>
 
-      <!-- Vertical centre-axis guide line (Option 3 + logo alignment check) -->
       <div
         v-if="showGuides"
         class="pointer-events-none absolute inset-y-0 z-30 border-l border-dashed border-primary/70"
@@ -109,7 +103,6 @@
         aria-hidden="true"
       />
 
-      <!-- Below TopMenu: SpacesStrip + Dockview collapsed edge rail + workspace card -->
       <div class="relative flex h-[520px] overflow-hidden bg-canvas">
         <!-- Real SpacesStrip layout geometry (smooth width collapse matching App.vue) -->
         <div
@@ -125,7 +118,6 @@
               showGuides && 'ring-1 ring-inset ring-primary/35'
             ]"
           >
-            <!-- Hub button with real UTooltip -->
             <UTooltip
               text="Hub"
               :content="{ side: 'right' }"
@@ -147,7 +139,6 @@
               aria-hidden="true"
             />
 
-            <!-- Pinned spaces -->
             <div class="flex flex-col items-center gap-1.5">
               <UChip
                 v-for="space in pinnedSpaces"
@@ -185,7 +176,6 @@
               aria-hidden="true"
             />
 
-            <!-- Unpinned spaces -->
             <div class="flex flex-col items-center gap-1.5">
               <UChip
                 v-for="space in unpinnedSpaces"
@@ -223,7 +213,6 @@
               aria-hidden="true"
             />
 
-            <!-- Familiar tiles with real FamiliarAvatar, UChip, and interactive hover-peek geometry -->
             <div class="flex flex-col items-center gap-1.5">
               <UChip
                 v-for="fam in displayedFamiliars"
@@ -267,7 +256,7 @@
           </nav>
         </div>
 
-        <!-- Dockview collapsed left edge rail (38px bare strip with vertical tabs) -->
+        <!-- Collapsed Dockview left edge rail: a 38px bare strip with vertical tabs. -->
         <aside
           v-if="showDockviewRail"
           aria-label="Dockview collapsed left edge rail"
@@ -294,14 +283,13 @@
           </div>
         </aside>
 
-        <!-- Workspace main panel card (shows adjacency & chunkiness feel) -->
         <div class="flex min-w-0 flex-1 py-2 pe-2">
           <div
             class="flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-default bg-default"
           >
             <div class="flex items-center gap-2 border-b border-default px-3 py-2">
               <UIcon
-                name="i-lucide-message-square"
+                name="i-tabler-message"
                 class="size-3.5 text-muted"
               />
               <span class="type-micro truncate font-medium text-highlighted">Workspace · Chat</span>
@@ -338,7 +326,6 @@
           </div>
         </div>
 
-        <!-- Anchored hover-peek card preview (Option 3 trigger geometry) -->
         <div
           v-if="activeFamiliar"
           class="pointer-events-none absolute bottom-3 z-20 w-64 rounded-xl border border-default bg-default p-3 shadow-lg"
@@ -383,7 +370,6 @@
       </div>
     </div>
 
-    <!-- Footer trade-off note -->
     <footer class="border-t border-default px-3.5 py-2 type-micro text-muted">
       {{ variant.note }}
     </footer>

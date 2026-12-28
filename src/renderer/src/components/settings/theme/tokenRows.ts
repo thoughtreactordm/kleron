@@ -1,14 +1,7 @@
 /**
- * The token editor's row model: which rows the editor draws, in what order, and
- * which of them the user has moved.
- *
- * Split out of the component because it is the half worth testing without a
- * DOM — the grouping, the search and the orphan handling are where the
- * unknown-key rule either holds or quietly stops holding, and a test that has to
- * mount a modal to check it is a test nobody writes twice.
- *
- * Group headings are rows in the same flat list as tokens rather than section
- * wrappers around them, so search and the changed filter work on one list.
+ * Row model for the token editor: which rows it draws, in what order, and which ones the user has
+ * moved. Kept out of the component so it can be tested without a DOM. Group headings are rows in
+ * the same flat list as tokens, so search and the changed filter work on one list.
  */
 
 import {
@@ -38,12 +31,9 @@ export interface TokenValueRow {
 }
 
 /**
- * An override naming a token this build does not define.
- *
- * Shown rather than dropped, and shown as what it is: the user switched
- * theme, or downgraded, and the value they authored is still here waiting for
- * the name to come back. The only thing offered is a revert, because there is no
- * descriptor to say what kind of value it holds or what it would do.
+ * An override naming a token this build does not define. Shown rather than dropped, so the value
+ * survives a theme switch or downgrade and returns when the name does. Only a revert is offered,
+ * since there is no descriptor to say what kind of value it holds.
  */
 export interface OrphanRow {
   readonly kind: 'orphan'
@@ -57,6 +47,8 @@ export interface TokenRowsInput {
   readonly overrides: ThemeOverrides
   /** `resolveTheme().unknown` — overrides naming no token in this build. */
   readonly unknown: readonly string[]
+  /** When set, draw only this `TOKEN_GROUPS` id (or `ORPHAN_GROUP_ID`). */
+  readonly groupId?: string | null
   readonly query?: string
   /** Draw only what the user has actually moved. */
   readonly overriddenOnly?: boolean
@@ -72,9 +64,11 @@ export interface TokenRows {
   readonly filtered: boolean
 }
 
+export const ORPHAN_GROUP_ID = 'unknown' as const
+
 /** The heading the orphans sit under, kept out of `TOKEN_GROUPS` on purpose. */
 const ORPHAN_GROUP = {
-  id: 'unknown',
+  id: ORPHAN_GROUP_ID,
   label: 'Not in this theme',
   help: 'Overrides naming a token this build does not define. Kept, and inert until it comes back.'
 } as const
@@ -84,11 +78,9 @@ export function isOverridden(id: string, overrides: ThemeOverrides): boolean {
 }
 
 /**
- * Search runs over everything a person might type, not just the label.
- *
- * `keywords` exists for exactly this — a user hunting for "dark mode
- * background" does not know the token is called Window, and one who knows the
- * custom property is called `--kleron-surface-base` should be able to paste it.
+ * Search runs over everything a person might type, not just the label. `keywords` exists for this:
+ * a user hunting for "dark mode background" does not know the token is called Window, and one who
+ * knows the custom property should be able to paste it.
  */
 function matches(descriptor: TokenDescriptor, needle: string, groupLabel: string): boolean {
   if (needle.length === 0) return true
@@ -103,12 +95,14 @@ function matches(descriptor: TokenDescriptor, needle: string, groupLabel: string
 export function buildTokenRows(input: TokenRowsInput): TokenRows {
   const needle = (input.query ?? '').trim().toLowerCase()
   const overriddenOnly = input.overriddenOnly ?? false
+  const scopedGroupId = input.groupId ?? null
   const { overrides } = input
 
   const rows: TokenEditorRow[] = []
   let matched = 0
 
   for (const group of TOKEN_GROUPS) {
+    if (scopedGroupId !== null && group.id !== scopedGroupId) continue
     const tokens = PUBLIC_TOKENS.filter(
       (token) =>
         token.group === group.id &&
@@ -145,10 +139,13 @@ export function buildTokenRows(input: TokenRowsInput): TokenRows {
    * by definition something the user changed, so filtering to "changed"
    * and losing them would be the one filter that drops what it promises to show.
    */
-  const orphans = input.unknown
-    .filter((id) => needle.length === 0 || id.toLowerCase().includes(needle))
-    .slice()
-    .sort((a, b) => a.localeCompare(b))
+  const orphans =
+    scopedGroupId === null || scopedGroupId === ORPHAN_GROUP_ID
+      ? input.unknown
+          .filter((id) => needle.length === 0 || id.toLowerCase().includes(needle))
+          .slice()
+          .sort((a, b) => a.localeCompare(b))
+      : []
 
   if (orphans.length > 0) {
     rows.push({
@@ -177,24 +174,38 @@ export function buildTokenRows(input: TokenRowsInput): TokenRows {
 }
 
 /**
- * The token ids a group heading's revert would clear.
- *
- * The whole group, not the drawn rows. A sweep that silently skipped what the query was hiding would
- * leave the user convinced they had cleared Surfaces.
- *
- * Orphans come from the `unknown` list rather than from "every override with no
- * public descriptor", because those are not the same set: an override on an
- * internal token resolves perfectly well and is not an orphan.
+ * The token ids a group heading's revert would clear: the whole group, not just the drawn rows,
+ * since a sweep that skipped what the query hides would leave the user thinking they had cleared
+ * it. Orphans come from the `unknown` list, not every override without a public descriptor,
+ * because an override on an internal token is not an orphan.
  */
 export function groupTokenIds(
   groupId: string,
   overrides: ThemeOverrides,
   unknown: readonly string[]
 ): string[] {
-  if (groupId === ORPHAN_GROUP.id) {
+  if (groupId === ORPHAN_GROUP_ID) {
     return unknown.filter((id) => isOverridden(id, overrides))
   }
   return PUBLIC_TOKENS.filter(
     (token) => token.group === groupId && isOverridden(token.id, overrides)
   ).map((token) => token.id)
+}
+
+/** Count overridden tokens per `TOKEN_GROUPS` id plus `ORPHAN_GROUP_ID`. */
+export function countOverridesByGroup(
+  overrides: ThemeOverrides,
+  unknown: readonly string[]
+): Record<string, number> {
+  const counts: Record<string, number> = {}
+  for (const group of TOKEN_GROUPS) {
+    counts[group.id] = 0
+  }
+  for (const token of PUBLIC_TOKENS) {
+    if (isOverridden(token.id, overrides)) {
+      counts[token.group] = (counts[token.group] ?? 0) + 1
+    }
+  }
+  counts[ORPHAN_GROUP_ID] = unknown.filter((id) => isOverridden(id, overrides)).length
+  return counts
 }

@@ -100,9 +100,9 @@
 </template>
 
 <script setup lang="ts">
-// OllamaRuntimeFields — one block of Ollama runtime knobs, edited against an
-// options bag: a model profile's base values or one surface's overrides. An
-// unset field inherits, so every control offers an "inherit" choice.
+// One block of Ollama runtime knobs, edited against an options bag: a model profile's base values
+// or one surface's overrides. An unset field inherits, so every control offers an "inherit"
+// choice.
 import { computed } from 'vue'
 import {
   OLLAMA_CTX_STEPS,

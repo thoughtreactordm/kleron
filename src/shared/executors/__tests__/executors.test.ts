@@ -1,6 +1,6 @@
 /**
- * LM-01 smoke: barrel is electron-free and importable under vitest
- * (see vitest-no-electron-stub). Structural sanity only — no runtime.
+ * Smoke test: the executors barrel is electron-free and importable under vitest. Structural sanity
+ * only, no runtime.
  */
 import { describe, expect, it } from 'vitest'
 import {

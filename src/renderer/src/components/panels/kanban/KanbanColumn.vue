@@ -2,7 +2,7 @@
   <!-- Slim vertical rail when collapsed: still accepts card & workstream-group drops. -->
   <div
     v-if="collapsed"
-    class="w-10 shrink-0 max-h-full flex flex-col items-center py-2 px-1 gap-2 rounded-lg transition-colors scroll-m-3"
+    class="fx-well w-10 shrink-0 max-h-full flex flex-col items-center py-2 px-1 gap-2 rounded-lg transition-colors scroll-m-3"
     :class="
       dropIndex !== null
         ? 'bg-primary/10 ring-2 ring-primary/40'
@@ -18,7 +18,7 @@
   >
     <IconButton
       :label="`Expand ${column.title} column`"
-      icon="i-lucide-panel-left-open"
+      icon="i-tabler-layout-sidebar-left-expand"
       size="xs"
       variant="ghost"
       color="neutral"
@@ -55,7 +55,7 @@
 
     <button
       type="button"
-      class="flex-1 min-h-0 flex items-start justify-center py-1 cursor-pointer bg-transparent border-0 text-muted hover:text-highlighted transition-colors focus-visible:outline-2 focus-visible:outline-(--ui-text-highlighted) rounded-sm"
+      class="flex-1 min-h-0 flex items-start justify-center py-1 cursor-pointer bg-transparent border-0 text-muted hover:text-highlighted transition-colors focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-primary rounded-sm"
       :aria-label="`Expand ${column.title} column`"
       @click.stop="emit('toggle-collapse', column.id)"
     >
@@ -67,14 +67,12 @@
     </button>
   </div>
 
-  <!-- Expanded borderless column -->
   <div
     v-else
     class="flex flex-col flex-1 min-w-66 max-h-full scroll-m-3"
     :data-column-id="column.id"
     data-column-collapsed="false"
   >
-    <!-- Borderless column header -->
     <div
       class="group flex items-center gap-1.5 px-1.5 py-1 mb-1 shrink-0 rounded-md transition-colors"
       :class="{ 'bg-primary/5': isColumnSelected }"
@@ -133,7 +131,7 @@
         >
           <UTooltip text="Edit column sort">
             <UButton
-              icon="i-lucide-arrow-up-down"
+              icon="i-tabler-arrows-up-down"
               size="xs"
               variant="ghost"
               color="primary"
@@ -148,7 +146,7 @@
           text="Clear selection"
         >
           <UButton
-            icon="i-lucide-check-check"
+            icon="i-tabler-checks"
             size="xs"
             variant="ghost"
             color="primary"
@@ -160,7 +158,7 @@
         <!-- Primary right-edge controls: always visible at quiet opacity, flush to the edge. -->
         <IconButton
           label="Add card"
-          icon="i-lucide-plus"
+          icon="i-tabler-plus"
           size="xs"
           variant="ghost"
           color="neutral"
@@ -175,7 +173,7 @@
         >
           <UTooltip text="Column actions">
             <UButton
-              icon="i-lucide-ellipsis"
+              icon="i-tabler-dots"
               size="xs"
               variant="ghost"
               color="neutral"
@@ -189,8 +187,8 @@
       </div>
     </div>
 
-    <!-- Top inline quick-add (triggered via header '+' or Enter on selected column).
-         Blur only closes when the input is empty so typed text is never lost unexpectedly. -->
+    <!-- Opened by the header '+' or Enter on the selected column. Blur closes it only when the input
+         is empty, so typed text is never lost. -->
     <div
       v-if="adding"
       class="px-1.5 pb-2 shrink-0"
@@ -226,7 +224,7 @@
           :text="quickAddWorkstreamMeta.tooltip"
         >
           <span
-            class="ml-auto inline-flex min-w-0 items-center gap-1 type-micro text-muted"
+            class="ml-auto inline-flex min-w-0 items-center gap-1 text-xs font-medium text-toned"
             data-column-quick-add-workstream
           >
             <span
@@ -234,16 +232,15 @@
               :style="workstreamDotStyle(quickAddWorkstreamMeta.color)"
               aria-hidden="true"
             />
-            <span class="truncate font-mono">{{ quickAddWorkstreamMeta.tag }}</span>
+            <span class="truncate">{{ quickAddWorkstreamMeta.tag }}</span>
           </span>
         </UTooltip>
       </div>
     </div>
 
-    <!-- Borderless drop zone -->
     <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events, kleron-a11y/no-static-element-interactions -- mouse shortcut for the header select button; drop zone otherwise -->
     <div
-      class="flex flex-col min-h-0 flex-1 rounded-lg transition-colors"
+      class="fx-well flex flex-col min-h-0 flex-1 rounded-lg overflow-hidden transition-colors"
       :class="
         dropIndex !== null
           ? 'bg-elevated/35 ring-1 ring-primary/40'
@@ -256,7 +253,6 @@
       @dragleave="onColumnDragLeave"
       @drop="onColumnDrop($event, column.id)"
     >
-      <!-- Grouped by workstream inside the column -->
       <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events, kleron-a11y/no-static-element-interactions -- mouse shortcut for the header select button -->
       <div
         v-if="showWorkstreamGroups"
@@ -287,7 +283,6 @@
         />
       </div>
 
-      <!-- Flat card list -->
       <TransitionGroup
         v-else
         ref="listRef"
@@ -397,7 +392,6 @@ const workstreamsEnabled = computed(() => settingsStore.get('workstreams.enabled
 const adding = computed(() => kanban.addingInColumnId === props.column.id)
 const newCardTitle = ref('')
 
-// Display list: the column's visible cards in its display sort.
 const columnCards = computed(() => kanban.sortColumnCards(props.column.id, props.cards))
 
 // In-column workstream grouping: auto-hidden when scoped to a single workstream.
@@ -463,27 +457,26 @@ const countLabel = computed(() =>
   filterActive.value ? `${columnCards.value.length}/${totalCount.value}` : String(totalCount.value)
 )
 
-// ── per-column sort ───────────────────────────────────────────────────────────
 const sort = computed(() => kanban.columnSortFor(props.column.id))
 const sortActive = computed(() => kanban.isColumnSorted(props.column.id))
 
 const SORT_OPTIONS: { key: KanbanColumnSortKey; label: string; icon: string }[] = [
-  { key: 'order', label: 'Manual', icon: 'i-lucide-grip-vertical' },
-  { key: 'created', label: 'Date created', icon: 'i-lucide-calendar' },
-  { key: 'title', label: 'Name', icon: 'i-lucide-case-sensitive' },
-  { key: 'priority', label: 'Priority', icon: 'i-lucide-flag' }
+  { key: 'order', label: 'Manual', icon: 'i-tabler-grip-vertical' },
+  { key: 'created', label: 'Date created', icon: 'i-tabler-calendar' },
+  { key: 'title', label: 'Name', icon: 'i-tabler-letter-case' },
+  { key: 'priority', label: 'Priority', icon: 'i-tabler-flag' }
 ]
 
 const sortMenuItems = computed<DropdownMenuItem[][]>(() => {
   const s = sort.value
   const keyItems: DropdownMenuItem[] = SORT_OPTIONS.map((o) => ({
     label: o.label,
-    icon: o.key === s.key ? 'i-lucide-check' : o.icon,
+    icon: o.key === s.key ? 'i-tabler-check' : o.icon,
     onSelect: () => kanban.setColumnSort(props.column.id, { key: o.key, dir: s.dir })
   }))
   const dirItem: DropdownMenuItem = {
     label: s.dir === 'asc' ? 'Ascending' : 'Descending',
-    icon: s.dir === 'asc' ? 'i-lucide-arrow-up-narrow-wide' : 'i-lucide-arrow-down-wide-narrow',
+    icon: s.dir === 'asc' ? 'i-tabler-sort-ascending' : 'i-tabler-sort-descending',
     disabled: s.key === 'order',
     onSelect: () =>
       kanban.setColumnSort(props.column.id, { key: s.key, dir: s.dir === 'asc' ? 'desc' : 'asc' })
@@ -501,26 +494,26 @@ const columnMenuItems = computed<DropdownMenuItem[][]>(() => {
   const primary: DropdownMenuItem[] = [
     {
       label: sortActive.value ? 'Sort by (active)' : 'Sort by',
-      icon: 'i-lucide-arrow-up-down',
+      icon: 'i-tabler-arrows-up-down',
       children: sortMenuItems.value
     }
   ]
   if (columnCards.value.length > 0) {
     primary.push({
       label: allSelected.value ? 'Clear selection' : 'Select all',
-      icon: 'i-lucide-check-check',
+      icon: 'i-tabler-checks',
       onSelect: () => kanban.selectAllInColumn(props.column.id)
     })
   }
   const layout: DropdownMenuItem[] = [
     {
       label: 'Collapse column',
-      icon: 'i-lucide-panel-left-close',
+      icon: 'i-tabler-layout-sidebar-left-collapse',
       onSelect: () => emit('toggle-collapse', props.column.id)
     },
     {
       label: 'Hide column',
-      icon: 'i-lucide-eye-off',
+      icon: 'i-tabler-eye-off',
       onSelect: () => emit('hide', props.column.id)
     }
   ]
@@ -570,9 +563,8 @@ function startAdd(): void {
 const BUILT_IN_SCOPES = new Set(['all', 'live', 'triage', 'workstreams'])
 
 /**
- * Workstream tag assigned by quick-add:
- * - When the Scope Deck is narrowed to a workstream, always assign to that stream.
- * - Otherwise, only auto-assign when `forceAssignment` is enabled (last-used, else first).
+ * Quick-add always assigns the scoped workstream when the Scope Deck is narrowed to one. Otherwise
+ * it assigns the last-used or first stream, only when `forceAssignment` is enabled.
  */
 const quickAddTargetWorkstream = computed<{ tag: string; reason: 'scope' | 'forced' } | null>(
   () => {

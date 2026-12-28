@@ -1,5 +1,5 @@
 <template>
-  <!-- A stuck job's three ways out (U17). Shared by Needs you and the job chat's stuck ending. -->
+  <!-- A stuck job's three ways out. Shared by Needs you and the job chat's stuck ending. -->
   <StuckActions
     :actions="actions"
     @took-over="emit('tookOver')"

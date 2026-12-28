@@ -1,22 +1,10 @@
-// =============================================================================
-// Task ↔ worktree binding CRUD (D1) — storage-agnostic core.
-// =============================================================================
-// The binding operations (bind / unbind / list / prune / lookup-by-worktree)
-// are expressed against a small `BindingStore` interface rather than a concrete
-// database. Production wires `SqliteBindingStore` (the per-project `chat.db`);
-// unit tests wire an in-memory store. This keeps the genuinely bug-prone logic
-// — idempotent upsert, no-op unbind, stale-binding pruning — testable without
-// the native better-sqlite3 module (which is built for Electron's ABI and will
-// not load under the node-based test runner).
-//
-// Higher-level orchestration (KanbanService writes, broadcasts, the live
-// worktree list) lives in TaskWorktreeService.ts, which is Electron-coupled.
-// =============================================================================
+// Task-worktree binding operations over a `BindingStore`: production uses `SqliteBindingStore` on
+// the project chat.db, tests an in-memory store. Kept free of the native better-sqlite3 module,
+// which is built for Electron's ABI and will not load under node tests.
 
 import type Database from 'better-sqlite3'
 import type { TaskWorktreeBinding } from '../../shared/kanban'
 
-/** Minimal persistence contract the binding operations need. */
 export interface BindingStore {
   /** Insert or replace the binding for `binding.taskId` (idempotent). */
   upsert(binding: TaskWorktreeBinding): void
@@ -30,9 +18,6 @@ export interface BindingStore {
   byConversationId(conversationId: string): TaskWorktreeBinding | null
 }
 
-// --- Storage-agnostic operations -------------------------------------------
-
-/** All current bindings. */
 export function listBindings(store: BindingStore): TaskWorktreeBinding[] {
   return store.all()
 }
@@ -82,10 +67,9 @@ export function findByConversationId(
 }
 
 /**
- * Remove every worktree binding whose worktree id is not in the live set,
- * returning the pruned bindings. Used on project open to discard bindings whose
- * worktree was deleted while the app was closed. Chat-only checkouts
- * (`worktreeId === null`, WS1-15) have no worktree to go stale and are skipped.
+ * Removes every binding whose worktree id is not in the live set and returns the pruned bindings.
+ * Runs on project open to drop bindings whose worktree was deleted while the app was closed.
+ * Chat-only checkouts (`worktreeId` null) are skipped.
  */
 export function pruneBindings(
   store: BindingStore,
@@ -96,8 +80,6 @@ export function pruneBindings(
   for (const binding of stale) store.remove(binding.taskId)
   return stale
 }
-
-// --- SQLite-backed store (production) --------------------------------------
 
 interface TaskWorktreeRow {
   task_id: string

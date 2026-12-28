@@ -1,4 +1,5 @@
-// familiar/squad/squadHostAsks.ts — the SquadHost's ask and hand-back flow
+// The SquadHost's asks and hand-backs: a job files an ask into Needs you and carries on; your
+// click runs its action from the host. Electron-free.
 import { recordDiagnostic } from '../../diagnostics/record'
 import { serializeError } from '@shared/diagnostics'
 import {
@@ -285,6 +286,11 @@ export class SquadAskFlow {
     return close('done')
   }
 
+  /**
+   * Acts on asks one at a time, so parallel `git push origin --delete` calls don't race on locks.
+   * Emits one `onChange()` at the end. A failed ask stays open with its error recorded, and later
+   * asks still run.
+   */
   async actMany(ids: readonly string[], action: AskAction): Promise<SquadAskBulkResult> {
     const succeeded: string[] = []
     const failed: { id: string; error: string }[] = []
@@ -385,6 +391,7 @@ export class SquadAskFlow {
           'Squad memory was retired in favor of you.md and Playbook edits. Dismiss this item.'
         )
       case 'route':
+        // Answered with the Familiar you pick (SquadRouting.answer), not a bare click.
         throw new Error('Pick the Familiar that should take it.')
       default:
         throw new Error(`A ${ask.kind} ask isn't answered from here yet.`)

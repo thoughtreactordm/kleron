@@ -1,7 +1,6 @@
 <template>
-  <!-- The Hub's Spaces column, full width (spec-hub H3–H6). Folded, it is the
-       Spaces strip: App.vue swaps one for the other in the same slot. Every row
-       is a registry entry (WS35-1), keyed by space id. -->
+  <!-- The Hub's Spaces column at full width. Folded, App.vue swaps it for the Spaces strip in the
+       same slot. Every row is a registry entry, keyed by space id. -->
   <nav
     aria-label="Spaces"
     class="flex w-75 flex-col gap-4 px-1 py-3"
@@ -11,7 +10,7 @@
       <UFieldGroup size="xs">
         <UButton
           label="New"
-          icon="i-lucide-plus"
+          icon="i-tabler-plus"
           color="neutral"
           variant="subtle"
           @click="openFolder"
@@ -22,7 +21,7 @@
           size="sm"
         >
           <UButton
-            icon="i-lucide-chevron-down"
+            icon="i-tabler-chevron-down"
             aria-label="More ways to add a space"
             color="neutral"
             variant="subtle"
@@ -34,13 +33,11 @@
     <!-- Padded inside the scroller, which clips sideways too, so a card's
          ring and the focus rings aren't cut off at its edges. -->
     <div class="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-2">
-      <!-- Active: open spaces as cards (H5). Like the strip's tiles, hovering
-           or focusing one hangs its peek off it as a tab and sheet (H7), the
-           sheet a gap clear of the card (the column has no edge of its own),
-           and a click goes to it. -->
+      <!-- Hovering or focusing a card hangs its peek off it as a tab and sheet, the sheet a gap
+           clear of the card (the column has no edge of its own), and a click goes to it. -->
       <section
         v-if="active.length"
-        class="flex flex-col gap-1.5"
+        class="flex flex-col gap-2"
       >
         <p class="type-section-label text-muted">Active</p>
         <UContextMenu
@@ -48,6 +45,7 @@
           :key="row.entry.id"
           :items="menuItems(row)"
           :content="{ onCloseAutoFocus: keepEditFocus }"
+          @update:open="onCardMenu(row.entry.id, $event)"
         >
           <div class="group relative">
             <SpacePeekPopover
@@ -55,34 +53,36 @@
               :current="row.entry.id === liveId"
               :here="false"
               hint="Click the card to switch"
-              :disabled="renamingId === row.entry.id"
+              :disabled="
+                renamingId === row.entry.id || menuId === row.entry.id || !strip.atHub.value
+              "
               @open="open(row)"
               @toggle-pin="strip.togglePin(row.entry.id)"
               @suspend="strip.suspend(row.entry.id)"
               @close="strip.close(row.entry.id)"
             >
-              <template #default="{ triggerRef, tabClass, open: peeking }">
-                <!-- A div while renaming: an input can't sit inside a button.
-                     While its peek is open the card is a tab, whose ring
-                     stands in for its border. -->
+              <template #default="{ triggerRef, tabClass, open: peeking, dismiss }">
+                <!-- A div while renaming, since an input can't sit inside a button. The outer ring
+                     holds in resting and peeking states so the card's top edge and inset Sheen rim
+                     stay pixel-aligned with the tab bridge and popover sheet. Hover uses an opaque
+                     color-mix so the Hub backdrop never bleeds through before the peek joins. -->
                 <UButton
                   :ref="triggerRef"
                   :as="renamingId === row.entry.id ? 'div' : 'button'"
                   color="neutral"
                   variant="ghost"
-                  class="w-full flex-col items-stretch gap-1 rounded-xl border bg-default px-3 py-2.5 pe-9 text-start transition-colors hover:bg-elevated/60"
+                  class="fx-card w-full flex-col items-stretch gap-1 rounded-xl ring bg-default px-3 py-2.5 pe-9 text-start transition-[color,background-color,border-color,border-radius,box-shadow] hover:bg-[color-mix(in_oklab,var(--ui-bg-elevated)_35%,var(--ui-bg))]"
                   :class="[
                     peeking
-                      ? 'border-transparent'
+                      ? ''
                       : row.space.attention.length
-                        ? 'border-warning/40'
-                        : 'border-default',
+                        ? 'ring-warning/40'
+                        : 'ring-default hover:ring-accented',
                     tabClass
                   ]"
                   :aria-current="row.entry.id === liveId ? 'true' : undefined"
-                  @click="open(row)"
+                  @click="onCardClick(row, dismiss)"
                 >
-                  <!-- 1: mark, name, status -->
                   <span class="flex items-center gap-2">
                     <SpaceMark
                       :space="row.space"
@@ -119,7 +119,7 @@
                     </span>
                     <UIcon
                       v-if="row.entry.pinned"
-                      name="i-lucide-pin"
+                      name="i-tabler-pin"
                       class="size-3.5 shrink-0 text-muted"
                       aria-label="Pinned"
                     />
@@ -129,7 +129,6 @@
                       aria-hidden="true"
                     />
                   </span>
-                  <!-- 2: where it runs, which branch, and whether Familiars run here on their own -->
                   <span class="flex min-w-0 items-center gap-1.5 text-xs text-muted">
                     <UIcon
                       :name="locationIcon(row.space.location)"
@@ -138,7 +137,7 @@
                     <span class="shrink-0">{{ row.space.location }}</span>
                     <template v-if="row.space.branch">
                       <UIcon
-                        name="i-lucide-git-branch"
+                        name="i-tabler-git-branch"
                         class="ms-1 size-3.5 shrink-0"
                       />
                       <span class="truncate font-mono">{{ row.space.branch }}</span>
@@ -149,21 +148,20 @@
                     >
                       <span class="ms-auto flex shrink-0 items-center gap-1 text-dimmed">
                         <UIcon
-                          name="i-lucide-paw-print"
+                          name="i-tabler-paw"
                           class="size-3.5"
                         />
                         <span>{{ FAMILIARS_SKIP[row.space.familiarsSkip].label }}</span>
                       </span>
                     </UTooltip>
                   </span>
-                  <!-- 3: what's running, or what it needs from you -->
                   <span
                     class="flex min-w-0 items-center gap-1.5 text-xs"
                     :class="row.space.attention.length ? 'text-warning' : 'text-toned'"
                   >
                     <UIcon
                       v-if="row.space.attention.length"
-                      name="i-lucide-circle-alert"
+                      name="i-tabler-alert-circle"
                       class="size-3.5 shrink-0"
                     />
                     <span class="truncate">{{ activity(row.space) }}</span>
@@ -175,9 +173,10 @@
               :items="menuItems(row)"
               :content="{ align: 'end', onCloseAutoFocus: keepEditFocus }"
               size="sm"
+              @update:open="onCardMenu(row.entry.id, $event)"
             >
               <UButton
-                icon="i-lucide-ellipsis"
+                icon="i-tabler-dots"
                 :aria-label="`Actions for ${row.entry.name}`"
                 color="neutral"
                 variant="ghost"
@@ -189,7 +188,7 @@
         </UContextMenu>
       </section>
 
-      <!-- Pinned but not open: their order is the strip's slot order (H19). -->
+      <!-- Pinned but not open: their order is the strip's slot order. -->
       <section
         v-if="pinned.length"
         class="flex flex-col gap-1.5"
@@ -234,7 +233,7 @@
         </div>
       </section>
 
-      <!-- Inactive: everything else in the registry (H4: no cap). -->
+      <!-- Inactive: everything else in the registry, with no cap. -->
       <section class="flex flex-col gap-1.5">
         <div class="flex items-center gap-2">
           <p class="type-section-label flex-1 text-muted">Inactive</p>
@@ -244,7 +243,7 @@
           v-if="inactive.length"
           v-model="filter"
           aria-label="Filter spaces"
-          icon="i-lucide-search"
+          icon="i-tabler-search"
           placeholder="Filter"
           size="xs"
           variant="soft"
@@ -278,7 +277,7 @@
           </p>
           <UEmpty
             v-if="!inactive.length"
-            icon="i-lucide-folder-open"
+            icon="i-tabler-folder-open"
             :title="rows.length ? 'No other spaces' : 'No spaces yet'"
             :description="
               rows.length
@@ -297,8 +296,12 @@
          unfolding mustn't take your Familiars away. -->
     <FamiliarTiles
       horizontal
-      class="mx-2 border-t border-default pt-3"
+      class="mx-2"
     >
+      <div
+        class="fx-divider-h mb-1.5 border-t border-default"
+        aria-hidden="true"
+      />
       <p class="type-section-label text-muted">Familiars</p>
     </FamiliarTiles>
   </nav>
@@ -342,8 +345,6 @@ const dialog = useDialog()
 /** The space behind the Hub: the last one shown. */
 const liveId = registry.liveId
 
-// --- rows --------------------------------------------------------------------
-
 // The same spaces as the strip, each with its registry entry.
 const rows = computed<SpaceRowData[]>(() => {
   const entries = new Map(registry.entries.value.map((e) => [e.id, e]))
@@ -354,8 +355,8 @@ const rows = computed<SpaceRowData[]>(() => {
   })
 })
 
-// Live spaces are cards (H5), pinned ones first as in the strip. A suspended
-// space isn't live: it is listed with the rest (H24), only the strip keeps it.
+// Live spaces are cards, pinned ones first as in the strip. A suspended space isn't live: it is
+// listed with the rest, and only the strip keeps it.
 const active = computed(() => {
   const byId = new Map(rows.value.map((r) => [r.entry.id, r]))
   const { pinned, others } = orderStrip(rows.value.map((r) => r.space))
@@ -377,11 +378,14 @@ const filteredInactive = computed(() => {
   return q ? inactive.value.filter((r) => r.entry.name.toLowerCase().includes(q)) : inactive.value
 })
 
-// --- opening -------------------------------------------------------------------
+function onCardClick(row: SpaceRowData, dismiss: () => void): Promise<void> {
+  dismiss()
+  return open(row)
+}
 
 async function open(row: SpaceRowData): Promise<void> {
   if (renamingId.value === row.entry.id) return
-  // A live space is entered like a strip tile: shown warm, or rebuilt under the veil (H22).
+  // A live space is entered like a strip tile: shown warm, or rebuilt under the veil.
   if (row.space.live) return emit('enter', row.entry.id)
   if (await registry.open(row.entry)) emit('enter', row.entry.id)
 }
@@ -410,13 +414,13 @@ async function openFolder(): Promise<void> {
 }
 
 const newItems = computed<DropdownMenuItem[]>(() => [
-  { label: 'New project', icon: 'i-lucide-folder-plus', onSelect: () => void openFolder() },
-  { label: 'Open folder…', icon: 'i-lucide-folder-open', onSelect: () => void openFolder() },
+  { label: 'New project', icon: 'i-tabler-folder-plus', onSelect: () => void openFolder() },
+  { label: 'Open folder…', icon: 'i-tabler-folder-open', onSelect: () => void openFolder() },
   ...(workspacesEnabled()
     ? [
         {
           label: 'Open workspace…',
-          icon: 'i-lucide-columns-2',
+          icon: 'i-tabler-columns-2',
           onSelect: () => void openWorkspaceFromDialog()
         }
       ]
@@ -426,7 +430,7 @@ const newItems = computed<DropdownMenuItem[]>(() => [
 const emptyActions = computed<ButtonProps[]>(() => [
   {
     label: 'Open folder',
-    icon: 'i-lucide-folder-open',
+    icon: 'i-tabler-folder-open',
     size: 'xs',
     color: 'neutral',
     variant: 'subtle',
@@ -436,7 +440,7 @@ const emptyActions = computed<ButtonProps[]>(() => [
     ? [
         {
           label: 'Open workspace',
-          icon: 'i-lucide-columns-2',
+          icon: 'i-tabler-columns-2',
           size: 'xs' as const,
           color: 'neutral' as const,
           variant: 'ghost' as const,
@@ -446,7 +450,11 @@ const emptyActions = computed<ButtonProps[]>(() => [
     : [])
 ])
 
-// --- per-space actions -------------------------------------------------------
+const menuId = ref<string | null>(null)
+function onCardMenu(id: string, open: boolean): void {
+  if (open) menuId.value = id
+  else if (menuId.value === id) menuId.value = null
+}
 
 function menuItems(row: SpaceRowData): ContextMenuItem[][] {
   return spaceMenu.items(row.space, {
@@ -455,7 +463,6 @@ function menuItems(row: SpaceRowData): ContextMenuItem[][] {
   })
 }
 
-/** What the card says when Familiars' automatic runs skip the space, and why. */
 const FAMILIARS_SKIP: Record<FamiliarsSkip, { label: string; why: string }> = {
   off: { label: 'Off', why: "Switched off, so Familiars don't run here on their own" },
   'no-git': { label: 'No git', why: "Not a git repo, so Familiars don't run here on their own" }
@@ -464,8 +471,6 @@ const FAMILIARS_SKIP: Record<FamiliarsSkip, { label: string; why: string }> = {
 function reorder(ids: string[]): void {
   void registry.reorderPins(ids)
 }
-
-// --- rename --------------------------------------------------------------------
 
 const renamingId = ref<string | null>(null)
 const renameDraft = ref('')
@@ -488,12 +493,9 @@ function commitRename(): void {
   if (name && name !== current) void registry.rename(id, name)
 }
 
-/** Keep focus in the rename input when the menu that started it closes. */
 function keepEditFocus(e: Event): void {
   if (renamingId.value) e.preventDefault()
 }
-
-// --- drag to reorder pins ----------------------------------------------------
 
 const PIN_MIME = 'application/x-kleron-space-pin'
 const dragId = ref<string | null>(null)
@@ -524,8 +526,6 @@ function endDrag(): void {
   dropTargetId.value = null
 }
 
-// --- card look -----------------------------------------------------------
-
 function dotClass(space: StripSpace): string {
   const status = spaceStatus(space)
   if (status === 'needs-you') return 'bg-warning'
@@ -534,9 +534,9 @@ function dotClass(space: StripSpace): string {
 }
 
 function locationIcon(location: string): string {
-  if (location.startsWith('SSH')) return 'i-lucide-server'
-  if (location === 'Devcontainer') return 'i-lucide-container'
-  return 'i-lucide-laptop'
+  if (location.startsWith('SSH')) return 'i-tabler-server'
+  if (location === 'Devcontainer') return 'i-tabler-container'
+  return 'i-tabler-device-laptop'
 }
 
 function activity(space: StripSpace): string {

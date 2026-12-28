@@ -1,7 +1,7 @@
 <template>
   <div
     v-if="messages.length"
-    class="mb-2 rounded-lg border border-default bg-elevated/40"
+    class="fx-card mb-2 rounded-lg border border-default bg-elevated/40"
   >
     <div class="flex w-full items-center gap-2 px-3 py-2">
       <button
@@ -10,21 +10,21 @@
         @click="collapsed = !collapsed"
       >
         <UIcon
-          :name="held ? 'i-lucide-pause' : 'i-lucide-list-plus'"
+          :name="held ? 'i-tabler-player-pause' : 'i-tabler-playlist-add'"
           class="size-4 shrink-0"
           :class="held ? 'text-warning' : 'text-primary'"
         />
         <span class="type-item-title text-highlighted">{{ headline }}</span>
         <span class="truncate text-xs text-muted">{{ subhead }}</span>
         <UIcon
-          name="i-lucide-chevron-down"
+          name="i-tabler-chevron-down"
           class="ml-auto size-4 shrink-0 text-muted transition-transform"
           :class="collapsed ? '-rotate-90' : ''"
         />
       </button>
       <UButton
         v-if="held"
-        icon="i-lucide-play"
+        icon="i-tabler-player-play"
         color="primary"
         variant="soft"
         size="xs"
@@ -33,7 +33,7 @@
       />
       <UTooltip text="Discard all queued messages">
         <UButton
-          icon="i-lucide-trash-2"
+          icon="i-tabler-trash"
           color="neutral"
           variant="ghost"
           size="xs"
@@ -58,7 +58,7 @@
         }}</span>
         <UTooltip :text="pushLabel">
           <UButton
-            icon="i-lucide-corner-right-up"
+            icon="i-tabler-corner-right-up"
             color="primary"
             variant="ghost"
             size="xs"
@@ -68,7 +68,7 @@
         </UTooltip>
         <UTooltip text="Remove from queue">
           <UButton
-            icon="i-lucide-x"
+            icon="i-tabler-x"
             color="neutral"
             variant="ghost"
             size="xs"

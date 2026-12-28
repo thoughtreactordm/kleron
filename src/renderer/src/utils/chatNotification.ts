@@ -1,6 +1,5 @@
 import type { NotifyRequest } from '@shared/notifications'
 
-/** What a chat event raises (spec-notifications §3.2). */
 export type ChatNotificationEvent =
   | { type: 'attention'; toolName: string }
   | { type: 'turnComplete' }
@@ -8,7 +7,7 @@ export type ChatNotificationEvent =
 
 export interface ChatNotificationContext {
   conversationId: string
-  /** The chat's title; OS only (N7: chat titles are generated from prompts). */
+  /** The chat's title, for the OS notification only: chat titles are generated from prompts. */
   chatTitle: string
   /** The agent's display name, e.g. "Claude Opus 5.5". */
   agentName: string
@@ -31,9 +30,9 @@ export function attentionLine(toolName: string): string {
 }
 
 /**
- * The notify request for a chat event. The OS half may name the chat and the
- * tool; the push half carries only the type line, the brand and the project
- * folder (N7), never chat titles, prompts, output or file names.
+ * The notify request for a chat event. The OS half may name the chat and the tool; the push half
+ * carries only the type line, the brand and the project folder, never chat titles, prompts, output
+ * or file names.
  */
 export function chatNotifyRequest(
   event: ChatNotificationEvent,

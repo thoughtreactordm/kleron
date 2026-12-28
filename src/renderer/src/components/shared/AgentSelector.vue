@@ -17,7 +17,7 @@
         ref="triggerRef"
         :icon="selectedIcon"
         :label="selectedLabel"
-        trailing-icon="i-lucide-chevron-down"
+        trailing-icon="i-tabler-chevron-down"
         :variant="variant"
         :color="color"
         :size="size"
@@ -74,9 +74,8 @@
           </span>
         </div>
       </DefineFooter>
-      <!-- Fixed height: switching brands (a one-row "not installed" group vs a
-           long catalog) or a brand arriving late must not resize the popover.
-           The list flexes to fill it and the footer stays pinned to the bottom. -->
+      <!-- Fixed height so switching brands, or a brand arriving late, never resizes the popover. The
+           list flexes to fill it and the footer stays pinned to the bottom. -->
       <div
         ref="popoverBodyRef"
         class="flex flex-col"
@@ -89,11 +88,9 @@
         @keydown="onPopoverKeydown"
       >
         <div class="flex items-stretch flex-1 min-h-0">
-          <!-- Provider rail. Hidden while searching so a query spans every brand
-             (the palette then renders all groups instead of just the active one).
-             Only the non-draggable Quick section suppresses mousedown; brand
-             tiles keep mousedown free for HTML5 dragstart and refocus the
-             search input on click/drop so arrow-key navigation survives. -->
+          <!-- Hidden while searching so a query spans every brand. Only the non-draggable Quick
+               section suppresses mousedown; brand tiles keep it free for HTML5 dragstart and refocus
+               the search input on click/drop so arrow-key navigation survives. -->
           <div
             v-if="railVisible"
             class="w-[5.5rem] shrink-0 border-e border-default bg-elevated/40 p-1 flex flex-col min-h-0"
@@ -186,7 +183,7 @@
                       <div
                         v-for="brand in hiddenBrandKeys"
                         :key="brand"
-                        class="flex items-center justify-between gap-2 px-2 py-1 rounded-md hover:bg-elevated/60"
+                        class="flex items-center justify-between gap-2 px-2 py-1 rounded-md hover:bg-accented/75"
                       >
                         <span class="flex items-center gap-2 min-w-0 text-xs text-default">
                           <UIcon
@@ -209,7 +206,7 @@
                     <div class="border-t border-default pt-1 mt-0.5">
                       <UButton
                         label="Manage brands…"
-                        icon="i-lucide-sliders-horizontal"
+                        icon="i-tabler-adjustments-horizontal"
                         variant="ghost"
                         color="neutral"
                         size="xs"
@@ -262,6 +259,7 @@
               v-model="paletteValue"
               v-model:search-term="searchTerm"
               :groups="groups"
+              :loading="refreshing"
               :ignore-filter="!searching"
               :disabled="disabled || listDisabled"
               :placeholder="searchPlaceholder"
@@ -277,7 +275,7 @@
                 <VendorBadgeIcon
                   v-if="vendorIconFor(item)"
                   :icon="vendorIconFor(item) ?? ''"
-                  :badge="leadingIconFor(item) ?? 'i-lucide-bot'"
+                  :badge="leadingIconFor(item) ?? 'i-tabler-robot'"
                   class="size-5 shrink-0"
                 />
                 <UIcon
@@ -303,7 +301,7 @@
                 >
                   <template v-if="!searching && activeBrand === QUICK_RAIL_KEY">
                     <UIcon
-                      name="i-lucide-star"
+                      name="i-tabler-star"
                       class="size-5"
                     />
                     <span class="text-sm">No favorites or recent models yet</span>
@@ -313,7 +311,7 @@
                   </template>
                   <template v-else-if="searching && !showHiddenForSearch && hiddenMatchesCount > 0">
                     <UIcon
-                      name="i-lucide-eye-off"
+                      name="i-tabler-eye-off"
                       class="size-5"
                     />
                     <span class="text-sm">
@@ -331,7 +329,7 @@
                   </template>
                   <template v-else>
                     <UIcon
-                      name="i-lucide-search-x"
+                      name="i-tabler-search-off"
                       class="size-5"
                     />
                     <span class="text-sm">No models match</span>
@@ -350,11 +348,8 @@
         </div>
         <!-- Pinned under the list, above the footer (the composer's tuning strip). -->
         <template v-if="$slots.strip">
-          <div class="shrink-0 border-t border-default bg-elevated/40 px-3 py-2.5">
-            <slot
-              name="strip"
-              :preview-agent="stripPreviewAgent"
-            />
+          <div class="shrink-0 border-t border-default bg-elevated/40 px-3 py-2.5 empty:hidden">
+            <slot name="strip" />
           </div>
           <div class="shrink-0 border-t border-default px-2 py-1.5">
             <ReuseFooter />
@@ -374,6 +369,7 @@ import type {
   ContextMenuItem,
   NavigationMenuItem
 } from '@nuxt/ui'
+import { usePaletteGroups } from '@renderer/composables/usePaletteGroups'
 import { useAgentConfig, ensureLazyCatalogsLoaded } from '@renderer/composables/useAgentConfig'
 import { openSettingsAt } from '@renderer/composables/openSettingsAt'
 import { useOrderedGroups } from '@renderer/composables/useOrderedGroups'
@@ -430,10 +426,8 @@ const QUICK_RAIL_KEY = '__quick__'
 
 /**
  * Created once in setup, not as template literals: a dev build re-creates an inline
- * object on every render, and every highlight re-renders the picker (the
- * tuning strip follows it). A new `fuse` object makes UCommandPalette re-run
- * its search and re-highlight row one, so hovering while scrolled snapped the
- * list back to the top.
+ * object on every render. A new `fuse` object makes UCommandPalette re-run its
+ * search and re-highlight row one, which snaps a scrolled list back to the top.
  */
 const paletteFuse = {
   fuseOptions: {
@@ -444,14 +438,14 @@ const paletteFuse = {
   resultLimit: 40,
   matchAllWhenSearchEmpty: true
 }
-const paletteUi = {
+const paletteUi = computed(() => ({
   root: 'min-h-0',
   input: '[&>input]:text-sm',
   content: 'flex-1 min-h-0',
-  viewport: 'min-h-0',
+  viewport: `min-h-0 ${listClass.value}`,
   item: 'py-2',
   footer: 'shrink-0 px-2 py-1.5'
-}
+}))
 
 const railMenuUi = {
   list: 'gap-0.5',
@@ -518,7 +512,6 @@ const slots = useSlots()
 
 const [DefineFooter, ReuseFooter] = createReusableTemplate()
 
-// ── Tab join (opt-in) ─────────────────────────────────────────────────────
 const triggerRef = ref<{ $el: HTMLElement } | null>(null)
 const joined = useTabJoin(
   () => props.tabJoin && open.value,
@@ -584,7 +577,7 @@ const selectedAgent = computed(() =>
   props.selectedId ? getAgentById(props.selectedId) : undefined
 )
 
-const selectedIcon = computed(() => selectedAgent.value?.icon ?? 'i-lucide-bot')
+const selectedIcon = computed(() => selectedAgent.value?.icon ?? 'i-tabler-robot')
 
 const selectedLabel = computed(() => {
   if (selectedAgent.value) return selectedAgent.value.label
@@ -615,7 +608,7 @@ function capabilityBadges(agent: AgentConfig): AgentSelectorBadge[] {
   if (vision) {
     badges.push({
       key: 'vision',
-      icon: 'i-lucide-eye',
+      icon: 'i-tabler-eye',
       tooltip: 'Vision / image input'
     })
   }
@@ -627,7 +620,7 @@ function capabilityBadges(agent: AgentConfig): AgentSelectorBadge[] {
   if (tools) {
     badges.push({
       key: 'tools',
-      icon: 'i-lucide-wrench',
+      icon: 'i-tabler-tool',
       tooltip: 'Tool use'
     })
   }
@@ -636,7 +629,7 @@ function capabilityBadges(agent: AgentConfig): AgentSelectorBadge[] {
   if (effort) {
     badges.push({
       key: 'effort',
-      icon: 'i-lucide-brain',
+      icon: 'i-tabler-brain',
       tooltip: 'Adjustable reasoning effort'
     })
   }
@@ -665,10 +658,8 @@ interface LazyCatalog {
 }
 
 /**
- * Antigravity and Kiro discover their models lazily. Antigravity reserves its
- * slot once installed; Kiro always does, so a missing CLI reads "not
- * installed" like the other CLI brands. A discovery failure degrades only the
- * brand's own entries.
+ * Antigravity reserves its slot once installed; Kiro always does, so a missing CLI reads "not
+ * installed" like the other CLI brands. A discovery failure degrades only the brand's own entries.
  */
 const lazyCatalogs = computed<Record<string, LazyCatalog>>(() => ({
   antigravity: {
@@ -723,11 +714,9 @@ const reorderableBrandKeys = computed(() => brandKeys.value.filter((b) => b !== 
 const hasOtherBrand = computed(() => brandKeys.value.includes(OTHER_BRAND))
 
 /**
- * Agents to show for a brand group. Gateway catalogs (OpenRouter: 400+ models)
- * are trimmed pre-search to the brand's curated {@link featuredCatalogModels}
- * shortlist (in featured order); a search escapes the filter and reveals the
- * whole catalog. Falls back to the full alpha list if none of the curated ids
- * are present in the live catalog. Brands without a shortlist show as-is.
+ * Gateway catalogs (OpenRouter: 400+ models) are trimmed before search to the brand's curated
+ * `featuredCatalogModels` shortlist, in featured order. A search shows the whole catalog. Falls
+ * back to the full alpha list if no curated id is live; brands without a shortlist show as-is.
  */
 function brandDisplayAgents(brand: string): AgentConfig[] {
   const all = agentsByBrand.value.get(brand) ?? []
@@ -750,10 +739,9 @@ function brandCurated(brand: string): boolean {
 }
 
 /**
- * Discovery health is a softer signal than a missing CLI: Antigravity's
- * degraded reasons still return a clickable seed fallback, and Kiro keeps its
- * last good catalog through a transient failure. So it surfaces as a per-agent
- * warning hint instead of gating the brand out.
+ * Discovery health is a softer signal than a missing CLI: Antigravity's degraded reasons still
+ * return a clickable seed fallback, and Kiro keeps its last good catalog through a transient
+ * failure. So it shows as a per-agent warning hint, not a gate on the brand.
  */
 function catalogHealthHint(brand: string | undefined): string | undefined {
   return brand ? lazyCatalogs.value[brand]?.hint : undefined
@@ -798,7 +786,7 @@ function buildAgentItem(
   return {
     id: agent.id,
     label: agent.label,
-    icon: agent.icon ?? 'i-lucide-bot',
+    icon: agent.icon ?? 'i-tabler-robot',
     vendorIcon: vendorIconOf(agent),
     // While the rail is doing the brand work the suffix is better spent on
     // the raw model id (plus vendor for non-Google Antigravity entries);
@@ -846,7 +834,7 @@ function buildGroup(brand: string): CommandPaletteGroup<AgentPaletteItem> {
         {
           id: `brand-${brand}-unavailable`,
           label: `${brandLabel} · not installed`,
-          icon: brandAgents[0]?.icon ?? agentBrandIcon(brand) ?? 'i-lucide-bot',
+          icon: brandAgents[0]?.icon ?? agentBrandIcon(brand) ?? 'i-tabler-robot',
           disabled: true,
           keywords: `${brandLabel} not installed`
         }
@@ -863,7 +851,7 @@ function buildGroup(brand: string): CommandPaletteGroup<AgentPaletteItem> {
         {
           id: `brand-${brand}-pending`,
           label: loading ? 'Loading models…' : hint ? 'Models unavailable' : 'No models found',
-          icon: 'i-lucide-circle-off',
+          icon: 'i-tabler-circle-off',
           loading,
           disabled: true
         }
@@ -941,18 +929,6 @@ function buildGroups(): CommandPaletteGroup<AgentPaletteItem>[] {
   return [buildGroup(activeBrand.value)]
 }
 
-/**
- * Keeps the previous array when the rows are unchanged. UCommandPalette
- * re-highlights its first row (scrolling the list to the top) whenever `groups`
- * changes identity, and the inputs rebuild with fresh-but-equal values all the
- * time: every settings write broadcasts the whole snapshot back, and catalogs
- * and capabilities refresh on their own.
- */
-const groups = computed((previous?: CommandPaletteGroup<AgentPaletteItem>[]) => {
-  const next = buildGroups()
-  return previous && JSON.stringify(previous) === JSON.stringify(next) ? previous : next
-})
-
 const hiddenMatchesCount = computed(() => {
   if (!searching.value || showHiddenForSearch.value || hiddenBrandKeys.value.length === 0) {
     return 0
@@ -971,8 +947,6 @@ const hiddenMatchesCount = computed(() => {
   return count
 })
 
-// ── Provider rail ────────────────────────────────────────────────────────
-
 /**
  * Rail earns its space with multiple brands, Quick entries to switch to, or
  * hidden brands (so the bottom `+N hidden` trigger and brand context menu stay
@@ -983,6 +957,17 @@ const railVisible = computed(
     !searching.value &&
     (brandKeys.value.length > 1 || quickCount.value > 0 || hiddenBrandKeys.value.length > 0)
 )
+
+const { groups, refreshing, listClass } = usePaletteGroups<AgentPaletteItem>({
+  open: () => open.value,
+  view: [
+    () => searchTerm.value,
+    () => activeBrand.value,
+    () => railVisible.value,
+    () => showHiddenForSearch.value
+  ],
+  build: buildGroups
+})
 
 function focusSearchInput(): void {
   popoverBodyRef.value?.querySelector<HTMLInputElement>('input')?.focus({ preventScroll: true })
@@ -998,7 +983,7 @@ function railBrandLabel(brand: string): string {
 }
 
 function brandRailIcon(brand: string): string {
-  return agentBrandIcon(brand) ?? agentsByBrand.value.get(brand)?.[0]?.icon ?? 'i-lucide-bot'
+  return agentBrandIcon(brand) ?? agentsByBrand.value.get(brand)?.[0]?.icon ?? 'i-tabler-robot'
 }
 
 function selectRailBrand(brand: string): void {
@@ -1093,13 +1078,13 @@ function brandContextMenuItems(brand: string): ContextMenuItem[][] {
     [
       {
         label: 'Move up',
-        icon: 'i-lucide-arrow-up',
+        icon: 'i-tabler-arrow-up',
         disabled: !canMoveUp,
         onSelect: () => brandDnd.moveTo(brand, 'rail', reorderIdx - 1)
       },
       {
         label: 'Move down',
-        icon: 'i-lucide-arrow-down',
+        icon: 'i-tabler-arrow-down',
         disabled: !canMoveDown,
         onSelect: () => brandDnd.moveTo(brand, 'rail', reorderIdx + 2)
       }
@@ -1107,7 +1092,7 @@ function brandContextMenuItems(brand: string): ContextMenuItem[][] {
     [
       {
         label: `Hide ${railBrandLabel(brand)}`,
-        icon: 'i-lucide-eye-off',
+        icon: 'i-tabler-eye-off',
         disabled: !canHide,
         onSelect: () => hideBrandFromRail(brand)
       }
@@ -1115,7 +1100,7 @@ function brandContextMenuItems(brand: string): ContextMenuItem[][] {
     [
       {
         label: 'Manage brands…',
-        icon: 'i-lucide-sliders-horizontal',
+        icon: 'i-tabler-adjustments-horizontal',
         onSelect: () => openManageBrands()
       }
     ]
@@ -1152,30 +1137,6 @@ watch(
   },
   { immediate: true }
 )
-
-/**
- * Agent represented by the picker's current view (for the `#strip` tuning slot).
- * Tracks the highlighted row when it belongs to the active view, otherwise the
- * active rail brand (preferring the committed model when it's in that brand),
- * falling back to the committed model on Quick/search.
- */
-const stripPreviewAgent = computed<AgentConfig | null>(() => {
-  const highlighted = highlightedId.value ? (getAgentById(highlightedId.value) ?? null) : null
-  const brand = activeBrand.value
-
-  if (searching.value || !railVisible.value || !brand || brand === QUICK_RAIL_KEY) {
-    return highlighted ?? selectedAgent.value ?? null
-  }
-
-  if (highlighted && (highlighted.brand ?? OTHER_BRAND) === brand) {
-    return highlighted
-  }
-  if (selectedAgent.value && (selectedAgent.value.brand ?? OTHER_BRAND) === brand) {
-    return selectedAgent.value
-  }
-  if (!brandAvailable(brand)) return null
-  return brandDisplayAgents(brand)[0] ?? null
-})
 
 watch(activeBrand, () => {
   highlightedId.value = null
@@ -1230,7 +1191,7 @@ const quickRailItems = computed<NavigationMenuItem[][]>(() => [
   [
     {
       label: 'Quick',
-      icon: 'i-lucide-star',
+      icon: 'i-tabler-star',
       active: activeBrand.value === QUICK_RAIL_KEY,
       onSelect: (event: Event) => {
         event.preventDefault()
@@ -1275,8 +1236,6 @@ const footerHint = computed(() => {
   const label = BRAND_RAIL_LABELS[brand] ?? agentBrandLabel(brand)
   return `${count} ${count === 1 ? 'model' : 'models'} · ${label}`
 })
-
-// ── Selection & Favorites ────────────────────────────────────────────────
 
 function itemId(item: { id?: unknown } | string | null | undefined): string | undefined {
   if (typeof item === 'string') return item
@@ -1346,8 +1305,8 @@ function onPaletteSelect(value: unknown): void {
   const nextRecent = recordRecentModel(recentIds.value, id)
   void settingsStore.set(MODEL_PICKER_SETTING_KEYS.recent, nextRecent)
   emit('select', id)
-  // With a tuning strip, picking a model reveals its effort/context/mode, so the
-  // sheet stays open; Escape or a click outside closes it (WS10-19).
+  // With a tuning strip, picking a model reveals its effort/context/mode, so the sheet stays open;
+  // Escape or a click outside closes it.
   if (!slots.strip) open.value = false
 }
 </script>

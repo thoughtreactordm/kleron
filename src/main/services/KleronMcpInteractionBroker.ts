@@ -1,28 +1,6 @@
-// KleronMcpInteractionBroker — pending-interaction registry for BLOCKING
-// Kleron MCP tools (kleron_ask_user, kleron_propose_plan, gated domain tools)
-// and native agent permission steps (Antigravity, Kiro) that share their slot.
-//
-// A blocking tool call holds its MCP HTTP response open while the renderer
-// shows the existing permission/questionnaire card. The renderer answers via
-// the same `claudeStream:respondToPermission` IPC it already uses for Claude's
-// native control protocol; requestIds carrying the `kleron-mcp:` prefix are
-// routed here instead of to the Claude CLI stdin.
-//
-// Admission: one unanswered interaction per conversation. A second wait() for
-// the same conversation is refused (not queued) so parallel tool-calling
-// cannot stack live cards or hold N MCP responses open. Callers must invoke
-// wait() BEFORE emitting the permission card — a refused call never surfaces
-// UI. Queue was considered; a queued MCP response would sit open for the
-// earlier question's duration plus its own, against interactionTimeoutMinutes.
-//
-// Detach: the tool call and the interaction have different lifetimes. An MCP
-// client abandons a tool call after ~60s (the SDK's default request timeout,
-// which agent CLIs do not override), while a human takes minutes to answer a
-// planning question. So callers on that transport pass `ackSeconds`: when it
-// elapses the tool call is released with InteractionDetachedError, but the
-// interaction STAYS pending — card live, slot claimed, hard timeout still
-// armed. resolve() then reports `detached`, and the caller delivers the
-// answer as a fresh user turn instead of down the dead tool call.
+// One live interaction per conversation: wait() refuses a second one, and must run before the card
+// is emitted. With `ackSeconds`, the tool call is released before its client gives up, but the
+// interaction stays pending and resolve() reports `detached`.
 
 import type { PermissionDecision } from './ClaudeStreamSession'
 import { INTERACTION_BUSY_MESSAGE, INTERACTION_DETACHED_MESSAGE } from '../../shared/streamEvents'
@@ -39,10 +17,9 @@ export class InteractionBusyError extends Error {
 }
 
 /**
- * Thrown by wait() when `ackSeconds` elapses before the user answers. The
- * interaction is NOT over — only this tool call is. Callers must surface it as
- * a non-error tool result (INTERACTION_DETACHED_MESSAGE) and must not
- * broadcast a cancel, or the card the user is still reading would vanish.
+ * Thrown by wait() when `ackSeconds` elapses first. Only the tool call is over, not the
+ * interaction. Surface it as a non-error tool result (INTERACTION_DETACHED_MESSAGE) and never
+ * broadcast a cancel, or the card the user is still reading vanishes.
  */
 export class InteractionDetachedError extends Error {
   readonly code = 'INTERACTION_DETACHED' as const
@@ -85,8 +62,13 @@ export class KleronMcpInteractionBroker {
   private pending = new Map<string, PendingInteraction>()
   private seq = 0
 
-  nextRequestId(): string {
-    return `${KLERON_MCP_REQUEST_PREFIX}${++this.seq}-${Date.now().toString(36)}`
+  /** Native approvals expire with their turn and must never resume as user text. */
+  static isNativeApproval(id: string): boolean {
+    return id.startsWith(KLERON_MCP_REQUEST_PREFIX + 'native:')
+  }
+
+  nextRequestId(nativeApproval = false): string {
+    return `${KLERON_MCP_REQUEST_PREFIX}${nativeApproval ? 'native:' : ''}${++this.seq}-${Date.now().toString(36)}`
   }
 
   /** True when a requestId belongs to this broker rather than the Claude CLI. */
@@ -95,19 +77,9 @@ export class KleronMcpInteractionBroker {
   }
 
   /**
-   * Register a blocking interaction and await the user's decision. The caller
-   * is responsible for emitting the synthetic `agent:permission-request`
-   * StreamEvent that surfaces the card — and MUST call this first so a refused
-   * call never emits.
-   *
-   * Throws `InteractionBusyError` synchronously when this conversation already
-   * has a pending interaction. Does not queue: the model gets an in-band tool
-   * error and can re-ask after the current card is answered.
-   *
-   * Rejects with `InteractionDetachedError` when `ackSeconds` elapses first.
-   * Pass it only on transports whose client imposes its own request timeout
-   * (MCP over HTTP); in-process callers should omit it and block for the full
-   * `timeoutMinutes`.
+   * Must be called before emitting the permission card. Throws InteractionBusyError synchronously
+   * if the conversation already has one pending (no queueing). Rejects with
+   * InteractionDetachedError when ackSeconds elapses; pass ackSeconds only over MCP HTTP.
    */
   wait(opts: {
     requestId: string
@@ -117,12 +89,17 @@ export class KleronMcpInteractionBroker {
     timeoutMinutes?: number
     ackSeconds?: number
     /**
-     * Called when the hard timeout fires on an already-detached interaction.
-     * Nobody is awaiting the promise at that point, so the rejection reaches
-     * no catch block — this is the only way the owner learns to drop the card.
-     * Kept as a callback so the broker stays electron-free for unit tests.
+     * Called when the hard timeout fires on a detached interaction. Nobody awaits the promise by
+     * then, so this is the only way the owner learns to drop the card. A callback keeps the broker
+     * electron-free for unit tests.
      */
     onDetachedExpiry?: () => void
+    /**
+     * The agent already ended its turn on this question and reads the answer from its next user
+     * turn (agy's native `ask_question`). The entry starts detached, and resolve() reports
+     * `detached` so the answer is sent as that turn.
+     */
+    deliverAsTurn?: boolean
   }): Promise<PermissionDecision> {
     if (this.hasPendingFor(opts.conversationId)) {
       if (STREAM_DEBUG) {
@@ -161,7 +138,7 @@ export class KleronMcpInteractionBroker {
       // interaction itself alive. `entry` is looked up fresh so a resolve that
       // races the timer finds nothing to detach.
       let ackTimer: ReturnType<typeof setTimeout> | null = null
-      if (opts.ackSeconds && opts.ackSeconds > 0) {
+      if (!opts.deliverAsTurn && opts.ackSeconds && opts.ackSeconds > 0) {
         ackTimer = setTimeout(() => {
           const entry = this.pending.get(opts.requestId)
           if (!entry) return
@@ -191,24 +168,24 @@ export class KleronMcpInteractionBroker {
         reject,
         timeout,
         ackTimer,
-        detached: false
+        detached: opts.deliverAsTurn === true
       })
     })
   }
 
   /**
-   * Resolve a pending interaction with the renderer's decision.
-   *
-   * `detached` means the decision could not be handed to a tool call (the
-   * agent's MCP client had already abandoned it) — the caller is responsible
-   * for delivering it as a fresh user turn instead. `unknown` covers a
-   * requestId that already timed out, was cancelled, or was answered; it also
-   * needs out-of-band delivery, since a card the user could still click means
-   * the agent is waiting on something we can no longer reach in-band.
+   * Resolves a pending interaction with the renderer's decision. `detached` means the tool call
+   * was already abandoned, so deliver the decision as a fresh user turn. `unknown` means it timed
+   * out, was cancelled or was answered, and also needs out-of-band delivery.
    */
-  resolve(decision: PermissionDecision): InteractionDelivery {
+  resolve(decision: PermissionDecision, conversationId?: string): InteractionDelivery {
     const entry = this.pending.get(decision.requestId)
-    if (!entry) return 'unknown'
+    if (
+      !entry ||
+      (KleronMcpInteractionBroker.isNativeApproval(decision.requestId) &&
+        entry.conversationId !== conversationId)
+    )
+      return 'unknown'
     clearTimeout(entry.timeout)
     if (entry.ackTimer) clearTimeout(entry.ackTimer)
     this.pending.delete(decision.requestId)
@@ -259,9 +236,8 @@ export class KleronMcpInteractionBroker {
   }
 
   /**
-   * Refuse-mode means only the active interaction lives in `pending`. If a
-   * queue is added later, queued entries must also live here (or in a map
-   * this walks) so interrupt/revoke cannot strand a held-open MCP response.
+   * Only the active interaction lives in `pending`. If a queue is added, queued entries must also
+   * live here, or interrupt and revoke could strand a held-open MCP response.
    */
   private cancelWhere(predicate: (entry: PendingInteraction) => boolean, reason: string): string[] {
     const cancelled: string[] = []

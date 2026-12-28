@@ -8,11 +8,18 @@ import { useWorkspaceStore } from './workspace'
 import { emitAppEvent } from '@renderer/utils/appEvents'
 import { useGitStore } from './git'
 import { useTaskBindingsStore } from './taskBindings'
+import { useChatRoutingStore } from './chat/routing'
+import { foldPathCase, toPosixPath } from '@shared/platform'
 import { notifyError } from '@renderer/utils/notifyError'
 import { errorMessage } from '@shared/errorStrategy'
 import { diagEvent, startStartupSpan } from '@renderer/diagnostics/install'
 import { serializeError } from '@shared/diagnostics'
 
+/**
+ * Git can rebuild a worktree's id, branch and path, so only renderer-owned fields are persisted.
+ * One store key per folder: main caps a store value at 64 KB, and full records for 257 worktrees
+ * reach 82 KB.
+ */
 const WT_STORE_KEY_PREFIX = 'worktrees.records.'
 
 const LEGACY_WT_STORE_KEY = 'worktrees.records'
@@ -29,6 +36,8 @@ type PersistedRecords = Record<string, WorktreeInfo[]>
 export function worktreeStoreKey(folderPath: string): string {
   const spanned = folderPath.replace(/\\/g, '/').replace(/\/+$/, '')
 
+  // Windows paths are case-insensitive, so fold case there; POSIX paths are case-sensitive, so
+  // `/home/u/Proj` and `/home/u/proj` are different folders and must not share a store key.
   const windowsStyle =
     /^[a-zA-Z]:\//.test(spanned) || spanned.startsWith('//') || folderPath.includes('\\')
   const normalized = windowsStyle ? spanned.toLowerCase() : spanned
@@ -53,6 +62,10 @@ function toPersisted(w: WorktreeInfo): PersistedWorktreeRecord {
     agentLabel: w.agentLabel,
     ...(w.conversationId ? { conversationId: w.conversationId } : {})
   }
+}
+
+function isWorktreeMissingError(err: unknown): boolean {
+  return /no longer exists/i.test(errorMessage(err))
 }
 
 const reportedPersistFailures = new Set<string>()
@@ -170,6 +183,9 @@ export const useWorktreesStore = defineStore('worktrees', {
       this.worktrees = this.worktrees.filter((w) => w.id !== id)
       this.persist()
 
+      // If the removed worktree was the active repo, its directory is now gone — fall the active repo
+      // back to the owning folder so getGit(), the Git panel and the Explorer never dangle on a
+      // deleted path.
       if (removed) {
         const workspaceStore = useWorkspaceStore()
         if (workspaceStore.activeRepoPath === removed.path) {
@@ -194,12 +210,29 @@ export const useWorktreesStore = defineStore('worktrees', {
       this.changes = {}
     },
 
+    /**
+     * Returns the last-known list when git can't be read. When the worktree is gone, prunes the
+     * record so the leave-chat gate never prompts about a deleted worktree.
+     */
     async refreshChanges(wt: WorktreeInfo): Promise<WorktreeFileChange[]> {
       try {
-        const { files } = await window.api.worktreeChanges(wt.id, worktreeOwnerFolder(wt))
+        const { files, missing, branch } = await window.api.worktreeChanges(
+          wt.id,
+          worktreeOwnerFolder(wt)
+        )
+        if (missing) {
+          this.forgetStaleWorktree(wt)
+          return this.changes[wt.id] ?? []
+        }
         this.changes[wt.id] = files
+        const record = this.worktrees.find((w) => w.id === wt.id)
+        if (record && branch !== undefined) record.branch = branch
         return files
       } catch (err) {
+        if (isWorktreeMissingError(err)) {
+          this.forgetStaleWorktree(wt)
+          return this.changes[wt.id] ?? []
+        }
         console.error('[worktrees] changes refresh failed:', err)
         return this.changes[wt.id] ?? []
       }
@@ -221,15 +254,44 @@ export const useWorktreesStore = defineStore('worktrees', {
       const wt = this.forConversation(convId)
       if (!wt) return { ok: true, files: [] }
       const result = await window.api.worktreeApplyToIndex(wt.id, worktreeOwnerFolder(wt))
-      if (result.ok) this.forgetConversationWorktree(convId, wt.id)
+      if (result.ok && result.kept) {
+        void this.refreshChanges(wt)
+        void useGitStore().refresh()
+      } else if (result.ok) {
+        this.forgetConversationWorktree(convId, wt.id)
+      }
       return result
     },
 
     async discardForConversation(convId: string): Promise<void> {
       const wt = this.forConversation(convId)
       if (!wt) return
-      await window.api.worktreeDiscardChanges(wt.id, worktreeOwnerFolder(wt))
+      try {
+        await window.api.worktreeDiscardChanges(wt.id, worktreeOwnerFolder(wt))
+      } catch (err) {
+        if (!isWorktreeMissingError(err)) throw err
+      }
       this.forgetConversationWorktree(convId, wt.id)
+    },
+
+    /**
+     * Forgetting a chat's worktree ends its session, so a background refresh never does it while a
+     * turn runs. The Changes card refreshes again when the turn ends.
+     */
+    forgetStaleWorktree(wt: WorktreeInfo): void {
+      if (wt.conversationId && useChatRoutingStore().isTurnRunning(wt.conversationId)) return
+      diagEvent(
+        'worktrees',
+        'dropped a worktree that git does not list and whose folder is gone',
+        { worktreeId: wt.id, path: wt.path, branch: wt.branch, conversationId: wt.conversationId },
+        'warn'
+      )
+      if (wt.conversationId) {
+        this.forgetConversationWorktree(wt.conversationId, wt.id)
+      } else {
+        delete this.changes[wt.id]
+        this.remove(wt.id)
+      }
     },
 
     forgetConversationWorktree(convId: string, worktreeId: string): void {
@@ -256,21 +318,28 @@ export const useWorktreesStore = defineStore('worktrees', {
       const reconciled: WorktreeInfo[] = []
 
       for (const folderPath of folderPaths) {
+        // A chat keeps its worktree even if its branch was renamed.
+        const chatPaths = (await this.readFolderRecords(folderPath))
+          .filter((r) => r.conversationId)
+          .map((r) => r.path)
         let live: Array<{ id: string; branch: string; path: string }> | null
         try {
-          live = await window.api.worktreeList(folderPath)
+          live = await window.api.worktreeList(folderPath, chatPaths)
         } catch (err) {
           console.error('[worktrees] hydrate: worktreeList failed:', err)
           continue
         }
 
+        // Git can't read this folder (main reported it once). Keep its records as they are rather than
+        // dropping them as gone.
         if (!live) continue
 
+        // Read again: a save can land while git lists.
         const persisted = await this.readFolderRecords(folderPath)
-        const byPath = new Map(persisted.map((r) => [r.path, r]))
+        const byPath = new Map(persisted.map((r) => [pathKey(r.path), r]))
         const kept: WorktreeInfo[] = []
         for (const w of live) {
-          const meta = byPath.get(w.path)
+          const meta = byPath.get(pathKey(w.path))
           kept.push({
             id: w.id,
             branch: w.branch,
@@ -331,15 +400,23 @@ export const useWorktreesStore = defineStore('worktrees', {
           return
         }
 
+        // Folders are independent: probe and split them concurrently rather than serializing two IPC
+        // round trips per folder at startup. Each folder settles independently so one failing folder
+        // cannot block or re-clobber the others on retry.
         const results = await Promise.allSettled(
           folders.map(async (folderPath) => {
             const probe = await window.api.fsExists(folderPath).catch(() => {
+              // Probe failure means we cannot judge existence; keep the legacy entry.
               return null
             })
 
+            // Prune only when main actually probed the disk and found it gone; an outside-workspace refusal
+            // means "cannot judge", not "dead".
             if (probe && !probe.exists && !probe.reason) return
             const records = await this.readFolderRecords(folderPath)
 
+            // Skip writing if folder already has non-empty per-folder records, to avoid overwriting newer
+            // data with stale legacy data.
             if (records.length > 0) return
 
             await window.api.storeSet(
@@ -414,6 +491,11 @@ export const useWorktreesStore = defineStore('worktrees', {
   }
 })
 
+/** Git prints forward slashes on Windows; a new worktree's record has backslashes. */
+function pathKey(p: string): string {
+  return foldPathCase(toPosixPath(p))
+}
+
 function folderPathList(): string[] {
   const workspaceStore = useWorkspaceStore()
   if (workspaceStore.folders.length) return workspaceStore.folders.map((f) => f.path)
@@ -421,7 +503,7 @@ function folderPathList(): string[] {
   return projectPath ? [projectPath] : []
 }
 
-export function worktreeOwnerFolder(wt: WorktreeInfo): string | undefined {
+export function worktreeOwnerFolder(wt: Pick<WorktreeInfo, 'path'>): string | undefined {
   return ownerFolder(wt.path, folderPathList())
 }
 

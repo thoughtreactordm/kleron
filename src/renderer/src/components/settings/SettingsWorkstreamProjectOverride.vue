@@ -7,7 +7,7 @@
           <UBadge
             v-if="projectName"
             :label="projectName"
-            icon="i-lucide-folder"
+            icon="i-tabler-folder"
             variant="subtle"
             color="neutral"
             size="sm"
@@ -24,7 +24,7 @@
       <UButton
         v-if="changedCount"
         label="Reset all"
-        icon="i-lucide-rotate-ccw"
+        icon="i-tabler-rotate"
         variant="ghost"
         color="neutral"
         size="sm"
@@ -120,7 +120,7 @@
       />
     </OverrideField>
 
-    <!-- Bulk reset confirms (rewrites the project's whole override), unlike single ↺ (OV5). -->
+    <!-- Bulk reset confirms (rewrites the project's whole override), unlike single ↺. -->
     <UModal
       v-model:open="confirmReset"
       title="Reset this project to the global values?"
@@ -149,13 +149,9 @@
 
 <script setup lang="ts">
 /**
- * Per-project workstream overrides (.kleron/workstreams.json) under Settings →
- * Kanban → Workstreams (spec-settings-overrides OV5–OV7).
- *
- * Each field overrides and saves on its own (text fields with a short debounce).
- * Setting a field to the global value or clearing it drops that override so
- * future global changes flow through. A single row's ↺ reverts immediately;
- * "Reset all" asks for confirmation first.
+ * Per-project workstream overrides in .kleron/workstreams.json. Each field saves on its own, text
+ * after a short debounce. Setting a field to the global value or clearing it drops the override,
+ * so later global changes flow through. A row's ↺ reverts at once; "Reset all" asks first.
  */
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import type { WorkstreamConfig, WorkstreamNumberingModel } from '@shared/kanban'
@@ -348,7 +344,7 @@ function updateOverrideField<K extends keyof WorkstreamConfig>(
 }
 
 function onTextInput(field: WorkstreamTextOverrideField, raw: string): void {
-  // OV7: tag initial trims on input; typeName preserves spaces while typing.
+  // typeInitial trims on input; typeName preserves spaces while typing.
   const displayValue = field === 'typeInitial' ? raw.trim() : raw
   textInputs[field] = displayValue
 
@@ -377,7 +373,7 @@ function onTextBlur(field: WorkstreamTextOverrideField): void {
   const res = validateWorkstreamTextOverride(field, textInputs[field], globalConfig.value[field])
   if (res.error) {
     if (res.reset) {
-      // OV7: whitespace-only typeName resets to global on blur.
+      // A whitespace-only typeName resets to global on blur.
       fieldErrors[field] = undefined
       textInputs[field] = ''
       if (projectOverrides.value[field] !== undefined || hadTimer) {
@@ -438,7 +434,7 @@ async function confirmResetAll(): Promise<void> {
     await kanban.loadWorkstreams()
     toast.add({
       title: 'This project uses the global values again',
-      icon: 'i-lucide-rotate-ccw',
+      icon: 'i-tabler-rotate',
       color: 'success'
     })
   } catch (error) {

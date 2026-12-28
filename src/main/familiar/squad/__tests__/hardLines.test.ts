@@ -48,7 +48,6 @@ describe('self-modification (R3)', () => {
     expect(
       decide({ tool: 'Write', input: { file_path: path.join(userData, 'kleron-config.json') } })
     ).toBe(false)
-    // Cursor's names, and a relative path that climbs out of the worktree.
     expect(
       decide({ tool: 'StrReplace', input: { path: '../../../../home/.kleron/familiars/pip.md' } })
     ).toBe(false)
@@ -67,7 +66,7 @@ describe('self-modification (R3)', () => {
   })
 
   it('follows a link in the worktree to where it really points', () => {
-    fs.symlinkSync(familiars, path.join(wt, 'sneaky'))
+    fs.symlinkSync(familiars, path.join(wt, 'sneaky'), 'junction')
     expect(decide({ tool: 'Write', input: { file_path: 'sneaky/pip.md' } })).toBe(false)
   })
 

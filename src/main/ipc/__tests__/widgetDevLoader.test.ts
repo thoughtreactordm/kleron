@@ -81,7 +81,7 @@ function writeDevDist(dir: string, id: string, extra: Record<string, unknown> = 
       name: `Dev ${id}`,
       author: 'Author',
       type: 'rich',
-      icon: 'i-lucide-box',
+      icon: 'i-tabler-box',
       surfaces: ['panel'],
       panel: { title: `Dev ${id}` },
       trigger: {},
@@ -164,9 +164,10 @@ describe('live dev widget loader (WS55-4)', () => {
     h.devMode = true
     const dist = path.join(tmpRoot, 'my-widget', 'dist')
     writeDevDist(dist, 'my-widget')
-    const secret = path.join(tmpRoot, 'secret.txt')
-    fs.writeFileSync(secret, 'top-secret')
-    fs.symlinkSync(secret, path.join(dist, 'leak.txt'))
+    const outsideDir = path.join(tmpRoot, 'outside-secret')
+    fs.mkdirSync(outsideDir, { recursive: true })
+    fs.writeFileSync(path.join(outsideDir, 'secret.txt'), 'top-secret')
+    fs.symlinkSync(outsideDir, path.join(dist, 'escape'), 'junction')
 
     const link = linkDevWidget({ mode: 'folder', dir: dist })
     expect(link).toMatchObject({
@@ -181,7 +182,6 @@ describe('live dev widget loader (WS55-4)', () => {
     expect(fs.existsSync(path.join(h.userData, 'widget-dev-links.json'))).toBe(true)
     expect(fs.existsSync(path.join(h.home, '.kleron', 'widgets', 'my-widget'))).toBe(false)
 
-    // Served cleanly with standard production CSP
     const okRes = serveWidgetRequest('kleron-widget://my-widget/app.js')
     expect(okRes.status).toBe(200)
     expect(await okRes.text()).toContain('built')
@@ -189,7 +189,7 @@ describe('live dev widget loader (WS55-4)', () => {
     expect(okRes.headers.get('access-control-allow-origin')).toBeNull()
 
     // Symlink escaping dist/ is refused by confineRealPath
-    const leakRes = serveWidgetRequest('kleron-widget://my-widget/leak.txt')
+    const leakRes = serveWidgetRequest('kleron-widget://my-widget/escape/secret.txt')
     expect(leakRes.status).toBe(400)
     expect(await leakRes.text()).not.toContain('top-secret')
   })
@@ -211,7 +211,6 @@ describe('live dev widget loader (WS55-4)', () => {
       devServerUrl: 'http://localhost:5173'
     })
 
-    // SDK redirects work strictly for the linked Vite origin
     expect(resolveDevServerSdkRedirect('http://localhost:5173/__kleron.js', null)).toBe(
       'kleron-widget://hmr-widget/__kleron.js'
     )
@@ -226,7 +225,6 @@ describe('live dev widget loader (WS55-4)', () => {
       resolveDevServerSdkRedirect('http://localhost:5173/__kleron.js', 'http://127.0.0.1:43210')
     ).toBe('http://127.0.0.1:43210/hmr-widget/__kleron.js')
 
-    // Renderer subframe gate: only linked Vite origin is allowed when devMode is on
     expect(
       shouldCancelRendererSubframe('http://localhost:5173/', 'subFrame', undefined, 'file:///app')
     ).toBe(false)
@@ -243,13 +241,11 @@ describe('live dev widget loader (WS55-4)', () => {
       )
     ).toBe(false)
 
-    // SDK response includes CORS header scoped strictly to this Vite origin; CSP unchanged
     const sdkRes = serveWidgetRequest('kleron-widget://hmr-widget/__kleron.js')
     expect(sdkRes.status).toBe(200)
     expect(sdkRes.headers.get('access-control-allow-origin')).toBe('http://localhost:5173')
     expect(sdkRes.headers.get('content-security-policy')).toContain("script-src 'self'")
 
-    // Turning devMode off deactivates redirect and registry entry
     h.devMode = false
     scanWidgets()
     expect(widgetRegistry.has('hmr-widget')).toBe(false)
@@ -305,7 +301,6 @@ describe('live dev widget loader (WS55-4)', () => {
     expect(widgetDevWatchers.watchedIds()).toEqual(['rebuilding'])
     expect(widgetRegistry.has('rebuilding')).toBe(false)
 
-    // Once manifest.json returns, scanning recovers the widget seamlessly
     writeDevDist(dist, 'rebuilding')
     scanWidgets()
     expect(widgetRegistry.has('rebuilding')).toBe(true)

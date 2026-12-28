@@ -4,12 +4,9 @@ import { useChatStore } from '../chat'
 import { useUsageStore } from '../usage'
 import { initStdoutParser, destroyStdoutParser } from '../../utils/stdoutParser'
 
-// ---------------------------------------------------------------------------
-// B2 regression guards: per-conversation concurrency. These assert the FIXED
-// behavior — they fail against the pre-B2 single-stream store and pass after
-// the per-conversation refactor. Events route to the conversation that OWNS
-// the emitting terminal, never to `currentConversationId` (pure UI focus).
-// ---------------------------------------------------------------------------
+// Regression guards for per-conversation concurrency: events route to the conversation that owns
+// the emitting terminal, never to currentConversationId, which is pure UI focus. They fail against
+// the old single-stream store.
 
 describe('per-conversation concurrency (routes by terminal, not focus)', () => {
   let h: ApiMock
@@ -44,7 +41,7 @@ describe('per-conversation concurrency (routes by terminal, not focus)', () => {
     h.emitParserEvent(streamEvent('agent:reasoning', a, { content: 'a2' }))
     h.emitParserEvent(streamEvent('agent:reasoning', b, { content: 'b2' }))
 
-    // Deltas are buffered per terminal and flushed once per frame (WS20-5).
+    // Deltas are buffered per terminal and flushed once per frame.
     await flushFrame()
     expect(textOf('conv-A')).toBe('a1 a2')
     expect(textOf('conv-B')).toBe('b1 b2')
@@ -116,7 +113,6 @@ describe('per-conversation idle-timeout finalization', () => {
   beforeEach(async () => {
     h = setupHarness()
     chat = useChatStore()
-    // init() registers the onStreamIdleEnd handler.
     await chat.init()
   })
 
@@ -128,10 +124,11 @@ describe('per-conversation idle-timeout finalization', () => {
 
     h.emitStreamIdleEnd({ conversationId: 'conv-B', terminalId: b })
 
-    // The background turn is finalized and reported as timed-out.
+    // The background turn is finalized and reported as timed-out. Its empty bubble makes way for
+    // the marker that says why.
     chat.currentConversationId = 'conv-B'
-    const bMsg = chat.messages.find((m) => m.role === 'agent')!
-    expect(bMsg.streaming).toBe(false)
+    expect(chat.messages.filter((m) => m.role === 'agent')).toEqual([])
+    expect(chat.cutOffFor('conv-B')?.reason).toBe('idle')
     expect(chat.getSessionStatus('conv-B')).toBe('timed-out')
     expect(chat.hasPersistentStream('conv-B')).toBe(false)
   })

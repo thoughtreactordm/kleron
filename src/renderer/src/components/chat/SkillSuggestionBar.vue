@@ -19,7 +19,7 @@
         @click="$emit('run', skill.full)"
       >
         <UIcon
-          name="i-lucide-terminal"
+          name="i-tabler-terminal-2"
           class="size-3 shrink-0"
         />
         <span>{{ skill.full }}</span>

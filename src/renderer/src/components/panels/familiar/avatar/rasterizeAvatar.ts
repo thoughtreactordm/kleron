@@ -1,8 +1,7 @@
 /**
- * A Familiar's avatar as a PNG, for places that can't draw the kit's SVG: the
- * chat app uploads it once as the Familiar's webhook avatar, and Discord then
- * serves it from its own CDN (spec-familiar-squad U30). The badge crop, idle
- * face, with the kit's paint inlined and its motion stopped.
+ * A Familiar's avatar as a PNG, for places that can't draw the kit's SVG: the chat app uploads it
+ * once as the webhook avatar and Discord serves it from its own CDN. Badge crop, idle face, kit
+ * paint inlined, motion stopped.
  */
 import avatarCss from './avatar.css?raw'
 import type { FamiliarLook } from './expression'

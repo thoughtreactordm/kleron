@@ -9,7 +9,6 @@
     @dragleave="onDragLeave"
     @drop="onDrop"
   >
-    <!-- Empty state: subtle drop zone hint (no cards, not dragging) -->
     <div
       v-if="convCardCount === 0 && !isDragOver"
       class="mx-1 mb-2 flex h-6 items-center justify-center rounded border border-dashed border-default/30"
@@ -19,34 +18,30 @@
       >
     </div>
 
-    <!-- Active drag feedback (no cards yet, dragging over) -->
     <div
       v-else-if="convCardCount === 0 && isDragOver"
       class="mx-1 mb-2 flex h-8 items-center justify-center gap-1.5 rounded"
     >
       <UIcon
-        name="i-lucide-paperclip"
+        name="i-tabler-paperclip"
         class="size-3.5 text-primary"
       />
       <span class="text-xs font-medium text-primary select-none">Drop to pin</span>
     </div>
 
-    <!-- Existing card strip content -->
     <div
       v-else
       class="flex items-center gap-2 px-1 pb-2"
     >
-      <!-- Card count badge -->
       <UBadge
         :label="String(convCardCount)"
         size="xs"
         color="primary"
         variant="subtle"
-        icon="i-lucide-paperclip"
+        icon="i-tabler-paperclip"
         class="shrink-0"
       />
 
-      <!-- Scrollable chip row -->
       <div class="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto scrollbar-thin">
         <ContextCardChip
           v-for="card in convCards"
@@ -59,10 +54,9 @@
         />
       </div>
 
-      <!-- Auto-dismiss toggle -->
       <UTooltip :text="autoDismiss ? 'Auto-dismiss on send (on)' : 'Auto-dismiss on send (off)'">
         <UButton
-          :icon="autoDismiss ? 'i-lucide-timer-reset' : 'i-lucide-pin'"
+          :icon="autoDismiss ? 'i-tabler-rotate' : 'i-tabler-pin'"
           :variant="autoDismiss ? 'ghost' : 'soft'"
           :color="autoDismiss ? 'neutral' : 'primary'"
           size="2xs"
@@ -72,10 +66,9 @@
         />
       </UTooltip>
 
-      <!-- Clear all button -->
       <UButton
         v-if="convCardCount > 1"
-        icon="i-lucide-x"
+        icon="i-tabler-x"
         variant="ghost"
         color="neutral"
         size="2xs"
@@ -115,8 +108,6 @@ function toggleAutoDismiss(): void {
   settingsStore.set('contextCards.autoDismissOnSend', !autoDismiss.value)
 }
 
-// ── Drag state ────────────────────────────────────────────────────────────
-
 const dragEnterCount = ref(0)
 const isDragOver = ref(false)
 
@@ -153,8 +144,6 @@ function onDragLeave(): void {
     isDragOver.value = false
   }
 }
-
-// ── Drop handling ─────────────────────────────────────────────────────────
 
 function onDrop(e: DragEvent): void {
   e.preventDefault()

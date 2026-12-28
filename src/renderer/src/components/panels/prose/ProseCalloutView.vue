@@ -15,7 +15,7 @@
           :color="tone.color"
           variant="ghost"
           size="xs"
-          trailing-icon="i-lucide-chevron-down"
+          trailing-icon="i-tabler-chevron-down"
           aria-label="Callout type"
         />
       </UDropdownMenu>
@@ -41,9 +41,9 @@ import type { DropdownMenuItem } from '@nuxt/ui'
 import { CALLOUT_TYPES, calloutTone, type CalloutTone } from '@renderer/utils/proseRichBlocks'
 
 /**
- * `> [!type] Title` callouts (WS27-17): a type menu and a title above the
- * editable body. The title is kept as written (markdown and all), and a type
- * changed from the menu keeps the case it was written in (`[!NOTE]` → `[!TIP]`).
+ * `> [!type] Title` callouts: a type menu and a title above the editable body. The title is kept
+ * as written (markdown and all), and a type changed from the menu keeps the case it was written in
+ * (`[!NOTE]` → `[!TIP]`).
  */
 const props = defineProps(nodeViewProps)
 

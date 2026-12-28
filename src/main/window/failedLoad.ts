@@ -6,13 +6,9 @@ import { fileURLToPath } from 'url'
 const ERR_ABORTED = -3
 
 /**
- * Whether a failed main-frame load should send the window back to the app.
- *
- * A production window is loaded from `index.html` on disk. If it ever navigates
- * to another `file:` URL that doesn't exist (e.g. a route left in the URL, then
- * Ctrl+R), Chromium shows a blank error page and nothing brings the app back.
- * Reloading `index.html` recovers it. A failure of `index.html` itself is left
- * alone, so this can never loop.
+ * Whether a failed main-frame load should send the window back to `index.html`: a missing file URL
+ * (a route left in the URL, then Ctrl+R) otherwise stays a blank error page. A failure of
+ * `index.html` itself is left alone, so this can't loop.
  */
 export function shouldReloadAppAfterFailedLoad(
   url: string,

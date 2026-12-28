@@ -14,6 +14,8 @@ function session(
     projectRoot: '/site',
     projectSupport: {} as PreviewSession['projectSupport'],
     status,
+    tabs: [],
+    activeTabId: null,
     devServerPtyId: null,
     url: status === 'ready' ? 'http://localhost:3000' : null,
     staticUrl: null,

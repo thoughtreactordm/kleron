@@ -232,7 +232,7 @@ describe('KiroAcpSession', () => {
     )
     expect(turnEndInfo.length).toBeGreaterThan(0)
     expect(turnEnds(h, 'c')).toBe(3)
-    // Permissions are rejected until WS28-7 wires the card.
+    // Permissions are rejected until the card is wired.
     const replies = h.spawned[0].fake.exchanges
       .filter((e) => e.method === 'session/request_permission')
       .map((e) => e.reply)
@@ -293,8 +293,8 @@ describe('KiroAcpSession', () => {
     expect(live).not.toBe('')
     expect(h.text('r')).toBe(live)
 
-    // The replayed `turn_completion` summaries never reach the credit totals
-    // (WS9-24): only the live turn is billed.
+    // The replayed `turn_completion` summaries never reach the credit totals: only the live turn
+    // is billed.
     const billed = h.events.filter((e) => e.type === 'agent:usage' && e.creditsUsed != null)
     expect(billed).toHaveLength(1)
     expect(billed[0].turnCount).toBe(1)
@@ -572,8 +572,6 @@ describe('KiroAcpSession fork', () => {
   })
 })
 
-// ── Client fs/terminal handlers (WS28-6), over the recorded WS28-1 traffic ───
-
 const base = realpathSync(mkdtempSync(join(tmpdir(), 'kiro-session-')))
 afterAll(() => rmSync(base, { recursive: true, force: true }))
 let wsCount = 0
@@ -719,8 +717,6 @@ describe('KiroAcpSession client tools', () => {
     }
   )
 })
-
-// ── Permission bridge and modes (WS28-7) ─────────────────────────────────────
 
 const permissionReplies = (h: Harness): unknown[] =>
   h.spawned[0].fake.exchanges
@@ -906,7 +902,7 @@ describe('KiroAcpSession permissions', () => {
     await h.session.start({ conversationId: 's', cwd: ws })
     h.session.sendUser('s', 'run something slow')
     await until(() => !!signal)
-    h.session.stop('s')
+    h.session.stop('s', 'model-switch')
     await h.session.whenIdle()
     expect(signal?.aborted).toBe(true)
     expect(h.logs.filter((l) => l.event === 'permission-cancelled')).toHaveLength(1)
@@ -1118,7 +1114,7 @@ describe('KiroAcpSession Kleron MCP', () => {
       toolName: 'kleron_ask_user'
     })
     const cleared = expect(pending).rejects.toThrow('Cancelled')
-    h.session.stop('s')
+    h.session.stop('s', 'model-switch')
     await cleared
     expect(mcp.issued[0].released).toBe(true)
     expect(mcp.broker.hasPendingFor('s')).toBe(false)
@@ -1214,8 +1210,6 @@ describe('KiroAcpSession Kleron MCP', () => {
     expect((prompt?.params as { prompt: unknown[] }).prompt).toEqual([{ type: 'text', text: 'hi' }])
   })
 })
-
-// ── Model and effort selection (WS28-9) ─────────────────────────────────────
 
 /** Kiro's effort option for the current model, as a model with effort would advertise it. */
 const EFFORT_OPTION = {

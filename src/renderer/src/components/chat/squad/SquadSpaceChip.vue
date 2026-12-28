@@ -17,7 +17,7 @@
       />
       <UIcon
         v-else
-        name="i-lucide-folder"
+        name="i-tabler-folder"
         class="size-3.5 shrink-0 text-dimmed"
       />
       <span class="truncate">{{ name }}</span>

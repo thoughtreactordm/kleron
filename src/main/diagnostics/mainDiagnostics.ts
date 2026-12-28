@@ -1,20 +1,6 @@
-// =============================================================================
-// mainDiagnostics — Electron wiring for the diagnostics log.
-// =============================================================================
-// Three hooks, installed once from src/main/index.ts:
-//
-//   installMainDiagnostics()      tee main's console into the file, catch
-//                                 process-level failures, enable source maps,
-//                                 log main-process stalls over 100 ms with
-//                                 the IPC handlers that ran meanwhile
-//   attachWindowDiagnostics(win)  forward a BrowserWindow's console and its
-//                                 load / crash lifecycle
-//   (ipc/diagnosticsHandlers.ts)  accept structured reports from the renderer
-//
-// Attach per BrowserWindow (from `browser-window-created`), not from
-// `web-contents-created`: preview WebContentsViews and artifact views already
-// own their crash handlers and would be double-handled.
-// =============================================================================
+// Attach each window from `browser-window-created`, not `web-contents-created`: preview and
+// artifact views already own their crash handlers and would be double-handled.
+// `installMainDiagnostics()` is installed once from src/main/index.ts.
 
 import { app, dialog, ipcMain, type BrowserWindow } from 'electron'
 import { handleSyncIpc } from '../ipc/typedIpc'
@@ -54,18 +40,15 @@ export const rawConsole = {
 let singleton: DiagnosticsLog | null = null
 
 /**
- * Effective resolved config for this process's lifetime (settings changes need
- * a restart — see the settings description). Defaults to "on" until
- * `installMainDiagnostics()` runs, which is always before any window or IPC
- * handler that reads it.
+ * Resolved once per process, so settings changes need a restart. Defaults to "on" until
+ * `installMainDiagnostics()` runs, which is always before any window or IPC handler reads it.
  */
 let diagConfig: ResolvedDiagnosticsConfig = { enabled: true, consoleTee: true }
 
 /**
- * Lazy: index.ts re-paths userData for dev builds at module top, and the log
- * must land in the same profile directory as everything else. `enabled`
- * mirrors the resolved diagnostics setting so a disabled log never touches
- * disk (no `logs/` dir created in a default packaged install).
+ * Lazy: index.ts re-paths userData for dev builds at module top, so the log must land in the same
+ * profile directory. `enabled` mirrors the resolved setting so a disabled log never touches disk,
+ * not even creating `logs/`.
  */
 export function getDiagnosticsLog(): DiagnosticsLog {
   if (!singleton) {
@@ -113,22 +96,14 @@ export function installMainDiagnostics(): void {
   if (installed) return
   installed = true
 
-  // Main is built to out/main/index.js; with the map emitted (electron.vite.config)
-  // this turns `index.js:105:9` in a stack into the TypeScript location. Kept
-  // unconditional: with no map file in a production build this is a harmless
-  // no-op, and it's still useful in dev regardless of the diagnostics setting.
+  // Main builds to out/main/index.js; with the source map emitted (electron.vite.config) this maps
+  // `index.js:105:9` in a stack to TypeScript. Kept unconditional: a harmless no-op without a map
+  // in production, and useful in dev regardless of the diagnostics setting.
   if (typeof process.setSourceMapsEnabled === 'function') process.setSourceMapsEnabled(true)
 
-  // settingsService's persisted overrides are not loaded yet this early — its
-  // `.load()` normally runs inside app.whenReady() (see index.ts), well after
-  // this module-scope call. Load now (idempotent fs read; safe pre-ready,
-  // exactly like the `app.getPath('userData')` dev re-path just above this
-  // call in index.ts) so `enabled`/`consoleTee` reflect the user's actual
-  // saved preference instead of silently falling back to defaults.
-  // Guarded: this runs at module scope, BEFORE the uncaughtException handler
-  // below is installed, so an unhandled throw here would kill startup with no
-  // dialog and no log. Reading a diagnostics preference must never be able to
-  // stop the app booting -- fall back to the "auto" defaults instead.
+  // Saved overrides aren't loaded before app.whenReady(), so load them here: an idempotent fs
+  // read, safe before ready. This runs before the uncaughtException handler is installed, so a
+  // throw would kill startup with no dialog and no log: fall back to the auto defaults.
   try {
     settingsService.load()
     diagConfig = resolveDiagnosticsConfig(
@@ -156,10 +131,8 @@ export function installMainDiagnostics(): void {
   // Config is resolved: structured records (and any buffered before now) may land.
   setDiagnosticsSink((input) => diag.record(input))
 
-  // The renderer can't read `app.isPackaged`; hand it the resolved flag over a
-  // synchronous channel at preload init — same pattern as the pre-existing
-  // `platform:windowsBuild` query (see src/main/ipc/windowHandlers.ts and
-  // src/preload/index.ts), typed by src/shared/ipc/contract.ts.
+  // The renderer can't read `app.isPackaged`, so this hands it the resolved flag over a
+  // synchronous channel at preload init, typed by src/shared/ipc/contract.ts.
   handleSyncIpc('diagnostics:enabled', () => diagConfig.enabled)
 
   process.on('uncaughtException', (err) => {
@@ -171,10 +144,9 @@ export function installMainDiagnostics(): void {
       data: { error: serializeError(err) }
     })
     rawConsole.error(`${DIAG_CONSOLE_PREFIX} main uncaughtException:`, err)
-    // Installing this listener suppresses Electron's default error dialog; keep
-    // the user-facing signal in packaged builds regardless of the diagnostics
-    // setting — this is a crash safety net, not a diagnostics feature. In dev
-    // the terminal is enough.
+    // Installing this listener suppresses Electron's default error dialog, so packaged builds show
+    // their own regardless of the diagnostics setting: a crash safety net, not a diagnostics
+    // feature. In dev the terminal is enough.
     if (app.isPackaged) {
       dialog.showErrorBox(
         'Kleron: unexpected error',
@@ -237,13 +209,9 @@ export function installMainDiagnostics(): void {
   installLoopStallProbe(diag)
 }
 
-// ── Main-process stalls ─────────────────────────────────────────────────────
-// Electron's main process shares its thread with the browser UI, so a blocking
-// call here (a sync spawn, a sync file read) freezes input in every window.
-// A timer that measures its own lateness is the cheapest detector, and unlike
-// `monitorEventLoopDelay`'s histogram it gives each stall a timestamp. Each
-// entry also carries the IPC handlers that ran during the late interval and
-// any still pending, since the stall itself is only seen once it is over.
+// Electron's main process shares its thread with the browser UI, so a blocking call freezes input
+// in every window. The probe times its own lateness, which gives each stall a timestamp; each
+// entry lists the IPC handlers that ran or were still pending meanwhile.
 
 export const LOOP_PROBE_INTERVAL_MS = 250
 export const LOOP_STALL_THRESHOLD_MS = 100
@@ -295,7 +263,6 @@ export interface IpcActivityTracker {
   trackPending(channel: string, settled: Promise<unknown>, rejectionIsHandled: boolean): void
   /** What ran since the last take (or is still pending), then reset the window. */
   take(): IpcActivitySummary | null
-  /** Reset the activity window without building a summary. */
   drain(): void
 }
 
@@ -304,10 +271,9 @@ const MAX_PENDING_TRACKED = 500
 const round1 = (ms: number): number => Math.round(ms * 10) / 10
 
 /**
- * IPC activity between two stall-probe ticks. The probe only learns of a stall
- * after the blocking work has finished, so it needs a record of what ran in the
- * meantime: handlers that ran (with their synchronous cost) and async handlers
- * still pending, whose awaited continuations may have done the blocking.
+ * The probe only learns of a stall after the blocking work ends, so this records what ran in the
+ * meantime: handlers with their synchronous cost, and async handlers still pending, whose
+ * continuations may have done the blocking.
  */
 export function createIpcActivityTracker(
   now: () => number = () => performance.now()
@@ -380,13 +346,10 @@ function isPromiseLike(value: unknown): value is Promise<unknown> {
   return typeof (value as { then?: unknown } | null)?.then === 'function'
 }
 
-// ── IPC handler failures ────────────────────────────────────────────────────
-// Every `ipcMain.handle` failure is recorded here, once per cause: a throw or
-// rejection as `ipc:handler-failed` (error), and a resolved `{ ok: false,
-// error }` as `ipc:handler-error` (warn). Shapes like `{ ok: false, reason }`
-// are expected outcomes (a claimed space, a cancelled pick) and stay quiet.
-// Handlers keep their own contract: a throw still reaches the renderer as a
-// rejection with the handler's readable message (WS26-4).
+// `ipcMain.handle` failures are recorded once per cause: a throw or rejection as
+// `ipc:handler-failed` (error), a resolved `{ ok: false, error }` as `ipc:handler-error` (warn).
+// `{ ok: false, reason }` shapes are expected and stay quiet. Throws still reach the renderer as
+// rejections.
 
 /** Electron's own line for a rejected handler; the structured record replaces it. */
 const ELECTRON_HANDLER_ERROR_PREFIX = 'Error occurred in handler for '
@@ -435,9 +398,7 @@ export interface IpcFailureExtra {
 }
 
 export interface IpcFailureRecorder {
-  /** The handler threw or its promise rejected. */
   failed(channel: string, args: readonly unknown[], err: unknown, extra?: IpcFailureExtra): void
-  /** The handler resolved `{ ok: false, error }`. */
   refused(channel: string, args: readonly unknown[], error: unknown, extra?: IpcFailureExtra): void
   flush(): void
 }
@@ -534,10 +495,9 @@ export function createIpcFailureRecorder(
 }
 
 /**
- * Route every `ipcMain.handle` / `ipcMain.on` handler through the tracker,
- * and every `handle` failure through the failure recorder.
- * Installed before any handler registers (index.ts calls
- * installMainDiagnostics() at module scope; every register*Handlers runs later).
+ * Routes every `ipcMain.handle` and `ipcMain.on` handler through the tracker, and every `handle`
+ * failure through the recorder. Must run before any handler registers: index.ts calls
+ * installMainDiagnostics() at module scope.
  */
 function instrumentIpcMain(tracker: IpcActivityTracker, failures: IpcFailureRecorder): void {
   type Fn = (...args: unknown[]) => unknown
@@ -564,6 +524,7 @@ function instrumentIpcMain(tracker: IpcActivityTracker, failures: IpcFailureReco
       if (isPromiseLike(result)) {
         tracker.trackPending(channel, result, isHandle)
         if (isHandle) {
+          // Observes only; Electron still awaits `result` and replies with it.
           result.then(
             (value) => {
               const error = refusedError(value)
@@ -626,6 +587,7 @@ function installLoopStallProbe(diag: DiagnosticsLog): void {
     const ipc = ipcActivity.take()
     const mem = process.memoryUsage()
     const cpu = process.cpuUsage(processStartCpu)
+    // record() directly, not console: the console tee would log it twice.
     diag.record({
       src: 'main',
       level: 'warn',
@@ -717,11 +679,9 @@ export function attachWindowDiagnostics(win: BrowserWindow): void {
     diag.record({ src: 'window', wc: wc.id, level, tag, msg, ...(data ? { data } : {}) })
   }
 
-  // The renderer→main console-message tee. Attached only while diagnostics is
-  // enabled at all; within that, `consoleTee` (the volume knob) governs only
-  // whether the line is written to the log file — the warn/error terminal
-  // echo stays regardless, since that's the only path these ever hit a
-  // terminal and consoleTee is about file volume, not that signal.
+  // Attached only while diagnostics is enabled. Within that, `consoleTee` governs only whether a
+  // line is written to the log file; warn and error still echo to the terminal regardless, since
+  // consoleTee is about file volume, not that signal.
   if (diagConfig.enabled) {
     wc.on('console-message', (details) => {
       const message = details.message ?? ''

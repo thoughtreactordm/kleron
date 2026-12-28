@@ -5,9 +5,8 @@ import path from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PersistedLiveSpaces, SpaceEntry } from '../../../shared/spaces'
 
-// WS35-18 (spec-hub H26): boot brings back every space that was live at the
-// last quit, shows only the visible one (so language servers start for it
-// alone), and keeps the ones that can't come back for one notice.
+// Boot brings back every space that was live at the last quit, shows only the visible one (so
+// language servers start for it alone), and keeps the ones that can't come back for one notice.
 
 const h = vi.hoisted(() => ({
   handlers: new Map<string, (...args: unknown[]) => unknown>(),
@@ -120,7 +119,6 @@ describe('restoreLiveSpacesInMain', () => {
     restoreLiveSpacesInMain(true)
     expect(listLiveSpaces().map((s) => s.id)).toEqual(['id-a', 'id-b', 'id-c'])
     expect(getVisibleSpaceId()).toBe('id-b')
-    // Language servers start for the visible space only.
     expect(h.setVisibleSpace.mock.calls).toEqual([['id-b']])
     expect(h.syncUserServerProjectRoot).toHaveBeenCalledTimes(1)
     expect(h.syncUserServerProjectRoot).toHaveBeenCalledWith(folder('b'))
@@ -171,7 +169,7 @@ describe('restoreLiveSpacesInMain', () => {
   })
 })
 
-// WS26-6: QA checks restores and switches from diagnostics.jsonl alone.
+// QA checks restores and switches from diagnostics.jsonl alone.
 describe('space diagnostics', () => {
   const lines = (tag: string): Array<{ level: string; msg: string; data: unknown }> =>
     h.record.mock.calls.map(([e]) => e).filter((e) => e.tag === tag)

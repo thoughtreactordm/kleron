@@ -65,9 +65,8 @@ function itemName(item: ImageItem): string {
 }
 
 /**
- * Paste and drop images into Prose docs (WS27-13, spec D16): each image is
- * stored in an `assets/` folder beside the doc and linked relatively, and
- * relative images render from disk in the WYSIWYG editor.
+ * Paste and drop images into Prose docs: each image is stored in an `assets/` folder beside the
+ * doc and linked relatively, and relative images render from disk in the WYSIWYG editor.
  */
 export function useProseImages(): {
   /** The Image extension for a tab's WYSIWYG editor, in place of `UEditor`'s own. */
@@ -91,12 +90,12 @@ export function useProseImages(): {
         description:
           'Images are stored in an assets folder beside the doc, so it needs to live in a pinned folder. Save it there, then add the image again.',
         color: 'warning',
-        icon: 'i-lucide-image-off',
+        icon: 'i-tabler-photo-off',
         actions: tab
           ? [
               {
                 label: 'Save to…',
-                icon: 'i-lucide-folder-input',
+                icon: 'i-tabler-folder-up',
                 onClick: () => {
                   proseStore.saveToTabId = tab.id
                 }

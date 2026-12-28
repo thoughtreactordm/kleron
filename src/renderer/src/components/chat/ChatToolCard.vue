@@ -1,7 +1,7 @@
 <template>
   <div
     ref="rootRef"
-    class="chat-card"
+    class="chat-card group/card"
     :class="{ 'chat-card--error': result?.isError }"
     :style="{ '--tool-hue': hue }"
   >
@@ -46,32 +46,29 @@
           size="sm"
           variant="subtle"
           color="neutral"
-          class="ml-0.5 shrink-0 self-center font-mono"
+          class="ml-0.5 shrink-0 self-center tabular-nums"
         />
         <!-- Result facts sit right-justified; takes no room once the row overflows. -->
         <span
           class="-ms-2 flex-1"
           aria-hidden="true"
         />
-        <UBadge
-          v-if="running"
-          :label="runningBadgeLabel"
-          icon="i-lucide-loader-circle"
-          color="primary"
-          variant="subtle"
-          size="sm"
-          :ui="{ leadingIcon: 'animate-spin motion-reduce:animate-none' }"
-          class="shrink-0 self-center font-mono tabular-nums"
-        />
-        <UBadge
-          v-else-if="terminalBadge"
-          :label="terminalBadge.label"
-          :icon="terminalBadge.icon"
-          :color="terminalBadge.color"
-          variant="subtle"
-          size="sm"
-          class="shrink-0 self-center font-mono tabular-nums"
-        />
+        <!-- Hover-only action leads the trailing cluster so its hidden slot merges
+             into the spacer; h-5 keeps the baseline row's height at 20px. -->
+        <span
+          v-if="spinOffAvailable"
+          class="inline-flex h-5 shrink-0 self-center items-center"
+        >
+          <IconButton
+            label="Spin off side chat"
+            icon="i-tabler-layout-board-split"
+            size="xs"
+            variant="ghost"
+            :color="result?.isError ? 'error' : 'neutral'"
+            class="opacity-0 transition-opacity group-hover/card:opacity-100 focus-visible:opacity-100"
+            @click.stop="spinOffResult"
+          />
+        </span>
         <template
           v-for="(fact, i) in facts"
           :key="i"
@@ -83,34 +80,30 @@
             :color="fact.color ?? 'neutral'"
             size="sm"
             variant="subtle"
-            class="shrink-0 self-center font-mono"
+            class="shrink-0 self-center tabular-nums"
           />
           <!-- Trailing detail (last output line, card title) gives way first. -->
           <span
             v-else
-            class="min-w-0 shrink-[4] truncate font-mono text-xs text-dimmed"
+            class="min-w-0 shrink-[4] truncate text-xs text-muted"
             :title="fact.title"
           >
             {{ fact.label }}
           </span>
         </template>
-        <UBadge
-          v-if="result?.isError && !terminalBadge && !facts.some((f) => f.color === 'error')"
-          label="Error"
-          size="sm"
-          variant="subtle"
-          color="error"
-          class="shrink-0 self-center"
-        />
       </div>
-      <div class="flex items-center gap-1 shrink-0">
+      <div
+        v-if="hasTrailing"
+        class="flex items-center gap-1 shrink-0"
+      >
         <button
           v-if="cardId"
           class="inline-flex items-center gap-1 text-xs text-secondary hover:text-highlighted transition-colors px-1"
+          v-bind="auxOpenListeners(() => layoutStore.openKanbanCardPanel(cardId!))"
           @click.stop="openCard(cardId)"
         >
           <UIcon
-            name="i-lucide-external-link"
+            name="i-tabler-external-link"
             class="size-3"
           />
           Open card
@@ -122,20 +115,47 @@
           @click.stop="openDoc(docRef)"
         >
           <UIcon
-            name="i-lucide-external-link"
+            name="i-tabler-external-link"
             class="size-3"
           />
           Open doc
         </button>
+        <UBadge
+          v-if="running"
+          :label="runningBadgeLabel"
+          icon="i-tabler-loader-2"
+          color="primary"
+          variant="subtle"
+          size="sm"
+          :ui="{ leadingIcon: 'animate-spin motion-reduce:animate-none' }"
+          class="shrink-0 tabular-nums"
+        />
+        <UBadge
+          v-else-if="terminalBadge"
+          :label="terminalBadge.label"
+          :icon="terminalBadge.icon"
+          :color="terminalBadge.color"
+          variant="subtle"
+          size="sm"
+          class="shrink-0 tabular-nums"
+        />
+        <UBadge
+          v-else-if="showErrorBadge"
+          label="Error"
+          size="sm"
+          variant="subtle"
+          color="error"
+          class="shrink-0"
+        />
         <UIcon
           v-if="toolUse.filePath && !hasBody"
-          name="i-lucide-external-link"
+          name="i-tabler-external-link"
           class="size-3 shrink-0 text-muted opacity-50"
         />
         <UButton
           v-if="hasBody && widget"
           label="Raw"
-          icon="i-lucide-braces"
+          icon="i-tabler-braces"
           size="xs"
           :variant="expanded ? 'soft' : 'ghost'"
           color="neutral"
@@ -147,7 +167,7 @@
           :label="expanded ? 'Collapse result' : 'Expand result'"
           :tooltip="false"
           :aria-expanded="expanded"
-          :icon="expanded ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'"
+          :icon="expanded ? 'i-tabler-chevron-up' : 'i-tabler-chevron-down'"
           size="xs"
           variant="ghost"
           color="neutral"
@@ -178,7 +198,7 @@
             class="chat-card-section-icon"
             aria-hidden="true"
           >
-            <UIcon name="i-lucide-brain" />
+            <UIcon name="i-tabler-brain" />
           </span>
           <span class="chat-card-section-text">Thinking</span>
         </div>
@@ -195,7 +215,7 @@
             class="chat-card-section-icon"
             aria-hidden="true"
           >
-            <UIcon :name="result.isError ? 'i-lucide-x-circle' : 'i-lucide-check-circle'" />
+            <UIcon :name="result.isError ? 'i-tabler-circle-x' : 'i-tabler-circle-check'" />
           </span>
           <span class="chat-card-section-text">{{
             result.isError ? 'Error' : widget ? 'Raw' : 'Result'
@@ -229,6 +249,8 @@ import { useKanbanSidePanel } from '@renderer/composables/useKanbanSidePanel'
 import { useLayoutStore } from '@renderer/stores/layout'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useChatStore } from '@renderer/stores/chat'
+import { useChatConversation } from '@renderer/composables/useChatConversation'
+import { useChatSpinOff } from '@renderer/composables/useChatSpinOff'
 import type { ChatToolAutoExpandMode } from '@shared/settings/schema'
 import { toolIcon, toolHue, toolCardId, toolDocRef } from '@renderer/utils/toolPartUi'
 import { toolFacts } from '@renderer/utils/toolFacts'
@@ -239,6 +261,7 @@ import { TOOL_RESULT_MAX_CHARS } from '@shared/streamEvents'
 import { formatElapsedTimer } from '@shared/chat/liveActivity'
 import { useSharedNow } from '@renderer/composables/useSubagentStatus'
 import ToolResultBody from './ToolResultBody.vue'
+import { auxOpenListeners } from '@renderer/utils/auxOpen'
 import KleronToolWidget from './kleron/KleronToolWidget.vue'
 
 type ToolUsePart = Extract<ChatMessagePart, { type: 'tool-use' }> & { count?: number }
@@ -287,6 +310,31 @@ const facts = computed(() => {
 /** Still waiting on its result while the turn streams or backgrounded. */
 const running = computed(() => (!!props.streaming && !props.result) || isPendingBackground.value)
 
+const { conversationId, messageId } = useChatConversation()
+const { canSpinOff, spinOff } = useChatSpinOff()
+const spinOffAllowed = canSpinOff(conversationId)
+const spinOffAvailable = computed(
+  () =>
+    spinOffAllowed.value &&
+    !!messageId.value &&
+    !running.value &&
+    typeof props.result?.content === 'string' &&
+    props.result.content.trim() !== ''
+)
+
+/** Spin off a side chat seeded with this call and its result (or error). */
+function spinOffResult(): void {
+  const result = props.result
+  if (!conversationId.value || !messageId.value || typeof result?.content !== 'string') return
+  void spinOff({
+    conversationId: conversationId.value,
+    messageId: messageId.value,
+    kind: result.isError ? 'error' : 'tool-result',
+    label: props.toolUse.toolName,
+    text: `${props.toolUse.toolName}: ${props.toolUse.summary}\n\n${result.content}`
+  })
+}
+
 /** Explicit terminal badge when a backgrounded tool call reconciles to Done or Failed. */
 const terminalBadge = computed<{
   label: string
@@ -305,13 +353,13 @@ const terminalBadge = computed<{
     return {
       label: [status, duration].filter(Boolean).join(' · '),
       color: 'error',
-      icon: 'i-lucide-x-circle'
+      icon: 'i-tabler-circle-x'
     }
   }
   return {
     label: ['Done', duration].filter(Boolean).join(' · '),
     color: 'success',
-    icon: 'i-lucide-check-circle'
+    icon: 'i-tabler-circle-check'
   }
 })
 const runningStartedAt = ref(Date.now())
@@ -353,13 +401,9 @@ const hasBody = computed(
 const opensFile = computed(() => !!props.toolUse.filePath && !hasBody.value)
 
 /**
- * Governed by `chat.tools.autoExpandMode`:
- * - 'always' (or keepExpanded): keep body open.
- * - 'never': keep body collapsed by default; user can still manually toggle.
- * - 'active-only' (default): open while this card is actively running (no result yet),
- *   auto-collapsing the moment its result arrives so the chat stream stays compact.
- * A manual user toggle (`userManualState`) is sticky for the rest of the stream.
- * With a widget the body is only the raw result, so it stays shut until asked.
+ * Governed by `chat.tools.autoExpandMode`: 'always' (or keepExpanded) keeps the body open, 'never'
+ * keeps it closed, 'active-only' (default) opens while running and collapses on result. A manual
+ * toggle sticks for the stream. A widget's raw-result body stays shut until asked.
  */
 const expanded = ref(false)
 const userManualState = ref<'expanded' | 'collapsed' | null>(null)
@@ -395,8 +439,6 @@ watch(
       expanded.value = false
       return
     }
-    // 'active-only' (default):
-    // Expand while streaming and waiting for result; auto-collapse once finished.
     if (streaming && !hasResult) {
       expanded.value = true
       return
@@ -411,13 +453,9 @@ watch(
 const rootRef = ref<HTMLElement | null>(null)
 
 /**
- * Toggle the body from a user gesture (header/chevron). On expand, pull the
- * newly revealed content into view so a card expanded up-thread doesn't leave
- * the reader looking at the wrong place. `block: 'nearest'` is a no-op when the
- * card is already visible, so a card near the bottom or fully on-screen never
- * yanks — and collapse never scrolls at all. When the chat is pinned to the
- * bottom, Chat.vue's ResizeObserver re-pins after us, so mid-stream expands
- * still follow the stream.
+ * On expand, scroll the card into view with `block: 'nearest'`, which does nothing when it is
+ * already visible; collapse never scrolls. A bottom-pinned chat is re-pinned by Chat.vue's
+ * ResizeObserver, so mid-stream expands still follow.
  */
 function toggleExpanded(): void {
   if (!hasBody.value) return
@@ -430,6 +468,23 @@ function toggleExpanded(): void {
 
 const cardId = computed(() => toolCardId(props.toolUse.toolName, props.toolUse.toolInput))
 const docRef = computed(() => toolDocRef(props.toolUse.toolName, props.toolUse.toolInput))
+const showErrorBadge = computed(
+  () =>
+    !running.value &&
+    !terminalBadge.value &&
+    !!props.result?.isError &&
+    !facts.value.some((f) => f.color === 'error')
+)
+const hasTrailing = computed(
+  () =>
+    !!cardId.value ||
+    (!!docRef.value && widget.value?.kind !== 'doc') ||
+    running.value ||
+    !!terminalBadge.value ||
+    showErrorBadge.value ||
+    (!!props.toolUse.filePath && !hasBody.value) ||
+    hasBody.value
+)
 
 function openFile(filePath: string): void {
   void openChatFile(filePath, { roots: fileRoots() })

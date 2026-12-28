@@ -5,8 +5,8 @@
     :get-key="(item) => item.path"
     size="xs"
     color="neutral"
-    collapsed-icon="i-lucide-chevron-right"
-    expanded-icon="i-lucide-chevron-down"
+    collapsed-icon="i-tabler-chevron-right"
+    expanded-icon="i-tabler-chevron-down"
     :ui="{
       link: 'py-0.5 font-mono text-xs',
       linkLeadingIcon: 'size-3 text-dimmed',
@@ -110,7 +110,7 @@ function buildItems(value: unknown, parentPath: string, depth: number): JsonTree
       label: key,
       valueType,
       preview: formatPrimitive(v),
-      icon: 'i-lucide-dot',
+      icon: 'i-tabler-point',
       onSelect: preventSelect
     }
   })
@@ -119,7 +119,7 @@ function buildItems(value: unknown, parentPath: string, depth: number): JsonTree
       path: `${parentPath}/…`,
       label: `… ${entries.length - MAX_CHILDREN} more`,
       valueType: 'null',
-      icon: 'i-lucide-dot',
+      icon: 'i-tabler-point',
       onSelect: preventSelect
     })
   }

@@ -20,12 +20,9 @@ import {
 const execFileAsync = promisify(execFile)
 
 /**
- * Cached detection result. Probing spawns a login shell (to resolve PATH) plus
- * one `--version` process per CLI — worst case ~8-13s on first launch — so the
- * result is cached and only recomputed on an explicit `force` re-detect.
- *
- * IMPORTANT: callers must run detection NON-BLOCKING (the renderer hydrates it
- * fire-and-forget) so the initial probe never delays window paint.
+ * Cached; only an explicit `force` re-detect recomputes it, since probing spawns a login shell
+ * plus one `--version` per CLI (worst case ~8-13s on first launch). Callers must run detection
+ * non-blocking so the probe never delays window paint.
  */
 let _cache: CapabilityMap | null = null
 
@@ -43,13 +40,9 @@ export function cachedCapabilities(): CapabilityMap | null {
 const CODEX_CMD = 'codex'
 
 /**
- * Probe whether a CLI is present by running a cheap, side-effect-free command.
- *
- * Biases toward false-positives over false-negatives: only a definitive
- * "binary not found" (ENOENT) marks the tool unavailable. A non-zero exit or
- * timeout means the binary resolved and ran — we must not hide a working tool
- * just because `--version` happened to error (auth prompts, stderr noise, etc).
- * `output` is whatever the run printed, for probes that parse a version.
+ * Biases toward false positives: only ENOENT means not found. A non-zero exit or timeout means the
+ * binary ran, so a working tool is not hidden because `--version` errored (auth prompts, stderr
+ * noise). `output` is what the run printed, for version parsing.
  */
 async function runCli(
   command: string,
@@ -93,10 +86,9 @@ export function compareVersions(a: string, b: string): number {
 }
 
 /**
- * `kiro-cli` must be present AND at least {@link KIRO_MIN_VERSION} (ACP V3).
- * Older installs come back unavailable with an update remedy rather than the
- * install hint. An unparseable version keeps the false-positive bias of
- * {@link runCli}: the session start still checks the V3 markers.
+ * `kiro-cli` must be present and at least {@link KIRO_MIN_VERSION} (ACP V3). Older installs come
+ * back unavailable with an update remedy, not the install hint. An unparseable version keeps
+ * runCli's false-positive bias; session start still checks the V3 markers.
  */
 async function probeKiro(): Promise<
   Pick<CapabilityResult, 'available' | 'version' | 'hint' | 'detail'>
@@ -116,10 +108,9 @@ async function probeKiro(): Promise<
 }
 
 /**
- * Muse's installer puts `muse.cmd` in `%LOCALAPPDATA%\Programs\muse` and adds
- * that dir to the *user* PATH — which a GUI launched from Explorer (whose
- * environment froze at logon) may never see. Probe the well-known install
- * dirs as well, and keep the version for the Settings status line.
+ * Muse's installer adds `%LOCALAPPDATA%\Programs\muse` to the user PATH, which a GUI launched from
+ * Explorer may never see because its environment froze at logon. Probe the well-known install dirs
+ * too, and keep the version for the Settings status line.
  */
 async function probeMuse(): Promise<Pick<CapabilityResult, 'available' | 'version'>> {
   const { found, output } = await runCli('muse', ['--version'], {

@@ -7,10 +7,13 @@
 
 @import 'tailwindcss';
 @import '@nuxt/ui';
+@source '../../../../scripts/nuxtUiOptions.ts';
 @import 'dockview-vue/dist/styles/dockview.css';
 
 /* Theme token layer → Tailwind / Nuxt UI variables. After every library sheet. */
 @import '../theme/bridge.css';
+/* Polish: depth, sheen and glass over the flat look. */
+@import '../theme/polish.css';
 
 /*
  * `spaced:` applies when panel spacing is above zero. `applyTheme` sets the
@@ -21,17 +24,6 @@
 
 :root {
   --ui-header-height: 2.75rem;
-}
-
-/*
- * Logo attention (spec-hub, Navigation). One 8s cycle: in its first second
- * the mark nudges (the main beat, apex at 3% = 240ms); at the apex it glows
- * briefly and sends out faint hexagon bursts; a sheen sweeps across it; then
- * it rests. All share the 8s duration so they stay in step (the second burst
- * is staggered with animation-delay). Motion, and the logo's own colour
- * (currentColor), carry the signal, so it reads under any theme.
- */
-@theme {
   /*
    * For a sheet tab-joined on its left edge (useTabJoin side 'right'): shadow-lg
    * bleeds ~12px sideways, over the tab. This one falls right and down, ~1px
@@ -45,11 +37,100 @@
   /* For a sheet joined on its bottom edge (side 'top'): rises, clear of the tab below. */
   --shadow-sheet-top:
     0 -6px 15px -8px rgb(0 0 0 / 0.1), 0 -3px 6px -4px rgb(0 0 0 / 0.1); /* raw-colour-ok: shadow ink, as Tailwind's shadow-lg */
+}
 
+/*
+ * Tab-joined sheets cast their flat shadow away from the attached trigger, so Nuxt UI's
+ * `shadow-lg` never bleeds across the tab. Unlayered, so it beats Tailwind's layered `shadow-lg`;
+ * `[data-fx-depth='on']` in `polish.css` outranks it.
+ */
+:is(.fx-overlay.fx-sheet-end, .fx-overlay:has(.fx-join[data-fx-join-side='right'])) {
+  --tw-shadow: var(--shadow-sheet-end);
+}
+:is(.fx-overlay.fx-sheet-start, .fx-overlay:has(.fx-join[data-fx-join-side='left'])) {
+  --tw-shadow: var(--shadow-sheet-start);
+}
+:is(.fx-overlay.fx-sheet-top, .fx-overlay:has(.fx-join[data-fx-join-side='top'])) {
+  --tw-shadow: var(--shadow-sheet-top);
+}
+
+/*
+ * Tab-joined peek sheets (PeekPopover): glide out along the join axis with a
+ * smooth ease-in-out opacity ramp instead of Nuxt UI's scale-in/out, which pulls
+ * TabJoinSeam's bridge and flares off the trigger edge. Unlayered so it beats
+ * Nuxt UI's layered popover animations; keyed on Reka's data-side so collision
+ * flips glide the right way.
+ */
+.peek-sheet {
+  --peek-dx: 0px;
+  --peek-dy: 0px;
+}
+.peek-sheet[data-side='right'] {
+  --peek-dx: -8px;
+}
+.peek-sheet[data-side='left'] {
+  --peek-dx: 8px;
+}
+.peek-sheet[data-side='top'] {
+  --peek-dy: 8px;
+}
+.peek-sheet[data-side='bottom'] {
+  --peek-dy: -8px;
+}
+
+@keyframes peek-sheet-in {
+  from {
+    opacity: 0;
+    transform: translate(var(--peek-dx), var(--peek-dy));
+  }
+  to {
+    opacity: 1;
+    transform: translate(0, 0);
+  }
+}
+
+@keyframes peek-sheet-out {
+  from {
+    opacity: 1;
+    transform: translate(0, 0);
+  }
+  to {
+    opacity: 0;
+    transform: translate(calc(var(--peek-dx) * 0.75), calc(var(--peek-dy) * 0.75));
+  }
+}
+
+.peek-sheet-pending {
+  opacity: 0;
+  animation: none !important;
+}
+.peek-sheet-ready[data-state='open'] {
+  animation: peek-sheet-in 200ms cubic-bezier(0.4, 0, 0.2, 1) backwards;
+}
+.peek-sheet-ready[data-state='closed'] {
+  animation: peek-sheet-out 150ms cubic-bezier(0.4, 0, 0.2, 1) both;
+}
+
+/*
+ * One 8s cycle: the mark nudges in its first second (apex at 3%, 240ms); at the apex it glows and
+ * sends out hexagon bursts, and a sheen sweeps across. All share the 8s duration so they stay in
+ * step. Motion and currentColor carry the signal, so it reads under any theme.
+ */
+@theme {
   --animate-logo-nudge: logo-nudge 8s ease-in-out infinite;
   --animate-logo-sheen: logo-sheen 8s ease-in-out infinite;
   --animate-logo-glow: logo-glow 8s ease-in-out infinite;
   --animate-logo-burst: logo-burst 8s ease-out infinite;
+  --animate-space-fade-in: space-fade-in 120ms ease-out;
+
+  @keyframes space-fade-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
 
   @keyframes logo-nudge {
     0%,
@@ -113,6 +194,10 @@
   --spacing: calc(0.25rem * var(--icon-scale, 1));
 }
 
+svg.iconify {
+  overflow: visible;
+}
+
 html,
 body,
 #app {
@@ -144,12 +229,9 @@ html:not(.dark) {
 }
 
 /*
- * Keep header content clear of the native window controls. On Windows and
- * Linux the titleBarOverlay reports the free strip through the Window Controls
- * Overlay env vars, and Electron 45 follows the desktop's button layout on
- * Linux, so the controls may sit on either side. macOS sets
- * `titleBarOverlay: true` only to get these vars, and they drop to zero in
- * fullscreen, when the traffic lights hide.
+ * Keeps header content clear of the window controls. On Windows and Linux the titleBarOverlay vars
+ * report the free strip; Linux may put the controls on either side. macOS sets `titleBarOverlay:
+ * true` only for these vars, and they drop to zero in fullscreen.
  */
 .titlebar-inset {
   padding-left: env(titlebar-area-x, 0px);
@@ -228,10 +310,9 @@ html:not(.dark) {
 }
 
 /*
- * A 24×24 px minimum pointer target (WCAG 2.5.8) for compact controls, without
- * changing how they look: a transparent box centred on the control, never
- * smaller than it. The control needs a position (`relative`, or `absolute`
- * where it already has one). IconButton applies it to every icon button.
+ * A 24×24 px minimum pointer target (WCAG 2.5.8): a transparent box centred on the control, never
+ * smaller than it. The control needs a position (relative, or absolute where it already has one).
+ * IconButton applies it to every icon button.
  */
 @utility hit-target {
   &::after {
@@ -369,19 +450,163 @@ html:not(.dark) {
   .chat-card-pre--expanded {
     max-height: 14rem;
   }
+
+  /*
+   * Mirrors the Dockview sashes in PanelHost.vue. Flush mode: a 1px hairline turns secondary on
+   * hover or drag over a delayed 4px border-accented track. Spaced mode: a rounded inset bar sized
+   * from --kleron-panel-gap-px and --kleron-panel-radius.
+   */
+  .kleron-sash {
+    --kleron-sash-radius: var(--kleron-panel-radius, var(--radius-xl));
+    --kleron-sash-bar: clamp(2px, calc(var(--kleron-panel-gap-px, 0px) / 2), 4px);
+    --kleron-sash-inset: min(var(--kleron-sash-radius), 25%);
+  }
+
+  .kleron-sash::before,
+  .kleron-sash::after {
+    content: '';
+    position: absolute;
+    pointer-events: none;
+  }
+
+  /* Flush mode — ::before is the 4px hover/active track, ::after is the
+     centered 1px divider line. Delay applies only on hover entry so moving
+     the pointer away clears the track immediately, matching dockview.css. */
+  .kleron-sash::before {
+    background-color: transparent;
+    transition: background-color 0.1s ease-in-out;
+  }
+
+  .kleron-sash::after {
+    background-color: var(--ui-border);
+    transition: background-color 0.15s ease;
+  }
+
+  .kleron-sash--bar-x::before {
+    left: 0;
+    right: 0;
+    top: 50%;
+    height: 4px;
+    transform: translateY(-50%);
+  }
+
+  .kleron-sash--bar-x::after {
+    left: 0;
+    right: 0;
+    top: 50%;
+    height: 1px;
+    transform: translateY(-50%);
+  }
+
+  .kleron-sash--bar-y::before {
+    top: 0;
+    bottom: 0;
+    left: 50%;
+    width: 4px;
+    transform: translateX(-50%);
+  }
+
+  .kleron-sash--bar-y::after {
+    top: 0;
+    bottom: 0;
+    left: 50%;
+    width: 1px;
+    transform: translateX(-50%);
+  }
+
+  .kleron-sash:not([data-panel-resize-handle-enabled='false']):is(
+      :hover,
+      [data-resize-handle-state='hover']
+    )::before {
+    background-color: var(--ui-border-accented);
+    transition-delay: 0.2s;
+  }
+
+  .kleron-sash:not([data-panel-resize-handle-enabled='false']):is(
+      :active,
+      [data-resize-handle-state='drag'],
+      [data-sash-active='true']
+    )::before {
+    background-color: var(--ui-border-accented);
+    transition-delay: 0s;
+  }
+
+  .kleron-sash:not([data-panel-resize-handle-enabled='false']):is(
+      :hover,
+      :active,
+      [data-resize-handle-state='hover'],
+      [data-resize-handle-state='drag'],
+      [data-sash-active='true']
+    )::after {
+    background-color: var(--ui-secondary);
+  }
+
+  /* Spaced mode — keep a quiet 1px resting seam on ::before since both
+     panes share one panel card, and illuminate the Dockview spaced-mode
+     rounded inset secondary bar on ::after on hover/drag. */
+  html[data-panel-spacing='spaced'] .kleron-sash::before {
+    background-color: var(--ui-border);
+    transition: none;
+  }
+
+  html[data-panel-spacing='spaced'] .kleron-sash--bar-x::before {
+    height: 1px;
+  }
+
+  html[data-panel-spacing='spaced'] .kleron-sash--bar-y::before {
+    width: 1px;
+  }
+
+  html[data-panel-spacing='spaced']
+    .kleron-sash:not([data-panel-resize-handle-enabled='false']):is(
+      :hover,
+      :active,
+      [data-resize-handle-state='hover'],
+      [data-resize-handle-state='drag'],
+      [data-sash-active='true']
+    )::before {
+    background-color: var(--ui-border);
+  }
+
+  html[data-panel-spacing='spaced'] .kleron-sash::after {
+    background-color: transparent;
+    border-radius: var(--kleron-sash-radius);
+  }
+
+  html[data-panel-spacing='spaced'] .kleron-sash--bar-x::after {
+    left: var(--kleron-sash-inset);
+    right: var(--kleron-sash-inset);
+    height: var(--kleron-sash-bar);
+  }
+
+  html[data-panel-spacing='spaced'] .kleron-sash--bar-y::after {
+    top: var(--kleron-sash-inset);
+    bottom: var(--kleron-sash-inset);
+    width: var(--kleron-sash-bar);
+  }
+
+  html[data-panel-spacing='spaced']
+    .kleron-sash:not([data-panel-resize-handle-enabled='false']):is(
+      :hover,
+      :active,
+      [data-resize-handle-state='hover'],
+      [data-resize-handle-state='drag'],
+      [data-sash-active='true']
+    )::after {
+    background-color: var(--ui-secondary);
+  }
 }
 
-/* Custom scrollbars — themed via Nuxt UI CSS variables */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 
-/* Semantic tokens, not raw palette shades: `--ui-bg` and friends flip with
-   the colour mode and follow dim/OLED, whereas `--color-neutral-900` is dark
-   in both and painted a dark strip down the side of every light-mode pane. */
+/* Transparent track so the scrollbar inherits whatever surface hosts it
+   (standard panes, recessed .fx-well containers, code blocks, glass panels)
+   instead of painting a solid strip over rounded corners or recessed tinting. */
 ::-webkit-scrollbar-track {
-  background: var(--ui-bg);
+  background: transparent;
   border-radius: var(--ui-radius);
 }
 
@@ -395,11 +620,17 @@ html:not(.dark) {
 }
 
 ::-webkit-scrollbar-corner {
-  background: var(--ui-bg);
+  background: transparent;
 }
 
 ::-webkit-scrollbar-button {
   display: none;
+}
+
+/* Keep vertical scrollbar thumbs clear of rounded .fx-well corners at top/bottom scroll ends. */
+.fx-well::-webkit-scrollbar-track:vertical,
+.fx-well > *::-webkit-scrollbar-track:vertical {
+  margin-block: 6px;
 }
 
 .scrollbar-thin::-webkit-scrollbar {
@@ -421,13 +652,10 @@ html:not(.dark) {
 }
 
 /*
- * Reduced motion (WCAG 2.3.3). Every CSS animation (Tailwind's
- * spin/ping/pulse, Nuxt UI's popover and modal keyframes, the chat entrance
- * keyframes, CodeMirror's cursor blink) runs once, near-instantly, and rests
- * on its last frame: a spinner holds still, a ping halo ends transparent, a
- * pulse ends opaque. Transitions are left to each site, which already guards
- * movement with `motion-reduce:` and keeps opacity fades on purpose.
- * The Familiar avatar sets its own resting pose in avatar.css.
+ * Reduced motion (WCAG 2.3.3): every CSS animation runs once, near-instantly, and rests on its
+ * last frame, so a spinner holds still and a pulse ends opaque. Transitions stay with each site,
+ * which guards movement with `motion-reduce:` and keeps opacity fades. The Familiar avatar sets
+ * its own resting pose in avatar.css.
  */
 @media (prefers-reduced-motion: reduce) {
   *,
@@ -440,11 +668,53 @@ html:not(.dark) {
 }
 
 /*
- * Forced colours (Windows High Contrast). The OS replaces every colour with
- * its system palette and drops box-shadows, so Tailwind `ring-*` focus
- * indicators and selection washes vanish. Put back an outline in system
- * colours for focus and for selected or current items. Colour-only status dots
- * opt out with `forced-color-adjust-none` and also carry a text label.
+ * Global focus ring (WCAG 2.1 AA 1.4.11, 2.4.7), checked for 3:1 in `src/shared/theme/contrast.ts`.
+ * In the base layer so utilities win. Nuxt UI's 25%-alpha halo falls below 3:1, so its selectors
+ * get the same border, without `outline-style`, so `outline-none` still works.
+ */
+@layer base {
+  :focus-visible {
+    outline: 1px solid var(--ui-primary);
+    outline-offset: -1px;
+  }
+}
+
+:is(
+  .focus-visible\:outline-3:focus-visible,
+  .has-focus-visible\:outline-3:has(:focus-visible),
+  .has-\[textarea\:focus-visible\]\:outline-3:has(textarea:focus-visible),
+  .has-\[\[contenteditable\]\:focus-visible\]\:outline-3:has([contenteditable]:focus-visible),
+  .has-\[\>a\:focus-visible\]\:outline-3:has(> a:focus-visible)
+) {
+  outline-width: 1px;
+  outline-color: var(--ui-primary);
+  outline-offset: -1px;
+}
+
+:is(
+  .bg-primary,
+  .fx-solid,
+  .fx-switch-track[data-state='checked'],
+  .fx-check[data-state='checked']
+):is(.focus-visible\:outline-3:focus-visible, .has-focus-visible\:outline-3:has(:focus-visible)) {
+  outline-color: var(--ui-text-inverted);
+  outline-offset: -2px;
+}
+
+[role='treeitem']:focus-visible {
+  outline: 1px solid var(--ui-primary);
+  outline-offset: -1px;
+  border-radius: var(--radius-md);
+}
+
+[role='treeitem']:focus-visible::before {
+  outline: none;
+}
+
+/*
+ * Forced colours (Windows High Contrast) drop box-shadows and replace colours, so `ring-*` focus
+ * and selection washes vanish. Put back a system-colour outline for focus and selected items.
+ * Colour-only status dots opt out with forced-color-adjust-none and carry a text label.
  */
 @media (forced-colors: active) {
   :focus-visible {

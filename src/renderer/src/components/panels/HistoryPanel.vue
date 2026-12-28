@@ -16,7 +16,7 @@
         </div>
         <template #actions>
           <UButton
-            icon="i-lucide-refresh-cw"
+            icon="i-tabler-refresh"
             size="xs"
             color="neutral"
             variant="ghost"
@@ -29,19 +29,19 @@
 
       <PanelEmpty
         v-if="!appStore.currentProject"
-        icon="i-lucide-git-graph"
+        icon="i-tabler-git-fork"
         title="No project open"
         description="Open a project to see its commit history"
       />
       <PanelEmpty
         v-else-if="error"
-        icon="i-lucide-circle-alert"
+        icon="i-tabler-alert-circle"
         title="Could not read history"
         :description="error"
       />
       <PanelEmpty
         v-else-if="rows.length === 0 && !loading"
-        icon="i-lucide-git-graph"
+        icon="i-tabler-git-fork"
         title="No commits to show"
         :description="scope === 'all' ? undefined : 'Nothing in this scope yet'"
       >
@@ -156,8 +156,8 @@ const rows = computed<LaidOutCommit[]>(() => {
   const dark = resolvedColorMode.value === 'dark'
   return computeLanes(commits.value, (refs, tip) => laneColor(refs, tip, dark))
 })
-// Only the rows near the viewport mount (WS48-6): a 2,000-commit history is
-// one SVG plus a screenful of rows, not 2,000 rows of badges.
+// Only the rows near the viewport mount: a 2,000-commit history is one SVG plus a screenful of
+// rows, not 2,000 rows of badges.
 const scrollEl = ref<HTMLElement | null>(null)
 const rowVirtualizer = useVirtualizer(
   computed(() => {
@@ -234,8 +234,6 @@ async function load(): Promise<void> {
   return inFlight
 }
 
-// ── Context menu ─────────────────────────────────────────────────────────────
-
 const menuCommit = shallowRef<LaidOutCommit | null>(null)
 
 const menuItems = computed<ContextMenuItem[][]>(() => {
@@ -243,13 +241,13 @@ const menuItems = computed<ContextMenuItem[][]>(() => {
   if (!c) return []
   const url = commitUrl(c.hash)
   const general: ContextMenuItem[] = [
-    { label: 'Pin to Chat', icon: 'i-lucide-pin', onSelect: () => pinToChat(c) },
-    { label: 'Copy Hash', icon: 'i-lucide-copy', onSelect: () => void copyHash(c.hash) }
+    { label: 'Pin to Chat', icon: 'i-tabler-pin', onSelect: () => pinToChat(c) },
+    { label: 'Copy Hash', icon: 'i-tabler-copy', onSelect: () => void copyHash(c.hash) }
   ]
   if (url) {
     general.push({
       label: 'Open on GitHub',
-      icon: 'i-lucide-external-link',
+      icon: 'i-tabler-external-link',
       onSelect: () => void window.open(url, '_blank')
     })
   }
@@ -263,7 +261,7 @@ function checkoutItems(c: LaidOutCommit): ContextMenuItem[] {
     if (ref.type === 'branch' && c.refs[i - 1]?.type !== 'head') {
       items.push({
         label: `Checkout ${ref.name}`,
-        icon: 'i-lucide-git-branch',
+        icon: 'i-tabler-git-branch',
         onSelect: () => checkout(ref.name)
       })
     }
@@ -273,7 +271,7 @@ function checkoutItems(c: LaidOutCommit): ContextMenuItem[] {
     if (ref.type === 'remote' && !local.has(bare)) {
       items.push({
         label: `Checkout ${bare} from ${ref.name}`,
-        icon: 'i-lucide-cloud-download',
+        icon: 'i-tabler-cloud-download',
         onSelect: () => checkout(bare)
       })
     }
@@ -290,7 +288,7 @@ function checkout(branch: string): void {
     title: 'Uncommitted changes',
     description: `Switch to ${branch} anyway? Git keeps changes that do not conflict.`,
     color: 'warning',
-    icon: 'i-lucide-alert-triangle',
+    icon: 'i-tabler-alert-triangle',
     duration: 0,
     actions: [
       {
@@ -310,15 +308,13 @@ function pinToChat(c: LaidOutCommit): void {
 
 async function copyHash(hash: string): Promise<void> {
   if (await copyToClipboard(hash)) {
-    toast.add({ title: 'Commit hash copied', icon: 'i-lucide-copy', color: 'success' })
+    toast.add({ title: 'Commit hash copied', icon: 'i-tabler-copy', color: 'success' })
   }
 }
 
-// ── Lifecycle ────────────────────────────────────────────────────────────────
-
 watch([scope, maxCommits], () => void load())
 
-// Follow the active repo like the Git panel does (WS19-13).
+// Follow the active repo like the Git panel does.
 watch(
   () => workspaceStore.activeRepoPath ?? appStore.currentProject?.path ?? null,
   () => {

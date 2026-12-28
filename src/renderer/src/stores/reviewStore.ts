@@ -6,7 +6,7 @@ import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 import { spaceSlots } from '../composables/spaceScope'
 
 export const useReviewStore = defineStore('review', () => {
-  // Each live space keeps its own review queue and progress (WS35-11).
+  // Each live space keeps its own review queue and progress.
   const slots = spaceSlots(() => ({
     tabs: [] as ReviewTab[],
     activeTabId: null as string | null
@@ -19,9 +19,9 @@ export const useReviewStore = defineStore('review', () => {
   const unreviewedCount = computed(() => tabs.value.filter((t) => !t.isReviewed).length)
 
   /**
-   * Files with changes still undecided — never opened, or opened and left with
-   * chunks neither accepted nor reverted. This is the count that means "work
-   * remains", as opposed to `unreviewedCount`'s "not yet looked at".
+   * Files with changes still undecided: never opened, or opened and left with chunks neither
+   * accepted nor reverted. This is the count that means 'work remains', as opposed to
+   * `unreviewedCount`'s 'not yet looked at'.
    */
   const unresolvedCount = computed(
     () => tabs.value.filter((t) => t.pendingChunks == null || t.pendingChunks > 0).length
@@ -41,9 +41,9 @@ export const useReviewStore = defineStore('review', () => {
   }
 
   /**
-   * Queue a file for review. Deliberately does *not* open an editor tab — git
-   * refresh queues every unstaged file at once, and opening all of them would
-   * bury the workspace. `setActive` is the action that surfaces one.
+   * Queue a file for review without opening an editor tab: git refresh queues every unstaged file
+   * at once, and opening all of them would bury the workspace. `setActive` is the action that
+   * surfaces one.
    */
   function openDiff(params: Omit<ReviewTab, 'id' | 'isReviewed'>): string {
     const existing = tabs.value.find((t) => t.filepath === params.filepath)
@@ -67,12 +67,9 @@ export const useReviewStore = defineStore('review', () => {
   }
 
   /**
-   * Record how many chunks a `DiffTab` still has open for this file.
-   *
-   * Called by the diff surface on every chunk resolution; a path that is not
-   * queued for review is ignored, so the diff editor can report unconditionally.
-   * Reaching zero also marks the tab reviewed — deciding on every change is a
-   * strictly stronger statement than having visited it.
+   * Records how many chunks a DiffTab still has open for this file. A path not queued for review
+   * is ignored, so the diff editor can report unconditionally. Reaching zero also marks the tab
+   * reviewed: deciding every change is stronger than visiting it.
    */
   function reportChunkState(filepath: string, pendingChunks: number): void {
     const tab = findTabByPath(filepath)
@@ -91,17 +88,9 @@ export const useReviewStore = defineStore('review', () => {
   }
 
   /**
-   * Surface a queued file as an interactive diff.
-   *
-   * Until WS15-5 the queue had no renderer at all — `openDiff` filled `tabs`
-   * and nothing ever displayed them, so clicking a file in the git panel or
-   * finishing an agent run produced no visible diff. Routing through the editor's
-   * own `DiffTab` gives the review queue the act-on-it surface it was queueing
-   * for, and keeps one diff implementation rather than two.
-   *
-   * Editable and file-backed on purpose: the modified side *is* the working
-   * tree, so reverting a chunk and applying writes the file back to HEAD for
-   * that hunk alone.
+   * Surfaces a queued file as an interactive diff in the editor's DiffTab, keeping one diff
+   * implementation. Editable and file-backed on purpose: the modified side is the working tree, so
+   * reverting a chunk and applying writes the file back to HEAD for that hunk alone.
    */
   function setActive(id: string): void {
     activeTabId.value = id

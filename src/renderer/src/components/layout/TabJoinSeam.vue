@@ -1,31 +1,30 @@
 <template>
   <template v-if="join">
-    <!-- A sheet hung clear of its trigger (PeekPopover's `hang`): the tab's
-         surface and edge lines carried across the gap, so the trigger still
-         reaches the sheet. Its ends cover the trigger's ring on that side and
-         the sheet's, and the flares below paint over it where it meets the
-         sheet. -->
+    <!-- A sheet hung clear of its trigger (PeekPopover's `hang`): the tab's surface and edge lines
+         carry across the gap so the trigger still reaches the sheet. The bridge's ends cover the
+         trigger's ring and the sheet's. -->
     <span
       v-if="hasBridge"
       aria-hidden="true"
       class="pointer-events-none absolute border-default bg-[var(--kleron-tab-surface,var(--ui-bg))]"
       :class="bridgeClass"
+      :data-fx-join-rim="hasTopRim ? 'top' : undefined"
       :style="bridgeStyle"
     />
     <!-- Erases the sheet's ring where it meets the open trigger, so the two
-         read as one tab-and-sheet shape. -->
+         read as one tab-and-sheet shape. `fx-join` keeps a joined sheet solid
+         under the Glass polish (theme/polish.css): the seam and flares are. -->
     <span
       aria-hidden="true"
-      class="pointer-events-none absolute bg-[var(--kleron-tab-surface,var(--ui-bg))]"
+      class="fx-join pointer-events-none absolute bg-[var(--kleron-tab-surface,var(--ui-bg))]"
+      :data-fx-join-side="join.side"
+      :data-fx-join-start="joinsAtStart(join) ? 'true' : 'false'"
+      :data-fx-join-rim="hasTopRim ? 'top' : undefined"
       :style="seamStyle"
     />
-    <!-- The panel tabs' concave flare (PanelHost §9.4) on the trigger's
-         trailing corner: right of it for top/bottom sheets, below it for
-         left/right ones. It sits in the sheet, which stacks above the trigger,
-         so it paints over the sheet's ring the way a tab flare paints over the
-         strip line. Its first row or column covers the trigger's side ring.
-         A trigger at the sheet's end (a bottom-of-strip tile, its sheet
-         shifted up to fit) has no trailing corner to flare. -->
+    <!-- The panel tabs' concave flare, on the trigger's trailing corner: right of it for top and
+         bottom sheets, below it for left and right ones. It sits in the sheet, so it paints over the
+         sheet's ring. A trigger at the sheet's end has no trailing corner to flare. -->
     <span
       v-if="!joinsAtEnd(join)"
       aria-hidden="true"
@@ -60,6 +59,12 @@ const hairlineOf = (j: TabJoin): number => j.hairline ?? 1
 const hasBridge = computed(() => {
   const j = props.join
   return !!j && j.reach >= hairlineOf(j) * 0.5
+})
+
+/** Flush-top side joins share one straight top edge across trigger, bridge, seam and sheet. */
+const hasTopRim = computed(() => {
+  const j = props.join
+  return !!j && (j.side === 'left' || j.side === 'right') && joinsAtStart(j)
 })
 
 const bridgeClass = computed(

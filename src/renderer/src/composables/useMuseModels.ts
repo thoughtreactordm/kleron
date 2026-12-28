@@ -1,13 +1,6 @@
-// ---------------------------------------------------------------------------
-// useMuseModels — renderer seam for the Muse model catalog
-// ---------------------------------------------------------------------------
-//
-// Lists the models `muse acp` offers, from a short session on Muse's own
-// login (`muse login` — Kleron never sees a token), with `health` explaining
-// why a list is short or empty. There is no opt-in gate and no sign-in
-// switch (unlike Antigravity): the catalog is simply what the installed
-// Muse offers, discovered lazily so first paint reserves the brand slot
-// from the filesystem probe instead of spawning `muse` eagerly.
+// Lists the models `muse acp` offers, from a short session on Muse's own login (Kleron never sees
+// a token). `health` explains a short or empty list. Discovery is lazy: first paint reserves the
+// brand slot from a filesystem probe, not a `muse` spawn.
 
 import { ref } from 'vue'
 import type { MuseCatalogHealth } from '@shared/museCatalog'
@@ -35,10 +28,9 @@ let installProbe: Promise<void> | null = null
 /** When the last discovery came back degraded (0: not since the last reset). */
 let failedAt = 0
 /**
- * How long a degraded result stands before an unforced call tries again.
- * Callers that re-run whenever the catalog changes otherwise turn one failed
- * read into a loop: each failure writes a fresh `health`, which re-fires
- * them, and each try spawns `muse`. (Same guard as Antigravity's catalog.)
+ * How long a degraded result stands before an unforced call tries again. Without it, callers that
+ * re-run on catalog change loop: each failure writes a fresh `health`, which re-fires them, and
+ * each try spawns `muse`.
  */
 const RETRY_GAP_MS = 30_000
 
@@ -48,9 +40,8 @@ function checkInstalled(): Promise<void> {
     try {
       installed.value = await window.api.museIsInstalled()
     } catch {
-      // Safely fall back to `false`: if the probe fails, we assume Muse is not installed.
-      // This aligns with AGENTS.md and DIAGNOSTICS.md, which state that a failed probe
-      // should not block the application but instead treat the agent as unavailable.
+      // If the probe fails, Muse counts as not installed: a failed probe must not block the app,
+      // only mark the agent unavailable.
       installed.value = false
     }
   })()
@@ -58,12 +49,9 @@ function checkInstalled(): Promise<void> {
 }
 
 /**
- * Whether the cached catalog can be trusted without re-fetching. A successful
- * discovery always qualifies. A degraded one only qualifies when main marked
- * it `retryable: false` (`not-installed`: a cause that won't change on the
- * next picker open). A `not-running`/`not-signed-in` degradation is the
- * opposite case: the user can fix it without restarting Kleron, so the next
- * picker open should try again rather than show a stale banner indefinitely.
+ * Whether the cached catalog can be trusted without re-fetching: any success, or a degraded result
+ * main marks `retryable: false` (`not-installed`). `not-running` and `not-signed-in` are fixable
+ * without a restart, so the next picker open retries.
  */
 function cachedCatalogIsAuthoritative(): boolean {
   return health.value.state === 'ok' || health.value.retryable === false

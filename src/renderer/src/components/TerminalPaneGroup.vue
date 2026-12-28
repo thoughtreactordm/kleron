@@ -5,17 +5,16 @@
          has its own New terminal action. -->
 
     <div class="flex flex-1 min-h-0 overflow-hidden">
-      <!-- Empty state -->
       <PanelEmpty
         v-if="panes.length === 0"
-        icon="i-lucide-terminal"
+        icon="i-tabler-terminal-2"
         title="No terminal open"
         description="Open a terminal to run commands in your project."
       >
         <template #action>
           <UButton
             label="New terminal"
-            icon="i-lucide-plus"
+            icon="i-tabler-plus"
             size="sm"
             variant="soft"
             color="neutral"
@@ -63,7 +62,7 @@
             >
               <IconButton
                 label="New terminal panel"
-                icon="i-lucide-copy-plus"
+                icon="i-tabler-copy-plus"
                 size="xs"
                 variant="ghost"
                 color="neutral"
@@ -71,7 +70,7 @@
               />
               <IconButton
                 :label="panes.length >= 3 ? 'Maximum 3 panes' : 'Split terminal'"
-                icon="i-lucide-columns-2"
+                icon="i-tabler-columns-2"
                 size="xs"
                 variant="ghost"
                 color="neutral"
@@ -84,7 +83,6 @@
       </template>
     </div>
 
-    <!-- Close pane confirmation -->
     <UModal
       v-model:open="closePaneModalOpen"
       title="Close pane"
@@ -151,8 +149,8 @@ watch(
 function handleSplit(): void {
   if (panes.value.length >= 3) return
   terminalStore.addPane(props.groupId)
-  // Open a new terminal tab in the newly-added (now active) pane. Opens in the
-  // active repo and stays pending until first use (WS19-14).
+  // Open a new terminal tab in the newly-added (now active) pane. Opens in the active repo and
+  // stays pending until first use.
   terminalStore.openTab({
     cwd: terminalStore.resolveNewTerminalCwd(),
     groupId: props.groupId,
@@ -191,8 +189,8 @@ function confirmClosePane(): void {
 
 function doClosePane(paneId: string): void {
   terminalStore.closePane(props.groupId, paneId)
-  // Primary group keeps its placeholder by closing the whole panel (today's
-  // behavior); duplicated groups are auto-closed by the outer TerminalPanel.
+  // Primary group keeps its placeholder by closing the whole panel; duplicated groups are
+  // auto-closed by the outer TerminalPanel.
   if (panes.value.length === 0 && props.groupId === PRIMARY_TERMINAL_GROUP_ID) {
     appStore.isTerminalPanelOpen = false
   }
@@ -201,7 +199,6 @@ function doClosePane(paneId: string): void {
 /** The narrowest a pane can be resized to, as a percentage of the group. */
 const PANE_MIN_PERCENT = 10
 
-/** The combined width of the two panes either side of the handle at `rightIndex`. */
 function pairWidth(rightIndex: number): number {
   return paneWidths.value[rightIndex - 1] + paneWidths.value[rightIndex]
 }
@@ -220,7 +217,6 @@ function onResizeKey(rightIndex: number, e: KeyboardEvent): void {
   paneWidths.value[rightIndex] = total - next
 }
 
-// Drag resize logic — follows App.vue startTerminalResize pattern
 function startResize(rightIndex: number, e: MouseEvent): void {
   e.preventDefault()
   const startX = e.clientX

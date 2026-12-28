@@ -33,6 +33,11 @@ export interface EditorOpenOptions {
   focus?: boolean
   /** Candidate roots for a relative path, tried in order; default `[appStore.currentProject?.path]`. */
   roots?: ReadonlyArray<string | null | undefined>
+  /**
+   * Open in a new Editor panel beside the current one (Shift+middle-click). A file already open in
+   * a tab is focused there instead: two buffers of one file would drift apart.
+   */
+  newPanel?: boolean
 }
 
 export interface DiffOpenOptions {
@@ -43,16 +48,15 @@ export interface DiffOpenOptions {
    */
   readOnly?: boolean
   /**
-   * Where an applied diff is written. Defaults to `filePath`; pass `null` when
-   * the path is a display label rather than a location (artifact version
-   * comparisons, a before/after reconstructed from a patch) so the apply action
-   * is withheld instead of writing somewhere nonexistent.
+   * Where an applied diff is written; defaults to `filePath`. Pass `null` when the path is only a
+   * display label (artifact version comparisons, a patch reconstruction) so apply is withheld
+   * instead of writing somewhere nonexistent.
    */
   applyPath?: string | null
   /**
-   * `modified` was read off the working tree. Lets the diff prefer an open
-   * editor's unsaved buffer, which is a newer picture of the same file. Do not
-   * pass it for agent-proposed content — that is a proposal, not the file.
+   * `modified` was read off the working tree, so the diff can prefer an open editor's unsaved
+   * buffer, a newer picture of the same file. Do not pass it for agent-proposed content: that is a
+   * proposal, not the file.
    */
   modifiedFromDisk?: boolean
 }
@@ -76,7 +80,7 @@ export function useEditorPanel(): {
   }
 
   async function openFile(filePath: string, options?: EditorOpenOptions): Promise<boolean> {
-    // Editor turned off (WS24-2): the guard explains; nothing lands in a hidden tab.
+    // Editor turned off: the guard explains; nothing lands in a hidden tab.
     if (!layout.guardPanel('editor')) return false
     let resolved: string
     let content: string
@@ -93,7 +97,7 @@ export function useEditorPanel(): {
         notifyError({
           title: `Couldn't open ${filePath}`,
           description: missReason(found.reason, found.searchedRoots),
-          icon: 'i-lucide-file-x'
+          icon: 'i-tabler-file-x'
         })
         return false
       }
@@ -105,11 +109,11 @@ export function useEditorPanel(): {
         notifyError({
           title: `Couldn't open ${filePath}`,
           error: err,
-          icon: 'i-lucide-file-x',
+          icon: 'i-tabler-file-x',
           actions: [
             {
               label: 'Retry',
-              icon: 'i-lucide-rotate-ccw',
+              icon: 'i-tabler-rotate',
               // openFile reports its own failures.
               onClick: () => void openFile(filePath, options)
             },
@@ -123,11 +127,17 @@ export function useEditorPanel(): {
     const language = languageFromExt(resolved)
     const preview = !(options?.pin ?? false)
     const reveal = options?.line ? { line: options.line, column: options.column ?? 1 } : undefined
+    const instanceId =
+      options?.newPanel && !codeStore.findTabAcrossInstances(resolved)
+        ? layout.addInstancePanel('editor') || undefined
+        : undefined
     codeStore.openFile(resolved, content, language, {
       preview,
       reveal,
-      focus: options?.focus
+      focus: options?.focus,
+      instanceId
     })
+    if (instanceId) codeStore.setActiveInstance(instanceId)
     ensureVisible()
     return true
   }

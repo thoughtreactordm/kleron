@@ -1,10 +1,10 @@
 <template>
-  <!-- A chat card stuck in Verify (K49): why, the digest, then the three ways out. -->
+  <!-- A chat card stuck in Verify: why, the digest, then the three ways out. -->
   <div class="flex flex-col gap-2 px-4 py-3">
     <div class="flex flex-col gap-1.5 rounded-lg bg-elevated px-3 py-2 text-sm text-default">
       <p class="flex items-center gap-1.5">
         <UIcon
-          name="i-lucide-shield-alert"
+          name="i-tabler-shield-exclamation"
           class="size-4 shrink-0 text-error"
         />
         {{ explanation }}
@@ -28,9 +28,8 @@
 
 <script setup lang="ts">
 /**
- * Verify stopped sending a chat card's digest back (WS43-9, K49): the same
- * three ways out a stuck squad job has (U17). A hint and retry sends the
- * digest again with your hint; Take over and To Do release the chat.
+ * Verify stopped sending a chat card's digest back. The three ways out match a stuck squad job's.
+ * A hint and retry sends the digest again with your hint; Take over and To Do release the chat.
  */
 import { computed, ref } from 'vue'
 import { VERIFY_MAX_FAILURES, type VerifyChatEvent, type VerifyStuckAction } from '@shared/checks'

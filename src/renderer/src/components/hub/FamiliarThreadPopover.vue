@@ -1,10 +1,7 @@
 <template>
-  <!-- A Familiar's thread over your space (WS37-10, spec-familiar-squad U13,
-       U21; mock `scripts/mocks/squad2` tab E). The header is the peek's: who,
-       how it is, and its outcome, with Pause, Domain file and the way to the
-       thread in the Hub. Below it is the thread itself: the same Chat the Hub
-       shows, so its messages, job lines and composer (steering included) are
-       the thread's own. -->
+  <!-- A Familiar's thread over your space. The header shows who it is, its state and outcome, with
+       Pause, Domain file and a way to the thread in the Hub. Below it is the Chat the Hub shows, so
+       its messages, job lines and composer, steering included, are the thread's own. -->
   <div
     class="relative flex max-h-[calc(100vh-4rem)] max-w-[calc(100vw-6rem)] flex-col overflow-hidden"
     :class="resizing && 'select-none'"
@@ -152,8 +149,8 @@ const props = defineProps<{
 const emit = defineEmits<{ close: [] }>()
 
 const TAB_ITEMS: TabsItem[] = [
-  { label: 'Chat', value: 'chat', icon: 'i-lucide-message-square' },
-  { label: 'Library', value: 'library', icon: 'i-lucide-book-marked' }
+  { label: 'Chat', value: 'chat', icon: 'i-tabler-message' },
+  { label: 'Library', value: 'library', icon: 'i-tabler-bookmark' }
 ]
 const activeTab = ref<'chat' | 'library'>('chat')
 watch(
@@ -179,9 +176,9 @@ const cornerEdge = computed<PopoverResizeEdge>(() =>
   horizontalEdge.value === 'left' ? 'top-left' : 'top-right'
 )
 
-// The Hub's streamlined chat chrome, with this header in place of the thread's
-// and per-message Familiar avatars hidden so the perched composer companion is
-// the single focal point inside the popover.
+// Uses the Hub's streamlined chat chrome, with this header in place of the thread's. Per-message
+// Familiar avatars are hidden so the perched composer companion is the single focal point in the
+// popover.
 provideChatEmbed({
   embedded: true,
   popover: true,
@@ -202,7 +199,7 @@ const actions = computed((): FamiliarAction[] => [
   controls.settings.value,
   {
     label: 'Open thread in the Hub',
-    icon: 'i-lucide-maximize-2',
+    icon: 'i-tabler-arrows-maximize',
     run: async () => {
       emit('close')
       // openThread reports its own failures.

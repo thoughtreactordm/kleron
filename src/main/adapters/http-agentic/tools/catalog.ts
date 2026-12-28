@@ -1,16 +1,6 @@
-// tools/catalog.ts — builds the tool catalog presented to the model, as OpenAI
-// `tools[]` (native). Two families:
-//   • the core agentic tools (read/write/edit/list/bash) that make a tool-capable
-//     model an agent; always present; and
-//   • the shared Kleron MCP tools (kanban/wiki/preview/workstream + parity verbs),
-//     gated by the effective capabilities + settings (`KleronToolGateInput`) and
-//     only when `agents.mcp.enabled`. Their zod `inputSchema` (the same source the
-//     MCP server registers) is rendered to JSON Schema here so both consumers
-//     stay in sync. See [[kra-runtime-design]] Q5.
-//
-// NOTE: the catalog is sent unconditionally for now — a model that lacks native
-// tool support simply won't emit `tool_calls`. The capability probe (card 4)
-// will gate native-vs-marker per selected model.
+// Builds the OpenAI `tools[]` catalog: the core agentic tools, always present, plus the shared
+// Kleron MCP tools, gated by `KleronToolGateInput` and `agents.mcp.enabled`. The catalog is sent
+// unconditionally; a model without native tool support simply won't emit `tool_calls`.
 
 import { z } from 'zod'
 import { CORE_TOOLS } from './coreTools'

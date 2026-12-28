@@ -1,5 +1,7 @@
 // AcpChatSession: a chat over ACP, one agent process per Kleron conversation.
 import { recordDiagnostic } from '../../diagnostics/record'
+import { recordSessionStop } from '../../services/sessionStop'
+import type { SessionStopReason } from '../../../shared/sessionStop'
 import {
   client,
   PROTOCOL_VERSION,
@@ -39,6 +41,8 @@ import {
   type AcpEventState
 } from './events'
 import { acpAllowedRoots } from './executionPolicy'
+import { recordAgentOom } from '../../platform/agentContainment'
+import { formatAgentOomMessage } from '../../../shared/agentMemory'
 import { SessionRegistry, type IdleTimer, type SessionEntryBase } from '../sessionLifecycle'
 import type {
   AcpPermissionMode,
@@ -62,6 +66,7 @@ const CLIENT_SIDE_REQUESTS = new Set([
   'terminal/release'
 ])
 
+/** Transcript content. Seen while `session/load` is pending, it is replay even if unmarked. */
 const TRANSCRIPT_UPDATES = new Set([
   'user_message_chunk',
   'agent_message_chunk',
@@ -72,6 +77,8 @@ const TRANSCRIPT_UPDATES = new Set([
 ])
 
 const DEFAULT_CANCEL_GRACE_MS = 5000
+
+const DEFAULT_QUESTION_SETTLE_MS = 2000
 
 const EXIT_STATUS_WAIT_MS = 1000
 
@@ -102,13 +109,23 @@ interface AcpLink<P extends AcpProcess> {
   mcpStatus: string | undefined
 }
 
+interface PendingTurnQuestion {
+  toolName: string
+  toolInput: Record<string, unknown>
+  toolUseId?: string
+  message: string
+}
+
 interface AcpTurn {
   settled: boolean
   cancelRequested: boolean
+  quietCancel: boolean
 
   stallMessage: string | null
   watchdog: ReturnType<typeof setInterval> | null
   turnCleanup: (() => void) | null
+  pendingQuestion: PendingTurnQuestion | null
+  questionSettleTimer: ReturnType<typeof setTimeout> | null
   stall: StallState
   inboundSeen: number
 
@@ -132,7 +149,13 @@ interface AcpEntry<P extends AcpProcess> extends SessionEntryBase {
 
   sessionId: string | undefined
 
+  /**
+   * One-shot: fork `sessionId` on the next open instead of loading it. Cleared once that open
+   * finishes, so a later re-spawn loads the new id.
+   */
   forkPending: boolean
+  /** True when a requested `session/load` did not restore history and fell back to `session/new`. */
+  lostResume: boolean
   link: AcpLink<P> | null
 
   spawning: AcpLink<P> | null
@@ -162,6 +185,8 @@ interface AcpEntry<P extends AcpProcess> extends SessionEntryBase {
   mcpWarned: boolean
 
   modeSteerSent: string | undefined
+  /** Drops the card of a native question the last turn ended on (agy `ask_question`). */
+  turnQuestion: AbortController | null
   startedEmitted: boolean
 
   stderrCollapse: RepeatCollapser
@@ -215,7 +240,7 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
 
   async start(opts: AcpStartOpts): Promise<string> {
     const { conversationId, permissionHandler: handler, toolGate } = opts
-    if (this.sessions.has(conversationId)) this.stop(conversationId)
+    if (this.sessions.has(conversationId)) this.stop(conversationId, 'superseded')
     const cwd = this.deps.resolveCwd(opts.cwd)
     const { dialect } = this.profile
     const clientSide =
@@ -223,7 +248,16 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
         roots: () => entry.roots,
         sessionId: () => entry.sessionId,
         spawnEnv: () => this.deps.spawnEnv(),
-        log: (event, meta) => this.log(event, conversationId, meta)
+        log: (event, meta) => this.log(event, conversationId, meta),
+        ...(this.deps.checkShellCommand && {
+          checkShellCommand: (command) =>
+            this.deps.checkShellCommand!({
+              conversationId,
+              cwd: entry.cwd,
+              projectRoot: entry.projectRoot,
+              command
+            })
+        })
       }) ?? null
     const permissions = new AcpPermissions({
       conversationId,
@@ -255,6 +289,7 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
       agentLabel: opts.agentLabel ?? this.name,
       sessionId: opts.resumeSessionId,
       forkPending: !!(opts.forkSession && opts.resumeSessionId),
+      lostResume: false,
       link: null,
       spawning: null,
       connecting: null,
@@ -279,6 +314,7 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
       modelWarned: false,
       mcpWarned: false,
       modeSteerSent: undefined,
+      turnQuestion: null,
       dead: false,
       startedEmitted: false,
       idle: this.idleTimerFor(conversationId),
@@ -314,10 +350,13 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
       return false
     }
 
+    // Agents reject a second in-flight prompt for one session; say so up front.
     if (entry.turn) {
       this.log('sendUser', conversationId, { status: 'rejected', reason: 'turn-in-flight' })
       return false
     }
+    // This prompt answers any question the last turn ended on: its card has to go.
+    this.dropTurnQuestion(entry)
     const prompt: ContentBlock[] = [
       ...(text ? [{ type: 'text' as const, text }] : []),
       ...(images ?? []).map((img) => ({
@@ -330,9 +369,12 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     const turn: AcpTurn = {
       settled: false,
       cancelRequested: false,
+      quietCancel: false,
       stallMessage: null,
       watchdog: null,
       turnCleanup: null,
+      pendingQuestion: null,
+      questionSettleTimer: null,
       stall: initialStallState(Date.now()),
       inboundSeen: 0,
       sawProse: false,
@@ -357,7 +399,14 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     const entry = this.sessions.get(conversationId)
     if (!entry?.turn || entry.dead) return
     this.log('interrupt', conversationId)
-    void this.cancelTurn(entry, entry.turn)
+    const turn = entry.turn
+    turn.pendingQuestion = null
+    turn.quietCancel = false
+    if (turn.questionSettleTimer) {
+      clearTimeout(turn.questionSettleTimer)
+      turn.questionSettleTimer = null
+    }
+    void this.cancelTurn(entry, turn)
   }
 
   setPermissionMode(conversationId: string, mode: ClaudePermissionMode): boolean {
@@ -374,6 +423,11 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     return true
   }
 
+  /**
+   * A live permission card is a broker interaction, answered before the facade is reached. What
+   * lands here is a dismissed policy card (the agent already has its `reject_once`) or a reply for
+   * a request already settled: both are no-ops.
+   */
   respondToPermission(conversationId: string, decision: PermissionDecision): boolean {
     this.log('permission-stale', conversationId, {
       requestId: decision.requestId,
@@ -382,20 +436,28 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     return false
   }
 
-  stop(conversationId: string): void {
+  stop(conversationId: string, reason: SessionStopReason): void {
     const entry = this.sessions.get(conversationId)
     if (!entry) return
     this.sessions.delete(conversationId)
     this.flushStderrRepeats(entry)
-    this.log('stop', conversationId, { lifetimeMs: Date.now() - entry.startedAt })
+    recordSessionStop({
+      conversationId,
+      reason,
+      lifetimeMs: Date.now() - entry.startedAt,
+      turnRunning: !!entry.turn
+    })
     entry.dead = true
     entry.idle.clear()
     const turn = entry.turn
     if (turn) this.finishTurn(entry, turn)
     entry.permissions.cancelAll('stop')
+    this.dropTurnQuestion(entry)
     const link = entry.link
     if (link && turn && entry.sessionId) {
-      void link.conn.agent.notify('session/cancel', { sessionId: entry.sessionId }).catch(() => {})
+      void link.conn.agent.notify('session/cancel', { sessionId: entry.sessionId }).catch(() => {
+        // cancel is advisory; the agent transport may already be down
+      })
     }
     if (link) this.closeLink(entry, link, 'stop')
     if (entry.spawning) this.closeLink(entry, entry.spawning, 'stop')
@@ -408,6 +470,10 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
 
   isAlive(conversationId: string): boolean {
     return this.sessions.isAlive(conversationId)
+  }
+
+  lostResume(conversationId: string): boolean {
+    return this.sessions.get(conversationId)?.lostResume ?? false
   }
 
   getSessionId(conversationId: string): string | undefined {
@@ -423,8 +489,12 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     return this.sessions.get(conversationId)?.config.values.get(id)
   }
 
+  protected projectRootOf(conversationId: string): string | undefined {
+    return this.sessions.get(conversationId)?.projectRoot
+  }
+
   stopAll(): void {
-    for (const conversationId of this.sessions.ids()) this.stop(conversationId)
+    for (const conversationId of this.sessions.ids()) this.stop(conversationId, 'app-quit')
   }
 
   async whenIdle(): Promise<void> {
@@ -583,13 +653,17 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     link.mcp = await this.attachMcp(entry)
 
     if (link.closing || link.down) this.releaseMcp(link)
-    const extraDirs = this.deps.additionalDirectories?.(conversationId) ?? []
-
+    const extraDirs = entry.gated
+      ? []
+      : (this.deps.additionalDirectories?.({ cwd: entry.cwd, projectRoot: entry.projectRoot }) ??
+        [])
+    const sendDirs =
+      extraDirs.length > 0 && !!init.agentCapabilities?.sessionCapabilities?.additionalDirectories
     entry.roots = acpAllowedRoots(entry.cwd, extraDirs)
     const common: AcpSessionParams = {
       cwd: entry.cwd,
       mcpServers: link.mcp ? [link.mcp.server, ...(link.mcp.extraServers ?? [])] : [],
-      ...(extraDirs.length ? { additionalDirectories: extraDirs } : {})
+      ...(sendDirs ? { additionalDirectories: extraDirs } : {})
     }
 
     const resumeId = entry.sessionId
@@ -602,9 +676,12 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
       opened = await this.loadSession(entry, link, ctx, common, resumeId)
     }
     if (opened.sessionId) {
+      entry.lostResume = false
       this.noticeMcpDeclared(entry, link)
       return opened.sessionId
     }
+
+    if (resumeId && !entry.forkPending) entry.lostResume = true
 
     const { profile } = this
     const wanted = { mode: entry.permissionMode, model: entry.model, effort: entry.effort }
@@ -656,6 +733,10 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     }
   }
 
+  /**
+   * Kiro answers a load of an id it doesn't have with an empty session: nothing replayed means
+   * nothing restored, so no id comes back and `loadedEmpty` spares the lost-context warning.
+   */
   private async loadSession(
     entry: AcpEntry<P>,
     link: AcpLink<P>,
@@ -683,6 +764,10 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     }
   }
 
+  /**
+   * Run an ACP request, but if the transport drops underneath it, reject only once the exit status
+   * is known, so the caller can describe the exit.
+   */
   private async request<T>(link: AcpLink<P>, send: () => Promise<T>): Promise<T> {
     try {
       return await send()
@@ -740,6 +825,10 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     mcp?.release()
   }
 
+  /**
+   * This brand never dials the MCP bridge it was sent, so say so in chat instead of letting the
+   * tools be silently absent.
+   */
   private noticeMcpDeclared(entry: AcpEntry<P>, link: AcpLink<P>): void {
     const notice = this.profile.mcpDeclaredNotice
     if (!notice || !link.mcp || entry.mcpWarned) return
@@ -849,6 +938,10 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     return entry.configApplied
   }
 
+  /**
+   * Only sends values the agent advertised, because Kiro accepts unknown ones silently. The wanted
+   * config is recomputed after every set, since a model change re-advertises its effort values.
+   */
   private async syncConfig(entry: AcpEntry<P>, link: AcpLink<P>): Promise<void> {
     this.recoverStaleModel(entry)
     const handled = new Set<string>()
@@ -890,6 +983,10 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     }
   }
 
+  /**
+   * A selected model this session doesn't advertise (retired, or another account's) would fail the
+   * first prompt. Fall back to the agent's default, keeping the brand, and say so once.
+   */
   private recoverStaleModel(entry: AcpEntry<P>): void {
     const models = this.profile.offeredModels(entry.config)
     if (!entry.model || !models?.length || models.includes(entry.model)) return
@@ -919,6 +1016,8 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
       (TRANSCRIPT_UPDATES.has(update.sessionUpdate) ||
         update.sessionUpdate === 'available_commands_update')
     ) {
+      // A replayed command list must not resurrect a stale menu; the agent re-advertises live after
+      // load.
       link.replayDropped++
       return
     }
@@ -954,6 +1053,20 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
       return
     }
 
+    // agy 1.6.1 marks the pending ask_question call failed when we quietly cancel its open
+    // prompt; keep its chip unsettled instead of rendering a spurious error.
+    if (
+      entry.turn?.quietCancel &&
+      update.sessionUpdate === 'tool_call_update' &&
+      update.status === 'failed' &&
+      entry.turn.pendingQuestion?.toolUseId === update.toolCallId
+    ) {
+      this.deps.onUpdate?.(entry.conversationId, update)
+      return
+    }
+
+    // A preserved background call's late updates arrive with no turn active: admit them past the
+    // transcript gate so its progress and terminal merge instead of vanishing until the next prompt.
     const lateCallId =
       update.sessionUpdate === 'tool_call' || update.sessionUpdate === 'tool_call_update'
         ? update.toolCallId
@@ -978,6 +1091,7 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
       const emitted = normalizeAcpUpdate(update, entry.events, ctx)
       for (const event of emitted) {
         this.emit(entry, event)
+        this.noteTurnQuestion(entry, event)
       }
       if (lateBackground && knownCall && !entry.turn) {
         if (knownCall.backgroundTaskId) {
@@ -1076,6 +1190,35 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
 
     void link.proc.terminate()
     const turn = entry.turn
+    const oom = exit?.oom?.oomKilled ? exit.oom : undefined
+    if (oom) {
+      recordAgentOom({
+        role: this.profile.logTag,
+        conversationId: entry.conversationId,
+        unitName: oom.unitName,
+        memoryLimitBytes: oom.memoryLimitBytes,
+        memoryPeakBytes: oom.memoryPeakBytes
+      })
+      this.log('oom-kill', entry.conversationId, {
+        unitName: oom.unitName,
+        memoryLimitBytes: oom.memoryLimitBytes,
+        memoryPeakBytes: oom.memoryPeakBytes
+      })
+      if (turn && !turn.settled) {
+        this.finishTurn(entry, turn)
+        entry.dead = true
+      }
+      this.emit(entry, {
+        type: 'agent:error',
+        message: formatAgentOomMessage(entry.agentLabel, oom.memoryLimitBytes, oom.memoryPeakBytes),
+        errorCode: 'oom-kill',
+        oom: {
+          memoryLimitBytes: oom.memoryLimitBytes,
+          ...(oom.memoryPeakBytes !== undefined && { memoryPeakBytes: oom.memoryPeakBytes })
+        }
+      })
+      return
+    }
     if (!turn || turn.settled) {
       return
     }
@@ -1100,7 +1243,7 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     }
     if (turn.settled) return
     if (turn.cancelRequested) {
-      this.settleTurn(entry, turn, 'interrupted')
+      this.settleTurn(entry, turn, turn.quietCancel ? '' : 'interrupted')
       return
     }
     if (entry.sessionId && this.deps.onTurnStart) {
@@ -1118,10 +1261,12 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     }
     this.armWatchdog(entry, turn, link)
 
+    // A mode the renderer pushed just before this send lands first. The watchdog is already armed,
+    // so an agent that never answers can't hang it.
     await entry.configApplied
     if (turn.settled) return
     if (turn.cancelRequested) {
-      this.settleTurn(entry, turn, 'interrupted')
+      this.settleTurn(entry, turn, turn.quietCancel ? '' : 'interrupted')
       return
     }
     const blocks = this.withModeSteer(entry, link, prompt)
@@ -1138,14 +1283,76 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
       this.settleTurn(
         entry,
         turn,
-        res.stopReason === 'cancelled' ? 'interrupted' : '',
+        res.stopReason === 'cancelled' && !turn.quietCancel ? 'interrupted' : '',
         failure ?? this.declinedNotice(turn, res)
       )
     } catch (err) {
       if (turn.settled || link.down) return
+      if (turn.quietCancel) {
+        this.settleTurn(entry, turn, '')
+        return
+      }
       const message = `${this.name} couldn't complete this turn: ${errorMessage(err)}`
       this.settleTurn(entry, turn, '', message)
     }
+  }
+
+  private noteTurnQuestion(entry: AcpEntry<P>, event: AcpEvent): void {
+    const turn = entry.turn
+    if (!this.deps.raiseTurnQuestion || entry.gated || !turn || turn.settled) return
+    if (event.type !== 'agent:tool-use' || event.toolName !== 'AskUserQuestion') return
+    const questions = (event.toolInput as Record<string, unknown> | undefined)?.questions
+    if (!Array.isArray(questions) || questions.length === 0) return
+    // Defer the card until settleTurn emits turn:end so the renderer is never still streaming
+    // when the user answers. Arm a quiet cancel in case the agent leaves session/prompt open.
+    turn.pendingQuestion = {
+      toolName: 'AskUserQuestion',
+      toolInput: { questions },
+      ...(event.callId && { toolUseId: event.callId }),
+      message: 'Question from agent'
+    }
+    this.armQuestionSettleTimer(entry, turn)
+  }
+
+  private armQuestionSettleTimer(entry: AcpEntry<P>, turn: AcpTurn): void {
+    if (turn.questionSettleTimer) clearTimeout(turn.questionSettleTimer)
+    const waitMs = this.deps.questionSettleMs ?? DEFAULT_QUESTION_SETTLE_MS
+    turn.questionSettleTimer = setTimeout(() => {
+      turn.questionSettleTimer = null
+      if (turn.settled || turn.cancelRequested || entry.dead || entry.turn !== turn) return
+      if (this.activeToolCount(entry) > 0) {
+        this.armQuestionSettleTimer(entry, turn)
+        return
+      }
+      this.log('question-settle-cancel', entry.conversationId, { waitMs })
+      turn.quietCancel = true
+      void this.cancelTurn(entry, turn)
+    }, waitMs)
+    turn.questionSettleTimer.unref?.()
+  }
+
+  private raiseTurnQuestion(entry: AcpEntry<P>, request: PendingTurnQuestion): void {
+    const raise = this.deps.raiseTurnQuestion
+    if (!raise || entry.gated) return
+    this.dropTurnQuestion(entry)
+    const controller = new AbortController()
+    // Store before invoking raise so a synchronous sendUser inside the callback still aborts it.
+    entry.turnQuestion = controller
+    const shown = raise({
+      conversationId: entry.conversationId,
+      emit: (partial) => this.emit(entry, partial),
+      request,
+      signal: controller.signal
+    })
+    if (!shown) {
+      if (entry.turnQuestion === controller) entry.turnQuestion = null
+      this.log('turnQuestion', entry.conversationId, { status: 'busy', callId: request.toolUseId })
+    }
+  }
+
+  private dropTurnQuestion(entry: AcpEntry<P>): void {
+    entry.turnQuestion?.abort()
+    entry.turnQuestion = null
   }
 
   private withModeSteer(
@@ -1154,20 +1361,32 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     prompt: ContentBlock[]
   ): ContentBlock[] {
     if (!link.mcp) return prompt
-    const steer = this.deps.modeSteer?.(entry.cwd, entry.conversationId, entry.projectRoot)
+    const steer = this.deps.modeSteer?.(
+      entry.cwd,
+      entry.conversationId,
+      entry.projectRoot,
+      entry.roots
+    )
     if (!steer || steer === entry.modeSteerSent) return prompt
     entry.modeSteerSent = steer
     return [{ type: 'text', text: `<kleron-context>\n${steer}\n</kleron-context>` }, ...prompt]
   }
 
+  /**
+   * `session/cancel`, then wait for the prompt to settle. A child that ignores the cancel is
+   * wedged: settle locally and recycle it, so the next send gets a fresh process that loads the
+   * same session.
+   */
   private async cancelTurn(entry: AcpEntry<P>, turn: AcpTurn): Promise<void> {
     if (turn.settled || turn.cancelRequested) return turn.done
     turn.cancelRequested = true
     const link = entry.link
     if (!link || !entry.sessionId) return turn.done
-    void link.conn.agent.notify('session/cancel', { sessionId: entry.sessionId }).catch(() => {})
+    void link.conn.agent.notify('session/cancel', { sessionId: entry.sessionId }).catch(() => {
+      // cancel is advisory; the agent transport may already be down
+    })
 
-    entry.permissions.cancelAll('interrupted')
+    entry.permissions.cancelAll(turn.quietCancel ? 'turn-end' : 'interrupted')
 
     if (entry.client) this.track(entry.client.killAll())
     const graceMs = this.deps.cancelGraceMs ?? DEFAULT_CANCEL_GRACE_MS
@@ -1177,8 +1396,8 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     ])
     if (settled || turn.settled) return
     this.log('cancel-ignored', entry.conversationId, { graceMs })
-    this.settleTurn(entry, turn, 'interrupted')
     if (entry.link === link) this.closeLink(entry, link, 'cancel-ignored')
+    this.settleTurn(entry, turn, turn.quietCancel ? '' : 'interrupted')
   }
 
   private armWatchdog(entry: AcpEntry<P>, turn: AcpTurn, link: AcpLink<P>): void {
@@ -1212,6 +1431,8 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
           consumed: link.inbound - turn.inboundSeen,
           remaining: 0,
 
+          // Kleron answering a request, an in-progress tool call, or a growing background task log is live
+          // work: never treat it as a stall.
           pendingStep
         },
         turn.stall,
@@ -1233,7 +1454,9 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
   private activeToolCount(entry: AcpEntry<P>): number {
     let count = 0
     for (const call of entry.events.tools.values()) {
-      if (call.background) continue
+      // Preserved background calls and user-turn questions don't execute work; leaving them out
+      // keeps them from pinning the stall watchdog or delaying a quiet question cancel.
+      if (call.background || call.awaitsUserTurn) continue
       if (!call.settled && call.status !== 'completed' && call.status !== 'failed') {
         count++
       }
@@ -1253,6 +1476,8 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     this.reapTerminals(entry)
     if (turn.watchdog) clearInterval(turn.watchdog)
     turn.watchdog = null
+    if (turn.questionSettleTimer) clearTimeout(turn.questionSettleTimer)
+    turn.questionSettleTimer = null
     turn.turnCleanup?.()
     turn.turnCleanup = null
     if (entry.turn === turn) entry.turn = null
@@ -1268,6 +1493,12 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
   ): void {
     if (turn.settled) return
 
+    const pendingQuestion = turn.pendingQuestion
+    const questionAlreadyCompleted =
+      pendingQuestion?.toolUseId != null &&
+      entry.events.tools.get(pendingQuestion.toolUseId)?.settled === true
+    turn.pendingQuestion = null
+
     const ctx = { cwd: entry.cwd, dialect: this.profile.dialect }
     for (const event of settleAcpTurn(entry.events, ctx)) this.emit(entry, event)
     this.finishTurn(entry, turn)
@@ -1281,8 +1512,22 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     })
     entry.events.ignored.clear()
     entry.idle.reset()
+    if (
+      pendingQuestion &&
+      !questionAlreadyCompleted &&
+      message === '' &&
+      !card &&
+      !entry.dead &&
+      !entry.turn
+    ) {
+      this.raiseTurnQuestion(entry, pendingQuestion)
+    }
   }
 
+  /**
+   * agy reports some failures as reply text (`⚠ agent executor error:`). A reply that opens with
+   * it is a failed turn, so its text becomes the settle card. True when the chunk was taken.
+   */
   private catchFailure(turn: AcpTurn, update: SessionNotification['update']): boolean {
     if (!this.profile.turnFailure) return false
     if (update.sessionUpdate !== 'agent_message_chunk' || update.content.type !== 'text') {

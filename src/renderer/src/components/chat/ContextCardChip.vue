@@ -37,13 +37,12 @@
             @keydown.space.stop.prevent="$emit('remove', card.id)"
           >
             <UIcon
-              name="i-lucide-x"
+              name="i-tabler-x"
               class="size-3"
             />
           </span>
         </UButton>
 
-        <!-- Quick action buttons on hover -->
         <div
           class="absolute -top-7 left-1/2 -translate-x-1/2 flex items-center gap-0.5 rounded-md border border-default bg-default px-1 py-0.5 shadow-sm opacity-0 transition-opacity group-hover/chip:opacity-100 pointer-events-none group-hover/chip:pointer-events-auto focus-within:opacity-100 focus-within:pointer-events-auto"
         >
@@ -74,14 +73,14 @@
       </template>
     </UPopover>
 
-    <!-- WS10-5: editable intent hint (per-type default; silent on send unless customized) -->
+    <!-- Editable intent hint (per-type default; silent on send unless customized). -->
     <div class="mt-0.5 flex max-w-[160px] items-center gap-0.5 px-0.5">
       <input
         v-if="editingHint"
         ref="hintInputEl"
         v-model="draftHint"
         type="text"
-        class="min-w-0 flex-1 rounded border border-primary/40 bg-elevated px-1 py-px type-micro leading-tight text-muted focus:border-primary focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
+        class="min-w-0 flex-1 rounded border border-primary/40 bg-elevated px-1 py-px type-micro leading-tight text-muted focus:border-primary focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-primary"
         aria-label="Edit pin intent"
         @keydown.enter.prevent="commitHint"
         @keydown.escape.prevent="cancelHint"
@@ -112,7 +111,7 @@
         @click.stop="clearHint"
       >
         <UIcon
-          name="i-lucide-x"
+          name="i-tabler-x"
           class="size-2.5"
         />
       </button>
@@ -153,13 +152,13 @@ const emit = defineEmits<{
 }>()
 
 const QUICK_ACTIONS = [
-  { verb: 'Explain', label: 'Explain', icon: 'i-lucide-book-open' },
-  { verb: 'Write tests for', label: 'Test', icon: 'i-lucide-test-tubes' },
-  { verb: 'Refactor', label: 'Refactor', icon: 'i-lucide-wrench' },
-  { verb: 'Review', label: 'Review', icon: 'i-lucide-scan-eye' }
+  { verb: 'Explain', label: 'Explain', icon: 'i-tabler-book' },
+  { verb: 'Write tests for', label: 'Test', icon: 'i-tabler-test-pipe-2' },
+  { verb: 'Refactor', label: 'Refactor', icon: 'i-tabler-tool' },
+  { verb: 'Review', label: 'Review', icon: 'i-tabler-scan-eye' }
 ] as const
 
-const typeIcon = computed(() => CONTEXT_CARD_ICONS[props.card.type] ?? 'i-lucide-file')
+const typeIcon = computed(() => CONTEXT_CARD_ICONS[props.card.type] ?? 'i-tabler-file')
 
 const thumbnailUrl = computed(() => {
   const meta = props.card.source?.metadata

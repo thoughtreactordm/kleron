@@ -1,21 +1,11 @@
 /**
- * The ACP client methods Kleron vends to Kiro: `fs/read_text_file`,
- * `fs/write_text_file` and `terminal/*`. WS28-1 proved Kiro routes `read_file`,
- * `fs_write` and `execute_bash` through these once they are advertised, which
- * makes them the hard boundary for reads, writes and shell (spec
- * `kiro-cli-acp-integration`, "Probe findings" § 2).
- *
- * Every operation goes through `evaluateAcpExecution` first. Terminals
- * live in a registry owned by one session entry: another session's terminal
- * ids are unknown here, retained output is capped, and the session reaps every
- * child on cancel, turn end, stop and crash. Kiro itself sends no
- * `terminal/kill` or `release` on cancel.
- *
- * Electron-free (vitest has no electron stub); `KiroAcpSession` owns one
- * instance per conversation.
+ * The ACP client methods Kleron vends to Kiro (fs read/write, terminal/*): the hard boundary for
+ * reads, writes and shell. Every op goes through evaluateAcpExecution. Terminals are reaped on
+ * cancel, turn end, stop and crash, since Kiro never sends kill or release on cancel.
  */
 import { isWindows } from '@shared/platform'
 import { spawn, type ChildProcess } from '../../platform/process'
+import { wrapAgentSpawn } from '../../platform/agentContainment'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
@@ -54,10 +44,9 @@ const CLOSE_AFTER_EXIT_MS = 100
 const LOGGED_COMMAND_CHARS = 200
 
 /**
- * Env Kiro may set on a client terminal. Probed: only `KIRO_SESSION_ID` and
- * `AWS_SDK_UA_APP_ID`. Anything else is dropped, because the user approves a
- * command string, not an env map, and a variable like `BASH_ENV` or
- * `LD_PRELOAD` would run code the user never saw.
+ * Only `KIRO_SESSION_ID` and `AWS_SDK_UA_APP_ID` are kept from Kiro's probed env. Anything else is
+ * dropped: the user approves a command string, not an env map, and a variable like `BASH_ENV` or
+ * `LD_PRELOAD` would run code they never saw.
  */
 export function kiroTerminalEnv(env: readonly EnvVariable[] | null | undefined): {
   env: Record<string, string>
@@ -73,16 +62,9 @@ export function kiroTerminalEnv(env: readonly EnvVariable[] | null | undefined):
 }
 
 /**
- * Shell commands the user approved in this session. Kiro asks permission
- * before every shell call and then sends `terminal/create` with the same
- * string, so approval is bound to that exact string:
- *
- * - `allow_once` approves one run, and only until the turn ends.
- * - `allow_always` approves that exact string for the rest of the session.
- *   Kiro's own saved rule may be a pattern, but Kleron doesn't widen it: a
- *   different command Kiro runs without asking is refused.
- *
- * Approving `ls` therefore never approves `ls && rm -rf x`.
+ * Shell commands the user approved, bound to the exact string Kiro sends in `terminal/create`.
+ * `allow_once` approves one run, until the turn ends; `allow_always` lasts the session. Kleron
+ * doesn't widen Kiro's saved patterns, so approving `ls` never approves `ls && rm -rf x`.
  */
 export class KiroApprovals {
   private once = new Map<string, number>()
@@ -148,15 +130,29 @@ export type KiroShellSpawn = (
  * Run one command string in the advertised shell. On POSIX the child leads its
  * own process group, so a kill reaches whatever the shell forked too.
  */
-const spawnShell: KiroShellSpawn = (command, cwd, env) =>
-  spawn(command, {
+const spawnShell: KiroShellSpawn = (command, cwd, env) => {
+  const shell = kiroShell().executable
+  if (process.platform === 'linux') {
+    const wrapped = wrapAgentSpawn({ command: shell, args: ['-c', command] }, { role: 'kiro-tool' })
+    if (wrapped.scope) {
+      return spawn(wrapped.command, wrapped.args, {
+        cwd,
+        env,
+        detached: true,
+        stdio: ['ignore', 'pipe', 'pipe'],
+        windowsHide: true
+      })
+    }
+  }
+  return spawn(command, {
     cwd,
     env,
-    shell: kiroShell().executable,
+    shell,
     detached: !isWindows(),
     stdio: ['ignore', 'pipe', 'pipe'],
     windowsHide: true
   })
+}
 
 export interface KiroClientToolsOptions {
   /** The allowed roots for this session, as `acpAllowedRoots` builds them. */
@@ -166,6 +162,8 @@ export interface KiroClientToolsOptions {
   approvals: KiroApprovals
   spawnEnv(): Record<string, string>
   log(event: string, meta?: Record<string, unknown>): void
+  /** Optional shell-check guard evaluated dynamically on every terminal/create (C7). */
+  checkShellCommand?(command: string): string | null
   /** Test seam. */
   spawnShell?: KiroShellSpawn
 }
@@ -226,8 +224,6 @@ export class KiroClientTools {
     return this.terminals.size
   }
 
-  // ── fs/* ───────────────────────────────────────────────────────────────────
-
   async readTextFile(params: ReadTextFileRequest): Promise<ReadTextFileResponse> {
     this.assertSession(params.sessionId)
     const target = this.confine('read', params.path)
@@ -269,8 +265,6 @@ export class KiroClientTools {
     return {}
   }
 
-  // ── terminal/* ─────────────────────────────────────────────────────────────
-
   createTerminal(params: CreateTerminalRequest): CreateTerminalResponse {
     this.assertSession(params.sessionId)
     const { command } = params
@@ -295,6 +289,8 @@ export class KiroClientTools {
       'Kiro'
     )
     if (!decision.allow) return fail(decision.reason)
+    const checkRefusal = this.opts.checkShellCommand?.(command)
+    if (checkRefusal) return fail(checkRefusal)
     if (!this.opts.approvals.consume(command)) return fail(unapprovedCommandReason(command))
     const cwd = decision.path
 
@@ -368,8 +364,6 @@ export class KiroClientTools {
     this.terminals.clear()
     return Promise.all(all.map((t) => this.kill(t))).then(() => {})
   }
-
-  // ── Internals ──────────────────────────────────────────────────────────────
 
   private assertSession(sessionId: string): void {
     const own = this.opts.sessionId()

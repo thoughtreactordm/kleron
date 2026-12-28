@@ -1,15 +1,9 @@
 import { GATE_HOOK_TIMEOUT_S, type KleronAgentAdapter, type KleronMcpEndpoint } from './types'
 
 /**
- * Claude Code — the reference brand. Interaction parity comes from its NATIVE
- * tools (AskUserQuestion / ExitPlanMode / TaskCreate / TaskUpdate) flowing
- * through the stream-json control protocol, so Kleron registers no parity
- * tools for it — only `kleron_report_progress` + domain tools.
- *
- * MCP attachment is ephemeral: `--mcp-config` pointing at the 0600 temp config
- * file the bridge writes for every Claude session (`endpoint.configFilePath`),
- * so the token-bearing URL stays off the world-readable argv (WS38-4). Inline
- * JSON is only the fallback for an endpoint issued without one.
+ * Claude Code, the reference brand. Its native interaction tools flow through the control protocol,
+ * so no parity tools are registered. MCP attaches via `--mcp-config` pointing at the 0600 temp
+ * file, keeping the token off world-readable argv; inline JSON is only a fallback.
  */
 export const CLAUDE_ADAPTER: KleronAgentAdapter = {
   brand: 'claude',
@@ -25,7 +19,11 @@ export const CLAUDE_ADAPTER: KleronAgentAdapter = {
     usesMarkerFallback: false,
     sessionFork: true,
     sessionResume: true,
-    liveSteer: true
+    // Verified live on claude 2.1.347: `--resume <id> --model <new>` passes
+    // the initialize handshake, switches models, and keeps full history.
+    resumeAcrossModels: true,
+    liveSteer: true,
+    manualCompact: 'slash'
   },
   mcpInjection: {
     kind: 'claude-mcp-config',
@@ -44,10 +42,9 @@ export const CLAUDE_ADAPTER: KleronAgentAdapter = {
     // well past the app-side interaction timeout (ms).
     buildEnv: (): Record<string, string> => ({ MCP_TOOL_TIMEOUT: String(4 * 60 * 60 * 1000) })
   },
-  // `--settings` layers the hook over the user's own settings. A hook deny beats
-  // an allow rule, so it governs even a `--allowedTools Bash` pre-approval
-  // (verified on 2.1.280). On Windows the CLI also has a `PowerShell` tool;
-  // matching only `Bash` let those commands skip the policy entirely.
+  // `--settings` layers the hook over the user's own settings. A hook deny beats an allow rule,
+  // even a `--allowedTools Bash` pre-approval (verified on 2.1.280). On Windows the matcher must
+  // also cover `PowerShell`, or those commands skip the policy.
   shellGate: {
     wire: 'pretooluse-hook',
     buildArgs: (hook): string[] => [

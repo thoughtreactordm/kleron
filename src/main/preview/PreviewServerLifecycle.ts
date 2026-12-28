@@ -1,4 +1,3 @@
-// PreviewServerLifecycle — preview dev-server spawn, mount, and session-cap lifecycle.
 import path from 'node:path'
 import { sameLocalPath } from '@shared/platform'
 import { isWithinProjectRoot } from '../util/pathConfinement'
@@ -13,7 +12,12 @@ import { serializeError } from '@shared/diagnostics'
 import { recordDiagnostic } from '../diagnostics/record'
 import { startScreenshotCapture, stopScreenshotCapture } from './previewRetention'
 import type { PreviewViewHost } from './PreviewViewHost'
-import type { InternalPreviewSessionRecord, PreviewSessionEvents } from './previewSessionRecord'
+import {
+  getActiveTab,
+  syncRecordFromTabs,
+  type InternalPreviewSessionRecord,
+  type PreviewSessionEvents
+} from './previewSessionRecord'
 
 const URL_DETECTION_TIMEOUT_MS = 30_000
 
@@ -73,6 +77,7 @@ export class PreviewServerLifecycle {
 
     session.status = 'starting'
     session.url = null
+    record.initialUrl = null
     session.lastErrorLog = null
     session.lastActiveAt = Date.now()
     record.lastFailure = null
@@ -130,6 +135,11 @@ export class PreviewServerLifecycle {
     return session
   }
 
+  /**
+   * Mount the view and attach the debugger before flipping to `ready`, so nobody sees a `ready`
+   * session without a view. Every continuation re-checks the run, because a stop or restart can
+   * land mid-mount.
+   */
   private onRunUrl(
     record: InternalPreviewSessionRecord,
     run: DevServerRun<IPty>,
@@ -138,6 +148,7 @@ export class PreviewServerLifecycle {
     const { session } = record
     if (session.status !== 'starting') return
     session.url = url
+    record.initialUrl = url
     session.lastActiveAt = Date.now()
     this.events.emit('session:url-detected', { session, url })
     this.view.mount(record, url).then(
@@ -159,6 +170,7 @@ export class PreviewServerLifecycle {
         })
       },
       (err: Error) => {
+        // A stop or restart during the mount rejects loadURL; that is not a crash of the current run.
         if (!run.live() || session.status !== 'starting') return
         this.failSession(record, {
           reason: 'mount-error',
@@ -180,6 +192,8 @@ export class PreviewServerLifecycle {
     if (session.status === 'starting') {
       session.lastErrorLog = run.logTail()
 
+      // A server that dies on a taken port usually exits before the detector's settle window reports
+      // the conflict.
       const conflict = run.portConflict()
       this.failSession(
         record,
@@ -192,9 +206,11 @@ export class PreviewServerLifecycle {
             }
       )
     } else if (session.status === 'ready' || session.status === 'sleeping') {
+      // Stop the retention loop before disposing the view so a capture can't race a destroyed
+      // webContents; the last frame stays on the record.
       stopScreenshotCapture(record)
       session.lastErrorLog = run.logTail()
-      this.view.dispose(record)
+      this.view.disposeAll(record)
       session.status = 'crashed'
       session.lastActiveAt = Date.now()
       this.events.emit('session:crashed', {
@@ -209,10 +225,15 @@ export class PreviewServerLifecycle {
     const { session } = record
 
     const manual = session.kind !== 'static'
-
-    const staticUrl = manual
-      ? normalizeManualPreviewUrl(session.staticUrl ?? '')
-      : session.staticUrl?.trim()
+    const rawStatic = session.staticUrl?.trim() ?? ''
+    // A manual URL is user-typed: re-check it is plain http(s) before loading,
+    // while allowing 'about:blank' for starting a blank tab via Browser: New Tab.
+    const staticUrl =
+      manual && rawStatic === 'about:blank'
+        ? 'about:blank'
+        : manual
+          ? normalizeManualPreviewUrl(rawStatic)
+          : rawStatic
     if (!staticUrl) {
       this.failSession(record, {
         reason: 'no-static-url',
@@ -225,6 +246,7 @@ export class PreviewServerLifecycle {
 
     session.status = 'starting'
     session.url = null
+    record.initialUrl = staticUrl
     session.lastErrorLog = null
     session.lastActiveAt = Date.now()
     record.lastFailure = null
@@ -263,6 +285,11 @@ export class PreviewServerLifecycle {
     return session
   }
 
+  /**
+   * Idempotent: window close and before-quit can fire back to back, and stopping makes teardown
+   * run once. Order matters: stop the capture loop, release the run, dispose the view, kill the
+   * dev server, then broadcast stopped.
+   */
   async stop(sessionId: string): Promise<void> {
     const record = this.records.get(sessionId)
     if (!record) return
@@ -275,11 +302,18 @@ export class PreviewServerLifecycle {
     try {
       stopScreenshotCapture(record)
 
+      // Release the run first so its PTY exit doesn't race the teardown.
       const run = record.run
       record.run = null
       run?.release()
 
-      this.view.dispose(record)
+      // Tear all embedded views down BEFORE killing the dev-server PTY.
+      this.view.disposeAll(record)
+      record.tabs = []
+      record.activeTabId = null
+      record.initialUrl = null
+      record.viewportOverride = null
+      syncRecordFromTabs(record)
 
       run?.kill()
       session.devServerPtyId = null
@@ -307,7 +341,13 @@ export class PreviewServerLifecycle {
 
   async stopAll(): Promise<void> {
     const ids = Array.from(this.records.keys())
-    await Promise.all(ids.map((id) => this.stop(id).catch(() => {})))
+    await Promise.all(
+      ids.map((id) =>
+        this.stop(id).catch(() => {
+          // app is closing; one failing teardown must not block the others
+        })
+      )
+    )
   }
 
   async stopByProjectRoot(projectRoot: string): Promise<void> {
@@ -324,7 +364,9 @@ export class PreviewServerLifecycle {
       const { session } = record
       if (session.kind !== 'dev-server' || session.status === 'stopped') continue
       if (session.projectRoot && inside(session.projectRoot)) continue
-      await this.stop(session.id).catch(() => {})
+      await this.stop(session.id).catch(() => {
+        // one failing teardown must not keep the remaining outside sessions running
+      })
     }
   }
 
@@ -343,7 +385,20 @@ export class PreviewServerLifecycle {
     }
 
     stopScreenshotCapture(record)
-    this.view.dispose(record)
+    const active = getActiveTab(record)
+    if (active?.view) {
+      await this.view.captureTabScrollY(active)
+    }
+    for (const tab of record.tabs) {
+      if (tab.view) {
+        this.view.snapshotTabMetadata(tab)
+      }
+      tab.state = 'hibernated'
+      tab.canGoBack = false
+      tab.canGoForward = false
+    }
+    this.view.disposeAll(record)
+    syncRecordFromTabs(record)
 
     session.status = 'sleeping'
     session.lastActiveAt = Date.now()
@@ -375,16 +430,36 @@ export class PreviewServerLifecycle {
     }
 
     const work = (async (): Promise<PreviewSession> => {
-      await this.enforceSessionCap(sessionId)
+      // Only dev-server sessions participate in the single-server cap; waking
+      // a static artifact panel must not sleep an active dev server.
+      if (session.kind === 'dev-server') {
+        await this.enforceSessionCap(sessionId)
+      }
 
       if (session.status !== 'sleeping' || !session.url) return session
 
       const runId = record.runId
-      await this.view.mount(record, session.url)
+      const active = getActiveTab(record) ?? record.tabs[0] ?? null
+      if (active) {
+        record.activeTabId = active.id
+        active.state = 'active'
+        active.lastFocusedAt = Date.now()
+        syncRecordFromTabs(record)
+        await this.view.mountTab(record, active, active.url || session.url, {
+          activate: true,
+          restoreScrollY: active.scrollY,
+          preserveViewportOverride: true
+        })
+      } else {
+        await this.view.mount(record, session.url)
+      }
 
+      // A stop, restart or crash may have landed during the mount. Each of those disposes the view
+      // itself; just never overwrite it with `ready`.
       if (session.status !== 'sleeping' || record.runId !== runId) return session
       session.status = 'ready'
       session.lastActiveAt = Date.now()
+      syncRecordFromTabs(record)
       this.events.emitChanged(session)
       startScreenshotCapture(record)
 
@@ -397,6 +472,10 @@ export class PreviewServerLifecycle {
     return work
   }
 
+  /**
+   * Only dev-server sessions count toward the cap, on either side. A static session owns no server
+   * and nothing wakes a slept one, so counting it left open artifact panels blank for good.
+   */
   private async enforceSessionCap(excludeSessionId?: string): Promise<void> {
     const cap = 1
     const readySessions = Array.from(this.records.values())
@@ -424,8 +503,10 @@ export class PreviewServerLifecycle {
     session.devServerPtyId = null
     session.lastErrorLog = failure.ptyTail ?? session.lastErrorLog
 
+    // Without a terminal status the renderer shows "Starting preview…" forever. Also tear down a
+    // partially mounted view, so a failed loadURL doesn't leak a WebContentsView or debugger.
     stopScreenshotCapture(record)
-    this.view.dispose(record)
+    this.view.disposeAll(record)
     session.status = 'crashed'
     session.lastActiveAt = Date.now()
     this.events.emit('session:failed', { session, failure })

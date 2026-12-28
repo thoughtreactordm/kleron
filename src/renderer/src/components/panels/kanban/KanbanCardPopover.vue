@@ -4,7 +4,7 @@
     :content="{ align: 'end' }"
   >
     <UButton
-      icon="i-lucide-ellipsis"
+      icon="i-tabler-dots"
       size="xs"
       variant="ghost"
       color="neutral"
@@ -24,7 +24,6 @@
         class="w-72 p-2 flex flex-col gap-2"
         @click.stop
       >
-        <!-- Bound status line (worktree or chat-only checkout) -->
         <div
           v-if="badge"
           class="flex flex-col gap-1.5 rounded-lg bg-elevated/50 px-2 py-1.5"
@@ -45,7 +44,7 @@
               size="xs"
               variant="ghost"
               color="neutral"
-              icon="i-lucide-messages-square"
+              icon="i-tabler-messages"
               label="Open chat"
               @click="focusChat"
             />
@@ -55,26 +54,24 @@
             class="flex items-center gap-1.5 text-xs text-muted min-w-0"
           >
             <UIcon
-              name="i-lucide-git-branch"
+              name="i-tabler-git-branch"
               class="size-3.5 shrink-0"
             />
             <span class="truncate font-mono">{{ cw.worktree.value.branch }}</span>
           </div>
         </div>
 
-        <!-- Chat-only checkout (WS1-15) -->
         <UButton
           v-if="cw.isChatOnly.value"
           block
           size="xs"
           variant="soft"
           color="neutral"
-          icon="i-lucide-user-round-x"
+          icon="i-tabler-user-x"
           label="Unassign from chat"
           @click="onUnassign"
         />
 
-        <!-- Bound-card worktree actions (worktree binds only) -->
         <div
           v-if="cw.binding.value?.worktreeId && !cw.isChatOnly.value"
           class="flex flex-col gap-1.5"
@@ -84,7 +81,7 @@
               size="xs"
               variant="soft"
               color="neutral"
-              icon="i-lucide-play"
+              icon="i-tabler-player-play"
               label="Preview"
               :disabled="!cw.worktree.value || cw.worktree.value.status === 'discarding'"
               @click="onPreview"
@@ -93,7 +90,7 @@
               size="xs"
               variant="soft"
               color="neutral"
-              icon="i-lucide-git-merge"
+              icon="i-tabler-git-merge"
               label="Merge"
               :disabled="!cw.worktree.value || cw.worktree.value.status === 'discarding'"
               @click="onMerge"
@@ -102,7 +99,7 @@
               size="xs"
               variant="soft"
               color="error"
-              icon="i-lucide-trash-2"
+              icon="i-tabler-trash"
               label="Delete"
               :loading="cw.worktree.value?.status === 'discarding'"
               :disabled="!cw.worktree.value || cw.worktree.value.status === 'discarding'"
@@ -114,7 +111,7 @@
             size="xs"
             variant="ghost"
             color="neutral"
-            icon="i-lucide-rotate-cw"
+            icon="i-tabler-rotate-clockwise"
             label="Re-run in a new worktree"
             :loading="kicking"
             @click="onKickoff(false)"
@@ -123,14 +120,13 @@
 
         <USeparator v-if="cw.state.value !== 'unbound'" />
 
-        <!-- Standard card actions -->
         <div class="flex flex-col">
           <UButton
             block
             size="sm"
             variant="ghost"
             color="neutral"
-            icon="i-lucide-pencil"
+            icon="i-tabler-pencil"
             label="Edit"
             class="justify-start"
             @click="onEdit"
@@ -140,7 +136,7 @@
             size="sm"
             variant="ghost"
             color="neutral"
-            icon="i-lucide-book-open-text"
+            icon="i-tabler-book-2"
             label="Open in Wiki"
             class="justify-start"
             @click="onOpenInWiki"
@@ -150,7 +146,7 @@
             size="sm"
             variant="ghost"
             color="neutral"
-            icon="i-lucide-pin"
+            icon="i-tabler-pin"
             label="Pin to Chat"
             class="justify-start"
             @click="onPin"
@@ -161,12 +157,11 @@
             size="sm"
             variant="ghost"
             color="neutral"
-            icon="i-lucide-user-round-check"
+            icon="i-tabler-user-check"
             label="Assign to this chat"
             class="justify-start"
             @click="onAssignToChat"
           />
-          <!-- Quick-set submenus -->
           <UDropdownMenu
             :items="setStatusMenuItems"
             :modal="false"
@@ -177,9 +172,9 @@
               size="sm"
               variant="ghost"
               color="neutral"
-              icon="i-lucide-columns-3"
+              icon="i-tabler-columns-3"
               label="Move to…"
-              trailing-icon="i-lucide-chevron-right"
+              trailing-icon="i-tabler-chevron-right"
               class="justify-start"
             />
           </UDropdownMenu>
@@ -194,9 +189,9 @@
               size="sm"
               variant="ghost"
               color="neutral"
-              icon="i-lucide-flag"
+              icon="i-tabler-flag"
               label="Set priority"
-              trailing-icon="i-lucide-chevron-right"
+              trailing-icon="i-tabler-chevron-right"
               class="justify-start"
             />
           </UDropdownMenu>
@@ -211,9 +206,9 @@
               size="sm"
               variant="ghost"
               color="neutral"
-              icon="i-lucide-git-branch"
+              icon="i-tabler-git-branch"
               label="Git"
-              trailing-icon="i-lucide-chevron-right"
+              trailing-icon="i-tabler-chevron-right"
               class="justify-start"
             />
           </UDropdownMenu>
@@ -223,7 +218,7 @@
             size="sm"
             variant="ghost"
             color="neutral"
-            icon="i-lucide-bot"
+            icon="i-tabler-robot"
             label="Set agent…"
             class="justify-start"
             @click="
@@ -240,7 +235,7 @@
             size="sm"
             variant="ghost"
             color="neutral"
-            icon="i-lucide-layers"
+            icon="i-tabler-stack-2"
             label="Set workstream…"
             class="justify-start"
             @click="
@@ -256,7 +251,7 @@
             size="sm"
             variant="ghost"
             color="error"
-            icon="i-lucide-trash-2"
+            icon="i-tabler-trash"
             label="Delete"
             class="justify-start"
             @click="onDelete"
@@ -284,9 +279,9 @@
                   :content="{ align: 'end' }"
                 >
                   <UButton
-                    icon="i-lucide-brain"
+                    icon="i-tabler-brain"
                     :label="effortLabel"
-                    trailing-icon="i-lucide-chevron-down"
+                    trailing-icon="i-tabler-chevron-down"
                     variant="ghost"
                     color="neutral"
                     size="xs"
@@ -296,7 +291,7 @@
             </div>
             <UButton
               block
-              icon="i-lucide-rocket"
+              icon="i-tabler-rocket"
               label="Kick off"
               color="primary"
               size="sm"
@@ -342,10 +337,9 @@ const emit = defineEmits<{
 const chatStore = useChatStore()
 
 const popoverOpen = ref(false)
-// Antigravity and Kiro discovery is lazy (each spawns a process) and only
-// fires when a picker opens — mirrors AgentSelector.vue's own trigger, needed
-// here because this popover builds its own agent menu instead of using
-// <AgentSelector>.
+// Antigravity and Kiro discovery spawns a process each, so it runs lazily when a picker opens.
+// This popover builds its own agent menu instead of using AgentSelector, so it must trigger the
+// same lazy load as AgentSelector.vue.
 watch(popoverOpen, (isOpen) => {
   emit('update:open', isOpen)
   if (isOpen) ensureLazyCatalogsLoaded()
@@ -355,9 +349,9 @@ const badge = computed(() => cw.badge.value)
 const workstreamsEnabled = computed(() => props.actions.workstreamsEnabled.value)
 const kicking = computed(() => props.actions.kicking.value)
 
-// A card's persisted `agent`/`effort` wins over the chat-bar selection so an
-// assignment on the card pre-fills the kickoff picker. The picker stays local
-// to this popover; the context menu resolves the same defaults at open time.
+// A card's persisted `agent` and `effort` win over the chat-bar selection, so an assignment
+// pre-fills the kickoff picker. The picker stays local to this popover; the context menu resolves
+// the same defaults at open time.
 const selectedAgentId = ref<string | null>(props.card.agent ?? chatStore.selectedAgent?.id ?? null)
 const selectedEffort = ref<EffortLevel | null>(
   props.card.effort ?? chatStore.selectedEffort ?? null

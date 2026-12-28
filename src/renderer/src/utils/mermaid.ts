@@ -4,15 +4,9 @@ import { isLightColorMode } from '@renderer/codemirror/theme/selection'
 let renderCount = 0
 
 /**
- * Mermaid source → SVG markup, themed to the app. Callers still sanitize the
- * result (`sanitizeArtifactSvg`) before it reaches the DOM.
- *
- * Mermaid is ~3 MB of parsers, so it is imported dynamically — a project that
- * never draws a diagram never pays for it.
- *
- * Mermaid picks one of its own palettes rather than reading app tokens, so the
- * choice is dark-vs-light — the html `dark` class is the same contract the rest
- * of the theme engine uses.
+ * Mermaid source to themed SVG markup. Callers still sanitize the result with sanitizeArtifactSvg.
+ * Mermaid is about 3 MB, so it is imported dynamically. It has its own palettes, so only
+ * dark-vs-light is chosen, from the html dark class.
  */
 export async function renderMermaid(source: string, idPrefix = 'mermaid'): Promise<string> {
   const mermaid = (await import('mermaid')).default

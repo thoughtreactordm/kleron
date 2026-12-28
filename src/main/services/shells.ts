@@ -126,10 +126,9 @@ const POSIX_CANDIDATES: ShellCandidate[] = [
 const POWERSHELL_PROBE_ARGS = ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', 'exit 0']
 
 /**
- * A failed probe is retried after this long. Nothing in production clears the
- * executable cache, so a negative cached for good would hide a shell that
- * failed once (busy disk, AV scan, a first-run profile) until restart, and a
- * pwsh installed while Kleron runs would never appear.
+ * A failed probe is retried after this long: nothing in production clears the executable cache, so
+ * a negative cached for good hides a shell that failed once (busy disk, AV scan) until restart,
+ * and a pwsh installed meanwhile never appears.
  */
 const FAILED_PROBE_TTL_MS = 60_000
 

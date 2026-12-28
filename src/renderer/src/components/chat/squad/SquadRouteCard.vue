@@ -51,7 +51,7 @@
         <UButton
           v-if="outcome.steered"
           label="Open job chat"
-          icon="i-lucide-arrow-up-right"
+          icon="i-tabler-arrow-up-right"
           variant="ghost"
           color="neutral"
           size="xs"
@@ -59,7 +59,7 @@
         />
         <UButton
           label="Open thread"
-          icon="i-lucide-arrow-up-right"
+          icon="i-tabler-arrow-up-right"
           variant="ghost"
           color="neutral"
           size="xs"
@@ -85,7 +85,7 @@
       >
         <UIcon
           v-if="replying"
-          name="i-lucide-loader-circle"
+          name="i-tabler-loader-2"
           class="size-3.5 animate-spin"
         />
         {{ replying ? 'Answering in its thread…' : 'Sent to its thread.' }}
@@ -96,10 +96,9 @@
 
 <script setup lang="ts">
 /**
- * A message the Hub chat sent to the squad (WS37-8, spec-familiar-squad R12):
- * who took it, and their reply, read live from the Familiar's thread. When
- * Jev wasn't sure, you pick between the two best, and the message goes then.
- * The reply names the Familiar that answered.
+ * A message the Hub chat sent to the squad: who took it, and their reply, read live from the
+ * Familiar's thread. When Jev wasn't sure, you pick between the two best, and the message goes
+ * then. The reply names the Familiar that answered.
  */
 import { computed, ref, watch } from 'vue'
 import type { FamiliarId, SquadFamiliarRef } from '@shared/familiar/squad'

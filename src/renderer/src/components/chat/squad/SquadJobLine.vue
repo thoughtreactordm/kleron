@@ -1,8 +1,7 @@
 <template>
-  <!-- Conversational Familiar job update (spec-familiar-conversational-feed CF1–CF7,
-       spec-familiar-polish-2 FP1): leads with Familiar prose at AgentMessage rhythm
-       and tucks status, space, branch, PR, steps, and job-chat link into a single
-       muted borderless receipt line underneath. -->
+  <!-- Conversational Familiar job update: it leads with Familiar prose at AgentMessage rhythm and
+       tucks status, space, branch, PR, steps, and job-chat link into a single muted borderless
+       receipt line underneath. -->
   <div
     v-if="familiar"
     :class="hideFamiliarAvatars ? 'group/msg' : 'group/msg flex items-start gap-3'"
@@ -56,7 +55,6 @@
       />
       <!-- eslint-enable vue/no-v-html, vuejs-accessibility/click-events-have-key-events, kleron-a11y/no-static-element-interactions -->
 
-      <!-- Understated working line while a job is in flight (FP1) -->
       <div
         v-else-if="line.event === 'started'"
         data-testid="squad-job-started"
@@ -71,7 +69,6 @@
         <span>{{ headline }}</span>
       </div>
 
-      <!-- Fallback conversational line when no markdown result is present -->
       <p
         v-else
         data-testid="squad-job-headline"
@@ -80,7 +77,6 @@
         {{ headline }}
       </p>
 
-      <!-- Ephemeral deterministic live activity one-liner while actively working (CF6, FP1) -->
       <div
         v-if="liveActivity"
         class="flex items-center gap-1.5 text-xs text-dimmed"
@@ -92,7 +88,6 @@
         <span>{{ liveActivity.text }}</span>
       </div>
 
-      <!-- Expandable failure digest for checks-failed (SH10, SH11) -->
       <UCollapsible
         v-if="failureDetail"
         v-model:open="detailOpen"
@@ -102,7 +97,7 @@
           color="neutral"
           variant="ghost"
           size="xs"
-          :trailing-icon="detailOpen ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'"
+          :trailing-icon="detailOpen ? 'i-tabler-chevron-up' : 'i-tabler-chevron-down'"
           class="max-w-full justify-start px-1 text-left text-xs text-muted"
           :ui="{ label: 'truncate' }"
         />
@@ -113,14 +108,12 @@
         </template>
       </UCollapsible>
 
-      <!-- Inline quick-reply action chips for open asks (CF5) -->
       <SquadAskQuickActions
         v-if="openAsks.length"
         :asks="openAsks"
         :line="line"
       />
 
-      <!-- Single muted, borderless inline receipt line (FP1) -->
       <div
         data-testid="squad-job-receipt"
         class="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-dimmed"
@@ -164,7 +157,7 @@
           >
             <span>{{ steps.length }} steps</span>
             <UIcon
-              :name="stepsOpen ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'"
+              :name="stepsOpen ? 'i-tabler-chevron-up' : 'i-tabler-chevron-down'"
               class="size-3"
             />
           </button>
@@ -182,7 +175,6 @@
         </template>
       </div>
 
-      <!-- Expanded lifecycle steps timeline -->
       <div
         v-if="steps && steps.length > 1 && stepsOpen"
         class="flex flex-col gap-0.5 text-xs text-dimmed"
@@ -197,7 +189,6 @@
         </div>
       </div>
 
-      <!-- Hover feedback bar + pinned reactions (CF7) -->
       <SquadFeedbackBar
         v-if="msg"
         :msg="msg"
@@ -206,7 +197,6 @@
     </div>
   </div>
 
-  <!-- Fallback when rendered without a Familiar context -->
   <div
     v-else
     class="ms-10 flex max-w-2xl flex-col gap-1 py-1"
@@ -252,10 +242,9 @@
 
 <script setup lang="ts">
 /**
- * A job update in a Familiar's thread (WS37-8, spec-familiar-conversational-feed
- * CF1, CF2, CF4, CF6, CF7): rendered in the Familiar's voice with its 40px
- * avatar, a borderless metadata strip, expandable lifecycle steps, and an
- * ephemeral deterministic live activity one-liner while actively working.
+ * A job update in a Familiar's thread, rendered in the Familiar's voice with its 40px avatar, a
+ * borderless metadata strip, expandable lifecycle steps, and an ephemeral deterministic live
+ * activity one-liner while actively working.
  */
 import { computed, ref, watch } from 'vue'
 import { matchingOpenAsksForLine } from '@shared/familiar/squadFeed'
@@ -315,14 +304,14 @@ watch(
 const openAsks = computed(() => matchingOpenAsksForLine(props.line, squadStatus.asks))
 
 const LOOK: Record<SquadJobLineEvent, { icon: string; badge: string }> = {
-  started: { icon: 'i-lucide-loader-circle', badge: 'Working' },
-  'in-review': { icon: 'i-lucide-git-pull-request', badge: 'In review' },
-  done: { icon: 'i-lucide-circle-check', badge: 'Done' },
-  stuck: { icon: 'i-lucide-octagon-alert', badge: 'Stuck' },
-  asked: { icon: 'i-lucide-circle-alert', badge: 'Waiting on you' },
-  steered: { icon: 'i-lucide-corner-down-right', badge: 'Steered' },
-  'taken-over': { icon: 'i-lucide-hand', badge: 'You took over' },
-  'checks-failed': { icon: 'i-lucide-rotate-ccw', badge: 'Checks failed' }
+  started: { icon: 'i-tabler-loader-2', badge: 'Working' },
+  'in-review': { icon: 'i-tabler-git-pull-request', badge: 'In review' },
+  done: { icon: 'i-tabler-circle-check', badge: 'Done' },
+  stuck: { icon: 'i-tabler-alert-octagon', badge: 'Stuck' },
+  asked: { icon: 'i-tabler-alert-circle', badge: 'Waiting on you' },
+  steered: { icon: 'i-tabler-corner-down-right', badge: 'Steered' },
+  'taken-over': { icon: 'i-tabler-hand-stop', badge: 'You took over' },
+  'checks-failed': { icon: 'i-tabler-rotate', badge: 'Checks failed' }
 }
 
 const isWorking = computed(() => {
@@ -340,11 +329,11 @@ const look = computed(() => {
   if (props.line.event === 'started' && !isWorking.value) {
     if (parkedJob.value) {
       return {
-        icon: 'i-lucide-pause',
+        icon: 'i-tabler-player-pause',
         badge: parkedJob.value.parkedBy === 'pause' ? 'Paused' : 'Parked'
       }
     }
-    return { icon: 'i-lucide-play', badge: 'Started' }
+    return { icon: 'i-tabler-player-play', badge: 'Started' }
   }
   return LOOK[props.line.event]
 })
@@ -411,14 +400,14 @@ const liveActivity = useFamiliarLiveActivity(
   () => isWorking.value
 )
 
-/** Conversational markdown reply for completed or in-review jobs (R30, FP1). */
+/** Conversational markdown reply for completed or in-review jobs. */
 const resultHtml = computed(() =>
   (props.line.event === 'done' || props.line.event === 'in-review') && props.line.note?.trim()
     ? renderMarkdown(props.line.note)
     : ''
 )
 
-/** Expandable failure digest for `checks-failed` lines (SH10, SH11). */
+/** Expandable failure digest for `checks-failed` lines. */
 const failureDetail = computed(() =>
   props.line.event === 'checks-failed' && props.line.detail?.trim() ? props.line.detail.trim() : ''
 )

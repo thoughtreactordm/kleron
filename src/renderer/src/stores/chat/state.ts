@@ -1,4 +1,4 @@
-// Per-conversation state, focus and the conversation list (WS47-6).
+// Per-conversation state, focus and the conversation list.
 
 import { useAgentConfig } from '@renderer/composables/useAgentConfig'
 import { ensureModelsForAgent as ensureAntigravityModelsForAgent } from '@renderer/composables/useAntigravityModels'
@@ -18,6 +18,7 @@ import type { ChatGroup, ConversationSummary } from '@shared/chatDb'
 import type { SpaceId } from '@shared/spaces'
 import type { AgentCommand, BackgroundTask, PermissionRequest } from '@shared/streamEvents'
 import { extractSkillSuggestions, type SkillSuggestion } from '../../utils/extractSkillSuggestions'
+import type { ChatPlacement } from '@shared/chatPlacement'
 import {
   DRAFT_KEY,
   isDraftKey,
@@ -48,11 +49,9 @@ export function createChatState() {
   const settingsStore = useSettingsStore()
 
   /**
-   * Critical-write failure handler (errorStrategy bucket 3). Chat persistence
-   * is a CRITICAL state write — a silently-dropped DB write loses the user's
-   * conversation. Log + normalize via `reportCritical`, then surface a toast so
-   * the user actually learns their message/session may not have been saved.
-   * Usable directly as a `.catch()` handler.
+   * Handles a failed critical chat write (errorStrategy bucket 3): logs via `reportCritical`, then
+   * toasts so the user learns the message or session may not have been saved. Usable directly as a
+   * `.catch()` handler.
    */
   function reportPersistFailure(context: string): (err: unknown) => void {
     return (err: unknown): void => {
@@ -76,7 +75,7 @@ export function createChatState() {
     spaceEpoch += 1
   }
   const droppedConvIds = reactive(new Set<string>())
-  // Routing lives a layer down so the stores below chat can ask it (WS47-6).
+  // Routing lives a layer down so the stores below chat can ask it.
   const routing = useChatRoutingStore()
   const {
     terminalOwner,
@@ -150,9 +149,8 @@ export function createChatState() {
   }
 
   /**
-   * Conversations in the Hub's own chat db (spec-hub). The Hub chat never takes
-   * a space's folder or worktree: it runs as it would with no project open,
-   * even while one is open behind the Hub.
+   * Conversations in the Hub's own chat db. The Hub chat never takes a space's folder or worktree:
+   * it runs as it would with no project open, even while one is open behind the Hub.
    */
   const hubConvIds = reactive(new Set<string>())
 
@@ -162,9 +160,8 @@ export function createChatState() {
   }
 
   /**
-   * The default working directory a new conversation pins to, resolved live from
-   * the current active repo / PM root per the `chat.defaultCwd` setting (WS19-14).
-   * Returns null only when no project is open.
+   * The default working directory a new conversation pins to, resolved live from the active repo
+   * or PM root per the `chat.defaultCwd` setting. Returns null only when no project is open.
    */
   function resolveDefaultCwd(): string | null {
     const pmRoot = useAppStore().currentProject?.path ?? null
@@ -183,10 +180,9 @@ export function createChatState() {
   }
 
   /**
-   * Retarget a conversation's pinned cwd from the composer. A running agent is
-   * never redirected — its PTY/worktree keeps its own cwd; this only changes
-   * where the *next* turn (or a not-yet-started conversation) runs. Persists for
-   * a real conversation; a draft's override is committed at `ensureConversation`.
+   * Retargets a conversation's pinned cwd from the composer. A running agent is never redirected:
+   * its PTY or worktree keeps its own cwd, and only the next turn uses the new one. A real
+   * conversation persists it; a draft's override is committed at `ensureConversation`.
    */
   function setConversationCwd(convId: string | null, cwd: string | null): void {
     const key = convId ?? DRAFT_KEY
@@ -212,6 +208,7 @@ export function createChatState() {
       softStopTerminal: null,
       stopCount: 0,
       lastSubmittedPrompt: '',
+      acceptedTurn: null,
       backgroundWaitTasks: [],
       messageQueue: [],
       queuePaused: false,
@@ -220,7 +217,7 @@ export function createChatState() {
       effort: sticky.effort,
       agentReportedConfig: null,
       fafoMode: false,
-      freshMode: settingsStore.get('chat.freshMode') as boolean,
+      placement: null,
       draft: '',
       promptHistory: [],
       promptHistoryIndex: -1,
@@ -268,7 +265,7 @@ export function createChatState() {
   function setDraftFor(convId: string | null, text: string): void {
     ensureViewState(convId).draft = text
   }
-  /** This conversation's composer pins; they live in its contextCards tray (SK10). */
+  /** This conversation's composer pins, which live in its contextCards tray. */
   function pinnedCardsFor(convId: string | null): ContextCard[] {
     return useContextCardsStore().cardsFor(convId)
   }
@@ -289,12 +286,9 @@ export function createChatState() {
     return convStates.get(keyFor(convId)) ?? convStates.get(DRAFT_KEY)!
   }
 
-  // ── UI focus (decoupled from stream/session state) ──────────────────────
-  // The Hub chat and each live space's chats keep their own focus (spec-hub,
-  // WS35-11). Only one of them is on screen, and going Hub ↔ space or space ↔
-  // space must find each one where it was left, so focus reads and writes
-  // follow `atHub` and the shown space. Each space also keeps its own list of
-  // conversation summaries (its chat.db's).
+  // The Hub chat and each live space's chats keep their own focus, so going Hub to space or space
+  // to space finds each one where it was left. Focus reads and writes follow `atHub` and the shown
+  // space. Each space also keeps its own conversation summaries, from its chat.db.
   const _hubConvId = ref<string | null>(null)
   const spaceSlotsByChat = spaceSlots(() => ({
     focus: null as string | null,
@@ -348,8 +342,8 @@ export function createChatState() {
   }
 
   /**
-   * A space's chats with a turn in flight, for the busy-space prompt (H25) and
-   * the space peek (H7), with what each is doing now (`turnStep`).
+   * A space's chats with a turn in flight, for the busy-space prompt and the space peek, with what
+   * each is doing now (`turnStep`).
    */
   function runningTurnsIn(spaceId: SpaceId): { id: string; title: string; step: string }[] {
     const turns: { id: string; title: string; step: string }[] = []
@@ -383,11 +377,9 @@ export function createChatState() {
   })
 
   /**
-   * Focus-authority setter used by the active-panel watcher. Persists
-   * `chat.lastConversationId` so a subsequent restore seeds the chat zone
-   * from the last-focused conversation. Does not hydrate — the bound panel
-   * already owns that conversation's view. Panels live in the space, so this
-   * sets the space's focus even while the Hub is up.
+   * Focus setter used by the active-panel watcher: persists `chat.lastConversationId` for restore
+   * and does not hydrate, since the bound panel owns that view. Sets the space's focus even while
+   * the Hub is up.
    */
   function setCurrentConversation(convId: string): void {
     if (convId === _spaceConvId.value) return
@@ -396,10 +388,9 @@ export function createChatState() {
     persistLastConversationId(convId)
   }
 
-  // ── Foreground projections of the focused conversation's state ──────────
-  // These preserve the historic public API (`chatStore.messages`,
-  // `chatStore.chatSession`, …) so views/components need no changes; each is a
-  // writable view over `readState(currentConversationId)`.
+  // Foreground projections of the focused conversation's state. They keep the public API
+  // (`chatStore.messages`, `chatStore.chatSession`) so views need no changes; each is a writable
+  // view over `readState(currentConversationId)`.
   const messages = computed<ChatMessage[]>({
     get: () => readState(_currentConvId.value).messages,
     set: (v) => {
@@ -432,10 +423,9 @@ export function createChatState() {
   })
 
   /**
-   * Monotonic counter bumped whenever message content changes in a way that
-   * affects scroll height. The Chat view watches this instead of deep-watching
-   * the entire messages array, avoiding expensive recursive diffs on every
-   * render cycle.
+   * Bumped whenever message content changes in a way that affects scroll height. The Chat view
+   * watches this instead of deep-watching `messages`, which would mean expensive recursive diffs
+   * on every render.
    */
   const scrollGeneration = ref(0)
   function notifyScroll(): void {
@@ -454,7 +444,6 @@ export function createChatState() {
   function hasPersistentStream(convId: string): boolean {
     return persistentStreamConvIds.has(convId)
   }
-  /** Record that a persistent stream session is running for this conversation. */
   function markPersistentStream(convId: string): void {
     persistentStreamConvIds.add(convId)
   }
@@ -462,14 +451,12 @@ export function createChatState() {
     persistentStreamConvIds.delete(convId)
   }
 
-  // ── Retry-replay state (D2) ──────────────────────────────────────────
   const replaying = ref(false)
   /** Terminal ID of the session being replayed — its content and usage events are suppressed. */
   const replayTerminal = ref<string | null>(null)
   /** True while replaying prior user turns into a fresh CLI session during retry. */
   const isReplayingHistory = computed(() => replaying.value)
 
-  /** Start suppressing `terminalId`'s content and usage events while history replays. */
   function beginReplay(terminalId: string): void {
     replaying.value = true
     replayTerminal.value = terminalId
@@ -478,65 +465,39 @@ export function createChatState() {
     replaying.value = false
     replayTerminal.value = null
   }
-  /** True when `terminalId` is the session currently replaying history. */
   function isReplayTerminal(terminalId: string): boolean {
     return replaying.value && terminalId === replayTerminal.value
   }
 
-  // ── Permission requests (can_use_tool control protocol) ────────────────
-  //
-  // When a Claude stream session is launched with `--permission-prompt-tool
-  // stdio`, the CLI emits a `can_use_tool` control_request per gated tool —
-  // including AskUserQuestion and ExitPlanMode. The parser forwards these as
-  // `agent:permission-request` events; we hold the pending ones per conversation
-  // and answer via `claudeStreamRespondToPermission`. The CLI blocks the turn
-  // until answered, so generic gated tools may queue. Interactive cards
-  // (AskUserQuestion / ExitPlanMode) are capped at one live card — a second
-  // is refused in-band so question pile-up cannot block the thread.
+  // Claude stream sessions run with `--permission-prompt-tool stdio`, so the CLI blocks each gated
+  // tool until `claudeStreamRespondToPermission` answers it. Interactive cards allow one live
+  // card; a second is refused in-band so a pile-up cannot block the thread.
   const pendingPermissions = reactive(new Map<string, PermissionRequest[]>())
 
-  /** Pending permission requests for the focused conversation (for the UI). */
   const focusedPermissions = computed<PermissionRequest[]>(
     () => pendingPermissions.get(keyFor(_currentConvId.value)) ?? []
   )
 
-  // ── Agent task list (TaskCreate / TaskUpdate tool tracking) ─────────────
-  //
-  // The agent's task-tracking tools are regular (non-gated) calls that arrive
-  // via the normal tool-use event stream — not the can_use_tool control
-  // protocol. We mirror the permission-queue shape: the task list is held per
-  // OWNING conversation (so N conversations track independently) and the focused
-  // view drives a live checklist above the composer. The list is built
-  // incrementally — TaskCreate appends, TaskUpdate mutates one task by id. The
-  // CLI numbers tasks sequentially in creation order, so the Nth create is id
-  // "N"; we derive the same id from the current list length, which keeps us in
-  // sync without needing the tool result (Claude tool results aren't emitted as
-  // events). Append-only within a live session; lost on reattach (in-memory).
+  // Held per owning conversation. TaskCreate appends and TaskUpdate mutates by id. The CLI numbers
+  // tasks in creation order, so the Nth create is id "N", derived from list length since tool
+  // results are not emitted as events. In-memory: lost on reattach.
   const conversationTasks = reactive(new Map<string, AgentTask[]>())
 
-  /** Task list for the focused conversation (for the checklist UI). */
   const focusedTasks = computed<AgentTask[]>(
     () => conversationTasks.get(keyFor(_currentConvId.value)) ?? []
   )
 
-  // ── Per-conversation accessors (multi-instance panels) ──────────────────
-  // These bypass the foreground focus pointer so each Chat panel can read
-  // and mutate state for its bound conversation independently.
+  // These bypass the focus pointer so each Chat panel reads and mutates its bound conversation's
+  // state independently.
 
   function getMessagesFor(convId: string | null): ChatMessage[] {
     return readState(convId).messages
   }
 
   /**
-   * Id of the last agent message in a conversation (WS20-8, Tier 1.4).
-   * Focused-projection accessor per convention. AgentMessage renders a
-   * per-message "is this the last reply" affordance; deriving the id here with
-   * a single backward scan — which early-returns at the tail where the final
-   * reply almost always sits — replaces each of the m mounted agent components
-   * filtering + allocating over all n messages (O(n·m)) with an O(1) id compare
-   * per component. Reads the messages array, so it re-runs only when a message
-   * is added/removed/hydrated, never on streamed token deltas (which mutate
-   * `parts`, not the array).
+   * Id of the last agent message, found by a backward scan that exits at the tail. Each mounted
+   * AgentMessage compares this id in O(1) instead of filtering the whole list. Re-runs only on
+   * add, remove or hydrate, never on streamed deltas.
    */
   function lastAgentMessageIdFor(convId: string | null): string | null {
     const msgs = readState(convId).messages
@@ -547,10 +508,9 @@ export function createChatState() {
   }
 
   /**
-   * The agent message Retry applies to: the last reply, but only while it is
-   * the tail turn. A user message after it (a cancelled prompt whose empty
-   * bubble was removed) means Retry would remove that earlier reply and its
-   * prompt instead of the cancelled turn, so no reply offers it.
+   * The reply Retry applies to: the last agent message, only while it is the tail turn. A user
+   * message after it (a cancelled prompt whose empty bubble was removed) would make Retry remove
+   * that earlier reply and its prompt, so no reply offers Retry then.
    */
   function retryTargetIdFor(convId: string | null): string | null {
     const msgs = readState(convId).messages
@@ -588,6 +548,7 @@ export function createChatState() {
     const s = readState(convId)
     return s.activeTerminalId !== null || s.streamingTurnTerminalId !== null
   }
+  routing.setTurnCheck(isStreamingFor)
 
   // Diagnostics context for long-task reports: sampled only when a report is
   // flushed, never per render.
@@ -596,7 +557,7 @@ export function createChatState() {
     for (const s of convStates.values()) {
       if (s.activeTerminalId !== null || s.streamingTurnTerminalId !== null) streaming++
     }
-    // Size of the focused thread and its draft, for attributing typing lag (WS25-18).
+    // Size of the focused thread and its draft, for attributing typing lag.
     const focused = convStates.get(keyFor(currentConversationId.value))
     return {
       streaming,
@@ -607,11 +568,9 @@ export function createChatState() {
   })
 
   /**
-   * Whether a cold DB hydrate is in flight for THIS conversation (WS20-3).
-   * Focused-projection convention: keyed per conversation, never global, so a
-   * background panel's load can't paint loading chrome on a foreground thread.
-   * Always false for the draft thread and for already-hydrated conversations
-   * (the hydrated short-circuit means the flag never turns on for them).
+   * Whether a cold DB hydrate is in flight for this conversation. Keyed per conversation, never
+   * global, so a background load can't paint loading chrome on the foreground thread. Always false
+   * for the draft and for hydrated conversations.
    */
   function isHydratingFor(convId: string | null): boolean {
     if (!convId) return false
@@ -620,6 +579,10 @@ export function createChatState() {
 
   function getChatSessionFor(convId: string | null): ChatSession {
     return readState(convId).chatSession
+  }
+
+  function placementFor(convId: string | null): ChatPlacement | null {
+    return readState(convId).placement
   }
 
   function getPermissionsFor(convId: string | null): PermissionRequest[] {
@@ -639,12 +602,9 @@ export function createChatState() {
   }
 
   /**
-   * Terminal id whose usage snapshot represents this conversation — the key the
-   * HUD reads from the usage store. Prefers the conversation's live terminal so
-   * a one-shot (non-stream) run is covered, and otherwise falls back to the
-   * conversation's own stream terminal, which is where a persistent session's
-   * snapshot lives between turns. Never consults the focus pointer: N chat
-   * panels are mounted at once and each must report its OWN thread's usage.
+   * Terminal id whose usage snapshot the HUD reads for this conversation. Prefers the live
+   * terminal (so one-shot runs count), else the stream terminal where a persistent session keeps
+   * its snapshot between turns. Never uses focus, since each mounted chat reports its own usage.
    */
   function usageTerminalIdFor(convId: string | null): string | null {
     const s = readState(convId)
@@ -660,10 +620,9 @@ export function createChatState() {
   }
 
   /**
-   * Conversation ids with a pending permission/question — threads that need the
-   * user's input. Drives the global attention surface (AgentsPanel run cards /
-   * header) so a background request can be found and focused even when its panel
-   * isn't mounted. Excludes the ephemeral draft thread.
+   * Conversation ids with a pending permission or question. Drives the global attention surface,
+   * so a background request can be found and focused even when its panel isn't mounted. Excludes
+   * the ephemeral draft thread.
    */
   const conversationsNeedingInput = computed<string[]>(() => {
     const ids: string[] = []
@@ -688,7 +647,6 @@ export function createChatState() {
     notifyScroll()
   }
 
-  // ── Slash commands (persists across ChatPanel remounts) ─────────────────
   const slashCommands = ref<SlashCommand[]>([])
 
   async function loadSlashCommands(): Promise<void> {
@@ -701,11 +659,9 @@ export function createChatState() {
     }
   }
 
-  // ── Skill suggestions (persists until next user message) ────────────────
-  //
-  // Keyed by conversation, not held as one global list: N chat panels are
-  // mounted at once, so a suggestion mined from Claude's reply in one thread
-  // must not appear under the composer of the GPT thread next to it.
+  // Skill suggestions persist until the next user message and are keyed by conversation, not held
+  // globally: a suggestion from one thread must not appear under the composer of another mounted
+  // thread.
   const skillSuggestionsByConv = reactive(new Map<string, SkillSuggestion[]>())
   let _preserveSkillSuggestions = false
 
@@ -731,15 +687,14 @@ export function createChatState() {
     _preserveSkillSuggestions = value
   }
 
-  // ── Sidebar state (persists across ChatPanel remounts) ─────────────────
   const sidebarOpen = ref(false)
   /** The shown space's chats: its project's db (none shown → empty). */
   const conversations = spaceSlotsByChat.field('conversations')
-  /** The Hub chat's own list (spec-hub), kept whether or not a space is open. */
+  /** The Hub chat's own list, kept whether or not a space is open. */
   const hubConversations = ref<ConversationSummary[]>([])
-  /** The shown space's chat groups (WS57-1). */
+  /** The shown space's chat groups. */
   const chatGroups = spaceSlotsByChat.field('groups')
-  /** The Hub chat's own groups (WS57-1). */
+  /** The Hub chat's own groups. */
   const hubChatGroups = ref<ChatGroup[]>([])
   const conversationsLoading = ref(false)
 
@@ -854,6 +809,7 @@ export function createChatState() {
     isStreamingFor,
     isHydratingFor,
     getChatSessionFor,
+    placementFor,
     getPermissionsFor,
     getTasksFor,
     getWaitingTasksFor,

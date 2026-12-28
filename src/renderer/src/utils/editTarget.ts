@@ -1,7 +1,6 @@
 /**
- * Focus + selection captured before a menu takes focus, so an edit command
- * picked from it (WS12-1 context menu, WS12-2 Edit menu) can be run against
- * the element the user was actually working in.
+ * Captures focus and selection before a menu takes focus, so an edit command picked from a context
+ * menu or the Edit menu runs against the element the user was working in.
  */
 export interface EditTarget {
   focused: HTMLElement | null
@@ -17,7 +16,6 @@ export function captureEditTarget(): EditTarget {
   }
 }
 
-/** Put focus and the captured selection back so edit commands hit the right element. */
 export function restoreEditTarget({ focused, range }: EditTarget): void {
   if (focused && focused !== document.body) focused.focus({ preventScroll: true })
   // Text fields keep their own selection across blur; only DOM ranges need it.

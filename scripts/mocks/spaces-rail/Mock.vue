@@ -1,6 +1,5 @@
 <template>
   <div class="flex min-h-screen flex-col gap-4 p-4">
-    <!-- Top control bar -->
     <header
       class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-default bg-default px-4 py-3"
     >
@@ -23,7 +22,6 @@
       </div>
 
       <div class="flex flex-wrap items-center gap-2">
-        <!-- Chip state preset (Option 3 inspection) -->
         <div class="flex items-center gap-1 rounded-lg border border-default bg-elevated/60 p-0.5">
           <UButton
             v-for="preset in CHIP_PRESETS"
@@ -36,7 +34,7 @@
           />
         </div>
 
-        <!-- Logo size comparison inside fixed 35.2px TopMenu height -->
+        <!-- Logo sizes compared inside the fixed 35.2px TopMenu height. -->
         <div class="flex items-center gap-1 rounded-lg border border-default bg-elevated/60 p-0.5">
           <span class="px-1.5 text-xs text-muted">Logo</span>
           <UButton
@@ -52,7 +50,7 @@
 
         <UButton
           :label="logoDrop ? 'Logo: origin-top scale (32→24px)' : 'Logo: static'"
-          icon="i-lucide-arrow-down-to-line"
+          icon="i-tabler-arrow-bar-to-down"
           size="xs"
           :color="logoDrop ? 'primary' : 'neutral'"
           :variant="logoDrop ? 'soft' : 'outline'"
@@ -61,7 +59,7 @@
 
         <UButton
           :label="logoSlideOnHide ? 'Hide: slide left to x=26' : 'Hide: stay centered'"
-          icon="i-lucide-arrow-left-to-line"
+          icon="i-tabler-arrow-bar-to-left"
           size="xs"
           :color="logoSlideOnHide ? 'primary' : 'neutral'"
           :variant="logoSlideOnHide ? 'soft' : 'outline'"
@@ -70,7 +68,7 @@
 
         <UButton
           :label="logoAlignment === 'aligned' ? 'Logo: aligned to rail' : 'Logo: current (x=26px)'"
-          icon="i-lucide-align-horizontal-distribute-center"
+          icon="i-tabler-layout-distribute-horizontal"
           size="xs"
           :color="logoAlignment === 'aligned' ? 'primary' : 'neutral'"
           :variant="logoAlignment === 'aligned' ? 'soft' : 'outline'"
@@ -79,7 +77,7 @@
 
         <UButton
           :label="showDockviewRail ? 'Dockview rail: 38px' : 'Dockview rail: off'"
-          icon="i-lucide-panel-left"
+          icon="i-tabler-layout-sidebar"
           size="xs"
           :color="showDockviewRail ? 'primary' : 'neutral'"
           :variant="showDockviewRail ? 'soft' : 'outline'"
@@ -88,7 +86,7 @@
 
         <UButton
           label="Peek geometry"
-          icon="i-lucide-message-square-more"
+          icon="i-tabler-message-dots"
           size="xs"
           :color="previewPeek ? 'primary' : 'neutral'"
           :variant="previewPeek ? 'soft' : 'outline'"
@@ -97,7 +95,7 @@
 
         <UButton
           label="Guides"
-          icon="i-lucide-ruler"
+          icon="i-tabler-ruler"
           size="xs"
           :color="showGuides ? 'primary' : 'neutral'"
           :variant="showGuides ? 'soft' : 'outline'"
@@ -106,7 +104,7 @@
 
         <UButton
           :label="mode === 'dark' ? 'Dark' : 'Light'"
-          :icon="mode === 'dark' ? 'i-lucide-moon' : 'i-lucide-sun'"
+          :icon="mode === 'dark' ? 'i-tabler-moon' : 'i-tabler-sun'"
           size="xs"
           color="neutral"
           variant="outline"
@@ -115,7 +113,6 @@
       </div>
     </header>
 
-    <!-- 4-way side-by-side comparison grid -->
     <main class="grid flex-1 grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
       <RailColumn
         v-for="variant in RAIL_VARIANTS"

@@ -1,4 +1,4 @@
-// =============================================================================
+// TrackerService: pull-only sync from external trackers. Electron-free.
 import { recordDiagnostic } from '../../diagnostics/record'
 import { serializeError } from '@shared/diagnostics'
 import type { Workstream } from '../../../shared/kanban'

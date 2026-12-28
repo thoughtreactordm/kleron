@@ -1,39 +1,14 @@
-// =============================================================================
-// widgetSdk — the `window.kleron` bridge injected into external widgets.
-// =============================================================================
-// Served at `kleron-widget://<id>/__kleron.js`. This is a *different JS world*
-// from the renderer's preload `window.kleron` (which owns `{ preview }`) — the
-// widget never receives Node, the app preload, or `window.kleron.preview`.
+// The `window.kleron` bridge served to external widgets at `kleron-widget://<id>/__kleron.js`. It is
+// a different JS world from the renderer's preload `window.kleron`: a widget never receives Node, the
+// app preload or `window.kleron.preview`.
 //
-// The widget id and the renderer's origin are injected at serve time so the SDK
-// can post to the parent with an explicit targetOrigin (never '*'). Everything
-// the widget runs executes inside the sandboxed iframe on its own
-// `kleron-widget://<id>` origin.
+// The widget id and the renderer's origin are injected at serve time so the SDK posts to the parent
+// with an explicit targetOrigin, never '*'. Inbound messages are accepted only from the parent window
+// itself (`e.source === parent`), with the origin it posts from (inboundOrigin).
 //
-// Inbound messages are accepted only from the parent window itself
-// (`e.source === parent`) with the origin it posts from (inboundOrigin): the
-// renderer's origin in dev, the opaque "null" in the built `file://` app.
-//
-// Theming: the host answers `widget:ready` with `host:theme` (WidgetTheme) and
-// re-sends it on every theme change. The SDK writes its vars onto `<html>` and
-// sets `color-scheme` plus a `dark`/`light` class, so plain CSS can use
-// `var(--ui-bg)` and Tailwind's `dark:` variant works. The colour mode is also
-// injected at serve time: an iframe whose `color-scheme` differs from the
+// The colour mode is injected at serve time too: an iframe whose `color-scheme` differs from the
 // app's paints an opaque canvas, which would flash before the theme arrives.
-//
-// apiVersion 2 (W8) adds members a v1 widget never sees: `model.*`, `select`,
-// `panel.params`/`panel.onParams` and `space`. The host pushes `host:space`,
-// `host:params` and `host:model-change`; the v1 SDK has no handler for them.
-//
-// Dev mode (`widgets.devMode`, WS3-21): main reads every widget frame's console
-// (widgetDevLog.ts), uncaught errors and unhandled rejections included, for
-// `kleron_widget_logs`. Chromium prints objects as `[object Object]`, so in dev
-// mode the SDK formats console arguments as JSON first, and `kleron.log` writes
-// to the console. Outside dev mode `kleron.log` is a no-op and the console is
-// left alone.
-// =============================================================================
 
-/** Generate the SDK JS for a given widget id and the renderer's origin. */
 export function widgetSdkSource(
   id: string,
   parentOrigin: string,
@@ -170,20 +145,18 @@ ${v2}${v3}${dev}
 }
 
 /**
- * The `origin` the host's messages arrive with. A renderer loaded from
- * `file://` (the built app) posts with the opaque origin, serialised "null";
- * every other parent posts with its own origin. Opaque origins all look alike,
- * so the SDK also requires `e.source === parent` (see the message listener).
+ * A renderer loaded from a file: URL posts with the opaque origin, serialised "null"; every other
+ * parent posts with its own origin. Opaque origins look alike, so the SDK also requires `e.source
+ * === parent`.
  */
 export function inboundOrigin(parentOrigin: string): string {
   return parentOrigin === 'file://' ? 'null' : parentOrigin
 }
 
 /**
- * The apiVersion 2 members, spliced in after the v1 `kleron` object. Model
- * calls go through `request` and main checks each type id against the
- * manifest. `subscribe` keeps one host subscription per type however many
- * callbacks share it, and drops it with the last one.
+ * Model calls go through `request`, and main checks each type id against the manifest. `subscribe`
+ * keeps one host subscription per type however many callbacks share it, dropping it with the last
+ * callback.
  */
 const V2_MEMBERS = `
   var modelListeners = Object.create(null);
@@ -244,10 +217,9 @@ const V2_MEMBERS = `
 `
 
 /**
- * The apiVersion 3 members (WS55-2, WS55-3, WS55-6), spliced in after the v2
- * `kleron` object. Usage snapshots, interactive chat drafts, bounded read-only
- * delegate jobs, and companion backend JSON-RPC calls/events go through the
- * main dispatcher and host bridge.
+ * The apiVersion 3 members, spliced in after the v2 object. Usage snapshots, interactive chat
+ * drafts, bounded read-only delegate jobs, and companion backend JSON-RPC calls and events go
+ * through the main dispatcher and host bridge.
  */
 const V3_MEMBERS = `
   var DELEGATE_AWAIT_TIMEOUT_MS = 135000;

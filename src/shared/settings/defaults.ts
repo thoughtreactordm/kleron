@@ -1,7 +1,3 @@
-// ---------------------------------------------------------------------------
-// Shared Settings Defaults — the authoritative default value for every key
-// ---------------------------------------------------------------------------
-
 import { DEFAULT_ARTIFACT_NETWORK_ALLOWLIST } from '../artifacts'
 import { DEFAULT_DELEGATE_COMMAND_ALLOWLIST } from '../delegate/commandAllowlist'
 import { DEFAULT_ROUTING_PROFILE_ID, defaultRoutingProfiles } from '../delegate/route'
@@ -29,31 +25,24 @@ export function stepUiScale(current: number, direction: 'in' | 'out'): number {
 }
 
 export const SETTINGS_DEFAULTS: SettingsSchema = {
-  // Startup
   'startup.reopenLastProject': true,
 
-  // Onboarding
   'onboarding.completed': false,
   'onboarding.tourShown': false,
 
-  // Experience mode
   'experience.mode': 'unset',
 
-  // General
   'general.skipDeleteConfirm': false,
   'general.confirmBeforeCheckout': true,
   'general.minimalTopMenu': false,
 
-  // Diagnostics
   'diagnostics.mode': 'auto',
   'diagnostics.consoleTee': true,
 
-  // Bug reporting
   'bugReport.repo': 'thoughtreactordm/kleron',
   'bugReport.localRepoPath': '',
   'bugReport.showToastAction': true,
 
-  // Editor
   'editor.fontFamily': 'Menlo, Courier New, monospace',
   'editor.fontSize': 14,
   'editor.syntaxPalette': 'ember',
@@ -98,7 +87,6 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'editor.lsp.syncDelay': 250,
   'editor.lsp.disabled': [],
 
-  // Terminal
   'terminal.fontFamily': 'Menlo, Courier New, monospace',
   'terminal.fontSize': 14,
   'terminal.defaultShell': 'auto',
@@ -112,43 +100,49 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'terminal.gpuAcceleration': false,
   'terminal.defaultCwd': 'activeRepo',
 
-  // Appearance
   'appearance.colorMode': 'dark',
   'theme.name': DEFAULT_THEME_ID,
+  'theme.activeCustomId': null,
   'theme.colorSource': 'kleron',
   'theme.systemAccent': false,
   'theme.darkSurface': 'default',
   'theme.overrides': {},
+  'theme.customCssEnabled': false,
+  'theme.customCss': '',
   'appearance.terminalAnsiPalette': 'default',
-  'appearance.uiScale': 1.0, // one of UI_SCALE_STEPS
+  'appearance.uiScale': 1.0,
+  // All off is the flat look Kleron ships with by default.
+  'appearance.polish.depth': false,
+  'appearance.polish.sheen': false,
+  'appearance.polish.glass': false,
+  'appearance.polish.glassCanvas': true,
+  'appearance.polish.glassCanvasOpacity': 70,
+  'appearance.hubBackdrop': 'halftone',
 
-  // Explorer
   'explorer.hideIgnoredFiles': false,
   'explorer.search.maxResults': 2000,
   'explorer.deleteUndoSeconds': 8,
 
-  // Preview
   'preview.captureScreenshots': false,
   'preview.autoStartOnProjectOpen': false,
   'preview.defaultCwd': 'activeRepo',
   'preview.defaultZoom': 1,
+  'browser.insightsDefaultDock': 'bottom',
+  'browser.maxWarmTabs': 4,
+  'browser.microRecordingFps': 10,
+  'browser.microRecordingMaxSeconds': 10,
 
-  // Context Cards
   'contextCards.maxPinned': 5,
   'contextCards.autoDismissOnSend': true,
 
-  // Media Panel (rich controls — WS9-8)
   'media.waveformResolution': 96,
   'media.defaultPlaybackSpeed': 1,
 
-  // History Panel (commit graph — WS19-17)
   'git.history.scope': 'all',
   'git.history.maxCommits': 500,
 
-  // Shortcuts
   shortcuts: {},
 
-  // Layout
   'hub.columnExpanded': true,
   'hub.rightColumnExpanded': true,
   'hub.stripOpen': false,
@@ -163,9 +157,10 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
     { x: number; y: number; width: number; height: number }
   >,
   'layout.allowEditorMode': true,
+  'workspace.chatToEditKeepChat': false,
+  'workspace.editToChatFocusLatest': true,
   'layout.edgeAutoHide': false,
 
-  // Panels — availability
   'panels.enabled.editor': true,
   'panels.enabled.terminal': true,
   'panels.enabled.git': true,
@@ -176,7 +171,6 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'panels.enabled.wellbeing': true,
   'panels.enabled.widget': true,
 
-  // Workspaces
   'workspaces.enabled': true,
 
   // Chat — fallback model when no composer selection is saved. If its CLI is
@@ -184,16 +178,22 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   // composer picker) select an available installed provider instead.
   'chat.defaultModel': 'claude-sonnet',
   'chat.defaultCwd': 'activeRepo',
-  'chat.freshMode': false,
   'chat.autoTitleRemote': true,
   'chat.hud.providerUsage': true,
   'chat.hud.bottomBarUsage': true,
+  'chat.compaction.driftWarningCount': 3,
+  'chat.compaction.httpEnabled': true,
+  'chat.compaction.httpTriggerRatio': 0.78,
+  'chat.compaction.httpKeepToolTurns': 4,
   'usage.readLogin.claude': true,
   'usage.readLogin.codex': true,
   'usage.readLogin.antigravity': true,
   'chat.maxConversations': 50,
   'chat.messageWindowSize': 50,
-  'chat.warnOnAgentSwitch': true,
+  'chat.handoff.enabled': true,
+  'chat.handoff.mode': 'auto',
+  'chat.handoff.verbatimTokenBudget': 40000,
+  'chat.handoff.keepRecentTurns': 4,
   'chat.claudeStreamInput': true,
   'chat.claudeStreamReplies': true,
   'chat.claudeSessionIdleTimeoutMinutes': 30,
@@ -217,19 +217,18 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'chat.rolodex.marks.image': 'off',
   'chat.allowMultipleChats': true,
   'chat.showGroupIconOnTabs': true,
+  'chat.showSpinOffActions': true,
   'chat.allowFafo': true,
   'chat.showEffortPicker': true,
   'chat.effortCeiling': 'unlimited',
   'chat.allowAutoPermission': true,
 
-  // Chat — Artifacts
   'artifacts.enabled': true,
   'artifacts.networkAllowlist': [...DEFAULT_ARTIFACT_NETWORK_ALLOWLIST],
   'artifacts.refineExecutor': 'local-agent',
   'artifacts.refineAgent': '',
   'artifacts.codexCloudEnvId': '',
 
-  // Chat — Speech (TTS/STT)
   'chat.speech.enabled': false,
   'chat.speech.tts.enabled': false,
   'chat.speech.tts.provider': 'piper',
@@ -242,7 +241,6 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'chat.speech.stt.binaryPath': '',
   'chat.speech.stt.modelPath': '',
 
-  // Agents — Kleron MCP bridge
   'agents.mcp.enabled': true,
   'agents.mcp.interactionTimeoutMinutes': 30,
   'agents.mcp.interactionAckSeconds': 45,
@@ -250,6 +248,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'agents.mcp.alwaysAllow': [],
   'agents.planFlow.enabled': true,
   'agents.showBackgroundTasks': true,
+  'agents.memoryLimit': 'auto',
   'agents.tableColumns': {},
   'agents.httpAgentic.temperature': 0.3,
   'agents.delegator.enabled': false,
@@ -272,12 +271,10 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'agents.preview.allowEvaluate': false,
   'agents.preview.allowInput': false,
 
-  // Agents — Codex
   'chat.codexMultiTurn': true,
   'chat.codexSandbox': false,
   'chat.cursorSandbox': false,
 
-  // Project Management — Kanban
   'kanban.enabled': true,
   'kanban.autoInitBoard': false,
   'kanban.showTriageSection': true,
@@ -295,10 +292,10 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'kanban.inspectorBodySplitSize': 66,
   'kanban.suggestChecks': true,
   'kanban.checksSuggestionDismissed': [],
+  'kanban.blockShellChecks': true,
   'kanban.defaultBoardStorage': 'exclude',
   'kanban.localBoardBannerDismissed': [],
 
-  // Prose panel
   'prose.rails.navigator': true,
   'prose.rails.toc': true,
   'prose.openIn': 'prose',
@@ -307,7 +304,6 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'prose.navigator.showAssets': false,
   'prose.ai.enabled': true,
 
-  // Project Management — Wiki
   'wiki.enabled': true,
   'wiki.autoCreateVault': false,
   'wiki.kickoffLinkExpansionLimit': 8192,
@@ -316,7 +312,6 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'wiki.showMeta': false,
   'wiki.showBacklinks': true,
 
-  // Project Management — Workstreams
   'workstreams.enabled': false,
   'workstreams.typeName': 'Workstream',
   'workstreams.typeInitial': '',
@@ -325,7 +320,6 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'workstreams.allowProjectOverride': true,
   'workstreams.streamsCollapsed': [],
 
-  // Project Management — External Trackers
   'trackers.enabled': true,
   'trackers.jira.baseUrl': '',
   'trackers.jira.authMode': 'cloud',
@@ -334,20 +328,16 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'trackers.github.token': '',
   'trackers.linear.apiKey': '',
 
-  // Project Management — Archive (.arch/ soft-delete)
   'archive.wiki': true,
   'archive.kanban': true,
 
-  // Dependencies / feature gating
   'dependencies.gatingEnabled': true,
 
-  // Model picker preferences
   'models.favorites': [],
   'models.recent': [],
   'models.brandOrder': [],
   'models.hiddenBrands': [],
 
-  // AI / Local Models
   'ollama.baseUrl': 'http://localhost:11434',
   'ollama.model': 'gemma3:4b',
   'ollama.models': {},
@@ -355,7 +345,6 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'ollama.keepAlive': 'default',
   'ollama.modelProfiles': {},
 
-  // Remote HTTP-agentic providers
   'openrouter.apiKey': '',
   'anthropic.apiKey': '',
   'openrouter.baseUrl': 'https://openrouter.ai/api/v1',
@@ -377,12 +366,10 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'muse.idleTimeoutMinutes': 30,
   'secrets.allowPlaintextFallback': false,
 
-  // Decision service
   'decision.transports': ['vercel-gateway', 'typesafe', 'openrouter'],
   'decision.model': 'jev-latest',
   'decision.timeoutMs': 1500,
 
-  // Wellbeing
   'wellbeing.enabled': false,
   'wellbeing.hydration.enabled': false,
   'wellbeing.hydration.intervalMinutes': 30,
@@ -398,7 +385,6 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'wellbeing.extremeUsage.brutalMode': false,
   'wellbeing.dynamicTimers': {},
 
-  // Notifications
   'notifications.toastPosition': 'bottom-right',
   'notifications.os.enabled': true,
   'notifications.os.when': 'unfocused',
@@ -418,16 +404,13 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'notifications.ntfy.topic': '',
   'notifications.ntfy.token': '',
 
-  // Insights
   'insights.defaultTab': 'console',
 
-  // Widgets
   'widgets.enabled': {},
   'widgets.devMode': false,
   'widgets.allowBackends': true,
   'widgets.delegateMaxTier': 'cheap',
 
-  // Familiar
   'familiar.enabled': false,
   'familiar.squad.maxDomains': 10,
   'familiar.squad.maxConcurrent': 2,
@@ -441,7 +424,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'familiar.squad.defaultAgent': 'claude-sonnet',
   'familiar.squad.defaultEffort': 'medium',
   'familiar.squad.smartRouting': true,
-  // U32: only "needs you" pings unless you switch the rest on.
+  // Only "needs you" pings unless you switch the rest on.
   'familiar.notify.needsYou': true,
   'familiar.notify.brief': false,
   'familiar.notify.done': false,

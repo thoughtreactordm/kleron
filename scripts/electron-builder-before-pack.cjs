@@ -5,7 +5,12 @@ const path = require('path')
 const PROJECT_DIR = path.join(__dirname, '..')
 
 function verifyBuildOutputFresh() {
-  const requiredOutputs = ['main/index.js', 'preload/index.js', 'renderer/index.html']
+  const requiredOutputs = [
+    'main/index.js',
+    'preload/index.js',
+    'preload/browserTab.js',
+    'renderer/index.html'
+  ]
   const outputFiles = requiredOutputs.map((rel) => path.join(PROJECT_DIR, 'out', rel))
 
   const missing = outputFiles.filter((file) => !fs.existsSync(file))

@@ -65,7 +65,7 @@
     <template #item-trailing="{ item }">
       <UIcon
         v-if="item.selected"
-        name="i-lucide-check"
+        name="i-tabler-check"
         class="size-3.5 text-primary shrink-0"
       />
     </template>
@@ -146,7 +146,7 @@ const pickerGroups = computed<CommandPaletteGroup<CardPickerItem>[]>(() => {
           {
             label: 'Clear workstream',
             description: 'Remove workstream assignment from this card',
-            icon: 'i-lucide-x',
+            icon: 'i-tabler-x',
             action: () => props.actions.setCardWorkstream(card, '')
           }
         ]
@@ -186,7 +186,7 @@ const pickerGroups = computed<CommandPaletteGroup<CardPickerItem>[]>(() => {
         {
           label: 'Clear agent',
           description: 'Use the default kickoff agent',
-          icon: 'i-lucide-x',
+          icon: 'i-tabler-x',
           action: () => props.actions.setCardAgent(card, '')
         }
       ]
@@ -207,7 +207,7 @@ const pickerGroups = computed<CommandPaletteGroup<CardPickerItem>[]>(() => {
             .map((opt) => ({
               label: opt.label,
               description: `${agent.label} · ${agent.model}`,
-              icon: 'i-lucide-brain',
+              icon: 'i-tabler-brain',
               action: () => {
                 void props.actions.kickoff(card, {
                   agent,
@@ -254,10 +254,9 @@ function onPickerSelect(item: CommandPaletteItem): void {
   ;(item as CardPickerItem).action?.()
 }
 
-// Every kanban card owns a set of these, and a chat transcript can show dozens
-// of cards (WS25-21). A closed UModal still mounts its dialog root, portal and
-// teleport, so each one mounts the first time it opens and then stays, which
-// keeps its close animation.
+// Every kanban card owns a set of these, and a chat transcript can show dozens of cards. A closed
+// UModal still mounts its dialog root, portal and teleport, so each one mounts the first time it
+// opens and then stays, which keeps its close animation.
 function mountedOnceOpen(open: Ref<boolean>): Ref<boolean> {
   const mounted = ref(open.value)
   watch(open, (isOpen) => {

@@ -1,5 +1,4 @@
 <template>
-  <!-- General tab's App group: tray and login-item lifecycle settings. -->
   <section
     v-show="anyVis('familiar.closeToTray', 'familiar.startAtLogin')"
     class="mt-8"
@@ -27,7 +26,7 @@
             v-if="startAtLogin && loginItem?.error"
             color="warning"
             variant="subtle"
-            icon="i-lucide-triangle-alert"
+            icon="i-tabler-alert-triangle"
             title="Kleron isn't set to start at login"
             :description="loginItem.error"
           />
@@ -35,9 +34,9 @@
             v-else-if="startAtLogin && loginItem?.hint"
             color="neutral"
             variant="subtle"
-            icon="i-lucide-info"
+            icon="i-tabler-info-circle"
             title="Your session may skip XDG autostart"
-            :actions="[{ label: 'Copy line', icon: 'i-lucide-copy', onClick: copyHint }]"
+            :actions="[{ label: 'Copy line', icon: 'i-tabler-copy', onClick: copyHint }]"
           >
             <template #description>
               Kleron added an autostart entry, but this session doesn't look like it runs them.
@@ -69,8 +68,6 @@ const { vis, anyVis, label, desc } = useSettingsFields(props)
 const settingsStore = useSettingsStore()
 
 const closeToTray = settingModel('familiar.closeToTray')
-
-// ── Start at login (D10) ─────────────────────────────────────────────────────
 
 const loginItem = ref<FamiliarLoginItem | null>(null)
 

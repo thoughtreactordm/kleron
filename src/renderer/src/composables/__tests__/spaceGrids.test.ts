@@ -2,8 +2,8 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { forgetShown, recentlyShown, warmSpaceIds } from '../spaceGrids'
 import { shownSpaceId } from '../spaceScope'
 
-// WS35-12 (spec-hub H21): the shown space and the most recently shown live
-// ones keep their grids; the least recently shown is evicted first.
+// The shown space and the most recently shown live ones keep their grids; the least recently shown
+// is evicted first.
 
 describe('warmSpaceIds', () => {
   it('keeps the most recently shown live spaces, the shown one first', () => {

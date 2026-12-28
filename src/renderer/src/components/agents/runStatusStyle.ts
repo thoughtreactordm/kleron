@@ -1,11 +1,5 @@
-// ---------------------------------------------------------------------------
-// Shared run-status → color mapping (C6).
-// ---------------------------------------------------------------------------
-//
-// AgentRunRow renders the canonical status dot; the Chat sidebar's
-// lightweight per-conversation badge (D-PANEL) must use the SAME semantics so a
-// run reads identically in both surfaces. This tiny helper is the single source
-// of those class mappings, consumed by both.
+// Single source of run-status colour classes, shared by AgentRunRow's status dot and the Chat
+// sidebar badge so a run reads identically in both.
 
 import type { BadgeProps } from '@nuxt/ui'
 import type { AgentRunStatus } from '@shared/agents/run'
@@ -25,15 +19,15 @@ export interface RunAttention {
   color: BadgeProps['color']
 }
 
-/** D5: only Needs input, Error and Timed out earn a text pill; every other status is the dot alone. */
+/** Only Needs input, Error and Timed out earn a text pill; every other status is the dot alone. */
 export function runAttention(
   status: AgentRunStatus,
   needsInput: boolean
 ): RunAttention | undefined {
-  if (needsInput) return { label: 'Needs input', icon: 'i-lucide-hand', color: 'warning' }
-  if (status === 'error') return { label: 'Error', icon: 'i-lucide-circle-alert', color: 'error' }
+  if (needsInput) return { label: 'Needs input', icon: 'i-tabler-hand-stop', color: 'warning' }
+  if (status === 'error') return { label: 'Error', icon: 'i-tabler-alert-circle', color: 'error' }
   if (status === 'timed-out') {
-    return { label: 'Timed out', icon: 'i-lucide-clock-alert', color: 'warning' }
+    return { label: 'Timed out', icon: 'i-tabler-clock-exclamation', color: 'warning' }
   }
   return undefined
 }

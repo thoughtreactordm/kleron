@@ -1,10 +1,11 @@
 <template>
-  <!-- A Familiar's job line, or a Hub message sent to the squad (WS37-8) -->
+  <!-- A Familiar's job line, or a Hub message sent to the squad. -->
   <div
     v-if="msg.role === 'system' && squadPart"
     :data-message-id="msg.id"
     class="chat-msg-root"
     :class="grouped ? 'pt-0.5 pb-1' : 'py-1'"
+    v-bind="fileRefAuxOpen"
   >
     <SquadJobLine
       v-if="squadPart.type === 'squad-job-line'"
@@ -22,14 +23,36 @@
     />
   </div>
 
-  <!-- A chat card stuck in Verify (WS43-9, K49) -->
+  <!-- A chat card stuck in Verify. -->
   <VerifyStuckRow
     v-else-if="msg.role === 'system' && verifyStuckPart"
     :data-message-id="msg.id"
     :event="verifyStuckPart.event"
   />
 
-  <!-- System: centered muted -->
+  <!-- A turn cut off by something other than Stop -->
+  <TurnCutOffRow
+    v-else-if="msg.role === 'system' && cutOffPart"
+    :data-message-id="msg.id"
+    :reason="cutOffPart.reason"
+    :message-id="msg.id"
+  />
+
+  <!-- A context compaction. -->
+  <CompactionDividerRow
+    v-else-if="msg.role === 'system' && compactionPart"
+    :data-message-id="msg.id"
+    :part="compactionPart"
+    :message-id="msg.id"
+  />
+
+  <!-- A mid-chat agent handoff (spec-mid-chat-agent-handoff AH7) -->
+  <HandoffDividerRow
+    v-else-if="msg.role === 'system' && handoffPart"
+    :data-message-id="msg.id"
+    :part="handoffPart"
+  />
+
   <div
     v-else-if="msg.role === 'system'"
     :data-message-id="msg.id"
@@ -38,14 +61,14 @@
     <p class="text-sm text-muted">{{ displayTextOf(msg) }}</p>
   </div>
 
-  <!-- A squad job's brief, folded (WS37-13, U16) -->
+  <!-- A squad job's brief, folded. -->
   <SquadJobBrief
     v-else-if="jobChat && isJobBrief(msg)"
     :msg="msg"
     :on-markdown-click="onMarkdownClick"
+    v-bind="fileRefAuxOpen"
   />
 
-  <!-- User message -->
   <UserMessage
     v-else-if="msg.role === 'user'"
     :data-message-id="msg.id"
@@ -54,27 +77,41 @@
     :steered-by="jobChat?.steered(msg) ? jobChat.name.value : undefined"
     :user-context="userContext"
     :on-markdown-click="onMarkdownClick"
+    v-bind="fileRefAuxOpen"
   />
 
-  <!-- Agent message -->
   <!-- data-message-id falls through to the UChatMessage root; chat-search
        hits scroll to it (Chat.vue `revealMessage`). -->
-  <AgentMessage
-    v-else
-    :data-message-id="msg.id"
-    :msg="msg"
-    :stopped="stopMark === 'stopped'"
-    :familiar="familiar"
-    :grouped="grouped"
-    :edit-proposed="editProposed"
-    :on-markdown-click="onMarkdownClick"
-    @select-choice="(part, key) => emit('selectChoice', part, key)"
-    @select-binary-choice="(part, key) => emit('selectBinaryChoice', part, key)"
-    @approve-plan="(part) => emit('approvePlan', part)"
-    @reject-plan="(part) => emit('rejectPlan', part)"
-    @open-plan-markdown="(part) => emit('openPlanMarkdown', part)"
-    @retry="emit('retry')"
-  />
+  <template v-else>
+    <AgentMessage
+      :data-message-id="msg.id"
+      :msg="msg"
+      :stopped="stopMark === 'stopped'"
+      :familiar="familiar"
+      :grouped="grouped"
+      :edit-proposed="editProposed"
+      :on-markdown-click="onMarkdownClick"
+      v-bind="fileRefAuxOpen"
+      @select-choice="(part, key) => emit('selectChoice', part, key)"
+      @select-binary-choice="(part, key) => emit('selectBinaryChoice', part, key)"
+      @approve-plan="(part) => emit('approvePlan', part)"
+      @reject-plan="(part) => emit('rejectPlan', part)"
+      @open-plan-markdown="(part) => emit('openPlanMarkdown', part)"
+      @retry="emit('retry')"
+    />
+    <!-- The open reply's context is being compacted. -->
+    <div
+      v-if="compacting"
+      class="flex items-center gap-1.5 px-4 py-1 text-xs text-muted"
+      role="status"
+    >
+      <UIcon
+        name="i-tabler-loader-2"
+        class="size-3.5 animate-spin"
+      />
+      Compacting context…
+    </div>
+  </template>
 
   <!-- File reference preview overlay (shared across all message roles).
        Rendered via Teleport so it escapes any overflow:hidden ancestors.
@@ -116,13 +153,16 @@ import SquadJobLine from './squad/SquadJobLine.vue'
 import SquadRouteCard from './squad/SquadRouteCard.vue'
 import SquadJobBrief from './squad/SquadJobBrief.vue'
 import VerifyStuckRow from './VerifyStuckRow.vue'
+import TurnCutOffRow from './TurnCutOffRow.vue'
+import CompactionDividerRow from './CompactionDividerRow.vue'
+import HandoffDividerRow from './HandoffDividerRow.vue'
+import { useUsageStore } from '@renderer/stores/usage'
 import { isJobBrief, useSquadJobChat } from '@renderer/composables/useSquadJobChat'
 
 const props = defineProps<{
   msg: ChatMessage
   /** A user Stop marker folded onto this message (see `foldStopMarkers`). */
   stopMark?: StopMarkKind
-  /** When inside a Familiar's thread, renders with the Familiar's voice & avatar. */
   familiar?: SquadRosterEntry | null
   /** True when this Familiar item continues the previous Familiar item on the same model. */
   grouped?: boolean
@@ -130,7 +170,7 @@ const props = defineProps<{
   jobSteps?: SquadJobLineData[]
   /** Quiet context label on a user message (e.g. `Steered WS43-12`). */
   userContext?: string
-  /** Target proposed via `kleron_squad_propose_edit` on this Familiar reply (FP5). */
+  /** Target proposed via `kleron_squad_propose_edit` on this Familiar reply. */
   editProposed?: SquadDocEditTarget
 }>()
 
@@ -148,6 +188,34 @@ const verifyStuckPart = computed(
       (p): p is Extract<ChatMessagePart, { type: 'verify-stuck' }> => p.type === 'verify-stuck'
     ) ?? null
 )
+const cutOffPart = computed(
+  () =>
+    props.msg.parts?.find(
+      (p): p is Extract<ChatMessagePart, { type: 'cut-off' }> => p.type === 'cut-off'
+    ) ?? null
+)
+const compactionPart = computed(
+  () =>
+    props.msg.parts?.find(
+      (p): p is Extract<ChatMessagePart, { type: 'compaction-divider' }> =>
+        p.type === 'compaction-divider'
+    ) ?? null
+)
+const handoffPart = computed(
+  () =>
+    props.msg.parts?.find(
+      (p): p is Extract<ChatMessagePart, { type: 'handoff-divider' }> =>
+        p.type === 'handoff-divider'
+    ) ?? null
+)
+const usageStore = useUsageStore()
+/** Only the streaming reply shows the pill, so it sits in the live turn. */
+const compacting = computed(
+  () =>
+    props.msg.role === 'agent' &&
+    !!props.msg.streaming &&
+    usageStore.isCompactingTerminal(props.msg.terminalId)
+)
 const emit = defineEmits<{
   (e: 'selectChoice', part: ChoicePart, key: string): void
   (e: 'selectBinaryChoice', part: BinaryChoicePart, key: 'yes' | 'no'): void
@@ -160,18 +228,16 @@ const emit = defineEmits<{
 // Shared file-reference preview overlay + delegated markdown click handler.
 // Owned here so user, agent-text, and fallback markdown all funnel into one
 // overlay instance.
-const { activeFileRef, fileRefOverlayStyle, onMarkdownClick, closePreview } = useFileRefPreview()
+const { activeFileRef, fileRefOverlayStyle, onMarkdownClick, fileRefAuxOpen, closePreview } =
+  useFileRefPreview()
 
-/** The squad job this chat belongs to, if any (WS37-13). */
+/** The squad job this chat belongs to, if any. */
 const jobChat = useSquadJobChat()
 </script>
 
-<!--
-  Markdown prose styling (`.chat-markdown`) lives in the global stylesheet
-  `assets/chat-markdown.css`, not here. The v-html markdown wrappers are
-  rendered by child components (AgentMessage/MessageParts/UserMessage), so
-  scoped rules in this file would not reach them.
--->
+<!-- Markdown prose styling (`.chat-markdown`) lives in the global stylesheet
+     `assets/chat-markdown.css`, not here. The v-html wrappers are rendered by child components, so
+     scoped rules in this file would not reach them. -->
 
 <!-- Scoped: .file-ref-overlay is rendered within this component's template -->
 <style scoped>

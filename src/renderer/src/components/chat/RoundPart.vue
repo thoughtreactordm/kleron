@@ -1,12 +1,11 @@
 <template>
   <!-- Quiet density: suppress thinking + tool results (messages & rich UI only). -->
-  <!-- Reasoning / thinking -->
   <UChatReasoning
     v-if="part.type === 'thinking' && !quiet"
     class="chat-entrance"
     :text="part.text"
     :streaming="streaming"
-    icon="i-lucide-brain"
+    icon="i-tabler-brain"
     :ui="{
       trigger: 'group flex w-full items-center gap-1.5 text-muted text-sm min-w-0',
       leading: 'inline-flex size-4 shrink-0 items-center justify-center',
@@ -15,7 +14,6 @@
     }"
   />
 
-  <!-- Tool invocation (non-collapsible single-line row) — compact density -->
   <div
     v-else-if="part.type === 'tool-use' && !quiet"
     class="chat-entrance chat-density-tool flex items-center gap-2 text-sm text-muted"
@@ -37,15 +35,16 @@
       size="sm"
       variant="subtle"
       color="neutral"
-      class="ml-0.5 shrink-0 font-mono"
+      class="ml-0.5 shrink-0 tabular-nums"
     />
     <button
       v-if="cardIdFor(part)"
       class="shrink-0 inline-flex items-center gap-1 text-xs text-primary hover:text-highlighted transition-colors"
+      v-bind="auxOpenListeners(() => layoutStore.openKanbanCardPanel(cardIdFor(part)!))"
       @click.stop="openCard(cardIdFor(part)!)"
     >
       <UIcon
-        name="i-lucide-external-link"
+        name="i-tabler-external-link"
         class="size-3"
       />
       Open card
@@ -56,24 +55,23 @@
       @click.stop="openDoc(docRefFor(part)!)"
     >
       <UIcon
-        name="i-lucide-external-link"
+        name="i-tabler-external-link"
         class="size-3"
       />
       Open doc
     </button>
     <UIcon
       v-if="part.filePath"
-      name="i-lucide-external-link"
+      name="i-tabler-external-link"
       class="size-3.5 shrink-0 opacity-50"
     />
   </div>
 
-  <!-- Tool result (collapsible, using Nuxt UI ChatTool) -->
   <UChatTool
     v-else-if="part.type === 'tool-result' && part.content && !quiet"
     class="chat-entrance"
     :text="formatToolResultHeader(part)"
-    :icon="part.isError ? 'i-lucide-x-circle' : 'i-lucide-check-circle'"
+    :icon="part.isError ? 'i-tabler-circle-x' : 'i-tabler-circle-check'"
     :ui="part.isError ? { leadingIcon: 'text-error', label: 'text-error' } : undefined"
   >
     <ToolResultBody
@@ -100,6 +98,7 @@ import { toolIcon, toolHue, toolCardId, toolDocRef } from '@renderer/utils/toolP
 import { parseToolResult } from '@renderer/utils/toolResultBlocks'
 import { extractExitCode, formatToolResultHeader } from '@renderer/utils/toolResultAttribution'
 import ToolResultBody from './ToolResultBody.vue'
+import { auxOpenListeners } from '@renderer/utils/auxOpen'
 
 type RoundInnerPart = Extract<
   ChatMessagePart,

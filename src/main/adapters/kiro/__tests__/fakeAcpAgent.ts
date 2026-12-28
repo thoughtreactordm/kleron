@@ -1,26 +1,7 @@
 /**
- * Fake `kiro-cli acp` agent for tests: replays a recorded fixture through the
- * official SDK's agent-side app so a Kiro ACP client can be exercised without a
- * live account. Electron-free (vitest has no electron stub).
- *
- * The fixture is cut into one step per client request. When the client sends a
- * request, the fake plays that step's recorded agent traffic in order and then
- * returns the recorded response:
- *
- * - agent notifications (`session/update`, `_kiro/*`) are re-sent verbatim;
- * - agent-to-client requests (`fs/*`, `terminal/*`, `session/request_permission`,
- *   `_kiro/*`) are re-issued to the live client, whose real replies are kept in
- *   `exchanges` for assertions (the recorded replies are not replayed);
- * - a request the recorded client never answered (e.g. `terminal/wait_for_exit`
- *   left pending by a cancel) is sent but not awaited;
- * - a client notification recorded mid-step (`session/cancel`) pauses playback
- *   until the live client sends the same notification;
- * - a step whose request never got a response (the crash capture) never resolves.
- *
- * Scripted faults: `crash` severs the transport mid-step as a child exit would;
- * `stall` stops playback and never responds, for watchdog tests.
- * Opt-in `fork` answers `session/fork` with a new session id; without it the
- * fixture is replayed unchanged and that method is not handled.
+ * Fake `kiro-cli acp` agent for tests: replays a recorded fixture through the official SDK, one
+ * step per client request, keeping the live client's replies for assertions. Electron-free.
+ * `crash` severs the transport mid-step; `stall` stops playback without answering.
  */
 import { agent, ndJsonStream, RequestError } from '@agentclientprotocol/sdk'
 import type { AgentConnection, AgentContext, Stream } from '@agentclientprotocol/sdk'
@@ -81,7 +62,7 @@ export interface FakeAcpAgent {
   received: Array<{ method: string; params: unknown }>
   /** Sever the transport now, as if the child process died. */
   crash(): void
-  /** Send an unsolicited agent notification now (idle traffic, WS31-12). */
+  /** Send an unsolicited agent notification now (idle traffic). */
   notifyUpdate(method: string, params: unknown): void
 }
 

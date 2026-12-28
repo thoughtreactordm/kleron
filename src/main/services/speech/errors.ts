@@ -1,6 +1,5 @@
-// ---------------------------------------------------------------------------
-// Speech error taxonomy — custom Error subclasses mapped to IPC `type` codes
-// ---------------------------------------------------------------------------
+// Custom speech Error subclasses, each with an IPC `type` code. `errorToPayload` turns any thrown
+// value into the `{ type, message }` payload sent to the renderer.
 
 import type { SpeechErrorPayload, SpeechErrorType } from '../../../shared/speech/types'
 
@@ -72,7 +71,6 @@ export class ModelChecksumMismatchError extends SpeechError {
   }
 }
 
-/** Map any thrown value to the `{ type, message }` payload sent over IPC. */
 export function errorToPayload(err: unknown): SpeechErrorPayload {
   if (err instanceof SpeechError) {
     return { type: err.type, message: err.message }

@@ -30,7 +30,7 @@
       <template #actions>
         <UTooltip text="Clear all">
           <UButton
-            icon="i-lucide-trash-2"
+            icon="i-tabler-trash"
             size="xs"
             variant="ghost"
             color="neutral"
@@ -46,16 +46,15 @@
          flex-1 child of this column. -->
     <PanelEmpty
       v-if="coalescedEvents.length === 0"
-      icon="i-lucide-terminal"
+      icon="i-tabler-terminal-2"
       :title="feedStore.consoleEventCount ? 'No matching output' : 'No console output'"
       :description="
         feedStore.consoleEventCount
           ? 'Try another search, or show more levels.'
-          : 'Logs and errors from the preview appear here.'
+          : 'Logs and errors from the Browser appear here.'
       "
     />
 
-    <!-- Feed -->
     <div
       v-else
       ref="feedEl"
@@ -98,7 +97,7 @@
           >
             <span
               v-if="sourceLabel(entry.event)"
-              class="type-micro min-w-0 truncate font-mono tabular-nums text-dimmed"
+              class="text-xs min-w-0 truncate font-mono tabular-nums text-dimmed"
               >{{ sourceLabel(entry.event) }}</span
             >
             <span class="type-micro shrink-0 whitespace-nowrap tabular-nums text-dimmed">
@@ -109,7 +108,7 @@
 
         <UTooltip text="Pin to chat">
           <UButton
-            icon="i-lucide-pin"
+            icon="i-tabler-pin"
             size="2xs"
             variant="ghost"
             color="neutral"
@@ -121,7 +120,6 @@
       </button>
     </div>
 
-    <!-- Detail -->
     <InsightsDetailPane
       v-if="selected"
       @close="feedStore.select(null)"
@@ -139,7 +137,7 @@
       <template #actions>
         <UTooltip text="Pin to chat">
           <UButton
-            icon="i-lucide-pin"
+            icon="i-tabler-pin"
             size="xs"
             variant="ghost"
             color="neutral"
@@ -149,7 +147,6 @@
         </UTooltip>
       </template>
 
-      <!-- Console detail -->
       <template v-if="selected.detail.category === 'console'">
         <div class="flex items-center gap-2">
           <UBadge
@@ -160,13 +157,13 @@
           />
           <span
             v-if="sourceLabel(selected)"
-            class="type-micro truncate font-mono text-muted"
+            class="text-xs truncate font-mono text-muted"
           >
             {{ sourceLabel(selected) }}
           </span>
         </div>
         <pre
-          class="type-micro whitespace-pre-wrap wrap-break-word rounded-md bg-muted p-2 font-mono leading-relaxed text-default"
+          class="text-xs whitespace-pre-wrap wrap-break-word rounded-md bg-muted p-2 font-mono leading-relaxed text-default"
           >{{ selected.detail.args.join(' ') }}</pre>
         <StackTrace
           v-if="selected.detail.stackTrace"
@@ -174,7 +171,6 @@
         />
       </template>
 
-      <!-- Error detail -->
       <template v-else-if="selected.detail.category === 'error'">
         <div class="flex flex-wrap items-center gap-2">
           <UBadge
@@ -186,7 +182,7 @@
           />
           <span
             v-if="sourceLabel(selected)"
-            class="type-micro truncate font-mono text-muted"
+            class="text-xs truncate font-mono text-muted"
           >
             {{ sourceLabel(selected)
             }}<template v-if="selected.detail.columnNumber !== undefined"
@@ -195,7 +191,7 @@
           </span>
         </div>
         <pre
-          class="type-micro whitespace-pre-wrap wrap-break-word rounded-md bg-muted p-2 font-mono leading-relaxed text-error"
+          class="text-xs whitespace-pre-wrap wrap-break-word rounded-md bg-muted p-2 font-mono leading-relaxed text-error"
           >{{ selected.detail.message }}</pre>
         <StackTrace
           v-if="selected.detail.stackTrace"
@@ -204,7 +200,6 @@
       </template>
     </InsightsDetailPane>
 
-    <!-- Evaluate -->
     <div class="shrink-0 border-t border-default px-2 py-1">
       <UInput
         v-model="inputValue"
@@ -212,7 +207,7 @@
         :disabled="!props.activeSessionId"
         variant="none"
         size="sm"
-        icon="i-lucide-chevron-right"
+        icon="i-tabler-chevron-right"
         placeholder="Evaluate JavaScript…"
         spellcheck="false"
         autocomplete="off"
@@ -226,7 +221,7 @@
 
 <script setup lang="ts">
 import { ref, computed, nextTick, watch } from 'vue'
-import { useInsightsFeedStore } from '@renderer/stores/insightsFeed'
+import { useInsightsFeedStore, type ConsoleLevel } from '@renderer/stores/insightsFeed'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import type { InsightEvent, ConsoleDetail, ErrorDetail } from '@shared/preview/insights'
 import PanelHeader from '../_shared/PanelHeader.vue'
@@ -243,11 +238,7 @@ const props = defineProps<{
 const feedStore = useInsightsFeedStore()
 const contextCardsStore = useContextCardsStore()
 
-// ---------------------------------------------------------------------------
-// Level filter (local to this tab)
-// ---------------------------------------------------------------------------
-
-type ConsoleLevel = 'log' | 'info' | 'warn' | 'error' | 'debug'
+// Level filter, persisted in feedStore across dock and undock.
 
 interface LevelDef {
   id: ConsoleLevel
@@ -257,11 +248,11 @@ interface LevelDef {
 }
 
 const LEVELS: LevelDef[] = [
-  { id: 'log', icon: 'i-lucide-circle-dot', color: 'neutral' },
-  { id: 'info', icon: 'i-lucide-info', color: 'info' },
-  { id: 'warn', icon: 'i-lucide-triangle-alert', color: 'warning' },
-  { id: 'error', icon: 'i-lucide-circle-x', color: 'error' },
-  { id: 'debug', icon: 'i-lucide-bug', color: 'neutral' }
+  { id: 'log', icon: 'i-tabler-circle-dot', color: 'neutral' },
+  { id: 'info', icon: 'i-tabler-info-circle', color: 'info' },
+  { id: 'warn', icon: 'i-tabler-alert-triangle', color: 'warning' },
+  { id: 'error', icon: 'i-tabler-circle-x', color: 'error' },
+  { id: 'debug', icon: 'i-tabler-bug', color: 'neutral' }
 ]
 
 const LEVEL_BY_ID = Object.fromEntries(LEVELS.map((l) => [l.id, l])) as Record<
@@ -269,21 +260,13 @@ const LEVEL_BY_ID = Object.fromEntries(LEVELS.map((l) => [l.id, l])) as Record<
   LevelDef
 >
 
-const hiddenLevels = ref<Set<ConsoleLevel>>(new Set())
+const hiddenLevels = computed(() => feedStore.consoleHiddenLevels)
 
 function toggleLevel(level: ConsoleLevel): void {
-  if (hiddenLevels.value.has(level)) {
-    hiddenLevels.value.delete(level)
-  } else {
-    hiddenLevels.value.add(level)
-  }
-  // Trigger reactivity on the Set
-  hiddenLevels.value = new Set(hiddenLevels.value)
+  feedStore.toggleConsoleLevel(level)
 }
 
-// ---------------------------------------------------------------------------
-// Visible events — consoleEvents from store, filtered by local level toggles
-// ---------------------------------------------------------------------------
+// Visible events: consoleEvents from the store, filtered by local level toggles.
 
 // The header search, shared with Network through the store.
 const search = computed({
@@ -304,9 +287,7 @@ const visibleEvents = computed(() => {
   })
 })
 
-// ---------------------------------------------------------------------------
-// Coalescing — consecutive identical messages collapse with a count badge
-// ---------------------------------------------------------------------------
+// Consecutive identical messages collapse into one row with a count badge.
 
 interface CoalescedEntry {
   event: InsightEvent
@@ -341,10 +322,6 @@ const coalescedEvents = computed<CoalescedEntry[]>(() => {
   groups.push(current)
   return groups
 })
-
-// ---------------------------------------------------------------------------
-// Row rendering helpers
-// ---------------------------------------------------------------------------
 
 function effectiveLevel(event: InsightEvent): ConsoleLevel {
   if (event.detail.category === 'error') return 'error'
@@ -384,10 +361,6 @@ function sourceLabel(event: InsightEvent): string {
   return ''
 }
 
-// ---------------------------------------------------------------------------
-// Detail panel helpers
-// ---------------------------------------------------------------------------
-
 const selected = computed(() => {
   const event = feedStore.selectedEvent
   return event && (event.category === 'console' || event.category === 'error') ? event : null
@@ -403,17 +376,9 @@ function detailTitle(event: InsightEvent): string {
   return event.category
 }
 
-// ---------------------------------------------------------------------------
-// Context card pinning
-// ---------------------------------------------------------------------------
-
 function pinEvent(event: InsightEvent): void {
   contextCardsStore.add(insightToContextCard(event))
 }
-
-// ---------------------------------------------------------------------------
-// Auto-scroll feed to bottom when new events arrive
-// ---------------------------------------------------------------------------
 
 const feedEl = ref<HTMLDivElement | null>(null)
 
@@ -430,10 +395,6 @@ watch(
     }
   }
 )
-
-// ---------------------------------------------------------------------------
-// Console input + history
-// ---------------------------------------------------------------------------
 
 const inputValue = ref('')
 

@@ -31,7 +31,7 @@ describe('notifyError', () => {
       title: 'Operation failed',
       description: undefined,
       color: 'error',
-      icon: 'i-lucide-circle-alert',
+      icon: 'i-tabler-alert-circle',
       actions: undefined
     })
   })
@@ -45,7 +45,7 @@ describe('notifyError', () => {
       title: 'Read failed',
       description: 'Disk read timeout',
       color: 'error',
-      icon: 'i-lucide-circle-alert',
+      icon: 'i-tabler-alert-circle',
       actions: undefined
     })
   })
@@ -76,7 +76,7 @@ describe('notifyError', () => {
       title: 'Save failed',
       description: 'Please check your folder permissions',
       color: 'error',
-      icon: 'i-lucide-circle-alert',
+      icon: 'i-tabler-alert-circle',
       actions: undefined
     })
   })
@@ -152,16 +152,16 @@ describe('notifyError', () => {
     const onClick = vi.fn()
     notifyError({
       title: 'Action required',
-      icon: 'i-lucide-alert-triangle',
-      actions: [{ label: 'Retry', icon: 'i-lucide-refresh-cw', onClick }]
+      icon: 'i-tabler-alert-triangle',
+      actions: [{ label: 'Retry', icon: 'i-tabler-refresh', onClick }]
     })
 
     expect(toastAdd).toHaveBeenCalledWith({
       title: 'Action required',
       description: undefined,
       color: 'error',
-      icon: 'i-lucide-alert-triangle',
-      actions: [{ label: 'Retry', icon: 'i-lucide-refresh-cw', onClick: expect.any(Function) }]
+      icon: 'i-tabler-alert-triangle',
+      actions: [{ label: 'Retry', icon: 'i-tabler-refresh', onClick: expect.any(Function) }]
     })
     toastAdd.mock.calls[0][0].actions[0].onClick()
     expect(onClick).toHaveBeenCalledTimes(1)
@@ -230,7 +230,7 @@ describe('notifyError', () => {
     notifyError({
       title: 'Panel crashed',
       error: err,
-      actions: [{ label: 'Retry', icon: 'i-lucide-refresh-cw', onClick: vi.fn() }]
+      actions: [{ label: 'Retry', icon: 'i-tabler-refresh', onClick: vi.fn() }]
     })
 
     const call = toastAdd.mock.calls[0][0]
@@ -238,7 +238,7 @@ describe('notifyError', () => {
     expect(call.actions[0].label).toBe('Retry')
     expect(call.actions[1]).toMatchObject({
       label: 'Report',
-      icon: 'i-lucide-bug',
+      icon: 'i-tabler-bug',
       onClick: expect.any(Function)
     })
 
@@ -262,7 +262,7 @@ describe('notifyError', () => {
     // Explicit opt-in works without an Error object.
     notifyError({ title: 'Stuck state', description: 'Timed out', reportable: true })
     expect(toastAdd.mock.calls[1][0].actions).toEqual([
-      expect.objectContaining({ label: 'Report', icon: 'i-lucide-bug' })
+      expect.objectContaining({ label: 'Report', icon: 'i-tabler-bug' })
     ])
 
     // Without error or reportable: true, no Report button is attached.

@@ -27,14 +27,10 @@
           :label="label('wiki.kickoffLinkExpansionLimit')"
           :description="desc('wiki.kickoffLinkExpansionLimit')"
         >
-          <UInput
-            v-model.number="wikiKickoffLinkExpansionLimit"
-            type="number"
-            :min="512"
-            :max="65536"
-            :step="512"
+          <SettingControl
+            setting-key="wiki.kickoffLinkExpansionLimit"
             :disabled="!wikiEnabled"
-            class="w-32"
+            width-class="w-32"
           />
         </UFormField>
         <UFormField
@@ -42,12 +38,10 @@
           :label="label('wiki.defaultMode')"
           :description="desc('wiki.defaultMode')"
         >
-          <USelect
-            v-model="wikiDefaultMode"
+          <SettingControl
+            setting-key="wiki.defaultMode"
             :items="WIKI_MODE_ITEMS"
-            value-key="value"
             :disabled="!wikiEnabled"
-            class="w-48"
           />
         </UFormField>
         <UFormField
@@ -98,6 +92,7 @@
 <script setup lang="ts">
 import { useSettingsFields, settingModel } from '@renderer/composables/useSettingsFields'
 import SettingsSection from './SettingsSection.vue'
+import SettingControl from './SettingControl.vue'
 import SettingTierBadge from './SettingTierBadge.vue'
 
 const WIKI_MODE_ITEMS = [
@@ -113,8 +108,6 @@ const { vis, label, desc } = useSettingsFields(props)
 
 const wikiEnabled = settingModel('wiki.enabled')
 const wikiAutoCreateVault = settingModel('wiki.autoCreateVault')
-const wikiKickoffLinkExpansionLimit = settingModel('wiki.kickoffLinkExpansionLimit')
-const wikiDefaultMode = settingModel('wiki.defaultMode')
 const wikiShowToc = settingModel('wiki.showToc')
 const wikiShowMeta = settingModel('wiki.showMeta')
 const wikiShowBacklinks = settingModel('wiki.showBacklinks')

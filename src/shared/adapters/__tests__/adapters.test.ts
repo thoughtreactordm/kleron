@@ -63,6 +63,14 @@ describe('adapter registry', () => {
       steerBetweenTools: true
     })
   })
+
+  it('enables resumeAcrossModels only for live-verified CLI/ACP brands', () => {
+    expect(ADAPTERS.claude.capabilities.resumeAcrossModels).toBe(true)
+    expect(ADAPTERS.openai.capabilities.resumeAcrossModels).toBe(true)
+    expect(ADAPTERS.antigravity.capabilities.resumeAcrossModels).toBe(true)
+    expect(ADAPTERS.kiro.capabilities.resumeAcrossModels).toBeFalsy()
+    expect(ADAPTERS.cursor.capabilities.resumeAcrossModels).toBeFalsy()
+  })
 })
 
 describe('claude injection recipe', () => {

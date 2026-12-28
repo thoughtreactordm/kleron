@@ -419,7 +419,7 @@ describe('ProviderUsageService with a usage.readLogin.* switch off', () => {
     const published: ProviderUsageSnapshot[] = []
     const service = new ProviderUsageService({
       fetchers: [
-        createClaudeUsageFetcher({ runCommand: claudeRun }),
+        createClaudeUsageFetcher({ runCommand: claudeRun, readFile }),
         createCodexUsageFetcher({ runCommand: codexRun, readFile, listDir, stat })
       ],
       now: () => Date.now(),
@@ -488,7 +488,7 @@ describe('ProviderUsageService with a usage.readLogin.* switch off', () => {
     expect(runs('claude')).toBe(claudeRunsWhenOff + 2)
     expect(runs('openai')).toBe(1)
     expect(published.findLast((s) => s.brand === 'claude')?.readingOff).toBeUndefined()
-    // Neither fetcher talks to a vendor itself any more (provider terms audit §7 items 5, 6).
+    // Neither fetcher talks to a vendor itself.
     expect(fetch).not.toHaveBeenCalled()
     service.dispose()
   })

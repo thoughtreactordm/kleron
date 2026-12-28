@@ -20,7 +20,7 @@
           :content="{ side: 'right' }"
         >
           <UButton
-            icon="i-lucide-pause"
+            icon="i-tabler-player-pause"
             size="xs"
             color="warning"
             variant="soft"
@@ -63,11 +63,11 @@ import ProfessorTab from './ProfessorTab.vue'
 
 const view = ref(import.meta.env.VITE_MOCK_VIEW || 'add')
 const tabs: TabsItem[] = [
-  { label: 'A · Adding a Familiar', value: 'add', icon: 'i-lucide-plus' },
-  { label: 'B · First run', value: 'first', icon: 'i-lucide-sparkles' },
-  { label: 'C · Inside a job', value: 'job', icon: 'i-lucide-message-square-code' },
-  { label: 'D · Pause and waiting', value: 'pause', icon: 'i-lucide-pause' },
-  { label: 'E · Tile click', value: 'popover', icon: 'i-lucide-panel-bottom-open' },
-  { label: 'F · Professor', value: 'professor', icon: 'i-lucide-graduation-cap' }
+  { label: 'A · Adding a Familiar', value: 'add', icon: 'i-tabler-plus' },
+  { label: 'B · First run', value: 'first', icon: 'i-tabler-sparkles' },
+  { label: 'C · Inside a job', value: 'job', icon: 'i-tabler-message-2-code' },
+  { label: 'D · Pause and waiting', value: 'pause', icon: 'i-tabler-player-pause' },
+  { label: 'E · Tile click', value: 'popover', icon: 'i-tabler-layout-bottombar-expand' },
+  { label: 'F · Professor', value: 'professor', icon: 'i-tabler-school' }
 ]
 </script>

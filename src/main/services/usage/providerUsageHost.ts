@@ -1,9 +1,5 @@
-// providerUsageHost.ts — Electron-bound wiring for ProviderUsageService.
-//
-// The service class itself is pure (see ProviderUsageService.ts) so it can be
-// unit-tested without Electron; everything that touches the OS, the secrets
-// store, or the windows lives here, mirroring
-// secretsHost.ts.
+// Electron-bound wiring for ProviderUsageService. The service class stays pure so it can be
+// unit-tested without Electron; OS, secrets and window access lives here.
 
 import { USAGE_IPC, usageLoginSetting } from '@shared/providerUsage'
 import {

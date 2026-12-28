@@ -20,7 +20,7 @@ export interface AntigravityCatalogHealth {
   retryable?: boolean
 }
 
-/** How an agy ACP session signs in, and the Google plan it reported (WS40-5). */
+/** How an agy ACP session signs in, and the Google plan it reported. */
 export interface AntigravityAccount {
   signIn: 'google' | 'api-key' | 'vertex'
   /** `_meta.antigravity.tier` name, e.g. "Google AI Pro"; null on a key or Vertex. */
@@ -55,7 +55,7 @@ export function antigravityVendorIcon(vendor: AntigravityModelVendor | undefined
     case 'OpenAI':
       return 'simple-icons:openai'
     case 'Other':
-      return 'i-lucide-bot'
+      return 'i-tabler-robot'
     default:
       return 'simple-icons:google'
   }

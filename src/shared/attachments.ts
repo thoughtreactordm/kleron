@@ -1,8 +1,6 @@
-// =============================================================================
-// Chat attachments: which files the composer accepts, and a check that a file's
-// bytes are what its name claims. Drop, paste and the attach picker all go
-// through here, so one table decides what can be attached.
-// =============================================================================
+// Which files the composer accepts, and a check that a file's bytes match what its name claims.
+// Drop, paste and the attach picker all go through here, so one table decides what can be
+// attached.
 
 export type AttachmentCategory = 'text' | 'image' | 'document'
 

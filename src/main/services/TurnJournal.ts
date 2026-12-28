@@ -29,6 +29,7 @@ function isTextDelta(event: StreamEvent): boolean {
 interface JournalEntry {
   active: boolean
   events: StreamEvent[]
+  truncated?: true
 }
 
 export class TurnJournal {
@@ -37,6 +38,8 @@ export class TurnJournal {
   record(events: StreamEvent[]): void {
     for (const event of events) {
       if (TURN_JOURNAL_SKIP.has(event.type)) continue
+      // A long queue moves up often, and a reloaded window asks for the places anyway.
+      if (event.type === 'agent:task-updated' && event.backgroundTask?.status === 'queued') continue
       if (event.type === TURN_START) {
         this.entries.set(event.agentId, { active: true, events: [event] })
         continue
@@ -58,13 +61,25 @@ export class TurnJournal {
         continue
       }
 
+      // Streamed text arrives as many tiny deltas (`message: ''`); keep one event per run of them so a
+      // long reply cannot push its own head out of the cap.
       const last = entry.events[entry.events.length - 1]
       if (isTextDelta(event) && last && last.type === event.type && isTextDelta(last)) {
         entry.events[entry.events.length - 1] = { ...last, content: last.content! + event.content }
         continue
       }
+      if (event.type === 'agent:tool-progress') {
+        const index = entry.events.findIndex(
+          (e) => e.type === event.type && e.callId === event.callId
+        )
+        if (index >= 0) {
+          entry.events[index] = event
+          continue
+        }
+      }
       entry.events.push(event)
       if (entry.events.length > MAX_EVENTS) {
+        entry.truncated = true
         if (entry.events.length > 1) {
           entry.events.splice(1, 1)
         } else {
@@ -92,6 +107,11 @@ export class TurnJournal {
   activeTurn(terminalId: string): StreamEvent[] | null {
     const entry = this.entries.get(terminalId)
     return entry?.active ? entry.events : null
+  }
+
+  /** Whether the running turn has lost events to the cap. */
+  isTruncated(terminalId: string): boolean {
+    return this.entries.get(terminalId)?.truncated === true
   }
 
   has(terminalId: string): boolean {

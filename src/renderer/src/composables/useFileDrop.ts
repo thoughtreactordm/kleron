@@ -45,10 +45,9 @@ export interface UseFileDropReturn {
 }
 
 /**
- * Encapsulates OS file drag/drop and image paste-to-attach behavior for the
- * chat prompt area. Dropped/pasted files are classified, size-checked, verified
- * against their bytes (`@shared/attachments`), read, and pushed into the
- * context cards store as pinned cards.
+ * Handles OS file drag/drop and image paste-to-attach for the chat prompt. Dropped or pasted files
+ * are classified, size-checked, verified against their bytes (`@shared/attachments`), read, and
+ * pinned as context cards.
  */
 export function useFileDrop(opts?: { conversationId?: () => string | null }): UseFileDropReturn {
   const contextCardsStore = useContextCardsStore()
@@ -59,7 +58,7 @@ export function useFileDrop(opts?: { conversationId?: () => string | null }): Us
   }
 
   function warn(title: string, description: string): void {
-    toast.add({ title, description, color: 'warning', icon: 'i-lucide-alert-triangle' })
+    toast.add({ title, description, color: 'warning', icon: 'i-tabler-alert-triangle' })
   }
 
   const fileDragCount = ref(0)
@@ -124,9 +123,9 @@ export function useFileDrop(opts?: { conversationId?: () => string | null }): Us
     return verdict
   }
 
-  // Images pin as first-class `image` cards — downscaled and re-encoded so the
-  // persisted base64 stays small (WS10-3). SVG is always rasterized: providers
-  // take raster images only. Reports its own failures.
+  // Images pin as first-class `image` cards, downscaled and re-encoded so the persisted base64
+  // stays small. SVG is always rasterized: providers take raster images only. Reports its own
+  // failures.
   async function pinImage(
     file: File,
     name: string,

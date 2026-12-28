@@ -1,5 +1,5 @@
-// cursorRunner.ts — the Cursor one-shot delegate (WS23-6): `agent -p
-// --output-format stream-json`. Cursor flags only. Electron-free.
+// The Cursor one-shot delegate, run as `agent -p --output-format stream-json`. Cursor flags only.
+// Electron-free.
 import { promises as fs } from 'fs'
 import { join } from 'path'
 import { cursorDelegateArgs, cursorDelegateConfig } from './toolCatalog'
@@ -20,10 +20,9 @@ import { type DelegateRunResult, runnerLogger } from './runnerCore'
 
 export interface CursorDelegateParams extends OneShotDelegateParams {
   /**
-   * Kleron-owned directory the runner points `CURSOR_CONFIG_DIR` at. Its
-   * A `bash-*-write-*` subdir gets a fresh `cli-config.json`
-   * (`cursorDelegateConfig`) before every run. Separate dirs per policy so
-   * concurrent jobs never rewrite each other's gate.
+   * Kleron-owned directory `CURSOR_CONFIG_DIR` points at. Each `bash-on|off-write-on|off` subdir
+   * gets a fresh `cli-config.json` (`cursorDelegateConfig`) before every run, so concurrent jobs
+   * never rewrite each other's gate.
    */
   configDir: string
 }
@@ -43,11 +42,10 @@ interface CursorJsonResult {
 }
 
 /**
- * Parse `agent -p --output-format stream-json`: its closing `{type:'result'}`
- * event (or `json` mode's lone object). Input
- * tokens exclude the cache fields, so all three are summed, as for Claude.
- * Startup failures (e.g. an unknown model) print plain text and exit 1. No USD
- * cost is reported, so successes carry `costUnknown`.
+ * Parses the closing `{type:'result'}` event of `agent -p --output-format stream-json`, or `json`
+ * mode's lone object. Input tokens exclude the cache fields, so all three are summed, as for
+ * Claude. Startup failures print plain text and exit 1. No USD cost is reported, so successes
+ * carry `costUnknown`.
  */
 export function parseCursorOutput(
   stdout: string,
@@ -87,10 +85,9 @@ export function parseCursorOutput(
 }
 
 /**
- * The tool call on one line of `agent -p --output-format stream-json`: a
- * `tool_call` event with subtype `started`. Its `tool_call` object has one key
- * naming the tool (`readToolCall`, `writeToolCall`, ...) over `{ args }`, or
- * `function` over `{ name, arguments }`.
+ * A `tool_call` event with subtype `started` on one line of `agent -p --output-format
+ * stream-json`. Its `tool_call` object has one key naming the tool (`readToolCall`,
+ * `writeToolCall`, ...) over `{ args }`, or `function` over `{ name, arguments }`.
  */
 export function cursorToolCalls(line: string): CliToolCall[] {
   if (!line.includes('"tool_call"') || !line.includes('"started"')) return []
@@ -132,10 +129,9 @@ export function cursorToolResults(line: string): CliToolResult[] {
 }
 
 /**
- * Run a Cursor CLI one-shot. Flags are in `cursorDelegateArgs`. The shell gate
- * is the `cli-config.json` written here, because Cursor has no flag for it. If
- * that config can't be written, the run is refused rather than run on the
- * user's own (unrestricted) config. Never throws.
+ * Runs a Cursor CLI one-shot. Flags are in `cursorDelegateArgs`. The shell gate is the
+ * `cli-config.json` written here, since Cursor has no flag for it. If that config can't be written
+ * the run is refused, never run on the user's own unrestricted config. Never throws.
  */
 export async function runCursorDelegate(params: CursorDelegateParams): Promise<DelegateRunResult> {
   const allowBash = params.allowBash === true
@@ -180,5 +176,3 @@ export async function runCursorDelegate(params: CursorDelegateParams): Promise<D
     parse: parseCursorOutput
   })
 }
-
-// ── Antigravity (`agy acp`) runner ───────────────────────────────────────────

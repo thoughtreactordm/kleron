@@ -1,6 +1,6 @@
 <template>
   <RecentFilesEmptyState
-    icon="i-lucide-code-2"
+    icon="i-tabler-code-circle"
     :title="groups.length > 0 ? 'Pick up where you left off' : 'Open a file to start editing'"
     :description="
       groups.length > 0
@@ -16,7 +16,7 @@
         v-model:open="deckOpen"
         cta
         :deck-id="instanceId ?? PRIMARY_EDITOR_INSTANCE_ID"
-        icon="i-lucide-search"
+        icon="i-tabler-search"
         label="Find file…"
         placeholder="Search files…"
         search-label="Files"

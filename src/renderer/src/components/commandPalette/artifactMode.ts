@@ -7,15 +7,15 @@ import type { AsyncPaletteMode, PaletteContext, PaletteGroup, PaletteItem } from
 function artifactIcon(type: string): string {
   switch (type) {
     case 'html':
-      return 'i-lucide-globe'
+      return 'i-tabler-world'
     case 'svg':
-      return 'i-lucide-image'
+      return 'i-tabler-photo'
     case 'mermaid':
-      return 'i-lucide-git-graph'
+      return 'i-tabler-git-fork'
     case 'prose':
-      return 'i-lucide-file-text'
+      return 'i-tabler-file-text'
     default:
-      return 'i-lucide-file'
+      return 'i-tabler-file'
   }
 }
 
@@ -27,7 +27,6 @@ function artifactSuffix(a: ArtifactMeta): string {
   return `${a.type} · ${dateStr}`
 }
 
-/** `~` — artifacts. */
 export function useArtifactMode(ctx: PaletteContext): AsyncPaletteMode {
   const { openArtifact } = useArtifactPanel()
 

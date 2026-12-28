@@ -20,7 +20,7 @@ export interface CommandMode {
 export function useCommandMode(ctx: PaletteContext, git: GitMode): CommandMode {
   const { commands } = useCommandRegistry()
   const layoutStore = useLayoutStore()
-  // Commands for turned-off panels and Editor Mode aren't offered (WS24-2/3).
+  // Commands for turned-off panels and Editor Mode aren't offered.
   const offeredCommands = computed(() =>
     commands.value.filter((cmd) => layoutStore.isCommandOffered(cmd.id))
   )
@@ -59,8 +59,11 @@ export function useCommandMode(ctx: PaletteContext, git: GitMode): CommandMode {
     const scored = offeredCommands.value
       .map((cmd) => {
         const labelScore = fuzzyScore(query, cmd.label)
+        const aliasScore = cmd.aliases?.length
+          ? Math.max(...cmd.aliases.map((a) => fuzzyScore(query, a))) * 0.9
+          : 0
         const catScore = fuzzyScore(query, cmd.category) * 0.5
-        return { cmd, score: Math.max(labelScore, catScore) }
+        return { cmd, score: Math.max(labelScore, aliasScore, catScore) }
       })
       .filter(({ score }) => score > 0)
       .sort((a, b) => b.score - a.score)
@@ -78,7 +81,6 @@ export function useCommandMode(ctx: PaletteContext, git: GitMode): CommandMode {
 
     const result: PaletteGroup[] = []
 
-    // Show recent commands when query is empty
     if (!query) {
       const cmdMap = new Map(offeredCommands.value.map((c) => [c.id, c]))
       const recentItems = getRecents(ctx.projectPath(), 'command')

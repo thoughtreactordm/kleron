@@ -1,6 +1,5 @@
 <template>
-  <!-- Smart Routing (spec-settings-routing): the switch, the profile list, then the decision
-       transports (RS12); a profile opens in place through the drill shell (RS3, RS6). -->
+  <!-- A profile opens in place through the drill shell. -->
   <SettingsDrill
     v-model="openId"
     section="routing"
@@ -14,7 +13,7 @@
         class="mb-6"
         color="warning"
         variant="subtle"
-        icon="i-lucide-triangle-alert"
+        icon="i-tabler-alert-triangle"
         title="The Delegator is off"
         description="Smart routing picks models for kleron_delegate calls, so it does nothing until the Delegator is on."
         :actions="[
@@ -49,12 +48,12 @@
         drill
         :glow="glowId"
         :search-text="(r) => `${r.profile.name} ${r.profile.description}`"
-        :empty="{ icon: 'i-lucide-route', title: 'No profiles' }"
+        :empty="{ icon: 'i-tabler-route', title: 'No profiles' }"
         @open="(r) => openRow(r, open)"
       >
         <template #toolbar>
           <UButton
-            icon="i-lucide-plus"
+            icon="i-tabler-plus"
             label="New profile"
             size="sm"
             variant="subtle"
@@ -62,7 +61,7 @@
           />
         </template>
 
-        <!-- Profiles stay editable with routing off, so a ladder can be built first (RS15). -->
+        <!-- Profiles stay editable with routing off, so a ladder can be built first. -->
         <template
           v-if="delegatorEnabled && !routerEnabled"
           #notices
@@ -70,7 +69,7 @@
           <UAlert
             color="neutral"
             variant="subtle"
-            icon="i-lucide-info"
+            icon="i-tabler-info-circle"
             title="Profiles have no effect while Smart Routing is off. You can still set them up."
           />
         </template>
@@ -78,7 +77,7 @@
         <template #star-cell="{ row }">
           <UTooltip :text="isDefault(row.original.id) ? 'Default profile' : 'Make default'">
             <UButton
-              icon="i-lucide-star"
+              icon="i-tabler-star"
               variant="ghost"
               size="sm"
               :color="isDefault(row.original.id) ? 'warning' : 'neutral'"
@@ -148,7 +147,7 @@
               color="warning"
               variant="subtle"
               size="sm"
-              icon="i-lucide-triangle-alert"
+              icon="i-tabler-alert-triangle"
               :label="String(row.original.problems.length)"
             />
           </UTooltip>
@@ -163,14 +162,14 @@
         <UBadge
           v-if="isDefault(openProfile.id)"
           label="Default"
-          icon="i-lucide-star"
+          icon="i-tabler-star"
           variant="subtle"
           class="[&_svg_*]:fill-current"
         />
         <UButton
           v-else
           label="Make default"
-          icon="i-lucide-star"
+          icon="i-tabler-star"
           variant="ghost"
           color="neutral"
           size="sm"
@@ -181,7 +180,7 @@
           :content="{ align: 'end' }"
         >
           <UButton
-            icon="i-lucide-ellipsis"
+            icon="i-tabler-dots"
             variant="ghost"
             color="neutral"
             aria-label="Profile actions"
@@ -192,7 +191,7 @@
 
     <template #detail>
       <div v-if="openProfile">
-        <!-- Identity as ordinary settings rows, so validation has a home (RS6). -->
+        <!-- Identity as ordinary settings rows, so validation has a home. -->
         <UFormField
           label="Name"
           description="Agents pick a profile by this name."
@@ -219,8 +218,8 @@
           />
         </UFormField>
 
-        <!-- Ladder first: it is what a profile is (RS7). One card grouped by tier; rows drag
-             within and across tiers, and the row menu is the keyboard path (RS8, RS16). -->
+        <!-- Ladder first: it is what a profile is. One card grouped by tier; rows drag within and
+             across tiers, and the row menu is the keyboard path. -->
         <div
           :id="settingRowId(profileFieldKey('ladder'))"
           class="mt-8 space-y-3"
@@ -233,7 +232,7 @@
             <div class="flex shrink-0 items-center gap-1">
               <UTooltip text="Recheck which models can run">
                 <UButton
-                  icon="i-lucide-refresh-cw"
+                  icon="i-tabler-refresh"
                   size="sm"
                   color="neutral"
                   variant="ghost"
@@ -243,7 +242,7 @@
                 />
               </UTooltip>
               <UButton
-                icon="i-lucide-sparkles"
+                icon="i-tabler-sparkles"
                 label="Suggest from catalog"
                 size="sm"
                 variant="subtle"
@@ -283,7 +282,7 @@
                   value-key="value"
                   :filter-fields="['label', 'description', 'value']"
                   placeholder="Add"
-                  icon="i-lucide-plus"
+                  icon="i-tabler-plus"
                   variant="ghost"
                   size="xs"
                   :search-input="{
@@ -316,16 +315,16 @@
                   @drop="ladderDnd.onDrop"
                 >
                   <UIcon
-                    name="i-lucide-grip-vertical"
+                    name="i-tabler-grip-vertical"
                     class="size-4 text-dimmed cursor-grab shrink-0"
                   />
                   <span class="w-4 text-xs text-dimmed tabular-nums shrink-0">{{ i + 1 }}</span>
                   <span
-                    class="font-mono text-sm truncate"
+                    class="text-sm truncate"
                     :class="problemFor(tier, id)?.color === 'error' && 'text-muted'"
                     >{{ id }}</span
                   >
-                  <!-- Only problems show on the row (RS9). -->
+                  <!-- Only problems show on the row. -->
                   <UTooltip
                     v-if="problemFor(tier, id)"
                     :text="problemFor(tier, id)!.message"
@@ -345,7 +344,7 @@
                     :text="detailFor(id)"
                   >
                     <UIcon
-                      name="i-lucide-info"
+                      name="i-tabler-info-circle"
                       class="size-4 text-dimmed opacity-0 group-hover:opacity-100 shrink-0"
                     />
                   </UTooltip>
@@ -354,7 +353,7 @@
                     :content="{ align: 'end' }"
                   >
                     <UButton
-                      icon="i-lucide-ellipsis"
+                      icon="i-tabler-dots"
                       variant="ghost"
                       color="neutral"
                       size="xs"
@@ -468,9 +467,7 @@
             size="sm"
             :label="TIER_LABEL[tier]"
           />
-          <span class="font-mono text-xs text-muted ml-2">{{
-            pending?.[tier].join(', ') || '—'
-          }}</span>
+          <span class="text-xs text-muted ml-2">{{ pending?.[tier].join(', ') || '—' }}</span>
         </p>
       </div>
     </template>
@@ -576,8 +573,6 @@ const floorItems = TIERS.map((t) => ({
   value: t
 }))
 
-// ── Profiles ──────────────────────────────────────────────────────────────
-
 type ProfileEntry = { id: string; profile: RoutingProfile }
 
 /**
@@ -623,8 +618,6 @@ function nameProblem(e: ProfileEntry): string | false {
   )
   return clash ? 'Another profile has this name, so agents cannot pick this one by name.' : false
 }
-
-// ── The open profile ──────────────────────────────────────────────────────
 
 /** The profile drilled into; null shows the list. */
 const openId = ref<string | null>(null)
@@ -676,14 +669,14 @@ const profileMenu = computed<DropdownMenuItem[][]>(() => [
   [
     {
       label: 'Duplicate',
-      icon: 'i-lucide-copy',
+      icon: 'i-tabler-copy',
       onSelect: () => openProfile.value && createProfile(openProfile.value.profile)
     }
   ],
   [
     {
       label: 'Delete',
-      icon: 'i-lucide-trash-2',
+      icon: 'i-tabler-trash',
       color: 'error',
       disabled: profiles.value.length === 1,
       onSelect: () => (deleteOpen.value = true)
@@ -704,13 +697,11 @@ function deleteOpenProfile(): void {
   if (wasDefault) {
     toast.add({
       title: `${displayName(rest[0].profile)} is now the default profile`,
-      icon: 'i-lucide-star',
+      icon: 'i-tabler-star',
       color: 'neutral'
     })
   }
 }
-
-// ── List rows and search (RS4, RS14) ──────────────────────────────────────
 
 type ProfileRow = ProfileEntry & { notes: string[]; problems: string[] }
 
@@ -752,8 +743,8 @@ const columns: TableColumn<ProfileRow>[] = [
 ]
 
 /**
- * In search, a row drills in right there and scrolls to the matched field (RS14), so the
- * view you searched in is the one that opens it.
+ * In search, a row drills in right there and scrolls to the matched field, so the view you
+ * searched in is the one that opens it.
  */
 async function openRow(row: ProfileRow, open: (id: string) => Promise<void>): Promise<void> {
   const matched = props.filter ? matchedFields.value[0] : undefined
@@ -763,8 +754,6 @@ async function openRow(row: ProfileRow, open: (id: string) => Promise<void>): Pr
     .getElementById(settingRowId(profileFieldKey(matched.field)))
     ?.scrollIntoView({ block: 'center', behavior: 'smooth' })
 }
-
-// ── Ladder status (runnable + capabilities, from main), per profile ───────
 
 const statuses = ref<Record<string, LadderStatus>>({})
 const statusLoading = ref(false)
@@ -826,8 +815,8 @@ interface RowProblem {
 }
 
 /**
- * The one problem a ladder row shows, if any (RS9). A structural issue (bad id, a cloud
- * model in Local, a duplicate) outranks "not runnable", which outranks "no tools".
+ * The one problem a ladder row shows, if any. A structural issue (bad id, a cloud model in Local,
+ * a duplicate) outranks "not runnable", which outranks "no tools".
  */
 function problemFor(tier: Tier, id: string): RowProblem | null {
   const issue = openStatus.value?.issues.find((i) => i.tier === tier && i.id === id)
@@ -839,7 +828,7 @@ function problemFor(tier: Tier, id: string): RowProblem | null {
   return null
 }
 
-/** Capabilities, context and price for the row's info tooltip (RS9). */
+/** Capabilities, context and price for the row's info tooltip. */
 function detailFor(id: string): string {
   const e = statusById.value.get(id)
   if (!e) return ''
@@ -854,8 +843,6 @@ function detailFor(id: string): string {
     .filter(Boolean)
     .join(' · ')
 }
-
-// ── Ladder (of the open profile) ──────────────────────────────────────────
 
 const ladder = computed<TierLadder>(() => openProfile.value?.profile.ladder ?? emptyLadder())
 
@@ -876,8 +863,6 @@ const ladderDnd = useOrderedGroups<Tier>({
   accepts: (id, t) => t !== 'local' || id.startsWith('ollama:'),
   moveToLabel: 'Move to tier'
 })
-
-// ── Model pickers ─────────────────────────────────────────────────────────
 
 const { agents, isAgentAvailable } = useAgentConfig()
 
@@ -903,8 +888,8 @@ interface PickerItem {
 }
 
 /**
- * Gemini models the API key or Vertex session lists (WS40-3). Not from the chat
- * agents: the Antigravity chat may be on a subscription, which delegates never use.
+ * Gemini models the API key or Vertex session lists. Not from the chat agents: the Antigravity
+ * chat may be on a subscription, which delegates never use.
  */
 const geminiModels = ref<Array<{ id: string; label?: string }>>([])
 
@@ -966,8 +951,6 @@ function pickerItems(tier: Tier): PickerItem[][] {
   }
   return out
 }
-
-// ── Suggest from catalog ──────────────────────────────────────────────────
 
 const suggesting = ref(false)
 const pending = ref<TierLadder | null>(null)

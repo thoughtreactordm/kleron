@@ -72,7 +72,7 @@ export function useKanbanCardActions(): {
     toast.add({
       title: 'Pinned to chat',
       description: card.title,
-      icon: 'i-lucide-pin',
+      icon: 'i-tabler-pin',
       color: 'success'
     })
   }
@@ -90,7 +90,7 @@ export function useKanbanCardActions(): {
       toast.add({
         title: 'Card deleted',
         description: card.title,
-        icon: 'i-lucide-trash-2',
+        icon: 'i-tabler-trash',
         color: 'neutral'
       })
     } catch (e) {
@@ -144,13 +144,12 @@ export function useKanbanCardActions(): {
     toast.add({
       title: result.checkout ? 'Branch created & checked out' : 'Branch created',
       description: repoLabel ? `${branchName} (${repoLabel})` : branchName,
-      icon: 'i-lucide-git-branch-plus',
+      icon: 'i-tabler-git-branch',
       color: 'success'
     })
     return true
   }
 
-  /** Copy the card's branch name (or suggested branch name) to the clipboard. */
   async function copyCardBranchName(card: KanbanCard): Promise<boolean> {
     const workstream = kanban.workstreamByTag(card.workstream)
     const branch = card.branch?.trim() || suggestCardBranchName(card, workstream)
@@ -166,7 +165,7 @@ export function useKanbanCardActions(): {
       toast.add({
         title: 'Branch name copied',
         description: branch,
-        icon: 'i-lucide-git-branch',
+        icon: 'i-tabler-git-branch',
         color: 'success'
       })
       return true
@@ -193,7 +192,7 @@ export function useKanbanCardActions(): {
       toast.add({
         title: meta.footer ? 'PR title & footer copied' : 'PR title copied',
         description: meta.title,
-        icon: 'i-lucide-git-pull-request',
+        icon: 'i-tabler-git-pull-request',
         color: 'success'
       })
       return true
@@ -203,7 +202,7 @@ export function useKanbanCardActions(): {
     }
   }
 
-  /** Copy a zero-AI markdown status summary for a workstream (spec-kanban-v2 §5.3.4, V5). */
+  /** Copy a zero-AI markdown status summary for a workstream. */
   async function copyWorkstreamStatusSummary(workstream: Workstream): Promise<boolean> {
     const cards = kanban.allCards.filter(
       (c) => c.workstream === workstream.tag && c.status !== TRIAGE_STATUS
@@ -228,7 +227,7 @@ export function useKanbanCardActions(): {
       toast.add({
         title: 'Status summary copied',
         description: `${workstream.tag} · ${workstream.name}`,
-        icon: 'i-lucide-clipboard-check',
+        icon: 'i-tabler-clipboard-check',
         color: 'success'
       })
       return true

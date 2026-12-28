@@ -311,7 +311,6 @@ describe('matchingOpenAsksForLine', () => {
       draft: 'Other'
     })
 
-    // Exact match for open post ask
     expect(
       matchingOpenAsksForLine({ ...baseLine, note: 'Wants to post on pr 42' }, [
         postAsk,

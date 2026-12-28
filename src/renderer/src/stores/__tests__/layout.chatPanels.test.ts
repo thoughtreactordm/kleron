@@ -22,6 +22,7 @@ import type { DockviewApi, SerializedDockview } from 'dockview-core'
 import { openSpace, setupHarness } from './_harness'
 import { useChatStore } from '../chat'
 import { useSettingsStore } from '../settings'
+import { startupSpans } from '@renderer/diagnostics/install'
 import {
   useLayoutStore,
   chatZoneGroup,
@@ -388,6 +389,8 @@ describe('layout — one open chat (WS24-3)', () => {
     ])
     dockviewApi.value = api
 
+    // The zone was pinned before the prose tab joined it. Unpinned, the search would prefer conv-b's
+    // chat-only group (the flipped-layout repair).
     pinChatZone(api, zone.id)
 
     settings._data['chat.allowMultipleChats'] = false
@@ -456,6 +459,30 @@ describe('layout — chat panel restore repair', () => {
     expect(api.getPanel(chatPanelId('conv-gone'))).toBeUndefined()
     expect(api.getPanel(chatPanelId('conv-keep'))).toBe(keep)
   })
+
+  it("seeds the replacement before pruning the zone's only chat, so the zone keeps its place", async () => {
+    ;(h.api.chatListConversationSummaries as ReturnType<typeof vi.fn>).mockResolvedValue([
+      summary('conv-keep', 'Keep')
+    ])
+    await chat.loadConversations()
+
+    const gone = chatPanelId('conv-gone')
+    const { api } = fakeApi([fakePanel(gone, { conversationId: 'conv-gone' })])
+    const addPanel = vi.spyOn(api, 'addPanel')
+    const removePanel = vi.spyOn(api, 'removePanel')
+
+    await repairChatPanels(api)
+
+    expect(addPanel).toHaveBeenCalledTimes(1)
+    expect(addPanel.mock.calls[0][0]).toMatchObject({
+      id: chatPanelId('conv-keep'),
+      position: { direction: 'within' }
+    })
+    expect(addPanel.mock.invocationCallOrder[0]).toBeLessThan(
+      removePanel.mock.invocationCallOrder[0]
+    )
+    expect(api.getPanel(gone)).toBeUndefined()
+  })
 })
 
 describe('layout — restore fallback & generation guard', () => {
@@ -494,6 +521,21 @@ describe('layout — restore fallback & generation guard', () => {
     errorSpy.mockRestore()
   })
 
+  it('records layout.fromJSON and layout.restore startup spans during restoreLiveLayout', async () => {
+    const beforeCount = startupSpans().length
+    const center = fakeGroup('g-center')
+    const { api } = fakeApi([fakePanel('wiki', undefined, center)])
+    dockviewApi.value = api
+    layout.savedState = { chatZoneGroupId: 'g-center' } as unknown as SerializedDockview
+
+    await layout.restoreLiveLayout()
+
+    const added = startupSpans().slice(beforeCount)
+    expect(added.map((s) => s.label)).toEqual(
+      expect.arrayContaining(['layout.fromJSON', 'layout.restore'])
+    )
+  })
+
   it('restores the pinned zone from the snapshot instead of searching', async () => {
     openSpace()
     ;(h.api.chatListConversationSummaries as ReturnType<typeof vi.fn>).mockResolvedValue([
@@ -502,6 +544,8 @@ describe('layout — restore fallback & generation guard', () => {
     ])
     await chat.loadConversations()
 
+    // Neither group holds only chat and the right group's chat is listed first, so a search would
+    // pick g-right.
     const right = fakeGroup('g-right')
     const center = fakeGroup('g-center')
     const { api } = fakeApi([

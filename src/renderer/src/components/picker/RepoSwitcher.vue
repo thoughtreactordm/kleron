@@ -8,21 +8,13 @@
       v-model:search-term="searchTerm"
       :groups="groups"
       :placeholder="prompt?.placeholder ?? placeholder"
-      :loading="busy"
+      :loading="busy || refreshing"
       preserve-group-order
-      :fuse="{
-        fuseOptions: {
-          ignoreLocation: true,
-          threshold: 0.2,
-          keys: ['label', 'suffix', 'keywords']
-        },
-        resultLimit: 50,
-        matchAllWhenSearchEmpty: true
-      }"
+      :fuse="fuse"
       :ui="{
         root: 'min-h-0',
         input: '[&>input]:text-sm',
-        viewport: 'max-h-96',
+        viewport: `max-h-96 ${listClass}`,
         item: 'py-1.5',
         footer: 'px-2 py-1.5'
       }"
@@ -55,7 +47,7 @@
               :content="{ align: 'end', onCloseAutoFocus: onMenuCloseAutoFocus }"
             >
               <UButton
-                icon="i-lucide-ellipsis"
+                icon="i-tabler-dots"
                 size="xs"
                 variant="ghost"
                 color="neutral"
@@ -71,7 +63,7 @@
       <template #empty>
         <div class="flex flex-col items-center justify-center py-8 gap-1 text-muted">
           <UIcon
-            name="i-lucide-search-x"
+            name="i-tabler-search-off"
             class="size-5"
           />
           <span class="text-sm">Nothing matches</span>
@@ -109,9 +101,10 @@
 </template>
 
 <script setup lang="ts">
-// RepoSwitcher — palette for switching folder, branch, worktree, and recent projects.
+// Palette for switching folder, branch, worktree, and recent projects.
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { useIpcListener } from '@renderer/composables/useIpcListener'
+import { paletteFuse, usePaletteGroups } from '@renderer/composables/usePaletteGroups'
 import type { CommandPaletteGroup, CommandPaletteItem, DropdownMenuItem } from '@nuxt/ui'
 import { useAppStore } from '@renderer/stores/app'
 import { useGitStore } from '@renderer/stores/git'
@@ -163,6 +156,8 @@ interface SwitcherItem extends CommandPaletteItem {
 
 const switcherItem = (item: CommandPaletteItem): SwitcherItem => item as SwitcherItem
 
+const fuse = paletteFuse(['label', 'suffix', 'keywords'], { threshold: 0.2, resultLimit: 50 })
+
 const BRANCH_LIMIT = 6
 const WORKTREE_LIMIT = 4
 const RECENT_LIMIT = 3
@@ -182,6 +177,7 @@ function focusInput(): void {
   rootRef.value?.querySelector('input')?.focus()
 }
 
+/** Guards every action so a double click can't race a switch in flight. */
 async function run(task: () => Promise<unknown>): Promise<void> {
   if (busy.value) return
   busy.value = true
@@ -251,6 +247,8 @@ function onKeydown(e: KeyboardEvent): void {
   cancelPrompt()
 }
 
+// A folder menu closing hands focus back to the palette input, not the kebab, so keyboard
+// navigation and any prompt it opened keep working.
 function onMenuCloseAutoFocus(e: Event): void {
   e.preventDefault()
   focusInput()
@@ -289,6 +287,7 @@ async function refreshFolderGit(): Promise<void> {
       },
       'debug'
     )
+    // Transient git failure — keep the last known labels rather than blanking.
   }
 }
 
@@ -318,7 +317,7 @@ const folderItems = computed<SwitcherItem[]>(() => {
       id: `folder:${folder.id}`,
       label: folder.name,
       suffix: git?.branch ?? undefined,
-      icon: active ? 'i-lucide-check' : 'i-lucide-folder',
+      icon: active ? 'i-tabler-check' : 'i-tabler-folder',
       ui: active ? PRIMARY_ICON : undefined,
       disabled: !folder.available,
       dirty: git?.dirty,
@@ -334,7 +333,7 @@ function renameFolder(folder: WorkspaceFolder): void {
     {
       verb: 'Rename to',
       placeholder: 'Folder name…',
-      icon: 'i-lucide-pencil',
+      icon: 'i-tabler-pencil',
       confirm: async (name) => {
         if (name !== folder.name) await workspaceStore.renameFolder(folder.id, name)
         return true
@@ -358,7 +357,7 @@ function setPmRoot(folder: WorkspaceFolder): Promise<void> {
       title: `${folder.name} is now the PM root`,
       description: 'Board, wiki and chat re-pointed to this folder.',
       color: 'success',
-      icon: 'i-lucide-folder-git-2'
+      icon: 'i-tabler-folder-root'
     })
   })
 }
@@ -372,7 +371,7 @@ function removeFolder(folder: WorkspaceFolder): Promise<void> {
           title: 'Cannot remove the PM root',
           description: 'Set another folder as the PM root first.',
           color: 'warning',
-          icon: 'i-lucide-shield-alert'
+          icon: 'i-tabler-shield-exclamation'
         })
       } else {
         notifyError({
@@ -388,11 +387,12 @@ function folderMenu(folder: WorkspaceFolder): DropdownMenuItem[][] {
   const isPmRoot = folder.id === workspaceStore.pmRootId
   return [
     [
-      { label: 'Rename', icon: 'i-lucide-pencil', onSelect: () => renameFolder(folder) },
+      { label: 'Rename', icon: 'i-tabler-pencil', onSelect: () => renameFolder(folder) },
       {
         label: 'Set as PM Root',
-        icon: 'i-lucide-folder-git-2',
-
+        icon: 'i-tabler-folder-root',
+        // Never re-point the PM root at a folder another window holds — main would stand up the
+        // board/wiki/chat watchers on a contested root.
         disabled: isPmRoot || !folder.available,
         onSelect: () => void setPmRoot(folder)
       }
@@ -402,7 +402,7 @@ function folderMenu(folder: WorkspaceFolder): DropdownMenuItem[][] {
           [
             {
               label: 'Remove from Workspace',
-              icon: 'i-lucide-trash-2',
+              icon: 'i-tabler-trash',
               color: 'error' as const,
               disabled: isPmRoot,
               onSelect: () => void removeFolder(folder)
@@ -431,7 +431,7 @@ function addFolder(): Promise<void> {
           ADD_REJECTIONS[result.reason] ??
           'Could not add that folder to the workspace. Try another folder.',
         color: 'warning',
-        icon: 'i-lucide-folder-x'
+        icon: 'i-tabler-folder-x'
       })
       return
     }
@@ -458,19 +458,23 @@ const branchItems = computed<SwitcherItem[]>(() => {
     return {
       id: `branch:${name}`,
       label: name,
-      icon: name === current ? 'i-lucide-check' : 'i-lucide-git-branch',
+      icon: name === current ? 'i-tabler-check' : 'i-tabler-git-branch',
       ui: name === current ? PRIMARY_ICON : undefined,
       onSelect: () => void selectBranch(name)
     }
   })
 })
 
+/**
+ * Git refuses to check out a branch another worktree holds, so its row never starts a checkout.
+ * It opens that worktree when a workspace folder owns it, and is disabled otherwise.
+ */
 function heldBranchItem(name: string, path: string): SwitcherItem {
   const canOpen = !!workspaceStore.folderForPath(path)
   return {
     id: `branch:${name}`,
     label: name,
-    icon: 'i-lucide-git-fork',
+    icon: 'i-tabler-git-fork',
     description: canOpen ? `Open its worktree at ${path}` : `Checked out in worktree at ${path}`,
     badges: ['In worktree'],
     keywords: path,
@@ -493,7 +497,7 @@ const createFromSearch = computed<SwitcherItem[]>(() => {
     {
       id: 'branch:create',
       label: `Create branch “${name}”`,
-      icon: 'i-lucide-git-branch-plus',
+      icon: 'i-tabler-git-branch',
       description: problem ?? undefined,
       disabled: !!problem,
       ui: problem ? { itemDescription: 'text-error' } : undefined,
@@ -589,8 +593,8 @@ const worktreeItems = computed<SwitcherItem[]>(() => {
     const card = cardLabelFor(wt.id)
     return {
       id: `worktree:${wt.id}`,
-      label: wt.branch,
-      icon: 'i-lucide-git-fork',
+      label: wt.branch || wt.id,
+      icon: 'i-tabler-git-fork',
       ui: active ? PRIMARY_ICON : undefined,
       badges: card ? [card] : [],
       keywords: card,
@@ -611,7 +615,7 @@ function selectWorktree(wt: Pick<WorktreeInfo, 'path' | 'branch'>): Promise<void
         title: 'Cannot switch',
         description: 'That worktree does not belong to any folder in this workspace.',
         color: 'warning',
-        icon: 'i-lucide-folder-x'
+        icon: 'i-tabler-folder-x'
       })
       return
     }
@@ -671,7 +675,7 @@ const recentWorkspaceItems = computed<SwitcherItem[]>(() =>
         id: `recent-workspace:${w.path}`,
         label: w.name,
         description: shortenPath(w.path),
-        icon: 'i-lucide-columns-2',
+        icon: 'i-tabler-columns-2',
         ui: PRIMARY_ICON,
         onSelect: () => void openRecentWorkspace(w)
       }))
@@ -684,7 +688,7 @@ const recentProjectItems = computed<SwitcherItem[]>(() =>
         id: `recent:${r.path}`,
         label: r.name,
         description: shortenPath(r.path),
-        icon: 'i-lucide-history',
+        icon: 'i-tabler-history',
         onSelect: () => void openRecentProject(r)
       }))
     : []
@@ -696,12 +700,12 @@ const actionItems = computed<SwitcherItem[]>(() => {
     items.push({
       id: 'action:create-branch',
       label: 'Create branch…',
-      icon: 'i-lucide-git-branch-plus',
+      icon: 'i-tabler-git-branch',
       onSelect: () =>
         startPrompt({
           verb: 'Create branch',
           placeholder: 'New branch name…',
-          icon: 'i-lucide-git-branch-plus',
+          icon: 'i-tabler-git-branch',
           validate: validateBranchName,
           confirm: createBranch
         })
@@ -711,13 +715,13 @@ const actionItems = computed<SwitcherItem[]>(() => {
     items.push({
       id: 'action:rename-workspace',
       label: 'Rename workspace…',
-      icon: 'i-lucide-pencil',
+      icon: 'i-tabler-pencil',
       onSelect: () =>
         startPrompt(
           {
             verb: 'Rename to',
             placeholder: 'Workspace name…',
-            icon: 'i-lucide-pencil',
+            icon: 'i-tabler-pencil',
             confirm: async (name) => {
               if (name !== workspaceStore.workspace?.name) {
                 await workspaceStore.renameWorkspace(name)
@@ -733,7 +737,7 @@ const actionItems = computed<SwitcherItem[]>(() => {
     items.push({
       id: 'action:add-folder',
       label: 'Add folder to workspace…',
-      icon: 'i-lucide-folder-plus',
+      icon: 'i-tabler-folder-plus',
       onSelect: () => void addFolder()
     })
   }
@@ -755,17 +759,22 @@ const hiddenCount = computed(() => {
   return hidden
 })
 
-const groups = computed<CommandPaletteGroup[]>(() => {
-  if (promptGroup.value) return [promptGroup.value]
-  return [
-    { id: 'folders', label: 'Folders', items: folderItems.value },
-    { id: 'branches', label: 'Branches', items: branchItems.value },
-    { id: 'create', ignoreFilter: true, items: createFromSearch.value },
-    { id: 'worktrees', label: 'Worktrees', items: worktreeItems.value },
-    { id: 'recent-workspaces', label: 'Recent Workspaces', items: recentWorkspaceItems.value },
-    { id: 'recent', label: 'Recent', items: recentProjectItems.value },
-    { id: 'actions', label: 'Actions', items: actionItems.value }
-  ].filter((group) => group.items.length > 0)
+const { groups, refreshing, listClass } = usePaletteGroups({
+  // Mounted only while its popover is open.
+  open: () => true,
+  view: [() => searchTerm.value, () => prompt.value],
+  build: () => {
+    if (promptGroup.value) return [promptGroup.value]
+    return [
+      { id: 'folders', label: 'Folders', items: folderItems.value },
+      { id: 'branches', label: 'Branches', items: branchItems.value },
+      { id: 'create', ignoreFilter: true, items: createFromSearch.value },
+      { id: 'worktrees', label: 'Worktrees', items: worktreeItems.value },
+      { id: 'recent-workspaces', label: 'Recent Workspaces', items: recentWorkspaceItems.value },
+      { id: 'recent', label: 'Recent', items: recentProjectItems.value },
+      { id: 'actions', label: 'Actions', items: actionItems.value }
+    ].filter((group) => group.items.length > 0)
+  }
 })
 
 useIpcListener(window.api.onTaskBindingsChanged, () => void refreshBindings())

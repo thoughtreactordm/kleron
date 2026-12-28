@@ -1,7 +1,6 @@
-// sessionDelegatorSteer.ts — one canonical builder for the delegator steer
-// shared by Claude and ACP sessions (Antigravity, Kiro). Reads settings and
-// verifies the optional wiki playbook doc against the project's PM root / cwd
-// (only when wiki is enabled).
+// One canonical builder for the delegator steer, shared by Claude and ACP sessions. It reads
+// settings and verifies the optional wiki playbook doc against the project's PM root or cwd, only
+// when the wiki is enabled.
 import { routingProfileSummaries } from '../../../shared/delegate/route'
 import type { DelegatorAssertiveness } from '../../../shared/settings/types'
 import { settingsService } from '../SettingsService'

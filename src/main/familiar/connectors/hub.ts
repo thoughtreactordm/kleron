@@ -1,4 +1,5 @@
-// familiar/connectors/hub.ts — the one ConnectorHub (spec-familiar-connectors
+// The one ConnectorHub: owns the live adapter and the pairing, and drops every inbound event
+// that isn't the paired owner in the paired channel.
 import { recordDiagnostic } from '../../diagnostics/record'
 import { serializeError } from '@shared/diagnostics'
 import { hostname } from 'os'
@@ -122,9 +123,15 @@ export class ConnectorHub {
     })
   }
 
+  /**
+   * One send at a time: a request's first message must open its thread before the next looks for
+   * it.
+   */
   private inOrder(work: () => Promise<MessageRef | null>): Promise<MessageRef | null> {
     const sent = this.sending.then(work)
-    this.sending = sent.catch(() => {})
+    this.sending = sent.catch(() => {
+      // the failure reaches this send's own caller; the chain only keeps the order
+    })
     return sent
   }
 
@@ -310,7 +317,9 @@ export class ConnectorHub {
         msg: 'a connector failed to start',
         data: { provider: provider, error: serializeError(err) }
       })
-      await adapter.stop().catch(() => {})
+      await adapter.stop().catch(() => {
+        // the adapter never started, so there may be nothing to stop; the start failure is logged above
+      })
     }
   }
 

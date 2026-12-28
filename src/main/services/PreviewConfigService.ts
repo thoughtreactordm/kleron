@@ -14,10 +14,9 @@ import {
 const DEFAULT_CONFIG_NAME = 'Dev Server'
 
 /**
- * The config a folder gets before the user saves one, seeded from detection
- * (WS18-12 G2): the detected dev/start/serve script for a web or unknown
- * folder. A native (Electron/Tauri) or command-less folder gets an empty
- * command, so nothing launches until the user picks one.
+ * The config a folder gets before the user saves one, seeded from detection: the detected
+ * dev/start/serve script for a web or unknown folder. A native (Electron/Tauri) or command-less
+ * folder gets an empty command, so nothing launches until the user picks one.
  */
 function defaultConfigFor(projectPath: string): ProjectPreviewConfig {
   const support = detectSupportSync(projectPath)
@@ -61,7 +60,7 @@ class PreviewConfigService extends EventEmitter {
     }
     const normalized = normalizePreviewConfig(raw, () => crypto.randomUUID())
     if (!normalized) return defaultConfigFor(projectPath)
-    // A file from before config ids (WS45-5): write the ids back so they stay stable.
+    // A file from before config ids: write the ids back so they stay stable.
     if (normalized.migrated) {
       try {
         this.write(filePath, normalized.config)

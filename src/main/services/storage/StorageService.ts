@@ -1,11 +1,6 @@
-// =============================================================================
-// Storage service (WS20-13) — measure the userData folder and reclaim space.
-// =============================================================================
-// Sizes come from storageLayout's async walk, run only when the Storage tab
-// asks. Every action re-measures what it touched, so the freed size it reports
-// is what actually left the disk. Nothing here touches data a live space or a
-// running delegate is using.
-// =============================================================================
+// Storage service: measures the userData folder and reclaims space. Every action re-measures what
+// it touched, so the freed size is what actually left the disk. Nothing here touches data a live
+// space or running delegate uses.
 
 import { app, session } from 'electron'
 import fs from 'fs/promises'
@@ -85,7 +80,6 @@ async function sizeOf(paths: string[]): Promise<number> {
   return sizes.reduce((a, b) => a + b, 0)
 }
 
-/** Delete `paths`, returning the bytes that left and the names that could not be removed. */
 async function removeAll(paths: string[]): Promise<{ freed: number; failed: string[] }> {
   const before = await sizeOf(paths)
   const failed: string[] = []
@@ -106,7 +100,6 @@ function done(freedBytes: number, failed: string[] = []): StorageActionResult {
     : { ok: true, freedBytes }
 }
 
-/** The chat-db hash each conversation with a running turn writes to. */
 function hashesWithRunningTurn(): Set<string> {
   const hashes = new Set<string>()
   for (const id of agentSessionService.conversationsWithActiveTurn()) {
@@ -114,8 +107,6 @@ function hashesWithRunningTurn(): Set<string> {
   }
   return hashes
 }
-
-// ── Actions ─────────────────────────────────────────────────────────────────
 
 async function clearCache(): Promise<StorageActionResult> {
   const dirs = CACHE_DIRS.map((d) => path.join(root(), d))
@@ -203,9 +194,6 @@ export async function runStorageAction(action: StorageAction): Promise<StorageAc
   }
 }
 
-// ── One chat db ─────────────────────────────────────────────────────────────
-
-/** Run `job` on the held connection, or on a one-off one that is closed after. */
 function withChatDb<T>(
   hash: string,
   readonly: boolean,
@@ -221,7 +209,6 @@ function withChatDb<T>(
   }
 }
 
-/** Part sizes by type and the free pages Compact would return. */
 export function chatDbDetail(hash: string): ChatDbDetail {
   if (!isChatHash(hash)) throw new Error(`"${hash}" is not a chat history folder.`)
   return withChatDb(hash, true, (db) => {
@@ -237,7 +224,6 @@ export function chatDbDetail(hash: string): ChatDbDetail {
   })
 }
 
-/** VACUUM one chat db, refusing while a turn is writing to it. */
 export async function compactChatDb(hash: string): Promise<StorageActionResult> {
   if (!isChatHash(hash)) return { ok: false, reason: `"${hash}" is not a chat history folder.` }
   if (hashesWithRunningTurn().has(hash)) {

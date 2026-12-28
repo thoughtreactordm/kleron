@@ -18,7 +18,6 @@ import type { PaletteContext, PaletteGroup } from './types'
 export type GitPhase = 'none' | 'branch' | 'text' | 'confirm'
 export type GitOp = 'checkout' | 'merge' | 'rebase' | 'create-branch' | 'commit' | 'discard-all'
 
-/** Git command ids that need input/confirmation — intercepted into the sub-phase. */
 const GIT_INPUT_OPS: Record<string, GitOp> = {
   'git:checkout-branch': 'checkout',
   'git:merge': 'merge',
@@ -29,12 +28,12 @@ const GIT_INPUT_OPS: Record<string, GitOp> = {
 }
 
 const GIT_OP_META: Record<GitOp, { label: string; icon: string }> = {
-  checkout: { label: 'Checkout', icon: 'i-lucide-git-branch' },
-  merge: { label: 'Merge', icon: 'i-lucide-git-merge' },
-  rebase: { label: 'Rebase', icon: 'i-lucide-git-pull-request-arrow' },
-  'create-branch': { label: 'New Branch', icon: 'i-lucide-git-branch-plus' },
-  commit: { label: 'Commit', icon: 'i-lucide-git-commit-horizontal' },
-  'discard-all': { label: 'Discard', icon: 'i-lucide-trash-2' }
+  checkout: { label: 'Checkout', icon: 'i-tabler-git-branch' },
+  merge: { label: 'Merge', icon: 'i-tabler-git-merge' },
+  rebase: { label: 'Rebase', icon: 'i-tabler-git-pull-request' },
+  'create-branch': { label: 'New Branch', icon: 'i-tabler-git-branch' },
+  commit: { label: 'Commit', icon: 'i-tabler-git-commit' },
+  'discard-all': { label: 'Discard', icon: 'i-tabler-trash' }
 }
 
 export interface GitMode {
@@ -55,7 +54,6 @@ export interface GitMode {
   groups: (query: string) => PaletteGroup[]
 }
 
-/** The git sub-phase under command mode: branch pick, text entry or confirm. */
 export function useGitMode(ctx: PaletteContext): GitMode {
   const gitStore = useGitStore()
   const phase = ref<GitPhase>('none')
@@ -162,7 +160,7 @@ export function useGitMode(ctx: PaletteContext): GitMode {
         items: local.map((n) => ({
           id: `git-branch-local-${n}`,
           label: n,
-          icon: held[n] ? 'i-lucide-git-fork' : 'i-lucide-git-branch',
+          icon: held[n] ? 'i-tabler-git-fork' : 'i-tabler-git-branch',
           description: held[n] ? `Checked out in worktree at ${held[n]}` : undefined,
           disabled: !!held[n],
           onSelect: () => submitBranch(n)
@@ -177,7 +175,7 @@ export function useGitMode(ctx: PaletteContext): GitMode {
         items: remote.map((n) => ({
           id: `git-branch-remote-${n}`,
           label: n,
-          icon: 'i-lucide-cloud',
+          icon: 'i-tabler-cloud',
           onSelect: () => submitBranch(n)
         }))
       })
@@ -197,7 +195,7 @@ export function useGitMode(ctx: PaletteContext): GitMode {
             {
               id: 'git-discard-confirm',
               label: 'Discard ALL changes — this cannot be undone',
-              icon: 'i-lucide-trash-2',
+              icon: 'i-tabler-trash',
               onSelect: () => submitConfirm()
             }
           ]

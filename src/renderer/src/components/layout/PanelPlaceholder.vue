@@ -28,7 +28,7 @@ const meta = computed(() => {
   return (
     PANEL_METADATA[id] ?? {
       title: props.params?.api?.title ?? 'Panel',
-      icon: 'i-lucide-layout-panel-left'
+      icon: 'i-tabler-layout-sidebar'
     }
   )
 })

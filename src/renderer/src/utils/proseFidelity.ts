@@ -1,25 +1,7 @@
 /**
- * Fidelity guard for the Prose panel's TipTap surface (WS27-4).
- *
- * TipTap re-serializes markdown in its own house style and silently drops what
- * its schema can't represent. Before a git-tracked file opens in WYSIWYG, it is
- * round-tripped headlessly (parse → serialize) and the result classified:
- *
- * - `identical`: only whitespace/line endings differ.
- * - `style`: the same document, written differently (bullet or emphasis
- *   markers, setext headings, indented code, escapes). Safe to edit.
- * - `loss`: content would change. The tab opens in source mode instead.
- *
- * "Same document" is judged by rendering both sides with markdown-it and
- * comparing the HTML, with a construct scan on the original so the banner can
- * name what would be lost (some losses, like reference links, render the same).
- *
- * markdown-it knows no math, so math is checked separately: the TeX of every
- * `$…$` / `$$…$$` must survive a second parse unchanged.
- *
- * House style (what Prose writes): `-` bullets, `*` emphasis, `**` strong,
- * ATX headings, fenced code, `---` rules, two-space list indentation, GFM
- * `- [ ]` task items, `| a | b |` tables under a `| --- |` delimiter row.
+ * Fidelity guard for Prose. A file is round-tripped through TipTap before opening in WYSIWYG,
+ * because TipTap silently drops what its schema can't represent. Result: identical, style (safe to
+ * edit) or loss (opens in source mode). Math is checked separately.
  */
 import MarkdownIt from 'markdown-it'
 import type Token from 'markdown-it/lib/token.mjs'

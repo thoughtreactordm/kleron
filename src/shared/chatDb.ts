@@ -1,7 +1,8 @@
 import type { ChatMessagePart, ChatMessageRole } from './chat'
-import type { BackgroundTask, SubagentStep, UsageSource } from './streamEvents'
+import type { ChatPlacement } from './chatPlacement'
+import type { BackgroundTask, CompactionTrigger, SubagentStep, UsageSource } from './streamEvents'
 
-/** Composer agent + effort for a conversation. FAFO is never persisted. */
+/** Composer agent + effort for a conversation. FAFO is not here: `ChatPlacement` says what the chat last ran with. */
 export interface PersistedComposerSelection {
   agentId: string | null
   effort: string | null
@@ -17,22 +18,26 @@ export interface Conversation {
   sessionIds: Record<string, string> | null
   titleManuallySet: boolean
   composerSelection: PersistedComposerSelection | null
-  /** Absolute working directory pinned at creation. Null on pre-WS19-14 rows. */
+  /** Absolute working directory pinned at creation. Null on older rows. */
   cwd: string | null
-  /** Where the conversation was started from, when not its own space (spec-hub H35). */
+  /** Where the conversation was started from, when not its own space. */
   origin: ConversationOrigin | null
-  /** Optional chat group id (WS57-1). Null when ungrouped. */
+  /** Optional chat group id. Null when ungrouped. */
   groupId?: string | null
+  /** Parent conversation id for handoffs and spin-offs. Null when none. */
+  handoffFromId?: string | null
+  /** Element-level spin-off provenance metadata. Null when not spun off. */
+  spinOffSource?: ChatSpinOffSource | null
+  /** Context compactions recorded on this chat. */
+  compactionCount?: number
+  /** Where the agent last ran, and why. Null until a session has started. */
+  placement?: ChatPlacement | null
 }
 
 /**
- * A conversation started from outside its space:
- * - `hub`: a Hub chat's dispatch (`kleron_space_dispatch`, spec-hub H35). Names
- *   the Hub chat, so the result finds its way back.
- * - `squad-job`: a Familiar's job (spec-familiar-squad §4). Names the Familiar
- *   and the job, so the job chat can show whose work it is.
- * - `squad`: a Familiar's one ongoing Hub thread (spec-familiar-squad R25). It
- *   lives in the Hub's db, and its turns run as that Familiar.
+ * Where a conversation started outside its space. `hub`: a Hub dispatch, naming the Hub chat so
+ * the result finds its way back. `squad-job`: a Familiar's job, naming the Familiar and job.
+ * `squad`: a Familiar's ongoing Hub thread, whose turns run as that Familiar.
  */
 export type ConversationOrigin =
   | {
@@ -56,9 +61,9 @@ export type ConversationOrigin =
     }
 
 /**
- * Which chat db a list or create call means. `space` is the open project's (the
- * scratch db when none is open); `hub` is always the Hub's own (spec-hub), so
- * the Hub chat keeps its threads apart from the space open behind it.
+ * Which chat db a list or create call means. `space` is the open project's (the scratch db when
+ * none is open); `hub` is always the Hub's own, so Hub threads stay apart from the space open
+ * behind it.
  */
 export type ChatScope = 'space' | 'hub'
 
@@ -74,8 +79,15 @@ export interface CreateConversationInput {
   origin?: ConversationOrigin | null
   /** Keep the title as given: auto-titling leaves it alone (a squad job's `Pip: …`). */
   titleManuallySet?: boolean
-  /** Optional chat group id (WS57-1). */
+  /** Optional chat group id. */
   groupId?: string | null
+  /**
+   * Parent conversation id for handoffs and spin-offs. Auto-derived from spinOffSource when
+   * omitted.
+   */
+  handoffFromId?: string | null
+  /** Element-level spin-off provenance metadata. */
+  spinOffSource?: ChatSpinOffSource | null
 }
 
 /**
@@ -95,6 +107,10 @@ export interface UpdateConversationInput {
   composerSelection?: PersistedComposerSelection | null
   /** Retarget the conversation's pinned working directory (composer override). */
   cwd?: string | null
+  /** Update or clear spin-off provenance metadata. */
+  spinOffSource?: ChatSpinOffSource | null
+  /** Record where a session just started. */
+  placement?: ChatPlacement
 }
 
 export interface CreateMessageInput {
@@ -106,7 +122,13 @@ export interface CreateMessageInput {
   terminalId?: string
   agentLabel?: string
   agentIcon?: string
-  sortOrder: number
+  agentBrand?: string
+  agentModel?: string
+  /**
+   * Ids of the messages this one goes in front of, oldest first. Ones that are not saved yet are
+   * skipped. Without any, the message goes at the end.
+   */
+  before?: readonly string[]
   parts?: ChatMessagePart[]
 }
 
@@ -120,15 +142,36 @@ export interface ConversationSummary {
   messageCount: number
   lastMessagePreview: string | null
   titleManuallySet: boolean
-  /** Set on a chat a Hub chat dispatched (spec-hub H35). */
+  /** Set on a chat a Hub chat dispatched. */
   origin?: ConversationOrigin | null
-  /** Optional chat group id (WS57-1). Null when ungrouped. */
+  /** Optional chat group id. Null when ungrouped. */
   groupId?: string | null
+  /** Parent conversation id for handoffs and spin-offs. Null when none. */
+  handoffFromId?: string | null
+  /** Element-level spin-off provenance metadata. Null when not spun off. */
+  spinOffSource?: ChatSpinOffSource | null
 }
 
-// --- Chat groups (WS57-1, spec-agents-panel-3 §3, AP1) ---
+export const CHAT_SPIN_OFF_ELEMENT_KINDS = [
+  'assistant-block',
+  'tool-result',
+  'error',
+  'code-block'
+] as const
 
-export type ChatGroupIconKind = 'lucide' | 'emoji'
+export type ChatSpinOffElementKind = (typeof CHAT_SPIN_OFF_ELEMENT_KINDS)[number]
+
+export interface ChatSpinOffSource {
+  sourceConversationId: string
+  sourceMessageId: string
+  elementKind: ChatSpinOffElementKind
+  /** Truncated plain-text excerpt seeded into the new chat's opening context */
+  excerpt: string
+  /** Optional tool name or heading label */
+  label?: string
+}
+
+export type ChatGroupIconKind = 'tabler' | 'emoji'
 
 export const CHAT_GROUP_COLORS = ['primary', 'emerald', 'amber', 'rose', 'violet', 'sky'] as const
 
@@ -153,6 +196,38 @@ export interface CreateChatGroupInput {
   color?: string | null
 }
 
+/**
+ * A compaction checkpoint: the summary that stands in for every message up to and including
+ * `upToMessageId`, which stay stored.
+ */
+export interface CompactionCheckpoint {
+  id: string
+  conversationId: string
+  upToMessageId: string
+  summary: string
+  trigger: CompactionTrigger
+  preTokens: number | null
+  postTokens: number | null
+  model: string | null
+  createdAt: number
+  updatedAt: number
+}
+
+export interface CreateCompactionCheckpointInput {
+  conversationId: string
+  upToMessageId: string
+  summary: string
+  trigger?: CompactionTrigger
+  preTokens?: number | null
+  postTokens?: number | null
+  model?: string | null
+}
+
+export interface UpdateCompactionCheckpointInput {
+  summary?: string
+  postTokens?: number | null
+}
+
 export interface UpdateChatGroupInput {
   name?: string
   iconKind?: ChatGroupIconKind
@@ -174,9 +249,7 @@ export interface ChatSearchResult {
 
 /** Optional narrowing for {@link ChatSearchResult} lookups. Omitted fields mean "no filter". */
 export interface SearchMessagesOptions {
-  /** Restrict to a single conversation. */
   conversationId?: string
-  /** Restrict to one speaker. */
   role?: ChatMessageRole
   /** Cap the result count. Unset returns every match (the sidebar's behaviour). */
   limit?: number
@@ -194,11 +267,15 @@ export interface PersistedChatMessage {
   terminalId: string | null
   agentLabel: string | null
   agentIcon: string | null
+  /** Brand that produced this message; null on user/system rows or legacy pre-032 rows. */
+  agentBrand: string | null
+  /** Model id that produced this message; null on user/system rows or legacy pre-032 rows. */
+  agentModel: string | null
   sortOrder: number
+  /** Still being written when it was last saved. */
+  unfinished?: true
   parts: ChatMessagePart[]
 }
-
-// --- Paginated message reads (WS20-2) ---
 
 /** Default page size for cursor-paged message reads. The renderer imports this. */
 export const CHAT_MESSAGES_PAGE_SIZE = 50
@@ -215,6 +292,8 @@ export interface ChatMessagesPageOptions {
    * returned. Omit to fetch the newest page.
    */
   beforeSortOrder?: number
+  /** Also return a reply that is still being written. Reads leave it out otherwise. */
+  unfinished?: boolean
 }
 
 /** Envelope returned when `chatGetMessages` is called with page options. */
@@ -230,14 +309,9 @@ export interface ChatMessagesPage {
   nextBeforeSortOrder: number | null
 }
 
-// --- Agent runs (C2) ---
-//
-// One persisted run aggregate per conversation (the run's identity IS its
-// conversation — see `shared/agents/run.ts`). The renderer's `agentRuns` store
-// upserts this snapshot when a run's metrics change and reloads it on project
-// open so historical runs survive restart. Status is stored as the last-known
-// snapshot, but a restored run with no live session re-derives to `done` in the
-// store; cost/turns/files/worktree are the load-bearing persisted fields.
+// One persisted run aggregate per conversation; its identity is the conversation. The `agentRuns`
+// store upserts it on metric changes and reloads it on project open. Status is a last-known
+// snapshot: a restored run with no live session re-derives to `done`.
 
 export interface UpsertAgentRunInput {
   conversationId: string
@@ -307,15 +381,9 @@ export interface PersistedAgentRun {
   updatedAt: string | null
 }
 
-// --- Subagent runs ---
-//
-// Retained-subagent-card persistence for the `backgroundTasks` renderer store.
-// A subagent (Claude native Agent/Task, Antigravity invoke_subagent child, or a
-// kleron_delegate job) is keyed by (conversationId, taskId) rather than one row
-// per conversation like agent_runs — a conversation can spawn many. The store
-// upserts the run's `{ task, steps }` snapshot on meaningful transitions
-// (created, terminal) and hydrates it back on conversation open so a finished
-// subagent's prompt/result survive a reload — see backgroundTasks.ts.
+// Keyed by (conversationId, taskId), since a conversation can spawn many subagents. Upserted on
+// created and terminal transitions, and hydrated on open so a finished subagent's prompt and
+// result survive reload.
 
 export interface UpsertSubagentRunInput {
   conversationId: string

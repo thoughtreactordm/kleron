@@ -4,11 +4,9 @@ import { builtInFile } from '../builtIns'
 import { parseFamiliarFile } from '../familiarFile'
 import { jobBrief, playbookFor } from '../jobBrief'
 
-// ---------------------------------------------------------------------------
-// A job's brief carries only the playbook sections that job works: a card job
-// leaves out the scheduled sections, a scheduled job keeps its own section and
-// "Hand back when", and a message gets the whole playbook.
-// ---------------------------------------------------------------------------
+// A job's brief carries only the playbook sections that job works: a card job leaves out the
+// scheduled sections, a scheduled job keeps its own section and "Hand back when", and a message
+// gets the whole playbook.
 
 const builtIn = (id: string): Familiar => {
   const parsed = parseFamiliarFile(id, builtInFile(id)!)

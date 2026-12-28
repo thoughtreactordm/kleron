@@ -1,12 +1,6 @@
-// openrouterUsage.ts — OpenRouter API key quota and credit balance fetcher.
-//
-// Source: OpenRouter's key and credit endpoints:
-//   • `GET ${base}/auth/key` returns key metadata, usage, limit, and tier info.
-//   • `GET ${base}/credits` returns account credit totals (requires management key).
-//
-// If `/credits` fails (as it does for keys lacking account management permissions),
-// the fetcher continues with key limit data alone. A 401 or 403 on `/auth/key`
-// marks the snapshot signedOut ('OpenRouter rejected the API key.').
+// OpenRouter key quota and credit balance: `GET /auth/key` for key limits and usage, `GET
+// /credits` for account totals (needs a management key). A failed `/credits` is logged, not fatal;
+// a 401 or 403 on `/auth/key` marks the snapshot signed out.
 
 import {
   clampPercent,

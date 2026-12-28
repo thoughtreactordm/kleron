@@ -7,11 +7,9 @@ import {
   agentBrandIcon
 } from '../agentBrands'
 
-// Every AgentBrand the adapter registry knows about, kept independent of
-// AGENT_BRAND_LABELS itself so a brand silently missing from the map (the
-// exact regression this module exists to prevent — antigravity/"Google" was
-// missing from three of five picker implementations) fails loudly here
-// instead of only in whichever picker happens to render it.
+// Kept independent of AGENT_BRAND_LABELS so a brand silently missing from the map fails here, not
+// only in whichever picker renders it. antigravity/"Google" was missing from three of five picker
+// implementations.
 const ALL_BRANDS: readonly AgentBrand[] = [
   'claude',
   'cursor',

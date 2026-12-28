@@ -34,12 +34,33 @@
             : 'Always Chat Mode while Allow Editor Mode is off.'
         "
       >
-        <USelect
+        <SettingControl
           v-model="layoutDefaultMode"
+          setting-key="layout.defaultMode"
           :items="LAYOUT_MODE_ITEMS"
           :disabled="!layoutAllowEditorMode"
-          value-key="value"
-          class="w-40"
+        />
+      </UFormField>
+
+      <UFormField
+        v-show="vis('workspace.chatToEditKeepChat')"
+        :label="label('workspace.chatToEditKeepChat')"
+        :description="desc('workspace.chatToEditKeepChat')"
+      >
+        <USwitch
+          v-model="workspaceChatToEditKeepChat"
+          :disabled="!layoutAllowEditorMode"
+        />
+      </UFormField>
+
+      <UFormField
+        v-show="vis('workspace.editToChatFocusLatest')"
+        :label="label('workspace.editToChatFocusLatest')"
+        :description="desc('workspace.editToChatFocusLatest')"
+      >
+        <USwitch
+          v-model="workspaceEditToChatFocusLatest"
+          :disabled="!layoutAllowEditorMode"
         />
       </UFormField>
 
@@ -86,12 +107,7 @@
           <template #hint>
             <SettingTierBadge setting-key="hub.warmSpaces" />
           </template>
-          <UInputNumber
-            v-model="hubWarmSpaces"
-            :min="1"
-            :max="8"
-            class="w-36"
-          />
+          <SettingControl setting-key="hub.warmSpaces" />
         </UFormField>
         <UFormField
           v-for="flag in HUB_FLAGS"
@@ -116,6 +132,7 @@ import { SETTINGS_METADATA, type SettingsSchema } from '@shared/settings'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useSettingsFields, settingModel } from '@renderer/composables/useSettingsFields'
 import SettingsSection from './SettingsSection.vue'
+import SettingControl from './SettingControl.vue'
 import SettingTierBadge from './SettingTierBadge.vue'
 
 const props = defineProps<{
@@ -124,7 +141,7 @@ const props = defineProps<{
 
 const { vis, anyVis, label, desc } = useSettingsFields(props)
 
-// `panels.enabled.<id>` availability flags (WS24-2), one switch each.
+// `panels.enabled.<id>` availability flags, one switch each.
 const PANEL_FLAG_KEYS = [
   'panels.enabled.editor',
   'panels.enabled.terminal',
@@ -136,7 +153,7 @@ const PANEL_FLAG_KEYS = [
   'panels.enabled.wellbeing',
   'panels.enabled.widget'
 ] as const satisfies readonly (keyof SettingsSchema)[]
-// The Hub's remembered layout (WS35-8), also toggled in place.
+// The Hub's remembered layout, also toggled in place.
 const HUB_FLAG_KEYS = [
   'hub.columnExpanded',
   'hub.rightColumnExpanded',
@@ -174,13 +191,14 @@ const LAYOUT_MODE_ITEMS = [
 const layoutActivePreset = settingModel('layout.activePreset')
 const layoutAllowEditorMode = settingModel('layout.allowEditorMode')
 const layoutEdgeAutoHide = settingModel('layout.edgeAutoHide')
-const hubWarmSpaces = settingModel('hub.warmSpaces')
+const workspaceChatToEditKeepChat = settingModel('workspace.chatToEditKeepChat')
+const workspaceEditToChatFocusLatest = settingModel('workspace.editToChatFocusLatest')
 
 const layoutDefaultMode = computed({
   get: () =>
     layoutAllowEditorMode.value
       ? (settingsStore.get('layout.defaultMode') as 'chat' | 'editor')
       : 'chat',
-  set: (v: 'chat' | 'editor') => settingsStore.set('layout.defaultMode', v)
+  set: (v: string | number) => settingsStore.set('layout.defaultMode', v as 'chat' | 'editor')
 })
 </script>

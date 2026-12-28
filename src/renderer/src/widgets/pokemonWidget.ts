@@ -7,7 +7,7 @@ export const pokemonWidget: BuiltinWidgetOptions = {
     name: 'Pokemon',
     author: 'Kleron',
     type: 'rich',
-    icon: 'i-lucide-sparkles',
+    icon: 'i-tabler-sparkles',
     trigger: {
       label: 'Pokemon',
       tooltip: { static: 'Catch a random Pokemon' }

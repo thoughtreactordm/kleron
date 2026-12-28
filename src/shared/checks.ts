@@ -1,11 +1,6 @@
-// =============================================================================
-// Project checks — `.kleron/checks.json` (WS43-3, spec-spec-to-ship §v1 F)
-// =============================================================================
-// The tracked file that declares a project's checks (typecheck, lint, test…).
-// Pure: parsing, validation, defaults and the package.json suggestion live
-// here so main (loader, future runner) and tests share one definition. The
-// file's presence is also what puts the Verify column on the board (K45).
-// =============================================================================
+// Project checks from `.kleron/checks.json`. Pure: parsing, validation, defaults and the
+// package.json suggestion live here so main and tests share one definition. The file's presence is
+// also what puts the Verify column on the board.
 
 /** File name under `.kleron/`. */
 export const CHECKS_FILE = 'checks.json'
@@ -13,15 +8,9 @@ export const CHECKS_FILE = 'checks.json'
 export const CHECKS_FILE_VERSION = 1
 
 /**
- * How a failed check's output is read (spec §F Parsers, K25). Parsers follow
- * output formats, not tools, so one covers many:
- * - `lines`: `file:line:col` diagnostics (tsc, eslint, gcc/clang, rustc and
- *   cargo test panics, go vet and go test, mypy, ruff, pytest's summary
- *   lines), or the check's own `match` regex.
- * - `junit`: JUnit XML (pytest, vitest, mypy, cargo-nextest, gotestsum, Gradle, Maven).
- * - `sarif`: SARIF (gcc, ruff, semgrep, CodeQL, clippy-sarif).
- * - `vitest` / `jest`: their JSON reporters.
- * - `exit`: nothing to read; the digest is a summary of the output's error lines.
+ * How a failed check's output is read. `lines`: `file:line:col` diagnostics, or the check's own
+ * `match` regex. `junit`: JUnit XML. `sarif`: SARIF. `vitest` / `jest`: their JSON reporters.
+ * `exit`: nothing to read, so the digest summarises the error lines.
  */
 export const CHECK_PARSERS = ['exit', 'lines', 'junit', 'sarif', 'vitest', 'jest'] as const
 export type CheckParser = (typeof CHECK_PARSERS)[number]
@@ -32,11 +21,10 @@ export const REPORT_PARSERS: readonly CheckParser[] = ['junit', 'sarif', 'vitest
 /** Names earlier builds wrote, read as their format parser. */
 const LEGACY_PARSERS: Record<string, CheckParser> = { tsc: 'lines', eslint: 'lines' }
 
-/** When a check runs (spec-kanban-v2 V12). */
 export const CHECK_STAGES = ['verify', 'gate', 'push'] as const
 export type CheckStage = (typeof CHECK_STAGES)[number]
 
-/** `override` offers "Land anyway" on failure; `hard` does not (K65). */
+/** `override` offers "Land anyway" on failure; `hard` does not. */
 export const CHECK_BLOCKING = ['override', 'hard'] as const
 export type CheckBlocking = (typeof CHECK_BLOCKING)[number]
 
@@ -55,7 +43,6 @@ export interface CheckEntry {
   blocking?: CheckBlocking
 }
 
-/** The file as written. */
 export interface ChecksFile {
   version: number
   checks: CheckEntry[]
@@ -98,9 +85,7 @@ export interface ChecksSuggestion {
   text: string
 }
 
-// --- Runs (WS43-7, spec §v1 F Runner, K25, K27, K46) -------------------------
-
-/** The label a run on the shared main checkout carries (K46). */
+/** The label a run on the shared main checkout carries. */
 export const SHARED_CHECKOUT_LABEL = 'includes uncommitted changes outside this card'
 
 /**
@@ -110,9 +95,12 @@ export const SHARED_CHECKOUT_LABEL = 'includes uncommitted changes outside this 
 export type CheckResultStatus =
   'pending' | 'running' | 'passed' | 'failed' | 'timed-out' | 'cancelled' | 'skipped' | 'error'
 
-export type CheckRunStatus = 'running' | 'passed' | 'failed' | 'cancelled'
+export type CheckRunStatus = 'queued' | 'running' | 'passed' | 'failed' | 'cancelled'
 
-/** One parsed failure: a compiler error, lint error or failed test. */
+export type CheckRunTrigger = 'verify' | 'tool' | 'manual'
+
+export type CheckRunCancelReason = 'user' | 'superseded' | 'shutdown'
+
 export interface CheckFailure {
   message: string
   /** Path as the tool printed it, made relative to the run directory when absolute. */
@@ -125,7 +113,7 @@ export interface CheckFailure {
   test?: string
 }
 
-/** Where a failed check's digest lines came from (K25). */
+/** Where a failed check's digest lines came from. */
 export type CheckDigestSource = 'parsed' | 'delegate' | 'tail'
 
 export interface CheckResult {
@@ -163,19 +151,21 @@ export interface CheckRun {
   cardId: string | null
   stage: CheckStage
   status: CheckRunStatus
-  /** True on the shared main checkout: the run carries `SHARED_CHECKOUT_LABEL` (K46). */
+  /** True on the shared main checkout, where the run carries `SHARED_CHECKOUT_LABEL`. */
   sharedCheckout: boolean
   startedAt: number
   finishedAt?: number
   durationMs?: number
   results: CheckResult[]
-  /** The ~40-line digest the model sees (K25); set when the run settles. */
+  /** The ~40-line digest the model sees; set when the run settles. */
   digest?: string
+  /** The chat that shows the run and gets its result. */
+  conversationId?: string | null
+  trigger?: CheckRunTrigger
+  cancelReason?: CheckRunCancelReason
 }
 
-// --- Run chip and log tab (WS43-11, K27) -------------------------------------
-
-/** What the run chip and the log tab need of a run: no failures, digest or output. */
+/** What the run chip and the Checks panel's list need of a run: no failures, digest or output. */
 export interface CheckRunSummary {
   id: string
   dir: string
@@ -185,7 +175,15 @@ export interface CheckRunSummary {
   sharedCheckout: boolean
   startedAt: number
   finishedAt?: number
-  checks: { name: string; status: CheckResultStatus; durationMs?: number }[]
+  conversationId?: string | null
+  trigger?: CheckRunTrigger
+  cancelReason?: CheckRunCancelReason
+  checks: {
+    name: string
+    status: CheckResultStatus
+    durationMs?: number
+    failureCount?: number
+  }[]
 }
 
 export function summarizeRun(run: CheckRun): CheckRunSummary {
@@ -198,10 +196,14 @@ export function summarizeRun(run: CheckRun): CheckRunSummary {
     sharedCheckout: run.sharedCheckout,
     startedAt: run.startedAt,
     ...(run.finishedAt !== undefined && { finishedAt: run.finishedAt }),
+    ...(run.conversationId !== undefined && { conversationId: run.conversationId }),
+    ...(run.trigger !== undefined && { trigger: run.trigger }),
+    ...(run.cancelReason !== undefined && { cancelReason: run.cancelReason }),
     checks: run.results.map((r) => ({
       name: r.name,
       status: r.status,
-      ...(r.durationMs !== undefined && { durationMs: r.durationMs })
+      ...(r.durationMs !== undefined && { durationMs: r.durationMs }),
+      failureCount: r.failureCount
     }))
   }
 }
@@ -211,7 +213,7 @@ export interface CheckRunStart {
   pmRoot?: string
   dir?: string
   checks?: string[]
-  /** Optional card id: when the card is currently in `in-review`, dispatches via `VerifyFlow` (SH10). */
+  /** Optional card id: when the card is currently in `in-review`, dispatches via `VerifyFlow`. */
   cardId?: string
 }
 
@@ -222,6 +224,37 @@ export interface CheckRunsSnapshot {
   hasChecks: boolean
   cards: CheckRunSummary[]
   dir: CheckRunSummary | null
+}
+
+export interface CheckRunListOptions {
+  limit?: number
+  cardId?: string
+  dir?: string
+}
+
+export interface CheckCancelOptions {
+  kickBack?: boolean
+}
+
+export interface CheckRunDetail {
+  run: CheckRun
+  tails: Record<string, string>
+}
+
+export interface CheckLogSnapshot {
+  snapshot: string
+}
+
+/** Pushed only while a window is subscribed to the run. */
+export interface CheckLogChunk {
+  runId: string
+  checkName: string
+  chunk: string
+}
+
+export interface CheckRunDeletedEvent {
+  pmRoot: string
+  runId: string
 }
 
 export type ChecksParseResult =
@@ -299,7 +332,6 @@ function resolveEntry(raw: unknown, index: number): CheckDefinition | string {
   }
 }
 
-/** Parse and validate `checks.json` text, filling defaults. */
 export function parseChecksFile(text: string): ChecksParseResult {
   let parsed: unknown
   try {
@@ -352,6 +384,10 @@ export interface ProjectSignals {
 
 /** Replaced in a check's `command` and `report` by a fresh temp folder per run. */
 export const REPORT_DIR_TOKEN = '{reportDir}'
+
+/** Sent with `lifecycleNudge` and pinned kanban cards. */
+export const SHELL_CHECKS_NUDGE =
+  'Do not run configured project checks (from `.kleron/checks.json`) in your shell — call `kleron_run_checks` for a result now or `kleron_task_in_review` when your work is done; targeted single-file test runs are fine.'
 
 const FAST_STAGES: CheckStage[] = ['verify', 'gate']
 
@@ -484,12 +520,9 @@ function goChecks(p: ProjectSignals): CheckEntry[] {
 }
 
 /**
- * Build a `checks.json` from what the project root shows (K24, K62):
- * package.json scripts (run with the lockfile's package manager), Python
- * tools configured in pyproject.toml/setup.cfg/requirements (run through
- * uv, Poetry or PDM when locked), Cargo.toml, and go.mod. Fast checks also
- * get `watch`. Names are per tool, so a repo with several ecosystems gets
- * them all. Null when nothing is found.
+ * Builds a `checks.json` from the project root: package.json scripts, Python tools (through uv,
+ * Poetry or PDM when locked), Cargo.toml and go.mod. Fast checks also get `watch`. Null when
+ * nothing is found.
  */
 export function suggestChecksFile(project: ProjectSignals): ChecksFile | null {
   const checks: CheckEntry[] = [
@@ -501,18 +534,16 @@ export function suggestChecksFile(project: ProjectSignals): ChecksFile | null {
   return checks.length > 0 ? { version: CHECKS_FILE_VERSION, checks } : null
 }
 
-// ── Verify flow (WS43-9, K42, K48, K49) ──────────────────────────────────────
-
-/** Failures in a row before Verify stops sending the digest back and the card is stuck (K49). */
+/** Failures in a row before Verify stops sending the digest back and the card is stuck. */
 export const VERIFY_MAX_FAILURES = 3
 
 /**
- * Main → window: a chat-run card's Verify failed (K48). `bounce` sends the
- * digest into the chat as a follow-up turn; `stuck` (the K49th failure in a
- * row, or later) posts the three ways out instead and sends nothing.
+ * Main to window. Only `bounce` starts a turn, with the digest. `stuck` comes after
+ * VERIFY_MAX_FAILURES in a row and posts the three ways out. After a cancel the card stays in In
+ * Review (`cancelled`) or returns to In Progress (`kicked-back`).
  */
 export interface VerifyChatEvent {
-  kind: 'bounce' | 'stuck'
+  kind: 'bounce' | 'stuck' | 'cancelled' | 'kicked-back' | 'start-failed'
   pmRoot: string
   cardId: string
   cardTitle: string
@@ -522,9 +553,12 @@ export interface VerifyChatEvent {
   failures: number
   /** The user's hint, on a retry from the stuck choices. */
   hint?: string
+  runId?: string
+  /** For `start-failed`. */
+  reason?: string
 }
 
-/** A stuck chat card's ways out, mirroring a stuck squad job's (U17). */
+/** A stuck chat card's ways out, mirroring a stuck squad job's. */
 export type VerifyStuckAction = 'retry' | 'take-over' | 'todo'
 
 export interface VerifyStuckInput {
@@ -534,6 +568,20 @@ export interface VerifyStuckInput {
   action: VerifyStuckAction
   /** Required for `retry`. */
   hint?: string
+}
+
+/** System notice text for non-bounce Verify events delivered to the owning chat. */
+export function verifyNoticeText(event: VerifyChatEvent): string {
+  switch (event.kind) {
+    case 'cancelled':
+      return `Checks were cancelled by the user on "${event.cardTitle}". The card remains in In Review.`
+    case 'kicked-back':
+      return `Checks were cancelled on "${event.cardTitle}" and the card was moved back to In Progress.`
+    case 'start-failed':
+      return `Couldn't run checks on "${event.cardTitle}": ${event.reason ?? event.digest}`
+    default:
+      return event.digest
+  }
 }
 
 /** The follow-up turn a bounced chat gets: the digest, and what to do next. */

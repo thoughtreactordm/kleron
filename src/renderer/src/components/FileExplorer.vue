@@ -1,8 +1,7 @@
 <template>
   <div class="flex flex-col h-full overflow-hidden">
-    <!-- Files | Search (WS29-12), then the workspace tools. The tools never
-         shrink; below 20rem of panel width they fold into one menu so the
-         tabs keep their labels. -->
+    <!-- Files | Search, then the workspace tools. The tools never shrink; below 20rem of panel width
+         they fold into one menu so the tabs keep their labels. -->
     <div
       v-if="store.currentProject"
       class="@container/explorer-bar px-2 border-b border-default shrink-0 flex items-center gap-1"
@@ -24,7 +23,7 @@
         class="ml-auto @xs/explorer-bar:hidden"
       >
         <UButton
-          icon="i-lucide-ellipsis"
+          icon="i-tabler-dots"
           size="xs"
           variant="ghost"
           color="neutral"
@@ -33,7 +32,7 @@
       </UDropdownMenu>
 
       <div class="ml-auto shrink-0 hidden @xs/explorer-bar:flex items-center gap-0.5">
-        <!-- Single folder: no root headers, so the root tools sit here (WS29-6). -->
+        <!-- Single folder: no root headers, so the root tools sit here. -->
         <template v-if="soleRoot && explorerTab === 'files'">
           <UTooltip
             v-for="tool in ROOT_TOOLS"
@@ -53,7 +52,7 @@
         <IconButton
           v-if="workspacesEnabled()"
           label="Add folder to workspace"
-          icon="i-lucide-folder-plus"
+          icon="i-tabler-folder-plus"
           size="xs"
           variant="ghost"
           color="neutral"
@@ -62,7 +61,7 @@
 
         <IconButton
           :label="hideIgnoredFiles ? 'Show ignored files' : 'Hide ignored files'"
-          :icon="hideIgnoredFiles ? 'i-lucide-eye-off' : 'i-lucide-eye'"
+          :icon="hideIgnoredFiles ? 'i-tabler-eye-off' : 'i-tabler-eye'"
           size="xs"
           variant="ghost"
           :color="hideIgnoredFiles ? 'primary' : 'neutral'"
@@ -84,7 +83,7 @@
           v-model="explorerFilter"
           aria-label="Filter files"
           size="xs"
-          icon="i-lucide-list-filter"
+          icon="i-tabler-filter"
           :placeholder="`Filter ${workspaceName || 'files'}…`"
           class="w-full"
           @keydown.escape="explorerFilter = ''"
@@ -94,7 +93,7 @@
             #trailing
           >
             <UButton
-              icon="i-lucide-x"
+              icon="i-tabler-x"
               size="xs"
               color="neutral"
               variant="link"
@@ -107,9 +106,8 @@
 
       <div class="flex-1 min-h-0 overflow-y-auto pb-4">
         <div class="min-h-full flex flex-col">
-          <!-- One section per workspace root — folders plus the active worktree
-               when one is selected (WS19-13). With a single root FileTreeRoot
-               renders no section header — the tree is flat, as it has always been. -->
+          <!-- One section per workspace root: folders plus the active worktree when one is selected.
+               With a single root, FileTreeRoot renders no section header, so the tree stays flat. -->
           <FileTreeRoot
             v-for="folder in displayRoots"
             :key="folder.id"
@@ -164,15 +162,15 @@ const soleRoot = computed(() =>
 )
 
 const TABS = [
-  { label: 'Files', value: 'files', icon: 'i-lucide-files' },
-  { label: 'Search', value: 'search', icon: 'i-lucide-text-search' }
+  { label: 'Files', value: 'files', icon: 'i-tabler-files' },
+  { label: 'Search', value: 'search', icon: 'i-tabler-file-text-search' }
 ]
 
 const ROOT_TOOLS = [
-  { action: 'new-file', label: 'New File', icon: 'i-lucide-file-plus' },
-  { action: 'new-folder', label: 'New Folder', icon: 'i-lucide-folder-plus' },
-  { action: 'refresh', label: 'Refresh', icon: 'i-lucide-refresh-cw' },
-  { action: 'collapse-all', label: 'Collapse All', icon: 'i-lucide-chevrons-down-up' }
+  { action: 'new-file', label: 'New File', icon: 'i-tabler-file-plus' },
+  { action: 'new-folder', label: 'New Folder', icon: 'i-tabler-folder-plus' },
+  { action: 'refresh', label: 'Refresh', icon: 'i-tabler-refresh' },
+  { action: 'collapse-all', label: 'Collapse All', icon: 'i-tabler-caret-up-down' }
 ] as const
 
 const hideIgnoredFiles = computed({
@@ -196,14 +194,14 @@ const toolMenuItems = computed<DropdownMenuItem[][]>(() => {
       ? [
           {
             label: 'Add folder to workspace',
-            icon: 'i-lucide-folder-plus',
+            icon: 'i-tabler-folder-plus',
             onSelect: addFolderToWorkspace
           }
         ]
       : []),
     {
       label: 'Hide ignored files',
-      icon: 'i-lucide-eye-off',
+      icon: 'i-tabler-eye-off',
       type: 'checkbox' as const,
       checked: hideIgnoredFiles.value,
       onUpdateChecked: (checked: boolean) => {

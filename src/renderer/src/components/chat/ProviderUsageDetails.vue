@@ -17,7 +17,7 @@
         >
       </div>
       <UButton
-        icon="i-lucide-refresh-cw"
+        icon="i-tabler-refresh"
         size="xs"
         color="neutral"
         variant="ghost"
@@ -41,7 +41,7 @@
       </p>
       <UButton
         label="Usage reading settings"
-        icon="i-lucide-settings"
+        icon="i-tabler-settings"
         size="xs"
         color="neutral"
         variant="subtle"
@@ -52,7 +52,7 @@
     <UButton
       v-else-if="provider?.signedOut && brand"
       :label="signInLabel"
-      icon="i-lucide-log-in"
+      icon="i-tabler-login"
       size="xs"
       color="warning"
       variant="subtle"
@@ -65,6 +65,20 @@
     >
       {{ notice }}
     </p>
+    <template v-if="provider?.planChangedTo && brand">
+      <p class="text-muted">
+        Your plan may have changed to {{ provider.planChangedTo }}. Sign in again to refresh it.
+      </p>
+      <UButton
+        :label="signInLabel"
+        icon="i-tabler-login"
+        size="xs"
+        color="neutral"
+        variant="subtle"
+        block
+        @click="signIn(brand)"
+      />
+    </template>
 
     <div
       v-for="w in windows"
@@ -121,7 +135,7 @@
         size="xs"
         variant="link"
         color="neutral"
-        trailing-icon="i-lucide-external-link"
+        trailing-icon="i-tabler-external-link"
         @click="openStatus"
       />
     </div>

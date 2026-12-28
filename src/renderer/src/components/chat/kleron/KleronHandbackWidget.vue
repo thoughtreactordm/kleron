@@ -1,7 +1,7 @@
 <template>
   <div class="flex items-center gap-1.5 px-1">
     <UIcon
-      name="i-lucide-hand"
+      name="i-tabler-hand-stop"
       class="size-3.5 shrink-0"
       :class="open ? 'text-warning' : 'text-muted'"
     />
@@ -9,7 +9,7 @@
       <template v-if="spec.askKind === 'post'">
         <span
           v-if="spec.subject"
-          class="font-mono text-xs"
+          class="font-medium text-xs"
           >{{ spec.subject }}</span
         >
         {{ spec.subject ? 'waits' : 'Posting waits' }} for you: posting as you.
@@ -27,7 +27,7 @@
     <UButton
       v-if="open"
       label="Needs you"
-      trailing-icon="i-lucide-arrow-up-right"
+      trailing-icon="i-tabler-arrow-up-right"
       size="xs"
       color="warning"
       variant="soft"
@@ -47,9 +47,8 @@
 
 <script setup lang="ts">
 /**
- * `squad_ask` (WS37-13, spec-familiar-squad §6.2, R14): a hand-back in the job
- * chat, as one line after the refused call. It waits for you while its ask is
- * open in Needs you, which the button opens.
+ * `squad_ask`: a hand-back in the job chat, as one line after the refused call. It waits for you
+ * while its ask is open in Needs you, which the button opens.
  */
 import { computed } from 'vue'
 import type { WidgetSpec } from '@renderer/utils/kleronToolWidget'

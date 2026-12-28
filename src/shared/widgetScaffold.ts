@@ -1,11 +1,6 @@
-// =============================================================================
-// widgetScaffold — creating a widget from an HTML artifact (WS3-22).
-// =============================================================================
-// spec-widget-sdk-inspectors §4.6 items 1, 2 and 6. The shapes the renderer's
-// "New widget" flow and main's writer share, plus the pure steps: the folder
-// name, the manifest, and turning an HTML artifact into a page the widget CSP
-// will run. No node or electron imports, so it unit-tests and bundles anywhere.
-// =============================================================================
+// Pure steps behind the New widget flow for an HTML artifact: the folder name, the manifest, and
+// rewriting the artifact into a page the widget CSP will run. No node or electron imports, so it
+// unit-tests and bundles anywhere.
 
 import {
   BUILTIN_WIDGET_IDS,
@@ -17,7 +12,6 @@ import {
 } from './widgets'
 import { normalizeAllowlist } from './hostAllowlist'
 
-/** Where a new widget comes from. */
 export type WidgetScaffoldSource = { kind: 'artifact'; artifactId: string; version?: number }
 
 /** Project widgets live in a space's `.kleron/widgets/`; global ones in `~/.kleron/widgets/`. */
@@ -39,7 +33,6 @@ export interface WidgetScaffoldDraft {
   widgetId: string
   /** Where it goes, for display: `.kleron/widgets/<folder>` or `~/.kleron/widgets/<folder>`. */
   location: string
-  /** The space a project widget belongs to. */
   spaceName?: string
   manifest: WidgetManifest
   /** The atomic grants the manifest asks for (`widgetPermissionList`). */
@@ -275,7 +268,7 @@ export function scaffoldV3WidgetTemplate(input: V3WidgetTemplateInput): V3Widget
   const manifest = scaffoldManifest({
     folder,
     name: input.name,
-    icon: input.icon ?? 'i-lucide-sparkles',
+    icon: input.icon ?? 'i-tabler-sparkles',
     permissions: input.permissions ?? {},
     commands: input.commands,
     backend
@@ -326,16 +319,10 @@ export function scaffoldV3WidgetTemplate(input: V3WidgetTemplateInput): V3Widget
   return { folder, manifest, files }
 }
 
-// =============================================================================
-// Artifact → widget page
-// =============================================================================
-// An artifact runs with inline scripts and CDN scripts allowed. A widget runs
-// under `script-src 'self'` (buildWidgetCsp), so neither would run as-is. The
-// page is rewritten: inline scripts move to files, CDN scripts and stylesheets
-// are copied into `vendor/`, the SDK is loaded first, and the hosts the page
-// still reaches (fetch, images) become its `network` permission.
+// Rewrites an artifact to run under the widget CSP, which blocks inline and CDN scripts. Inline
+// scripts move to files, CDN scripts and stylesheets are copied into `vendor/`, the SDK loads
+// first, and hosts still reached become `network` permissions.
 
-/** A remote file to copy into the widget folder. */
 export interface VendorFile {
   url: string
   /** Path inside the widget folder, e.g. `vendor/1-react.js`. */
@@ -405,10 +392,9 @@ function vendorName(url: string, n: number, ext: 'js' | 'css'): string {
 }
 
 /**
- * Rewrite an HTML artifact into a page that runs under the widget CSP.
- * `allowed(url)` is the artifact's own network policy, so the widget never
- * reaches a host the artifact couldn't. `extraHosts` (the artifact's
- * `meta.network`) are always asked for.
+ * Rewrites an HTML artifact to run under the widget CSP. `allowed(url)` is the artifact's own
+ * network policy, so the widget never reaches a host the artifact couldn't. `extraHosts` (the
+ * artifact's `meta.network`) are always asked for.
  */
 export function convertArtifactPage(
   source: string,

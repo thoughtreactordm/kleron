@@ -1,7 +1,3 @@
-// =============================================================================
-// bugReportHandlers — IPC handlers for Agent Diagnosis P2 (WS56-10)
-// =============================================================================
-
 import { diagnosisWorkspaceService } from '../services/bugReport/DiagnosisWorkspaceService'
 import { handleIpc } from './typedIpc'
 

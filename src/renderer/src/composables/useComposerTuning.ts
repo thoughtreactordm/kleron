@@ -18,7 +18,7 @@ export interface PermissionModeInfo {
 }
 
 /** Leanest to richest, so the effort pills read as a scale. */
-const EFFORT_ORDER: { value: EffortLevel | null; label: string }[] = [
+export const EFFORT_ORDER: { value: EffortLevel | null; label: string }[] = [
   { value: null, label: 'Default' },
   { value: 'none', label: 'None' },
   { value: 'low', label: 'Low' },
@@ -33,25 +33,33 @@ export const PERMISSION_MODES: PermissionModeInfo[] = [
   {
     value: 'default',
     label: 'Default',
-    icon: 'i-lucide-shield-check',
+    icon: 'i-tabler-shield-check',
     color: 'neutral',
     hint: 'Ask before each file edit, command, or tool use.'
   },
   {
     value: 'auto',
     label: 'Auto',
-    icon: 'i-lucide-zap',
+    icon: 'i-tabler-bolt',
     color: 'primary',
     hint: 'Run tools without prompting. Questions still surface.'
   },
   {
     value: 'plan',
     label: 'Plan',
-    icon: 'i-lucide-clipboard-list',
+    icon: 'i-tabler-clipboard-list',
     color: 'warning',
     hint: 'Research and present a plan for approval before executing.'
   }
 ]
+
+/**
+ * Hints that differ by brand. Codex's Default keeps the chat in its sandbox and only asks before
+ * leaving it, not before every edit or command.
+ */
+const BRAND_MODE_HINTS: Partial<Record<string, Partial<Record<PermissionMode, string>>>> = {
+  openai: { default: 'Work freely inside the sandbox. Ask before anything that leaves it.' }
+}
 
 /** Ollama context-window stops (`ollama.numCtx`). */
 export const OLLAMA_CTX_STEPS = [2048, 4096, 8192, 16384, 32768, 65536, 131072]
@@ -59,31 +67,18 @@ export const OLLAMA_CTX_STEPS = [2048, 4096, 8192, 16384, 32768, 65536, 131072]
 export const ctxLabel = (v: number): string => (v >= 1024 ? `${v / 1024}k` : String(v))
 
 /**
- * The composer's per-conversation tuning: effort, permission mode and the
- * Ollama context window. Shared by the picker's tuning strip and the trigger
- * badges (WS10-19), so both read the same gating.
- *
- * Pass `overrideAgent` when previewing another brand/model in the picker so
- * offered efforts, context slider, and permission modes match what's on screen
- * instead of showing e.g. Claude's Ultracode while browsing OpenAI or Cursor.
+ * The composer's per-conversation tuning: effort, permission mode and the Ollama context window.
+ * Shared by the picker's tuning strip and the trigger badges, so both read the same gating.
  */
 // eslint-disable-next-line @typescript-eslint/explicit-function-return-type
-export function useComposerTuning(
-  convId: Ref<string | null>,
-  overrideAgent?: Ref<AgentConfig | null | undefined>
-) {
+export function useComposerTuning(convId: Ref<string | null>) {
   const chatStore = useChatStore()
   const settingsStore = useSettingsStore()
   const ollama = useOllamaModels()
 
-  const agent = computed<AgentConfig | null>(() =>
-    overrideAgent && overrideAgent.value !== undefined
-      ? overrideAgent.value
-      : chatStore.agentConfigFor(convId.value)
-  )
+  const agent = computed<AgentConfig | null>(() => chatStore.agentConfigFor(convId.value))
   const isOllama = computed(() => agent.value?.brand === 'ollama')
 
-  // ── Effort ─────────────────────────────────────────────────────────────
   const showEffort = computed(
     () =>
       !isOllama.value &&
@@ -108,7 +103,6 @@ export function useComposerTuning(
     chatStore.setComposerEffort(convId.value, value)
   }
 
-  // ── Permission mode (stream-pipeline agents) ───────────────────────────
   const ollamaModel = computed(() => (isOllama.value ? (agent.value?.model ?? null) : null))
   watch(
     ollamaModel,
@@ -127,7 +121,7 @@ export function useComposerTuning(
 
   const allowAuto = computed(() => settingsStore.get('chat.allowAutoPermission') !== false)
 
-  /** Modes this agent can run, after the Auto policy (WS24-9). */
+  /** Modes this agent can run, after the Auto policy. */
   const availableModes = computed(() => {
     const brandModes = agent.value
       ? adapterOf(agent.value)?.capabilities.permissionModes
@@ -152,17 +146,18 @@ export function useComposerTuning(
 
   const activeMode = computed(() => {
     const stored = chatStore.permissionModeFor(convId.value)
-    return (
+    const mode =
       availableModes.value.find((m) => m.value === stored) ??
       availableModes.value[0] ??
       PERMISSION_MODES[0]
-    )
+    const brand = agent.value?.brand
+    const hint = brand ? BRAND_MODE_HINTS[brand]?.[mode.value] : undefined
+    return hint ? { ...mode, hint } : mode
   })
   function setMode(value: PermissionMode): void {
     chatStore.setPermissionModeFor(convId.value, value)
   }
 
-  // ── Ollama context window ──────────────────────────────────────────────
   const showContext = isOllama
   const ctxIndex = computed({
     get: () => {

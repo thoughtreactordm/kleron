@@ -1,9 +1,7 @@
 /**
- * KDE and Omarchy palettes, mapped onto the Material roles Noctalia and matugen
- * export so `withNoctaliaColors` applies every desktop source the same way.
- *
- * Both describe only the scheme in use, which lands in the mode its background
- * belongs to. Roles they lack are derived from the background and foreground.
+ * KDE and Omarchy palettes, mapped onto the Material roles Noctalia and matugen export so
+ * `withNoctaliaColors` applies every source the same way. Each describes only the scheme in use,
+ * which lands in its background's mode; missing roles are derived from background and foreground.
  */
 
 import { clampToGamut, oklch, parseColor, toHex, type Oklch } from './color'

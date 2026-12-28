@@ -12,8 +12,8 @@
     <IconButton
       ref="trigger"
       :label="viewMode === 'list' ? 'List grouping & display' : 'Card properties & grouping'"
-      icon="i-lucide-sliders-horizontal"
-      trailing-icon="i-lucide-chevron-down"
+      icon="i-tabler-adjustments-horizontal"
+      trailing-icon="i-tabler-chevron-down"
       size="xs"
       variant="ghost"
       color="neutral"
@@ -24,7 +24,6 @@
     <template #content>
       <TabJoinSeam :join="join" />
       <div class="w-68 p-2.5 flex flex-col gap-2.5">
-        <!-- List view display / grouping -->
         <template v-if="viewMode === 'list'">
           <div class="flex flex-col gap-1.5">
             <span class="type-section-label text-muted">Group list by</span>
@@ -34,7 +33,7 @@
             >
               <UButton
                 label="Status"
-                icon="i-lucide-columns-3"
+                icon="i-tabler-columns-3"
                 :variant="listGroupBy === 'status' ? 'soft' : 'outline'"
                 :color="listGroupBy === 'status' ? 'primary' : 'neutral'"
                 block
@@ -43,7 +42,7 @@
               />
               <UButton
                 label="Workstream"
-                icon="i-lucide-layers"
+                icon="i-tabler-stack-2"
                 :variant="listGroupBy === 'workstream' ? 'soft' : 'outline'"
                 :color="listGroupBy === 'workstream' ? 'primary' : 'neutral'"
                 :disabled="!workstreamsEnabled"
@@ -61,9 +60,7 @@
           </div>
         </template>
 
-        <!-- Board view grouping & card properties -->
         <template v-else>
-          <!-- Board layout / grouping -->
           <div
             v-if="workstreamsEnabled"
             class="flex items-center justify-between gap-2 pb-2 border-b border-default"
@@ -83,7 +80,6 @@
             />
           </div>
 
-          <!-- Presets -->
           <div class="flex flex-col gap-1.5">
             <span class="type-section-label text-muted">Presets</span>
             <UFieldGroup
@@ -103,13 +99,12 @@
             </UFieldGroup>
           </div>
 
-          <!-- Per-property switches -->
           <div class="flex flex-col gap-1 max-h-72 overflow-y-auto pr-0.5">
             <span class="type-section-label text-muted mb-0.5">Card properties</span>
             <div
               v-for="item in KANBAN_CARD_PROPERTY_META"
               :key="item.key"
-              class="flex items-center justify-between gap-2 py-1 px-1 rounded-md hover:bg-elevated/60 transition-colors"
+              class="flex items-center justify-between gap-2 py-1 px-1 rounded-md hover:bg-accented/75 transition-colors"
             >
               <span class="type-supporting text-default truncate flex-1 min-w-0">
                 {{ item.label }}

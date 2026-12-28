@@ -3,7 +3,7 @@
     class="flex flex-col"
     :class="listGapClass"
   >
-    <!-- Capped: earlier calls fold behind the toggle; recent and Kleron calls stay -->
+    <!-- Capped: earlier calls fold behind the toggle; recent and Kleron calls stay visible. -->
     <div
       v-if="hiddenCount > 0"
       class="flex justify-center pb-0.5"
@@ -12,7 +12,7 @@
         variant="ghost"
         color="neutral"
         size="xs"
-        icon="i-lucide-chevron-up"
+        icon="i-tabler-chevron-up"
         :label="`Show all ${groups.length} tool calls (${hiddenCount} earlier)`"
         class="text-xs text-muted hover:text-default"
         @click="showAll = true"
@@ -33,7 +33,7 @@
         variant="ghost"
         color="neutral"
         size="xs"
-        icon="i-lucide-chevron-down"
+        icon="i-tabler-chevron-down"
         label="Show fewer"
         class="text-xs text-muted hover:text-default"
         @click="showAll = false"

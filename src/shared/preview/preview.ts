@@ -1,25 +1,10 @@
-// =============================================================================
-// Phase X — Preview Mode — shared preview-session types
-// =============================================================================
-// Imported by main, preload, and renderer. Source of truth for the
-// PreviewSession shape and the lifecycle status state machine.
-//
-// Reference: WS-A — Preview Session Layer §Architecture.
-// =============================================================================
+// Imported by main, preload and renderer. Source of truth for the PreviewSession shape and the
+// lifecycle status state machine.
 
 /**
- * What a preview session is pointed at.
- *
- * - `dev-server` — the original mode: a PTY runs the project's dev command and
- *   the session mounts once a localhost URL is detected. Keyed to a worktree /
- *   projectRoot. With a `staticUrl` and no command it is a manual-URL session
- *   (WS18-12 G1): it attaches to a server the user already runs and spawns
- *   nothing, but stays the project's preview for the panel and agent tools.
- * - `static` — no server. The session mounts a `WebContentsView` directly at a
- *   pre-known URL (e.g. an artifact served over `kleron-artifact://`), on an
- *   optional isolated partition. There is no PTY, no dev command, and no URL
- *   detection. Introduced by WS14-4 so artifacts can reuse the same
- *   WebContentsView + CDP machinery for screenshots (WS14-9).
+ * `dev-server` runs the dev command in a PTY and mounts once a localhost URL is detected; with a
+ * `staticUrl` and no command it attaches to a user-run server, spawning nothing. `static` mounts a
+ * WebContentsView at a pre-known URL, with no PTY, dev command or URL detection.
  */
 export type PreviewSessionKind = 'dev-server' | 'static'
 
@@ -48,13 +33,9 @@ export type ProjectFramework =
   | 'unknown'
 
 /**
- * Whether a folder has anything the preview can render (WS18-6, spec D1).
- * - `web`     — a recognised web framework or bundler with a dev command
- * - `unknown` — a dev/start/serve script, but no web signal
- * - `native`  — Electron or Tauri: the dev command opens a native window
- * - `none`    — no command at all
- * Native wins over web. Agents may only start `web` folders or folders with a
- * user-saved preview config (D2).
+ * `web`: recognised web framework or bundler with a dev command. `unknown`: dev/start/serve
+ * script, no web signal. `native`: Electron or Tauri. `none`: no command. Native wins over web;
+ * agents may only start `web` folders or ones with a user-saved preview config.
  */
 export type PreviewableKind = 'web' | 'unknown' | 'native' | 'none'
 
@@ -68,14 +49,11 @@ export interface ProjectSupport {
 }
 
 /**
- * The unit of state owned by PreviewSessionManager. One per worktree-with-an-active-preview.
- *
- * Deliberately thin: enough for the BUILD shell to render tab strip + states,
- * and for downstream workstreams (WS-C selection, WS-D edit) to know "is the
- * debugger attached yet?" before trying to use it.
+ * The unit of state owned by PreviewSessionManager, one per worktree with an active preview. Kept
+ * thin: it holds what the shell needs to render tabs and states, plus whether the debugger is
+ * attached.
  */
 export interface PreviewSession {
-  // Identity
   id: string
   /** What the session is pointed at. Defaults to `dev-server` for back-compat. */
   kind: PreviewSessionKind
@@ -84,10 +62,11 @@ export interface PreviewSession {
   /** Null for `static` sessions, which have no project on disk. */
   projectRoot: string | null
 
-  // Project capability
   projectSupport: ProjectSupport
 
-  // Runtime state
+  tabs: BrowserTab[]
+  activeTabId: string | null
+
   status: PreviewStatus
   devServerPtyId: string | null
   /**
@@ -97,18 +76,16 @@ export interface PreviewSession {
    */
   url: string | null
   /**
-   * The persistent load target of a session with no dev server: a `static`
-   * session, or a manual-URL `dev-server` session. Unlike `url` (which stop()
-   * clears), this survives teardown so restart()/wake() can remount. Null for
-   * a dev-server session that runs a command.
+   * The persistent load target of a session with no dev server: a `static` session, or a
+   * manual-URL `dev-server` session. Unlike `url`, which stop() clears, it survives teardown so
+   * restart() and wake() can remount. Null for a dev-server session that runs a command.
    */
   staticUrl: string | null
   debuggerAttached: boolean
   /**
-   * Page zoom applied to the embedded view (1 = 100%). Owned by main so it
-   * survives navigation / HMR reloads — Chromium would otherwise fall back to
-   * its per-origin persisted zoom, which leaks between sessions on the same
-   * host and has no reset affordance. See PreviewSessionManager.setZoom.
+   * Page zoom for the embedded view (1 = 100%), owned by main so it survives navigation and HMR
+   * reloads. Chromium would otherwise fall back to its per-origin persisted zoom, which leaks
+   * between sessions on the same host and has no reset affordance.
    */
   zoomFactor: number
 
@@ -116,7 +93,6 @@ export interface PreviewSession {
   // ride every session:changed); see PreviewSessionManager.getRetainedScreenshot.
   lastErrorLog: string | null
 
-  // Telemetry
   lastActiveAt: number
   createdAt: number
 }
@@ -143,10 +119,8 @@ export interface PreviewFailure {
 }
 
 /**
- * Options accepted by PreviewSessionManager.create. The spec interface in
- * WS-A §Architecture takes only `worktreeId`; we extend it here so the
- * skeleton can land before the supported-project detection card is merged.
- * The auto-detection card will populate these from a worktree-lookup function.
+ * Options accepted by PreviewSessionManager.create. Extends the spec interface, which takes only
+ * `worktreeId`, so the skeleton could land before project detection was merged.
  */
 export interface CreatePreviewSessionOptions {
   /**
@@ -168,21 +142,16 @@ export interface CreatePreviewSessionOptions {
   /** Additional environment variables merged with process.env for the dev server PTY. `dev-server` only. */
   env?: Record<string, string>
   /**
-   * Required for `kind: 'static'` — the URL the WebContentsView loads (e.g.
-   * `kleron-artifact://<id>/latest`). start() fails with `no-static-url` if this
-   * is missing on a static session.
-   *
-   * On a `dev-server` session it makes a manual-URL session: no command is
-   * run, the view loads this http(s) URL directly (see normalizeManualPreviewUrl).
-   * User-entered only — agents never supply it.
+   * Required for `static`: the URL the WebContentsView loads (e.g. an artifact URL under the
+   * kleron-artifact scheme). start() fails with `no-static-url` without it. On `dev-server` it
+   * makes a manual-URL session that runs no command. User-entered only; agents never supply it.
    */
   staticUrl?: string
   /**
-   * Optional Electron session partition string for `static` sessions (e.g.
-   * `artifact:<id>`). Isolates cookies / storage from the app. The caller is
-   * responsible for registering any custom protocol handlers and network policy
-   * on `session.fromPartition(partition)` BEFORE start() is called — the manager
-   * only wires the partition into the WebContentsView.
+   * Optional Electron session partition for `static` sessions (e.g. `artifact:<id>`), isolating
+   * cookies and storage. The caller must register protocol handlers and network policy on
+   * `session.fromPartition(partition)` before start(); the manager only wires the partition into
+   * the view.
    */
   partition?: string
   /**
@@ -194,9 +163,9 @@ export interface CreatePreviewSessionOptions {
 }
 
 /**
- * Normalize a user-typed preview URL: trim, default the scheme to http://, and
- * accept only http(s) with a host. Returns null for anything else. Shared so
- * the panel validates as you type and main re-checks before loading.
+ * Normalize a user-typed preview URL: trim, default a missing scheme to http, and accept only http
+ * or https with a host, else null. Shared so the panel validates as you type and main re-checks
+ * before loading.
  */
 export function normalizeManualPreviewUrl(input: string): string | null {
   const trimmed = input.trim()
@@ -211,10 +180,8 @@ export function normalizeManualPreviewUrl(input: string): string | null {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Preview zoom — pure helpers shared by main (apply), renderer (UI) and the
-// keyboard paths on both sides so every entry point steps the same ladder.
-// ---------------------------------------------------------------------------
+// Pure zoom helpers shared by main (apply), the renderer (UI) and the keyboard paths on both
+// sides, so every entry point steps the same ladder.
 
 export const PREVIEW_ZOOM_MIN = 0.25
 export const PREVIEW_ZOOM_MAX = 5
@@ -248,17 +215,221 @@ export function formatPreviewZoom(factor: number): string {
 }
 
 /**
- * HMR signal emitted by WS-A's Vite websocket tap, normalized into this
- * contract and forwarded to WS-D via PreviewSessionManager.onHmrSignal().
- *
- * Source: OQ-3 resolved 2026-04-09 — Vite HMR websocket tap, no log scraping.
- * Lives in preview.ts because it is the WS-A ↔ WS-D cross-workstream contract.
+ * HMR signal from Vite's websocket tap, normalized into this contract and forwarded via
+ * PreviewSessionManager.onHmrSignal(). It reads the websocket, not logs: no log scraping.
  */
 export type HmrSignal =
   | { kind: 'hmr-start'; updatedFiles: string[] }
   | { kind: 'hmr-success'; durationMs: number; updatedFiles: string[] }
   | { kind: 'hmr-error'; message: string }
   | { kind: 'compile-error'; message: string; file: string; line?: number; column?: number }
+
+export type BrowserTabState = 'active' | 'warm' | 'hibernated'
+
+export type ViewportPresetId =
+  'responsive' | 'mobile-sm' | 'mobile-lg' | 'tablet' | 'desktop' | 'custom'
+
+export type ViewportDpr = 1 | 2 | 3
+
+export const VIEWPORT_DPR_OPTIONS: readonly ViewportDpr[] = [1, 2, 3] as const
+export const VIEWPORT_MIN_DIM = 50
+export const VIEWPORT_MAX_DIM = 4096
+
+export interface ViewportSpec {
+  presetId?: ViewportPresetId
+  /** Effective (already-oriented) CSS px width; 0 means responsive width. */
+  width: number
+  /** Effective (already-oriented) CSS px height; 0 means responsive height. */
+  height: number
+  /** 0 keeps display DPR (used by agent viewport tool); presets use 1 | 2 | 3. */
+  deviceScaleFactor: number
+  mobile: boolean
+  rotated?: boolean
+}
+
+export interface ViewportPreset {
+  id: Exclude<ViewportPresetId, 'custom'>
+  label: string
+  shortLabel: string
+  icon: string
+  width: number
+  height: number
+  deviceScaleFactor: ViewportDpr
+  mobile: boolean
+}
+
+export const VIEWPORT_PRESETS: readonly ViewportPreset[] = [
+  {
+    id: 'responsive',
+    label: 'Responsive',
+    shortLabel: 'Responsive',
+    icon: 'i-tabler-arrows-maximize',
+    width: 0,
+    height: 0,
+    deviceScaleFactor: 1,
+    mobile: false
+  },
+  {
+    id: 'mobile-sm',
+    label: 'Mobile S (375×667)',
+    shortLabel: 'Mobile S',
+    icon: 'i-tabler-device-mobile',
+    width: 375,
+    height: 667,
+    deviceScaleFactor: 2,
+    mobile: true
+  },
+  {
+    id: 'mobile-lg',
+    label: 'Mobile L (430×932)',
+    shortLabel: 'Mobile L',
+    icon: 'i-tabler-device-mobile',
+    width: 430,
+    height: 932,
+    deviceScaleFactor: 3,
+    mobile: true
+  },
+  {
+    id: 'tablet',
+    label: 'Tablet (768×1024)',
+    shortLabel: 'Tablet',
+    icon: 'i-tabler-device-tablet',
+    width: 768,
+    height: 1024,
+    deviceScaleFactor: 2,
+    mobile: true
+  },
+  {
+    id: 'desktop',
+    label: 'Desktop (1280×800)',
+    shortLabel: 'Desktop',
+    icon: 'i-tabler-device-desktop',
+    width: 1280,
+    height: 800,
+    deviceScaleFactor: 1,
+    mobile: false
+  }
+] as const
+
+export function clampViewportDimension(value: number): number {
+  if (!Number.isFinite(value)) return VIEWPORT_MIN_DIM
+  return Math.min(VIEWPORT_MAX_DIM, Math.max(VIEWPORT_MIN_DIM, Math.round(value)))
+}
+
+export function isFixedViewport(spec: ViewportSpec | null | undefined): spec is ViewportSpec {
+  return Boolean(spec && spec.width > 0 && spec.height > 0)
+}
+
+export function viewportSpecFromPreset(
+  presetId: Exclude<ViewportPresetId, 'custom'>,
+  dprOverride?: ViewportDpr
+): ViewportSpec | null {
+  if (presetId === 'responsive') {
+    if (dprOverride === undefined) return null
+    return {
+      presetId: 'responsive',
+      width: 0,
+      height: 0,
+      deviceScaleFactor: dprOverride,
+      mobile: false
+    }
+  }
+  const preset = VIEWPORT_PRESETS.find((p) => p.id === presetId)
+  if (!preset) return null
+  return {
+    presetId: preset.id,
+    width: preset.width,
+    height: preset.height,
+    deviceScaleFactor: dprOverride ?? preset.deviceScaleFactor,
+    mobile: preset.mobile,
+    rotated: false
+  }
+}
+
+export function rotateViewportSpec(spec: ViewportSpec): ViewportSpec {
+  if (!isFixedViewport(spec)) return spec
+  return {
+    ...spec,
+    width: spec.height,
+    height: spec.width,
+    rotated: !spec.rotated
+  }
+}
+
+export function matchViewportPreset(
+  width: number,
+  height: number,
+  mobile?: boolean
+): { presetId: ViewportPresetId; rotated: boolean } {
+  for (const preset of VIEWPORT_PRESETS) {
+    if (preset.id === 'responsive') continue
+    if (mobile !== undefined && preset.mobile !== mobile) continue
+    if (preset.width === width && preset.height === height) {
+      return { presetId: preset.id, rotated: false }
+    }
+    if (preset.width === height && preset.height === width) {
+      return { presetId: preset.id, rotated: true }
+    }
+  }
+  return { presetId: 'custom', rotated: false }
+}
+
+export interface ViewportFitResult {
+  emulated: boolean
+  displayWidth: number
+  displayHeight: number
+  scale: number
+}
+
+export function computeViewportFit(
+  stageWidth: number,
+  stageHeight: number,
+  spec: ViewportSpec | null | undefined,
+  paddingPx = 16,
+  chromeHeaderPx = 24
+): ViewportFitResult {
+  if (!isFixedViewport(spec)) {
+    return {
+      emulated: false,
+      displayWidth: Math.max(0, Math.floor(stageWidth)),
+      displayHeight: Math.max(0, Math.floor(stageHeight)),
+      scale: 1
+    }
+  }
+  const availW = Math.max(1, stageWidth - paddingPx * 2)
+  const availH = Math.max(1, stageHeight - paddingPx * 2 - chromeHeaderPx)
+  const scale = Math.min(1, availW / spec.width, availH / spec.height)
+  return {
+    emulated: true,
+    displayWidth: Math.max(1, Math.floor(spec.width * scale)),
+    displayHeight: Math.max(1, Math.floor(spec.height * scale)),
+    scale
+  }
+}
+
+export interface BrowserTab {
+  id: string
+  url: string
+  title: string
+  faviconUrl?: string
+  state: BrowserTabState
+  lastFocusedAt: number
+  viewportOverride?: ViewportSpec | null
+  scrollY?: number
+  canGoBack?: boolean
+  canGoForward?: boolean
+}
+
+export interface CreateBrowserTabOptions {
+  url?: string
+  activate?: boolean
+}
+
+export interface BrowserTabSwitchedEvent {
+  sessionId: string
+  previousTabId: string | null
+  activeTabId: string
+}
 
 /**
  * Event payloads emitted by PreviewSessionManager. Intentionally serializable
@@ -269,6 +440,7 @@ export interface PreviewSessionEvents {
   'session:url-detected': { session: PreviewSession; url: string }
   'session:crashed': { session: PreviewSession; reason: string }
   'session:failed': { session: PreviewSession; failure: PreviewFailure }
-  /** Emitted by WS-A's Vite HMR websocket tap; consumed by WS-D's hmrWatcher. */
+  'session:tab-switched': BrowserTabSwitchedEvent
+  /** Emitted by Vite's HMR websocket tap; consumed by the hmrWatcher. */
   'session:hmr-signal': { sessionId: string; signal: HmrSignal }
 }

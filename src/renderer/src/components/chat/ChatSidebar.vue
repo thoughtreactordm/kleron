@@ -4,12 +4,11 @@
     data-chat-sidebar
     :data-chat-sidebar-scope="scope"
   >
-    <!-- Header: title + New chat, New group, Close -->
     <div class="flex items-center justify-between gap-1 px-3 py-2 border-b border-default">
       <span class="type-panel-title text-muted truncate">Chats</span>
       <div class="flex items-center gap-0.5 shrink-0">
         <IconButton
-          icon="i-lucide-plus"
+          icon="i-tabler-plus"
           label="New chat"
           variant="ghost"
           color="neutral"
@@ -18,7 +17,7 @@
           @click="onNewChatClick"
         />
         <IconButton
-          icon="i-lucide-folder-plus"
+          icon="i-tabler-folder-plus"
           label="New group"
           variant="ghost"
           color="neutral"
@@ -27,7 +26,7 @@
           @click="createNewGroup"
         />
         <IconButton
-          icon="i-lucide-x"
+          icon="i-tabler-x"
           label="Close sidebar"
           variant="ghost"
           color="neutral"
@@ -38,12 +37,11 @@
       </div>
     </div>
 
-    <!-- Search input -->
     <div class="px-2.5 py-2 border-b border-default/60">
       <UInput
         v-model="query"
         aria-label="Search chats"
-        icon="i-lucide-search"
+        icon="i-tabler-search"
         placeholder="Search chats..."
         size="sm"
         data-chat-sidebar-search
@@ -56,7 +54,7 @@
           #trailing
         >
           <UButton
-            icon="i-lucide-x"
+            icon="i-tabler-x"
             size="2xs"
             variant="ghost"
             color="neutral"
@@ -67,7 +65,6 @@
       </UInput>
     </div>
 
-    <!-- Reusable conversation row template (shared by Groups and Recent) -->
     <DefineConvRow v-slot="{ conv }">
       <UContextMenu
         :items="contextMenuItems(conv)"
@@ -88,7 +85,6 @@
           @dragstart="dnd.onChatDragStart($event, conv.id)"
           @dragend="dnd.endDrag()"
         >
-          <!-- Inline title edit mode -->
           <div
             v-if="editingId === conv.id"
             class="flex flex-1 min-w-0 items-center gap-2 py-0.5"
@@ -96,7 +92,7 @@
             @dragstart.stop.prevent
           >
             <UIcon
-              :name="conv.agentIcon || 'i-lucide-bot'"
+              :name="conv.agentIcon || 'i-tabler-robot'"
               class="size-4 shrink-0 text-muted"
             />
             <UInput
@@ -112,25 +108,24 @@
             />
           </div>
 
-          <!-- Normal selectable button -->
           <button
             v-else
             type="button"
-            class="flex flex-1 min-w-0 items-start gap-2 text-left cursor-pointer rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+            class="flex flex-1 min-w-0 items-start gap-2 text-left cursor-pointer rounded-sm focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-primary"
             @click="onConvClick(conv.id)"
           >
             <UTooltip
-              v-if="conv.agentIcon === 'i-lucide-layers'"
+              v-if="conv.agentIcon === 'i-tabler-stack-2'"
               text="Multiple agents"
             >
               <UIcon
-                :name="conv.agentIcon || 'i-lucide-bot'"
+                :name="conv.agentIcon || 'i-tabler-robot'"
                 class="size-4 shrink-0 mt-0.5 text-muted"
               />
             </UTooltip>
             <UIcon
               v-else
-              :name="conv.agentIcon || 'i-lucide-bot'"
+              :name="conv.agentIcon || 'i-tabler-robot'"
               class="size-4 shrink-0 mt-0.5 text-muted"
             />
 
@@ -144,7 +139,7 @@
                 >
                 <UIcon
                   v-if="conv.pinned"
-                  name="i-lucide-pin"
+                  name="i-tabler-pin"
                   class="size-3 shrink-0 text-primary"
                 />
                 <UTooltip
@@ -152,7 +147,7 @@
                   :text="`${pendingChanges(conv.id)} unapplied file change${pendingChanges(conv.id) === 1 ? '' : 's'}`"
                 >
                   <UIcon
-                    name="i-lucide-git-branch"
+                    name="i-tabler-git-branch"
                     class="size-3 shrink-0 text-warning"
                   />
                 </UTooltip>
@@ -169,32 +164,32 @@
                 </UTooltip>
                 <UIcon
                   v-if="chatStore.isHydratingFor(conv.id)"
-                  name="i-lucide-loader-circle"
+                  name="i-tabler-loader-2"
                   class="size-3.5 shrink-0 animate-spin text-muted"
                 />
                 <UIcon
                   v-if="chatStore.getSessionStatus(conv.id) === 'streaming'"
-                  name="i-lucide-brain"
+                  name="i-tabler-brain"
                   class="size-3.5 shrink-0 text-primary animate-pulse"
                 />
                 <UIcon
                   v-else-if="chatStore.getSessionStatus(conv.id) === 'idle'"
-                  name="i-lucide-circle-check"
+                  name="i-tabler-circle-check"
                   class="size-3.5 shrink-0 text-success"
                 />
                 <UIcon
                   v-else-if="chatStore.getSessionStatus(conv.id) === 'error'"
-                  name="i-lucide-circle-x"
+                  name="i-tabler-circle-x"
                   class="size-3.5 shrink-0 text-error"
                 />
                 <UIcon
                   v-else-if="chatStore.getSessionStatus(conv.id) === 'timed-out'"
-                  name="i-lucide-clock"
+                  name="i-tabler-clock"
                   class="size-3.5 shrink-0 text-warning"
                 />
                 <UIcon
                   v-else-if="chatStore.getSessionStatus(conv.id) === 'closed'"
-                  name="i-lucide-circle-minus"
+                  name="i-tabler-circle-minus"
                   class="size-3.5 shrink-0 text-muted"
                 />
               </div>
@@ -242,7 +237,7 @@
           >
             <template v-if="confirmDeleteId === conv.id">
               <UButton
-                icon="i-lucide-check"
+                icon="i-tabler-check"
                 label="Delete?"
                 variant="ghost"
                 color="error"
@@ -250,7 +245,7 @@
                 @click.stop="onDelete(conv.id)"
               />
               <UButton
-                icon="i-lucide-x"
+                icon="i-tabler-x"
                 variant="ghost"
                 color="neutral"
                 size="xs"
@@ -260,7 +255,7 @@
             </template>
             <template v-else>
               <UButton
-                :icon="conv.pinned ? 'i-lucide-pin-off' : 'i-lucide-pin'"
+                :icon="conv.pinned ? 'i-tabler-pin-off' : 'i-tabler-pin'"
                 variant="ghost"
                 color="neutral"
                 size="xs"
@@ -268,7 +263,7 @@
                 @click.stop="chatStore.togglePin(conv.id)"
               />
               <UButton
-                icon="i-lucide-trash-2"
+                icon="i-tabler-trash"
                 variant="ghost"
                 color="neutral"
                 size="xs"
@@ -281,39 +276,35 @@
       </UContextMenu>
     </DefineConvRow>
 
-    <!-- Scrollable body -->
     <div class="flex-1 min-h-0 overflow-y-auto px-2 py-2 flex flex-col gap-3">
-      <!-- Loading state -->
       <div
         v-if="chatStore.conversationsLoading"
         class="flex flex-col items-center justify-center py-12 text-muted"
       >
         <UIcon
-          name="i-lucide-loader-2"
+          name="i-tabler-loader-2"
           class="size-5 animate-spin mb-2"
         />
         <span class="text-xs">Loading conversations…</span>
       </div>
 
-      <!-- No search matches -->
       <div
         v-else-if="query.trim() && visibleGroups.length === 0 && recentConversations.length === 0"
         class="flex flex-col items-center justify-center py-12 px-4 text-center"
       >
         <UIcon
-          name="i-lucide-search-x"
+          name="i-tabler-search-off"
           class="size-7 text-dimmed mb-2"
         />
         <p class="text-xs text-muted">No chats match "{{ query.trim() }}"</p>
       </div>
 
-      <!-- Empty state -->
       <div
         v-else-if="listed.length === 0 && visibleGroups.length === 0"
         class="flex flex-col items-center justify-center py-12 px-4 text-center"
       >
         <UIcon
-          name="i-lucide-message-square-plus"
+          name="i-tabler-message-2-plus"
           class="size-8 text-muted mb-2"
         />
         <p class="text-xs text-muted">No conversations yet</p>
@@ -321,7 +312,6 @@
       </div>
 
       <template v-else>
-        <!-- 1. Pinned Chat Groups (shared ChatGroupHeader & ChatGroupIconPicker) -->
         <section
           v-if="visibleGroups.length > 0"
           data-chat-sidebar-section="groups"
@@ -336,7 +326,6 @@
             :data-chat-group-id="entry.group.id"
             class="flex flex-col gap-0.5"
           >
-            <!-- Inline group rename -->
             <div
               v-if="renamingGroupId === entry.group.id"
               class="flex items-center gap-1 px-1.5 py-0.5"
@@ -403,7 +392,6 @@
           </div>
         </section>
 
-        <!-- 2. Recent (ungrouped) conversations with within-section pins -->
         <section
           v-if="showRecentZone"
           data-chat-sidebar-section="recent"
@@ -598,7 +586,6 @@ function runStatus(conversationId: string): AgentRunStatus | undefined {
   return agentRunsStore.byConversationId(conversationId)?.status
 }
 
-// ── Delete confirmation ──────────────────────────────────────────────
 const confirmDeleteId = ref<string | null>(null)
 let confirmTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -618,7 +605,6 @@ function onDelete(conversationId: string): void {
   backgroundTasksStore.dropConversation(conversationId)
 }
 
-// ── Inline conversation rename ───────────────────────────────────────
 const editingId = ref<string | null>(null)
 const editTitle = ref('')
 const editInputRef = ref<
@@ -655,7 +641,6 @@ function cancelEdit(): void {
   editingId.value = null
 }
 
-// ── Group actions ────────────────────────────────────────────────────
 async function createNewGroup(): Promise<void> {
   try {
     const { default: NewChatGroupModal } =
@@ -675,7 +660,7 @@ async function createNewGroup(): Promise<void> {
     if (created) {
       toast.add({
         title: `Created group "${created.name}"`,
-        icon: 'i-lucide-folder-plus',
+        icon: 'i-tabler-folder-plus',
         color: 'success'
       })
     }
@@ -771,7 +756,6 @@ async function commitRenameGroup(group: ChatGroup): Promise<void> {
   }
 }
 
-// ── Context menu ─────────────────────────────────────────────────────
 function contextMenuItems(conv: ConversationSummary): ContextMenuItem[][] {
   const moveTargets = dnd.chatGroupMoveItems(conv.id, groupIdOf(conv))
   const groups: ContextMenuItem[][] = [
@@ -780,7 +764,7 @@ function contextMenuItems(conv: ConversationSummary): ContextMenuItem[][] {
         ? [
             {
               label: 'Open in new panel',
-              icon: 'i-lucide-panel-right-open',
+              icon: 'i-tabler-layout-sidebar-right-expand',
               onSelect: () => {
                 const gid = groupIdOf(conv)
                 if (gid) {
@@ -795,7 +779,7 @@ function contextMenuItems(conv: ConversationSummary): ContextMenuItem[][] {
         : []),
       {
         label: 'Rename',
-        icon: 'i-lucide-pencil',
+        icon: 'i-tabler-pencil',
         onSelect: () => {
           suppressCloseAutoFocus = true
           void startEdit(conv.id)
@@ -807,7 +791,7 @@ function contextMenuItems(conv: ConversationSummary): ContextMenuItem[][] {
     groups.push([
       {
         label: 'Move to group',
-        icon: 'i-lucide-folder-input',
+        icon: 'i-tabler-folder-up',
         children: moveTargets
       }
     ])
@@ -815,7 +799,7 @@ function contextMenuItems(conv: ConversationSummary): ContextMenuItem[][] {
   groups.push([
     {
       label: 'Delete',
-      icon: 'i-lucide-trash-2',
+      icon: 'i-tabler-trash',
       color: 'error',
       onSelect: () => {
         confirmDeleteId.value = conv.id
@@ -825,7 +809,6 @@ function contextMenuItems(conv: ConversationSummary): ContextMenuItem[][] {
   return groups
 }
 
-// ── Auto-close actions (AP6) ─────────────────────────────────────────
 function onConvClick(conversationId: string): void {
   if (editingId.value === conversationId) return
   emit('select', conversationId)

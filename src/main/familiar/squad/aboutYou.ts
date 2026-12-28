@@ -1,4 +1,5 @@
-// familiar/squad/aboutYou.ts — shared owner preferences `~/.kleron/familiars/you.md`
+// The owner's shared preferences file (`~/.kleron/familiars/you.md`), plus the markdown edit
+// helpers it shares with `SquadRoster`.
 import { recordDiagnostic } from '../../diagnostics/record'
 import { serializeError } from '@shared/diagnostics'
 import fs from 'fs/promises'
@@ -263,6 +264,10 @@ export class SquadAboutYou {
     }
   }
 
+  /**
+   * Synchronous snapshot for prompt builders that can't await (e.g. Hub thread steers). Refreshes
+   * in the background so hand edits show up on the next turn.
+   */
   readCached(): string {
     if (!this.inFlightRead) {
       this.inFlightRead = this.read().finally(() => {

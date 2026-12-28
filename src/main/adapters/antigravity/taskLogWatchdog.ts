@@ -4,10 +4,9 @@ import fs from 'fs'
 
 export const DEFAULT_TASK_LOG_POLL_INTERVAL_MS = 3_000
 /**
- * Retires a task-log activity pill when its file stops changing for this long
- * (and re-activates it if new bytes arrive later). Long enough that quiet build
- * steps like `npm ci` do not flicker, short enough that finished short-output
- * tasks do not linger for the rest of a long multi-step turn.
+ * Retires a task-log activity pill when its file stops changing for this long, and re-activates it
+ * if new bytes arrive. Long enough that quiet build steps like `npm ci` don't flicker, short
+ * enough that finished short-output tasks don't linger.
  */
 export const DEFAULT_TASK_LOG_IDLE_MS = 45_000
 const MAX_TAIL_BYTES = 4096
@@ -113,7 +112,9 @@ export async function readTaskLogTailLine(
   } catch {
     return null
   } finally {
-    await handle?.close().catch(() => {})
+    await handle?.close().catch(() => {
+      // closing a read handle; nothing to recover
+    })
   }
 }
 
