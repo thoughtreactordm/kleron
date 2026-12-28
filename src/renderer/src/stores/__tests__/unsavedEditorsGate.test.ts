@@ -3,6 +3,7 @@ import { nextTick } from 'vue'
 import { setupHarness } from './_harness'
 import { useCodeStore, PRIMARY_EDITOR_INSTANCE_ID } from '../code'
 import { useAppStore } from '../app'
+import { useProseStore } from '../prose'
 import { useWikiStore } from '../wiki'
 import { shownSpaceId } from '@renderer/composables/spaceScope'
 import type { SpaceId } from '@shared/spaces'
@@ -158,6 +159,58 @@ describe('unsaved-editors gate', () => {
       expect(wikiCreate).not.toHaveBeenCalled()
       expect(wiki.dirtyTabsIn(hidden).map((t) => t.title)).toEqual(['Untitled'])
       shownSpaceId.value = hidden
+    })
+  })
+
+  describe('unsaved Prose docs', () => {
+    const DOC = '/proj/notes/a.md'
+
+    /** The file on disk, as Prose re-reads it before a write. */
+    function proseApi(disk: string): ReturnType<typeof vi.fn> {
+      const fsWriteFile = vi.fn(async () => undefined)
+      Object.assign(window.api, { fsWriteFile, fsReadFileIfExists: vi.fn(async () => disk) })
+      return fsWriteFile
+    }
+
+    function openDoc(filepath: string, content: string): string {
+      const id = `doc:${filepath}`
+      const filename = filepath.split('/').pop() ?? ''
+      useProseStore().openTab({
+        id,
+        filename,
+        filepath,
+        title: filename || 'Untitled',
+        isDirty: false,
+        content
+      })
+      return id
+    }
+
+    it('are listed, and written on Save all, also in a hidden space', async () => {
+      const fsWriteFile = proseApi('before')
+      const id = openDoc(DOC, 'before')
+      useProseStore().updateContent(id, 'after')
+      const shown = shownSpaceId.value
+      shownSpaceId.value = 'other' as SpaceId
+      const result = confirmLeaveDirtyEditors()
+      await nextTick()
+      expect(unsavedGate.files).toEqual([DOC])
+      await answerWhenOpen('save')
+      await expect(result).resolves.toBe(true)
+      expect(fsWriteFile).toHaveBeenCalledWith(DOC, 'after')
+      shownSpaceId.value = shown
+    })
+
+    it('keeps the window open for an untitled doc, which asks where to go', async () => {
+      proseApi('')
+      const id = openDoc('', '')
+      useProseStore().updateContent(id, 'typed')
+      const result = confirmLeaveDirtyEditors()
+      await nextTick()
+      expect(unsavedGate.files).toEqual(['Untitled'])
+      await answerWhenOpen('save')
+      await expect(result).resolves.toBe(false)
+      expect(useProseStore().saveToTabId).toBe(id)
     })
   })
 })
