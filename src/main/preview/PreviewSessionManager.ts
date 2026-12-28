@@ -6,7 +6,6 @@ import { randomUUID } from 'crypto'
 import type { BrowserWindow, WebContents, WebContentsView } from 'electron'
 import { getDiagnosticsLog } from '../diagnostics/mainDiagnostics'
 import { settingsService } from '../services/SettingsService'
-import { getShellSpawnConfig } from '../services/shells'
 import { detectSupport as detectSupportFn } from './previewSupportDetection'
 import { CdpDomainRefs } from './cdpDomains'
 import {
@@ -741,13 +740,6 @@ export class PreviewSessionManager extends EventEmitter {
     return this.records.get(sessionId)?.retainedScreenshotDataUri ?? null
   }
 
-  getByWorktree(worktreeId: string): PreviewSession | null {
-    for (const record of this.records.values()) {
-      if (record.session.worktreeId === worktreeId) return record.session
-    }
-    return null
-  }
-
   getLastFailure(sessionId: string): PreviewFailure | null {
     return this.records.get(sessionId)?.lastFailure ?? null
   }
@@ -1264,10 +1256,6 @@ export class PreviewSessionManager extends EventEmitter {
       }))
     })
   }
-}
-
-export function resolveShellForDevServer(): string {
-  return getShellSpawnConfig().shell.path
 }
 
 let _instance: PreviewSessionManager | null = null

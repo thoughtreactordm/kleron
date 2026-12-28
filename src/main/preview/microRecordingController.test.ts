@@ -40,9 +40,6 @@ function makeFakeManager(): {
     async enableDomain() {
       // No-op in fake manager.
     },
-    async disableDomain() {
-      // No-op in fake manager.
-    },
     onCdpEvent(_sessionId, listener) {
       listeners.add(listener)
       return () => {

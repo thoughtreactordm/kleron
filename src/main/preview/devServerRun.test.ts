@@ -43,7 +43,6 @@ function harness(): Harness {
   function start(term: FakePty): DevServerRun<FakePty> {
     const runId = ++record.runId
     const run: DevServerRun<FakePty> = new DevServerRun<FakePty>({
-      runId,
       ptyId: 'preview:s1',
       term,
       registry,

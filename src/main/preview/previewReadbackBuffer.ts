@@ -343,16 +343,13 @@ export interface CdpRemoteObject {
 interface CdpStackFrame {
   url: string
   lineNumber: number
-  functionName: string
 }
 export interface CdpConsoleApiCalled {
   type: string
   args: CdpRemoteObject[]
-  timestamp: number
   stackTrace?: { callFrames: CdpStackFrame[] }
 }
 export interface CdpExceptionThrown {
-  timestamp: number
   exceptionDetails: {
     text: string
     lineNumber?: number
@@ -363,9 +360,6 @@ export interface CdpExceptionThrown {
 }
 export interface CdpRequestWillBeSent {
   requestId: string
-  timestamp: number
-  /** Epoch seconds; `timestamp` is monotonic. */
-  wallTime?: number
   type?: string
   request: { url: string; method: string; headers?: Record<string, string> }
   /** Present when this request is a redirect hop of an earlier one with the same id. */
@@ -378,12 +372,9 @@ export interface CdpResponseReceived {
 }
 export interface CdpLoadingFinished {
   requestId: string
-  timestamp: number
-  encodedDataLength: number
 }
 export interface CdpLoadingFailed {
   requestId: string
-  timestamp: number
   errorText: string
   canceled?: boolean
   type?: string
