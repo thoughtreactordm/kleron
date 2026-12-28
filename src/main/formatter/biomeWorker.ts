@@ -1,8 +1,10 @@
 // Runs the Biome WASM formatter in a worker thread so heavy formatting never blocks the Electron
-// main thread. The embedded comment-stripping regex in BIOME_WORKER_CODE must stay exactly as
-// written.
+// main thread.
 
+import fs from 'fs'
+import path from 'path'
 import { createRequire } from 'module'
+import { stripJsonComments } from '../services/SettingsService'
 
 const nodeRequire = createRequire(__filename)
 
@@ -21,8 +23,6 @@ const biomePending = new Map<
 
 const BIOME_WORKER_CODE = `
     const { parentPort, workerData } = require('worker_threads');
-    const path = require('path');
-    const fs = require('fs');
 
     let workspace = null;
     let projectKey = null;
@@ -47,25 +47,21 @@ const BIOME_WORKER_CODE = `
             workspaceDirectory: msg.projectPath || './'
           });
 
-          const biomeNames = ['biome.json', 'biome.jsonc'];
-          for (const name of biomeNames) {
-            const configPath = path.join(msg.projectPath || '.', name);
+          let rejected;
+          if (msg.config) {
             try {
-              const raw = fs.readFileSync(configPath, 'utf-8');
-              const cleaned = raw.replace(/\\/\\/.*$/gm, '');
-              const config = JSON.parse(cleaned);
               workspace.updateSettings({
                 projectKey,
-                configuration: config,
+                configuration: msg.config,
                 workspaceDirectory: msg.projectPath || './'
               });
-              break;
-            } catch {
-              // this candidate config file is missing or not valid JSON: try the next name
+            } catch (err) {
+              // surfaced: logged by initBiome; the defaults above stay in place
+              rejected = err.message || String(err);
             }
           }
 
-          parentPort.postMessage({ id: msg.id, ok: true });
+          parentPort.postMessage({ id: msg.id, ok: true, error: rejected });
         } catch (err) {
           // surfaced: posted back to the caller as ok:false with the error text
           parentPort.postMessage({ id: msg.id, ok: false, error: err.message || String(err) });
@@ -153,15 +149,34 @@ export function isBiomeInitialized(): boolean {
   return biomeInitialized
 }
 
+/** The project's Biome config, or null when it has none that parses. */
+export function readBiomeConfig(projectPath: string): Record<string, unknown> | null {
+  for (const name of ['biome.json', 'biome.jsonc']) {
+    const configPath = path.join(projectPath, name)
+    try {
+      return JSON.parse(stripJsonComments(fs.readFileSync(configPath, 'utf-8')))
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
+        console.warn(`[biome-worker] could not read ${configPath}:`, err)
+      }
+    }
+  }
+  return null
+}
+
 export async function initBiome(
   projectPath: string
 ): Promise<{ ok: boolean; code?: string; error?: string }> {
   const initResult = await sendToBiomeWorker({
     type: 'init',
-    projectPath
+    projectPath,
+    config: readBiomeConfig(projectPath)
   })
   if (initResult.ok) {
     biomeInitialized = true
+  }
+  if (initResult.ok && initResult.error) {
+    console.warn('[biome-worker] project config rejected, using defaults:', initResult.error)
   }
   return initResult
 }
