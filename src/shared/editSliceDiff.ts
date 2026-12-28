@@ -46,13 +46,20 @@ function formatHunk(
   return `@@ -${oldStart},${oldCount} +${newStart},${newCount} @@`
 }
 
+/** Splits both sides into lines. A final newline they share ends a line, it doesn't start one. */
+function splitSides(before: string, after: string): [string[], string[]] {
+  const closed = [before, after].every((text) => text === '' || text.endsWith('\n'))
+  const split = (text: string): string[] =>
+    text === '' ? [] : (closed ? text.slice(0, -1) : text).split('\n')
+  return [split(before), split(after)]
+}
+
 /**
  * Line-oriented LCS diff. Returns unified hunk body lines (no file headers).
  * Falls back to a full replace hunk when either side exceeds MAX_DIFF_LINES.
  */
 function lineDiff(before: string, after: string): string[] {
-  const a = before === '' ? [] : before.split('\n')
-  const b = after === '' ? [] : after.split('\n')
+  const [a, b] = splitSides(before, after)
 
   if (a.length === 0 && b.length === 0) return []
 
@@ -127,8 +134,7 @@ function wrapPatch(filePath: string, hunkLines: string[]): EditSliceFile | null 
 }
 
 function hunkFromReplacement(oldString: string, newString: string): string[] {
-  const oldLines = oldString.length === 0 ? [] : oldString.split('\n')
-  const newLines = newString.length === 0 ? [] : newString.split('\n')
+  const [oldLines, newLines] = splitSides(oldString, newString)
   const lines: string[] = [formatHunk(1, oldLines.length || 1, 1, newLines.length || 1)]
   for (const line of oldLines) lines.push(`-${line}`)
   for (const line of newLines) lines.push(`+${line}`)

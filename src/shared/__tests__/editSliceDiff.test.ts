@@ -83,6 +83,20 @@ describe('buildEditSliceDiff', () => {
     expect(slice).toMatchObject({ deletions: 2, additions: 1 })
   })
 
+  it('does not count the final newline as a line of its own', () => {
+    expect(buildEditSliceDiff('Write', { file_path: 'n.ts', content: 'x\n' })).toMatchObject({
+      additions: 1,
+      patch: '--- a/n.ts\n+++ b/n.ts\n@@ -1,1 +1,1 @@\n+x'
+    })
+    const edit = { file_path: 'n.ts', old_string: 'a\nb\n', new_string: 'a\n' }
+    expect(buildEditSliceDiff('Edit', edit)).toMatchObject({ deletions: 2, additions: 1 })
+  })
+
+  it('still shows a change that only adds the final newline', () => {
+    const input = { path: 'n.ts', before_content: 'x', content: 'x\n' }
+    expect(buildEditSliceDiff('write_file', input)).toMatchObject({ additions: 1, deletions: 0 })
+  })
+
   it('returns null when there is no path or no usable edit payload', () => {
     expect(buildEditSliceDiff('edit_file', { old_string: 'a', new_string: 'b' })).toBeNull()
     expect(buildEditSliceDiff('Read', { path: 'x.ts' })).toBeNull()
