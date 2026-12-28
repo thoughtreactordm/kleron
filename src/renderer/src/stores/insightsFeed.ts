@@ -31,6 +31,7 @@ export interface A11yTabState {
 }
 
 const DEFAULT_TAB_KEY = '__default__'
+const RETENTION_CAP = 1000
 
 function tabStateKey(tabId?: string | null): string {
   return tabId || DEFAULT_TAB_KEY
@@ -80,7 +81,6 @@ export const useInsightsFeedStore = defineStore('insightsFeed', () => {
   const activeTab = ref<InsightsTab>('console')
   let defaultTabApplied = false
   const searchQuery = ref('')
-  const retentionCap = ref(1000)
   const selectedEventId = slots.field('selectedEventId')
   const hostMode = slots.field('hostMode')
   const dockEdgeOverride = slots.field('dockEdgeOverride')
@@ -207,7 +207,7 @@ export const useInsightsFeedStore = defineStore('insightsFeed', () => {
   }
 
   function evictOverflow(): void {
-    const overflow = events.value.length - retentionCap.value
+    const overflow = events.value.length - RETENTION_CAP
     if (overflow > 0) events.value.splice(0, overflow)
   }
 
@@ -412,14 +412,6 @@ export const useInsightsFeedStore = defineStore('insightsFeed', () => {
     a11yAutoAudit.value = enabled
   }
 
-  function resetForSession(sessionId: string): void {
-    slots.shown.lastSessionId = sessionId
-    events.value = []
-    selectedEventId.value = null
-    slots.shown.a11yByTab = {}
-    a11yRunSeqs.delete(slots.shown)
-  }
-
   function setActiveTab(tab: InsightsTab): void {
     activeTab.value = tab
     selectedEventId.value = null
@@ -431,11 +423,6 @@ export const useInsightsFeedStore = defineStore('insightsFeed', () => {
 
   function select(id: string | null): void {
     selectedEventId.value = selectedEventId.value === id ? null : id
-  }
-
-  function setRetentionCap(n: number): void {
-    retentionCap.value = n
-    evictOverflow()
   }
 
   /** Storage is left alone: its entries are the site's own data, and its tab confirms a clear. */
@@ -459,7 +446,6 @@ export const useInsightsFeedStore = defineStore('insightsFeed', () => {
     events,
     activeTab,
     searchQuery,
-    retentionCap,
     selectedEventId,
     hostMode,
     dockEdgeOverride,
@@ -509,11 +495,9 @@ export const useInsightsFeedStore = defineStore('insightsFeed', () => {
     ingest,
     applyBatch,
     update,
-    resetForSession,
     setActiveTab,
     setSearchQuery,
     select,
-    setRetentionCap,
     clearActiveTab,
     dropSpace
   }
