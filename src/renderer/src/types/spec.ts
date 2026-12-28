@@ -7,9 +7,6 @@ export interface MarkdownDoc {
   content: string
 }
 
-/** @deprecated Use MarkdownDoc */
-export type SpecDoc = MarkdownDoc
-
 /** How a doc survives a TipTap round-trip (see `utils/proseFidelity.ts`). */
 export interface FidelityReport {
   kind: 'identical' | 'style' | 'loss'
