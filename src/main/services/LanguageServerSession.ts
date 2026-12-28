@@ -148,6 +148,8 @@ export class LanguageServerSession {
 
   private beginStart(): Promise<void> {
     if (this.starting) return this.starting
+    if (this.restartTimer) clearTimeout(this.restartTimer)
+    this.restartTimer = null
     this.starting = this.start().finally(() => {
       this.starting = null
     })

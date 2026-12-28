@@ -437,6 +437,23 @@ describe('crash recovery', () => {
     expect(opens[0].params.textDocument).toMatchObject({ version: 2, text: 'alpha gamma\n' })
   }, 20_000)
 
+  it('starts one server when an edit beats the restart delay', async () => {
+    manager.notify({ kind: 'didOpen', document: document('alpha beta\n', 1) })
+    await running(manager)
+
+    const session = manager.sessionFor(filePath, 'stub-lang')!
+    statuses.length = 0
+    await expect(session.request('kleron/crash', {}, 3000)).rejects.toThrow()
+    await awaitStatus(manager, (status) => status.state === 'restarting')
+
+    manager.notify({ kind: 'didChange', document: document('alpha gamma\n', 2) })
+    await running(manager)
+
+    // Past `restartDelay(1)`, when the pending restart would have fired.
+    await new Promise((r) => setTimeout(r, 700))
+    expect(statuses.filter((status) => status.state === 'starting')).toHaveLength(1)
+  }, 15_000)
+
   it('stays down when the crashed server had nothing open', async () => {
     const doc = document('alpha beta\n', 1)
     manager.notify({ kind: 'didOpen', document: doc })
