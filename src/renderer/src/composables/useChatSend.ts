@@ -766,7 +766,6 @@ export function useChatSend() {
     sendMessage,
     sendOrQueue,
     continueTurn,
-    streamSessionKickoff,
     drainQueue,
     compactConversation
   }

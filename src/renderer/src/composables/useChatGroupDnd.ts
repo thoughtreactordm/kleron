@@ -1,4 +1,4 @@
-import { computed, type ComputedRef, type Ref } from 'vue'
+import type { Ref } from 'vue'
 import type { DropdownMenuItem } from '@nuxt/ui'
 import type { ChatGroup } from '@shared/chatDb'
 import { useOrderedGroups } from '@renderer/composables/useOrderedGroups'
@@ -24,10 +24,6 @@ export interface ChatGroupDndControls {
   draggingGroupId: Ref<string | null>
   /** Conversation id currently being dragged, if any. */
   draggingChatId: Ref<string | null>
-  /** Group index where a dragged group would land (`null` = append to end). */
-  dropGroupIndex: Ref<number | null>
-  /** Target group id for a dragged chat (`null` = Ungrouped, `undefined` = none). */
-  dropChatTargetGroupId: ComputedRef<string | null | undefined>
   onGroupDragStart: (e: DragEvent, groupId: string) => void
   /** Hover over a group header — handles both group reorder and chat drop into the group. */
   onGroupHeaderDragOver: (e: DragEvent, groupId: string, groupIndex: number) => void
@@ -48,8 +44,6 @@ export interface ChatGroupDndControls {
   isChatDropTarget: (groupId: string | null) => boolean
   /** Programmatic / keyboard path to move a chat into a group or Ungrouped (`null`). */
   moveChatToGroup: (conversationId: string, groupId: string | null) => void
-  /** Programmatic / keyboard path to shift a group up (`-1`) or down (`+1`). */
-  moveGroupBy: (groupId: string, delta: -1 | 1) => void
   /** Menu items for moving a chat to another group (or Ungrouped), for row context menus. */
   chatGroupMoveItems: (conversationId: string, currentGroupId?: string | null) => DropdownMenuItem[]
 }
@@ -96,13 +90,6 @@ export function useChatGroupDnd(opts: ChatGroupDndOptions): ChatGroupDndControls
       if (key === UNGROUPED_DROP_KEY) return 'Ungrouped'
       return opts.groups().find((g) => g.id === key)?.name ?? key
     }
-  })
-
-  const dropChatTargetGroupId = computed<string | null | undefined>(() => {
-    if (!chatDnd.dragging.value) return undefined
-    const target = chatDnd.dropGroup.value
-    if (target === null) return undefined
-    return target === UNGROUPED_DROP_KEY ? null : target
   })
 
   function onGroupDragStart(e: DragEvent, groupId: string): void {
@@ -178,15 +165,6 @@ export function useChatGroupDnd(opts: ChatGroupDndOptions): ChatGroupDndControls
     chatDnd.moveTo(conversationId, groupId ?? UNGROUPED_DROP_KEY, null)
   }
 
-  function moveGroupBy(groupId: string, delta: -1 | 1): void {
-    const ids = opts.groups().map((g) => g.id)
-    const idx = ids.indexOf(groupId)
-    if (idx < 0) return
-    const target = delta < 0 ? idx - 1 : idx + 2
-    if (target < 0 || target > ids.length) return
-    groupDnd.moveTo(groupId, 'groups', target)
-  }
-
   function chatGroupMoveItems(
     conversationId: string,
     currentGroupId?: string | null
@@ -214,8 +192,6 @@ export function useChatGroupDnd(opts: ChatGroupDndOptions): ChatGroupDndControls
   return {
     draggingGroupId: groupDnd.dragging,
     draggingChatId: chatDnd.dragging,
-    dropGroupIndex: groupDnd.dropIndex,
-    dropChatTargetGroupId,
     onGroupDragStart,
     onGroupHeaderDragOver,
     onGroupsListDragOver,
@@ -227,7 +203,6 @@ export function useChatGroupDnd(opts: ChatGroupDndOptions): ChatGroupDndControls
     groupDropPosition,
     isChatDropTarget,
     moveChatToGroup,
-    moveGroupBy,
     chatGroupMoveItems
   }
 }
