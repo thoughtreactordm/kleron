@@ -260,18 +260,33 @@ export async function applyClaudeBackgroundSession(
 
   if (filesChanged.length > 0) {
     // Auto-commit dirty worktree so merge can proceed.
-    await stageAll(worktreePath).catch(() => undefined) // staging failure resurfaces in the merge below
-    await execFileAsync(
-      'git',
-      [
-        '-C',
+    try {
+      await stageAll(worktreePath)
+      const staged = await gitLines(worktreePath, ['diff', '--cached', '--name-only', 'HEAD'])
+      if (staged.length > 0) {
+        await execFileAsync(
+          'git',
+          [
+            '-C',
+            worktreePath,
+            'commit',
+            '-m',
+            `chore(kleron): claude --bg ${opts.remoteId} session changes`
+          ],
+          { encoding: 'utf8', timeout: 30_000, windowsHide: true }
+        )
+      }
+    } catch (err) {
+      // surfaced: returned as the result's error and unmergedWork
+      return {
+        applied: false,
+        filesChanged,
         worktreePath,
-        'commit',
-        '-m',
-        `chore(kleron): claude --bg ${opts.remoteId} session changes`
-      ],
-      { encoding: 'utf8', timeout: 30_000, windowsHide: true }
-    ).catch(() => undefined) // nothing to commit is normal; merge reports real failures
+        summary: "Failed to commit the session worktree's changes",
+        error: err instanceof Error ? err.message : String(err),
+        unmergedWork: `Nothing merged: Git could not commit this session's changes. Its work is still in ${worktreePath}, so commit and merge it yourself.`
+      }
+    }
   }
 
   if (!branch) {

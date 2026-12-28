@@ -87,4 +87,17 @@ describe('applyClaudeBackgroundSession', () => {
     expect(git(repo, 'rev-parse', 'HEAD', 'agent-abcdef12')).toBe(before)
     expect(git(repo, 'status', '--porcelain', '--untracked-files=no')).toBe('')
   })
+
+  it('reports work it could not commit instead of a merge', async () => {
+    const own = agentWorktree('agent-abcdef12')
+    const hook = path.join(repo, '.git', 'hooks', 'pre-commit')
+    fs.mkdirSync(path.dirname(hook), { recursive: true })
+    fs.writeFileSync(hook, '#!/bin/sh\necho lint failed >&2\nexit 1\n', { mode: 0o755 })
+
+    const result = await applyClaudeBackgroundSession({ cwd: repo, remoteId: 'abcdef12' })
+
+    expect(result).toMatchObject({ applied: false, filesChanged: ['agent-abcdef12.txt'] })
+    expect(result.error).toContain('lint failed')
+    expect(result.unmergedWork).toContain(own)
+  })
 })
