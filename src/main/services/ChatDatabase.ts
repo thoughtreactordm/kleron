@@ -550,11 +550,6 @@ export function updateConversation(
     sets.push('cwd = @cwd')
     params.cwd = input.cwd
   }
-  if (input.spinOffSource !== undefined) {
-    const validated = validateSpinOffSource(input.spinOffSource)
-    sets.push('spin_off_source = @spinOffSource')
-    params.spinOffSource = validated ? JSON.stringify(validated) : null
-  }
   if (input.placement !== undefined) {
     sets.push('placement = @placement')
     params.placement = JSON.stringify(input.placement)

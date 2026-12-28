@@ -65,8 +65,7 @@ import {
   deleteConversation,
   getChatDatabase,
   getConversation,
-  getConversationSummaries,
-  updateConversation
+  getConversationSummaries
 } from '../ChatDatabase'
 
 const PROJECT = '/projects/ws65-spin-off-provenance'
@@ -202,7 +201,7 @@ describe('migration 026: spin-off provenance (WS65-1)', () => {
     expect(movedRow?.spinOffSource?.elementKind).toBe('error')
   })
 
-  it('clears spinOffSource on update and rejects invalid spin-off metadata', () => {
+  it('stores spinOffSource and rejects invalid spin-off metadata', () => {
     const source: ChatSpinOffSource = {
       sourceConversationId: 'some-parent',
       sourceMessageId: 'msg-3',
@@ -211,9 +210,6 @@ describe('migration 026: spin-off provenance (WS65-1)', () => {
     }
     createConversation(PROJECT, { id: 'clearable', title: 'Clearable', spinOffSource: source })
     expect(getConversation(PROJECT, 'clearable')?.spinOffSource).toEqual(source)
-
-    updateConversation(PROJECT, 'clearable', { spinOffSource: null })
-    expect(getConversation(PROJECT, 'clearable')?.spinOffSource).toBeNull()
 
     const invalid = { ...source, elementKind: 'burst' } as unknown as ChatSpinOffSource
     expect(() =>
