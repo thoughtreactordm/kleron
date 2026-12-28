@@ -32,7 +32,7 @@
           size="xs"
           variant="ghost"
           color="neutral"
-          :icon="anyOpen ? 'i-tabler-caret-up-down' : 'i-tabler-caret-up-down'"
+          icon="i-tabler-caret-up-down"
           :label="anyOpen ? 'Collapse all' : 'Expand all'"
           data-kanban-list-toggle-all
           @click="toggleAll"
@@ -365,8 +365,6 @@ const props = withDefaults(
 const emit = defineEmits<{
   'update:list-group-by': [value: KanbanListGroupBy]
   edit: [card: KanbanCard]
-  'pin-to-chat': [card: KanbanCard]
-  delete: [card: KanbanCard]
   'delete-selected': []
 }>()
 

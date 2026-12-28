@@ -1421,10 +1421,7 @@ onUnmounted(() => {
   }
 })
 
-defineExpose({
-  startBodyEdit,
-  isDirty: bodyDirty
-})
+defineExpose({ startBodyEdit })
 
 const cardWorkstream = computed(() => kanban.workstreamByTag(props.card.workstream))
 const parentTicketSnapshot = computed(() =>

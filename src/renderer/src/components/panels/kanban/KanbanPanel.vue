@@ -104,8 +104,6 @@
                 :board-group-by="boardGroupBy"
                 :has-hidden-columns="hiddenColumnIds.length > 0"
                 @edit="(card) => openCardInspector(card.taskId)"
-                @pin-to-chat="pinToChat"
-                @delete="requestDelete"
                 @create="createCard"
                 @hide-column="setColumnHidden($event, true)"
                 @delete-selected="requestDeleteSelected"
@@ -121,8 +119,6 @@
                 :active-task-id="sidePanel.editingCard.value?.taskId"
                 @update:list-group-by="listGroupBy = $event"
                 @edit="(card) => openCardInspector(card.taskId)"
-                @pin-to-chat="pinToChat"
-                @delete="requestDelete"
                 @delete-selected="requestDeleteSelected"
               />
             </div>

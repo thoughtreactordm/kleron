@@ -357,8 +357,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
-import type { Workstream } from '@shared/kanban'
-import type { NormalizedTicket, TicketSnapshotView, TrackerParsedUrl } from '@shared/trackers'
+import type { NormalizedTicket, TrackerParsedUrl } from '@shared/trackers'
 import { useKanbanStore } from '@renderer/stores/kanban'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { openSettingsAt } from '@renderer/composables/openSettingsAt'
@@ -392,7 +391,6 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   close: []
-  bound: [payload: { workstream: Workstream; snapshot: TicketSnapshotView }]
 }>()
 
 const kanban = useKanbanStore()
@@ -695,7 +693,6 @@ async function submit(): Promise<void> {
       icon: 'i-tabler-ticket',
       color: 'success'
     })
-    emit('bound', result)
     emit('close')
   } catch (error) {
     notifyError({

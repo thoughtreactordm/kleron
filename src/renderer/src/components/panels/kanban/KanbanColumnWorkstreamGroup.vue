@@ -117,8 +117,6 @@
               :card-properties="cardProperties"
               hide-workstream
               @edit="emit('edit', $event)"
-              @pin-to-chat="emit('pin-to-chat', $event)"
-              @delete="emit('delete', $event)"
             />
           </div>
         </div>
@@ -153,8 +151,6 @@ const emit = defineEmits<{
   'toggle-collapse': []
   'assign-over': [active: boolean]
   edit: [card: KanbanCardType]
-  'pin-to-chat': [card: KanbanCardType]
-  delete: [card: KanbanCardType]
 }>()
 
 const kanban = useKanbanStore()
