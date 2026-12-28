@@ -248,13 +248,25 @@ export async function listAllWorktrees(folderPath?: string): Promise<WorktreeInf
 const FULL_STATUS = ['status', '--porcelain', '--untracked-files=all']
 
 /**
+ * Stages everything except worktrees inside this one, which git records as submodules with no URL.
+ * They are dropped from the index, so one that an agent staged or committed goes too. Excluding
+ * them from `git add` instead would fail whenever git ignores their folder.
+ */
+export async function stageAll(wtPath: string, env?: Record<string, string>): Promise<void> {
+  await gitOk(wtPath, ['add', '-A'], env)
+  const nested = await nestedWorktrees((args) => gitOk(wtPath, args), wtPath)
+  if (nested.length === 0) return
+  const paths = nested.map((p) => p.split(path.sep).join('/'))
+  await gitOk(wtPath, ['update-index', '--force-remove', '--', ...paths], env)
+}
+
+/**
  * Commits whatever the worktree has not committed yet. Throws the reason when git or a hook refuses,
  * with the worktree's staged and unstaged changes put back as they were.
  */
 async function commitLeftovers(wtPath: string, message: string): Promise<void> {
   const git = createGit(wtPath)
   const status = await git.raw(FULL_STATUS)
-  if (!status.trim()) return
   if (/^(?:DD|AU|UD|UA|DU|AA|UU) /m.test(status)) {
     throw new Error('The worktree has unresolved merge conflicts. Resolve them, then merge again.')
   }
@@ -263,7 +275,7 @@ async function commitLeftovers(wtPath: string, message: string): Promise<void> {
   const indexPath = path.resolve(wtPath, (await git.revparse(['--git-path', 'index'])).trim())
   const index = await readFile(indexPath)
   try {
-    await git.raw(['add', '-A'])
+    await stageAll(wtPath)
     // Line endings alone can make a file look modified until it is staged.
     if (!(await git.raw(['diff', '--cached', '--name-only'])).trim()) return
     await git.raw(['commit', '-m', message])
@@ -372,23 +384,30 @@ async function keptItsName(git: ReturnType<typeof createGit>, branch: string): P
   }
 }
 
-/**
- * Why `wtPath` can't go while other worktrees are inside it, at any depth. Undefined when none are.
- * `.claude/worktrees/` is ignored, so git deletes them with the folder and doesn't refuse.
- */
-export async function nestedWorktreesReason(
-  gitRaw: (args: string[]) => Promise<string>,
-  wtPath: string
-): Promise<string | undefined> {
+type GitRaw = (args: string[]) => Promise<string>
+
+/** The worktrees inside `wtPath`, at any depth, relative to it. */
+async function nestedWorktrees(gitRaw: GitRaw, wtPath: string): Promise<string[]> {
   const real = (p: string): string => realpathOrAncestor(p) ?? path.resolve(p)
   const root = real(wtPath)
   const list = await gitRaw(['worktree', 'list', '--porcelain'])
-  const inside = [...list.matchAll(/^worktree (.+)$/gm)]
+  return [...list.matchAll(/^worktree (.+)$/gm)]
     .filter((m) => fs.existsSync(m[1]))
     .map((m) => real(m[1]))
     .filter((p) => isWithinProjectRoot(root, p) && !isWithinProjectRoot(p, root))
     .map((p) => path.relative(root, p))
     .sort()
+}
+
+/**
+ * Why `wtPath` can't go while other worktrees are inside it. Undefined when none are.
+ * `.claude/worktrees/` is ignored, so git deletes them with the folder and doesn't refuse.
+ */
+export async function nestedWorktreesReason(
+  gitRaw: GitRaw,
+  wtPath: string
+): Promise<string | undefined> {
+  const inside = await nestedWorktrees(gitRaw, wtPath)
   if (inside.length === 0) return undefined
   return inside.length === 1
     ? `Another worktree is inside it and would be deleted too: ${inside[0]}. Save that work and remove that worktree first.`
@@ -644,8 +663,8 @@ export async function applyWorktreeToIndex(
 ): Promise<WorktreeApplyResult> {
   const { wt, checkout } = await resolveWorktree(worktreeId, opts.folderPath)
 
-  if ((await gitOk(wt.path, FULL_STATUS)).trim()) {
-    await gitOk(wt.path, ['add', '-A'])
+  await stageAll(wt.path)
+  if ((await gitOk(wt.path, ['diff', '--cached', '--name-only'])).trim()) {
     await gitOk(wt.path, [
       '-c',
       'user.name=Kleron',
@@ -870,7 +889,7 @@ async function withResolvedWorktreeIndex<T>(
   try {
     const env = { GIT_INDEX_FILE: path.join(tmp, 'index') }
     await gitOk(wt.path, ['read-tree', 'HEAD'], env)
-    await gitOk(wt.path, ['add', '-A'], env)
+    await stageAll(wt.path, env)
     return await fn(wt, ['--cached', mergeBase], env)
   } finally {
     await rm(tmp, { recursive: true, force: true })

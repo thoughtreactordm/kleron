@@ -722,11 +722,18 @@ describe('nested worktrees that git does not ignore', { timeout: 20_000 }, () =>
     expect(git(repo, 'show', ':tools/new.txt')).toBe('new\n')
   })
 
-  it.each(['merge', 'apply'])('%s leaves out one the agent already staged', async (action) => {
+  it.each([
+    ['merge', 'staged'],
+    ['merge', 'committed'],
+    ['apply', 'staged'],
+    ['apply', 'committed']
+  ])('%s leaves out ones the agent already %s', async (action, state) => {
     nestAnywhere()
     write(wt.path, 'a.txt', 'agent\n')
     git(wt.path, 'add', '-A')
+    if (state === 'committed') git(wt.path, 'commit', '-qm', 'agent commit')
     expect(submodules(wt.path)).toHaveLength(2)
+    expect((await getWorktreeDiff(wt.branch, wt.path)).files).toEqual(['a.txt'])
 
     await bringOver[action]()
 
