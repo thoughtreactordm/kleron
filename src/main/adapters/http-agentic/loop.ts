@@ -164,6 +164,7 @@ export async function streamOnce(
     }
     if (delta.usage) usage = { ...usage, ...delta.usage }
     if (delta.toolCalls) toolCalls.push(...delta.toolCalls)
+    if (delta.error) throw new Error(`${provider.id} failed while answering: ${delta.error}`)
   }
 
   if (scanner) {
