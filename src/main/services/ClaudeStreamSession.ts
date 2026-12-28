@@ -1,5 +1,6 @@
 // Sessions are keyed by conversationId, and stdin stays open for multi-turn NDJSON input.
 
+import { StringDecoder } from 'node:string_decoder'
 import { spawn, type ChildProcess } from '../platform/process'
 import { streamParserService } from './StreamParserService'
 import { STREAM_INPUT_FLAGS, resumeFlags } from './claudeStreamFlags'
@@ -392,9 +393,11 @@ export class ClaudeStreamSessionService {
   /** The process's stdout, stderr and lifecycle: how its end reaches the chat. */
   private watchProcess(entry: SessionEntry, handleStdout: (data: string) => void): void {
     const { conversationId, terminalId, proc } = entry
+    const stdoutDecoder = new StringDecoder('utf8')
+    const stderrDecoder = new StringDecoder('utf8')
     proc.stdout?.on('data', (chunk: Buffer) => {
       if (entry.dead) return
-      const data = chunk.toString('utf-8')
+      const data = stdoutDecoder.write(chunk)
       queueBroadcastText('terminal:data', terminalId, data)
       if (entry.heldStdout) entry.heldStdout.push(data)
       else handleStdout(data)
@@ -409,7 +412,7 @@ export class ClaudeStreamSessionService {
 
     proc.stderr?.on('data', (chunk: Buffer) => {
       if (entry.dead) return
-      const data = chunk.toString('utf-8')
+      const data = stderrDecoder.write(chunk)
       queueBroadcastText('terminal:data', terminalId, data)
       streamParserService.feedStderr(terminalId, data)
     })
