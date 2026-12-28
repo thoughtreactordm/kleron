@@ -83,6 +83,7 @@ import { ref, watch, nextTick } from 'vue'
 import type { WikiSearchResult } from '@shared/wiki'
 import { useWikiPanel } from '@renderer/composables/useWikiPanel'
 import { useWikiIndex } from '@renderer/composables/useWikiIndex'
+import { notifyError } from '@renderer/utils/notifyError'
 
 const props = defineProps<{ open: boolean }>()
 const emit = defineEmits<{ 'update:open': [value: boolean] }>()
@@ -143,8 +144,9 @@ async function runSearch(q: string): Promise<void> {
     results.value = hits
     selected.value = 0
   } catch (err) {
-    console.warn('[wiki:search] search failed', err)
-    if (token === queryToken) results.value = []
+    if (token !== queryToken) return
+    results.value = []
+    notifyError({ title: 'Wiki search failed', error: err })
   } finally {
     if (token === queryToken) searching.value = false
   }

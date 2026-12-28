@@ -37,3 +37,21 @@ it('opens a result that sits in a subfolder', async () => {
   const wiki = useWikiStore()
   expect(wiki.getTab(wiki.activeTabId!)?.history).toEqual(['/proj/.kleron/wiki/guides/setup.md'])
 })
+
+it('reports a failed search', async () => {
+  vi.stubGlobal('localStorage', { getItem: () => null, setItem: vi.fn() })
+  stubWindowApi({
+    wikiGetIndex: vi.fn(async () => []),
+    wikiSearch: vi.fn(async () => {
+      throw new Error('vault unreadable')
+    })
+  })
+  wrapper = mountInApp(WikiSearchPopover, { props: { open: true } }).wrapper
+  await settle()
+
+  const input = document.querySelector<HTMLInputElement>('[role="dialog"] input')!
+  input.value = 'setup'
+  input.dispatchEvent(new Event('input', { bubbles: true }))
+  await vi.waitFor(() => expect(document.body.textContent).toContain('Wiki search failed'))
+  expect(document.body.textContent).toContain('vault unreadable')
+})
