@@ -175,6 +175,8 @@ const SURFACES = [
     label: 'Kanban',
     async enter(page) {
       await inStores(page, (s) => s.layout.ensurePanel('kanban'))
+      // The repo tracks no board, so the seeded project has no cards of its own.
+      await inStores(page, (s) => s.kanban.createCard({ title: 'Audit card' }).then(() => null))
       await page.locator('[data-kanban-card]').first().waitFor({ timeout: 15_000 })
       await settle(page)
     }
