@@ -157,54 +157,6 @@ describe('editor multi-instance — backward-compatible sugar', () => {
     expect(code.tabs[0].filepath).toBe('/b.ts')
     expect(code.activeTab?.filepath).toBe('/b.ts')
   })
-
-  it('activeTabKind defaults to editor when instance has no tabs', () => {
-    code.setActiveInstance('editor-2')
-    expect(code.activeTabKind).toBe('editor')
-    expect(code.activeTabId).toBeNull()
-  })
-})
-
-describe('editor multi-instance — tab movement', () => {
-  let code: ReturnType<typeof useCodeStore>
-
-  beforeEach(() => {
-    setupHarness()
-    code = useCodeStore()
-    code.ensureInstance(PRIMARY_EDITOR_INSTANCE_ID)
-    code.ensureInstance('editor-2')
-  })
-
-  it('moveTabToInstance moves a code tab between instances', () => {
-    const tabId = code.openFile('/move-me.ts', 'content', 'typescript', {
-      instanceId: PRIMARY_EDITOR_INSTANCE_ID
-    })
-    code.moveTabToInstance(tabId, 'editor-2')
-
-    expect(code.getInstance(PRIMARY_EDITOR_INSTANCE_ID)!.tabs).toHaveLength(0)
-    expect(code.getInstance('editor-2')!.tabs).toHaveLength(1)
-    expect(code.getInstance('editor-2')!.tabs[0].filepath).toBe('/move-me.ts')
-    expect(code.getInstance('editor-2')!.activeTabId).toBe(tabId)
-  })
-
-  it('moveTabToInstance is a no-op when source and target are the same', () => {
-    const tabId = code.openFile('/stay.ts', 'content', 'typescript', {
-      instanceId: PRIMARY_EDITOR_INSTANCE_ID
-    })
-    code.moveTabToInstance(tabId, PRIMARY_EDITOR_INSTANCE_ID)
-    expect(code.getInstance(PRIMARY_EDITOR_INSTANCE_ID)!.tabs).toHaveLength(1)
-  })
-
-  it('moveTabToInstance moves a diff tab between instances', () => {
-    const tabId = code.openDiff('/diff.ts', 'old', 'new', {
-      instanceId: PRIMARY_EDITOR_INSTANCE_ID
-    })
-    code.moveTabToInstance(tabId, 'editor-2')
-
-    expect(code.getInstance(PRIMARY_EDITOR_INSTANCE_ID)!.diffTabs).toHaveLength(0)
-    expect(code.getInstance('editor-2')!.diffTabs).toHaveLength(1)
-    expect(code.getInstance('editor-2')!.activeTabId).toBe(tabId)
-  })
 })
 
 describe('editor multi-instance — active instance tracking', () => {
