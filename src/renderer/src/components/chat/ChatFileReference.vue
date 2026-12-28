@@ -79,7 +79,6 @@ import IconButton from '@renderer/components/shared/IconButton.vue'
 import { ref, computed, watch } from 'vue'
 import { useFileOpen } from '@renderer/composables/useFileOpen'
 import { chatFileRoots } from '@renderer/composables/chatFileRoots'
-import { languageFromExt } from '@renderer/utils/languageFromExt'
 import { findExistingProjectFile } from '@renderer/utils/resolveProjectFilePath'
 import CodePreview from '@renderer/components/shared/CodePreview.vue'
 
@@ -106,7 +105,8 @@ const displayPath = computed(() => {
   return parts.length > 2 ? `…/${parts.slice(-2).join('/')}` : parts.join('/')
 })
 
-const language = computed(() => languageFromExt(props.filePath))
+// The bare extension: CodePreview maps it to a Shiki grammar.
+const language = computed(() => props.filePath.split('.').pop() ?? '')
 
 /** Show ±15 lines of context around the referenced line */
 const CONTEXT_RADIUS = 15
