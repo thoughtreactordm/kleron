@@ -1,18 +1,25 @@
 // Run from the repo root against an electron-vite build. No renderer changes ship.
 import { _electron } from 'playwright'
-import { rolldown } from 'rolldown'
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { resolve, join } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
 import assert from 'node:assert/strict'
 
-const sample =
-  '**Release notes** for the *next build*\n\n- Check the **new composer** in both themes.\n- Run `npm run dev` and try *wrapping a longer sentence*.\n- Keep `**literal**` inside code.'
+const sample = [
+  '# Release notes',
+  '- Review the **new composer** and ~~remove this~~.',
+  '+ Run `npm run dev` to try it.',
+  '* Keep `**literal**` inside code.',
+  '',
+  '1. Check both themes.',
+  '2. Verify wrapped lines.',
+  '',
+  '> The original Markdown is sent.'
+].join('\n')
 const drafts = [
   sample,
-  'Choose *red*, *green*, *blue*, *white*, or *black*.\n',
-  '**Start** with *one* and *another* or *three* and *four* and *five* and *six*.\n',
+  '```md\n**literal**\n```\n',
   'A **long bold run with enough words to span more than one line when the window gets narrow** and *a slanted run that wraps across a few lines as well to test alignment*\n- `' +
     'abcdefghij'.repeat(12) +
     '`\n',
@@ -23,7 +30,8 @@ const drafts = [
 
 // Compare real textarea value ranges to the spans, including both edges of each character.
 function measure(t) {
-  const layer = t.previousElementSibling
+  const layer = t.nextElementSibling
+  if (!layer?.classList.contains('composer-markdown')) throw Error('Missing composer formatting')
   if (layer.textContent !== t.value) throw Error('Draft changed')
   let caret = 0,
     selection = 0,
@@ -57,24 +65,22 @@ function measure(t) {
 }
 
 async function run(page) {
-  const bundle = await rolldown({ input: resolve(import.meta.dirname, 'layer.mjs') })
-  const { output } = await bundle.generate({ format: 'iife', name: 'spike' })
-  await bundle.close()
-  await page.evaluate(output[0].code + '\nwindow.attachLayer = spike.mount')
   const ta = page.locator('textarea[aria-label="Message"]:visible').first()
   await ta.waitFor()
   const set = async (key, value) => {
     await page.evaluate(([k, v]) => window.stores.get('settings').set(k, v), [key, value])
     await wait(400)
   }
-  const mount = async (slant = false) => {
-    await ta.evaluate((t, s) => {
-      window.detach = window.attachLayer(t, s)
-    }, slant)
-    await page.evaluate(() => document.fonts.ready)
-    await wait(100)
-  }
-  const unmount = () => page.evaluate(() => window.detach())
+  await ta.fill(sample)
+  await page.locator('.composer-markdown').first().waitFor()
+  await set('chat.composerFormatting', false)
+  assert.equal(await page.locator('.composer-markdown').count(), 0)
+  assert.equal(await ta.inputValue(), sample)
+  await set('chat.composerFormatting', true)
+  await ta.evaluate((t) => t.dispatchEvent(new CompositionEvent('compositionstart')))
+  assert.equal(await page.locator('.composer-markdown').count(), 0)
+  await ta.evaluate((t) => t.dispatchEvent(new CompositionEvent('compositionend')))
+  await page.locator('.composer-markdown').first().waitFor()
   const mono = await ta.evaluate((t) =>
     getComputedStyle(t).getPropertyValue('--kleron-type-mono-family')
   )
@@ -84,36 +90,27 @@ async function run(page) {
       await set('appearance.uiScale', zoom)
       assert.equal(await page.evaluate(() => devicePixelRatio), zoom)
       assert.ok((await ta.evaluate((t) => getComputedStyle(t).fontFamily)).includes(font))
-      const rows = []
-      for (const slant of [true, false]) {
-        const results = []
-        for (const draft of drafts) {
-          await ta.fill(draft)
-          await wait(100)
-          const height = await ta.evaluate((t) => t.scrollHeight)
-          await mount(slant)
-          assert.equal(await ta.evaluate((t) => t.scrollHeight), height)
-          for (const fraction of height > 300 ? [0, 0.5, 1] : [0]) {
-            await ta.evaluate((t, f) => {
-              t.scrollTop = (t.scrollHeight - t.clientHeight) * f
-            }, fraction)
-            await wait(80)
-            const result = await ta.evaluate(measure)
-            if (fraction) assert.ok(result.scroll > 0)
-            results.push(result)
-          }
-          await unmount()
+      const results = []
+      for (const draft of drafts) {
+        await ta.fill(draft)
+        await page.evaluate(() => document.fonts.ready)
+        await wait(100)
+        const scrollable = await ta.evaluate((t) => t.scrollHeight > t.clientHeight)
+        for (const fraction of scrollable ? [0, 0.5, 1] : [0]) {
+          await ta.evaluate((t, f) => {
+            t.scrollTop = (t.scrollHeight - t.clientHeight) * f
+          }, fraction)
+          await wait(80)
+          const result = await ta.evaluate(measure)
+          if (fraction) assert.ok(result.scroll > 0)
+          results.push(result)
         }
-        rows.push({
-          slant,
-          caret: Math.max(...results.map((r) => r.caret)),
-          selection: Math.max(...results.map((r) => r.selection)),
-          lines: results.reduce((n, r) => n + r.lines, 0)
-        })
       }
-      console.log(font, zoom, JSON.stringify(rows))
-      const kept = rows.find((row) => !row.slant)
-      assert.ok(kept.caret <= 1 && kept.selection <= 1 && kept.lines === 0)
+      const caret = Math.max(...results.map((r) => r.caret))
+      const selection = Math.max(...results.map((r) => r.selection))
+      const lines = results.reduce((n, r) => n + r.lines, 0)
+      console.log(font, zoom, { caret, selection, lines })
+      assert.ok(caret <= 1 && selection <= 1 && lines === 0)
     }
   }
   await set('appearance.uiScale', 1)
@@ -123,19 +120,17 @@ async function run(page) {
   for (const mode of ['light', 'dark']) {
     await set('appearance.colorMode', mode)
     await ta.fill(sample)
-    await mount()
     const form = ta.locator('xpath=ancestor::form')
     await form.screenshot({ path: join(captures, mode + '.png'), caret: 'initial' })
     await ta.evaluate((t) =>
-      t.setSelectionRange(t.value.indexOf('Check'), t.value.indexOf(' and try'))
+      t.setSelectionRange(t.value.indexOf('Review'), t.value.indexOf(' to try'))
     )
     await form.screenshot({ path: join(captures, mode + '-selection.png') })
-    await unmount()
   }
-  const draft = drafts.at(-1).repeat(3).slice(0, 4000)
+  const draft = drafts.at(-1).repeat(3).slice(0, 3900)
   for (const enabled of [false, true, true, false]) {
     await ta.fill(draft)
-    if (enabled) await mount()
+    await set('chat.composerFormatting', enabled)
     await wait(200)
     const times = []
     const start = performance.now()
@@ -150,7 +145,8 @@ async function run(page) {
     assert.equal(await ta.inputValue(), draft + 'x'.repeat(100))
     if (enabled) {
       await ta.evaluate(measure)
-      await unmount()
+      await page.keyboard.press('x')
+      assert.equal(await page.locator('.composer-markdown').count(), 0)
     }
     times.sort((a, b) => a - b)
     console.log({ enabled, keysPerSec: 100000 / elapsed, medianMs: times[49], p95Ms: times[94] })
