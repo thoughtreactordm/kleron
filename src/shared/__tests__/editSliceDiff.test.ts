@@ -53,6 +53,11 @@ describe('buildEditSliceDiff', () => {
     expect(slice!.deletions).toBeGreaterThan(0)
   })
 
+  it('lists the removed line above the added one', () => {
+    const input = { path: 'w.txt', before_content: 'a\nx\nb', content: 'a\ny\nb' }
+    expect(buildEditSliceDiff('write_file', input)!.patch).toContain('\n a\n-x\n+y\n b')
+  })
+
   it('treats before_content: null as a new-file add', () => {
     const slice = buildEditSliceDiff('write_file', {
       path: 'new.txt',
