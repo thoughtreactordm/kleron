@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vite
 import { DEFER_AFTER_MS, DISCORD_COMMANDS, DiscordConnector, render } from '../connectors/discord'
 import { DiscordHttpError, type DiscordMessage, type DiscordRest } from '../connectors/discord/rest'
 import type { ConnectorBinding, InboundEvent } from '../connectors/types'
+import { setDiagnosticsSink } from '../../diagnostics/record'
 import { FakeSocket } from './discordFakes'
 
 const CHANNEL = '100000000000000001'
@@ -294,6 +295,23 @@ describe('DiscordConnector: messages', () => {
       },
       { kind: 'text', text: 'm800000000000000003', userId: OWNER, channelId: CHANNEL }
     ])
+    await connector.stop()
+  })
+
+  it('records a channel lookup that failed, so a reply lost to it can be explained', async () => {
+    const sink = vi.fn(() => true)
+    setDiagnosticsSink(sink)
+    const { connector, rest, ws } = await connected()
+    rest.getChannel.mockRejectedValueOnce(new Error('503'))
+    ws.push(0, msg('800000000000000001', '100000000000000099'), { s: 2, t: 'MESSAGE_CREATE' })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(sink).toHaveBeenCalledWith(
+      expect.objectContaining({
+        level: 'warn',
+        data: expect.objectContaining({ channelId: '100000000000000099' })
+      })
+    )
+    setDiagnosticsSink(null)
     await connector.stop()
   })
 

@@ -642,7 +642,13 @@ export class DiscordConnector implements ChatConnector {
       const parent = THREAD_TYPES.has(channel.type) ? (channel.parent_id ?? null) : null
       this.parents.set(channelId, parent)
       return parent
-    } catch {
+    } catch (err) {
+      recordDiagnostic({
+        level: 'warn',
+        tag: 'familiar',
+        msg: "couldn't look up a discord channel, so its message may be ignored",
+        data: { channelId, error: serializeError(err) }
+      })
       return null
     }
   }
