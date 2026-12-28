@@ -256,7 +256,7 @@ export function panelCapabilitiesFor(api: DockviewApi, panelId: string): PanelCa
  * A widget runs as one iframe in this window. A pop-out would need a second instance whose data
  * drifts from the first, so widget panels stay docked. PopoutShell can't show the other kinds.
  */
-const DOCKED_ONLY_KINDS = ['widget', 'media', 'artifact']
+const DOCKED_ONLY_KINDS = ['widget', 'media', 'artifact', 'dynamicTimer']
 
 function withHostingLimits(caps: PanelCapabilities, panelId: string): PanelCapabilities {
   if (DOCKED_ONLY_KINDS.includes(panelKind(panelId))) caps.poppable = false
