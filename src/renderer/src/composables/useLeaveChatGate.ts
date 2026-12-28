@@ -6,7 +6,8 @@ import { reactive } from 'vue'
 import { useWorktreesStore } from '@renderer/stores/worktrees'
 import { useChatStore } from '@renderer/stores/chat'
 import { notifyError } from '@renderer/utils/notifyError'
-import type { WorktreeFileChange } from '@shared/worktree'
+import { notifyWorktreeKept } from '@renderer/utils/notifyWorktreeKept'
+import type { WorktreeFileChange, WorktreeKept } from '@shared/worktree'
 
 export type LeaveChoice = 'apply' | 'discard' | 'keep' | 'cancel'
 
@@ -104,8 +105,9 @@ export async function confirmLeaveChat(
       })
       return false
     }
-    notifyStaged()
-    return true
+    notifyStaged(result.kept)
+    // Work that arrived while applying has not been answered for yet.
+    return result.kept?.reason !== 'new-changes'
   } catch (err) {
     close()
     notifyError({
@@ -117,7 +119,15 @@ export async function confirmLeaveChat(
 }
 
 /** The one success message for an Apply, shared with the Changes card. */
-export function notifyStaged(): void {
+export function notifyStaged(kept?: WorktreeKept): void {
+  if (kept) {
+    notifyWorktreeKept(
+      'Changes staged, but the worktree was kept',
+      kept,
+      'Commit the staged changes, then apply again to bring them over.'
+    )
+    return
+  }
   useToast().add({
     title: 'Changes staged — review and commit',
     description: 'They are in your checkout, staged and not committed.',

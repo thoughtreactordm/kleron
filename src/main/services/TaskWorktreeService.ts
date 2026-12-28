@@ -181,9 +181,11 @@ export function releaseChatAssignmentOnReview(projectPath: string, taskId: strin
   }
 }
 
+/** `kept`: the worktree is still there with new work, so its card stays linked and can merge again. */
 export async function handleWorktreeMerged(
   projectPath: string | null,
-  branch: string
+  branch: string,
+  kept = false
 ): Promise<void> {
   try {
     if (!projectPath) return
@@ -205,6 +207,7 @@ export async function handleWorktreeMerged(
         }
       }
     }
+    if (kept) return
     unbindWorktree(store, binding.taskId)
     bindingInvalidator?.(binding.taskId, binding.conversationId)
     emitChanged(projectPath)

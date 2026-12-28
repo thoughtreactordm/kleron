@@ -8,6 +8,7 @@ import path from 'path'
 import { promisify } from 'util'
 import type { ExecStatus, ExecStatusKind, ExecutionRequest } from '../../../shared/executors'
 import { EXECUTOR_IDS, remoteExecContract } from '../../../shared/executors'
+import { stageAll } from '../../git/WorktreeService'
 import {
   CloudCliExecutor,
   createCloudCliRunner,
@@ -254,11 +255,7 @@ export async function applyClaudeBackgroundSession(
 
   if (filesChanged.length > 0) {
     // Auto-commit dirty worktree so merge can proceed.
-    await execFileAsync('git', ['-C', worktreePath, 'add', '-A'], {
-      encoding: 'utf8',
-      timeout: 30_000,
-      windowsHide: true
-    }).catch(() => undefined) // staging failure resurfaces in the merge below
+    await stageAll(worktreePath).catch(() => undefined) // staging failure resurfaces in the merge below
     await execFileAsync(
       'git',
       [

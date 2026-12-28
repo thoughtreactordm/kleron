@@ -2,7 +2,7 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { execFileSync } from 'child_process'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { showOnlyFolder } from '../../services/__tests__/spaceFixtures'
 import { stageOwnedFile } from '../gitService'
 import {
@@ -16,6 +16,8 @@ import {
   isGitWorkTree,
   listWorktrees,
   mergeWorktree,
+  removeLandedWorktree,
+  removeWorktree,
   type WorktreeInfo
 } from '../WorktreeService'
 
@@ -173,10 +175,292 @@ describe('applyWorktreeToIndex', { timeout: 20_000 }, () => {
     expect(removed).toEqual([wt.id])
   })
 
+  it.each([
+    ['a new file', (dir: string) => write(dir, 'late.txt', 'late\n')],
+    [
+      'a new commit',
+      (dir: string) => {
+        write(dir, 'late.txt', 'late\n')
+        git(dir, 'add', '-A')
+        git(dir, 'commit', '-qm', 'late commit')
+      }
+    ]
+  ])('keeps the worktree when %s arrives while it applies', async (_name, change) => {
+    const wt = await newWorktree()
+    write(wt.path, 'a.txt', 'agent\n')
+
+    const result = await applyWorktreeToIndex(wt.id, {
+      folderPath: repo,
+      beforeRemove: async (w) => change(w.path)
+    })
+
+    expect(result).toMatchObject({ ok: true, kept: { reason: 'new-changes' } })
+    expect(status()).toBe('M  a.txt\n')
+    expect(fs.readFileSync(path.join(wt.path, 'late.txt'), 'utf8')).toBe('late\n')
+    expect(git(repo, 'branch', '--list', wt.branch).trim()).not.toBe('')
+
+    // Once the staged changes are committed, applying again brings over the rest.
+    git(repo, 'commit', '-qm', 'applied')
+    expect(await applyWorktreeToIndex(wt.id, { folderPath: repo })).toEqual({
+      ok: true,
+      files: [{ path: 'late.txt', status: 'A', additions: 1, deletions: 0 }]
+    })
+    expect(await worktreeExists(wt.id)).toBe(false)
+  })
+
+  it('applies new files that the git config hides from status', async () => {
+    const wt = await newWorktree()
+    git(repo, 'config', 'status.showUntrackedFiles', 'no')
+    write(wt.path, 'new.txt', 'new\n')
+    expect(await applyWorktreeToIndex(wt.id, { folderPath: repo })).toMatchObject({
+      ok: true,
+      files: [{ path: 'new.txt', status: 'A' }]
+    })
+    expect(git(repo, 'show', ':new.txt')).toBe('new\n')
+  })
+
   it('rejects an unknown worktree id', async () => {
     await expect(applyWorktreeToIndex('wt-nope', { folderPath: repo })).rejects.toThrow(
       /no longer exists/
     )
+  })
+})
+
+describe('mergeWorktree', { timeout: 20_000 }, () => {
+  it('brings commits, edits, staged changes and new files into the checkout', async () => {
+    const wt = await newWorktree()
+    write(wt.path, 'committed.txt', 'committed\n')
+    git(wt.path, 'add', '-A')
+    git(wt.path, 'commit', '-qm', 'agent commit')
+    write(wt.path, 'a.txt', 'one\nEDITED\nthree\n')
+    write(wt.path, 'b.txt', 'staged bee\n')
+    git(wt.path, 'add', 'b.txt')
+    write(wt.path, 'src/new.ts', 'export {}\n')
+
+    expect(await mergeWorktree(wt.branch, wt.path)).toMatchObject({ success: true, merged: true })
+
+    const landed = ['committed.txt', 'a.txt', 'b.txt', 'src/new.ts'].map((file) => {
+      const full = path.join(repo, file)
+      return fs.existsSync(full) ? fs.readFileSync(full, 'utf8') : 'missing'
+    })
+    expect(landed).toEqual(['committed\n', 'one\nEDITED\nthree\n', 'staged bee\n', 'export {}\n'])
+    expect(status()).toBe('')
+  })
+
+  it('merges only uncommitted changes, under the given commit message', async () => {
+    const wt = await newWorktree()
+    write(wt.path, 'a.txt', 'agent\n')
+    write(wt.path, 'new.txt', 'new\n')
+    expect(await mergeWorktree(wt.branch, wt.path, 'chore: card title')).toMatchObject({
+      success: true,
+      merged: true
+    })
+    expect(git(repo, 'show', 'HEAD:new.txt')).toBe('new\n')
+    expect(git(repo, 'log', '--format=%s')).toBe('chore: card title\ninit\n')
+  })
+
+  it('adds no commit of its own when everything is committed', async () => {
+    const wt = await newWorktree()
+    write(wt.path, 'a.txt', 'agent\n')
+    git(wt.path, 'commit', '-qam', 'agent commit')
+    expect(await mergeWorktree(wt.branch, wt.path)).toMatchObject({ success: true, merged: true })
+    expect(git(repo, 'log', '--format=%s')).toBe('agent commit\ninit\n')
+  })
+
+  it('says there was nothing to merge for an untouched worktree', async () => {
+    const wt = await newWorktree()
+    const before = head()
+    expect(await mergeWorktree(wt.branch, wt.path)).toMatchObject({ success: true, merged: false })
+    expect(head()).toBe(before)
+  })
+
+  it('brings over new files that the git config hides from status', async () => {
+    const wt = await newWorktree()
+    git(repo, 'config', 'status.showUntrackedFiles', 'no')
+    write(wt.path, 'new.txt', 'new\n')
+    expect(await mergeWorktree(wt.branch, wt.path)).toMatchObject({ success: true, merged: true })
+    expect(git(repo, 'show', 'HEAD:new.txt')).toBe('new\n')
+  })
+
+  it('undoes a conflicting merge and keeps all the work in the worktree', async () => {
+    const wt = await newWorktree()
+    write(wt.path, 'b.txt', 'agent bee\n')
+    git(wt.path, 'commit', '-qam', 'agent commit')
+    write(wt.path, 'a.txt', 'one\nagent\nthree\n')
+    write(repo, 'a.txt', 'one\nuser\nthree\n')
+    git(repo, 'commit', '-qam', 'user edit')
+    const before = head()
+
+    expect(await mergeWorktree(wt.branch, wt.path)).toMatchObject({
+      success: false,
+      merged: false,
+      conflict: true
+    })
+    expect(head()).toBe(before)
+    expect(status()).toBe('')
+    expect(fs.readFileSync(path.join(wt.path, 'a.txt'), 'utf8')).toBe('one\nagent\nthree\n')
+    expect(fs.readFileSync(path.join(wt.path, 'b.txt'), 'utf8')).toBe('agent bee\n')
+    expect(await worktreeExists(wt.id)).toBe(true)
+  })
+
+  it.each([
+    ['with a reason', 'echo "lint failed: a.txt" >&2\nexit 1\n', /lint failed: a\.txt/],
+    ['silently', 'exit 1\n', /commit hook may have rejected it/]
+  ])('changes nothing when a hook rejects the commit %s', async (_name, script, reason) => {
+    const wt = await newWorktree()
+    write(wt.path, 'c.txt', 'committed\n')
+    git(wt.path, 'add', '-A')
+    git(wt.path, 'commit', '-qm', 'agent commit')
+    write(wt.path, 'b.txt', 'staged\n')
+    git(wt.path, 'add', 'b.txt')
+    write(wt.path, 'a.txt', 'unstaged\n')
+    write(wt.path, 'new.txt', 'new\n')
+    const [before, wtHead] = [head(), git(wt.path, 'rev-parse', 'HEAD')]
+    const wtStatus = git(wt.path, 'status', '--porcelain')
+    const hook = path.join(repo, '.git', 'hooks', 'pre-commit')
+    write(path.dirname(hook), 'pre-commit', `#!/bin/sh\n${script}`)
+    fs.chmodSync(hook, 0o755)
+
+    const result = await mergeWorktree(wt.branch, wt.path)
+
+    expect(result).toMatchObject({ success: false, merged: false })
+    expect(result.conflict).toBeUndefined()
+    expect(result.error).toMatch(reason)
+    expect(head()).toBe(before)
+    expect(status()).toBe('')
+    expect(git(wt.path, 'rev-parse', 'HEAD')).toBe(wtHead)
+    expect(git(wt.path, 'status', '--porcelain')).toBe(wtStatus)
+  })
+
+  it('does not commit the conflict markers of an unfinished merge', async () => {
+    const wt = await newWorktree()
+    write(wt.path, 'a.txt', 'agent\n')
+    git(wt.path, 'commit', '-qam', 'agent commit')
+    write(repo, 'a.txt', 'user\n')
+    git(repo, 'commit', '-qam', 'user edit')
+    expect(() => git(wt.path, 'merge', 'main')).toThrow()
+
+    const result = await mergeWorktree(wt.branch, wt.path)
+
+    expect(result).toMatchObject({ success: false, merged: false })
+    expect(result.error).toMatch(/unresolved merge conflicts/)
+    expect(git(wt.path, 'status', '--porcelain')).toBe('UU a.txt\n')
+  })
+
+  it('undoes and reports a merge that git leaves uncommitted', async () => {
+    const wt = await newWorktree()
+    write(wt.path, 'a.txt', 'agent\n')
+    write(repo, 'b.txt', 'user\n')
+    git(repo, 'commit', '-qam', 'user edit')
+    git(repo, 'config', 'branch.main.mergeoptions', '--no-commit')
+    const before = head()
+
+    expect(await mergeWorktree(wt.branch, wt.path)).toMatchObject({ success: false, merged: false })
+    expect(head()).toBe(before)
+    expect(status()).toBe('')
+  })
+
+  it.each(['renamed', 'detached'])('brings over uncommitted work when %s', async (state) => {
+    const wt = await newWorktree()
+    if (state === 'renamed') git(wt.path, 'branch', '-m', 'feat/renamed')
+    else git(wt.path, 'checkout', '-q', '--detach')
+    write(wt.path, 'c.txt', 'committed\n')
+    git(wt.path, 'add', '-A')
+    git(wt.path, 'commit', '-qm', 'agent commit')
+    write(wt.path, 'new.txt', 'new\n')
+    expect(await mergeWorktree(wt.branch, wt.path)).toMatchObject({ success: true, merged: true })
+    expect(git(repo, 'show', 'HEAD:c.txt')).toBe('committed\n')
+    expect(git(repo, 'show', 'HEAD:new.txt')).toBe('new\n')
+  })
+})
+
+describe('removeLandedWorktree', { timeout: 20_000 }, () => {
+  const branchKept = (branch: string): boolean =>
+    git(repo, 'branch', '--list', branch).trim() !== ''
+
+  async function mergedWorktree(): Promise<{ wt: WorktreeInfo; tip: string }> {
+    const wt = await newWorktree()
+    write(wt.path, 'a.txt', 'agent\n')
+    const { tip } = await mergeWorktree(wt.branch, wt.path)
+    return { wt, tip: tip! }
+  }
+
+  it('removes the folder and branch once everything landed', async () => {
+    const { wt, tip } = await mergedWorktree()
+    expect(await removeLandedWorktree(wt.path, wt.branch, tip)).toBeUndefined()
+    expect(fs.existsSync(wt.path)).toBe(false)
+    expect(branchKept(wt.branch)).toBe(false)
+  })
+
+  it.each([
+    ['a new file', (dir: string) => write(dir, 'late.txt', 'late\n')],
+    [
+      'a new file the git config hides',
+      (dir: string) => {
+        git(repo, 'config', 'status.showUntrackedFiles', 'no')
+        write(dir, 'late.txt', 'late\n')
+      }
+    ],
+    [
+      'a new commit',
+      (dir: string) => {
+        write(dir, 'late.txt', 'late\n')
+        git(dir, 'add', '-A')
+        git(dir, 'commit', '-qm', 'late commit')
+      }
+    ]
+  ])('keeps the folder and branch when %s came in later', async (_name, change) => {
+    const { wt, tip } = await mergedWorktree()
+    change(wt.path)
+
+    expect(await removeLandedWorktree(wt.path, wt.branch, tip)).toEqual({ reason: 'new-changes' })
+    expect(fs.readFileSync(path.join(wt.path, 'late.txt'), 'utf8')).toBe('late\n')
+    expect(branchKept(wt.branch)).toBe(true)
+
+    // Merging again brings the rest over and cleans up.
+    const again = await mergeWorktree(wt.branch, wt.path)
+    expect(again).toMatchObject({ success: true, merged: true })
+    expect(await removeLandedWorktree(wt.path, wt.branch, again.tip!)).toBeUndefined()
+    expect(git(repo, 'show', 'HEAD:late.txt')).toBe('late\n')
+  })
+
+  it("gives git's reason when it refuses a clean worktree", async () => {
+    const { wt, tip } = await mergedWorktree()
+    git(repo, 'worktree', 'lock', wt.path)
+    expect(await removeLandedWorktree(wt.path, wt.branch, tip)).toMatchObject({
+      reason: 'refused',
+      detail: expect.stringContaining('locked')
+    })
+    expect(fs.existsSync(wt.path)).toBe(true)
+    expect(branchKept(wt.branch)).toBe(true)
+  })
+
+  it('removes a worktree whose files differ only by CRLF line endings', async () => {
+    const wt = await newWorktree()
+    git(repo, 'config', 'core.autocrlf', 'true')
+    write(wt.path, 'b.txt', 'agent\n')
+    write(wt.path, 'a.txt', 'one\r\ntwo\r\nthree\r\n')
+    // Newer than the index, so git compares the content instead of trusting its cached stat.
+    const later = new Date(Date.now() + 3_600_000)
+    fs.utimesSync(path.join(wt.path, 'a.txt'), later, later)
+    const { tip } = await mergeWorktree(wt.branch, wt.path)
+
+    expect(await removeLandedWorktree(wt.path, wt.branch, tip!)).toBeUndefined()
+    expect(fs.existsSync(wt.path)).toBe(false)
+    expect(git(repo, 'show', 'HEAD:a.txt')).toBe('one\ntwo\nthree\n')
+  })
+
+  it('keeps a branch with commits the detached worktree did not bring over', async () => {
+    const wt = await newWorktree()
+    write(wt.path, 'a.txt', 'on the branch\n')
+    git(wt.path, 'commit', '-qam', 'left behind')
+    git(wt.path, 'checkout', '-q', '--detach', 'main')
+    write(wt.path, 'b.txt', 'detached\n')
+    const { tip } = await mergeWorktree(wt.branch, wt.path)
+
+    expect(await removeLandedWorktree(wt.path, wt.branch, tip!)).toBeUndefined()
+    expect(git(repo, 'show', 'HEAD:b.txt')).toBe('detached\n')
+    expect(git(repo, 'show', `${wt.branch}:a.txt`)).toBe('on the branch\n')
   })
 })
 
@@ -210,6 +494,41 @@ describe('getWorktreeChanges', () => {
 
   it('reports missing instead of throwing when the worktree no longer exists', async () => {
     expect(await getWorktreeChanges('wt-gone', repo)).toEqual({ files: [], missing: true })
+  })
+})
+
+describe('getWorktreeDiff', () => {
+  it('lists committed, edited, staged and new files together', async () => {
+    const wt = await newWorktree()
+    write(wt.path, 'committed.txt', 'committed\n')
+    git(wt.path, 'add', '-A')
+    git(wt.path, 'commit', '-qm', 'agent commit')
+    write(wt.path, 'a.txt', 'edited\n')
+    write(wt.path, 'b.txt', 'staged\n')
+    git(wt.path, 'add', 'b.txt')
+    write(wt.path, 'src/new file.ts', 'new\n')
+
+    const { files, patches } = await getWorktreeDiff(wt.branch, wt.path)
+
+    expect(files).toEqual(['a.txt', 'b.txt', 'committed.txt', 'src/new file.ts'])
+    expect(patches['a.txt']).toContain('+edited')
+    expect(patches['src/new file.ts']).toContain('+new')
+    expect(git(wt.path, 'status', '--porcelain', '-uall')).toBe(
+      ' M a.txt\nM  b.txt\n?? "src/new file.ts"\n'
+    )
+  })
+
+  it("lists the branch's commits when the folder is gone", async () => {
+    const wt = await newWorktree()
+    write(wt.path, 'a.txt', 'agent\n')
+    git(wt.path, 'commit', '-qam', 'agent commit')
+    fs.rmSync(wt.path, { recursive: true, force: true })
+    expect((await getWorktreeDiff(wt.branch, wt.path)).files).toEqual(['a.txt'])
+  })
+
+  it('is empty for an untouched worktree', async () => {
+    const wt = await newWorktree()
+    expect(await getWorktreeDiff(wt.branch, wt.path)).toEqual({ files: [], patches: {} })
   })
 })
 
@@ -268,6 +587,221 @@ describe('discardWorktreeChanges', () => {
     await expect(discardWorktreeChanges('wt-already-gone', { folderPath: repo })).resolves.toBe(
       undefined
     )
+  })
+})
+
+describe('a worktree with another worktree inside it', { timeout: 20_000 }, () => {
+  const innerName = path.join('.claude', 'worktrees', 'inner')
+
+  function nest(parent: string, name: string): string {
+    const dir = path.join(parent, '.claude', 'worktrees', name)
+    git(parent, 'worktree', 'add', '-q', '-b', `nested/${name}`, dir)
+    return dir
+  }
+
+  const removals: Record<string, (wt: WorktreeInfo) => Promise<unknown>> = {
+    merge: async (wt) => {
+      const { tip } = await mergeWorktree(wt.branch, wt.path)
+      return removeLandedWorktree(wt.path, wt.branch, tip!)
+    },
+    apply: (wt) => applyWorktreeToIndex(wt.id, { folderPath: repo }),
+    'agent discard': (wt) => removeWorktree(wt.path, wt.branch),
+    'chat discard': (wt) => discardWorktreeChanges(wt.id, { folderPath: repo })
+  }
+
+  it.each(Object.keys(removals))('%s keeps unsaved work at every depth', async (action) => {
+    const wt = await newWorktree()
+    write(wt.path, 'a.txt', 'outer\n')
+    const inner = nest(wt.path, 'inner')
+    const deepest = nest(inner, 'deepest')
+    write(inner, 'b.txt', 'inner edit\n')
+    write(deepest, 'new.txt', 'deepest file\n')
+
+    // How each action reports it is tested on its own; here only the files count.
+    await removals[action](wt).catch(() => {})
+
+    expect(fs.readFileSync(path.join(inner, 'b.txt'), 'utf8')).toBe('inner edit\n')
+    expect(fs.readFileSync(path.join(deepest, 'new.txt'), 'utf8')).toBe('deepest file\n')
+  })
+
+  it.each(['merge', 'apply'])('%s brings the work over and says what is inside', async (action) => {
+    const wt = await newWorktree()
+    write(wt.path, 'a.txt', 'outer\n')
+    nest(nest(wt.path, 'inner'), 'deepest')
+
+    const result = await removals[action](wt)
+
+    const kept = action === 'apply' ? (result as { kept?: unknown }).kept : result
+    const deepestName = path.join(innerName, '.claude', 'worktrees', 'deepest')
+    expect(kept).toEqual({
+      reason: 'nested-worktrees',
+      detail: expect.stringContaining(`: ${innerName}, ${deepestName}.`)
+    })
+    const landed = fs.readFileSync(path.join(repo, 'a.txt'), 'utf8')
+    expect(landed.replace(/\r\n/g, '\n')).toBe('outer\n')
+    expect(git(repo, 'branch', '--list', wt.branch).trim()).not.toBe('')
+  })
+
+  it('refuses to discard before anything is torn down', async () => {
+    const wt = await newWorktree()
+    write(wt.path, 'a.txt', 'outer\n')
+    nest(wt.path, 'inner')
+    const beforeRemove = vi.fn(async () => {})
+
+    await expect(discardWorktreeChanges(wt.id, { folderPath: repo, beforeRemove })).rejects.toThrow(
+      innerName
+    )
+
+    expect(beforeRemove).not.toHaveBeenCalled()
+    expect(fs.readFileSync(path.join(wt.path, 'a.txt'), 'utf8')).toBe('outer\n')
+    expect(git(repo, 'branch', '--list', wt.branch).trim()).not.toBe('')
+  })
+
+  // A fresh project's `.gitignore` entry is uncommitted, so its worktrees are cut without it.
+  it('protects a nested worktree that git does not ignore', async () => {
+    git(repo, 'rm', '-q', '.gitignore')
+    git(repo, 'commit', '-qm', 'no gitignore')
+    const wt = await newWorktree()
+    const inner = nest(wt.path, 'inner')
+    write(inner, 'new.txt', 'inner file\n')
+    await expect(removeWorktree(wt.path, wt.branch)).rejects.toThrow(innerName)
+    expect(fs.readFileSync(path.join(inner, 'new.txt'), 'utf8')).toBe('inner file\n')
+  })
+
+  it('finds a nested worktree through a symlinked path', async () => {
+    const wt = await newWorktree()
+    nest(wt.path, 'inner')
+    const link = `${repo}-link`
+    fs.symlinkSync(repo, link, 'junction')
+    try {
+      const viaLink = path.join(link, path.relative(repo, wt.path))
+      await expect(removeWorktree(viaLink, wt.branch)).rejects.toThrow(innerName)
+    } finally {
+      fs.unlinkSync(link)
+    }
+  })
+
+  it.each(Object.keys(removals))('%s works once the nested one is gone', async (action) => {
+    const wt = await newWorktree()
+    git(repo, 'worktree', 'remove', nest(wt.path, 'removed'))
+    // Deleted by hand, so git still lists it.
+    fs.rmSync(nest(wt.path, 'stale'), { recursive: true })
+    // Shares the start of its path, but is next to it.
+    const sibling = `${wt.path}-2`
+    git(repo, 'worktree', 'add', '-q', '-b', 'sibling', sibling)
+
+    await removals[action](wt)
+
+    expect(fs.existsSync(wt.path)).toBe(false)
+    expect(git(repo, 'branch', '--list', wt.branch).trim()).toBe('')
+    expect(fs.existsSync(path.join(sibling, 'a.txt'))).toBe(true)
+  })
+})
+
+// Git stages a worktree it doesn't ignore as a submodule that has no URL.
+describe('nested worktrees that git does not ignore', { timeout: 20_000 }, () => {
+  let wt: WorktreeInfo
+
+  const submodules = (dir: string): string[] =>
+    [...git(dir, 'ls-files', '-s').matchAll(/^160000 .*\t(.+)$/gm)].map((m) => m[1])
+  const bringOver: Record<string, () => Promise<unknown>> = {
+    merge: () => mergeWorktree(wt.branch, wt.path),
+    apply: () => applyWorktreeToIndex(wt.id, { folderPath: repo })
+  }
+
+  beforeEach(async () => {
+    git(repo, 'rm', '-q', '.gitignore')
+    git(repo, 'commit', '-qm', 'no gitignore')
+    wt = await newWorktree()
+  })
+
+  function nestAnywhere(): void {
+    const inner = path.join(wt.path, '.claude', 'worktrees', 'inner')
+    git(wt.path, 'worktree', 'add', '-q', '-b', 'inner', inner)
+    git(inner, 'worktree', 'add', '-q', '-b', 'deepest', path.join(inner, 'tmp', 'deepest'))
+    git(wt.path, 'worktree', 'add', '-q', '-b', 'odd', path.join(wt.path, 'tools', 'my [tree]'))
+  }
+
+  it.each(['merge', 'apply'])('%s leaves them out and brings the rest', async (action) => {
+    write(wt.path, 'a.txt', 'committed\n')
+    git(wt.path, 'commit', '-qam', 'agent commit')
+    nestAnywhere()
+    write(wt.path, 'tools/new.txt', 'new\n')
+
+    expect((await getWorktreeDiff(wt.branch, wt.path)).files).toEqual(['a.txt', 'tools/new.txt'])
+    expect((await getWorktreeChurn(wt.id, repo)).files).toBe(2)
+
+    await bringOver[action]()
+
+    expect(submodules(repo)).toEqual([])
+    expect(git(repo, 'show', ':a.txt')).toBe('committed\n')
+    expect(git(repo, 'show', ':tools/new.txt')).toBe('new\n')
+  })
+
+  it.each([
+    ['merge', 'staged'],
+    ['merge', 'committed'],
+    ['apply', 'staged'],
+    ['apply', 'committed']
+  ])('%s leaves out ones the agent already %s', async (action, state) => {
+    nestAnywhere()
+    write(wt.path, 'a.txt', 'agent\n')
+    git(wt.path, 'add', '-A')
+    if (state === 'committed') git(wt.path, 'commit', '-qm', 'agent commit')
+    expect(submodules(wt.path)).toHaveLength(2)
+    expect((await getWorktreeDiff(wt.branch, wt.path)).files).toEqual(['a.txt'])
+
+    await bringOver[action]()
+
+    expect(submodules(repo)).toEqual([])
+    expect(git(repo, 'show', ':a.txt')).toBe('agent\n')
+  })
+
+  it.each([
+    ['merge', { success: true, merged: false }],
+    ['apply', { ok: true, files: [], kept: { reason: 'nested-worktrees' } }]
+  ])('%s finds nothing to bring over when they are all there is', async (action, result) => {
+    nestAnywhere()
+    const before = head()
+
+    expect((await getWorktreeChanges(wt.id, repo)).files).toEqual([])
+    expect(await bringOver[action]()).toMatchObject(result)
+    expect(head()).toBe(before)
+    expect(git(repo, 'diff', '--cached', '--name-only')).toBe('')
+  })
+
+  it.each(['merge', 'apply'])('%s still brings over real submodules', async (action) => {
+    const lib = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'kleron-lib-')))
+    try {
+      git(lib, 'init', '-q', '-b', 'main')
+      const commitLib = (): string => {
+        const author = ['-c', 'user.name=Test', '-c', 'user.email=test@example.com']
+        git(lib, ...author, 'commit', '-q', '--allow-empty', '-m', 'lib')
+        return git(lib, 'rev-parse', 'HEAD').trim()
+      }
+      const addLib = (dir: string, at: string): void => {
+        git(dir, '-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'add', lib, at)
+      }
+      commitLib()
+      addLib(wt.path, 'libs/used')
+      git(wt.path, 'commit', '-qm', 'use lib')
+      const newer = commitLib()
+      git(path.join(wt.path, 'libs', 'used'), 'pull', '-q')
+      addLib(wt.path, 'libs/added')
+      nestAnywhere()
+
+      expect((await getWorktreeDiff(wt.branch, wt.path)).files).toEqual([
+        '.gitmodules',
+        'libs/added',
+        'libs/used'
+      ])
+      await bringOver[action]()
+
+      expect(submodules(repo)).toEqual(['libs/added', 'libs/used'])
+      expect(git(repo, 'rev-parse', ':libs/used').trim()).toBe(newer)
+    } finally {
+      fs.rmSync(lib, { recursive: true, force: true })
+    }
   })
 })
 
@@ -370,7 +904,7 @@ describe('a worktree whose branch was renamed or detached', () => {
     git(wt.path, 'commit', '-qam', 'work')
     git(wt.path, 'branch', '-m', 'feat/renamed')
     expect((await getWorktreeDiff(wt.branch, wt.path)).files).toEqual(['a.txt'])
-    expect(await mergeWorktree(wt.branch, wt.path)).toEqual({ success: true, merged: true })
+    expect(await mergeWorktree(wt.branch, wt.path)).toMatchObject({ success: true, merged: true })
     expect(git(repo, 'show', 'HEAD:a.txt')).toBe('agent\n')
   })
 
@@ -381,7 +915,7 @@ describe('a worktree whose branch was renamed or detached', () => {
     write(wt.path, 'a.txt', 'agent\n')
     git(wt.path, 'commit', '-qam', 'work')
     expect((await getWorktreeDiff('', wt.path)).files).toEqual(['a.txt'])
-    expect(await mergeWorktree('', wt.path)).toEqual({ success: true, merged: true })
+    expect(await mergeWorktree('', wt.path)).toMatchObject({ success: true, merged: true })
     expect(git(repo, 'show', 'HEAD:a.txt')).toBe('agent\n')
   })
 

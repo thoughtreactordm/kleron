@@ -199,6 +199,24 @@ describe('worktrees store — chat changes', () => {
     expect(chatStore.getChatSessionFor('conv-1').worktreeId).toBeUndefined()
   })
 
+  it('Apply keeps the worktree and its binding when new changes came in meanwhile', async () => {
+    const late = { ...change, path: 'late.txt', status: 'A' }
+    chat.api.worktreeApplyToIndex = vi.fn(async () => ({
+      ok: true,
+      files: [change],
+      kept: { reason: 'new-changes' }
+    }))
+    chat.api.worktreeChanges = vi.fn(async () => ({ files: [late] }))
+    const chatStore = useChatStore()
+    chatStore.bindChatWorktree('wt-a', '/proj/.claude/worktrees/wt-a', 'claude', 'conv-1')
+
+    await store.applyForConversation('conv-1')
+
+    expect(store.byId('wt-a')).toBeDefined()
+    expect(chatStore.getChatSessionFor('conv-1').worktreeId).toBe('wt-a')
+    await vi.waitFor(() => expect(store.changesForConversation('conv-1')).toEqual([late]))
+  })
+
   it('a refused Apply keeps the worktree and its binding', async () => {
     chat.api.worktreeApplyToIndex = vi.fn(async () => ({
       ok: false,

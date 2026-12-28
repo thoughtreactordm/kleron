@@ -1,4 +1,6 @@
 // @vitest-environment node
+import fs from 'fs'
+import os from 'os'
 import path from 'path'
 import { describe, expect, it, vi } from 'vitest'
 import {
@@ -474,5 +476,28 @@ describe('DiagnosisWorkspaceService', () => {
     const validPath = path.join('/tmp/kleron-userdata', 'diagnosis-workspaces', 'issue-42')
     await service.removeWorkspace({ workspacePath: validPath, source: 'fork-clone' })
     expect(rmRecursive).toHaveBeenCalledWith(path.resolve(validPath))
+  })
+
+  it('keeps a diagnosis worktree while another worktree is inside it', async () => {
+    const repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'kleron-diagnosis-')))
+    try {
+      const workspacePath = path.join(repo, '.claude', 'worktrees', 'fix-issue-42')
+      const innerName = path.join('.claude', 'worktrees', 'inner')
+      const inner = path.join(workspacePath, innerName)
+      fs.mkdirSync(inner, { recursive: true })
+      const { service, gitRaw, rmRecursive } = createMockService({
+        gitRaw: vi.fn(
+          async () => `worktree ${repo}\n\nworktree ${workspacePath}\n\nworktree ${inner}\n`
+        )
+      })
+
+      await expect(
+        service.removeWorkspace({ workspacePath, source: 'local-worktree', localRepoPath: repo })
+      ).rejects.toThrow(innerName)
+      expect(gitRaw).not.toHaveBeenCalledWith(repo, expect.arrayContaining(['remove']))
+      expect(rmRecursive).not.toHaveBeenCalled()
+    } finally {
+      fs.rmSync(repo, { recursive: true, force: true })
+    }
   })
 })
