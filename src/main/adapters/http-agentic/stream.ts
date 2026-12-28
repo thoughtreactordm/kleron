@@ -38,6 +38,8 @@ export interface NormalizedDelta {
   usage?: TurnUsage
   /** True once the provider signalled end-of-stream (`[DONE]` / `done:true`). */
   done?: boolean
+  /** The provider failed after its 200 headers and said so in the stream. */
+  error?: string
 }
 
 /** Cross-chunk parser state. One per turn (see `createStreamState`). */
@@ -112,6 +114,7 @@ interface OpenAiSseChunk {
   usage?: { prompt_tokens?: number; completion_tokens?: number; cost?: number }
   /** Vercel AI Gateway attaches its charge here as a (string) USD amount. */
   providerMetadata?: { gateway?: { cost?: unknown } }
+  error?: unknown
 }
 
 interface OllamaNativeToolCall {
@@ -131,6 +134,7 @@ interface OllamaNdjsonChunk {
   load_duration?: number
   prompt_eval_duration?: number
   eval_duration?: number
+  error?: unknown
 }
 
 const nsToMs = (ns: unknown): number | undefined =>
@@ -144,6 +148,13 @@ function append(merged: NormalizedDelta, part: NormalizedDelta): void {
   if (part.usage) merged.usage = { ...merged.usage, ...part.usage }
   if (part.toolCalls) merged.toolCalls = [...(merged.toolCalls ?? []), ...part.toolCalls]
   if (part.done) merged.done = true
+}
+
+/** The text of an in-stream `error` field, which is a string or `{ message }`. */
+function streamErrorText(error: unknown): string {
+  if (typeof error === 'string') return error
+  const message = (error as { message?: unknown }).message
+  return typeof message === 'string' && message ? message : JSON.stringify(error)
 }
 
 /**
@@ -196,6 +207,8 @@ export function parseOpenAiCompatChunk(raw: string, state: StreamState): Normali
       continue // a `data:` line should be whole once newline-terminated; skip noise
     }
     const choice = obj.choices?.[0]
+    if (obj.error) merged.error = streamErrorText(obj.error)
+    else if (choice?.finish_reason === 'error') merged.error ??= 'the response ended with an error'
     const content = choice?.delta?.content
     if (typeof content === 'string' && content) append(merged, { textDelta: content })
     const reasoning = choice?.delta?.reasoning
@@ -249,6 +262,7 @@ export function parseOllamaNdjsonChunk(raw: string, state: StreamState): Normali
       // a partial or noisy NDJSON line; per-chunk parsing, so logging would flood
       continue
     }
+    if (obj.error) merged.error = streamErrorText(obj.error)
     const content = obj.message?.content
     if (typeof content === 'string' && content) append(merged, { textDelta: content })
     const thinking = obj.message?.thinking
