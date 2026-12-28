@@ -575,6 +575,7 @@
               :requests="convPermissions"
               :conversation-id="effectiveConvId"
               @resume="resumeAfterInteraction"
+              @lost="addToDraft"
             />
 
             <SkillSuggestionBar

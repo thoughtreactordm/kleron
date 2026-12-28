@@ -161,6 +161,13 @@ describe('Chat', () => {
     expect(composer.value).toBe('half a mess\n\nAnswers to your questions')
   })
 
+  it('keeps a card answer that reached no session in the composer', async () => {
+    const composer = await mountChat()
+    wrapper.findComponent(ChatPermissionPrompt).vm.$emit('lost', 'Answers to your questions')
+    await settle()
+    expect(composer.value).toBe('Answers to your questions')
+  })
+
   it('announces turn starts and ends in a polite status region', async () => {
     await mountChat()
     expect(status().textContent).toBe('')
