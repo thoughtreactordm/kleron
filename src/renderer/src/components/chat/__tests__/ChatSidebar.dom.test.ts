@@ -6,6 +6,7 @@ import { provideChatEmbed } from '@renderer/composables/useChatEmbed'
 import { useChatStore } from '@renderer/stores/chat'
 import { useLayoutStore } from '@renderer/stores/layout'
 import { mountInApp, press, settle, stubWindowApi } from '@renderer/__tests__/mount'
+import ChatGroupHeader from '../ChatGroupHeader.vue'
 import ChatSidebar from '../ChatSidebar.vue'
 import Chat from '@renderer/components/panels/chat/Chat.vue'
 
@@ -202,6 +203,36 @@ describe('ChatSidebar (Spaces & Hub parity)', () => {
       .trigger('click')
     expect(onSelect).toHaveBeenCalledWith('h-1')
     expect(chatStore.sidebarOpen).toBe(false)
+  })
+
+  it('creates a new chat in a Hub group in the Hub, already in that group', async () => {
+    const hubGroups = [makeGroup({ id: 'hub-g1', name: 'Hub Ideas' })]
+    const chatCreateConversation = vi.fn(async () => undefined)
+    stubWindowApi({
+      chatListConversationSummaries: async () => [],
+      chatListGroups: async (scope?: string) => (scope === 'hub' ? hubGroups : []),
+      chatCreateConversation
+    })
+    const HubHost = defineComponent({
+      setup() {
+        provideChatEmbed({ embedded: true })
+        return () => h(ChatSidebar)
+      }
+    })
+
+    let piniaRef!: ReturnType<typeof mountInApp>['pinia']
+    ;({ wrapper, pinia: piniaRef } = mountInApp(HubHost))
+    await settle()
+    useChatStore(piniaRef).hubChatGroups = hubGroups
+    await settle()
+
+    wrapper.findComponent(ChatGroupHeader).vm.$emit('new-chat')
+    await settle()
+
+    expect(chatCreateConversation).toHaveBeenCalledWith(
+      expect.objectContaining({ groupId: 'hub-g1', cwd: null }),
+      'hub'
+    )
   })
 })
 
