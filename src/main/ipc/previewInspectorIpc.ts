@@ -22,6 +22,7 @@ import {
   type ResolveEditableResponse,
   type ScreenshotRequest,
   type ScreenshotResponse,
+  type SessionCrashedEvent,
   type SessionNavigatedEvent
 } from '@shared/preview/types'
 import {
@@ -182,9 +183,13 @@ export function registerPreviewInspectorHandlers(getMainWindow: () => BrowserWin
 
   // Clean up picker & annotation state on session crash or view teardown so a
   // re-entered session starts picking from scratch.
-  manager.on('session:crashed', (data: { session: { id: string } }) => {
+  manager.on('session:crashed', (data: { session: { id: string }; reason: string }) => {
     picker.forget(data.session.id)
     annotations.forget(data.session.id)
+    const window = getMainWindow()
+    if (!window || window.isDestroyed()) return
+    const event: SessionCrashedEvent = { sessionId: data.session.id, reason: data.reason }
+    window.webContents.send(PREVIEW_CHANNELS.SESSION_CRASHED, event)
   })
   manager.on('session:view-disposed', (data: { sessionId: string }) => {
     picker.forget(data.sessionId)
