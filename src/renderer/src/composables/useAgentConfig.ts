@@ -57,15 +57,7 @@ const CLAUDE_BASE = {
   supportsResume: true,
   supportsEffort: true,
   supportsStreamInput: true,
-  supportsVision: true,
-  streamInputFlags: [
-    '--verbose',
-    '--input-format',
-    'stream-json',
-    '--output-format',
-    'stream-json',
-    '--dangerously-skip-permissions'
-  ]
+  supportsVision: true
 }
 
 const PHASE1_AGENTS: AgentConfig[] = [
