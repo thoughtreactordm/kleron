@@ -483,11 +483,13 @@ export const useCodeStore = defineStore('code', () => {
     if (!view) return
     const { anchor, head } = view.state.selection.main
     const scroll = view.scrollSnapshot()
+    // Its length, not the string's: a CRLF counts as one character in the document.
+    const insert = view.state.toText(content)
     view.dispatch({
-      changes: { from: 0, to: view.state.doc.length, insert: content },
+      changes: { from: 0, to: view.state.doc.length, insert },
       selection: {
-        anchor: Math.min(anchor, content.length),
-        head: Math.min(head, content.length)
+        anchor: Math.min(anchor, insert.length),
+        head: Math.min(head, insert.length)
       },
       effects: scroll,
       scrollIntoView: false

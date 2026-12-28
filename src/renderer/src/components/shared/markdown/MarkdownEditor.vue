@@ -10,6 +10,7 @@ import { Prec, type Extension } from '@codemirror/state'
 import { EditorView, keymap } from '@codemirror/view'
 import { onMounted, onUnmounted, ref, watch } from 'vue'
 import { createEditor, type EditorHandle } from '@renderer/codemirror/createEditor'
+import { docToFileText } from '@renderer/codemirror/docRegistry'
 import { wikiCompletion } from '@renderer/codemirror/wikiCompletion'
 
 const props = withDefaults(
@@ -41,16 +42,20 @@ let baseline = ''
 /** Set while pushing `modelValue` in, so the echo is not emitted back out. */
 let suppressModelSync = false
 
+function currentText(): string {
+  return handle ? docToFileText(handle.view.state.doc, baseline) : ''
+}
+
 function refreshDirty(): void {
   if (!handle) return
-  emit('update:dirty', handle.getValue() !== baseline)
+  emit('update:dirty', currentText() !== baseline)
 }
 
 defineExpose({
   getEditor: () => handle?.view ?? null,
-  getContent: () => handle?.getValue() ?? '',
+  getContent: currentText,
   resetBaseline(content?: string): void {
-    baseline = content ?? handle?.getValue() ?? ''
+    baseline = content ?? currentText()
     refreshDirty()
   }
 })
@@ -90,9 +95,9 @@ onMounted(() => {
         ])
       )
     ],
-    onChange: (doc) => {
+    onChange: () => {
       refreshDirty()
-      if (!suppressModelSync) emit('update:modelValue', doc.toString())
+      if (!suppressModelSync) emit('update:modelValue', currentText())
     }
   })
 
@@ -102,7 +107,7 @@ onMounted(() => {
 watch(
   () => props.modelValue,
   (val) => {
-    if (!handle || handle.getValue() === val) return
+    if (!handle || currentText() === val) return
     // `setDoc` dispatches synchronously, so the flag is still up when the
     // change listener runs.
     suppressModelSync = true

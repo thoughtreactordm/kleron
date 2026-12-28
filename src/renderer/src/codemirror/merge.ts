@@ -19,6 +19,7 @@ import {
 import { ChangeSet, type Extension } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import { createEditor, editorFoundation, type EditorHandle } from './createEditor'
+import { docToFileText } from './docRegistry'
 import { languageIdFromPath, type LanguageId } from './languages'
 
 export type DiffLayout = 'unified' | 'split'
@@ -147,6 +148,8 @@ function createUnifiedMerge(
 ): MergeHandle {
   const readOnly = options.readOnly ?? false
   let handle: EditorHandle | null = null
+  // The modified text as last given, for its line endings.
+  let modifiedSource = options.modified
 
   const notify = (): void => {
     if (!handle || !options.onChunkState) return
@@ -180,7 +183,7 @@ function createUnifiedMerge(
       }),
       options.extensions ?? []
     ],
-    onChange: (doc) => options.onModifiedChange?.(doc.toString())
+    onChange: (doc) => options.onModifiedChange?.(docToFileText(doc, modifiedSource))
   })
 
   const view = handle.view
@@ -202,9 +205,10 @@ function createUnifiedMerge(
     layout: 'unified',
     view,
     originalView: null,
-    getModified: () => view.state.doc.toString(),
+    getModified: () => docToFileText(view.state.doc, modifiedSource),
     getOriginal: () => getOriginalDoc(view.state).toString(),
     setModified(content: string): void {
+      modifiedSource = content
       if (view.state.doc.toString() === content) return
       view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: content } })
     },
@@ -253,6 +257,8 @@ function createSplitMerge(options: CreateMergeEditorOptions, languageId: Languag
   const readOnly = options.readOnly ?? false
 
   let merge: MergeView | null = null
+  // The modified text as last given, for its line endings.
+  let modifiedSource = options.modified
   const notify = (): void => {
     if (merge && options.onChunkState) options.onChunkState(splitChunkState(merge))
   }
@@ -271,7 +277,9 @@ function createSplitMerge(options: CreateMergeEditorOptions, languageId: Languag
     fill: false,
     extensions: [
       EditorView.updateListener.of((update) => {
-        if (update.docChanged) options.onModifiedChange?.(update.state.doc.toString())
+        if (update.docChanged) {
+          options.onModifiedChange?.(docToFileText(update.state.doc, modifiedSource))
+        }
         if (update.docChanged || update.selectionSet || update.transactions.length) notify()
       }),
       options.extensions ?? []
@@ -365,9 +373,10 @@ function createSplitMerge(options: CreateMergeEditorOptions, languageId: Languag
     get originalView() {
       return merge!.a
     },
-    getModified: () => merge!.b.state.doc.toString(),
+    getModified: () => docToFileText(merge!.b.state.doc, modifiedSource),
     getOriginal: () => merge!.a.state.doc.toString(),
     setModified(content: string): void {
+      modifiedSource = content
       const view = merge!.b
       if (view.state.doc.toString() === content) return
       view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: content } })
