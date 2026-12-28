@@ -10,6 +10,7 @@ import { useAppStore } from '../app'
 import { useChatStore } from '../chat'
 import { useKanbanStore } from '../kanban'
 import { useSettingsStore } from '../settings'
+import { useTerminalStore } from '../terminal'
 import { useWorkspaceStore } from '../workspace'
 import { useAgentConfig } from '../../composables/useAgentConfig'
 import { useChatSend } from '../../composables/useChatSend'
@@ -447,6 +448,28 @@ describe('useKickoff.kickoffCard — composer selection seeding (WS10-20)', () =
       agentId: 'muse:m-1',
       brand: 'muse'
     })
+  })
+
+  it('runs an HTTP model in the built-in session instead of a terminal command', async () => {
+    const openTab = vi.spyOn(useTerminalStore(), 'openTab')
+    const agent = {
+      id: 'ollama:qwen3',
+      label: 'qwen3',
+      model: 'qwen3',
+      brand: 'ollama',
+      cliCommand: 'ollama',
+      supportsStreamInput: false
+    } as AgentConfig
+    const { kickoff, kickoffCard } = useKickoff()
+
+    expect((await kickoffCard({ card: makeCard(), agent })).status).toBe('started')
+    await kickoff({ agent, prompt: 'hello' })
+
+    expect(h.api.claudeStreamStart).toHaveBeenCalledTimes(2)
+    expect(h.api.claudeStreamStart).toHaveBeenCalledWith(
+      expect.objectContaining({ model: 'qwen3', brand: 'ollama' })
+    )
+    expect(openTab).not.toHaveBeenCalled()
   })
 
   it('clears the kickoff conversation effort to Default when kickoff omits effort, leaving global effort intact', async () => {

@@ -31,7 +31,7 @@ import {
   resolveWorkspaceFolder,
   suggestCardBranchName
 } from '@shared/kanbanGit'
-import { hasNoCliTransport } from '@shared/adapters'
+import { hasNoCliTransport, isHttpAgenticBrand } from '@shared/adapters'
 import { IsolationFailedError, type ChatPlacement } from '@shared/chatPlacement'
 
 export type WikilinkResolver = (target: string) => string | null | Promise<string | null>
@@ -437,11 +437,12 @@ export function useKickoff() {
 
     const cwd = chatStore.cwdFor(chatStore.currentConversationId) ?? ''
 
-    // `hasNoCliTransport` brands (Antigravity, Kiro) must never fall through to the terminal spawn
-    // below, which would run a `cliCommand` that doesn't exist. They have no one-shot mode, so
-    // `mode` and the flag don't apply.
+    // `hasNoCliTransport` brands (Antigravity, Kiro) and HTTP brands (Ollama, OpenRouter) must never
+    // fall through to the terminal spawn below, which would run a `cliCommand` that doesn't exist or
+    // isn't an agent. They have no one-shot mode, so `mode` and the flag don't apply.
     if (
       hasNoCliTransport(agent.brand) ||
+      isHttpAgenticBrand(agent.brand) ||
       (mode === 'auto' && agent.supportsStreamInput && settingsStore.get('chat.claudeStreamInput'))
     ) {
       const convTitle = prompt?.slice(0, 80) ?? 'Agent session'
@@ -821,10 +822,11 @@ export function useKickoff() {
       hasChecks
     })
 
-    // hasNoCliTransport brands (Antigravity) must never fall through to the one-shot terminal branch
+    // hasNoCliTransport and HTTP brands must never fall through to the one-shot terminal branch
     // below — matches kickoff()'s own gate above.
     const useStream =
       hasNoCliTransport(agent.brand) ||
+      isHttpAgenticBrand(agent.brand) ||
       (agent.supportsStreamInput && (settingsStore.get('chat.claudeStreamInput') as boolean))
 
     let spawnedTerminalId = terminalId
