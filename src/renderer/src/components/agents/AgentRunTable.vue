@@ -254,7 +254,7 @@
               :aria-label="`${row.getIsExpanded() ? 'Collapse' : 'Expand'} Ungrouped`"
               data-chat-group-toggle
               class="shrink-0 p-0 text-dimmed hover:text-default"
-              @click="toggleGroupRow(UNGROUPED_KEY)"
+              @click.stop="toggleGroupRow(UNGROUPED_KEY)"
             >
               <UIcon
                 :name="row.getIsExpanded() ? 'i-tabler-chevron-down' : 'i-tabler-chevron-right'"

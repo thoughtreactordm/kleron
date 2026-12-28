@@ -546,12 +546,17 @@ describe('AgentRunTable grouped table', () => {
     const openToggle = wrapper.find(
       '[data-chat-group-header][data-chat-group-id="grp-open"] [data-chat-group-toggle]'
     )
+    // A real click can swap the icon before the row's own handler runs, which then takes it for
+    // a row click, so chevron clicks must not reach the row.
+    const reachedRow = vi.fn()
+    wrapper.element.addEventListener('click', reachedRow)
     await openToggle.trigger('click')
     expect(toggleGroupCollapsed).toHaveBeenCalledWith('grp-open', 'space')
 
     expect(wrapper.find('[data-agent-run-row][data-conversation-id="c-solo"]').exists()).toBe(true)
     const ungroupedToggle = wrapper.find('[data-agents-ungrouped-header] [data-chat-group-toggle]')
     await ungroupedToggle.trigger('click')
+    expect(reachedRow).not.toHaveBeenCalled()
     await settle()
     expect(wrapper.find('[data-agent-run-row][data-conversation-id="c-solo"]').exists()).toBe(false)
     expect(
