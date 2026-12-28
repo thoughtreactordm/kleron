@@ -109,6 +109,7 @@ export const squadApi = {
   familiarConnectorPair: () => invokeIpc('familiar:connectorPair'),
   familiarConnectorUnpair: () => invokeIpc('familiar:connectorUnpair'),
   familiarConnectorTest: () => invokeIpc('familiar:connectorTest'),
+  familiarConnectorRetry: () => invokeIpc('familiar:connectorRetry'),
   onFamiliarChanged: (callback: (change: FamiliarChange) => void): (() => void) =>
     onIpc('familiar:changed', callback)
 }
