@@ -34,12 +34,17 @@ export function taskClassForFamiliar(
   return 'codegen'
 }
 
+// The headings jobBrief and withSection can put after the task. A card or message has its own
+// `## ` headings, so those can't end the section.
+const NEXT_BRIEF_HEADING =
+  /\n## (?:Where this card came from|About you|Your Library|What the squad saw|How this job runs)\b/
+
 function extractBriefSection(brief: string, heading: RegExp): string | null {
   const m = heading.exec(brief)
   if (!m) return null
   const start = m.index + m[0].length
   const rest = brief.slice(start)
-  const next = rest.search(/\n## /)
+  const next = rest.search(NEXT_BRIEF_HEADING)
   const section = (next === -1 ? rest : rest.slice(0, next)).trim()
   return section || null
 }
