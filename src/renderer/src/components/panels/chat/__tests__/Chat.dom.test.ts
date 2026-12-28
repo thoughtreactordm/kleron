@@ -93,6 +93,21 @@ describe('Chat', () => {
     expect(send().disabled).toBe(false)
   })
 
+  it('locks the composer only while its own history is replayed', async () => {
+    const composer = await mountChat()
+    const chat = useChatStore()
+
+    chat.beginReplay('stream:conv-2')
+    await settle()
+    expect(composer.disabled).toBe(false)
+    expect(document.body.textContent).not.toContain('Reconstructing conversation history')
+
+    chat.beginReplay(`stream:${CONV}`)
+    await settle()
+    expect(composer.disabled).toBe(true)
+    expect(document.body.textContent).toContain('Reconstructing conversation history')
+  })
+
   it('announces turn starts and ends in a polite status region', async () => {
     await mountChat()
     expect(status().textContent).toBe('')

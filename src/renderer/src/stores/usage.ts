@@ -305,7 +305,7 @@ export const useUsageStore = defineStore('usage', () => {
 
   /**
    * Record the latest session-level cost for a replay terminal. Called on
-   * parser:cost and agent:usage events while isReplayingHistory is true.
+   * parser:cost and agent:usage events from a terminal whose history is being replayed.
    */
   function ingestReplayCost(terminalId: string, costUsd?: number, turnCount?: number): void {
     const convId = convIdFromTerminal(terminalId)
