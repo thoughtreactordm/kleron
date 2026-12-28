@@ -147,14 +147,14 @@ export function spawnTerminal(opts: TerminalSpawnOptions): string {
     }
     ptyRegistry.set(opts.id, pseudoPty as unknown as IPty)
 
-    proc.stdout?.on('data', (chunk: Buffer) => {
-      const data = chunk.toString('utf-8')
+    proc.stdout?.setEncoding('utf8')
+    proc.stdout?.on('data', (data: string) => {
       queueBroadcastText('terminal:data', opts.id, data)
       streamParserService.feed(opts.id, data)
     })
 
-    proc.stderr?.on('data', (chunk: Buffer) => {
-      const data = chunk.toString('utf-8')
+    proc.stderr?.setEncoding('utf8')
+    proc.stderr?.on('data', (data: string) => {
       queueBroadcastText('terminal:data', opts.id, data)
       streamParserService.feedStderr(opts.id, data)
     })
