@@ -141,7 +141,6 @@
           :placeholder="placeholder"
           :loading="isLoadingFiles || asyncLoading || refreshing"
           :ui="paletteUi"
-          @update:model-value="onSelect"
         >
           <template #empty>
             <div class="flex flex-col items-center justify-center py-6 gap-2 text-muted">
@@ -702,8 +701,4 @@ watch(
   },
   { immediate: true }
 )
-
-function onSelect(): void {
-  // Items handle their own onSelect; this is a fallback
-}
 </script>
