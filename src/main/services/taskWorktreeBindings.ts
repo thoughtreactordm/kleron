@@ -67,6 +67,35 @@ export function findByConversationId(
 }
 
 /**
+ * Claim the first eligible pinned card for a conversation as a chat-only checkout.
+ * Returns null if the conversation already has any bound card, or if none of the
+ * candidate taskIds are unbound — never steals another chat's card or replaces a
+ * worktree binding.
+ */
+export function claimPinnedTask(
+  store: BindingStore,
+  input: {
+    conversationId: string
+    taskIds: readonly string[]
+    createdAt: string
+  }
+): TaskWorktreeBinding | null {
+  if (input.taskIds.length === 0) return null
+  if (store.byConversationId(input.conversationId) !== null) return null
+  const boundTaskIds = new Set(store.all().map((b) => b.taskId))
+  for (const taskId of input.taskIds) {
+    if (!taskId || boundTaskIds.has(taskId)) continue
+    return bindWorktree(store, {
+      taskId,
+      worktreeId: null,
+      conversationId: input.conversationId,
+      createdAt: input.createdAt
+    })
+  }
+  return null
+}
+
+/**
  * Removes every binding whose worktree id is not in the live set and returns the pruned bindings.
  * Runs on project open to drop bindings whose worktree was deleted while the app was closed.
  * Chat-only checkouts (`worktreeId` null) are skipped.

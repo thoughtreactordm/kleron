@@ -1,6 +1,11 @@
 import { invokeIpc, onIpc } from '../ipc'
 import type { GraphScope } from '@shared/gitGraph'
-import type { TaskBindingsChangedPayload, TaskWorktreeBindInput } from '@shared/kanban'
+import type {
+  TaskBindingsChangedPayload,
+  TaskClaimPinnedInput,
+  TaskReleaseChatAssignmentInput,
+  TaskWorktreeBindInput
+} from '@shared/kanban'
 import type { SpaceTag } from '@shared/spaces'
 
 export const gitApi = {
@@ -80,6 +85,9 @@ export const gitApi = {
   taskBindWorktree: (input: TaskWorktreeBindInput) => invokeIpc('task:bindWorktree', input),
   taskUnbindWorktree: (taskId: string) => invokeIpc('task:unbindWorktree', taskId),
   taskListBindings: () => invokeIpc('task:listBindings'),
+  taskClaimPinnedCard: (input: TaskClaimPinnedInput) => invokeIpc('task:claimPinnedCard', input),
+  taskReleaseChatAssignment: (input: TaskReleaseChatAssignmentInput) =>
+    invokeIpc('task:releaseChatAssignment', input),
   onTaskBindingsChanged: (callback: (payload: TaskBindingsChangedPayload) => void): (() => void) =>
     onIpc('task:bindings-changed', callback)
 }

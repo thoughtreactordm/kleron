@@ -70,6 +70,8 @@ export function createApiMock(): ApiMock {
     squadAsks: vi.fn(async () => [] as unknown[]),
     squadSummary: vi.fn(async () => null),
     squadList: vi.fn(async () => ({ familiars: [], broken: [], removedBuiltIns: [] })),
+    taskClaimPinnedCard: vi.fn(async () => null as unknown),
+    taskReleaseChatAssignment: vi.fn(async () => false),
 
     chatCreateConversation: vi.fn(async () => {}),
     chatUpdateConversation: vi.fn(async () => {}),
