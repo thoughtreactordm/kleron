@@ -96,3 +96,22 @@ describe('PanelHost: an extra terminal', () => {
     expect(useTerminalStore().getGroup('terminal-2')).toBeUndefined()
   })
 })
+
+describe('PanelHost: a panel drag', () => {
+  it('lasts until dragend, not the pointercancel that follows dragstart', async () => {
+    const layout = useLayoutStore()
+    const tab = document.querySelector<HTMLElement>('.dv-tab')!
+    const dataTransfer = Object.assign(new DataTransfer(), { setDragImage: vi.fn() })
+    const drag = (type: string): Event =>
+      Object.assign(new Event(type, { bubbles: true, cancelable: true }), { dataTransfer })
+    tab.dispatchEvent(drag('dragstart'))
+    expect(layout.isPanelDragging).toBe(true)
+    tab.dispatchEvent(new Event('pointercancel', { bubbles: true }))
+    await new Promise((r) => setTimeout(r, 60))
+    expect(layout.isPanelDragging).toBe(true)
+
+    tab.dispatchEvent(drag('dragend'))
+    await new Promise((r) => setTimeout(r, 60))
+    expect(layout.isPanelDragging).toBe(false)
+  })
+})
