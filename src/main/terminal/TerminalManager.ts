@@ -159,11 +159,14 @@ export function spawnTerminal(opts: TerminalSpawnOptions): string {
       streamParserService.feedStderr(opts.id, data)
     })
 
-    proc.on('exit', (code) => {
+    proc.on('exit', (code, signal) => {
+      // Stop sends SIGINT and closing the tab leaves the registry first: neither is a failure.
+      const killed = !!signal && signal !== 'SIGINT' && ptyRegistry.has(opts.id)
+      const exitCode = code ?? (killed ? 1 : 0)
       ptyRegistry.delete(opts.id)
-      streamParserService.detach(opts.id, code ?? 0)
+      streamParserService.detach(opts.id, exitCode)
       kleronMcpService.revokeByTerminal(opts.id)
-      broadcast('terminal:exit', { id: opts.id, exitCode: code ?? 0 })
+      broadcast('terminal:exit', { id: opts.id, exitCode })
     })
 
     return opts.id

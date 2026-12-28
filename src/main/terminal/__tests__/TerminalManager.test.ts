@@ -33,7 +33,7 @@ vi.mock('../../services/KleronMcpService', () => ({
   kleronMcpService: { revokeByTerminal: h.revokeByTerminal }
 }))
 
-const { spawnTerminal } = await import('../TerminalManager')
+const { killTerminal, spawnTerminal } = await import('../TerminalManager')
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -58,5 +58,25 @@ describe('a headless agent run', () => {
       stream.write(bytes.subarray(4))
       await vi.waitFor(() => expect(feed.mock.calls.map(([, d]) => d).join('')).toBe('日本'))
     }
+  })
+
+  it('reports a run killed by a signal as failed, but not one the user ended', () => {
+    const exitCode = (): unknown => h.broadcast.mock.lastCall?.[1].exitCode
+    const respawn = (): unknown => spawnTerminal({ id: 't1', agentId: 'claude', headless: true })
+
+    h.proc.emit('exit', null, 'SIGKILL')
+    expect(h.parser.detach).toHaveBeenCalledWith('t1', 1)
+    expect(exitCode()).toBe(1)
+
+    h.proc.removeAllListeners()
+    respawn()
+    h.proc.emit('exit', null, 'SIGINT')
+    expect(exitCode()).toBe(0)
+
+    h.proc.removeAllListeners()
+    respawn()
+    killTerminal({ id: 't1' })
+    h.proc.emit('exit', null, 'SIGTERM')
+    expect(exitCode()).toBe(0)
   })
 })
