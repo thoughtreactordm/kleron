@@ -534,7 +534,8 @@ function onTerminalContextMenu(event: MouseEvent): void {
 
 async function pasteFromClipboard(): Promise<void> {
   const text = await readFromClipboard()
-  if (text) window.api.terminalInput({ id: props.tabId, data: text })
+  // Through xterm, which brackets the text so the shell doesn't run each line as it arrives.
+  if (text) term?.paste(text)
 }
 
 const terminalContextItems = computed<ContextMenuItem[][]>(() => {
