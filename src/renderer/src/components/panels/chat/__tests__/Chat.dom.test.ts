@@ -154,6 +154,26 @@ describe('Chat', () => {
     expect(chat.beginQueueDispatch(CONV)).toBe(true)
   })
 
+  it('sends into the chat it was typed in when another is picked during the squad check', async () => {
+    let release = (): void => {}
+    squadIntercept.run = () => new Promise((resolve) => (release = () => resolve(false)))
+    const composer = await mountChat(null)
+    const chat = useChatStore()
+    chat.currentConversationId = CONV
+    await settle()
+    await type(composer, 'for the first chat')
+    document.querySelector<HTMLButtonElement>('button[aria-label="Send"]')!.click()
+    await settle(3)
+
+    chat.currentConversationId = 'conv-2'
+    await settle()
+    release()
+    await settle(5)
+
+    expect(chat.getMessagesFor('conv-2')).toEqual([])
+    expect(chat.getMessagesFor(CONV).map((m) => m.content)).toContain('for the first chat')
+  })
+
   it('puts the text back in the composer when the squad hand-off fails', async () => {
     squadIntercept.run = async () => {
       throw new Error('no thread')
