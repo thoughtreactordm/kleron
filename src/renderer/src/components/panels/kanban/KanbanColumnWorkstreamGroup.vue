@@ -246,7 +246,6 @@ function onGroupDrop(e: DragEvent): void {
   setAssignDropOver(false)
   void onDropToWorkstream(ws.tag, {
     targetStatus: props.columnId,
-    index: props.startIndex + props.group.cards.length,
     payload
   })
 }

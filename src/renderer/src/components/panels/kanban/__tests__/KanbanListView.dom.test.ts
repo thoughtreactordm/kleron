@@ -442,6 +442,7 @@ describe('WS51-5 Fluid Grouped List View', () => {
     await settle()
 
     expect(api.kanbanMoveCard).toHaveBeenCalledWith('c1', 'in-progress', 0)
+    expect(api.kanbanMoveCard).toHaveBeenCalledWith('c3', 'in-progress', 1)
 
     // 2. By Workstream: drag an unassigned card onto WS2 header
     wrapper.unmount()
