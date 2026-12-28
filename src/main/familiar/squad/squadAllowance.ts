@@ -105,10 +105,13 @@ export class SquadAllowance {
     }
 
     const brand = parseFamiliarAgent(job.agent).brand ?? this.brandFor(familiar)
-    if (brand && API_BILLED_BRANDS.has(brand as AgentBrand)) {
+    const paid = !!brand && API_BILLED_BRANDS.has(brand as AgentBrand)
+    // A job parked by the allowance may owe it to Smart Routing's pick, which `brand` can't show.
+    if (paid || job.parkedBy === 'allowance') {
       const over = job.spendAllowed ? null : this.spent()
       if (over) return { reason: this.spentReason(over), spend: true }
-    } else if (brand) {
+    }
+    if (brand && !paid) {
       const quota = await this.quotaBlock(brand as AgentBrand, caps.quotaReserve)
       if (quota) return { reason: quota }
     }

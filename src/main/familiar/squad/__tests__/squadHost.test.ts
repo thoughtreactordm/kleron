@@ -138,6 +138,8 @@ interface Harness {
   aboutYou?: SquadAboutYou
   /** Playbook editor bridge (`SquadRoster`); unset, the host has none. */
   playbooks?: SquadRoster
+  /** What Smart Routing picks; unset, the host has no router. */
+  routeModel?: SquadHostDeps['routeModel']
   /** Why automatic runs skip SPACE; unset, they run there. */
   skip?: FamiliarsSkip | null
   make(): SquadHost
@@ -252,6 +254,7 @@ function harness(db = openDb()): Harness {
         onJobState: (j, from: JobState) => self.transitions.push(`${from}>${j.state}`),
         ...(self.aboutYou ? { aboutYou: self.aboutYou } : {}),
         ...(self.playbooks ? { playbooks: self.playbooks } : {}),
+        ...(self.routeModel ? { routeModel: self.routeModel } : {}),
         now: () => clock
       }
       return new SquadHost(deps)
@@ -724,6 +727,37 @@ describe('asks (WS37-4)', () => {
     const spendFor = h.host.asks().map((a) => (a.ask.kind === 'spend' ? a.ask.jobId : null))
     // One each, and no more: the test clock stands still, so their order is the ids'.
     expect(spendFor.sort()).toEqual([first.id, second.id].sort())
+  })
+
+  it('a spent allowance holds a job Smart Routing sends to a paid model, and asks once', async () => {
+    paidSquad()
+    await queue('orin')
+    h.chats.set('chat-1', running({ costUsd: 6 }))
+    await h.host.pump()
+
+    h.squad.familiars[0] = familiar('pip', { agent: 'claude' })
+    h.routeModel = vi.fn(async () => ({ agent: 'openrouter:some/model' }))
+    h.host.dispose('off')
+    h.host = h.make()
+    const before = h.dispatched.length
+    const j = await queue('pip')
+    await h.host.pump()
+    await h.host.pump()
+
+    expect(h.dispatched).toHaveLength(before)
+    expect(job(j.id)).toMatchObject({
+      state: 'parked',
+      waitReason: "This week's $5 allowance is spent ($6.00)"
+    })
+    const asks = h.host.asks().filter((a) => 'jobId' in a.ask && a.ask.jobId === j.id)
+    expect(asks).toHaveLength(1)
+    expect(asks[0].ask).toMatchObject({ why: expect.stringContaining('runs on openrouter') })
+    // The router is itself a model call, so a held job must not ask it again every pump.
+    expect(h.routeModel).toHaveBeenCalledOnce()
+
+    await h.host.actOnAsk(asks[0].id, 'do')
+    await h.host.pump()
+    expect(job(j.id)).toMatchObject({ state: 'running', spendAllowed: true })
   })
 
   it('Send posts your edited draft in place of the job’s (WS37-11)', async () => {

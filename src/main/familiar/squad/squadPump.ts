@@ -403,6 +403,18 @@ export class SquadPump {
     return resolveJobModel(job, familiar, this.deps.defaults?.(), routed)
   }
 
+  /** `blockFor` runs before Smart Routing, so a routed paid model meets the allowance here. */
+  private holdOverspend(job: Job, resolved: ResolvedJobModel): boolean {
+    const { brand } = resolved
+    if (!brand || job.spendAllowed || !API_BILLED_BRANDS.has(brand as AgentBrand)) return false
+    const over = this.parts.allowance.spent()
+    if (!over) return false
+    const reason = this.parts.allowance.spentReason(over)
+    this.park(job, 'allowance', reason)
+    this.parts.asks.raiseSpendAsk({ ...job, brand }, reason)
+    return true
+  }
+
   private async launch(job: Job): Promise<void> {
     const familiar = this.deps.squad().familiars.find((f) => f.id === job.familiar)
     if (!familiar) return
@@ -417,6 +429,7 @@ export class SquadPump {
     if (await this.skippedSlot(job)) return this.dropSlotJob(job)
     try {
       const resolved = await this.resolveModel(job, familiar)
+      if (this.holdOverspend(job, resolved)) return
       const brief = await this.parts.launchBrief(job)
       const outcome = await this.deps.dispatch({
         origin: { kind: 'squad-job', familiar: familiar.id, jobId: job.id },
@@ -446,6 +459,7 @@ export class SquadPump {
     try {
       if (!this.deps.dispatchHub) throw new Error("Kleron can't start a chat in the Hub from here")
       const resolved = await this.resolveModel(job, familiar)
+      if (this.holdOverspend(job, resolved)) return
       const brief = await this.parts.launchBrief(job)
       const outcome = await this.deps.dispatchHub({
         origin: { kind: 'squad-job', familiar: familiar.id, jobId: job.id },
