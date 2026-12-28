@@ -188,6 +188,13 @@ export function installMainDiagnostics(): void {
     })
   })
 
+  // Runs with the disk log off too: a bug report still reads the in-memory entries.
+  const ipcActivity = createIpcActivityTracker()
+  const failures = createIpcFailureRecorder(diag)
+  ipcFailureFlush = () => failures.flush()
+  instrumentIpcMain(ipcActivity, failures)
+  ipcFailuresRecorded = true
+
   if (!diagConfig.enabled) return
 
   diag.record({
@@ -206,7 +213,7 @@ export function installMainDiagnostics(): void {
     }
   })
   rawConsole.log(`${DIAG_CONSOLE_PREFIX} log file: ${diag.filePath}`)
-  installLoopStallProbe(diag)
+  installLoopStallProbe(diag, ipcActivity)
 }
 
 // Electron's main process shares its thread with the browser UI, so a blocking call freezes input
@@ -567,13 +574,8 @@ function instrumentIpcMain(tracker: IpcActivityTracker, failures: IpcFailureReco
   }
 }
 
-function installLoopStallProbe(diag: DiagnosticsLog): void {
+function installLoopStallProbe(diag: DiagnosticsLog, ipcActivity: IpcActivityTracker): void {
   const budget = createReportBudget(12, 60_000)
-  const ipcActivity = createIpcActivityTracker()
-  const failures = createIpcFailureRecorder(diag)
-  ipcFailureFlush = () => failures.flush()
-  instrumentIpcMain(ipcActivity, failures)
-  ipcFailuresRecorded = true
   let expectedAt = Date.now() + LOOP_PROBE_INTERVAL_MS
   const timer = setInterval(() => {
     const now = Date.now()
