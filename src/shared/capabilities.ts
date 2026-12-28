@@ -1,13 +1,7 @@
 /**
- * Runtime dependency capabilities.
- *
- * The app surfaces agent brands (Claude, Pi, Cursor, Codex) and bundled speech
- * engines (Piper, Whisper) in the UI. These are only usable when the underlying
- * CLI is on the user's PATH (agents) or the bundled binary extracted correctly
- * (speech). The main process probes for each at startup; the renderer uses the
- * result to disable — never hide — unavailable options with an install hint.
- *
- * Shared across main / preload / renderer.
+ * Whether agent CLIs and bundled speech engines are usable. The main process probes at startup;
+ * the renderer disables, never hides, unavailable options and shows an install hint. Shared across
+ * main, preload and renderer.
  */
 
 export type CapabilityId =
@@ -76,8 +70,7 @@ export function capabilityHint(id: CapabilityId, result?: CapabilityResult): str
 }
 
 /**
- * Oldest `kiro-cli` that speaks ACP V3 the way Kleron expects — the only
- * version WS28-1 probed (KAS 0.66.22). See the `kiro-cli-acp-integration` spec,
- * locked decision 10.
+ * Oldest `kiro-cli` that speaks ACP V3 the way Kleron expects, and the only version probed (KAS
+ * 0.66.22).
  */
 export const KIRO_MIN_VERSION = '2.27.0'

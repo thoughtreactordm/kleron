@@ -1,7 +1,6 @@
 /**
- * Shared geometry constants for Kleron's geometric hexagon brand mark.
- * Used by both `Logo.vue` and the Canvas 2D Hub halftone backdrop so the
- * rasterized field and inline SVG always share identical path geometry.
+ * Path geometry shared by `Logo.vue` and the Canvas 2D Hub halftone backdrop, so the rasterized
+ * field and inline SVG always match.
  */
 
 export const KLERON_LOGO_VIEWBOX = {

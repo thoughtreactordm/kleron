@@ -23,24 +23,24 @@ import type {
 } from '@shared/familiar/squadThread'
 
 export const squadApi = {
-  // Squad (WS37-2): start a job by hand. Dev builds only; packaged builds reject it.
+  // Squad: start a job by hand. Dev builds only; packaged builds reject it.
   squadDevStartJob: (input: {
     familiar: string
     space: string
     cardId?: string
     message?: string
   }) => invokeIpc('squad:dev-start-job', input),
-  // Squad routing (WS37-5): the board's chips, a drop on an avatar, a route ask's answer.
+  // Squad routing: the board's chips, a drop on an avatar, a route ask's answer.
   squadBoard: (spaceId: string) => invokeIpc('squad:board', spaceId),
   squadAssign: (input: { spaceId: string; cardIds: string[]; familiar: string }) =>
     invokeIpc('squad:assign', input),
   squadAnswerRoute: (input: { askId: string; familiar: string }) =>
     invokeIpc('squad:answer-route', input),
   onSquadChanged: (callback: () => void): (() => void) => onIpc('squad:changed', callback),
-  // Familiar threads in the Hub (WS37-8).
+  // Familiar threads in the Hub.
   squadRoster: () => invokeIpc('squad:roster'),
   squadStatus: () => invokeIpc('squad:status'),
-  // Needs you (WS37-11): the squad's open asks, a click on one, a stuck job's ways out.
+  // Needs you: the squad's open asks, a click on one, a stuck job's ways out.
   squadAsks: () => invokeIpc('squad:asks'),
   squadActAsk: (input: { id: string; action: 'do' | 'dismiss'; draft?: string }) =>
     invokeIpc('squad:act-ask', input),
@@ -48,7 +48,7 @@ export const squadApi = {
     invokeIpc('squad:act-asks', input),
   squadRetryJob: (input: { jobId: string; hint: string }) => invokeIpc('squad:retry-job', input),
   squadStuckToTodo: (input: { jobId: string }) => invokeIpc('squad:stuck-to-todo', input),
-  // The job chat (WS37-13): its header's job, Stop, and Take over (U14).
+  // The job chat: its header's job, Stop, and Take over.
   squadJob: (jobId: string) => invokeIpc('squad:job', jobId),
   squadStopJob: (input: { jobId: string }) => invokeIpc('squad:stop-job', input),
   squadTakeOver: (input: { jobId: string }) => invokeIpc('squad:take-over', input),
@@ -58,9 +58,9 @@ export const squadApi = {
     invokeIpc('squad:clear-parked', input),
   squadSummary: () => invokeIpc('squad:summary'),
   squadPause: (input: { familiar?: string; paused: boolean }) => invokeIpc('squad:pause', input),
-  // The squad list and the first-run card (U7, U9, U10): these work while the squad is off.
+  // The squad list and the first-run card: these work while the squad is off.
   squadList: () => invokeIpc('squad:list'),
-  // Each Familiar's avatar as a PNG, for its chat app webhook (spec-familiar-squad U30).
+  // Each Familiar's avatar as a PNG, for its chat app webhook.
   squadAvatarRenders: (renders: { familiar: string; png: string }[]) =>
     invokeIpc('squad:avatar-renders', renders),
   squadSetOn: (input: { familiar: string; on: boolean }) => invokeIpc('squad:set-on', input),
@@ -80,7 +80,6 @@ export const squadApi = {
   squadAddFamiliar: (file: string) => invokeIpc('squad:add-familiar', file),
   squadDomainFile: (familiar: string) => invokeIpc('squad:domain-file', familiar),
   squadAboutYouFile: () => invokeIpc('squad:about-you-file'),
-  // Familiar Library (spec-familiar-polish-2 FP4, WS60-5).
   squadLibraryList: (filter: FamiliarLibraryListFilter) => invokeIpc('squad:library-list', filter),
   squadLibraryRead: (id: string) => invokeIpc('squad:library-read', id),
   squadLibrarySave: (input: FamiliarLibrarySaveInput) => invokeIpc('squad:library-save', input),
@@ -97,7 +96,7 @@ export const squadApi = {
   squadCompactThread: (input: {
     conversationId: string
     foldIds: string[]
-    summary: Omit<CreateMessageInput, 'sortOrder'>
+    summary: Omit<CreateMessageInput, 'before'>
   }) => invokeIpc('squad:compact-thread', input),
   onSquadThreadLine: (callback: (line: SquadJobLine) => void): (() => void) =>
     onIpc('squad:thread-line', callback),

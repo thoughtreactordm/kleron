@@ -1,15 +1,7 @@
 /**
- * Shared state for the Spaces strip, the Hub's Spaces column and the logo
- * toggle (spec-hub, Navigation).
- *
- * The tiles come from the space registry (WS35-1): `useSpaceRegistry` mirrors
- * it, and `toStripSpace` builds a tile from an entry. Every space the app store
- * has open is live. The current one's attention is the Hub's Needs you list;
- * a hidden one's is its chats' pending prompts (P2-h, WS35-16), so its tile
- * dot, the logo and the strip order follow them. Suspend and Close (WS35-15,
- * H24) end a space through the app store; a suspended space keeps a dimmed
- * tile. Every live space's peek (H7, WS35-17) shows its running chats and their
- * step, its dev servers and, once peeked, its board counts.
+ * Shared state for the Spaces strip and the Hub's column. Tiles come from the space registry
+ * (`useSpaceRegistry`); a hidden live space's attention is its chats' pending prompts, so its dot
+ * and the strip order follow them. Suspend and Close end a space through the app store.
  */
 import {
   computed,
@@ -71,7 +63,6 @@ export interface SpaceAttention {
   createdAt: number
 }
 
-/** Each attention kind's icon, wherever an item is listed. */
 export function attentionIcon(kind: SpaceAttention['kind']): string {
   return {
     permission: 'i-tabler-shield-question',
@@ -91,7 +82,7 @@ export interface StripSpace {
   pinned: boolean
   pinOrder?: number
   live: boolean
-  /** Parked by Suspend (H24): not live, its tile kept in the strip, dimmed, for a one-click resume. */
+  /** Parked by Suspend: not live, its tile kept in the strip, dimmed, for a one-click resume. */
   suspended: boolean
   /** Why Familiars' automatic runs skip it (switched off, no git); null when they run there. */
   familiarsSkip: FamiliarsSkip | null
@@ -135,11 +126,9 @@ function iconFor(path: string | undefined): string | undefined {
 const masks = new Map<string, string | null>()
 
 /**
- * An SVG icon as a CSS mask, so the tile can fill it with a theme colour
- * (currentColor) instead of the project's own palette. A full-size background
- * plate (the first shape painted, a rect or circle covering the viewBox, common
- * in app icons and favicons) is dropped first, or the mask would be a solid tile.
- * Null for raster icons, which keep their own colours. Memoised per icon.
+ * An SVG icon as a CSS mask, so the tile fills it with currentColor instead of the project's
+ * palette. A full-size background plate (the first shape painted) is dropped first, or the mask
+ * would be a solid tile. Null for raster icons, which keep their own colours.
  */
 export function svgMask(icon: string | undefined): string | null {
   if (!icon?.startsWith('data:image/svg+xml')) return null
@@ -250,7 +239,6 @@ function beginSwitch(): void {
   switchTimer = window.setTimeout(() => (switching.value = false), SWITCH_MS)
 }
 
-/** Sets the Hub flag, animating only when it actually changes. */
 function setAtHub(value: boolean): void {
   if (atHub.value === value) return
   beginSwitch()
@@ -263,10 +251,9 @@ export function spaceStatus(space: StripSpace): SpaceStatus {
 }
 
 /**
- * H19: pins in fixed `pinOrder` slots; the other live spaces with the
- * longest-waiting unresolved attention item first, then the ones with nothing
- * pending in the order they were opened, then the suspended ones (H24), most
- * recently opened first.
+ * Pins in fixed `pinOrder` slots; the other live spaces with the longest-waiting unresolved
+ * attention item first, then the ones with nothing pending in the order they were opened, then the
+ * suspended ones, most recently opened first.
  */
 export function orderStrip(spaces: StripSpace[]): { pinned: StripSpace[]; others: StripSpace[] } {
   const pinned = spaces
@@ -283,11 +270,9 @@ export function orderStrip(spaces: StripSpace[]): { pinned: StripSpace[]; others
   return { pinned, others: [...live, ...parked] }
 }
 
-// --- the space registry (WS35-1) --------------------------------------------
-//
-// Main owns the registry (`spaces:*` IPC); this is the window's mirror,
-// refreshed on every `spaces:changed`. Opens are recorded where they happen
-// (app store, workspace store), not here.
+// The space registry: main owns it (`spaces:*` IPC); this is the window's mirror, refreshed on
+// every `spaces:changed`. Opens are recorded where they happen (app store, workspace store), not
+// here.
 
 /** Every known space, most recently opened first. */
 const registry = ref<SpaceEntry[]>([])
@@ -312,11 +297,9 @@ function wireRegistry(): void {
   void loadRegistry()
 }
 
-// --- Familiars' automatic runs ------------------------------------------------
-//
-// Whether a live space's folder has git comes from main (the folder a job
-// would work in). Re-read whenever the registry or the live set changes, so a
-// `git init` shows up on the next open or switch.
+// Whether a live space's folder has git comes from main (the folder a job would work in). Re-read
+// whenever the registry or the live set changes, so a `git init` shows up on the next open or
+// switch.
 
 const gitless = reactive(new Map<SpaceId, boolean>())
 const gitChecking = new Set<SpaceId>()
@@ -338,11 +321,9 @@ function familiarsSkipOf(entry: SpaceEntry): FamiliarsSkip | null {
   return entry.familiarsOff ? 'off' : null
 }
 
-// --- board counts (H7) -------------------------------------------------------
-//
-// The kanban store holds only the shown space's board, so the peek reads a
-// space's counts from main by its PM root, when its peek opens. A board change
-// in a space already peeked refreshes its counts.
+// The kanban store holds only the shown space's board, so the peek reads a space's counts from
+// main by its PM root, when its peek opens. A board change in a space already peeked refreshes its
+// counts.
 
 const boards = reactive(new Map<SpaceId, BoardCounts | null>())
 let boardsWired = false
@@ -369,7 +350,6 @@ export function peekBoard(id: SpaceId): void {
   void loadBoard(id)
 }
 
-/** A strip tile's location label: `Local`, `SSH homelab.local`, `Devcontainer`. */
 function locationLabel(entry: SpaceEntry): string {
   const loc = entry.location
   if (loc.type === 'ssh') return `SSH ${loc.host}`
@@ -410,7 +390,6 @@ export interface SpaceRegistryApi {
   /** Derived, never stored. In P1 the live space is the one this window has open. */
   liveId: ComputedRef<string | null>
   setPinned: (id: string, pinned: boolean) => Promise<void>
-  /** Stop or allow Familiars' automatic runs in a space. */
   setFamiliarsOff: (id: string, off: boolean) => Promise<void>
   /** Pins in this order; pins left out follow. */
   reorderPins: (ids: string[]) => Promise<void>
@@ -521,7 +500,7 @@ export interface SpacesStripApi {
   /** The strip is open in a space; kept across switches and restarts (`hub.stripOpen`). */
   open: WritableComputedRef<boolean>
   atHub: Ref<boolean>
-  /** In the Hub, the Spaces column is full width (true) or the strip (false). H15. */
+  /** In the Hub, the Spaces column is full width (true) or the strip (false). */
   hubColumnExpanded: WritableComputedRef<boolean>
   /** Every space this window can open, most recently opened first; `orderStrip` picks the strip's. */
   spaces: ComputedRef<StripSpace[]>
@@ -530,7 +509,7 @@ export interface SpacesStripApi {
   attentionElsewhere: ComputedRef<boolean>
   /** unresolved items in other live spaces; a rise restarts the logo's cycle */
   attentionCount: ComputedRef<number>
-  /** H15: in a space it opens and closes the strip; in the Hub it folds the Spaces column */
+  /** In a space it opens and closes the strip; in the Hub it folds the Spaces column. */
   toggle: () => void
   goHub: () => void
   /** The Go to Hub key: to the Hub from a space, back to the live space from the Hub. */
@@ -543,17 +522,17 @@ export interface SpacesStripApi {
   /** Back to last space: to `backTargetId`, or to the Hub when there is none. */
   backToLast: () => void
   /**
-   * Leave the Hub for a space, opening it first when it isn't live. The strip
-   * stays open in it (H15: the strip stays put, only the area to its right
-   * changes). Resolves false when the space didn't open; failures are reported.
+   * Leave the Hub for a space, opening it first when it isn't live. The strip stays open in it
+   * (only the area to its right changes). Resolves false when the space didn't open; failures are
+   * reported.
    */
   enterSpace: (id: string) => Promise<boolean>
   /** Hub ↔ space follows the real project; see `atHub`. */
   syncToProject: (hasProject: boolean) => void
   togglePin: (id: string) => void
   /**
-   * Suspend a space (H24): it stops, and its tile stays in the strip, dimmed.
-   * A busy one asks first (H25). Failures are reported.
+   * Suspend a space: it stops, and its tile stays in the strip, dimmed. A busy one asks first.
+   * Failures are reported.
    */
   suspend: (id: string) => Promise<void>
   /** Close a space: it stops and drops to the Hub's Inactive list. A suspended one just drops. */
@@ -587,7 +566,7 @@ export function useSpacesStrip(): SpacesStripApi {
     const liveIds = new Set(appStore.liveSpaceIds)
     return (
       registry.entries.value
-        // P1 opens local spaces only, and workspaces only where they are enabled (WS19).
+        // P1 opens local spaces only, and workspaces only where they are enabled.
         .filter((e) => e.location.type === 'local' && (e.kind === 'project' || workspacesEnabled()))
         .map((entry) => {
           const current = entry.id === registry.liveId.value
@@ -709,8 +688,8 @@ export function useSpacesStrip(): SpacesStripApi {
   async function enterSpace(id: string): Promise<boolean> {
     const seq = ++enterSpaceSeq
     const current = (): boolean => seq === enterSpaceSeq
-    // H22: a space whose grid isn't mounted is rebuilt under the veil, and
-    // the camera moves only once the grid has settled. Warm ones just show.
+    // A space whose grid isn't mounted is rebuilt under the veil, and the camera moves only once
+    // the grid has settled. Warm ones just show.
     const layout = useLayoutStore()
     if (id === shownSpaceId.value || layout.hasGrid(id)) {
       if (!(await showLive(id))) return false
@@ -755,7 +734,7 @@ export function useSpacesStrip(): SpacesStripApi {
     if (entry) void registry.setPinned(id, !entry.pinned) // reports its own failures
   }
 
-  /** A tile's id is its registry entry's, which is also its live space id (WS35-9). */
+  /** A tile's id is its registry entry's, which is also its live space id. */
   async function end(how: 'suspend' | 'close', id: string): Promise<void> {
     try {
       await (how === 'suspend' ? appStore.suspendSpace(id) : appStore.closeSpace(id))
@@ -769,11 +748,9 @@ export function useSpacesStrip(): SpacesStripApi {
   }
 
   /**
-   * Go to Hub (in the Hub, Back to <space> instead), Back to <the space before>
-   * in a space when there is one, Show/Hide Spaces Strip (Fold/Unfold Spaces
-   * Column in the Hub); then Needs you (longest-waiting first), Open (the other
-   * live spaces, current one checked), Pinned (pins that aren't open) and
-   * Suspended (the other parked tiles); then, in a space, Suspend and Close.
+   * Menu order: Go to Hub (Back to <space> in the Hub), Back to <the space before> in a space when
+   * there is one, Show/Hide Spaces Strip (Fold/Unfold Spaces Column in the Hub); then Needs you,
+   * Open (current one checked), Pinned and Suspended; then Suspend and Close in a space.
    */
   const menu = computed<SpacesMenuModel>(() => {
     const current = currentId.value

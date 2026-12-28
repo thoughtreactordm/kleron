@@ -1,4 +1,4 @@
-// FIFO queue of messages typed mid-turn (WS47-6).
+// FIFO queue of messages typed mid-turn.
 
 import { ref, toRaw } from 'vue'
 import { DRAFT_KEY, type QueuedChatMessage } from './shared'
@@ -8,12 +8,9 @@ import type { QueueContext } from './context'
 export function createQueue(c: QueueContext) {
   const { _currentConvId, convStates, readState } = c
 
-  // ── Message queue (WS10-4) ───────────────────────────────────────────────
-  //
-  // The composer is always enabled. Submitting while a turn runs appends here
-  // instead of being rejected. The store owns only the data; `useQueueDrain`
-  // (installed once in App.vue) sends the next message for every conversation
-  // whose turn has ended, whether or not a Chat panel shows it.
+  // The composer is always enabled: submitting mid-turn appends here instead of being rejected.
+  // The store owns only the data; `useQueueDrain` (installed once in App.vue) sends the next
+  // message for each conversation whose turn has ended, shown or not.
 
   function getQueueFor(convId: string | null): QueuedChatMessage[] {
     return readState(convId).messageQueue
@@ -48,10 +45,9 @@ export function createQueue(c: QueueContext) {
   }
 
   /**
-   * Conversations ready to send their next queued message: something queued, no
-   * turn running, not paused by a Stop, and no dispatch already claimed. Read
-   * reactively by `useQueueDrain`, so a turn that ends in a hidden chat still
-   * drains its queue.
+   * Conversations ready to send their next queued message: something queued, no turn running, not
+   * paused by a Stop, and no dispatch claimed. Read reactively by `useQueueDrain`, so a turn
+   * ending in a hidden chat still drains.
    */
   function idleQueuedConversationIds(): string[] {
     const ids: string[] = []
@@ -65,13 +61,9 @@ export function createQueue(c: QueueContext) {
   }
 
   /**
-   * Pop the next queued message (FIFO). Returns null when the queue is empty.
-   *
-   * Unwrapped with `toRaw`: an element read through the reactive queue comes
-   * back as a Vue proxy, and its object-valued fields (`imageBlocks`, `parts`)
-   * are then handed to `ipcRenderer.invoke`, whose structured clone rejects
-   * proxies with "An object could not be cloned". The direct send path never
-   * touches the store, which is why only queued messages with images failed.
+   * Pop the next queued message (FIFO), or null when empty. Unwrapped with `toRaw`: a reactive
+   * proxy's `imageBlocks` and `parts` fail `ipcRenderer.invoke`'s structured clone ("An object
+   * could not be cloned").
    */
   function dequeueMessage(convId: string | null): QueuedChatMessage | null {
     const next = readState(convId).messageQueue.shift()
@@ -101,14 +93,12 @@ export function createQueue(c: QueueContext) {
   }
 
   /**
-   * Bumped by the command palette / shortcut to push the focused conversation's
-   * next queued message. Dispatch itself needs composer context (agent kickoff,
-   * spawned-panel binding), so the store only raises the request and Chat.vue
-   * performs it — same shape as `scrollGeneration`.
+   * Bumped by the command palette or shortcut to push the focused conversation's next queued
+   * message. The store only raises the request: Chat.vue performs the dispatch, which needs
+   * composer context. Same shape as `scrollGeneration`.
    */
   const queuePushRequest = ref(0)
 
-  /** Returns false when the focused conversation has nothing queued. */
   function requestQueuePush(): boolean {
     if (getQueueFor(_currentConvId.value).length === 0) return false
     queuePushRequest.value++

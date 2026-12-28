@@ -7,7 +7,6 @@ import type { RecentEntry, RecentGroup } from './useRecentDiskFiles'
 import { notifyError } from '@renderer/utils/notifyError'
 import type { OpenIntent } from '@renderer/utils/auxOpen'
 
-/** How many entries each section surfaces. */
 const MAX_PER_GROUP = 5
 
 const TYPE_ICONS: Record<ArtifactType, string> = {
@@ -33,10 +32,9 @@ function entry(artifact: ArtifactMeta, stamp: string): RecentEntry<ArtifactMeta>
 }
 
 /**
- * What the Artifact panel's empty state and Scope Deck offer: recently opened
- * and recently added artifacts, and a search over the whole store. Agents
- * create artifacts, so there is no "new" entry. `instanceId` is the panel a
- * pick fills; `active` limits the store listing to while it is shown.
+ * Offers recently opened and recently added artifacts plus a search over the whole store; there is
+ * no "new" entry because agents create artifacts. `instanceId` is the panel a pick fills; `active`
+ * limits the store listing to while it is shown.
  */
 export function useArtifactDeckSource(
   instanceId: () => string | undefined,
@@ -111,9 +109,9 @@ export function useArtifactDeckSource(
   })
 
   /**
-   * Fill this panel in place, unless the artifact is already showing somewhere —
-   * then focus that panel rather than opening a second copy of it.
-   * Shift+middle-click (Q5) opens a new panel for it instead.
+   * Fill this panel in place, unless the artifact is already showing somewhere, then focus that
+   * panel rather than opening a second copy of it. Shift+middle-click opens a new panel for it
+   * instead.
    */
   function open(artifact: ArtifactMeta, intent?: OpenIntent): void {
     const id = instanceId()

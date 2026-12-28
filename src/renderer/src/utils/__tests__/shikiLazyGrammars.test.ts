@@ -3,8 +3,8 @@ import { computed } from 'vue'
 import { initMarkdown, renderMarkdown } from '../markdown'
 import { grammarEpoch, highlightLanguageNow, loadShikiLanguage } from '../shiki'
 
-// Grammars load on demand (spec-codebase-hardening C1): markdown renders a
-// fence plain while its grammar loads, then re-renders highlighted.
+// Grammars load on demand: markdown renders a fence plain while its grammar loads, then re-renders
+// highlighted.
 
 describe('lazy Shiki grammars', () => {
   it(

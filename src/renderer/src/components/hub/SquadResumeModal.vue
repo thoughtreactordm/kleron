@@ -1,6 +1,6 @@
 <template>
-  <!-- Resume confirmation modal (spec-squad-hardening SH4): shown whenever
-       resuming Squad or a Familiar that has >= 1 pause-parked job. -->
+  <!-- Resume confirmation modal: shown whenever resuming Squad or a Familiar that has >= 1
+       pause-parked job. -->
   <UModal
     v-model:open="open"
     :title="title"
@@ -33,7 +33,7 @@
                 class="shrink-0"
               />
             </div>
-            <div class="type-micro truncate text-muted">
+            <div class="type-supporting truncate text-muted">
               <template v-if="!familiarId">{{ nameFor(job.familiar) }} · </template>
               {{ spaceName(job) }}
             </div>

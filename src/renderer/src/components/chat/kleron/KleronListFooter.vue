@@ -32,7 +32,6 @@
  * when the result was clipped and later rows never arrived.
  */
 defineProps<{
-  /** Rows the collapsed preview leaves out. */
   hiddenCount: number
   clipped: boolean
   /** What the rows are, plural ("cards", "hits"). */

@@ -121,10 +121,9 @@ const settingsStore = useSettingsStore()
 const panelId = computed(() => props.params?.api?.id ?? '')
 const metaId = computed(() => panelKind(panelId.value))
 
-// ── Conversation status chrome (WS17-5) ────────────────────────────────
-// A chat panel's tab surfaces its own thread's state (streaming / waiting on
-// permission / parked) keyed by conversation id, so every tab in a grid reads
-// true independently rather than mirroring the focused conversation.
+// A chat panel's tab surfaces its own thread's state (streaming, waiting on permission, parked),
+// keyed by conversation id, so every tab in a grid reads true independently rather than mirroring
+// the focused conversation.
 const chatConvId = computed(() => convOfPanel(panelId.value))
 const tabStatus = computed(() =>
   chatConvId.value ? chatStore.tabStatusFor(chatConvId.value) : 'idle'
@@ -170,10 +169,9 @@ const widgetDevBadge = computed(() => {
 })
 const isSuffixed = computed(() => panelId.value !== metaId.value)
 
-// dockview-core's setTitle() mutates cached params but does NOT re-render a
-// custom Vue tab component (only the built-in default tab listens). Track the
-// title reactively via onDidTitleChange so dynamic titles (e.g. per-file media
-// tabs) surface instead of the static PANEL_METADATA title.
+// dockview-core's setTitle() mutates cached params but does not re-render a custom Vue tab, so the
+// title is tracked via onDidTitleChange. Otherwise dynamic titles, such as per-file media tabs,
+// never surface past the static PANEL_METADATA title.
 const liveTitle = ref(props.params?.api?.title)
 const titleSub = props.params?.api?.onDidTitleChange?.((e) => {
   liveTitle.value = e.title
@@ -313,7 +311,7 @@ function convOfPanel(id: string): string | null {
 }
 
 async function close(): Promise<void> {
-  // Closing a chat with unapplied worktree changes prompts first (WS24-13).
+  // Closing a chat with unapplied worktree changes prompts first.
   if (!(await confirmLeaveChat(chatConvId.value))) return
   props.params.api.close()
 }

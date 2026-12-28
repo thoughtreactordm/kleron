@@ -7,24 +7,18 @@ import { homedir } from 'os'
 export interface ResolveExecutableOptions {
   /** Additional directories to check before searching PATH */
   extraDirs?: string[]
-  /** Custom PATH environment string override */
   pathEnv?: string
   /** Custom PATHEXT environment string override (Windows only) */
   pathExt?: string
   /** If true, resolves symlinks via fs.realpathSync (e.g. bundle root discovery) */
   realpath?: boolean
-  /** If true, bypasses in-memory caching */
   noCache?: boolean
 }
 
 /**
- * Directories a command is commonly installed into even when the app's own
- * PATH does not have them yet — a GUI launched from Explorer inherits the
- * shell's PATH as of logon, so a CLI installed mid-session (Muse's installer
- * drops `muse.cmd` in `%LOCALAPPDATA%\Programs\muse` and adds it to the
- * *user* PATH) is invisible to a PATH-only probe until the next logon.
- * Empty for commands with no known fixed home; PATH remains the first stop
- * that matters for everything else.
+ * Fixed install dirs for a command, checked even when the app's PATH lacks them. A GUI inherits
+ * PATH as of logon, so a CLI installed mid-session, like Muse's muse.cmd, is invisible to a
+ * PATH-only probe until the next logon. Empty for commands with no known home.
  */
 export function wellKnownExecutableDirs(command: string): string[] {
   if (command !== 'muse') return []
@@ -49,16 +43,10 @@ export function wellKnownExecutableDirs(command: string): string[] {
 const _executableCache = new Map<string, string | null>()
 const _cacheClearHooks = new Set<() => void>()
 
-/**
- * Registers a callback invoked whenever clearExecutableCache() runs.
- */
 export function onExecutableCacheClear(fn: () => void): void {
   _cacheClearHooks.add(fn)
 }
 
-/**
- * Clears the in-memory executable resolution cache.
- */
 export function clearExecutableCache(): void {
   _executableCache.clear()
   for (const hook of _cacheClearHooks) {
@@ -105,15 +93,9 @@ function buildCacheKey(
   // Only cache standard lookups or lookups with serializable simple options
   if (options?.noCache) return null
   const extra = options?.extraDirs?.join(';') ?? ''
-  // Key on the *effective* PATH/PATHEXT, not just an explicit override. A
-  // GUI-launched app on macOS inherits a minimal PATH, so a lookup made before
-  // resolveLoginShellPATH() enriches the environment resolves to null — and
-  // keying on '' would return that null forever afterwards, which is precisely
-  // the discovery failure this subsystem exists to prevent. Including the PATH
-  // makes the enriched environment a different key, so it re-probes.
-  //
-  // This does not invalidate on a binary being installed or removed under an
-  // unchanged PATH; call clearExecutableCache() for that.
+  // Keyed on the effective PATH and PATHEXT. Under a GUI launch's minimal PATH a lookup resolves to
+  // null, and keying on '' would replay that null after resolveLoginShellPATH() enriches the
+  // environment. Install or removal under an unchanged PATH needs clearExecutableCache().
   const pEnv = options?.pathEnv ?? process.env.PATH ?? ''
   const pExt = options?.pathExt ?? process.env.PATHEXT ?? ''
   const real = options?.realpath ? '1' : '0'
@@ -156,7 +138,6 @@ export function resolveWindowsExecutable(
     return finalResult
   }
 
-  // 1. Direct path check if command is absolute or contains path separators
   if (path.isAbsolute(trimmed) || trimmed.includes(path.sep) || trimmed.includes('/')) {
     for (const ext of extensionsToTry) {
       const candidate = ext ? `${trimmed}${ext}` : trimmed
@@ -167,7 +148,6 @@ export function resolveWindowsExecutable(
     return resolveAndCache(null)
   }
 
-  // 2. Extra directory probing if provided
   if (options?.extraDirs?.length) {
     for (const dir of options.extraDirs) {
       for (const ext of extensionsToTry) {
@@ -179,7 +159,6 @@ export function resolveWindowsExecutable(
     }
   }
 
-  // 3. Manual PATH directory scan
   const pathEnv = options?.pathEnv ?? process.env.PATH ?? ''
   const pathDirs = pathEnv
     .split(path.delimiter)
@@ -195,9 +174,9 @@ export function resolveWindowsExecutable(
     }
   }
 
-  // 4. Last resort: where.exe, for WindowsApps aliases the scan can't see. It
-  // searches the real process PATH, so skip it when the caller supplied its own
-  // `pathEnv`: an explicit search path must not leak the system one.
+  // where.exe is a last resort for WindowsApps aliases the PATH scan cannot see. It searches the
+  // real process PATH, so it is skipped when the caller supplies pathEnv, which must not leak the
+  // system one.
   const queryCandidates =
     options?.pathEnv !== undefined ? [] : hasExt ? [trimmed] : [`${trimmed}.exe`, trimmed]
   for (const query of queryCandidates) {
@@ -250,7 +229,6 @@ export function resolvePosixExecutable(
     return finalResult
   }
 
-  // 1. Direct path check if command is absolute or contains path separators
   if (path.isAbsolute(trimmed) || trimmed.includes(path.sep) || trimmed.includes('/')) {
     if (isExecutableFile(trimmed)) {
       return resolveAndCache(trimmed)
@@ -258,7 +236,6 @@ export function resolvePosixExecutable(
     return resolveAndCache(null)
   }
 
-  // 2. Extra directory probing if provided
   if (options?.extraDirs?.length) {
     for (const dir of options.extraDirs) {
       const candidate = path.join(dir, trimmed)
@@ -268,7 +245,6 @@ export function resolvePosixExecutable(
     }
   }
 
-  // 3. Search directories in PATH
   const pathEnv = options?.pathEnv ?? process.env.PATH ?? ''
   const pathDirs = pathEnv
     .split(path.delimiter)
@@ -285,10 +261,6 @@ export function resolvePosixExecutable(
   return resolveAndCache(null)
 }
 
-/**
- * Unified cross-platform executable resolver.
- * Dispatches to Windows or POSIX resolution logic based on process.platform.
- */
 export function resolveExecutable(
   command: string,
   options?: ResolveExecutableOptions
@@ -376,13 +348,10 @@ function resolvePowerShellLauncher(shim: string, dir: string, args: string[]): S
 }
 
 /**
- * Rewrites a spawn so it can run on Windows without a shell. Since the
- * CVE-2024-27980 fix, Node refuses to `spawn`/`execFile` a `.cmd`/`.bat`
- * without `shell: true` (EINVAL) — and a shell is no answer for agent CLIs
- * whose args carry quotes, `=`, `[`/`{` that cmd.exe would mangle. npm-installed
- * CLIs (e.g. `codex.cmd`) are just a shim around `node <script>`, so run that
- * directly; Cursor's `agent.cmd` likewise resolves to its bundled node + script.
- * Anything else, and every non-Windows platform, passes through.
+ * Node refuses to spawn a .cmd or .bat without shell: true since CVE-2024-27980 (EINVAL), and a
+ * shell mangles agent args containing quotes, = or brackets. npm shims are run as node plus their
+ * script, and Cursor's agent.cmd as its bundled node plus script. Anything else, and non-Windows,
+ * passes through.
  */
 export function resolveSpawnTarget(
   command: string,

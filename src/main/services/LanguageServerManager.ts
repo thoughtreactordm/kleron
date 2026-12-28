@@ -47,9 +47,9 @@ const HIDDEN_GRACE_MS = 2 * 60_000
 const TSSERVER_REQUEST_COMMAND = 'typescript.tsserverRequest'
 
 /**
- * Forwarding budget. Longer than an editor request because the first one in a cold repository
- * waits on tsserver loading the whole project, and answering late still beats answering `null` —
- * which Volar would remember.
+ * Longer than an editor request, because the first request in a cold repository waits on tsserver
+ * loading the whole project. Answering late still beats answering `null`, which Volar would
+ * remember.
  */
 const TSSERVER_FORWARD_TIMEOUT_MS = 30_000
 
@@ -110,9 +110,9 @@ export class LanguageServerManager extends EventEmitter {
   private readonly hiddenGraceMs: number
 
   /**
-   * Where a URI's sessions were found when it was opened. `didClose` carries a path so this is
-   * only a fast path, but a file deleted from disk between open and close would otherwise
-   * re-resolve to a different root and leak the entry.
+   * Where a URI's sessions were found when it was opened. `didClose` carries a path, so this is
+   * only a fast path, but a file deleted between open and close would otherwise re-resolve to a
+   * different root and leak the entry.
    */
   private readonly sessionsByUri = new Map<string, string[]>()
 
@@ -172,10 +172,9 @@ export class LanguageServerManager extends EventEmitter {
   }
 
   /**
-   * A recompose that changes nothing for a session leaves it running, which lets a hop between
-   * spaces keep tsserver.
-   * `rescan` probes `PATH` again: a few hundred ms of synchronous `stat` calls on Windows, so the
-   * space switch leaves it off.
+   * A recompose that changes nothing for a session leaves it running, so a hop between spaces
+   * keeps tsserver. `rescan` probes PATH again, a few hundred ms of synchronous stat calls on
+   * Windows, so the space switch leaves it off.
    */
   rebuildRegistry(options: { rescan?: boolean } = {}): void {
     if (!this.injectedRegistry) rebuildLanguageServers(options)
@@ -393,9 +392,9 @@ export class LanguageServerManager extends EventEmitter {
 
       void session.ensureReady().then(
         () => {
-          // The resync replays `didOpen` but not a save that arrived during startup, so re-issue that
-          // here, only if the file is still open. Doing it always would revive a closed document and pin
-          // the session open.
+          // The resync replays `didOpen` but not a save that arrived during startup, so re-issue
+          // the save here, only if the file is still open. Doing it always would revive a closed
+          // document and pin the session open.
           if (notification.kind === 'didSave' && session.tracks(document.uri)) {
             session.saveDocument(document)
           }

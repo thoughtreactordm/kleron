@@ -1,8 +1,15 @@
 // Turn control for chat: session ids, clear, rewind/retry, and stop with stop markers.
-import { forkMarkerKey } from '@renderer/composables/useAgentConfig'
+import { markRaw } from 'vue'
+import { forkMarkerKey, syncedMsgKey } from '@renderer/composables/useAgentConfig'
 import { useUsageStore } from '@renderer/stores/usage'
+import type { AgentBrand } from '@shared/adapters/types'
+import type { HandoffDividerPart } from '@shared/chat'
+import { isExecutorSessionId } from '@shared/executors'
+import { placementChangeText, samePlace, type ChatPlacement } from '@shared/chatPlacement'
 import { STOP_MARKER_TOKEN, type StopMarkKind } from '@shared/chatStopMarker'
+import type { SessionStopReason } from '@shared/sessionStop'
 import { stopMarkerKind } from '@renderer/utils/conversationHistory'
+import { handoffDividerLabel } from '@renderer/utils/handoff'
 import type { ChatMessage } from '../../types'
 import { serializeError } from '@shared/diagnostics'
 import { diagEvent } from '@renderer/diagnostics/install'
@@ -24,17 +31,18 @@ export function createTurns(c: TurnsContext) {
     ensureConvState,
     findStreamingMessage,
     inflightPersist,
+    isStreamingFor,
     keyFor,
     notifyScroll,
     ownerKeyOf,
+    persistAfter,
     persistMessage,
     readState,
     reportPersistFailure,
     resetViewState,
     runConvWrite,
     summaryOf,
-    terminalOwner,
-    trackPersist
+    terminalOwner
   } = c
 
   function bindChatWorktree(
@@ -53,10 +61,93 @@ export function createTurns(c: TurnsContext) {
     const session = readState(convId).chatSession
     delete session.worktreeId
     delete session.worktreePath
-    endSession(convId)
+    endSession(convId, 'worktree-lost')
   }
 
   onAppEvent('worktree:conversation-unbound', ({ convId }) => unbindChatWorktree(convId))
+
+  /** A session of `convId` just started here. A chat that moved gets one line saying so. */
+  function recordPlacement(convId: string, placement: ChatPlacement): void {
+    const state = ensureConvState(convId)
+    const before = state.placement
+    state.placement = placement
+    runConvWrite(convId, 'chat folder', () =>
+      window.api.chatUpdateConversation(convId, { placement })
+    ).catch(reportPersistFailure('chat folder'))
+
+    if (!before || samePlace(before, placement)) return
+    const line: ChatMessage = {
+      id: crypto.randomUUID(),
+      role: 'system',
+      content: placementChangeText(before, placement),
+      timestamp: new Date().toISOString()
+    }
+    // Above the reply that is about to stream.
+    const at = state.messages.at(-1)?.streaming ? state.messages.length - 1 : state.messages.length
+    state.messages.splice(at, 0, line)
+    notifyScroll()
+    persistMessage(convId, line).catch(reportPersistFailure('folder change line'))
+  }
+
+  /** Record that the current turn's user dispatch was accepted by `brand`. */
+  function markTurnAccepted(convId: string, brand: AgentBrand, userMsgId?: string): void {
+    if (!convId || convId === DRAFT_KEY || isExecutorSessionId(convId)) return
+    ensureConvState(convId).acceptedTurn = { brand, userMsgId }
+  }
+
+  /**
+   * Advance `sessionIds[<brand>SyncedMsgId]` to `messageId` and persist it via
+   * `chatUpdateConversation` (spec-mid-chat-agent-handoff AH4, §3.2).
+   */
+  function advanceSyncWatermark(
+    convId: string,
+    brand: AgentBrand | undefined,
+    messageId: string | undefined
+  ): void {
+    if (!convId || convId === DRAFT_KEY || isExecutorSessionId(convId)) return
+    if (!brand || !messageId) return
+    const state = ensureConvState(convId)
+    const key = syncedMsgKey(brand)
+    const prev = state.chatSession.sessionIds ?? {}
+    if (prev[key] === messageId) return
+    const ids: Record<string, string> = { ...prev, [key]: messageId }
+    state.chatSession.sessionIds = ids
+    runConvWrite(convId, 'sync watermark', () =>
+      window.api.chatUpdateConversation(convId, { sessionIds: ids })
+    ).catch(reportPersistFailure('sync watermark'))
+  }
+
+  /**
+   * Insert and persist a standalone `role: 'system'` `handoff-divider` row
+   * immediately before `beforeMessageId` (spec-mid-chat-agent-handoff AH7).
+   */
+  function recordHandoffDivider(
+    convId: string,
+    part: HandoffDividerPart,
+    beforeMessageId?: string
+  ): void {
+    if (!convId || convId === DRAFT_KEY || isExecutorSessionId(convId)) return
+    const state = ensureConvState(convId)
+    const msg: ChatMessage = markRaw({
+      id: crypto.randomUUID(),
+      role: 'system',
+      content: handoffDividerLabel(part),
+      timestamp: new Date().toISOString(),
+      parts: [part]
+    })
+    const beforeIdx = beforeMessageId
+      ? state.messages.findIndex((m) => m.id === beforeMessageId)
+      : -1
+    const at =
+      beforeIdx !== -1
+        ? beforeIdx
+        : state.messages.at(-1)?.streaming
+          ? state.messages.length - 1
+          : state.messages.length
+    state.messages.splice(at, 0, msg)
+    if (convId === keyFor(_currentConvId.value)) notifyScroll()
+    persistMessage(convId, msg).catch(reportPersistFailure('handoff divider'))
+  }
 
   function setClaudeSessionId(sessionId: string, terminalId?: string): void {
     const convKey = terminalId
@@ -89,7 +180,7 @@ export function createTurns(c: TurnsContext) {
       // Clear ends the CLI processes too; otherwise they keep running for hours. The session id is
       // already in SQLite, so the thread can still be resumed.
       const state = convStates.get(id)
-      endSession(id)
+      endSession(id, 'cleared')
       if (state?.activeTerminalId) {
         window.api.terminalKill({ id: state.activeTerminalId })
       }
@@ -102,9 +193,9 @@ export function createTurns(c: TurnsContext) {
       // timer counting from this now-dead session.
       useUsageStore().clearForConversation(id)
 
-      // Reset the live state in place (rather than delete) so a bound panel that renders this
-      // conversation immediately shows an empty transcript instead of falling through to the shared
-      // draft state.
+      // Resets the live state in place rather than deleting it, so a bound panel showing this
+      // conversation renders an empty transcript instead of falling through to the shared draft
+      // state.
       resetViewState(id)
     }
 
@@ -141,11 +232,15 @@ export function createTurns(c: TurnsContext) {
     const agentMsg = msgs[agentIdx]
     const userMsg = userIdx >= 0 ? msgs[userIdx] : null
 
-    // The marker goes with its turn: "stopped" sits right after the reply, "cancelled" right after
-    // the prompt. Left behind, it would badge an earlier message or show as a stray row.
+    // The marker goes with its turn: "stopped" or "interrupted" sits right after the reply,
+    // "cancelled" right after the prompt. Left behind, it would badge an earlier message or show as
+    // a stray row.
     const markerAt = (i: number, kind: StopMarkKind): number =>
       i >= 0 && i < msgs.length && stopMarkerKind(msgs[i]) === kind ? i : -1
-    const stoppedIdx = markerAt(agentIdx + 1, 'stopped')
+    const stoppedIdx = Math.max(
+      markerAt(agentIdx + 1, 'stopped'),
+      markerAt(agentIdx + 1, 'interrupted')
+    )
     const cancelledIdx = userIdx >= 0 ? markerAt(userIdx + 1, 'cancelled') : -1
     const markers = [stoppedIdx, cancelledIdx].filter((i) => i !== -1).map((i) => msgs[i])
     for (const i of [stoppedIdx, agentIdx, cancelledIdx, userIdx].filter((i) => i !== -1)) {
@@ -208,16 +303,15 @@ export function createTurns(c: TurnsContext) {
     const stopTerminal = state.streamingTurnTerminalId ?? state.activeTerminalId
     if (!stopTerminal) return ''
 
-    // All of this belongs to the conversation that owns the stopped terminal, not always the
-    // caller's `state`.
-    // Drain buffered parts before the soft stop below discards them: a part that arrived with the
-    // Stop still counts as output.
+    // This belongs to the conversation that owns the stopped terminal, not always the caller's
+    // `state`. Drain buffered parts before the soft stop discards them: a part that arrived with
+    // the Stop still counts as output.
     applyBufferedParts(stopTerminal)
     const found = findStreamingMessage(stopTerminal)
     const owner = found?.state ?? state
 
-    // Capture the prompt before any completeAgentMessage call, which clears lastSubmittedPrompt for
-    // the focused conversation.
+    // Capture the prompt before any completeAgentMessage call, which clears lastSubmittedPrompt on
+    // the owning conversation.
     const prompt = owner.lastSubmittedPrompt
 
     let mark: { kind: StopMarkKind; at: number; after: string; convKey: string } | null = null
@@ -229,6 +323,17 @@ export function createTurns(c: TurnsContext) {
         owner.messages.splice(at, 1)
         if (reason === 'user' && prompted?.role === 'user') {
           mark = { kind: 'cancelled', at, after: prompted.id, convKey }
+        }
+        // User stopped after dispatch was accepted, before any agent output was
+        // persisted: advance the brand watermark to the accepted user message (AH4).
+        if (owner.acceptedTurn && convKey !== DRAFT_KEY) {
+          const fallbackUserId = prompted?.role === 'user' ? prompted.id : undefined
+          advanceSyncWatermark(
+            convKey,
+            owner.acceptedTurn.brand,
+            owner.acceptedTurn.userMsgId ?? fallbackUserId
+          )
+          owner.acceptedTurn = null
         }
       } else if (at !== -1 && reason === 'user') {
         mark = { kind: 'stopped', at: at + 1, after: msg.id, convKey }
@@ -263,32 +368,20 @@ export function createTurns(c: TurnsContext) {
       notifyScroll()
 
       if (mark.convKey !== DRAFT_KEY) {
-        // The marker takes the sortOrder right after its message, and its write waits for that message's
-        // own persist. The wait is tracked under the marker's id, so a Retry that deletes it waits too.
-        const convKey = mark.convKey
-        const marked = inflightPersist.get(mark.after)
-        const write = trackPersist(
-          marker.id,
-          marked
-            ? marked
-                .catch((err: unknown) => {
-                  diagEvent(
-                    'chat:persist',
-                    'the marked message write failed before the stop marker; its own failure was already reported',
-                    { conversationId: convKey, messageId: mark.after, error: serializeError(err) },
-                    'debug'
-                  )
-                  return undefined
-                })
-                .then(() => persistMessage(convKey, marker))
-            : persistMessage(convKey, marker)
-        )
-        write.catch(reportPersistFailure('stop marker'))
+        persistAfter(mark.convKey, marker, mark.after).catch(reportPersistFailure('stop marker'))
       }
     }
 
     if (reason === 'user' && prompt && !owner.draft.trim()) owner.draft = prompt
     return prompt
+  }
+
+  /** The cut-off turn a chat can continue: its marker is still the last row and nothing runs. */
+  function cutOffFor(convId: string | null): { id: string; reason: SessionStopReason } | null {
+    const last = readState(convId).messages.at(-1)
+    const part = last?.parts?.find((p) => p.type === 'cut-off')
+    if (!last || part?.type !== 'cut-off' || isStreamingFor(convId)) return null
+    return { id: last.id, reason: part.reason }
   }
 
   function stopParkedTurn(convId: string): void {
@@ -309,10 +402,15 @@ export function createTurns(c: TurnsContext) {
   return {
     bindChatWorktree,
     unbindChatWorktree,
+    recordPlacement,
+    markTurnAccepted,
+    advanceSyncWatermark,
+    recordHandoffDivider,
     setClaudeSessionId,
     clearChat,
     removeLastTurn,
     stopCurrentTurn,
+    cutOffFor,
     stopParkedTurn
   }
 }

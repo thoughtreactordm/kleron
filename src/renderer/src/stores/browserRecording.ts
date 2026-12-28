@@ -1,10 +1,5 @@
-// =============================================================================
-// Browser Micro-Recording Store (WS66-5, BR8)
-// =============================================================================
-// Space-scoped Pinia store coordinating viewport and marquee-region 10/15 Hz
-// micro-recordings, scrubber clip state, keyframe commit into the Review Tray,
-// and deterministic cleanup when cancelled, discarded, or on space close.
-// =============================================================================
+// Space-scoped store for browser micro-recordings: viewport and marquee-region clips, scrubber
+// state, keyframe commit to the Review Tray, and cleanup on cancel, discard or space close.
 
 import { defineStore } from 'pinia'
 import { useProjectLifecycle } from '@renderer/composables/useProjectLifecycle'

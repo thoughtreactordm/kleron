@@ -34,11 +34,9 @@ function sameModel(a: string, b: string): boolean {
 }
 
 /**
- * The configured model when it is installed, else the default helper model,
- * else the smallest installed one, so helper features keep working when the
- * setting names a missing model. Embedding models are skipped, since they
- * cannot generate text. With nothing usable installed it returns the
- * configured model and the call reports Ollama's own error.
+ * Returns the configured model if installed, else the default helper model, else the smallest
+ * installed one; embedding models are skipped since they cannot generate text. With nothing usable
+ * installed it returns the configured model, so the call reports Ollama's own error.
  */
 export function pickInstalledModel(
   configured: string,

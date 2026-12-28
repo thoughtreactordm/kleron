@@ -19,10 +19,8 @@ function bareName(name: string): string {
 }
 
 /**
- * Resolve a CSS color string for the lane tipped by this commit. Returns a
- * CSS var reference for well-known branches and a hashed HSL for everything
- * else. The hashed HSL varies between light and dark mode so contrast stays
- * acceptable.
+ * Resolves a CSS colour for the lane tipped by this commit: a CSS var for well-known branches,
+ * else a hashed HSL that varies between light and dark mode so contrast stays acceptable.
  */
 export function laneColor(refs: GitRef[], laneTipHash: string, isDark = false): string {
   if (refMatches(refs, (r) => r.type === 'head' || r.name === 'HEAD')) {

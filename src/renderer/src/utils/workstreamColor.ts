@@ -1,13 +1,6 @@
-// ---------------------------------------------------------------------------
-// Workstream color tokens → Nuxt UI component colors
-// ---------------------------------------------------------------------------
-// A workstream's `color` is a Tailwind palette token (e.g. `blue`). These are
-// registered as Nuxt UI theme colors (see `src/shared/uiColors.ts` +
-// `electron.vite.config.ts`), so a token can be handed straight to a
-// `<UBadge :color>` of any variant — no hand-rolled per-color class strings.
-// Dots (which aren't badges) read the matching `--ui-<token>` CSS variable.
-// Unknown/missing tokens fall back to neutral.
-// ---------------------------------------------------------------------------
+// A workstream `color` is a Tailwind palette token (e.g. `blue`) registered in
+// `src/shared/uiColors.ts` as a Nuxt UI theme color, so it passes straight to a `<UBadge :color>`.
+// Dots read the `--ui-<token>` variable. Unknown or missing tokens fall back to neutral.
 
 import { TAILWIND_PALETTE_COLORS } from '@shared/uiColors'
 

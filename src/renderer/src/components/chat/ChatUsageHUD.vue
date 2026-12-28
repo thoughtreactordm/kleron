@@ -1,13 +1,11 @@
 <template>
-  <!-- Responsive by container width, not viewport: the chat column can be narrow
-       on a wide screen. As it thins, detail drops out of the row (widest-first:
-       replay, cache, cost, tokens, turns) into the info popover, the bars
-       shrink, and below @md only labels and percentages remain. -->
+  <!-- Responsive by container width, not viewport, since the chat column can be narrow on a wide
+       screen. Detail drops into the info popover widest-first (replay, cache, cost, tokens, turns)
+       as it thins; below @md only labels and percentages remain. -->
   <div
     v-if="hasContent"
-    class="@container flex min-w-0 items-center justify-between gap-3 whitespace-nowrap px-2 pb-1.5 text-xs text-muted font-mono"
+    class="@container flex min-w-0 items-center justify-between gap-3 whitespace-nowrap px-2 pb-1.5 text-xs text-muted tabular-nums"
   >
-    <!-- Left: Session lifetime & turn count -->
     <div
       v-if="sessionLifetime || turnCount"
       class="flex items-center gap-1.5"
@@ -28,9 +26,7 @@
       class="shrink-0"
     />
 
-    <!-- Right: everything else -->
     <div class="flex min-w-0 items-center gap-3">
-      <!-- Token totals -->
       <div
         v-if="tokenSummary"
         class="hidden items-center gap-1.5 text-dimmed @2xl:flex"
@@ -42,7 +38,6 @@
         <span>{{ tokenSummary }}</span>
       </div>
 
-      <!-- Cache token totals -->
       <div
         v-if="cacheSummary"
         class="hidden items-center gap-1.5 text-dimmed @4xl:flex"
@@ -51,7 +46,6 @@
         <span>{{ cacheSummary }}</span>
       </div>
 
-      <!-- Dollar cost, when the stream reports one -->
       <div
         v-if="costSummary"
         class="hidden items-center gap-1.5 text-dimmed @3xl:flex"
@@ -69,8 +63,7 @@
         </div>
       </UTooltip>
 
-      <!-- Context window bar and compaction count; details in the popover
-           (spec-chat-compaction CC3, §6.1) -->
+      <!-- Context window bar and compaction count; details are in the popover. -->
       <UPopover
         v-if="contextPct !== null || compactionCount > 0"
         v-model:open="contextOpen"
@@ -81,7 +74,7 @@
           variant="ghost"
           size="xs"
           :aria-label="contextButtonLabel"
-          :ui="{ base: 'px-1 py-0 gap-1.5 font-mono text-xs text-muted' }"
+          :ui="{ base: 'px-1 py-0 gap-1.5 text-xs text-muted tabular-nums' }"
         >
           <template v-if="contextPct !== null">
             <span class="text-dimmed">Ctx.</span>
@@ -100,7 +93,7 @@
             :color="driftReached ? 'warning' : 'neutral'"
             variant="subtle"
             size="xs"
-            class="font-mono"
+            class="tabular-nums"
           />
           <UIcon
             v-if="compaction?.isCompacting"
@@ -118,7 +111,7 @@
               class="flex items-center justify-between gap-3"
             >
               <span class="text-muted">{{ row.label }}</span>
-              <span class="font-mono">{{ row.value }}</span>
+              <span class="tabular-nums">{{ row.value }}</span>
             </div>
             <UAlert
               v-if="driftNudge"
@@ -185,7 +178,7 @@
             color="neutral"
             variant="ghost"
             size="xs"
-            :ui="{ base: 'px-1 py-0 gap-1.5 font-mono text-xs text-muted' }"
+            :ui="{ base: 'px-1 py-0 gap-1.5 text-xs text-muted tabular-nums' }"
           >
             <template v-if="sessionChip">
               <span class="text-dimmed">{{ sessionChip.label }}</span>
@@ -238,13 +231,12 @@
         </template>
       </UPopover>
 
-      <!-- Rate-limit status pill -->
       <div
         v-if="rateLimitPill"
         class="flex items-center gap-1"
       >
         <span
-          class="inline-flex items-center rounded-full px-1.5 py-0.5 type-micro leading-none"
+          class="inline-flex items-center rounded-full px-1.5 py-0.5 text-xs font-medium leading-none"
           :class="rateLimitPill.class"
           >{{ rateLimitPill.label }}</span
         >
@@ -264,7 +256,6 @@
         </div>
       </UTooltip>
 
-      <!-- Replay cost summary (E2) -->
       <div
         v-if="replaySummary"
         class="hidden items-center gap-1.5 text-dimmed @5xl:flex"
@@ -301,7 +292,7 @@
               :class="row.class"
             >
               <span :class="row.class ? '' : 'text-muted'">{{ row.label }}</span>
-              <span class="font-mono">{{ row.value }}</span>
+              <span class="tabular-nums">{{ row.value }}</span>
             </div>
           </div>
         </template>
@@ -341,10 +332,9 @@ import {
 
 const props = defineProps<{
   /**
-   * The conversation this HUD reports on. Each chat panel passes its own bound
-   * conversation so N mounted panels each show their OWN session lifetime,
-   * tokens, cost and context bar — reading the store's focused projections
-   * instead made every HUD mirror whichever thread happened to have focus.
+   * The conversation this HUD reports on. Each chat panel passes its own, so mounted panels each
+   * show their own lifetime, tokens, cost and context; reading the store's focused projections
+   * made every HUD mirror the focused thread.
    */
   conversationId?: string | null
 }>()
@@ -413,7 +403,7 @@ const cacheSummary = computed<string | null>(() => {
 const costSummary = computed<string | null>(() => {
   const rawCost = positive(snapshot.value?.costUsd)
   if (rawCost == null) return null
-  // F14: subtract replay cost so context reconstruction dollars are not shown twice
+  // Subtract replay cost so context reconstruction dollars are not shown twice.
   const replay = replayCost.value?.costUsd ?? 0
   const cost = Math.max(0, rawCost - replay)
   if (cost <= 0) return null
@@ -454,8 +444,6 @@ const contextTextColor = computed(() => {
   if (pct < 75) return 'text-warning'
   return 'text-error'
 })
-
-// ── Compaction (spec-chat-compaction CC3) ──────────────────────────────────
 
 const compaction = computed(() => usageStore.compactionFor(conversationId.value))
 const compactionCount = computed(() => compaction.value?.count ?? 0)
@@ -513,8 +501,6 @@ const contextRows = computed(() => {
   return rows
 })
 
-// ── Manual compaction (spec-chat-compaction CC4, §6.1) ─────────────────────
-
 const { compactConversation } = useChatSend()
 const contextOpen = ref(false)
 const compactFocus = ref('')
@@ -529,8 +515,6 @@ const compactBlocked = computed<string | null>(() => {
   if (chatStore.isStreamingFor(id)) return 'Compact once this turn ends.'
   return null
 })
-
-// ── Distill to Wiki (spec-chat-compaction CC8, §6.1) ───────────────────────
 
 const { wikiAvailable, distillToWiki } = useChatDistill()
 
@@ -567,7 +551,7 @@ const contextButtonLabel = computed(() => {
 const turnCount = computed(() => {
   const total = snapshot.value?.turnCount
   if (total == null) return null
-  // F14: exclude replayed turns so retry reconstruction does not inflate turn count
+  // Exclude replayed turns so retry reconstruction does not inflate the turn count.
   const replayTurns = replayCost.value?.turnCount ?? 0
   const net = total - replayTurns
   return net > 0 ? net : null
@@ -587,8 +571,6 @@ const sessionLifetime = computed<string | null>(() => {
   return `${sec}s`
 })
 
-// ── Provider plan usage ────────────────────────────────────────────────────
-
 const showProviderUsage = computed(() => settingsStore.get('chat.hud.providerUsage') as boolean)
 
 const brand = computed(() =>
@@ -598,10 +580,9 @@ const brand = computed(() =>
 const brandLabel = computed(() => (brand.value ? agentBrandLabel(brand.value) : 'Provider'))
 
 /**
- * Account-level snapshot from main's poller, once the brand has been used.
- * `providerFor` fires one IPC request the first time a brand is asked for; the
- * guard set is non-reactive and the result lands in reactive state, so this
- * computed settles after one round trip and never loops.
+ * Account-level snapshot from main's poller. `providerFor` fires one IPC request the first time a
+ * brand is asked for; its guard set is non-reactive and the result lands in reactive state, so
+ * this computed settles after one round trip and never loops.
  */
 const provider = computed(() =>
   showProviderUsage.value ? usageStore.providerFor(brand.value) : null

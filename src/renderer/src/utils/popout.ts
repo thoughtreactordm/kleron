@@ -1,10 +1,7 @@
 /**
- * Pop-out window helpers (renderer).
- *
- * A pop-out renderer is booted with `?popout=<panelId>` in its URL (see
- * `main.ts`), mounting `PopoutShell` around a single panel instead of the full
- * app. These read that marker so shared UI (the command palette) can adapt its
- * behaviour to a windowed single panel.
+ * Pop-out window helpers. A pop-out renderer boots with ?popout=<panelId> in its URL (set in
+ * main.ts) and mounts PopoutShell around one panel. These read that marker so shared UI, like the
+ * command palette, can adapt.
  */
 
 import { panelKind } from '@shared/panelId'

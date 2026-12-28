@@ -1,7 +1,6 @@
-// modeSteer.ts — the experience-mode steer every brand's system prompt carries
-// (WS24-4, spec § 4.4). Before a mode is picked it teaches the agent to help
-// the user choose one; after, it names the features the mode (or the user)
-// switched off so the agent doesn't suggest them.
+// The experience-mode steer every brand's system prompt carries. Before a mode is picked it
+// teaches the agent to help the user choose one; after, it names the features the mode (or the
+// user) switched off so the agent doesn't suggest them.
 
 import {
   EXPERIENCE_MODE_COPY,
@@ -13,6 +12,8 @@ import {
 import { settingsService } from '../services/SettingsService'
 import { squadSessionSteer } from '../familiar/squad/squadThreads'
 import { currentDelegatorSteer } from '../services/delegate/sessionDelegatorSteer'
+import { getWorkspaceSteer, workspaceOfLiveRoot } from '../services/projectState'
+import { isIsolationWorktree } from '../util/resolveCwd'
 
 /**
  * Labels of the switched-off features: tiered booleans that are on by default
@@ -59,12 +60,11 @@ export function experienceModeSteer(
 }
 
 /**
- * Set when a chat runs in a Kleron isolation worktree (WS24-13): its edits land
- * in the project only when the user applies them, so the agent must not claim
- * they're already there.
+ * Set when a chat runs in a Kleron isolation worktree: its edits land in the project only when the
+ * user applies them, so the agent must not claim they're already there.
  */
 export function worktreeIsolationSteer(cwd: string | undefined): string | null {
-  if (!cwd || !/[\\/]\.claude[\\/]worktrees[\\/]/.test(cwd)) return null
+  if (!isIsolationWorktree(cwd)) return null
   return (
     "You are working in an isolated git worktree, not in the user's project checkout. Your " +
     'changes stay here until the user reviews them and chooses Apply in Kleron, which stages ' +
@@ -92,28 +92,44 @@ export function currentExperienceModeSteer(cwd?: string): string | null {
 /**
  * Standing workspace-confinement guidance for ACP sessions where a rejected
  * permission ask ends the turn without carrying the policy reason back to
- * the agent.
+ * the agent. `roots` are the folders Kleron enforces for this session.
  */
-export const WORKSPACE_BOUNDARY_STEER =
-  'Workspace boundary: Kleron confines file reads, edits, and shell commands to the active workspace. ' +
-  'If you need a file outside the workspace, do not call a file tool on it — tell the user the exact path ' +
-  'and suggest pinning it in chat or copying it into the workspace.'
+export function workspaceBoundarySteer(roots: readonly string[]): string {
+  const scope =
+    roots.length > 1
+      ? 'these workspace folders, and all of them are in bounds:\n' +
+        `${roots.map((root) => `- ${root}`).join('\n')}\n`
+      : 'the active workspace. '
+  return (
+    `Workspace boundary: Kleron confines file reads, edits, and shell commands to ${scope}` +
+    'If you need a file outside the workspace, do not call a file tool on it — tell the user the exact path ' +
+    'and suggest pinning it in chat or copying it into the workspace.'
+  )
+}
 
 /**
- * What a session's system prompt carries from Kleron's own state: the mode
- * steer above, plus the squad's for a Hub chat (a Familiar's thread, or a Hub
- * chat that can pass messages to the squad; spec-familiar-squad §7).
+ * What a session's system prompt carries from Kleron's own state: the mode steer above, plus the
+ * squad's for a Hub chat (a Familiar's thread, or a Hub chat that can pass messages to the squad).
  */
 export function sessionSteer(
   cwd?: string,
   conversationId?: string,
-  opts?: { projectRoot?: string; includeDelegator?: boolean; workspaceBoundary?: boolean }
+  opts?: {
+    projectRoot?: string
+    includeDelegator?: boolean
+    /** The folders the session may work in, its cwd first; more than one adds the workspace steer. */
+    workspaceRoots?: readonly string[]
+    /** Kleron enforces `workspaceRoots` on every tool call (ACP), so say so. */
+    workspaceBoundary?: boolean
+  }
 ): string | null {
+  const roots = opts?.workspaceRoots
   return (
     [
       currentExperienceModeSteer(cwd),
+      roots && roots.length > 1 ? getWorkspaceSteer(workspaceOfLiveRoot(roots[0])) : null,
       opts?.includeDelegator ? currentDelegatorSteer({ cwd, projectRoot: opts.projectRoot }) : null,
-      opts?.workspaceBoundary ? WORKSPACE_BOUNDARY_STEER : null,
+      roots && opts?.workspaceBoundary ? workspaceBoundarySteer(roots) : null,
       squadSessionSteer(conversationId)
     ]
       .filter(Boolean)

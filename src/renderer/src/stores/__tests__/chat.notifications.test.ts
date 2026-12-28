@@ -4,8 +4,8 @@ import { useChatStore } from '../chat'
 import { useSettingsStore } from '../settings'
 import { initStdoutParser, destroyStdoutParser } from '../../utils/stdoutParser'
 
-// WS34-3: chat events hand notify requests to main, which applies the focus
-// gate. The renderer raises them for the owning conversation, once per event.
+// Chat events hand notify requests to main, which applies the focus gate. The renderer raises them
+// for the owning conversation, once per event.
 
 describe('chat notifications', () => {
   let h: ApiMock

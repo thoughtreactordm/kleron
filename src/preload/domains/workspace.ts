@@ -12,9 +12,9 @@ import type { ActiveRepo } from '@shared/workspace'
 
 export const workspaceApi = {
   getStartupProject: () => invokeIpc('project:getStartupProject'),
-  /** A space folder's own app icon as a data URL, or null (WS35). */
+  /** A space folder's own app icon as a data URL, or null. */
   projectSpaceIcon: (dir: string) => invokeIpc('project:spaceIcon', dir),
-  // Space registry (WS35-1): typed, never raw storeGet/storeSet.
+  // Space registry: typed, never raw storeGet/storeSet.
   spacesList: () => invokeIpc('spaces:list'),
   setSpacesStatus: (reports: SpaceStatusReport[]): void => sendIpc('spaces:set-status', reports),
   spacesUpsert: (input: SpaceUpsert) => invokeIpc('spaces:upsert', input),
@@ -25,16 +25,16 @@ export const workspaceApi = {
   spacesRename: (id: string, name: string) => invokeIpc('spaces:rename', id, name),
   spacesRemove: (id: string) => invokeIpc('spaces:remove', id),
   spacesReveal: (id: string) => invokeIpc('spaces:reveal', id),
-  // Hub dispatch (WS35-24): main asks the window to start a chat in a space.
+  // Hub dispatch: main asks the window to start a chat in a space.
   onHubDispatch: (callback: (request: HubDispatchRequest) => void): (() => void) =>
     onIpc('hub:dispatch', callback),
-  // A squad Hub job (WS37-26): its chat is made in the Hub, answered on hub:dispatch-reply.
+  // A squad Hub job: its chat is made in the Hub, answered on hub:dispatch-reply.
   onHubJobDispatch: (callback: (request: HubJobDispatchRequest) => void): (() => void) =>
     onIpc('hub:dispatch-hub', callback),
   hubDispatchReply: (reply: HubDispatchReply): void => sendIpc('hub:dispatch-reply', reply),
   hubDispatchStatus: (chatId: string) => invokeIpc('hub:dispatch-status', chatId),
   onSpacesChanged: (callback: () => void): (() => void) => onIpc('spaces:changed', callback),
-  // Live spaces in main (WS35-9): open, show, hide, suspend, close.
+  // Live spaces in main: open, show, hide, suspend, close.
   spaceList: () => invokeIpc('space:list'),
   spaceOpen: (input: SpaceOpenInput) => invokeIpc('space:open', input),
   spaceShow: (id: string) => invokeIpc('space:show', id),
@@ -56,7 +56,7 @@ export const workspaceApi = {
   onProjectReopen: (callback: (path: string) => void): (() => void) =>
     onIpc('project:reopen', callback),
 
-  // Workspace registry (WS19-8) — the active workspace and multi-folder mutation.
+  // Workspace registry: the active workspace and multi-folder mutation.
   workspaceGet: () => invokeIpc('workspace:get'),
   workspaceAddFolder: (folderPath: string) => invokeIpc('workspace:addFolder', folderPath),
   workspaceRemoveFolder: (folderId: string) => invokeIpc('workspace:removeFolder', folderId),

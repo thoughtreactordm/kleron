@@ -9,8 +9,8 @@ function toPosix(p: string): string {
 }
 
 /**
- * Translate between absolute paths and the navigator's `{ rootId, relPath }`
- * refs (spec D10), and pin folders from anywhere in the UI.
+ * Translate between absolute paths and the navigator's `{ rootId, relPath }` refs, and pin folders
+ * from anywhere in the UI.
  */
 export function useProsePins(): {
   refFor: (absPath: string) => ProseRef | null
@@ -42,7 +42,7 @@ export function useProsePins(): {
     return ref.relPath ? `${root}/${ref.relPath}` : root
   }
 
-  /** True when `absPath` is a pinned folder or lies inside one (spec D14). */
+  /** True when `absPath` is a pinned folder or lies inside one. */
   function inPin(absPath: string): boolean {
     const path = toPosix(absPath)
     return proseStore.pins.some((pin) => {

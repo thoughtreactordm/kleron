@@ -1,17 +1,6 @@
-// =============================================================================
-// widgetPaths — filesystem confinement for external widgets.
-// =============================================================================
-// Every path a widget can reach — its served bytes and its `fs.widget` data jail
-// — resolves through here. Ids arrive from the URL host / iframe messages and
-// are therefore untrusted: they are validated against WIDGET_ID_PATTERN and
-// every resolved path is re-checked to sit inside the intended root, mirroring
-// ArtifactStoreService's confinement (`path.resolve` + prefix check).
-//
-// A project-local widget (W4) is served from its repo folder, which the
-// registry holds, and its `fs.widget` jail lives in `<userData>/widget-data/`:
-// a widget never writes into the repo, and nothing outside the hashed folder
-// is ever served.
-// =============================================================================
+// Every path a widget reaches, including its `fs.widget` data jail, resolves here. Ids are
+// untrusted: validated against WIDGET_ID_PATTERN, and each path re-checked to sit inside its root.
+// Project widgets write data to `<userData>/widget-data/`, never the repo.
 
 import { app } from 'electron'
 import * as path from 'path'
@@ -24,7 +13,6 @@ export function widgetsRoot(): string {
   return path.join(app.getPath('home'), '.kleron', 'widgets')
 }
 
-/** True for a syntactically valid, non-traversing widget id. */
 export function isValidWidgetId(id: unknown): id is string {
   return typeof id === 'string' && WIDGET_ID_PATTERN.test(id)
 }
@@ -73,7 +61,6 @@ export function resolveWidgetBackendEntry(id: string, rel: string): string | nul
   return resolveWidgetAsset(id, rel)
 }
 
-/** Where `id`'s `fs.widget` jail sits: `root/sub`. */
 function dataJail(id: string): { root: string; sub: string } {
   if (widgetRegistry.devLinkOf(id) || widgetRegistry.projectOf(id)) {
     if (!isValidWidgetId(id)) throw new Error(`Invalid widget id: ${JSON.stringify(id)}`)

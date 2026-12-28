@@ -29,6 +29,7 @@ export type PlanPart = Extract<ChatMessagePart, { type: 'plan' }>
 export type DiffPart = Extract<ChatMessagePart, { type: 'diff-card' }>
 export type ArtifactPart = Extract<ChatMessagePart, { type: 'artifact' }>
 export type ImagePart = Extract<ChatMessagePart, { type: 'image' }>
+export type CompactionPart = Extract<ChatMessagePart, { type: 'compaction-divider' }>
 export type RoundInnerPart = Extract<
   ChatMessagePart,
   { type: 'thinking' | 'tool-use' | 'tool-result' }
@@ -58,6 +59,7 @@ export type Segment =
   | { kind: 'diff'; part: DiffPart }
   | { kind: 'artifact'; part: ArtifactPart }
   | { kind: 'image'; part: ImagePart }
+  | { kind: 'compaction'; part: CompactionPart }
   | DiffSliceSegment
   | {
       kind: 'round'
@@ -87,10 +89,9 @@ export interface UseMessageSegmentsReturn {
   roundSummary: (parts: RoundInnerPart[]) => string
 }
 
-// Both caches key on the raw part, so an entry survives the streaming proxy →
-// frozen-object swap at turn end (WS20-10) and component remounts (chat switch,
-// panel move). Parts are never mutated in place apart from text/thinking
-// appends, which the html entry validates against.
+// Both caches key on the raw part, so an entry survives the streaming proxy to frozen-object swap
+// at turn end and component remounts. Parts are never mutated in place except for text and
+// thinking appends, which the html entry validates against.
 
 /**
  * Rendered markdown per text part, validated against its text and theme.
@@ -117,11 +118,9 @@ const WHOLE_FENCE_OPEN = /^```(?:markdown|md)?\s*\n/i
 const REFERENCE_DEF = /^ {0,3}\[[^\]\n]+\]:/m
 
 /**
- * Where the markdown from `from` on stops being able to change: the end of the
- * line closing the last complete code fence opened at column 0. A column-0
- * fence ends any list or paragraph before it, and the renderer has raw HTML
- * off, so the text either side of that line renders the same apart as
- * together. `from` must itself be such a boundary (or 0).
+ * The end of the line closing the last complete column-0 code fence after `from`. A column-0 fence
+ * ends any list or paragraph before it, and raw HTML is off, so text on either side renders the
+ * same as it would together. `from` must be such a boundary (or 0).
  */
 export function settledMarkdownEnd(text: string, from = 0): number {
   let end = from
@@ -148,9 +147,8 @@ export function settledMarkdownEnd(text: string, from = 0): number {
 }
 
 /**
- * Per-part chunk cache backing `renderedTextChunks`. Keeps settled blocks
- * (prose, tables, code fences, blockquotes) rendered once and keyed stably so
- * Vue never tears down or re-animates completed blocks while the tail grows.
+ * Chunk cache behind `renderedTextChunks`: settled blocks stay rendered once and keyed stably, so
+ * Vue never tears down or re-animates a completed block while the tail grows.
  */
 interface PartChunkState {
   theme: string
@@ -363,10 +361,9 @@ function shareSegment(prev: Segment, next: Segment): Segment {
 }
 
 /**
- * Keep unchanged segments identical across recomputes (WS20 Tier 1.3). Each
- * new part rebuilds the list, but MessageParts' children only re-render when
- * their props change identity, so a long turn's settled rounds, slices and
- * text stay put while only the growing tail updates.
+ * Keeps unchanged segments identical across recomputes. Each new part rebuilds the list, but
+ * MessageParts' children re-render only when their props change identity, so settled rounds,
+ * slices and text stay put while the growing tail updates.
  */
 export function shareSegments(prev: Segment[], next: Segment[]): Segment[] {
   return shareArray(prev, next, shareSegment)
@@ -475,12 +472,9 @@ function collectDelegateAwaits(parts: ChatMessagePart[]): {
 }
 
 /**
- * Reconcile cross-round `tool-use` + `tool-result` pairs inside a single
- * message. Interim assistant text splits rounds, so a `run_command` tool-use
- * can land in round 1 while its completion `tool-result` arrives in round 2;
- * a background-pending placeholder result can also be superseded by a later
- * terminal result. Returns the attributed result per tool-use index (keyed by
- * that use's part index) and the part indices to drop as redundant.
+ * Pairs tool-use and tool-result parts across rounds: interim assistant text can split a
+ * `run_command` call from its result. A pending placeholder result can be superseded by a later
+ * terminal one. Returns the result per tool-use index and the redundant parts to drop.
  */
 function reconcileCrossRoundResults(
   parts: ChatMessagePart[],
@@ -588,20 +582,9 @@ function reconcileCrossRoundResults(
 }
 
 /**
- * Group the message parts into segments suitable for rendering.
- *
- * - `text` / `multiple-choice` parts pass through as their own segments.
- * - Consecutive `thinking` / `tool-use` / `tool-result` parts collapse into
- *   a single `round` segment. Consecutive identical tool-use calls inside a
- *   round are condensed with a `count` for a cleaner badge display.
- *
- * The round segment is what lets the template hide the full reasoning/tool
- * activity behind a single disclosure once the message stops streaming.
- *
- * `thinking` parts only enter a round when `showThinking` (Verbose density).
- * Otherwise they are skipped here — the stored parts are untouched — so a round
- * of nothing but thinking never forms, and downstream summaries and tool cards
- * never see the hidden thoughts.
+ * Groups parts into segments: `text` and `multiple-choice` pass through, and consecutive
+ * `thinking`, `tool-use` and `tool-result` parts collapse into one `round`. Thinking joins a round
+ * only under `showThinking` (Verbose); otherwise it is skipped, so stored parts are untouched.
  */
 export function buildSegments(
   parts: ChatMessagePart[] | undefined,
@@ -614,11 +597,9 @@ export function buildSegments(
     awaitResults.size > 0 ? awaitResults : undefined
   const out: Segment[] = []
   let currentRound: RoundInnerPart[] | null = null
-  // Call ids of tool-uses promoted to diff slices below. Their successful
-  // tool-result ("File created successfully at …") would otherwise land in
-  // the next round as an orphan "Result" row under every edit card — the
-  // slice already shows the outcome. Error results still flow through so a
-  // failed edit is visible.
+  // Call ids of tool-uses promoted to diff slices. Their successful tool-result would otherwise
+  // land as an orphan Result row under each edit card, since the slice already shows the outcome.
+  // Error results still flow through so a failed edit is visible.
   const slicedCallIds = new Set<string>()
   const rejectedSliceCallIds = new Set<string>()
   const resultByCallId = new Map<string, Extract<ChatMessagePart, { type: 'tool-result' }>>()
@@ -675,17 +656,22 @@ export function buildSegments(
       out.push({ kind: 'artifact', part })
       continue
     }
-    // Agent preview screenshots (WS18-3) render inline as their own segment.
-    // User-pasted images take a different path (UserMessage.vue renders those
-    // directly, not via segments), so this only lights up for agent messages.
+    // Agent preview screenshots render inline as their own segment. User-pasted images take a
+    // different path (UserMessage.vue renders those directly, not via segments), so this only
+    // lights up for agent messages.
     if (part.type === 'image') {
       flushRound()
       out.push({ kind: 'image', part })
       continue
     }
-    // Pin previews are a user-only transcript part rendered by UserMessage.vue,
-    // and squad rows (job lines, route cards), Verify's stuck row and the
-    // compaction/handoff system rows (spec-chat-compaction) by ChatMessageItem.vue.
+    if (part.type === 'compaction-divider') {
+      flushRound()
+      out.push({ kind: 'compaction', part })
+      continue
+    }
+    // Pin previews are a user-only transcript part rendered by UserMessage.vue; squad rows (job
+    // lines, route cards), Verify's stuck row and the handoff system row are rendered by
+    // ChatMessageItem.vue.
     if (
       part.type === 'kanban-card' ||
       part.type === 'context-card' ||
@@ -694,21 +680,23 @@ export function buildSegments(
       part.type === 'squad-reaction' ||
       part.type === 'squad-ask-answer' ||
       part.type === 'verify-stuck' ||
-      part.type === 'compaction-divider' ||
-      part.type === 'handoff-link'
+      part.type === 'cut-off' ||
+      part.type === 'handoff-link' ||
+      part.type === 'handoff-divider'
     ) {
       continue
     }
-    // Promote file-edit tool-uses with enough input into inline diff slices
-    // (WS10-7) so each edit lands as a compact card mid-stream — not a chip.
+    // Promote file-edit tool-uses with enough input into inline diff slices so each edit lands as
+    // a compact card mid-stream, not a chip.
     if (part.type === 'tool-use') {
       const files = cachedSliceFiles(part)
       if (files) {
         flushRound()
+        const next = parts[parts[i + 1]?.type === 'compaction-divider' ? i + 2 : i + 1]
         const pairedResult = part.callId
           ? resultByCallId.get(part.callId)
-          : parts[i + 1]?.type === 'tool-result'
-            ? (parts[i + 1] as Extract<ChatMessagePart, { type: 'tool-result' }>)
+          : next?.type === 'tool-result'
+            ? next
             : undefined
         const rejected = isPermissionDenialResult(pairedResult)
         out.push({
@@ -735,10 +723,9 @@ export function buildSegments(
     if (!currentRound) currentRound = []
     if (part.type === 'tool-use') {
       const prev = currentRound[currentRound.length - 1]
-      // Never collapse file-edit chips (path present) — each edit is distinct.
-      // Nor subagent spawns: three parallel `Agent` calls are three cards,
-      // each keyed to its own callId, not one "Agent ×3" chip that can only
-      // ever correlate the first child (observed live 2026-09-22).
+      // Never collapse file-edit chips (path present), since each edit is distinct. Nor subagent
+      // spawns: each parallel `Agent` call keeps its own card keyed by callId, because one
+      // collapsed chip could only correlate the first child.
       const pairedResult = pairedByUseIndex.get(i)
       const sameTool =
         !pairedResult &&
@@ -763,10 +750,8 @@ export function buildSegments(
 }
 
 /**
- * Derive renderable segments and streaming-progress signals from a chat
- * message's raw `parts` list. Extracted verbatim from ChatMessageItem.vue —
- * grouping, markdown caching, round collapse, rotation tick, and progress
- * classification are unchanged.
+ * Derives renderable segments and streaming-progress signals from a chat message's raw `parts`
+ * list.
  */
 export function useMessageSegments(msg: Ref<ChatMessage>): UseMessageSegmentsReturn {
   // Thoughts render only in Verbose. Reading the setting here makes a verbosity
@@ -779,17 +764,9 @@ export function useMessageSegments(msg: Ref<ChatMessage>): UseMessageSegmentsRet
   )
 
   /**
-   * Rendered markdown HTML per text part, served from `htmlCache` (below). On
-   * each recompute only a part whose text actually changed — the streaming
-   * tail — re-runs markdown-it + Shiki; completed parts keep their HTML.
-   * Streaming is therefore O(1) per flush rather than O(text parts).
-   *
-   * `themeEpoch` is read as a reactive dependency: every theme publish (after
-   * `syncMarkdownTheme` re-registers, even under an unchanged theme name)
-   * forces a recompute, and the per-entry theme check invalidates stale HTML so
-   * cached code blocks re-highlight under the new palette. `grammarEpoch` joins the
-   * key the same way, so a fence drawn plain while its grammar loaded
-   * re-highlights once it lands.
+   * Markdown HTML per text part, served from `htmlCache`: only a part whose text changed re-runs
+   * markdown-it and Shiki. `themeEpoch` and `grammarEpoch` are read as dependencies, so a theme
+   * publish or a newly loaded grammar re-highlights cached code.
    */
   const renderedTextHtml = computed(() => {
     const theme = `${themeEpoch.value}#${grammarEpoch.value}`
@@ -805,7 +782,7 @@ export function useMessageSegments(msg: Ref<ChatMessage>): UseMessageSegmentsRet
       if (cached && cached.text === text && cached.theme === theme && (streaming || cached.exact)) {
         html = cached.html
       } else if (streaming && !WHOLE_FENCE_OPEN.test(text.trim())) {
-        // The streaming tail (WS48-6): closed fences render once, not per flush.
+        // The streaming tail: closed fences render once, not per flush.
         html = renderStreamingText(key, text, theme)
         const settledLength = settledCache.get(key)?.text.length ?? 0
         htmlCache.set(key, {
@@ -844,10 +821,9 @@ export function useMessageSegments(msg: Ref<ChatMessage>): UseMessageSegmentsRet
   })
 
   /**
-   * Shown when no part is visible: the stored content (a tool-only turn keeps
-   * its tool-calls note there), else, once finished, the no-output note for a
-   * turn that only thought. That note is display-only: written into `content`
-   * it would be replayed to the agent as a lost reply.
+   * Shown when no part is visible: the stored content, else, once finished, the no-output note.
+   * That note is display-only: written into `content` it would be replayed to the agent as a lost
+   * reply.
    */
   const fallbackContentHtml = computed(() => {
     if (msg.value.content) return renderMarkdown(msg.value.content)
@@ -858,10 +834,9 @@ export function useMessageSegments(msg: Ref<ChatMessage>): UseMessageSegmentsRet
   })
 
   /**
-   * Rounds collapse once the message finishes streaming AND the message has at
-   * least one text part (i.e. we have a final response to show). Messages that
-   * are pure reasoning/tool activity with no text response stay expanded so
-   * they don't vanish into an opaque collapsed blob.
+   * Rounds collapse once the message finishes streaming and has at least one text part, the final
+   * response to show. Pure reasoning or tool activity with no text stays expanded so it doesn't
+   * vanish into an opaque collapsed blob.
    */
   const isRoundCollapsed = computed(() => {
     if (msg.value.streaming) return false

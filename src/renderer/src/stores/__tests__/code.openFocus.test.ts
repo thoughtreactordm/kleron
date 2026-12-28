@@ -3,14 +3,8 @@ import type { EditorView } from '@codemirror/view'
 import { setupHarness } from './_harness'
 import { useCodeStore } from '../code'
 
-// ---------------------------------------------------------------------------
-// Opening a file with `focus: true` — the command-palette path.
-//
-// The store cannot focus a view that has not mounted yet, so the intent is
-// parked on the tab as `pendingFocus` and consumed by CodeTab on mount. That
-// hand-off is pure store logic and runs in Node; what it drives (a real
-// `EditorView` taking DOM focus) does not, so the view is stubbed.
-// ---------------------------------------------------------------------------
+// The store cannot focus an unmounted view, so focus intent is parked on the tab as `pendingFocus`
+// and consumed by CodeTab on mount. Node runs the hand-off, so the EditorView is stubbed.
 
 function stubView(): { view: EditorView; focus: ReturnType<typeof vi.fn> } {
   const focus = vi.fn()

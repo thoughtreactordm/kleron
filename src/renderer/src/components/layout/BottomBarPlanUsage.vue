@@ -52,11 +52,9 @@
 </template>
 
 <script setup lang="ts">
-// Always-visible plan usage on the bottom bar, so limits are visible outside a
-// chat: session + weekly percent for plans (Claude, Codex, Antigravity), the
-// monthly allotment for Kiro, and the credit balance or key limit for API-key
-// services (OpenRouter, Vercel AI Gateway). Owns the background poll: while
-// mounted and enabled, main keeps these brands' pollers awake.
+// Plan usage on the bottom bar: session and weekly percent for plans, the monthly allotment for
+// Kiro, and the credit balance or key limit for API-key services. While mounted and enabled it
+// owns the background poll, keeping main's pollers awake.
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import type { AgentBrand } from '@shared/adapters/types'
 import {
@@ -92,11 +90,9 @@ onMounted(() => {
 const enabled = computed(() => settingsStore.get('chat.hud.bottomBarUsage') as boolean)
 
 /**
- * Brands to keep polling: set up on this machine (CLI installed, key present).
- * Signed-out brands stay in so a sign-in elsewhere shows up; their fetch is a
- * local credential read. Waits for the CLI probe, since until it lands an
- * uninstalled CLI reads as installed. Main paces each fetcher (Kiro's CLI runs
- * at most every few hours).
+ * Brands set up here (CLI installed, key present). Signed-out brands stay in so a sign-in
+ * elsewhere shows up. Waits for the CLI probe, since an uninstalled CLI reads as installed until
+ * then. Main paces each fetcher (Kiro's CLI runs at most every few hours).
  */
 const pollBrands = computed<AgentBrand[]>(() => {
   if (!enabled.value || !capStore.hydrated) return []
@@ -123,7 +119,6 @@ onUnmounted(() => {
   void window.api.usageSetBackground([]).catch(swallowTransient(undefined, 'usage background stop'))
 })
 
-/** One figure on the chip: a window's percent, or a credit balance. */
 interface HeadlineItem {
   id: string
   /** Short muted prefix (`5h`, `7d`); null for a credit balance. */
@@ -206,10 +201,9 @@ const chips = computed<UsageChip[]>(() =>
   })
 )
 
-// Once a window's reset time passes, the cached figures are stale: ask for
-// fresh ones once per snapshot so the next reset time comes in (as the HUD does).
-// The source is a string so it fires only when the set changes: a provider that
-// keeps reporting a past reset (Antigravity) must not refresh on every tick.
+// Past a window's reset time the cached figures are stale, so ask for fresh ones once per
+// snapshot. The string source fires only when the set changes: Antigravity keeps reporting a past
+// reset and must not refresh every tick.
 const refreshedFor = new Map<AgentBrand, number>()
 watch(
   () =>

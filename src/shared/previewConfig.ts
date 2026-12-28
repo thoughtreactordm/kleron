@@ -1,5 +1,5 @@
 export interface PreviewBuildConfig {
-  /** Stable id, so renaming the active config keeps it active (WS45-5 PV3). */
+  /** Stable id, so renaming the active config keeps it active. */
   id: string
   name: string
   command: string
@@ -23,10 +23,9 @@ export interface ResolvedPreviewConfig extends ProjectPreviewConfig {
 export const DEFAULT_PREVIEW_CONFIG_ID = 'dev-server'
 
 /**
- * A saved per-folder file in either shape, normalized: configs from before WS45-5 get an
- * id, and their name-keyed `activeConfig` maps to the matching config's id. `migrated` says
- * the file should be written back, so the new ids stay stable across reads. Null when the
- * file holds no configs.
+ * Normalizes a saved per-folder file of either shape. Configs from before the change get an id,
+ * and the name-keyed `activeConfig` maps to the matching config's id. `migrated` means the file
+ * should be written back so ids stay stable. Null when there are no configs.
  */
 export function normalizePreviewConfig(
   raw: unknown,
@@ -52,10 +51,10 @@ export function normalizePreviewConfig(
   return { config: { configs, activeId }, migrated }
 }
 
-/** Keys whose values the env editor masks by default (PV6). */
+/** Keys whose values the env editor masks by default. */
 export const SECRET_ENV_KEY = /KEY|TOKEN|SECRET|PASSWORD|PASS/
 
-/** An env record without blank keys, as saved (PV6). */
+/** An env record without blank keys, as saved. */
 export function cleanEnv(rows: { key: string; value: string }[]): Record<string, string> {
   const env: Record<string, string> = {}
   for (const { key, value } of rows) {

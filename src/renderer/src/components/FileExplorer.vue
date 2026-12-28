@@ -1,8 +1,7 @@
 <template>
   <div class="flex flex-col h-full overflow-hidden">
-    <!-- Files | Search (WS29-12), then the workspace tools. The tools never
-         shrink; below 20rem of panel width they fold into one menu so the
-         tabs keep their labels. -->
+    <!-- Files | Search, then the workspace tools. The tools never shrink; below 20rem of panel width
+         they fold into one menu so the tabs keep their labels. -->
     <div
       v-if="store.currentProject"
       class="@container/explorer-bar px-2 border-b border-default shrink-0 flex items-center gap-1"
@@ -33,7 +32,7 @@
       </UDropdownMenu>
 
       <div class="ml-auto shrink-0 hidden @xs/explorer-bar:flex items-center gap-0.5">
-        <!-- Single folder: no root headers, so the root tools sit here (WS29-6). -->
+        <!-- Single folder: no root headers, so the root tools sit here. -->
         <template v-if="soleRoot && explorerTab === 'files'">
           <UTooltip
             v-for="tool in ROOT_TOOLS"
@@ -107,9 +106,8 @@
 
       <div class="flex-1 min-h-0 overflow-y-auto pb-4">
         <div class="min-h-full flex flex-col">
-          <!-- One section per workspace root — folders plus the active worktree
-               when one is selected (WS19-13). With a single root FileTreeRoot
-               renders no section header — the tree is flat, as it has always been. -->
+          <!-- One section per workspace root: folders plus the active worktree when one is selected.
+               With a single root, FileTreeRoot renders no section header, so the tree stays flat. -->
           <FileTreeRoot
             v-for="folder in displayRoots"
             :key="folder.id"

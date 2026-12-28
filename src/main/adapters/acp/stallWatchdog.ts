@@ -1,19 +1,7 @@
 /**
- * Decide what to do when a turn stops making progress.
- *
- * Two regimes:
- *
- * - **pending**: something in flight is asserting liveness (a running tool, a
- *   generation under way). A long wait there is slow work, not a dead loop, so
- *   it is never nudged; only the pending budget applies.
- * - **idle**: nothing pending and nothing changed. Short budget, then up to
- *   `maxNudges` nudges, then give up.
- *
- * A pure decision over observed facts, so callers can test it without a live
- * stall. Budgets arrive as arguments, never from the environment.
- *
- * Written for Antigravity's Cascade loop (removed in WS40-6), whose turns could
- * go silent mid-task; `AcpChatSession` now uses it for its turn timeout.
+ * A pending step (a running tool or generation) is never nudged, only held to the pending budget.
+ * Idle means nothing pending or changed: a short budget, then up to `maxNudges` nudges, then give
+ * up. Budgets are arguments, never from the environment.
  */
 
 export interface StallObservation {

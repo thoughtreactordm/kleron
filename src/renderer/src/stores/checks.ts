@@ -1,36 +1,37 @@
-// stores/checks.ts — check runs for the run chips and the log tab (WS43-11,
-// spec-spec-to-ship K27). Main pushes every run change; the visible space's
-// newest run per card and in its active repo are read once on a switch.
-// "Run checks" from the palette and opening a run's read-only log tab go
-// through here too, so the chips and the command share them.
+// Main pushes every check-run change. Live logs stream through `checks:log-chunk` only while
+// subscribed, so nothing polls.
 
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
-import { isFailedResult, type CheckRunSummary } from '@shared/checks'
+import {
+  isFailedResult,
+  summarizeRun,
+  type CheckCancelOptions,
+  type CheckLogChunk,
+  type CheckRunDetail,
+  type CheckRunListOptions,
+  type CheckRunStart,
+  type CheckRunSummary
+} from '@shared/checks'
 import { swallowTransient } from '@shared/errorStrategy'
 import { useIpcListener } from '@renderer/composables/useIpcListener'
 import { isShown } from '@renderer/composables/spaceScope'
 import { notifyError } from '@renderer/utils/notifyError'
 import { useAppStore } from './app'
 import { useWorkspaceStore } from './workspace'
-import { useTerminalStore } from './terminal'
 import { useLayoutStore } from './layout'
 
-/** How often an open log tab re-reads a running check's output. */
-const LOG_POLL_MS = 1000
 /** Board edits come in bursts; one re-read after them is enough. */
 const REHYDRATE_DEBOUNCE_MS = 500
+/** Matches SqliteCheckRunStore. */
+const MAX_HISTORY_RUNS = 200
+/** Drag-to-chat needs the detail synchronously, so recent ones are cached. */
+const MAX_CACHED_DETAILS = 30
 
 const cardKey = (pmRoot: string, cardId: string): string => `${pmRoot}\n${cardId}`
 
-/** The folder's last path segment, for a tab title. */
-function folderName(dir: string): string {
-  return (
-    dir
-      .replace(/[\\/]+$/, '')
-      .split(/[\\/]/)
-      .pop() || dir
-  )
+export function isInFlightStatus(status: CheckRunSummary['status']): boolean {
+  return status === 'running' || status === 'queued'
 }
 
 export const useChecksStore = defineStore('checks', () => {
@@ -44,6 +45,13 @@ export const useChecksStore = defineStore('checks', () => {
   const byDir = ref<Record<string, string>>({})
   /** PM roots that have a `checks.json`, as of their last read. */
   const withChecks = ref<Record<string, boolean>>({})
+  const selectedRunId = ref<string | null>(null)
+  /** The visible space's runs, in flight and finished. */
+  const history = ref<CheckRunSummary[]>([])
+  const historyLoading = ref(false)
+  const detailCache = new Map<string, CheckRunDetail>()
+  const pendingRunLoads = new Map<string, Promise<CheckRunSummary | null>>()
+  const missedRunKeys = new Set<string>()
 
   const pmRoot = computed(() => appStore.currentProject?.path ?? null)
   const hasChecks = computed(() => !!pmRoot.value && !!withChecks.value[pmRoot.value])
@@ -53,15 +61,106 @@ export const useChecksStore = defineStore('checks', () => {
     if (!current || current.id === run.id || current.startedAt <= run.startedAt) index[key] = run.id
   }
 
+  function cacheDetail(detail: CheckRunDetail): void {
+    detailCache.delete(detail.run.id)
+    detailCache.set(detail.run.id, detail)
+    while (detailCache.size > MAX_CACHED_DETAILS) {
+      detailCache.delete(detailCache.keys().next().value as string)
+    }
+  }
+
+  function cachedDetail(run: CheckRunSummary): CheckRunDetail | null {
+    const cached = detailCache.get(run.id)
+    if (!cached) return null
+    if (
+      isInFlightStatus(run.status) ||
+      cached.run.status !== run.status ||
+      cached.run.finishedAt !== run.finishedAt
+    ) {
+      return null
+    }
+    return cached
+  }
+
+  function upsertHistory(run: CheckRunSummary): void {
+    if (run.pmRoot !== pmRoot.value) return
+    const idx = history.value.findIndex((r) => r.id === run.id)
+    if (idx !== -1) {
+      history.value[idx] = run
+      return
+    }
+    history.value = [run, ...history.value].slice(0, MAX_HISTORY_RUNS)
+  }
+
   function take(run: CheckRunSummary): void {
+    const prev = runs.value[run.id]
+    if (prev && (prev.status !== run.status || prev.finishedAt !== run.finishedAt)) {
+      detailCache.delete(run.id)
+    }
+    missedRunKeys.delete(`${run.pmRoot}\n${run.id}`)
     runs.value[run.id] = run
     if (run.cardId) newer(byCard.value, cardKey(run.pmRoot, run.cardId), run)
     newer(byDir.value, run.dir, run)
+    upsertHistory(run)
+  }
+
+  function rebuildIndexPointer(
+    index: Record<string, string>,
+    key: string,
+    removedId: string,
+    matches: (run: CheckRunSummary) => boolean
+  ): void {
+    if (index[key] !== removedId) return
+    let best: CheckRunSummary | null = null
+    for (const candidate of Object.values(runs.value)) {
+      if (!matches(candidate)) continue
+      if (!best || candidate.startedAt > best.startedAt) best = candidate
+    }
+    if (best) index[key] = best.id
+    else delete index[key]
+  }
+
+  function forgetRun(targetPmRoot: string, runId: string): void {
+    const existing = runs.value[runId]
+    delete runs.value[runId]
+    detailCache.delete(runId)
+    history.value = history.value.filter((r) => r.id !== runId)
+    if (selectedRunId.value === runId) selectedRunId.value = null
+
+    if (existing?.cardId) {
+      const key = cardKey(existing.pmRoot, existing.cardId)
+      rebuildIndexPointer(
+        byCard.value,
+        key,
+        runId,
+        (r) => r.pmRoot === existing.pmRoot && r.cardId === existing.cardId
+      )
+    }
+    if (existing?.dir) {
+      rebuildIndexPointer(byDir.value, existing.dir, runId, (r) => r.dir === existing.dir)
+    } else {
+      for (const [k, v] of Object.entries(byCard.value)) {
+        if (v === runId && k.startsWith(`${targetPmRoot}\n`)) delete byCard.value[k]
+      }
+      for (const [k, v] of Object.entries(byDir.value)) {
+        if (v === runId) delete byDir.value[k]
+      }
+    }
   }
 
   useIpcListener(window.api.onCheckRunChanged, take)
+  useIpcListener(window.api.onCheckRunDeleted, (payload) => {
+    forgetRun(payload.pmRoot, payload.runId)
+  })
 
-  /** Read the visible space's newest runs and whether it has checks. */
+  type ChunkListener = (payload: CheckLogChunk) => void
+  const chunkListeners = new Map<string, Set<ChunkListener>>()
+  useIpcListener(window.api.onCheckLogChunk, (payload) => {
+    const listeners = chunkListeners.get(payload.runId)
+    if (!listeners) return
+    for (const fn of [...listeners]) fn(payload)
+  })
+
   async function hydrate(): Promise<void> {
     const root = pmRoot.value
     if (!root) return
@@ -74,6 +173,46 @@ export const useChecksStore = defineStore('checks', () => {
     if (snap.dir) take(snap.dir)
   }
 
+  async function loadHistory(opts?: CheckRunListOptions): Promise<CheckRunSummary[]> {
+    const root = pmRoot.value
+    if (!root) {
+      history.value = []
+      return []
+    }
+    historyLoading.value = true
+    try {
+      const list = await window.api.checksList(root, { limit: MAX_HISTORY_RUNS, ...opts })
+      for (const run of list) {
+        runs.value[run.id] = run
+        if (run.cardId) newer(byCard.value, cardKey(run.pmRoot, run.cardId), run)
+        newer(byDir.value, run.dir, run)
+      }
+      if (!opts?.cardId && !opts?.dir && root === pmRoot.value) {
+        history.value = list
+      }
+      return list
+    } catch (error) {
+      swallowTransient(null, 'check run history')(error)
+      return []
+    } finally {
+      historyLoading.value = false
+    }
+  }
+
+  watch(
+    pmRoot,
+    (root, prev) => {
+      if (root !== prev) {
+        history.value = []
+        missedRunKeys.clear()
+        if (selectedRunId.value && runs.value[selectedRunId.value]?.pmRoot !== root) {
+          selectedRunId.value = null
+        }
+      }
+    },
+    { flush: 'sync' }
+  )
+
   watch([pmRoot, () => workspaceStore.activeRepoPath], () => void hydrate(), { immediate: true })
   // checks.json lives in .kleron/, so adding or removing it fires the board's event.
   let rehydrate: ReturnType<typeof setTimeout> | null = null
@@ -81,6 +220,36 @@ export const useChecksStore = defineStore('checks', () => {
     if (!isShown(tag)) return
     if (rehydrate) clearTimeout(rehydrate)
     rehydrate = setTimeout(() => void hydrate(), REHYDRATE_DEBOUNCE_MS)
+  })
+
+  const inFlightRuns = computed<CheckRunSummary[]>(() => {
+    const root = pmRoot.value
+    if (!root) return []
+    const byId = new Map<string, CheckRunSummary>()
+    for (const run of history.value) {
+      if (run.pmRoot === root && isInFlightStatus(run.status)) byId.set(run.id, run)
+    }
+    for (const run of Object.values(runs.value)) {
+      if (run.pmRoot === root && isInFlightStatus(run.status)) byId.set(run.id, run)
+    }
+    return [...byId.values()].sort((a, b) => {
+      if (a.status !== b.status) return a.status === 'running' ? -1 : 1
+      return b.startedAt - a.startedAt
+    })
+  })
+
+  /** Newest first. */
+  const historyRuns = computed<CheckRunSummary[]>(() => {
+    const root = pmRoot.value
+    if (!root) return []
+    const byId = new Map<string, CheckRunSummary>()
+    for (const run of history.value) {
+      if (run.pmRoot === root && !isInFlightStatus(run.status)) byId.set(run.id, run)
+    }
+    for (const run of Object.values(runs.value)) {
+      if (run.pmRoot === root && !isInFlightStatus(run.status)) byId.set(run.id, run)
+    }
+    return [...byId.values()].sort((a, b) => b.startedAt - a.startedAt).slice(0, MAX_HISTORY_RUNS)
   })
 
   /** The newest run for a card in the visible space; null without checks. */
@@ -96,24 +265,24 @@ export const useChecksStore = defineStore('checks', () => {
     return runs.value[byDir.value[dir]] ?? null
   })
 
-  /** Run the visible space's checks in its active repo; resolves when the run settles. */
-  async function runNow(): Promise<CheckRunSummary> {
-    const root = pmRoot.value
+  /** Run checks; defaults to the visible space's active repo. Resolves when the run settles. */
+  async function runNow(start: CheckRunStart = {}): Promise<CheckRunSummary> {
+    const root = start.pmRoot ?? pmRoot.value
     if (!root) throw new Error('Open a project first.')
-    const run = await window.api.checksRun({ pmRoot: root })
+    const run = await window.api.checksRun({ ...start, pmRoot: root })
     take(run)
     return run
   }
 
   /**
    * "Run checks" (the palette and its shortcut): run, then say how it went,
-   * with the log one click away. The chip shows the run meanwhile.
+   * with the Checks panel one click away. The chip shows the run meanwhile.
    */
-  async function runAndReport(): Promise<void> {
+  async function runAndReport(start: CheckRunStart = {}): Promise<void> {
     const toast = useToast()
     let run: CheckRunSummary
     try {
-      run = await runNow()
+      run = await runNow(start)
     } catch (error) {
       notifyError({ title: "Couldn't run the checks", error })
       return
@@ -125,93 +294,157 @@ export const useChecksStore = defineStore('checks', () => {
       description: failed.length ? failed.join(', ') : undefined,
       color: failed.length ? 'error' : 'success',
       icon: failed.length ? 'i-tabler-circle-x' : 'i-tabler-circle-check',
-      actions: [{ label: 'View log', onClick: () => openLog(run) }]
+      actions: [{ label: 'View checks', onClick: () => openRun(run) }]
     })
   }
 
-  /** Open a run's log in a read-only Terminal tab (K27). */
-  function openLog(run: CheckRunSummary): void {
-    const terminalStore = useTerminalStore()
-    terminalStore.openLogTab({
-      title: `Checks · ${folderName(run.dir)}`,
-      cwd: run.dir,
-      pmRoot: run.pmRoot,
-      runId: run.id
-    })
-    useLayoutStore().ensurePanel(terminalStore.activeGroupId ?? 'terminal')
+  function inFlightRunsForConversation(
+    conversationId: string | null,
+    boundCardIds?: ReadonlySet<string>
+  ): CheckRunSummary[] {
+    if (!conversationId && (!boundCardIds || boundCardIds.size === 0)) return []
+    return inFlightRuns.value.filter(
+      (run) =>
+        (conversationId !== null && run.conversationId === conversationId) ||
+        (run.cardId !== null && boundCardIds?.has(run.cardId) === true)
+    )
   }
 
   /**
-   * Feed a log tab: the log so far, then what it gains while the run goes.
-   * The log only grows (`composeRunLog`), so new text is appended; a shorter
-   * read (an output tail that rolled over) redraws it. Returns the stop.
+   * Chat cards and deep links can name a run from before a restart, which `runs` doesn't hold.
    */
-  function followLog(
-    pmRoot: string,
-    runId: string,
-    sink: { write: (text: string) => void; reset: () => void }
-  ): () => void {
-    let written = 0
-    let stopped = false
-    let reading = false
-    let again = false
-    let timer: ReturnType<typeof setTimeout> | null = null
-    const running = (): boolean => runs.value[runId]?.status === 'running'
+  async function ensureRunLoaded(runId: string): Promise<CheckRunSummary | null> {
+    const existing = runs.value[runId]
+    if (existing) return existing
+    const root = pmRoot.value
+    if (!root) return null
+    const key = `${root}\n${runId}`
+    if (missedRunKeys.has(key)) return null
+    const inflight = pendingRunLoads.get(key)
+    if (inflight) return inflight
 
-    async function pull(): Promise<void> {
-      if (reading) {
-        again = true
-        return
-      }
-      reading = true
-      timer = null
-      const text = await window.api
-        .checksLog(pmRoot, runId)
-        .catch(swallowTransient(undefined, 'check run log'))
-      reading = false
-      if (stopped) return
-      if (text === null && written === 0) sink.write('This run is no longer kept.\n')
-      if (typeof text === 'string') {
-        if (text.length < written) {
-          sink.reset()
-          written = 0
+    const load = (async (): Promise<CheckRunSummary | null> => {
+      try {
+        const detail = await getRunDetail(root, runId)
+        if (!detail) {
+          missedRunKeys.add(key)
+          return null
         }
-        if (text.length > written) {
-          sink.write(text.slice(written))
-          written = text.length
-        }
+        const summary = summarizeRun(detail.run)
+        take(summary)
+        return runs.value[runId] ?? summary
+      } catch (error) {
+        swallowTransient(null, 'check run lookup')(error)
+        return null
+      } finally {
+        pendingRunLoads.delete(key)
       }
-      if (again) {
-        again = false
-        void pull()
-      } else if (running()) {
-        timer = setTimeout(() => void pull(), LOG_POLL_MS)
+    })()
+
+    pendingRunLoads.set(key, load)
+    return load
+  }
+
+  function openRun(runOrId: CheckRunSummary | string): void {
+    if (typeof runOrId === 'string') {
+      selectedRunId.value = runOrId
+      if (!runs.value[runOrId]) void ensureRunLoaded(runOrId)
+    } else {
+      take(runOrId)
+      selectedRunId.value = runOrId.id
+    }
+    useLayoutStore().ensurePanel('checks')
+  }
+
+  async function getRunDetail(targetPmRoot: string, runId: string): Promise<CheckRunDetail | null> {
+    const loaded = await window.api.checksGet(targetPmRoot, runId)
+    if (loaded && !isInFlightStatus(loaded.run.status)) cacheDetail(loaded)
+    return loaded
+  }
+
+  async function cancelRun(
+    targetPmRoot: string,
+    runId: string,
+    opts?: CheckCancelOptions
+  ): Promise<boolean> {
+    return window.api.checksCancel(targetPmRoot, runId, opts)
+  }
+
+  async function deleteRun(targetPmRoot: string, runId: string): Promise<boolean> {
+    const deleted = await window.api.checksDelete(targetPmRoot, runId)
+    if (deleted) forgetRun(targetPmRoot, runId)
+    return deleted
+  }
+
+  async function kickBackRun(targetPmRoot: string, runId: string): Promise<boolean> {
+    return window.api.checksKickBack(targetPmRoot, runId)
+  }
+
+  /** Main keeps pushing chunks to this window until `unsubscribe` is called. */
+  async function subscribeLog(
+    targetPmRoot: string,
+    runId: string,
+    checkName: string | undefined,
+    onChunk: (payload: CheckLogChunk) => void
+  ): Promise<{ snapshot: string; unsubscribe: () => void }> {
+    let set = chunkListeners.get(runId)
+    if (!set) {
+      set = new Set()
+      chunkListeners.set(runId, set)
+    }
+    const filtered: ChunkListener = checkName
+      ? (payload) => {
+          if (payload.checkName === checkName) onChunk(payload)
+        }
+      : onChunk
+    set.add(filtered)
+
+    let active = true
+    const unsubscribe = (): void => {
+      if (!active) return
+      active = false
+      const current = chunkListeners.get(runId)
+      if (current) {
+        current.delete(filtered)
+        if (current.size === 0) {
+          chunkListeners.delete(runId)
+          window.api.checksUnsubscribeLog(runId)
+        }
       }
     }
 
-    // A run that settles gets one last read for its final lines.
-    const stopWatch = watch(running, (now) => {
-      if (now) return
-      if (timer) clearTimeout(timer)
-      void pull()
-    })
-    void pull()
-    return () => {
-      stopped = true
-      stopWatch()
-      if (timer) clearTimeout(timer)
+    try {
+      const { snapshot } = await window.api.checksSubscribeLog(targetPmRoot, runId, checkName)
+      return { snapshot, unsubscribe }
+    } catch (error) {
+      unsubscribe()
+      throw error
     }
   }
 
   return {
     runs,
+    history,
+    historyLoading,
+    selectedRunId,
+    pmRoot,
     hasChecks,
+    inFlightRuns,
+    inFlightRunsForConversation,
+    historyRuns,
     cardRun,
     activeRepoRun,
     hydrate,
+    loadHistory,
+    ensureRunLoaded,
+    getRunDetail,
+    cachedDetail,
+    cancelRun,
+    deleteRun,
+    kickBackRun,
+    subscribeLog,
     runNow,
     runAndReport,
-    openLog,
-    followLog
+    openRun
   }
 })

@@ -1,28 +1,11 @@
-// delegateId.ts — parse a brand-qualified delegate id into a runner target.
-//
-// A delegate is addressed as `<brand>:<model>` — e.g. `ollama:qwen3:8b`,
-// `claude:haiku` or `openrouter:anthropic/claude-haiku-5.5`. Only the FIRST colon
-// splits brand from model, so model ids that themselves contain colons (Ollama's
-// `name:tag`, OpenRouter's `:free` variants) or slashes survive intact.
-//
-// This module is PURELY structural: it validates the brand prefix and that a
-// non-empty model remains. Whether that model is actually installed / a valid
-// Claude tier is availability validation — WS7-3's `resolveDelegateModel` owns
-// that. Kept electron-import-free so the harness stays unit-testable (vitest has
-// no electron stub). See [[delegator-design]] (Q1).
+// Splits a `<brand>:<model>` id at the FIRST colon only, so model ids with colons (Ollama's
+// `name:tag`, OpenRouter's `:free`) or slashes survive. Purely structural: availability is
+// `resolveDelegateModel`'s job. Electron-free: vitest has no electron stub.
 
 /**
- * Brands a delegate can run on. The HTTP-agentic ones (`ollama`, `openrouter`,
- * `vercel-gateway`) share the KRA runner; `claude`, `codex` and `cursor` are
- * one-shot CLI runners; `antigravity` is the `agy acp` runner. Kimi joins once
- * its provider is wired.
- *
- * Antigravity runs on any configured `agy acp` sign-in (Google subscription,
- * Gemini API key, or Vertex) while `antigravity.enabled` is on: the Dec 2026
- * Section 6 update permits calling the unmodified Antigravity harness as a
- * subagent over ACP (`docs/provider-terms-audit.md` §2.5). When Antigravity is
- * off — or `api-key` is selected with no key saved — its ids are `excluded`
- * (`setAntigravityDelegateGate`).
+ * Antigravity ids are `excluded` when it is off or api-key is selected with no key saved. The
+ * provider terms (Dec 2026 Section 6) permit calling the unmodified harness as a subagent, on any
+ * configured sign-in (docs/provider-terms-audit.md §2.5).
  */
 export const DELEGATE_BRANDS = [
   'ollama',
@@ -42,12 +25,9 @@ export interface DelegateTarget {
 }
 
 /**
- * A structured, surfaced id failure — the tool turns this into a helpful
- * error. `unavailable` is the one non-structural kind: a well-formed id whose
- * model the brand cannot run right now (not installed, not in the live
- * catalog); its message lists what the brand can run so the caller retries
- * with a real id. `excluded` is a brand Kleron refuses to run as a delegate
- * on purpose; `note` is its short form for a ladder row or route trail.
+ * `unavailable` is the one non-structural kind: a well-formed id the brand cannot run right now,
+ * and its message lists the ids it can run. `excluded` is a brand Kleron refuses to run as a
+ * delegate on purpose. `note` is the short form for a ladder row or route trail.
  */
 export class DelegateIdError extends Error {
   constructor(
@@ -123,13 +103,10 @@ export function parseDelegateId(id: string): DelegateTarget {
 }
 
 /**
- * Precedence + structural validation for a call's delegate model: an explicit
- * per-call id wins, else the configured default, else null. The chosen id is
- * validated via `parseDelegateId` (throws `DelegateIdError` on a
- * malformed/unknown id) and returned in canonical `<brand>:<model>` form, so
- * ladder and roster lookups that compare ids by string match a padded input.
- * Pure — the electron-bound `resolveDelegateModel` reads the configured
- * default from settings and delegates here. See [[delegator-design]] (Q6).
+ * An explicit id wins, else the configured default, else null. `parseDelegateId` validates it
+ * (throws `DelegateIdError` on a bad id), and the canonical `<brand>:<model>` form lets padded
+ * input match ladder and roster lookups. Pure: `resolveDelegateModel` reads the configured
+ * default.
  */
 export function pickDelegateId(explicit?: string, configured?: string): string | null {
   const candidate = explicit?.trim() || configured?.trim() || ''

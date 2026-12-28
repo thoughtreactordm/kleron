@@ -21,7 +21,7 @@ function project(files: Record<string, string>, withPrettier: boolean): string {
   }
   if (withPrettier) {
     fs.mkdirSync(path.join(root, 'node_modules'))
-    fs.symlinkSync(REPO_PRETTIER, path.join(root, 'node_modules', 'prettier'), 'dir')
+    fs.symlinkSync(REPO_PRETTIER, path.join(root, 'node_modules', 'prettier'), 'junction')
   }
   return root
 }

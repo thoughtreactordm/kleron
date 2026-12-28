@@ -17,12 +17,14 @@ export interface TerminalGroup {
   id: string
   panes: TerminalPane[]
   activePaneId: string | null
+  /** Its panel is in a layout that is not on screen; the shells still run. */
+  putAway?: boolean
 }
 
 /**
- * `pending` — a user-created terminal whose PTY has not spawned yet, so its
- *   `cwd` is still retargetable (WS19-14). Spawns on first use, pinning cwd.
- * `running` — PTY is live. `exited` — PTY has exited.
+ * `pending`: a user-created terminal whose PTY has not spawned, so its `cwd` is still
+ * retargetable; it spawns on first use, pinning cwd. `running`: PTY is live. `exited`: PTY has
+ * exited.
  */
 export type TerminalTabStatus = 'pending' | 'running' | 'exited'
 
@@ -56,9 +58,4 @@ export interface TerminalTab {
   manualTitle?: string
   /** Remote-control session URL detected from terminal output. */
   remoteControlUrl?: string
-  /**
-   * A read-only log tab (WS43-11, K27): it shows a check run's log and has no
-   * PTY, so nothing spawns, takes input or gets killed. Always `exited`.
-   */
-  log?: { pmRoot: string; runId: string }
 }

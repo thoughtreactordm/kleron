@@ -64,7 +64,11 @@ import {
   registerDefaultBoardStorageResolver,
   registerReviewCheckoutRelease
 } from './services/KanbanService'
-import { releaseChatAssignmentOnReview } from './services/TaskWorktreeService'
+import {
+  registerBindingInvalidator,
+  releaseChatAssignmentOnReview
+} from './services/TaskWorktreeService'
+import { invalidateBoundTaskCache } from './kleron-tools/conversation'
 import { registerTaskBindingHandlers } from './ipc/taskBindingHandlers'
 import { registerWikiHandlers } from './ipc/wikiHandlers'
 import { registerProseHandlers } from './ipc/proseHandlers'
@@ -211,6 +215,7 @@ registerGateRouteOpener((handler) => kleronMcpService.openGate(handler))
 registerWidgetDelegateSessionOpener((opts) => kleronMcpService.issueWidgetDelegateSession(opts))
 registerDelegateAgentLookup((conversationId) => agentSessionService.getAgent(conversationId))
 registerReviewCheckoutRelease(releaseChatAssignmentOnReview)
+registerBindingInvalidator(invalidateBoundTaskCache)
 registerDefaultBoardStorageResolver(() => settingsService.get('kanban.defaultBoardStorage'))
 
 const fileWatcherService = new FileWatcherService({

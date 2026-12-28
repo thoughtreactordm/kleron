@@ -30,7 +30,7 @@ import {
 } from '@shared/streamEvents'
 import { serializeError } from '@shared/diagnostics'
 import { recordDiagnostic } from '../diagnostics/record'
-import { createMessage, nextMessageSortOrder } from './ChatDatabase'
+import { createMessage } from './ChatDatabase'
 import { chatDbRouter, type ChatDbRouter } from './chatDbRouting'
 
 /** The renderer's draft bucket (`stores/chat/shared.ts`): never a row. */
@@ -39,7 +39,6 @@ const DRAFT_KEY = '__draft__'
 export interface TurnReplyWriterDeps {
   router: Pick<ChatDbRouter, 'projectFor'>
   write: typeof createMessage
-  nextSortOrder: typeof nextMessageSortOrder
 }
 
 export interface TurnReplyWriter {
@@ -124,7 +123,6 @@ export function createTurnReplyWriter(deps: TurnReplyWriterDeps): TurnReplyWrite
         timestamp: row.timestamp,
         terminalId: row.terminalId,
         agentLabel: row.agentLabel,
-        sortOrder: deps.nextSortOrder(projectKey, conversationId),
         parts: row.parts,
         // A renderer may have written the richer bubble already; its row stands.
         onConflict: 'ignore'
@@ -196,6 +194,5 @@ function flatten(parts: ChatMessagePart[]): string {
 
 export const turnReplyWriter = createTurnReplyWriter({
   router: chatDbRouter,
-  write: createMessage,
-  nextSortOrder: nextMessageSortOrder
+  write: createMessage
 })

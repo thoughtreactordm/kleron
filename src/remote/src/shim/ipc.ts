@@ -13,7 +13,7 @@
  * a rejected promise with the gateway's own message.
  */
 import type { IpcRendererLike } from '@shared/ipc/contract'
-import type { RemoteRpcResponse } from '@shared/remote/types'
+import type { RemoteRpcResponse, RemoteScope } from '@shared/remote/types'
 import { REMOTE_SYNC_ANSWERS } from './sync'
 import { RemoteEventStream, RemoteUnpaired } from './events'
 import type { RemoteSessionInfo } from '@shared/remote/types'
@@ -189,8 +189,17 @@ export function createRemoteIpc(config: RemoteIpcConfig): RemoteIpc {
     throw new Error(body.error ?? `${channel} failed`)
   }
 
+  // What the gateway last said this device is paired as. The client reads
+  // `/session` before it builds any UI, so by the time a channel is called this
+  // holds the real scope; `control` until then, which only ever sends more.
+  let scope: RemoteScope = 'control'
+
   return {
-    session: () => fetchRemoteSession(config.baseUrl, config.token, doFetch),
+    session: async () => {
+      const info = await fetchRemoteSession(config.baseUrl, config.token, doFetch)
+      scope = info.device.scope
+      return info
+    },
 
     invoke: (channel, ...args) => {
       // Setting a *fresh* session's mode to the one main has already pinned for
@@ -235,6 +244,19 @@ export function createRemoteIpc(config: RemoteIpcConfig): RemoteIpc {
       // non-escalating modes (`default`/`plan`); neither should mutate desktop
       // settings or pop a toast from the phone. Any escalation (`auto`) or
       // other setting key still goes to the gateway and is refused.
+      // Conversation bookkeeping a watching device has no business writing: the
+      // composer pick it resolved on open, and the session ids and sync
+      // watermark it saw the desk's own turn record. A `control` device still
+      // writes `sessionIds`, because a turn it started is its own to resume.
+      // A patch carrying anything else goes to the gateway either way.
+      if (channel === 'chat:updateConversation') {
+        const input = (args[0] as { input?: Record<string, unknown> } | null)?.input
+        const keys = input ? Object.keys(input) : []
+        const own =
+          keys.length === 1 &&
+          (keys[0] === 'composerSelection' || (keys[0] === 'sessionIds' && scope === 'read'))
+        if (own) return Promise.resolve(undefined)
+      }
       if (
         channel === 'settings:set' &&
         (args[0] === 'chat.lastComposerSelection' ||

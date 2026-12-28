@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-// WS16-25: a project switch during the prune's git work closes that project's
-// chat.db. The prune must neither use the closed handle nor reopen the db.
+// A project switch during the prune's git work closes that project's chat.db. The prune must
+// neither use the closed handle nor reopen the db.
 
 vi.mock('electron', () => ({
   app: { getPath: () => '/tmp', getVersion: () => '0.0.0-test' },
@@ -36,7 +36,7 @@ vi.mock('../projectState', () => ({
 }))
 
 vi.mock('../../git/WorktreeService', () => ({
-  listWorktrees: async (folderPath: string) => {
+  listAllWorktrees: async (folderPath: string) => {
     state.listed.push(folderPath)
     if (state.listError) throw new Error(state.listError)
     return state.liveIds.map((id) => ({ id }))
@@ -80,7 +80,12 @@ vi.mock('../ChatDatabase', async () => {
   }
 })
 
-import { pruneStaleBindings, bindTaskWorktree, listTaskBindings } from '../TaskWorktreeService'
+import {
+  pruneStaleBindings,
+  bindTaskWorktree,
+  handleWorktreeMerged,
+  listTaskBindings
+} from '../TaskWorktreeService'
 import { closeChatDatabase } from '../ChatDatabase'
 
 const A = '/projects/a'
@@ -179,6 +184,19 @@ describe('pruneStaleBindings', () => {
 
     expect(errors).toEqual([])
     expect(diagnostics.records).toEqual([])
+    expect(listTaskBindings(A)).toEqual([])
+  })
+})
+
+describe('handleWorktreeMerged', () => {
+  it('unlinks the card, unless the worktree was kept with work still to merge', async () => {
+    closeChatDatabase(A)
+    bindTaskWorktree(A, { taskId: 'T1', worktreeId: 'wt-1', conversationId: null })
+
+    await handleWorktreeMerged(A, 'wt-1', true)
+    expect(listTaskBindings(A).map((b) => b.taskId)).toEqual(['T1'])
+
+    await handleWorktreeMerged(A, 'wt-1')
     expect(listTaskBindings(A)).toEqual([])
   })
 })

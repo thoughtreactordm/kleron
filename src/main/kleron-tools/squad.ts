@@ -1,13 +1,6 @@
-// squad.ts — the squad's tools (spec-familiar-squad): a job's hand-back
-// (§6.2, R14) and its hand-off card for another domain (R32, R33); a thread
-// starting a job (R25); a Hub chat passing a message to the squad (R12).
-//
-// The hand-back:
-// Merging, posting as you, deleting and spending past the allowance are
-// refused on the job's tool gate (`familiar/squad/handBacks.ts`), which tells
-// the agent to file them here. The ask lands in Needs you and the job carries
-// on (R13). The squad host lives behind `setSquadAsksBackend`, wired by
-// `familiar/squad/squadMain.ts`, so this file stays electron-free.
+// The hand-back: merging, posting as you, deleting and spending past the allowance are refused on
+// the job's tool gate, which tells the agent to file them here. The squad host lives behind
+// `setSquadAsksBackend`, wired by `familiar/squad/squadMain.ts`, so this file stays electron-free.
 
 import { z } from 'zod'
 import {
@@ -33,16 +26,15 @@ import { squadThreadOf } from '../familiar/squad/squadThreads'
 import { defineTool, errMessage, textResult } from './core'
 import { gateSquadDocEdit, gateSquadJob, gateSquadMessage, gateSquadThread } from './gate'
 
-/** The squad host's side of the tool. */
 export interface SquadAsksBackend {
   jobFor(where: { chatId?: string; worktree?: string }): Job | null
   fileAsk(jobId: string, input: JobAskInput): SquadAskRecord
-  /** File multiple asks in one pass with a single `onChange()` (SH8). */
+  /** File multiple asks in one pass with a single `onChange()`. */
   fileAsks?(jobId: string, inputs: readonly JobAskInput[]): SquadAskRecord[]
   /** Dismiss an open ask; throws when it is gone or no longer open. */
   actOnAsk(id: string, action: 'dismiss'): Promise<SquadAskRecord>
   fileHandoff(jobId: string, input: HandoffInput): Promise<HandoffOutcome>
-  /** Propose an approval-gated edit to the Familiar's playbook body or `you.md` (FP5). */
+  /** Propose an approval-gated edit to the Familiar's playbook body or `you.md`. */
   proposeDocEdit(jobId: string, input: DocEditProposalInput): Promise<SquadAskRecord>
 }
 
@@ -227,8 +219,6 @@ export const squadFileCard = defineTool({
   }
 })
 
-// ── Playbook & you.md edit proposals (spec-familiar-polish-2 §7.2, FP5) ─────
-
 const DOC_EDIT_OFF = {
   off: 'The squad is off, so no edit proposal was filed. Mention it in your reply instead.',
   notJob: "This chat is not a squad job or a Familiar's thread, so it cannot propose squad edits."
@@ -338,9 +328,6 @@ export const squadProposeEdit = defineTool({
   }
 })
 
-// ── Threads (R12, R25) ───────────────────────────────────────────────────────
-
-/** The squad host's side of the thread tools. */
 export interface SquadThreadToolsBackend {
   /**
    * Queue a job for the thread's Familiar from what it was asked. `space` is a
@@ -354,7 +341,7 @@ export interface SquadThreadToolsBackend {
   }): Promise<Job>
   /** Deliver a message to the squad through the window; resolves with where it went. */
   deliver(input: { text: string; familiar?: FamiliarId }): Promise<SquadRouteOutcome>
-  /** Propose an approval-gated edit to the thread Familiar's playbook body or `you.md` (FP5). */
+  /** Propose an approval-gated edit to the thread Familiar's playbook body or `you.md`. */
   proposeEdit(input: {
     conversationId: string
     input: DocEditProposalInput

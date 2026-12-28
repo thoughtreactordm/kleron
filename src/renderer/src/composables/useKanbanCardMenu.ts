@@ -23,14 +23,9 @@ import { useKanbanCardActions } from '@renderer/composables/useKanbanCardActions
 import { kanbanPriorityIcon, kanbanStatusMeta } from '@renderer/utils/kanbanMeta'
 
 /**
- * Full card-action model behind the ⋯ popover and the right-click menu.
- *
- * The popover keeps its richer layout (status line, kickoff pickers) and calls
- * these functions; `buildCardMenuItems` turns the same actions into a
- * `UContextMenu` item tree. Pin and delete go through the caller's handlers
- * (normally `useKanbanCardActions`). The Kanban panel creates one instance and
- * provides it under `KANBAN_CARD_MENU`, so a board of cards shares one set of
- * stores and one pair of confirm dialogs (`KanbanCardActionDialogs`).
+ * The popover and right-click menu share these actions; `buildCardMenuItems` turns them into a
+ * `UContextMenu` item tree. Pin and delete use the caller's handlers. The Kanban panel provides
+ * one instance under `KANBAN_CARD_MENU`, so every card shares one pair of confirm dialogs.
  */
 export interface KanbanCardMenuHandlers {
   onEdit: (card: KanbanCard) => void

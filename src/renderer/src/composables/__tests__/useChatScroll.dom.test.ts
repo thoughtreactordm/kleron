@@ -66,7 +66,6 @@ class FakeResizeObserver {
   }
 }
 
-/** Configure mutable layout metrics (`scrollHeight`, `clientHeight`) on an element. */
 function setScrollMetrics(
   el: HTMLElement,
   metrics: { scrollHeight: number; clientHeight: number }
@@ -317,7 +316,6 @@ describe('useChatScroll (WS53-15)', () => {
     setScrollMetrics(scroller, metrics)
     scroller.scrollTop = 0
 
-    // Add a target message node inside the scroller
     const targetEl = document.createElement('div')
     targetEl.dataset.messageId = 'msg-old'
     h.content.value!.appendChild(targetEl)
@@ -336,7 +334,6 @@ describe('useChatScroll (WS53-15)', () => {
       flushRaf()
     }
     expect(targetEl.classList.contains('chat-reveal-highlight')).toBe(true)
-    // Never snapped to bottom
     expect(scroller.scrollTop).toBe(0)
 
     // Subsequent space switch also does not snap back to bottom (stickToBottom is false)

@@ -67,12 +67,10 @@ function sameRun(a: AgentRun, b: AgentRun): boolean {
   return keys.length === Object.keys(a).length && keys.every((k) => a[k] === b[k])
 }
 
-/** Whether two lists hold the same objects in the same order. */
 function sameItems<T>(a: readonly T[], b: readonly T[]): boolean {
   return a.length === b.length && a.every((item, i) => item === b[i])
 }
 
-/** Whether two groups match field for field; list fields compare item by item. */
 function sameGroup(a: ConversationRunGroup, b: ConversationRunGroup): boolean {
   const keys = Object.keys(b) as Array<keyof ConversationRunGroup>
   return (
@@ -85,7 +83,7 @@ function sameGroup(a: ConversationRunGroup, b: ConversationRunGroup): boolean {
   )
 }
 
-/** Fold one conversation's runs (newest first) into its panel row (D2). */
+/** Fold one conversation's runs (newest first) into its panel row. */
 function groupOf(convRuns: AgentRun[]): ConversationRunGroup {
   // Only the conversation's current model can be live, so there is at most one.
   const current = convRuns.find((r) => isActiveRunStatus(r.status)) ?? convRuns[0]
@@ -137,12 +135,9 @@ function groupOf(convRuns: AgentRun[]): ConversationRunGroup {
 }
 
 /**
- * Mutable metrics accumulated from the stream parser feed for a single run,
- * keyed by conversation id. This is the ONE piece of run state agentRuns owns:
- * cost / turns / files-changed / tokens have no home in the chat or worktree
- * stores, so the panel needs its own ledger. Everything else about a run
- * (status, worktree, title) is derived live from those stores — never
- * duplicated here.
+ * Mutable metrics fed by the stream parser, keyed by conversation id: the only run state this
+ * store owns, since cost, turns, files and tokens have no home in the chat or worktree stores.
+ * Status, worktree and title are derived live, never copied here.
  */
 interface RunMetrics extends RunTokens, RunChurn, Omit<RunActivity, 'busySince' | 'waitingSince'> {
   /** Exact model id this run used; part of the run key. */
@@ -161,10 +156,9 @@ interface RunMetrics extends RunTokens, RunChurn, Omit<RunActivity, 'busySince' 
   startedAt: string
   updatedAt: string
   /**
-   * Worktree id / branch carried over from a persisted run, used as a fallback
-   * when no live worktree binding exists for the conversation (e.g. a run
-   * restored on project open whose worktree was never rehydrated). A live
-   * worktree binding always takes precedence in the `runs` join.
+   * Worktree id and branch from a persisted run, a fallback when the conversation has no live
+   * worktree binding (for example a run restored on open whose worktree was never rehydrated). A
+   * live binding always wins in the `runs` join.
    */
   worktreeId?: string
   branch?: string
@@ -176,7 +170,6 @@ interface RunMetrics extends RunTokens, RunChurn, Omit<RunActivity, 'busySince' 
   waitingSinceMs?: number
 }
 
-/** Close the open busy stretch at `ms` into `busyMs`. */
 function closeBusy(m: RunMetrics, ms: number): void {
   if (m.busySinceMs == null) return
   m.busyMs = (m.busyMs ?? 0) + Math.max(0, ms - m.busySinceMs)
@@ -184,18 +177,9 @@ function closeBusy(m: RunMetrics, ms: number): void {
 }
 
 /**
- * Run-centric store backing the Agents panel (Workstream C). A "run" is one
- * agent's work inside one conversation; its identity is the conversation id and
- * its worktree is a *property*, not a separate section (D-PANEL).
- *
- * The store derives the run list by joining three reactive sources:
- *  - its own metrics ledger (cost/turns/files), fed by the parser IPC feed;
- *  - the chat store's per-conversation session status (`getSessionStatus`);
- *  - the worktrees store's `byConversationId` (worktree id + branch).
- *
- * It owns its OWN parser subscriptions rather than piggy-backing on
- * `stdoutParser`, so the run feed is self-contained. Each `onParser*` call
- * registers an independent ipcRenderer listener.
+ * A run is one agent's work inside one conversation, identified by its conversation id, with its
+ * worktree as a property. It joins its own metrics ledger, the chat session status and the
+ * worktrees store, and subscribes to the parser feed independently of stdoutParser.
  */
 export const useAgentRunsStore = defineStore('agentRuns', () => {
   const chatStore = useChatStore()
@@ -204,7 +188,6 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
   /** Per-run metrics ingested from the parser feed, keyed by `convId::model`. */
   const metrics = reactive(new Map<string, RunMetrics>())
 
-  /** Separator joining conversation id + model into a run key. */
   const KEY_SEP = '::'
   function runKey(convId: string, model: string): string {
     return `${convId}${KEY_SEP}${model}`
@@ -215,20 +198,14 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
     return { convId: key.slice(0, i), model: key.slice(i + KEY_SEP.length) }
   }
 
-  /** The conversation's current model, per the chat store's agent activity. */
   function currentModelOf(convId: string): string | undefined {
     return chatStore.agentActivity.get(convId)?.model
   }
 
   /**
-   * Get-or-create the metrics ledger for a (conversation, model) run; stamps
-   * activity time. A model switch produces a new key, so the previous model's
-   * run is frozen and a fresh one accumulates.
-   *
-   * Activity time advances at most once per second, so a burst of streamed
-   * events doesn't hand the live run card a new object on every chunk (WS25-17).
-   * `exact` stamps the precise time regardless: pass it for events that end a
-   * turn, so a finished run's duration is not cut short.
+   * Get-or-create a run's ledger. A model switch makes a new key, so the old run freezes. Activity
+   * time moves at most once a second, so streamed bursts don't rebuild the live card. `exact`
+   * stamps the precise time for turn-ending events, so a finished run's duration isn't cut short.
    */
   function ensureMetrics(
     convId: string,
@@ -264,15 +241,10 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
     return m
   }
 
-  // ── Parser-feed ingestion (own subscriptions; see store doc) ──────────────
-
   /**
-   * Every parser event is a "this agent is/was running" signal — so any event
-   * materializes a run. The owning conversation is resolved through the chat
-   * store's terminal→conversation map, which covers ALL brands: stream
-   * (`stream:{convId}`), one-shot, and ollama terminals (the prior `stream:`-only
-   * check dropped every non-Claude agent). The run's model is the conversation's
-   * current model.
+   * Any parser event means this agent is or was running, so it materializes a run. The
+   * conversation is resolved through the chat store's terminal map, which covers every brand:
+   * stream, one-shot and ollama terminals. The run's model is the conversation's current model.
    */
   function ingestEvent(event: StreamEvent): void {
     // Executor sessions are not Agents-panel conversations.
@@ -309,7 +281,7 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
    */
   const toolTallies = new Map<string, ToolTally>()
 
-  /** Tool counts and the busy clock, from one parser event (WS9-27). */
+  /** Tool counts and the busy clock, from one parser event. */
   function trackActivity(key: string, m: RunMetrics, event: StreamEvent): void {
     let tally = toolTallies.get(key)
     if (!tally) {
@@ -337,10 +309,9 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
   const openWaits = new Map<string, string>()
 
   /**
-   * Time waiting on input follows the chat store's pending permissions, the one
-   * place every approval path (native prompts and Kleron's ask_user) lands, and
-   * whose resolution has no stream event of its own. A wait pauses the busy
-   * clock, so busy plus waiting never exceeds wall time.
+   * Waiting on input follows the chat store's pending permissions, where every approval path lands
+   * (native prompts and Kleron's ask_user). Their resolution has no stream event of its own. A
+   * wait pauses the busy clock, so busy plus waiting never exceeds wall time.
    */
   function trackWaits(ids: ReadonlySet<string>): void {
     const now = Date.now()
@@ -368,11 +339,9 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
     }
   }
 
-  // ── Worktree churn (WS9-28) ───────────────────────────────────────────────
-  //
-  // Lines and files a worktree run changed, read from git on turn end and on
-  // worktree status change, never polled. The ledger is the cache: a merged or
-  // discarded worktree's run keeps its last numbers, and they persist with it.
+  // Lines and files a worktree run changed, read from git on turn end and on worktree status
+  // change, never polled. The ledger is the cache: a merged or discarded worktree's run keeps its
+  // last numbers, and they persist with it.
 
   const churnTimers = new Map<string, ReturnType<typeof setTimeout>>()
 
@@ -448,7 +417,6 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
     m.costUsd = handoff.cost.costUsd
   }
 
-  /** Map the chat store's session status onto the run lifecycle. */
   function statusForConv(convId: string): AgentRunStatus {
     switch (chatStore.getSessionStatus(convId)) {
       case 'streaming':
@@ -468,17 +436,10 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
     }
   }
 
-  // ── Derived run list ──────────────────────────────────────────────────────
-
   /**
-   * All runs, newest activity first. A run is one (conversation, model) pair.
-   * The run set is the union of: every metrics entry (parser-fed runs), the
-   * active run per conversation from the chat store's agent activity (covers
-   * brands with no parser feed, e.g. ollama, and the just-started current model),
-   * and a fallback run for any worktree-owning conversation with no other run
-   * (so a rehydrated worktree still surfaces — its worktree is a property of the
-   * run, never an orphaned section). Only the run matching a conversation's
-   * *current* model can be live; superseded-model runs are always 'done'.
+   * A run is one (conversation, model) pair, newest activity first. It joins the metrics entries,
+   * each conversation's active agent (brands with no parser feed, e.g. ollama) and a fallback run
+   * for a worktree-owning conversation. Only the current model can be live; the rest are 'done'.
    */
   //
   // Structural sharing: every streamed event recomputes this list, so a run whose
@@ -571,17 +532,16 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
   }
 
   /**
-   * One row per conversation (D2), newest activity first. Built from `runs`,
-   * which is already newest first, so each conversation's first run fixes its
-   * position. Shared structurally like `runs`: an unchanged group keeps its
-   * object and an unchanged list keeps its array.
+   * One row per conversation, newest activity first. Built from `runs`, which is already newest
+   * first, so each conversation's first run fixes its position. Shared structurally like `runs`:
+   * an unchanged group keeps its object and an unchanged list keeps its array.
    */
   const conversationGroups = computed<ConversationRunGroup[]>((prev) => {
     const prevById = new Map(prev?.map((g) => [g.conversationId, g]))
     const byConv = new Map<string, AgentRun[]>()
     for (const run of runs.value) {
-      // The ledger spans every live space (WS35-11); the panel shows the shown
-      // space's runs (and the Hub's, which belong to no space).
+      // The ledger spans every live space; the panel shows the shown space's runs, and the Hub's,
+      // which belong to no space.
       const home = chatStore.spaceOfConversation(run.conversationId)
       if (home && home !== shownSpaceId.value) continue
       const list = byConv.get(run.conversationId)
@@ -599,8 +559,8 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
 
   const needsInputIds = computed(() => new Set(chatStore.conversationsNeedingInput))
 
-  // Panel sections (D8). They are disjoint: a conversation waiting on the user
-  // shows only under Needs input, whatever its run status.
+  // Panel sections are disjoint: a conversation waiting on the user shows only under Needs input,
+  // whatever its run status.
   const needsInputGroups = sharedFilter(
     () => conversationGroups.value,
     (g) => needsInputIds.value.has(g.conversationId)
@@ -619,23 +579,19 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
   )
 
   /**
-   * The run owning a conversation, if any — the bridge for sidebar badges (C6).
-   * A conversation may have several runs (one per model used); prefer the live
-   * one, else the most recent (runs are newest-first).
+   * The run owning a conversation, if any, the bridge for sidebar badges. A conversation may have
+   * several runs (one per model used); prefer the live one, else the most recent (runs are
+   * newest-first).
    */
   function byConversationId(convId: string): AgentRun | undefined {
     const forConv = runs.value.filter((r) => r.conversationId === convId)
     return forConv.find((r) => isActiveRunStatus(r.status)) ?? forConv[0]
   }
 
-  // ── Deletion ──────────────────────────────────────────────────────────────
-
   /**
-   * Delete a single run (one conversation + model) from the panel and SQLite.
-   * The conversation and its chat messages are left intact — a run is a record
-   * *about* a conversation, not the conversation. If the deleted run is the
-   * conversation's current agent, its activity entry is forgotten too so the run
-   * doesn't immediately re-derive (the next turn repopulates it).
+   * Delete one run from the panel and SQLite; the conversation and its messages stay. If it is the
+   * conversation's current agent, its activity entry goes too, so it doesn't re-derive at once;
+   * the next turn repopulates it.
    */
   function deleteRun(convId: string, model: string): void {
     metrics.delete(runKey(convId, model))
@@ -654,23 +610,20 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
       )
   }
 
-  /** Delete every run for a conversation — its whole panel row (D2). */
   function deleteConversationRuns(convId: string): void {
     const models = runs.value.filter((r) => r.conversationId === convId).map((r) => r.model)
     for (const model of models) deleteRun(convId, model)
   }
 
-  /** Delete every conversation in the History section, with all its runs. */
   function clearHistory(): void {
     const convIds = historyGroups.value.map((g) => g.conversationId)
     for (const convId of convIds) deleteConversationRuns(convId)
   }
 
   /**
-   * Prune all in-memory run metrics for a conversation. Called when the
-   * conversation itself is deleted (its persisted runs cascade-delete in SQLite
-   * via the FK) so the panel updates live instead of leaving a ghost run until
-   * the next project open.
+   * Prune a conversation's in-memory run metrics when it is deleted. Its persisted runs
+   * cascade-delete in SQLite via the FK; this keeps the panel from showing a ghost run until the
+   * next project open.
    */
   function dropConversation(convId: string): void {
     for (const key of [...metrics.keys()]) {
@@ -682,12 +635,9 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
     openWaits.delete(convId)
   }
 
-  // ── SQLite persistence (C2) ───────────────────────────────────────────────
-  //
-  // The metrics ledger is otherwise wiped on restart. We persist each run's
-  // derived snapshot to the M3 conversation DB (keyed by conversationId) when it
-  // changes, and reload persisted runs into the ledger on project open so the
-  // panel shows history immediately — without any live parser feed.
+  // The metrics ledger is wiped on restart. Each run's derived snapshot is persisted to the
+  // conversation DB (keyed by conversationId) when it changes, and reloaded into the ledger on
+  // project open so the panel shows history without a live parser feed.
 
   let persistTimer: ReturnType<typeof setTimeout> | null = null
   let stopWatch: (() => void) | null = null
@@ -734,7 +684,6 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
       .catch((err) => console.error('[agentRuns] persist failed:', err))
   }
 
-  /** Flush every current run snapshot to SQLite. */
   function flushPersist(): void {
     for (const run of runs.value) persistRun(run)
   }
@@ -742,7 +691,6 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
   /** Runs changed since the last debounced write, latest snapshot per key. */
   const dirtyRuns = new Map<string, AgentRun>()
 
-  /** Debounced persist of the changed runs — coalesces rapid metric updates. */
   function schedulePersist(changed: readonly AgentRun[]): void {
     if (loading) return
     for (const run of changed) dirtyRuns.set(runKey(run.conversationId, run.model), run)
@@ -757,10 +705,9 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
   }
 
   /**
-   * Load persisted runs back into the metrics ledger. Each row seeds a
-   * RunMetrics entry so the conversation surfaces in `runs` immediately; its
-   * status re-derives via `statusForConv` (no live session ⇒ 'done', which is
-   * correct for a restored run). Worktree id/branch are carried as fallbacks.
+   * Each persisted row seeds a RunMetrics entry so its conversation shows in `runs` at once.
+   * Status re-derives via `statusForConv`: no live session means 'done', correct for a restored
+   * run. Worktree id and branch are fallbacks.
    */
   async function loadPersisted(): Promise<void> {
     loading = true
@@ -798,6 +745,14 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
           branch: row.branch || undefined
         })
       }
+
+      // Saved as running, so Kleron closed in the middle of its turn. After a window reload the
+      // session is still there, and an unknown answer is no reason to call it an error.
+      const running = rows.filter((row) => row.status === 'running')
+      for (const convId of new Set(running.map((row) => row.conversationId))) {
+        const alive = await window.api.claudeStreamIsAlive(convId).catch(() => true)
+        if (!alive) chatStore.recordSessionEnd(convId, 'error')
+      }
     } catch (err) {
       console.error('[agentRuns] load failed:', err)
     } finally {
@@ -809,8 +764,6 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
     }
   }
 
-  // ── Lifecycle ──────────────────────────────────────────────────────────────
-
   let unsubs: Array<() => void> = []
   let stopWaitWatch: (() => void) | null = null
   let stopWorktreeWatch: (() => void) | null = null
@@ -821,10 +774,9 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
     unsubs.push(window.api.onParserEvent(ingestEvent))
     unsubs.push(window.api.onParserCost(ingestCost))
     unsubs.push(window.api.onParserHandoff(ingestHandoff))
-    // Persist whenever a run's derived snapshot changes (cost/turn/handoff/status).
-    // `runs` is shared structurally — an unchanged run keeps its object and an
-    // unchanged ledger its array — so a shallow watch sees every change, and the
-    // runs that aren't the previous objects are exactly the ones to write.
+    // Persist whenever a run's snapshot changes. `runs` is shared structurally, so a shallow watch
+    // sees every change, and the runs that aren't the previous objects are exactly the ones to
+    // write.
     if (!stopWatch) {
       stopWatch = watch(runs, (next, prev) => {
         const before = new Set(prev)
@@ -843,7 +795,6 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
     }
   }
 
-  /** Tear down parser subscriptions. */
   function destroy(): void {
     unsubs.forEach((u) => u())
     unsubs = []
@@ -882,7 +833,6 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
     }
   }
 
-  /** Drop all in-memory run metrics. */
   function clear(): void {
     if (persistTimer) {
       clearTimeout(persistTimer)
@@ -897,22 +847,18 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
   return {
     runs,
     byConversationId,
-    // per-conversation groups (D2, D8)
     conversationGroups,
     needsInputGroups,
     runningGroups,
     idleGroups,
     historyGroups,
-    // deletion
     deleteRun,
     deleteConversationRuns,
     clearHistory,
     dropConversation,
-    // ingestion (exposed for tests / explicit wiring)
     ingestEvent,
     ingestCost,
     ingestHandoff,
-    // persistence (exposed for tests / explicit wiring)
     loadPersisted,
     flushPersist,
     init,
@@ -923,10 +869,9 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
 })
 
 /**
- * Convert a project path to the legacy electron-store key the retired Timeline
- * persisted history under. Run history now lives in SQLite (D-PERSIST); this is
- * kept only to *clear* stale pre-cutover data on first launch so upgrading users
- * don't carry dead data forever. Best-effort, never throws on garbage.
+ * Converts a project path to the legacy electron-store key the retired Timeline used. Only clears
+ * stale pre-cutover data on first launch; run history lives in SQLite. Best-effort, never throws
+ * on garbage.
  */
 async function clearStaleTimelineKey(projectPath: string): Promise<void> {
   const key = `timeline_${projectPath.replace(/[\\/.]/g, '_')}`
@@ -938,9 +883,8 @@ async function clearStaleTimelineKey(projectPath: string): Promise<void> {
   }
 }
 
-// Project lifecycle: clear in-memory metrics on close; load persisted runs on open.
-// A switch keeps every space's runs; a space's close drops its own. Its open
-// merges its persisted runs into the ledger.
+// A switch keeps every space's runs; a space's close drops its own, and its open merges its
+// persisted runs into the ledger.
 const lifecycle = useProjectLifecycle()
 lifecycle.onSpaceClose((spaceId) => {
   useAgentRunsStore().clearSpace(spaceId)

@@ -1,9 +1,7 @@
-// providers/openrouter.ts — OpenRouter adapter on the shared OpenAI-compat
-// chat path. Base URL already includes `/api/v1`, so chat is `/chat/completions`
-// (not `/v1/chat/completions`). Auth is Bearer; optional HTTP-Referer / X-Title
-// are ranking headers OpenRouter documents, not body fields. Catalog + tool
-// probe both come from `GET /models` (`supported_parameters` ∋ `"tools"`).
-// See [[kra-runtime-design]] Q1/Q3/Q7 and card 9.
+// OpenRouter adapter on the OpenAI-compat chat path. Base URL already includes `/api/v1`, so chat
+// is `/chat/completions`, not `/v1/chat/completions`. Auth is Bearer; HTTP-Referer and X-Title are
+// ranking headers, not body fields. Catalog and tool probe use `GET /models`
+// (`supported_parameters` ∋ `"tools"`).
 
 import { OpenAiCompatProvider } from './openaiCompat'
 import { createCatalogCache } from './catalogCache'
@@ -140,9 +138,9 @@ function parseOpenRouterModelRow(row: unknown): ModelInfo | null {
 }
 
 /**
- * Effort levels from a catalog row's `reasoning` object. `supported_efforts`
- * missing means the model has no effort control (a toggle or budget only);
- * `null` means it accepts every level. A `mandatory` reasoner rejects `none`.
+ * Efforts from a catalog row's `reasoning` object. A missing `supported_efforts` means no effort
+ * control (toggle or budget only); `null` accepts every level. A `mandatory` reasoner rejects
+ * `none`.
  */
 function parseOpenRouterEfforts(reasoning: unknown): ReasoningEffort[] | undefined {
   if (!reasoning || typeof reasoning !== 'object') return undefined

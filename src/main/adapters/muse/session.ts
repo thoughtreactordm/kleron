@@ -10,12 +10,12 @@ import { sessionSteer } from '../../kleron-tools/modeSteer'
 import { buildAgentSpawnEnv } from '../../platform/environment'
 import { bindAcpSessionMcp, releaseSessionMcp } from '../../services/sessionMcp'
 import { requestKleronDecision } from '../../services/requestKleronDecision'
+import { getAdditionalWorkspaceDirs } from '../../services/projectState'
 import { settingsService } from '../../services/SettingsService'
 import { broadcast, queueBroadcast } from '../../services/windowBroadcast'
 import { wellKnownExecutableDirs } from '../../platform/executable'
 import { MUSE_MCP_UNAVAILABLE_STEER, MuseAcpSession, resolveMuseCwd } from './museChat'
 
-/** One `muse acp` child process and its NDJSON ACP stream. */
 function spawnMuseProcess(
   cwd: string,
   onStderrLine: (line: string) => void,
@@ -53,10 +53,9 @@ export const museAcpSession = new MuseAcpSession({
   emit: (event) => queueBroadcast('parser:event', event),
   broadcast,
   turnTimeoutMs: () => setting('muse.turnTimeoutMs', 120_000),
-  // A running tool sends nothing until it returns, so without this the
-  // watchdog mistook every shell command longer than the turn timeout for
-  // a dead turn and cancelled it mid-flight (builds, test suites, and the
-  // Playwright close test all hit exactly that).
+  // A running tool sends nothing until it returns, so without this the watchdog cancelled every
+  // shell command longer than the turn timeout as a dead turn (builds, test suites, the Playwright
+  // close test).
   suspendTimeoutDuringTools: () => {
     try {
       return settingsService.get('muse.suspendTimeoutDuringTools') !== false
@@ -80,17 +79,18 @@ export const museAcpSession = new MuseAcpSession({
   // Declared per process as an ACP HTTP MCP server: Muse's own MCP config is
   // never written.
   attachMcp: (opts) => bindAcpSessionMcp({ ...opts, brand: 'muse' }),
-  modeSteer: (cwd, conversationId, projectRoot) => {
+  additionalDirectories: getAdditionalWorkspaceDirs,
+  modeSteer: (cwd, conversationId, projectRoot, roots) => {
     const steer = sessionSteer(cwd, conversationId, {
       projectRoot,
-      // WS31-19: Muse does not consume Kleron's MCP server, so omitting the
-      // delegator steer avoids contradicting MUSE_MCP_UNAVAILABLE_STEER below.
+      // Muse does not consume Kleron's MCP server, so omitting the delegator steer avoids
+      // contradicting MUSE_MCP_UNAVAILABLE_STEER below.
       includeDelegator: false,
+      workspaceRoots: roots,
       workspaceBoundary: true
     })
-    // WS31-19: Muse never sees Kleron tools, so the steer's tool references
-    // would mislead it. Correct the record on every steer (the user-facing
-    // twin is the profile's mcpDeclaredNotice warning).
+    // Muse never sees Kleron tools, so the steer's tool references would mislead it. Correct the
+    // record on every steer; the user-facing twin is the profile's mcpDeclaredNotice warning.
     return [steer, MUSE_MCP_UNAVAILABLE_STEER].filter(Boolean).join('\n\n') || null
   },
   onSessionEnd: releaseSessionMcp,

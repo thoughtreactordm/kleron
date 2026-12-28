@@ -1,7 +1,6 @@
-// The `agy acp` delegate runner (WS40-3), driven by the fake ACP agent with
-// scripted sessions in the probe's wire shapes (wiki `spike-agy-acp-probe`):
-// the subscription gate, the in-band error mapping, strict model selection,
-// the mode per write permission, permission answers and the write guard.
+// The agy acp delegate runner, driven by the fake ACP agent with scripted sessions in the wire
+// shapes of the recorded probe. Covers the subscription gate, the in-band error mapping, strict
+// model selection, the mode per write permission, permission answers and the write guard.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'

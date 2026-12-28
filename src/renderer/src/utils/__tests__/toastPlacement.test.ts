@@ -6,9 +6,7 @@ import {
   toastRegion
 } from '../toastPlacement'
 
-// ---------------------------------------------------------------------------
-// Toast corner choice around native views (spec-notifications §3.5, N8).
-// ---------------------------------------------------------------------------
+// Toast corner choice around native views.
 
 const viewport = { width: 1600, height: 900 }
 

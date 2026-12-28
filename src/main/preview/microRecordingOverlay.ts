@@ -1,18 +1,6 @@
-// =============================================================================
-// Browser Micro-Recording — In-Page Marquee & Outline Overlay (WS66-5, BR8)
-// =============================================================================
-// Self-contained Shadow DOM overlay script injected onto
-// `window.__kleronRecordingOverlay` via CDP `Runtime.evaluate`.
-//   - `startMarquee()`: transient full-viewport capture layer with live pixel
-//     dimension pill and Escape/blur cancellation. Emits selections via
-//     `window.__kleronRecordingEmit(...)`.
-//   - `showRecordingOutline(rect)`: passive dashed border placed strictly
-//     OUTSIDE `rect` (1px clearance outside the 2px border) so the outline
-//     never bleeds into captured `webContents.capturePage(cropRect)` frames.
-//   - `startCursorTracker()` / `stopCursorTracker()`: passive ring + dot cursor
-//     indicator with expanding click ripples captured inside recorded frames.
-//   - `clear()`: tears down listeners and removes the host element.
-// =============================================================================
+// Shadow DOM overlay script injected via CDP `Runtime.evaluate`. `showRecordingOutline(rect)`
+// draws its border strictly outside `rect`, so the outline never lands in captured
+// `webContents.capturePage` crops. The marquee emits through `window.__kleronRecordingEmit`.
 
 import { MICRO_RECORDING_MIN_REGION_PX } from '@shared/preview/recording'
 

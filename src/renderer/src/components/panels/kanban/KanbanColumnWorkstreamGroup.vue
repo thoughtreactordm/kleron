@@ -53,7 +53,7 @@
           aria-hidden="true"
         />
 
-        <span class="type-micro font-medium text-toned truncate flex-1 min-w-0">
+        <span class="text-xs font-medium text-toned truncate flex-1 min-w-0">
           {{ groupLabel }}
         </span>
 
@@ -252,9 +252,9 @@ function onGroupDrop(e: DragEvent): void {
 }
 
 /**
- * Double-clicking the header drills into the workstream's scoped board (Q4).
- * Its controls (collapse chevron, selection, menu) keep their own clicks: a
- * double-click on one of them does nothing beyond its two clicks.
+ * Double-clicking the header drills into the workstream's scoped board. Its controls (collapse
+ * chevron, selection, menu) keep their own clicks: a double-click on one of them does nothing
+ * beyond its two clicks.
  */
 function onHeaderDblClick(e: MouseEvent): void {
   const ws = props.group.workstream

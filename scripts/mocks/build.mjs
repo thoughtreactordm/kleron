@@ -1,9 +1,6 @@
-// npm run mock -- <mock> [view] → scripts/mocks/dist/<mock>[-view].html
-//
-// Design mocks built from real Nuxt UI and the app's theme (see _shared/boot.ts),
-// bundled into one self-contained HTML file to publish as a Kleron artifact.
-// Each mock is a folder of Vue components on fixture data: no stores, no IPC.
-// When a design settles, its components are the first draft of the real ones.
+// Bundles one mock folder into a self-contained HTML file,
+// `scripts/mocks/dist/<mock>[-view].html`, for publishing as a Kleron artifact. Run with `npm run
+// mock -- <mock> [view]`. Mocks use fixture data only: no stores, no IPC.
 import { build } from 'vite'
 import { readFileSync, writeFileSync, readdirSync } from 'node:fs'
 import { join, dirname } from 'node:path'

@@ -2,11 +2,8 @@ import { describe, it, expect } from 'vitest'
 // Import through the barrel to assert backward-compat of the @shared/settings/schema surface.
 import { SETTINGS_DEFAULTS, SETTINGS_METADATA, type SettingsSchema } from '@shared/settings/schema'
 
-// ---------------------------------------------------------------------------
-// D5 regression guard: schema.ts was split into types/defaults/metadata behind
-// a re-export barrel. These assertions prove the mechanical move dropped no
-// keys and that defaults <-> metadata stay in lockstep (no key changes).
-// ---------------------------------------------------------------------------
+// Guards the split of `schema.ts` into types, defaults and metadata behind a re-export barrel.
+// These assertions prove the move dropped no keys and that defaults and metadata stay in lockstep.
 
 describe('settings schema split (barrel backward-compat)', () => {
   it('exposes a non-empty defaults object via the barrel', () => {
@@ -21,9 +18,7 @@ describe('settings schema split (barrel backward-compat)', () => {
     const defaultKeys = Object.keys(SETTINGS_DEFAULTS).sort()
     const metadataKeys = SETTINGS_METADATA.map((m) => m.key as string).sort()
 
-    // No duplicate metadata keys.
     expect(new Set(metadataKeys).size).toBe(metadataKeys.length)
-    // Same set of keys on both sides.
     expect(metadataKeys).toEqual(defaultKeys)
   })
 

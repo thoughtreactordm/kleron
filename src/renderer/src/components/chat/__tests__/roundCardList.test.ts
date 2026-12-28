@@ -51,14 +51,12 @@ describe('RoundCardList capping logic', () => {
     const groups = groupRoundParts(parts)
     expect(groups).toHaveLength(6)
 
-    // Last item has no result
     const last = groups[5]
     expect(last.kind).toBe('tool-card')
     if (last.kind === 'tool-card') {
       expect(last.result).toBeUndefined()
     }
 
-    // Earlier items have results
     const first = groups[0]
     expect(first.kind).toBe('tool-card')
     if (first.kind === 'tool-card') {

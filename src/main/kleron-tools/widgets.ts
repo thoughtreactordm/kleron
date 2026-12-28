@@ -1,8 +1,6 @@
-// widgets.ts — the widget dev loop tools (WS3-21, spec-widget-sdk-inspectors
-// §4.6 item 4): reload a custom widget and read what it logged, so an agent can
-// check its own widget work as the kleron_preview_* tools let it check an app.
-// Both follow Settings → Widgets → Widget dev mode (`widgets.devMode`), which is
-// also what turns the console capture on (services/widgets/widgetDevLog.ts).
+// Reloads a custom widget and reads what it logged, so an agent can check its widget work. Both
+// follow Settings → Widgets → Widget dev mode (`widgets.devMode`), which also turns the console
+// capture on.
 
 import { z } from 'zod'
 import { WIDGET_ID_PATTERN, type WidgetManifest } from '../../shared/widgets'

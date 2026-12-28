@@ -1,16 +1,6 @@
-// =============================================================================
-// widgetHash — content hash of a project widget folder (WS3-20, spec W4).
-// =============================================================================
-// Trust in a project-local widget (`.kleron/widgets/<id>/` in a repo) is pinned
-// to a hash of everything in its folder: a pull that changes any file asks the
-// user again. Kept electron-free so it can be unit-tested directly.
-//
-// The walk is confined like the protocol's reads (pathConfine.ts): a symlink
-// that leads out of the folder, a dangling one, or a symlinked folder fails the
-// whole widget instead of being hashed or skipped, so what was hashed is
-// exactly what can be served. Size caps keep a stray `node_modules` from
-// stalling the main process.
-// =============================================================================
+// Trust in a project widget is pinned to a hash of its folder: any changed file asks again. A link
+// out, a dangling link or a linked folder fails the widget, so what was hashed is exactly what can
+// be served. Size caps stop a stray node_modules stalling the main process.
 
 import { createHash } from 'crypto'
 import * as fs from 'fs'
@@ -136,7 +126,6 @@ export function hashWalk(files: readonly WalkedFile[]): string | null {
   return hash.digest('hex')
 }
 
-/** Walk and hash a widget folder. */
 export function hashWidgetFolder(dir: string): FolderHash {
   const walk = walkWidgetFolder(dir)
   if (!walk.ok) return walk
@@ -146,10 +135,9 @@ export function hashWidgetFolder(dir: string): FolderHash {
 }
 
 /**
- * Re-checks a trusted folder against its pinned hash. The walk (stat only)
- * runs on every check; the bytes are re-read only when a name, size or mtime
- * moved, and a check within `ttlMs` of the last pass is skipped, so the
- * protocol's burst of requests for one load costs one walk.
+ * Re-checks a trusted folder against its pinned hash. Each check walks the folder by stat only;
+ * bytes are re-read only when a name, size or mtime moved. A check within `ttlMs` of the last pass
+ * is skipped, so one load's burst of requests costs one walk.
  */
 export class TrustedFolder {
   private signature: string | null = null
@@ -162,7 +150,6 @@ export class TrustedFolder {
     private readonly now: () => number = () => Date.now()
   ) {}
 
-  /** Whether the folder still hashes to `trustedHash`. */
   matches(): boolean {
     if (this.signature !== null && this.now() - this.checkedAt < this.ttlMs) return true
     const walk = walkWidgetFolder(this.dir)

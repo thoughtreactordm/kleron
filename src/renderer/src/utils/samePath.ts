@@ -6,9 +6,7 @@ export function samePath(a: string | null | undefined, b: string | null | undefi
 }
 
 /**
- * Canonical key for a path — mirrors what the previous engine's file URIs did
- * for us:
- * back-slashes become forward slashes and a Windows drive letter is
+ * Canonical key for a path: back-slashes become forward slashes and a Windows drive letter is
  * lower-cased, so `C:\src\a.ts` and `c:/src/a.ts` are one document.
  */
 export function normalizePath(filepath: string): string {

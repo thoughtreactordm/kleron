@@ -13,7 +13,10 @@ import type { AgentConfig, ChatMessage } from '@renderer/types'
 // what a Stop during that setup does.
 
 vi.mock('@renderer/composables/useKickoff', () => ({
-  useKickoff: () => ({ kickoff: vi.fn(), resolveStreamCwd: vi.fn(async () => '/proj') })
+  useKickoff: () => ({
+    kickoff: vi.fn(),
+    resolvePlacement: vi.fn(async () => ({ cwd: '/proj', reason: 'fafo', at: 0 }))
+  })
 }))
 vi.mock('@renderer/composables/useAgentConfig', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@renderer/composables/useAgentConfig')>()),
@@ -61,7 +64,6 @@ function holdSessionStart(h: ApiMock): () => void {
   return () => release()
 }
 
-/** The prompt text of the first message sent to the agent. */
 function sentPrompt(h: ApiMock): string {
   return (h.api.claudeStreamSendUser as Mock).mock.calls[0]?.[1] as string
 }
@@ -104,7 +106,7 @@ describe('useChatSend: first send into a session that has to be restarted', () =
     await useChatSend().sendMessage(CONV, queued('u1', 'next question'))
 
     const prompt = sentPrompt(h)
-    expect(prompt).toContain('<conversation_history>')
+    expect(prompt).toContain('<conversation_handoff')
     expect(prompt).toContain('earlier answer')
     expect(prompt.endsWith('next question')).toBe(true)
   })
@@ -129,8 +131,8 @@ describe('useChatSend: first send into a session that has to be restarted', () =
     expect(h.api.claudeStreamSendUser).toHaveBeenCalledWith(CONV, 'resent question', undefined)
   })
 
-  // Only a Stop drops the turn. A bubble closed by anything else during setup
-  // (a late event from the session that died) used to drop it silently too.
+  // Only a Stop drops the turn. A bubble closed by anything else during setup (a late event from
+  // the session that died) must not drop it silently.
   it('still sends when the bubble closed during setup without a Stop', async () => {
     const releaseStart = holdSessionStart(h)
 
@@ -154,7 +156,7 @@ describe('useChatSend: first send into a session that has to be restarted', () =
     h.api.claudeStreamSendUser = vi.fn(async () => true)
     await sendMessage(CONV, queued('u2', 'retried question'))
 
-    expect(sentPrompt(h)).toContain('<conversation_history>')
+    expect(sentPrompt(h)).toContain('<conversation_handoff')
   })
 
   it('never replays a stop marker, or a placeholder for the cancelled reply, to the agent', async () => {
@@ -196,16 +198,14 @@ describe('useChatSend: first send into a session that has to be restarted', () =
     await sendMessage(CONV, queued('u2', 'resent question'))
 
     const prompt = sentPrompt(h)
-    expect(prompt).toContain('<conversation_history>')
+    expect(prompt).toContain('<conversation_handoff')
     expect(prompt).toContain('earlier answer')
   })
 
-  // Regression tests for Muse resume behavior
   it('does not inject history when Muse resumes and session ID is the same', async () => {
     vi.spyOn(chat, 'agentConfigFor').mockReturnValue(MUSE)
     chat.getChatSessionFor(CONV).sessionIds = { muse: 'muse-sess-1', museAgentId: MUSE.id }
     h.api.claudeStreamStart = vi.fn(async () => {
-      // Simulate Muse reporting the same session ID as resumeSessionId
       h.emitParserEvent(
         streamEvent('agent:started', streamTerminal(CONV), { sessionId: 'muse-sess-1' })
       )
@@ -214,7 +214,7 @@ describe('useChatSend: first send into a session that has to be restarted', () =
     await useChatSend().sendMessage(CONV, queued('u1', 'next question'))
 
     const prompt = sentPrompt(h)
-    expect(prompt).not.toContain('<conversation_history>')
+    expect(prompt).not.toContain('<conversation_handoff')
     expect(prompt.endsWith('next question')).toBe(true)
   })
 
@@ -231,7 +231,7 @@ describe('useChatSend: first send into a session that has to be restarted', () =
     await useChatSend().sendMessage(CONV, queued('u1', 'next question'))
 
     const prompt = sentPrompt(h)
-    expect(prompt).toContain('<conversation_history>')
+    expect(prompt).toContain('<conversation_handoff')
     expect(prompt).toContain('earlier answer')
     expect(prompt.endsWith('next question')).toBe(true)
   })
@@ -399,7 +399,9 @@ describe('useChatSend: a cold Claude thread, resumed from its stored session', (
     expect(starts[1].resumeSessionId).toBeUndefined()
 
     const prompt = sentPrompt(h)
-    expect(prompt).toContain('<conversation_history>')
+    // 0.30.1 replays the thread in a handoff envelope; what matters here is that
+    // the turns are in the prompt at all, whatever carries them.
+    expect(prompt).toContain('<conversation_handoff')
     expect(prompt).toContain('What does the gateway do?')
     expect(prompt).toContain('It serves /rpc and /events.')
     expect(prompt.endsWith('Carry on from the phone')).toBe(true)

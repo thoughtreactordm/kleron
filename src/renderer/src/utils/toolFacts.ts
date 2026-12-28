@@ -3,23 +3,24 @@
  * from the tool input and (truncated) result content — no model calls.
  */
 import type { ChatMessagePart } from '../types'
-import type { ModelLabelFn } from '../composables/useSubagentStatus'
+import { shortModelLabel, type ModelLabelFn } from '../composables/useSubagentStatus'
+import { formatMs } from '@renderer/components/agents/runFormat'
 import { toolCategory, kleronOp } from './toolPartUi'
 
 type ToolUsePart = Extract<ChatMessagePart, { type: 'tool-use' }>
 type ToolResultPart = Extract<ChatMessagePart, { type: 'tool-result' }>
 
 export interface ToolFact {
-  /** `badge` renders as a UBadge; `text` as trailing muted mono text. */
+  /** `badge` renders as a UBadge (errors only); `text` as calm inline metadata. */
   kind: 'badge' | 'text'
   label: string
   color?: 'success' | 'error' | 'neutral'
   icon?: string
+  /** Render in tabular monospace (used for `+N` / `−M` edit line deltas). */
+  mono?: boolean
   /** Full value for the hover title when the label is clipped. */
   title?: string
 }
-
-const EXIT_CODE_LINE = /^Exit code (\d+)\s*$/m
 
 /** `modelLabel` (`chatStore.modelLabel`) names a model; omitted → the raw id. */
 export function toolFacts(
@@ -31,7 +32,8 @@ export function toolFacts(
     case 'write':
       return result?.isError ? [] : editFacts(toolUse.toolInput)
     case 'exec':
-      return result ? shellFacts(result) : []
+      // Shell outcome, exit code, and duration are rendered by ChatToolCard's unified status slot.
+      return []
     case 'plan':
     case 'agent':
     case 'other': {
@@ -40,14 +42,12 @@ export function toolFacts(
         const facts = delegateAwaitFacts(result.content, modelLabel)
         if (facts) return facts
       }
-      return !result.isError ? jsonResultFacts(toolUse, result.content) : []
+      return !result.isError ? jsonResultFacts(toolUse, result.content, modelLabel) : []
     }
     default:
       return []
   }
 }
-
-// ─── Edits ───────────────────────────────────────────────────────────────────
 
 function editFacts(input: Record<string, unknown> | undefined): ToolFact[] {
   if (!input) return []
@@ -68,8 +68,8 @@ function editFacts(input: Record<string, unknown> | undefined): ToolFact[] {
     return []
   }
   const facts: ToolFact[] = []
-  if (added > 0) facts.push({ kind: 'badge', label: `+${added}`, color: 'success' })
-  if (removed > 0) facts.push({ kind: 'badge', label: `−${removed}`, color: 'error' })
+  if (added > 0) facts.push({ kind: 'text', label: `+${added}`, color: 'success', mono: true })
+  if (removed > 0) facts.push({ kind: 'text', label: `−${removed}`, color: 'error', mono: true })
   return facts
 }
 
@@ -78,7 +78,6 @@ function splitLines(text: string): string[] {
   return text.replace(/\n$/, '').split('\n')
 }
 
-/** Added/removed line counts after trimming the shared head and tail. */
 export function lineDelta(oldText: string, newText: string): { added: number; removed: number } {
   const a = splitLines(oldText)
   const b = splitLines(newText)
@@ -93,94 +92,77 @@ export function lineDelta(oldText: string, newText: string): { added: number; re
   return { added: endB - start, removed: endA - start }
 }
 
-// ─── Shell ───────────────────────────────────────────────────────────────────
-
-function shellFacts(result: ToolResultPart): ToolFact[] {
-  const parsedCode = EXIT_CODE_LINE.exec(result.content)?.[1]
-  const exitCode = result.exitCode ?? (parsedCode != null ? Number(parsedCode) : undefined)
-  const facts: ToolFact[] = [
-    result.isError
-      ? {
-          kind: 'badge',
-          label: exitCode != null ? `exit ${exitCode}` : 'failed',
-          color: 'error',
-          icon: 'i-tabler-x'
-        }
-      : {
-          kind: 'badge',
-          label: exitCode != null && exitCode !== 0 ? `exit ${exitCode}` : '',
-          color: 'success',
-          icon: 'i-tabler-check'
-        }
-  ]
-  // A clipped result is only a prefix, so its last line isn't the real one.
-  const tail = result.truncated ? null : lastOutputLine(result.content)
-  if (tail) facts.push({ kind: 'text', label: tail, title: tail })
-  return facts
-}
-
-function lastOutputLine(content: string): string | null {
-  const lines = content
-    .split('\n')
-    .map((l) => l.trim())
-    .filter((l) => l && !EXIT_CODE_LINE.test(l))
-  return lines.at(-1) ?? null
-}
-
-// ─── MCP / JSON results ──────────────────────────────────────────────────────
-
 function delegateAwaitFacts(content: string, modelLabel?: ModelLabelFn): ToolFact[] | null {
   const value = parseJson(content)
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
   const obj = value as Record<string, unknown>
   if (typeof obj.success !== 'boolean') return null
-  const facts: ToolFact[] = [
-    {
+  const facts: ToolFact[] = []
+  // Success is shown by ChatToolCard's quiet check icon; only surface an explicit failure badge.
+  if (!obj.success) {
+    facts.push({
       kind: 'badge',
-      label: obj.success ? 'done' : 'failed',
-      color: obj.success ? 'success' : 'error',
-      icon: obj.success ? 'i-tabler-check' : 'i-tabler-x'
-    }
-  ]
+      label: 'failed',
+      color: 'error',
+      icon: 'i-tabler-x'
+    })
+  }
   if (typeof obj.model === 'string' && obj.model) {
-    facts.push({ kind: 'badge', label: modelLabel?.(obj.model) ?? obj.model })
+    facts.push({
+      kind: 'text',
+      label: modelLabel?.(obj.model) ?? shortModelLabel(obj.model) ?? obj.model
+    })
   }
   if (typeof obj.durationMs === 'number') {
     const d = obj.durationMs
     facts.push({
-      kind: 'badge',
-      label: d < 1000 ? `${d}ms` : `${Math.round(d / 1000)}s`
+      kind: 'text',
+      label: d < 1000 ? `${d}ms` : formatMs(d)
     })
   }
-  // A free or cached run reports 0; a badge reading $0.0000 is noise.
+  // A free or cached run reports 0; showing $0.0000 is noise.
   if (typeof obj.costUsd === 'number' && Number.isFinite(obj.costUsd) && obj.costUsd > 0) {
     const c = obj.costUsd
     facts.push({
-      kind: 'badge',
+      kind: 'text',
       label: `$${c.toFixed(c < 0.01 ? 4 : 2)}`
     })
   }
   return facts
 }
 
-function jsonResultFacts(toolUse: ToolUsePart, content: string): ToolFact[] {
+function jsonResultFacts(
+  toolUse: ToolUsePart,
+  content: string,
+  modelLabel?: ModelLabelFn
+): ToolFact[] {
   const value = parseJson(content)
   if (Array.isArray(value)) {
-    return [{ kind: 'badge', label: `${value.length} ${value.length === 1 ? 'item' : 'items'}` }]
+    return [{ kind: 'text', label: `${value.length} ${value.length === 1 ? 'item' : 'items'}` }]
   }
   if (!value || typeof value !== 'object') return []
   const obj = value as Record<string, unknown>
   const facts: ToolFact[] = []
-  // Status/model only when the summary (built from the input) doesn't already say it.
-  for (const key of ['status', 'model'] as const) {
-    const v = obj[key]
-    if (typeof v === 'string' && v && !toolUse.summary.includes(v)) {
-      facts.push({ kind: 'badge', label: v, color: 'neutral' })
+  const title = obj.title ?? obj.name
+  if (typeof title === 'string') {
+    const trimmed = title.trim()
+    if (
+      trimmed &&
+      !trimmed.startsWith('{') &&
+      !trimmed.startsWith('[') &&
+      !toolUse.summary.includes(trimmed)
+    ) {
+      facts.push({ kind: 'text', label: trimmed, title: trimmed })
     }
   }
-  const title = obj.title ?? obj.name
-  if (typeof title === 'string' && title && !toolUse.summary.includes(title)) {
-    facts.push({ kind: 'text', label: title, title })
+  // Status/model only when the summary (built from the input) doesn't already say it.
+  for (const key of ['status', 'model'] as const) {
+    const raw = obj[key]
+    if (typeof raw !== 'string' || !raw) continue
+    const display = key === 'model' ? (modelLabel?.(raw) ?? shortModelLabel(raw) ?? raw) : raw
+    if (!toolUse.summary.includes(raw) && !toolUse.summary.includes(display)) {
+      facts.push({ kind: 'text', label: display })
+    }
   }
   return facts
 }

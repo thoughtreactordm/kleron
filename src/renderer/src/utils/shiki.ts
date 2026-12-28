@@ -6,9 +6,8 @@ import type { ThemeVariant } from '@renderer/codemirror/theme/roles'
 import type { ResolvedTokens } from '@shared/theme'
 
 /**
- * The grammars Kleron highlights. None is loaded up front: each loads the first
- * time something asks for it ({@link loadShikiLanguage}), so boot pays for the
- * highlighter core and no grammars (spec-codebase-hardening C1).
+ * The grammars Kleron highlights. None is loaded up front: each loads the first time something
+ * asks for it ({@link loadShikiLanguage}), so boot pays for the highlighter core and no grammars.
  */
 export const SHIKI_LANGUAGES: BundledLanguage[] = [
   'typescript',
@@ -90,12 +89,9 @@ const LANG_ALIASES: Record<string, BundledLanguage> = {
   import: 'gdresource'
 }
 
-// Shiki renders every code preview *outside* the editor — chat blocks, file
-// references, the explorer preview. It used to map the editor's theme id onto the
-// nearest bundled Shiki theme, which is why a snippet in chat never quite
-// matched the same file open in a tab. It now loads a theme generated from the
-// same curated palette the editor uses (`codemirror/theme/roles.ts`), so the
-// two match by construction rather than by approximation.
+// Code previews outside the editor (chat blocks, file references, explorer preview) load a theme
+// generated from the same curated palette the editor uses (`codemirror/theme/roles.ts`), so the
+// two match by construction.
 
 const FALLBACK_THEME: BundledTheme = 'one-dark-pro'
 
@@ -124,14 +120,9 @@ const _themeEpoch = ref(0)
 export const themeEpoch = readonly(_themeEpoch)
 
 /**
- * Load the Shiki theme for a Kleron syntax palette + variant and return its
- * name. It is not live until {@link publishShikiTheme}: call that once every
- * renderer that bakes the theme in (markdown-it) is re-registered, or a render
- * flush in between caches HTML drawn with the old theme under the new key.
- *
- * Themes are registered under `kleron-<palette>-<variant>`; a *changed*
- * appearance (different neutral, so a different preview background) reloads
- * it under the same name.
+ * Not live until {@link publishShikiTheme}, called after every renderer that bakes the theme in
+ * (markdown-it) is re-registered, or a render in between caches old-theme HTML under the new key.
+ * Named `kleron-<palette>-<variant>`; a changed appearance reloads under the same name.
  */
 export async function loadShikiTheme(
   paletteId: string,
@@ -148,20 +139,16 @@ export async function loadShikiTheme(
   return theme.name
 }
 
-/** Make a theme loaded by {@link loadShikiTheme} current, re-rendering its consumers. */
 export function publishShikiTheme(name: string): void {
   _currentTheme.value = name
   _themeEpoch.value++
 }
 
 /**
- * The loaded Shiki grammar for `lang`, or null when there is none.
- *
- * Distinct from {@link resolveLanguage}, which must always return *something*
- * because it feeds a highlighter call. Callers that are deciding whether to
- * claim a language at all — tagging an untagged LSP code block, say — need the
- * honest answer, since guessing `bash` for a Nim signature is worse than
- * leaving it unhighlighted.
+ * The Shiki grammar Kleron has for `lang`, or null when there is none. Unlike {@link
+ * resolveLanguage}, which always returns a name for a highlighter call, callers deciding whether
+ * to claim a language need this honest answer: guessing `bash` for a Nim signature is worse than
+ * leaving it plain.
  */
 export function knownShikiLanguage(lang: string): BundledLanguage | null {
   const normalized = lang.toLowerCase().replace(/^\./, '')
@@ -189,10 +176,9 @@ const _grammarEpoch = ref(0)
 export const grammarEpoch = readonly(_grammarEpoch)
 
 /**
- * Load the grammar for `lang` (an id, alias or extension) once and cache it.
- * Resolves to the canonical language when it is ready to highlight, or null
- * when Kleron has no grammar for it or the grammar failed to load (logged; the
- * code stays plain). Never rejects.
+ * Loads the grammar for `lang` (an id, alias or extension) once and caches it. Resolves to the
+ * canonical language when ready, or null when Kleron has no grammar for it or it failed to load
+ * (logged; the code stays plain). Never rejects.
  */
 export function loadShikiLanguage(lang: string): Promise<BundledLanguage | null> {
   const known = knownShikiLanguage(lang)

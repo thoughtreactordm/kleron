@@ -1,15 +1,6 @@
-// =============================================================================
-// Registry snapshot — the shape the Language Servers settings UI reads
-// =============================================================================
-// Folds the composed registry, the disabled set, the live session states and
-// any `lsp.json` load errors into one flat `LspRegistrySnapshot` (WS15-15). The
-// renderer's table is a straight render of this: one row per entry plus one row
-// per config error.
-//
-// Pure — every electron-bound input (settings, live statuses, project root) is
-// passed in, so this stays unit-testable with no window or manager. See
-// [[vitest-no-electron-stub]].
-// =============================================================================
+// Folds the composed registry, disabled set, live session states and `lsp.json` load errors into
+// one flat `LspRegistrySnapshot` for the settings table. Pure: every electron-bound input is
+// passed in, so it runs with no window or manager.
 
 import type {
   LspConfigError,
@@ -43,10 +34,9 @@ function entrySource(config: LanguageServerConfig): LspRegistryEntrySource {
 }
 
 /**
- * Collapse a server's live sessions into one row status. `running` wins over
- * `starting`; both win over `idle`. Disabled and not-installed short-circuit
- * ahead of any session, since a disabled server has none and a missing binary
- * never spawns one.
+ * Collapses a server's live sessions into one row status: `running` wins over `starting`, and both
+ * win over `idle`. Disabled and not-installed short-circuit ahead of any session, since a disabled
+ * server has none and a missing binary never spawns one.
  */
 function entryStatus(
   config: LanguageServerConfig,

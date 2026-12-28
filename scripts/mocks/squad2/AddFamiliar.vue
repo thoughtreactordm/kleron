@@ -1,7 +1,6 @@
 <template>
   <div class="flex min-w-0 flex-1 gap-3 overflow-y-auto">
     <div class="flex min-w-0 flex-1 flex-col gap-3">
-      <!-- The squad list: where Familiars are switched on, off, added and removed -->
       <UCard
         variant="outline"
         :ui="{ header: 'px-4 py-3 sm:px-4', body: 'p-0 sm:p-0' }"
@@ -81,7 +80,6 @@
         </ul>
       </UCard>
 
-      <!-- Step 1: describe it -->
       <UCard
         variant="outline"
         :ui="{ body: 'flex flex-col gap-3' }"
@@ -112,7 +110,6 @@
         </div>
       </UCard>
 
-      <!-- Step 2: the draft to accept -->
       <UCard
         variant="outline"
         :ui="{ body: 'flex flex-col gap-4' }"
@@ -226,7 +223,6 @@
         </div>
       </UCard>
 
-      <!-- The cap -->
       <UAlert
         color="warning"
         variant="subtle"

@@ -11,9 +11,9 @@ export function registerPreviewConfigHandlers(
   getProjectPath: () => string | null,
   getMainWindow: () => BrowserWindow | null
 ): void {
-  // Resolve which folder's config to read/write. Callers pass the active repo
-  // path (WS19 multi-root) so each workspace folder keeps its own preview
-  // configs; omitting it falls back to the PM root for back-compat.
+  // Resolve which folder's config to read/write. Callers pass the active repo path so each
+  // workspace folder keeps its own preview configs; omitting it falls back to the PM root for
+  // back-compat.
   function resolveProject(projectPath?: string | null): string {
     const p = projectPath || getProjectPath()
     if (!p) throw new Error('No project is open')

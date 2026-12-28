@@ -7,9 +7,9 @@ import { useCommandPaletteStore } from '@renderer/stores/commandPalette'
 import { notifyError } from '@renderer/utils/notifyError'
 
 /**
- * Wire the palette-only Artifact commands (WS14-3). Artifact panels are
- * normally opened by an agent publishing one, so these are the manual escape
- * hatches: reopen the newest artifact, and clear the panels away in bulk.
+ * Wire the palette-only Artifact commands. Artifact panels are normally opened by an agent
+ * publishing one, so these are the manual escape hatches: reopen the newest artifact, and clear
+ * the panels away in bulk.
  */
 export function useArtifactCommands(): void {
   const appStore = useAppStore()

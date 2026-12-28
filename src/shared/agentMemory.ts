@@ -1,10 +1,6 @@
-// ---------------------------------------------------------------------------
-// Agent CLI memory containment — shared types, presets, and formatters
-// ---------------------------------------------------------------------------
-// Used by settings schema (`agents.memoryLimit`), the Linux systemd scope
-// wrapper in main (`src/main/platform/agentContainment.ts`), and renderer UX
-// (`SettingsProviders.vue`, `streamIngest.ts`).
-// ---------------------------------------------------------------------------
+// Shared memory-limit presets and formatters for `agents.memoryLimit`, used by the settings
+// schema, the Linux systemd scope wrapper in main (src/main/platform/agentContainment.ts) and
+// renderer settings and stream UX.
 
 export const AGENT_MEMORY_LIMIT_VALUES = [
   'auto',

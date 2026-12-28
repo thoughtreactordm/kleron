@@ -19,9 +19,17 @@ import {
 } from '../../platform/agentContainment'
 import { formatAgentOomMessage } from '@shared/agentMemory'
 import { settingsService } from '../../services/SettingsService'
+import type { SessionStopReason } from '@shared/sessionStop'
 import { AppServerRpc } from './appServerRpc'
-import { findKleronHook, trustOverride, verifyGateScript } from './hookTrust'
-import { codexHookOverride } from '@shared/adapters/codex'
+import {
+  findKleronHook,
+  requireTrustedKleronHook,
+  trustOverride,
+  verifyGateScript
+} from './hookTrust'
+import { codexHookCommand, codexHookOverride } from '@shared/adapters/codex'
+import { recordDiagnostic } from '../../diagnostics/record'
+import { serializeError } from '@shared/diagnostics'
 import {
   CodexExecSession,
   codexChatSandboxArgs,
@@ -56,9 +64,9 @@ export function parseCodexReviewTarget(text: string): CodexReviewTarget | null {
 
 type Turn = {
   /**
-   * A context compaction in this turn (spec-chat-compaction CC2, §4): opened by
-   * `thread/compact/start` or a `contextCompaction` item, then `done` once the
-   * server reports it, waiting for the next usage update to give `postTokens`.
+   * A context compaction in this turn: opened by `thread/compact/start` or a `contextCompaction`
+   * item, then `done` once the server reports it, waiting for the next usage update to give
+   * `postTokens`.
    */
   compaction?: { trigger: 'auto' | 'manual'; preTokens?: number; started?: boolean; done?: boolean }
   compacted?: boolean
@@ -94,6 +102,7 @@ export class CodexAppServerSession extends CodexExecSession {
   // Diagnostics must say which transport ran the turn.
   protected override readonly logTag = 'CodexAppServerSession'
   protected override readonly usesCliParser = false
+  protected override readonly attachChatShellHook = true
   private missing = new Set<string>()
 
   override lostResume(id: string): boolean {
@@ -111,10 +120,10 @@ export class CodexAppServerSession extends CodexExecSession {
 
   private starting = new Map<string, AbortController>()
 
-  override stop(id: string): void {
+  override stop(id: string, reason: SessionStopReason): void {
     this.starting.get(id)?.abort()
     this.missing.delete(id)
-    super.stop(id)
+    super.stop(id, reason)
   }
 
   override stopAll(): void {
@@ -135,7 +144,7 @@ export class CodexAppServerSession extends CodexExecSession {
     if (this.starting.has(id)) throw new Error('Codex is already connecting')
     const current: Entry | undefined = this.sessions.get(id)
     if (current?.turn) throw new Error('Codex is still processing this conversation')
-    if (current) this.stop(id)
+    if (current) this.stop(id, 'superseded')
     this.missing.delete(id)
     const start = new AbortController()
     this.starting.set(id, start)
@@ -152,32 +161,56 @@ export class CodexAppServerSession extends CodexExecSession {
         const policy = sandbox
           ? codexChatSandboxArgs(true) // No writable Git roots outside a guarded turn.
           : ['-c', 'sandbox_mode="danger-full-access"', '-c', 'approval_policy="never"']
-        const gate = entry.gateHook
-        const hook = gate && {
+        const failOpen = !opts.toolGate
+        let gate = entry.gateHook
+        let hook = gate && {
           args: codexHookOverride(gate.invocation),
           expected: {
-            command: gate.invocation.command('pretooluse-hook'),
+            command: codexHookCommand(gate.invocation),
             matcher: gate.invocation.scope === 'tools' ? '*' : 'Bash'
           }
         }
-        let args = ['app-server', '--listen', 'stdio://', ...policy, ...entry.mcpArgs]
-        if (hook) args.push(...hook.args)
+        const dropFailOpenHook = (phase: string, err: unknown): void => {
+          recordDiagnostic({
+            level: 'warn',
+            tag: 'gate:hook-failed',
+            msg: 'fail-open Codex hook trust failed; starting chat without it',
+            data: { brand: 'openai', phase, error: serializeError(err) }
+          })
+          const closing = entry.gateHook
+          entry.gateHook = undefined
+          entry.gateArgs = []
+          gate = undefined
+          hook = undefined
+          void closing?.close()
+        }
+        const baseArgs = ['app-server', '--listen', 'stdio://', ...policy, ...entry.mcpArgs]
+        let args = hook ? [...baseArgs, ...hook.args] : [...baseArgs]
         if (token && args.some((arg) => arg.includes(token)))
           throw new Error('Unsafe workspace configuration')
-        if (hook) {
-          await verifyGateScript(gate.scriptPath)
-          // A throwaway server reads the hook's hash; the session's own starts with it trusted.
-          const probe = this.connect(entry, args, () => {}, { role: 'codex-probe', gated: true })
+        if (hook && gate) {
           try {
-            await probe.rpc.initialize()
-            const found = findKleronHook(
-              await probe.rpc.request('hooks/list', { cwds: [entry.cwd] }),
-              hook.expected
-            )
-            if (!found) throw new Error("Codex did not load Kleron's policy hook")
-            args = [...args, ...trustOverride(found)]
-          } finally {
-            probe.rpc.close()
+            await verifyGateScript(gate.scriptPath)
+            // A throwaway server reads the hook's hash; the session's own starts with it trusted.
+            const probe = this.connect(entry, args, () => {}, {
+              role: 'codex-probe',
+              gated: !failOpen
+            })
+            try {
+              await probe.rpc.initialize()
+              const found = findKleronHook(
+                await probe.rpc.request('hooks/list', { cwds: [entry.cwd] }),
+                hook.expected
+              )
+              if (!found) throw new Error("Codex did not load Kleron's policy hook")
+              args = [...args, ...trustOverride(found)]
+            } finally {
+              probe.rpc.close()
+            }
+          } catch (err) {
+            if (!failOpen || start.signal.aborted || entry.dead) throw err
+            dropFailOpenHook('probe', err)
+            args = [...baseArgs]
           }
           if (start.signal.aborted || entry.dead) throw new Error('Codex connection cancelled')
         }
@@ -189,13 +222,22 @@ export class CodexAppServerSession extends CodexExecSession {
         await entry.rpc.initialize()
         if (entry.dead) throw new Error('Codex disconnected during initialization')
         if (hook) {
-          // Fail closed: an untrusted hook is skipped, so every tool call would run ungated.
-          const listed = findKleronHook(
-            await entry.rpc.request('hooks/list', { cwds: [entry.cwd] }),
-            hook.expected
-          )
-          if (!listed?.trusted)
-            throw new Error("Codex would not trust Kleron's policy hook, so this chat can't start.")
+          try {
+            const listed = requireTrustedKleronHook(
+              await entry.rpc.request('hooks/list', { cwds: [entry.cwd] }),
+              hook.expected,
+              { failOpen }
+            )
+            if (!listed) {
+              const closing = entry.gateHook
+              entry.gateHook = undefined
+              entry.gateArgs = []
+              void closing?.close()
+            }
+          } catch (err) {
+            if (!failOpen || start.signal.aborted || entry.dead) throw err
+            dropFailOpenHook('verify', err)
+          }
         }
         const account = watchAccount(entry.rpc, () => !!entry.dead)
         entry.rpc.onNotification = (method, params) => account(method, record(params))
@@ -258,7 +300,7 @@ export class CodexAppServerSession extends CodexExecSession {
           turn.requests.add(rpcId)
           const data = { ...record(params), rpcId }
           if (!turn.id) {
-            if (turn.early.length >= 4096) return this.stop(id)
+            if (turn.early.length >= 4096) return this.stop(id, 'error-reap')
             turn.early.push([method, data, true])
           } else this.approve(entry, turn, method, data)
         }
@@ -272,7 +314,7 @@ export class CodexAppServerSession extends CodexExecSession {
           if (!turn.id) {
             if (turn.awaitingStart && method === 'turn/started')
               return this.adoptStarted(entry, turn, data)
-            if (turn.early.length >= 4096) return this.stop(id)
+            if (turn.early.length >= 4096) return this.stop(id, 'error-reap')
             turn.early.push([method, data])
           } else this.receive(entry, turn, method, data)
         }
@@ -289,7 +331,7 @@ export class CodexAppServerSession extends CodexExecSession {
           )
         return terminal
       } catch (error) {
-        if (this.sessions.get(id) === entry) this.stop(id)
+        if (this.sessions.get(id) === entry) this.stop(id, 'error-reap')
         if (opts.resumeSessionId !== undefined) {
           this.missing.add(id)
           throw new Error(
@@ -314,7 +356,7 @@ export class CodexAppServerSession extends CodexExecSession {
     const wrapped = wrapAgentSpawn(target, {
       role: containment.role ?? 'codex',
       sessionKey: entry.conversationId,
-      gated: containment.gated ?? Boolean(entry.gateHook)
+      gated: containment.gated ?? entry.gated
     })
     const child = spawn(wrapped.command, wrapped.args, {
       cwd: entry.cwd,
@@ -335,12 +377,12 @@ export class CodexAppServerSession extends CodexExecSession {
   private handleUnexpectedDisconnect(entry: Entry): void {
     const scope = entry.scope
     if (!scope) {
-      this.stop(entry.conversationId)
+      this.stop(entry.conversationId, 'error-reap')
       return
     }
     const hadTurn = Boolean(entry.turn)
     entry.suppressDisconnectError = true
-    this.stop(entry.conversationId)
+    this.stop(entry.conversationId, 'error-reap')
     void scope
       .inspectExit(entry.lastExit)
       .then((oom) => {
@@ -430,9 +472,8 @@ export class CodexAppServerSession extends CodexExecSession {
   }
 
   /**
-   * Compact the thread now (`thread/compact/start`, spec-chat-compaction CC4).
-   * The server runs it as a turn of its own, so it streams and ends like one.
-   * False when the session can't take a turn now.
+   * Compact the thread now (`thread/compact/start`). The server runs it as a turn of its own, so
+   * it streams and ends like one. False when the session can't take a turn now.
    */
   compact(id: string): boolean {
     const entry: Entry | undefined = this.sessions.get(id)
@@ -476,7 +517,7 @@ export class CodexAppServerSession extends CodexExecSession {
       this.adoptStarted(entry, turn, data)
     } catch {
       // The request may have reached the server. Close through the uncertain outcome path.
-      if (!entry.dead) this.stop(entry.conversationId)
+      if (!entry.dead) this.stop(entry.conversationId, 'error-reap')
     }
   }
 
@@ -484,7 +525,7 @@ export class CodexAppServerSession extends CodexExecSession {
   private adoptStarted(entry: Entry, turn: Turn, data: Record<string, unknown>): void {
     turn.awaitingStart = false
     const { id } = record(data.turn)
-    if (typeof id !== 'string' || !id.trim()) return this.stop(entry.conversationId)
+    if (typeof id !== 'string' || !id.trim()) return this.stop(entry.conversationId, 'error-reap')
     this.adopt(entry, turn, id)
   }
 
@@ -511,7 +552,7 @@ export class CodexAppServerSession extends CodexExecSession {
             sandboxPolicy: entry.sandboxed
               ? {
                   type: 'workspaceWrite',
-                  writableRoots: codexGitWritableRoots(entry.cwd),
+                  writableRoots: [...codexGitWritableRoots(entry.cwd), ...this.siblingDirs(entry)],
                   networkAccess: false
                 }
               : { type: 'dangerFullAccess' },
@@ -533,7 +574,7 @@ export class CodexAppServerSession extends CodexExecSession {
       this.adopt(entry, turn, id, done ? record(result) : undefined)
     } catch {
       // Dispatch may have reached the server. Close through the uncertain outcome path.
-      if (!entry.dead) this.stop(entry.conversationId)
+      if (!entry.dead) this.stop(entry.conversationId, 'error-reap')
     }
   }
 
@@ -601,7 +642,7 @@ export class CodexAppServerSession extends CodexExecSession {
       data.networkApprovalContext != null
     )
       return decline()
-    const roots = [entry.cwd]
+    const roots = [entry.cwd, ...this.siblingDirs(entry)]
     let toolInput: Record<string, unknown>
     const shell = method === 'item/commandExecution/requestApproval'
     if (shell) {
@@ -770,8 +811,8 @@ export class CodexAppServerSession extends CodexExecSession {
   }
 
   /**
-   * Open a compaction on the shared `agent:compaction` contract (CC2): the
-   * HUD shows it running and the usage store stops inferring one (CC9).
+   * Open a compaction on the shared `agent:compaction` contract: the HUD shows it running and the
+   * usage store stops inferring one.
    */
   private compactionStarted(entry: Entry, turn: Turn, trigger: 'auto' | 'manual'): void {
     if (turn.compaction?.started) return
@@ -792,7 +833,7 @@ export class CodexAppServerSession extends CodexExecSession {
     turn.compaction!.done = true
   }
 
-  /** Close the turn's compaction once: one divider and one count (CC3). */
+  /** Close the turn's compaction once: one divider and one count. */
   private compactionCompleted(entry: Entry, turn: Turn, postTokens?: number): void {
     const compaction = turn.compaction
     if (!compaction?.done) return
@@ -820,7 +861,7 @@ export class CodexAppServerSession extends CodexExecSession {
   }
 
   private compactionEvent(entry: Entry, message: string, extra: Partial<StreamEvent>): void {
-    // This transport bypasses StreamParserService, so it records its own phases (CC10).
+    // This transport bypasses StreamParserService, so it records its own phases.
     recordCompaction(entry.terminalId, this.brand, {
       type: 'agent:compaction',
       message,

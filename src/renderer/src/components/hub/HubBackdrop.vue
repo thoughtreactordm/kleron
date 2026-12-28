@@ -1,7 +1,6 @@
 <template>
-  <!-- Pure backdrop: the Hub's geometric mark at the two corners. It carries
-       no content and fades out with a slight scale when a space opens so
-       entering a space feels like stepping into it. -->
+  <!-- Pure backdrop: the Hub's geometric mark at two corners, with no content. It fades out with a
+       slight scale when a space opens, so entering a space feels like stepping into it. -->
   <div
     ref="containerRef"
     class="pointer-events-none overflow-hidden bg-canvas"

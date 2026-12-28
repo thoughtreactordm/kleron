@@ -1,7 +1,6 @@
 <template>
-  <!-- The Discord page (spec-settings-squad SQ6, spec-familiar-squad §8 U30/U31): the
-       switch, then, only while it's on, the bot, the pairing, and whether its buttons
-       answer asks. Every row shows under a search: the Squad list already narrowed it. -->
+  <!-- The Discord page: the switch, then, only while it's on, the bot, the pairing, and whether its
+       buttons answer asks. Every row shows under a search: the Squad list already narrowed it. -->
   <div class="space-y-2">
     <UFormField
       :id="settingRowId('familiar.connector.enabled')"

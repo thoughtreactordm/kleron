@@ -1,18 +1,6 @@
-// =============================================================================
-// Phase X — Preview Mode — shared CDP/selection types
-// =============================================================================
-// Imported by main, preload, and renderer. Source of truth for the
-// SelectedElement, PreviewSelection, PreviewError, IPC envelope and channel
-// taxonomy used by WS-C and every downstream workstream.
-//
-// SelectedElement is charter §3.4 VERBATIM. Renaming, removing, or changing
-// the type of any field is a charter-level change — types.test-d.ts guards
-// against drift.
-//
-// References:
-//   - WS-C — CDP Bridge & Selection Store §Architecture
-//   - Phase X Charter §3.4 (SelectedElement), §3.5 (capability ladder), §V3
-// =============================================================================
+// Imported by main, preload and renderer. SelectedElement matches charter §3.4 verbatim: renaming,
+// removing or retyping any field is a charter-level change, and types.test-d.ts guards against
+// drift.
 
 /**
  * Bumped in lockstep with @kleron/vite-plugin-source-map. Resolved OQ#6:
@@ -20,14 +8,9 @@
  */
 export const PREVIEW_SOURCE_BINDING_VERSION = 1 as const
 
-// -----------------------------------------------------------------------------
-// SelectedElement (charter §3.4 — VERBATIM)
-// -----------------------------------------------------------------------------
-
 /**
- * Accessibility node snapshot lifted from CDP Accessibility.AXNode for the
- * pointed element. Shallow per OQ#4 — subtree extraction is left to
- * downstream workstreams (WS-E, WS-H) that need it.
+ * Accessibility node snapshot lifted from CDP `Accessibility.AXNode` for the pointed element.
+ * Shallow on purpose: subtree extraction is left to downstream consumers that need it.
  */
 export interface A11ySnapshot {
   role: string | null
@@ -42,7 +25,6 @@ export interface A11ySnapshot {
  * Do not drift. Any change here must originate in the charter.
  */
 export interface SelectedElement {
-  // Identity
   backendNodeId: number // CDP node ID
   domPath: string // CSS-ish path for display
 
@@ -54,15 +36,12 @@ export interface SelectedElement {
     componentName?: string // resolved from framework if available
   } | null // null if no source map (third-party HTML, etc.)
 
-  // Visual
   boundingBox: { x: number; y: number; width: number; height: number }
   screenshotDataUri?: string // captured on demand
 
-  // DOM content
   outerHTML?: string // full rendered DOM subtree (may be truncated for large trees)
   sourceSnippet?: string // source code lines around the source binding
 
-  // Semantic
   accessibilityNode?: A11ySnapshot
   computedStyles?: Record<string, string>
   matchedTokens?: string[] // design tokens this element references
@@ -74,34 +53,22 @@ export interface SelectedElement {
 
 export type PermissionTier = SelectedElement['permissionTier']
 
-// -----------------------------------------------------------------------------
-// PreviewSelection — two-element wrapper (WS-C §Architecture)
-// -----------------------------------------------------------------------------
-
 /**
- * Every selection holds two element references: what the user clicked
- * (`pointed`) and the nearest ancestor with a source binding (`editable`).
- * They're equal ~80% of the time; the UI must disclose divergence.
- *
- * The `selectionId` + `sessionEpoch` pair binds the selection to a single
- * preview-session document lifetime — bumped on navigation, HMR, crash, swap.
+ * `pointed` is what was clicked; `editable` is the nearest ancestor with a source binding. They
+ * match about 80% of the time, so the UI must disclose divergence. `sessionEpoch` bumps on
+ * navigation, HMR, crash and swap, binding a selection to one document lifetime.
  */
 export interface PreviewSelection {
   /** What the user clicked. Used for highlight, screenshot crop, computed styles, a11y. */
   pointed: SelectedElement
   /** Nearest ancestor with a source binding. Used for diff target, source jump, capability enforcement. */
   editable: SelectedElement
-  /** True when `pointed.backendNodeId === editable.backendNodeId`. */
   converged: boolean
   /** Opaque selection identity, regenerated on each pick. */
   selectionId: string
   /** Monotonic counter from PreviewSession; stale selections are silently dropped. */
   sessionEpoch: number
 }
-
-// -----------------------------------------------------------------------------
-// IPC envelope and result
-// -----------------------------------------------------------------------------
 
 /**
  * Every `preview:*` request rides an envelope. Correlation IDs are
@@ -139,32 +106,23 @@ export type PreviewIpcResult<T> =
   | { correlationId: string; ok: true; value: T }
   | { correlationId: string; ok: false; error: PreviewError }
 
-// -----------------------------------------------------------------------------
-// Channel taxonomy
-// -----------------------------------------------------------------------------
-
 /**
  * Frozen channel-name registry. Use these constants instead of string
  * literals so renames are a single edit and the union type narrows correctly.
  */
 export const PREVIEW_CHANNELS = {
-  // Picker mode (request/response)
   PICKER_ENTER: 'preview:picker:enter',
   PICKER_EXIT: 'preview:picker:exit',
-  // Picker mode (push events from main → renderer)
   PICKER_HOVER: 'preview:picker:hover',
   PICKER_PICK: 'preview:picker:pick',
 
-  // Selection resolution
   INSPECT_NODE: 'preview:inspect:node',
   INSPECT_RESOLVE_EDITABLE: 'preview:inspect:resolveEditable',
 
-  // Thin CDP wrappers
   SCREENSHOT: 'preview:screenshot',
   EVALUATE: 'preview:evaluate',
   HIGHLIGHT: 'preview:highlight',
 
-  // Lifecycle (push events from main → renderer)
   SESSION_NAVIGATED: 'preview:session:navigated',
   SESSION_HMR: 'preview:session:hmr',
   SESSION_CRASHED: 'preview:session:crashed',
@@ -175,10 +133,6 @@ export const PREVIEW_CHANNELS = {
 } as const
 
 export type PreviewChannel = (typeof PREVIEW_CHANNELS)[keyof typeof PREVIEW_CHANNELS]
-
-// -----------------------------------------------------------------------------
-// Per-channel request/response payload contracts
-// -----------------------------------------------------------------------------
 
 export type EmptyPayload = Record<string, never>
 
@@ -232,10 +186,6 @@ export interface RawResponse<T = unknown> {
   result: T
 }
 
-// -----------------------------------------------------------------------------
-// Push event payloads
-// -----------------------------------------------------------------------------
-
 export interface PickerHoverEvent {
   sessionId?: string
   backendNodeId: number
@@ -265,7 +215,6 @@ export interface SessionSwappedEvent {
   toSessionId: string
 }
 
-/** Map from push-event channel constant → payload shape. */
 export interface PreviewEventPayloads {
   [PREVIEW_CHANNELS.PICKER_HOVER]: PickerHoverEvent
   [PREVIEW_CHANNELS.PICKER_PICK]: PickerPickEvent

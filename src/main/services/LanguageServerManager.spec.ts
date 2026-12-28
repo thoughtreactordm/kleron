@@ -15,11 +15,9 @@ import { LanguageServerManager } from './LanguageServerManager'
 import type { LanguageServerConfig } from './lsp/serverRegistry'
 
 /**
- * These drive a *real* child process speaking the *real* base protocol
- * (`lsp/__fixtures__/stubLanguageServer.cjs`). Mocking `child_process` would
- * have verified the mock; the whole point of this file is the parts that only
- * exist because there is a pipe and a process — framing across chunk
- * boundaries, request correlation, crash restart, resync.
+ * These drive a real child process speaking the real base protocol
+ * (`lsp/__fixtures__/stubLanguageServer.cjs`). Mocking child_process would have verified the mock;
+ * the point is framing, request correlation, crash restart and resync.
  */
 
 const FIXTURE = path.join(__dirname, 'lsp', '__fixtures__', 'stubLanguageServer.cjs')
@@ -106,10 +104,9 @@ function methodsIn(entries: TraceEntry[]): string[] {
 }
 
 /**
- * Delete a temp workspace a stub server was spawned in. The server's cwd is the
- * workspace, and `shutdownAll` only *signals* the child — it returns before the
- * process is gone. Windows refuses to remove a directory that is still a live
- * process's cwd (EPERM), so retry until the exit lands rather than racing it.
+ * Windows refuses to remove a directory that is a live process's cwd (EPERM), and `shutdownAll`
+ * only signals the child, returning before it exits. Retry until the exit lands rather than racing
+ * it.
  */
 function removeWorkspace(dir: string): Promise<void> {
   return fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
@@ -458,15 +455,9 @@ describe('crash recovery', () => {
   }, 15_000)
 })
 
-// ---------------------------------------------------------------------------
-// Two servers on one document (WS15-8)
-// ---------------------------------------------------------------------------
-//
-// `.vue` is served by Volar *and* typescript-language-server at once, because
-// Volar 3 has no standalone mode. These use two instances of the same stub —
-// distinguished by `--suffix` — rather than the real pair: what is under test
-// is the manager's fan-out, merge and routing, none of which knows or cares
-// which servers they are.
+// `.vue` is served by Volar and typescript-language-server at once, because Volar 3 has no
+// standalone mode. These tests use two instances of the same stub, told apart by `--suffix`: what
+// is under test is the manager's fan-out, merge and routing.
 
 describe('hybrid languages', () => {
   const HYBRID = 'hybrid-lang'
@@ -548,9 +539,8 @@ describe('hybrid languages', () => {
   }, 20_000)
 
   it('answers from the survivors when one server cannot start', async () => {
-    // Half an editor beats none: Volar falling over still leaves tsserver's
-    // types, and the client should not be able to tell that anything is missing
-    // beyond the status it was told about.
+    // Half an editor beats none: if Volar falls over, tsserver's types still arrive, and the
+    // client should only see the status it was told about.
     pair = buildPair([
       { ...hybridConfig('vue'), command: path.join(root, 'definitely-not-a-server') },
       hybridConfig('typescript', ['--suffix', '-ts'])
@@ -700,10 +690,6 @@ describe('disabled servers (editor.lsp.disabled)', () => {
   })
 })
 
-// ---------------------------------------------------------------------------
-// Servers follow the visible space (WS35-14, spec-hub H23)
-// ---------------------------------------------------------------------------
-
 describe('servers follow the visible space', () => {
   const GRACE_MS = 150
   let released: LspReleasedPayload[]
@@ -817,14 +803,9 @@ describe('servers follow the visible space', () => {
   })
 })
 
-// ---------------------------------------------------------------------------
-// TCP transport, non-owned lifecycle (WS15-16)
-// ---------------------------------------------------------------------------
-//
-// The same stub, reached over a socket instead of pipes (`--tcp`). What is
-// under test is the lifecycle that inverts for a server we did not spawn:
-// `processId: null`, a patient reconnect where a crash would restart, and a
-// disposal that lets the peer live.
+// The same stub, reached over a socket (`--tcp`). The lifecycle inverts for a server we did not
+// spawn: `processId: null`, a patient reconnect where a crash would restart, and a disposal that
+// lets the peer live.
 
 describe('tcp transport', () => {
   let stub: ChildProcessWithoutNullStreams | null = null
@@ -958,9 +939,8 @@ describe('tcp transport', () => {
   }, 30_000)
 
   it('names the peer in the waiting status when the config gives it a name', async () => {
-    // The Godot case: a closed port is the *normal* state before the editor is
-    // launched, so the message has to say what to launch. A bare address only
-    // helps someone who already knows what listens there.
+    // A closed port is the normal state before the editor is launched, so the message must say
+    // what to launch. A bare address only helps someone who already knows what listens there.
     const port = await freePort()
     const config: LanguageServerConfig = {
       id: 'stub-tcp',

@@ -49,7 +49,6 @@
               class="min-w-0 flex-1"
               :class="contentSpacingClass"
             >
-              <!-- Familiar header: Name + timestamp + muted model (CF2, CF3) -->
               <div
                 v-if="familiar && !grouped"
                 class="flex flex-wrap items-baseline gap-2"
@@ -64,7 +63,6 @@
                 </span>
               </div>
 
-              <!-- Standard chat: brand avatar + agent label & timestamp header -->
               <div
                 v-else-if="!familiar && (msg.agentLabel || msg.agentIcon)"
                 class="flex items-center gap-2.5"
@@ -113,7 +111,6 @@
                 @open-plan-markdown="(part) => emit('openPlanMarkdown', part)"
               />
 
-              <!-- Fallback: plain content -->
               <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events, kleron-a11y/no-static-element-interactions -- delegated clicks on links in rendered markdown; a focused link's Enter fires the same click -->
               <div
                 v-else-if="fallbackContentHtml"
@@ -122,7 +119,8 @@
                 v-html="fallbackContentHtml"
               />
 
-              <!-- Quiet inline chip + apply ask when the Familiar proposed a playbook / you.md edit (FP5) -->
+              <!-- Quiet inline chip and apply ask when the Familiar proposed a playbook or you.md
+                   edit. -->
               <div
                 v-if="familiar && editProposed && !msg.streaming"
                 class="flex flex-col gap-1.5"
@@ -145,7 +143,6 @@
                 />
               </div>
 
-              <!-- The user cut this reply short. -->
               <UBadge
                 v-if="stopped"
                 :label="STOP_MARKER_LABEL.stopped"
@@ -156,7 +153,6 @@
                 class="w-fit"
               />
 
-              <!-- Contextual live busy status strip -->
               <Transition name="chat-fade">
                 <GeneratingIndicator
                   v-if="showBusyIndicator && liveBusyStatus"
@@ -164,14 +160,12 @@
                 />
               </Transition>
 
-              <!-- Familiar hover feedback + pinned reactions (CF7) -->
               <SquadFeedbackBar
                 v-if="familiar && !msg.streaming"
                 :msg="msg"
                 :familiar="familiar"
               />
 
-              <!-- Action bar: copy + retry — revealed on hover, hidden while streaming -->
               <div
                 v-if="!msg.streaming"
                 class="pointer-events-none flex items-center gap-0.5 opacity-0 transition-opacity group-hover/msg:pointer-events-auto group-hover/msg:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100"
@@ -234,6 +228,8 @@ import { agentBrandIcon } from '@shared/agentBrands'
 import { deriveLiveBusyStatus, type LiveBusyStatus } from '@shared/chat/liveActivity'
 import { useChatStore } from '@renderer/stores/chat'
 import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
+import { useChecksStore } from '@renderer/stores/checks'
+import { useTaskBindingsStore } from '@renderer/stores/taskBindings'
 import { provideChatMessage, useChatConversation } from '@renderer/composables/useChatConversation'
 import { useChatSpinOff } from '@renderer/composables/useChatSpinOff'
 import { useSettingsStore } from '@renderer/stores/settings'
@@ -263,13 +259,11 @@ import type { ChatMessage } from '../../types'
 
 const props = defineProps<{
   msg: ChatMessage
-  /** The user stopped this reply part-way. */
   stopped?: boolean
-  /** When inside a Familiar's thread, renders with the Familiar's avatar & voice. */
   familiar?: SquadRosterEntry | null
   /** True when this Familiar reply continues the previous Familiar item on the same model. */
   grouped?: boolean
-  /** Target proposed via `kleron_squad_propose_edit` on this Familiar reply (FP5). */
+  /** Target proposed via `kleron_squad_propose_edit` on this Familiar reply. */
   editProposed?: SquadDocEditTarget
   /** Delegated click handler for `.chat-markdown` wrappers (file refs etc.). */
   onMarkdownClick: (event: MouseEvent) => void
@@ -296,6 +290,8 @@ const emit = defineEmits<{
 
 const chatStore = useChatStore()
 const backgroundTasksStore = useBackgroundTasksStore()
+const checksStore = useChecksStore()
+const taskBindingsStore = useTaskBindingsStore()
 const settingsStore = useSettingsStore()
 const squadStatus = useSquadStatusStore()
 const entranceClass = useMountEntrance()
@@ -393,9 +389,11 @@ const showBusyIndicator = computed(() => {
   if (!status) return false
   if (status.phase === 'waiting-permission') {
     const convId = conversationId.value
+    const boundCardIds = taskBindingsStore.taskIdsForConversation(convId)
     const waitingBarVisible =
       chatStore.getWaitingTasksFor(convId).length > 0 ||
-      backgroundTasksStore.tasksFor(convId).length > 0
+      backgroundTasksStore.tasksFor(convId).length > 0 ||
+      checksStore.inFlightRunsForConversation(convId, boundCardIds).length > 0
     const permissionPromptVisible = chatStore.getPermissionsFor(convId).length > 0
     if (waitingBarVisible || permissionPromptVisible) return false
   }
@@ -407,8 +405,6 @@ const showBusyIndicator = computed(() => {
  * message in a long thread (see LazyTooltip).
  */
 const armed = ref(false)
-
-// ── Message copy ──────────────────────────────────────────────────────────────
 
 const isMsgCopied = ref(false)
 let msgCopyTimeout: ReturnType<typeof setTimeout> | null = null
@@ -426,9 +422,8 @@ onBeforeUnmount(() => {
   if (msgCopyTimeout) clearTimeout(msgCopyTimeout)
 })
 
-// ── Right-click menu ──────────────────────────────────────────────────────────
-// It takes the right-click from the global edit menu, so it copies too: the
-// selection when there is one inside this message, else the whole message.
+// Takes the right-click from the global edit menu, so it copies too: the selection when there is
+// one inside this message, else the whole message.
 
 const bodyRef = ref<HTMLElement | null>(null)
 const menuItems = ref<ContextMenuItem[][]>([])
@@ -476,8 +471,6 @@ const isLastAssistantMessage = computed(() => {
   if (props.msg.role !== 'agent') return false
   return chatStore.retryTargetIdFor(conversationId.value) === props.msg.id
 })
-
-// ── Speak / Stop ──────────────────────────────────────────────────────────────
 
 const { state: speechState, speak, stop } = useSpeech()
 

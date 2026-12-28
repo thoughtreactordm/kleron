@@ -3,9 +3,8 @@ import { tmpdir } from 'os'
 import { join } from 'path'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
-// WS35-23: `kleron_spaces_list` answers "what's live?" and "what's blocking X?"
-// alone, from the registry, main's live set, the window's status reports, the
-// boards and the branches.
+// `kleron_spaces_list` answers "what's live?" and "what's blocking X?" alone, from the registry,
+// main's live set, the window's status reports, the boards and the branches.
 
 vi.mock('electron', () => ({
   app: { getPath: () => tmpdir(), getVersion: () => '0.0.0-test' },
@@ -29,7 +28,7 @@ vi.mock('../../services/ChatDatabase', () => ({
   hashProjectPath: (projectPath: string) => projectPath
 }))
 vi.mock('../../services/delegate', () => ({
-  delegateJobService: { start: () => 'job-1', clearConversation: () => {} },
+  delegateJobService: { start: () => 'job-1', sessionEnded: () => {}, takeEarlierJobs: () => [] },
   resolveDelegateModel: async () => ({ id: 'ollama:test', source: 'explicit' }),
   previewDelegateRoute: async () => ({})
 }))

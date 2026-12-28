@@ -1,6 +1,6 @@
 import { DatabaseSync } from 'node:sqlite'
 import type Database from 'better-sqlite3'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DecisionRequest, DecisionResult } from '../../../../shared/decision/types'
 import type {
   CardRoute,
@@ -87,7 +87,6 @@ interface Harness {
   dispatchOk: boolean
   /** The space takes Agent To Do cards on its own (not switched off, has git). */
   takesCards: boolean
-  /** Queue cards while paused (SH3). */
   queueWhilePaused: boolean
   chats: Map<string, JobChatState>
   pr: JobPrState | null
@@ -248,7 +247,6 @@ describe('routing memory (U29)', () => {
     expect(state).toContain(
       '- Title: Bump electron | Workstream: WS9 | Labels: deps, build -> Pip\n- Title: Tidy the board -> Orin'
     )
-    // The card follows its examples.
     expect(state.indexOf('-> Orin')).toBeLessThan(state.indexOf('Title: Bump vite'))
     expect(routeState(card('c3'))).not.toContain('routed themselves')
   })
@@ -980,8 +978,7 @@ describe('dependency order (WS37-28)', () => {
     }
     h.cards.push(card('r1'), card('r2'), card('r3'))
     await h.routing.sweep([SPACE])
-    await new Promise((r) => setTimeout(r, 40))
-    expect(queuedCards()).toEqual(['r1', 'r2', 'r3'])
+    await vi.waitFor(() => expect(queuedCards()).toEqual(['r1', 'r2', 'r3']))
   })
 
   it('holds cards that depend on each other in a cycle, naming the loop', async () => {

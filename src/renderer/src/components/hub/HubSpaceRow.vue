@@ -58,7 +58,6 @@
 import type { SpaceEntry } from '@shared/spaces'
 import type { StripSpace } from '@renderer/composables/useSpacesStrip'
 
-/** A registry entry with what the column shows for it. */
 export interface SpaceRowData {
   entry: SpaceEntry
   space: StripSpace

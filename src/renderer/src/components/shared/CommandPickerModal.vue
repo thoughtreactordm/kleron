@@ -8,23 +8,16 @@
     <template #content>
       <UCommandPalette
         v-model:search-term="searchTerm"
-        :groups="groups"
+        :groups="stableGroups"
+        :loading="refreshing"
         :placeholder="placeholder"
         :close="true"
         :preserve-group-order="preserveGroupOrder"
-        :fuse="{
-          fuseOptions: {
-            ignoreLocation: true,
-            threshold: 0.25,
-            keys: ['label', 'description', 'suffix']
-          },
-          resultLimit,
-          matchAllWhenSearchEmpty: true
-        }"
+        :fuse="fuse"
         :ui="{
           root: 'max-h-[min(28rem,75vh)]',
           input: '[&>input]:text-sm',
-          viewport: 'max-h-[min(21rem,55vh)]',
+          viewport: `max-h-[min(21rem,55vh)] ${listClass}`,
           item: 'py-2',
           footer: 'px-2.5 py-1.5'
         }"
@@ -83,6 +76,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import type { CommandPaletteGroup, CommandPaletteItem } from '@nuxt/ui'
+import { paletteFuse, usePaletteGroups } from '@renderer/composables/usePaletteGroups'
 
 const props = withDefaults(
   defineProps<{
@@ -118,6 +112,18 @@ const openModel = computed({
 })
 
 const searchTerm = ref('')
+const {
+  groups: stableGroups,
+  refreshing,
+  listClass
+} = usePaletteGroups({
+  open: () => props.open,
+  view: [() => searchTerm.value],
+  build: () => props.groups
+})
+const fuse = computed(() =>
+  paletteFuse(['label', 'description', 'suffix'], { resultLimit: props.resultLimit })
+)
 
 watch(
   () => props.open,

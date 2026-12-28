@@ -2,7 +2,6 @@ import { invokeIpc, onIpc } from '../ipc'
 import type { PopoutDispatch } from '@shared/popout'
 
 export const popoutApi = {
-  // Popout window IPC (Phase 3)
   popoutCreate: (
     panelId: string,
     bounds?: Partial<{ x: number; y: number; width: number; height: number }>,

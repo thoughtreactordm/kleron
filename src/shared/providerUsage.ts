@@ -1,18 +1,6 @@
-// ---------------------------------------------------------------------------
-// Provider usage — subscription quota / credit snapshots per agent brand.
-// ---------------------------------------------------------------------------
-// The chat HUD already shows per-turn token and cost figures from the stream
-// parser. This module is the contract for the *account-level* picture: how much
-// of a plan's rolling windows (Claude 5-hour session + 7-day weekly, Codex
-// primary/secondary windows, Antigravity per-model quotas, Cursor monthly
-// requests) is used, and the credit balance for key-based gateways (OpenRouter,
-// Vercel AI Gateway, Kimi). Every provider is normalized into ONE shape so the
-// renderer never branches on brand to draw a bar.
-//
-// Windows are always expressed as percent USED (0–100) with an absolute reset
-// time in unix milliseconds. Providers that report "remaining" fractions or
-// reset-in-seconds are converted by their fetcher, never by the UI.
-// ---------------------------------------------------------------------------
+// Account-level plan usage and credit snapshots, normalized to one shape for every agent brand.
+// Windows are percent used (0-100) with an absolute reset time in unix ms; fetchers convert
+// remaining fractions or reset-in-seconds, so the UI never branches on brand.
 
 import type { AgentBrand } from './adapters/types'
 import type { SecretSettingKey } from './settings/secrets'
@@ -37,11 +25,10 @@ export interface ProviderUsageWindow {
   /** The provider flags this window as the one currently binding (Claude `limits[].is_active`). */
   active?: boolean
   /**
-   * For quota pools shared by several models (Antigravity's "Gemini models",
-   * "Gemini 4 Argon", and "Claude and GPT models"): the model names the pool
-   * covers, as lowercase alphanumeric tokens joined by `-` (e.g. `gemini-flash`,
-   * `gemini-4-argon`, `gpt-oss`). A model belongs to the pool when every token
-   * of an entry appears, in order, among its id's tokens; see `windowsForModel`.
+   * For quota pools shared by several models: the model names the pool covers, as lowercase
+   * alphanumeric tokens joined by `-` (e.g. `gemini-flash`, `gpt-oss`). A model belongs to the
+   * pool when every token of an entry appears, in order, among its id's tokens; see
+   * `windowsForModel`.
    */
   appliesTo?: string[]
   /** Display name of the pool this window belongs to, e.g. `Gemini models`. */
@@ -77,7 +64,6 @@ export interface ProviderUsageCredits {
 export type ProviderUsageSource =
   'oauth-api' | 'session-log' | 'api-key' | 'ide-state' | 'cli-command' | 'none'
 
-/** The normalized account-level usage picture for one agent brand. */
 export interface ProviderUsageSnapshot {
   brand: AgentBrand
   /** True when the numbers describe a live, signed-in account. */
@@ -97,6 +83,8 @@ export interface ProviderUsageSnapshot {
   readingOff?: boolean
   /** Plan or tier name when the provider reports one (`Pro`, `Max`, `plus`, `TEAMS_TIER_PRO`). */
   planName: string | null
+  /** The plan the account seems to have now, when `planName` is out of date until a new sign-in. */
+  planChangedTo?: string
   windows: ProviderUsageWindow[]
   credits: ProviderUsageCredits[]
   source: ProviderUsageSource
@@ -215,11 +203,9 @@ export function compactWindowLabel(
 }
 
 /**
- * The windows the bottom bar shows for a brand: the session (shortest) window
- * and the most pressured longer one (usually a weekly cap). Either may be
- * missing; a provider metering only per model yields just the session pick.
- * When the provider flags a primary pool, both come from it, so another pool's
- * weekly cap never stands in for the provider's own.
+ * Bottom-bar pick: the session (shortest) window and the most pressured longer one, usually a
+ * weekly cap. Either may be missing. When a primary pool is flagged, both come from it, so another
+ * pool's weekly cap never stands in for the provider's own.
  */
 export function headlineWindows(allWindows: readonly ProviderUsageWindow[]): {
   session: ProviderUsageWindow | null
@@ -307,10 +293,9 @@ export function formatCredit(c: ProviderUsageCredits, locale?: string): string {
 }
 
 /**
- * One credit line in a few characters, for the bottom bar: the balance left
- * (`$37.50 left`, `1.2K credits left`) or the spend on a metered cap
- * (`$12.50 spent`). `percentUsed` is set when the total is known, so the
- * caller can colour a draining balance. Null when there is nothing to show.
+ * Compact bottom-bar credit line: balance left (`$37.50 left`) or spend on a metered cap (`$12.50
+ * spent`). `percentUsed` is set when the total is known, so the caller can colour a draining
+ * balance. Null when there is nothing to show.
  */
 export function compactCredit(
   c: ProviderUsageCredits,
@@ -347,17 +332,15 @@ export function windowPercentElapsed(win: ProviderUsageWindow, now: number): num
   return clampPercent(((now - startMs) / durationMs) * 100)
 }
 
-/** True when the window is being consumed faster than time is elapsing. */
 export function isOverPacing(win: ProviderUsageWindow, now: number): boolean {
   const elapsed = windowPercentElapsed(win, now)
   return elapsed != null && win.percentUsed > elapsed
 }
 
 /**
- * Windows as of `now`: a window whose reset time has passed has reset, so it
- * shows as unused even if the provider still reports the old figure. Seen live:
- * Antigravity's quota summary kept `remainingFraction: 0` with a reset time in
- * the past for minutes after the quota had actually refreshed.
+ * A window whose reset time has passed shows as unused even if the provider still reports the old
+ * figure. Antigravity's quota summary kept `remainingFraction: 0` with its reset time already in
+ * the past, for minutes after the quota had refreshed.
  */
 export function windowsAsOf(
   windows: readonly ProviderUsageWindow[],
@@ -402,12 +385,9 @@ function poolEntryScore(entry: string, modelTokens: readonly string[]): number {
 }
 
 /**
- * The windows that apply to a conversation's model. Pooled windows (those with
- * `appliesTo`) are narrowed to the pool naming the model most specifically, so
- * a Gemini 3.8 Flash chat sees the "Gemini models" pool and not "Gemini 4
- * Argon" or "Claude and GPT models", even though two pools are Gemini.
- * Windows without `appliesTo` always apply. With no model, or a model no pool
- * claims, every window is returned.
+ * Pooled windows narrow to the pool naming the model most specifically (a Gemini 3.8 Flash chat
+ * gets Gemini models, not Gemini 4 Argon). Windows without `appliesTo` always apply; with no
+ * model, or one no pool claims, all windows are returned.
  */
 export function windowsForModel(
   windows: readonly ProviderUsageWindow[],
@@ -432,16 +412,9 @@ function matchesModel(win: ProviderUsageWindow, model: string): boolean {
 }
 
 /**
- * The one window the HUD shows inline: the session, meaning the shortest rolling
- * window (Claude's 5-hour, Codex's primary). Longer windows such as weekly caps
- * live in the popover. Duration decides first, so Claude's model-scoped weekly
- * caps never displace the session window for a matching model.
- *
- * Pooled windows are first narrowed to the model's pool (see `windowsForModel`).
- * Providers that meter only per model (older Antigravity servers: every window
- * has a `model` and no length) show the conversation's model, falling back to
- * the most pressured window. Ties on duration go to the matching model, then
- * pressure.
+ * The HUD's inline window is the shortest rolling window; duration decides first, so model-scoped
+ * weekly caps never displace it. Per-model-only providers (no lengths) show the conversation's
+ * model, else the most pressured window; ties on duration go to the matching model, then pressure.
  */
 export function sessionWindowFor(
   allWindows: readonly ProviderUsageWindow[] | null | undefined,
@@ -501,10 +474,9 @@ export const PROVIDER_SIGN_IN: Partial<Record<AgentBrand, ProviderSignIn>> = {
 }
 
 /**
- * The switch for each brand whose plan usage runs its CLI on the CLI's own
- * login (`claude -p /usage`, `codex login status`, `agy usage --json`) or reads
- * what that CLI wrote. Off, the brand's fetcher never runs and its
- * snapshot is `readingOff`. Shown on the brand's page in Settings → Providers.
+ * Switch for a brand whose plan usage runs its CLI on the CLI's own login (`claude -p /usage`,
+ * `codex login status`, `agy usage --json`) or reads what that CLI wrote. Off, the fetcher never
+ * runs and the snapshot is `readingOff`. Shown in Settings → Providers.
  */
 export const USAGE_LOGIN_SETTING = {
   claude: 'usage.readLogin.claude',
@@ -532,6 +504,7 @@ export function makeUsageSnapshot(
     ...(partial.unmetered != null && { unmetered: partial.unmetered }),
     ...(partial.readingOff != null && { readingOff: partial.readingOff }),
     planName: partial.planName ?? null,
+    ...(partial.planChangedTo && { planChangedTo: partial.planChangedTo }),
     windows,
     credits: partial.credits ?? [],
     source: partial.source ?? 'none',

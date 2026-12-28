@@ -1,5 +1,5 @@
-// decision/index.ts — electron-bound wrapper: wires secrets + settings into the
-// electron-free DecisionService core. Tests import the core modules directly.
+// Electron-bound wrapper that wires secrets and settings into the electron-free DecisionService
+// core. Tests import the core modules directly, not this file.
 
 import {
   resolveOpenRouterConfig,
@@ -61,10 +61,9 @@ const TEST_QUESTIONS: Record<string, DecisionQuestion> = {
 const SINGLE_TRANSPORT_TEST_TIMEOUT_MS = 20_000
 
 /**
- * Settings → Decisions test. With `transport`, checks just that transport
- * under a generous timeout; without, runs the configured order under the
- * configured timeout, exactly as a real decision would. Resets breakers
- * first — an explicit test should always reach the wire.
+ * Settings → Decisions test. With `transport`, checks just that transport under a generous
+ * timeout; without, runs the configured order under the configured timeout, as a real decision
+ * would. Resets breakers first so the test always reaches the wire.
  */
 export async function testDecision(transport?: DecisionTransportId): Promise<DecisionTestOutcome> {
   await secretsReady()

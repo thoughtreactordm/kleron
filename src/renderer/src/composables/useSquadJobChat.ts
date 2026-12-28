@@ -1,8 +1,6 @@
-// composables/useSquadJobChat.ts — a squad job's chat (WS37-13,
-// spec-familiar-squad §4, U14–U17). A job chat is an ordinary space chat whose
-// origin names the Familiar and the job. Chat.vue provides one of these for
-// it; the job header, the job brief, the steer notes and the stuck ending
-// inject it. Stop and Take over go to main, which owns the job.
+// A squad job's chat: an ordinary space chat whose origin names the Familiar and the job. Chat.vue
+// provides it; the job header, job brief, steer notes and stuck ending inject it. Stop and Take
+// over go to main, which owns the job.
 
 import {
   computed,
@@ -36,7 +34,7 @@ import type { ChatMessage } from '@renderer/types'
 /** The heading every job brief starts with (`jobBrief.ts`). */
 const BRIEF_HEADING = '# Job brief'
 
-/** Whether a user message is a job's brief: the prompt each attempt starts on (U16). */
+/** Whether a user message is a job's brief: the prompt each attempt starts on. */
 export function isJobBrief(msg: Pick<ChatMessage, 'role' | 'content'>): boolean {
   return msg.role === 'user' && msg.content.trimStart().startsWith(BRIEF_HEADING)
 }
@@ -51,7 +49,7 @@ export interface SquadJobChat {
   name: ComputedRef<string>
   /** This chat is the job's current attempt: an earlier attempt's chat only shows where it was. */
   current: ComputedRef<boolean>
-  /** The Familiar is working in this chat now: typing steers it (U15). */
+  /** The Familiar is working in this chat now: typing steers it. */
   running: ComputedRef<boolean>
   canStop: ComputedRef<boolean>
   canTakeOver: ComputedRef<boolean>
@@ -170,13 +168,9 @@ function followJob(
     }
   }
 
-  // The chat works in the job's worktree. Main cut it, so the window holds no
-  // record tying it to the chat, and the next message would cut a fresh one
-  // beside it (U14). Adopt it for the chat whenever the record is missing: at
-  // boot the worktrees store's hydrate from git can replace a record made
-  // before it, so this re-adopts rather than binding once. Confirm with git
-  // before adopting an unhydrated path so a deleted/discarded worktree is
-  // never resurrected as a phantom record.
+  // Adopt the job's worktree whenever this chat has no record, not just once: hydrate from git can
+  // replace an earlier one. Without a record the next message cuts a fresh worktree. Confirm with
+  // git first, so a deleted worktree is never resurrected as a phantom record.
   const missingWorktrees = new Set<string>()
   let disposed = false
   onScopeDispose(() => {

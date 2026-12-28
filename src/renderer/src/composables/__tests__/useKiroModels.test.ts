@@ -3,9 +3,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { EMPTY_KIRO_CATALOG, type KiroCatalogResult } from '@shared/kiroCatalog'
 import { ensureKiroModelsForAgent, useKiroModels } from '../useKiroModels'
 
-// ---------------------------------------------------------------------------
-// useKiroModels — cache guard, the Kiro-only restore trigger, failure handling
-// ---------------------------------------------------------------------------
 // The refs are module-level singletons, so every test resets them.
 
 const OK: KiroCatalogResult = {

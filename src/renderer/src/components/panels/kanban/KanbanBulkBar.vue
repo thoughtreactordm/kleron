@@ -33,7 +33,6 @@
             class="h-4"
           />
 
-          <!-- Move to column -->
           <UDropdownMenu
             :items="moveItems"
             :content="{ side: 'top', align: 'center' }"
@@ -50,7 +49,6 @@
             />
           </UDropdownMenu>
 
-          <!-- Set priority -->
           <UDropdownMenu
             :items="priorityItems"
             :content="{ side: 'top', align: 'center' }"
@@ -67,7 +65,6 @@
             />
           </UDropdownMenu>
 
-          <!-- Set workstream -->
           <UDropdownMenu
             v-if="workstreamsEnabled"
             :items="workstreamItems"

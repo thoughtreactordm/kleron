@@ -1,7 +1,6 @@
 import { invokeIpc, sendIpc, onIpc } from '../ipc'
 
 export const terminalApi = {
-  // Terminal IPC (WS-1)
   terminalSpawn: (opts: {
     id: string
     shell?: string

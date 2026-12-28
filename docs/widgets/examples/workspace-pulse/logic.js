@@ -1,11 +1,8 @@
-// Workspace Pulse logic — pure ESM module exercising Widget SDK v3 APIs so it
-// can run directly inside the iframe AND be unit-tested with @kleron/widget-testing.
+// A pure ESM module, so it runs in the iframe and can be unit-tested with @kleron/widget-testing.
 
 const CARD_TYPE = 'kleron.card'
 
-/**
- * Load open kanban cards, provider usage snapshots, and companion backend state.
- */
+/** Load kanban cards (up to 200), provider usage snapshots, and companion backend state. */
 export async function loadPulseSnapshot() {
   const [cardsPage, allUsage, backendStatus] = await Promise.all([
     kleron.model.query({ typeId: CARD_TYPE, limit: 200 }),
@@ -63,9 +60,6 @@ export async function loadPulseSnapshot() {
   }
 }
 
-/**
- * Save a short workspace note via the companion backend JSON-RPC channel.
- */
 export async function addCompanionNote(text) {
   const trimmed = String(text || '').trim()
   if (!trimmed) return null

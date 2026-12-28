@@ -1,7 +1,6 @@
 import type { PermissionRequest } from '@shared/streamEvents'
 import type { PermissionOption } from '@shared/permissions'
 
-/** What the generic gated-tool card offers for a request. */
 export type PermissionCardActions =
   /** Claude's allow / always allow / deny row — no agent-supplied options. */
   | { kind: 'legacy' }
@@ -15,10 +14,10 @@ export type PermissionCardActions =
   | { kind: 'options'; options: PermissionOption[]; cancel: boolean }
 
 /**
- * The user turn that replays a gated-tool decision the agent stopped waiting
- * for. A late allow cannot run the tool (the call it would have unblocked
- * already returned), so the agent is told to reissue it. A late deny still
- * needs saying, or the agent is left waiting on a card that quietly went away.
+ * The user turn that replays a gated-tool decision the agent stopped waiting for. A late allow
+ * cannot run the tool, since the call it would have unblocked already returned, so the agent is
+ * told to reissue it. A late deny still needs saying, or the agent is left waiting on a card that
+ * quietly went away.
  */
 export function toolResumeText(toolName: string, allow: boolean): string {
   return allow

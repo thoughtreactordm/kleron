@@ -1,11 +1,10 @@
 <template>
-  <!-- The Hub's centre and right columns (spec-hub H6–H8). The Spaces column
-       lives in App.vue's left slot, so it can fold into the strip in place. -->
+  <!-- The Hub's centre and right columns. The Spaces column lives in App.vue's left slot, so it can
+       fold into the strip in place. -->
   <div class="@container flex h-full min-h-0 gap-3 p-3">
     <main class="mx-auto flex h-full min-h-0 w-full max-w-4xl min-w-0 flex-col gap-3">
-      <!-- Masthead: the brand stays on the home surface after setup. The mark
-           catches the light once per arrival (the header logo's sheen, as a
-           greeting rather than a signal). -->
+      <!-- The brand stays on the home surface after setup. The mark catches the light once per
+           arrival, as a greeting rather than a signal. -->
       <header class="flex items-center gap-4 px-1 pt-3 pb-1">
         <Logo
           width="52"
@@ -40,8 +39,8 @@
         </div>
       </header>
 
-      <!-- Experience-mode gate (WS24-5): projects and Settings stay locked until
-           a mode is picked; the chat below can help choose one. -->
+      <!-- Experience-mode gate: projects and Settings stay locked until a mode is picked; the chat
+           below can help choose one. -->
       <UAlert
         v-if="settingsStore.mode === 'unset'"
         title="Choose your experience mode"
@@ -70,11 +69,8 @@
       </div>
     </main>
 
-    <!-- Grows with the window: the chat keeps its reading width, and the
-         column takes the room that would otherwise sit empty beside it. It
-         collapses to the glyph (H6), and is only that below lg. Its
-         contents keep their full width (32cqw = 32% of this row) under the
-         clip while the width animates, so nothing in them reflows. -->
+    <!-- Its contents keep their full width (32cqw = 32% of this row) under the clip while the width
+         animates, so nothing in them reflows. Below lg it is only the glyph. -->
     <aside
       class="relative h-full min-h-0 shrink-0 overflow-hidden transition-[width] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
       :class="columnOpen ? 'w-[clamp(22rem,32cqw,32rem)]' : 'w-12'"
@@ -134,9 +130,8 @@ import { useHubLayoutSetting, useSpacesStrip } from '@renderer/composables/useSp
 import { useOnboardingStore } from '@renderer/stores/onboarding'
 import { useSettingsStore } from '@renderer/stores/settings'
 
-// The Hub chat runs in the streamlined, project-less chrome the Welcome chat used.
-// Familiar threads share the popover's perched composer companion, so repeated
-// per-message Familiar avatars stay hidden.
+// The Hub chat runs in the streamlined, project-less chrome. Familiar threads share the popover's
+// perched composer companion, so repeated per-message Familiar avatars stay hidden.
 provideChatEmbed({ embedded: true, hideFamiliarAvatars: true })
 
 const strip = useSpacesStrip()

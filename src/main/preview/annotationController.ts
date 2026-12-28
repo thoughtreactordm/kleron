@@ -1,15 +1,7 @@
-// =============================================================================
-// Browser Review Tray — Annotation Controller (WS66-4, BR6 & BR7)
-// =============================================================================
-// Coordinates multi-DOM-node picking, highlighted-text capture, themed on-page
-// numbered Shadow DOM pin overlays, Kleron-styled DOM hover pills, temporary
-// scoped `::selection` styling, and scroll-to-target behavior over CDP.
-//
-// In-page helper code is installed idempotently on `window.__kleronAnnotations`
-// and renders ALL overlays inside an open ShadowRoot (`pointer-events: none`)
-// on `#__kleron-annotation-overlay`, tearing down the host and listeners when
-// both the pin list and hover state are empty.
-// =============================================================================
+// Coordinates multi-DOM-node picking, highlighted-text capture, numbered Shadow DOM pin overlays,
+// DOM hover pills and scroll-to-target over CDP. In-page helpers sit on
+// `window.__kleronAnnotations`; the overlay host and listeners are removed when pins and hover are
+// both empty.
 
 import type {
   AnnotationDomPickedEvent,
@@ -916,7 +908,6 @@ export class BrowserAnnotationController {
       return
     }
 
-    // Entering 'text' mode: claim DOM/Runtime, install binding, subscribe, enable listeners.
     await this.manager.enableDomain(sessionId, 'DOM', ANNOTATE_OWNER)
     await this.manager.enableDomain(sessionId, 'Runtime', ANNOTATE_OWNER)
 

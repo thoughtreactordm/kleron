@@ -1,17 +1,6 @@
-// suggestLadder.ts — "Suggest from catalog" (WS23-11): seed a tier ladder from
-// what this machine can actually run. A one-shot starting point the user then
-// edits; never applied silently.
-//
-//   local     installed Ollama models, tool-capable first
-//   cheap     priced HTTP models (cheapest first), then non-subscription
-//   standard  Antigravity and installed CLIs (Claude, Codex, Cursor), keeping
-//   strong    brand diversity across each tier without pinning Claude to [0]
-//
-// HTTP candidates are each catalog's curated featured list (the full catalogs
-// are hundreds of models, mostly stale), minus anything that can't call tools
-// or has no known price. A known family name (haiku / flash / sonnet / opus /
-// gpt-5 …) decides the tier; otherwise the completion price does. Pure and
-// electron-free: `delegate/roster.ts` gathers the inputs.
+// Seeds a tier ladder from what this machine can run, as a one-shot starting point the user edits.
+// HTTP candidates are each catalog's featured list, minus models without tool support or a known
+// price. A known family name sets the tier, else the completion price does.
 
 import type { CatalogModelInfo } from '../../../../shared/httpAgentic'
 import { TIERS, type Tier, type TierLadder } from '../../../../shared/delegate/route'
@@ -26,15 +15,11 @@ export const CHEAP_MAX_COMPLETION_PER_M = 5
 export const STANDARD_MAX_COMPLETION_PER_M = 20
 
 export interface SuggestLadderInput {
-  /** Installed Ollama models. */
   ollama: CatalogModelInfo[]
   /** Keyed HTTP catalogs, in preference order (a model on two keeps the first). */
   catalogs: Array<{ brand: string; models: CatalogModelInfo[]; featured: readonly string[] }>
-  /** The Claude CLI (`claude`) is installed. */
   claudeCli?: boolean
-  /** The Codex CLI (`codex`) is installed. */
   codexCli?: boolean
-  /** The Cursor CLI (`agent`) is installed. */
   cursorCli?: boolean
   /**
    * Non-subscription Antigravity models (Gemini API key or Vertex `agy acp` session).
@@ -79,9 +64,9 @@ function normalizeCloudTier(tier: Tier | undefined, fallback: Tier): Tier {
 }
 
 /**
- * Pick up to `SUGGEST_PER_TIER` ids for one cloud tier: first pass takes one
- * candidate per distinct brand (preserving priced-first order so the cheapest
- * priced HTTP model stays at index 0), second pass fills any remaining slots.
+ * Picks up to `SUGGEST_PER_TIER` ids for one cloud tier: the first pass takes one candidate per
+ * brand, keeping priced-first order so the cheapest priced HTTP model stays at index 0; the second
+ * pass fills remaining slots.
  */
 function pickTierShortlist(candidates: readonly TierCandidate[]): string[] {
   const picked: string[] = []

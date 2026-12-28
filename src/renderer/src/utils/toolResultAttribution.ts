@@ -6,7 +6,6 @@ export type ToolResultPartLike = Pick<
   'content' | 'isError' | 'exitCode' | 'truncated'
 > & { taskId?: string; sourceSummary?: string; durationMs?: number }
 
-/** Extract background task id from text (e.g. "task-730") */
 export function extractBackgroundTaskId(text: string | undefined): string | null {
   if (!text) return null
   const m1 = /background task with task id:\s*(task-[\w-]+)/i.exec(text)
@@ -18,7 +17,6 @@ export function extractBackgroundTaskId(text: string | undefined): string | null
   return null
 }
 
-/** Detect if a tool result indicates a background task is still pending */
 export function isBackgroundPendingResult(
   part: Pick<ToolResultPartLike, 'content' | 'isError'> | undefined
 ): boolean {
@@ -32,7 +30,6 @@ export function isBackgroundPendingResult(
   return false
 }
 
-/** Extract numeric exit code from tool result */
 export function extractExitCode(
   part: Pick<ToolResultPartLike, 'content' | 'exitCode'> | undefined
 ): number | undefined {
@@ -45,7 +42,6 @@ export function extractExitCode(
   return undefined
 }
 
-/** Format a tool result header line with summary, task id, exit code, duration */
 export function formatToolResultHeader(
   part: ToolResultPartLike,
   fallbackOrigin?: { summary?: string; taskId?: string; durationMs?: number }
@@ -73,7 +69,6 @@ export function formatToolResultHeader(
   return segments.join(' · ')
 }
 
-/** Extract failure tail lines from content if output was truncated */
 export function extractFailureTail(
   content: string | undefined,
   maxLines: number = 8

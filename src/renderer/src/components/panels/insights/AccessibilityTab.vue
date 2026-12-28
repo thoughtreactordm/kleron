@@ -3,7 +3,6 @@
     class="h-full flex flex-col overflow-hidden"
     data-testid="insights-a11y-tab"
   >
-    <!-- Header toolbar -->
     <PanelHeader>
       <div class="flex flex-1 flex-wrap items-center gap-1.5 min-w-0">
         <UButton
@@ -30,7 +29,6 @@
           />
         </UTooltip>
 
-        <!-- Impact severity filters -->
         <div
           class="flex items-center gap-0.5 border-l border-default pl-1.5"
           role="group"
@@ -54,7 +52,6 @@
           </UTooltip>
         </div>
 
-        <!-- Category filter -->
         <USelect
           :model-value="feedStore.a11yCategoryFilter"
           :items="CATEGORY_ITEMS"
@@ -109,7 +106,6 @@
       </template>
     </PanelHeader>
 
-    <!-- Error banner -->
     <div
       v-if="auditError"
       class="shrink-0 p-2 border-b border-default"
@@ -124,7 +120,6 @@
       />
     </div>
 
-    <!-- Summary bar -->
     <div
       v-if="auditResult"
       class="shrink-0 flex items-center justify-between gap-2 px-3 py-1 border-b border-default bg-elevated text-xs"
@@ -158,7 +153,6 @@
       />
     </div>
 
-    <!-- Main list / empty states -->
     <div class="flex-1 min-h-0 overflow-y-auto">
       <PanelEmpty
         v-if="!auditResult && !isRunning"
@@ -279,7 +273,7 @@
           </div>
 
           <div class="flex items-center gap-2 min-w-0 flex-wrap">
-            <span class="type-micro font-mono text-muted truncate max-w-full">
+            <span class="text-xs font-mono text-muted truncate max-w-full">
               {{ finding.selector }}
             </span>
 
@@ -298,7 +292,6 @@
       </div>
     </div>
 
-    <!-- Selected finding detail pane -->
     <InsightsDetailPane
       v-if="selectedFinding"
       @close="closeDetails"

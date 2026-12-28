@@ -1,4 +1,3 @@
-// Parses the OpenAI Codex CLI's JSONL output into StreamEvents.
 import type {
   StreamEvent,
   StreamEventType,
@@ -8,6 +7,7 @@ import type {
 } from '../../shared/streamEvents'
 import { clipToolResult } from '../../shared/streamEvents'
 import { extractChecklistSnapshot } from '../../shared/chat/checklist'
+import { formatShellSummary } from '../../shared/chat/shellCommand'
 import { LineFramer, parseJsonLine } from '../util/ndjson'
 import { createRepeatCollapser } from '../../shared/diagnostics'
 import { recordDiagnostic } from '../diagnostics/record'
@@ -383,16 +383,12 @@ export class CodexParser {
         }
         const cmd = item.command ?? ''
         return [
-          this.makeEvent(
-            'agent:shell-cmd',
-            `Shell: ${cmd.slice(0, 80)}${cmd.length > 80 ? '\u2026' : ''}`,
-            {
-              callId,
-              toolName: 'command_execution',
-              toolInput: { command: item.command },
-              content: item.aggregated_output?.slice(0, 500)
-            }
-          )
+          this.makeEvent('agent:shell-cmd', formatShellSummary(cmd, undefined, 80), {
+            callId,
+            toolName: 'command_execution',
+            toolInput: { command: item.command },
+            content: item.aggregated_output?.slice(0, 500)
+          })
         ]
       }
 
@@ -670,9 +666,9 @@ export class CodexParser {
   }
 
   /**
-   * Session usage snapshot. Every counter is sent, zero included: the renderer keeps a field's
-   * previous value when an event omits it, so a skipped zero would carry a finished process's cost
-   * and cache totals into the next one.
+   * Every counter is sent, zero included: the renderer keeps a field's previous value when an
+   * event omits it, so a skipped zero would carry a finished process's cost and cache totals into
+   * the next one.
    */
   private makeUsageEvent(): StreamEvent {
     return this.makeEvent('agent:usage', 'usage snapshot', {

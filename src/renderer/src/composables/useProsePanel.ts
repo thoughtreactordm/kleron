@@ -23,9 +23,8 @@ export function useProsePanel(): {
   }
 
   /**
-   * Open an agent plan as a loose tab (spec D13), saved into a pin with
-   * Save to…. A readable plan file is opened as itself; otherwise the tab is
-   * untitled and holds `content`.
+   * Open an agent plan as a loose tab, saved into a pin with Save to…. A readable plan file is
+   * opened as itself; otherwise the tab is untitled and holds `content`.
    */
   async function openPlan(content: string, filePath?: string): Promise<void> {
     const [, text] = await Promise.all([

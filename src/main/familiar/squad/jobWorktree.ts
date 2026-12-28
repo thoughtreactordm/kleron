@@ -1,8 +1,6 @@
-// familiar/squad/jobWorktree.ts — a job's worktree, named for its branch
-// (spec-familiar-squad R17): `pip/ws9-4-dock-tabs` lives in
-// `<repo>/.claude/worktrees/pip-ws9-4-dock-tabs`. A taken name takes `-2`,
-// `-3`… No UUIDs. Every worktree it hands out carries the squad's pre-push
-// hook (`squadHooks.ts`, R3). Electron-free.
+// Names a job's worktree for its branch: `pip/ws9-4-dock-tabs` lives in
+// `<repo>/.claude/worktrees/pip-ws9-4-dock-tabs`. A taken name takes `-2`, `-3`… No UUIDs. Every
+// worktree it hands out carries the squad's pre-push hook. Electron-free.
 
 import fs from 'fs'
 import path from 'path'
@@ -13,7 +11,6 @@ import type { PreparedWorktree } from '../../../shared/spaces'
 import { branchExists } from '../worktree'
 import { familiarOfBranch, installSquadHooks } from './squadHooks'
 
-/** Where agent worktrees live, under the repo. */
 const WORKTREES_DIR = path.join('.claude', 'worktrees')
 
 /** The highest suffix tried before giving up: a sign something else is wrong. */
@@ -40,10 +37,9 @@ export class NotARepoError extends Error {
 }
 
 /**
- * Cut a worktree for `branch` from `base` (a local branch, else the repo's HEAD), or, given the `path` a
- * parked job left, pick that one back up (re-adding it when only the branch
- * survived). Either way its squad hooks are (re)installed first, and a
- * worktree they can't go in is an error.
+ * Cut a worktree for `branch` from `base` (a local branch, else the repo's HEAD), or re-open the
+ * `existing` path a parked job left (re-adding it when only the branch survived). Squad hooks are
+ * (re)installed first; a worktree they can't go in is an error.
  */
 export async function prepareJobWorktree(
   repo: string,

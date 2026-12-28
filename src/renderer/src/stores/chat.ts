@@ -1,5 +1,5 @@
-// Chat store facade (WS47-6). The domains live in ./chat/*; this file wires them
-// together and keeps `useChatStore`'s public surface unchanged.
+// Facade over the ./chat/* domain modules: it wires them together and must keep `useChatStore`'s
+// public surface unchanged.
 
 import { defineStore } from 'pinia'
 import { createChatState } from './chat/state'
@@ -79,6 +79,7 @@ export const useChatStore = defineStore('chat', () => {
     clearPermissions,
     clearQueue,
     clearSessionEndState,
+    recordSessionEnd,
     clearSkillSuggestions,
     completeAgentMessage,
     convIdForTerminal,
@@ -114,6 +115,7 @@ export const useChatStore = defineStore('chat', () => {
     focusedPermissions,
     focusedTasks,
     getChatSessionFor,
+    placementFor,
     getMessagesFor,
     getPermissionsFor,
     getQueueFor,
@@ -185,6 +187,9 @@ export const useChatStore = defineStore('chat', () => {
     selectedAgent,
     selectedEffort,
     setBackgroundWaiting,
+    markTurnAccepted,
+    advanceSyncWatermark,
+    recordHandoffDivider,
     setClaudeSessionId,
     setComposerAgent,
     setComposerEffort,
@@ -211,6 +216,7 @@ export const useChatStore = defineStore('chat', () => {
     startNewChat,
     stopCountFor,
     stopCurrentTurn,
+    cutOffFor,
     stopParkedTurn,
     streamingConversationIds,
     streamingTurnTerminalId,
@@ -225,6 +231,7 @@ export const useChatStore = defineStore('chat', () => {
     toggleSidebar,
     setSidebarOpen,
     unbindChatWorktree,
+    recordPlacement,
     usageTerminalIdFor
   } = c
 
@@ -271,6 +278,7 @@ export const useChatStore = defineStore('chat', () => {
     markCommandBubble,
     ensureResumeMessage,
     setBackgroundWaiting,
+    cutOffFor,
     stopParkedTurn,
     getWaitingTasksFor,
     setLastSubmittedPromptFor,
@@ -284,6 +292,10 @@ export const useChatStore = defineStore('chat', () => {
     setSelectedAgent,
     bindChatWorktree,
     unbindChatWorktree,
+    recordPlacement,
+    markTurnAccepted,
+    advanceSyncWatermark,
+    recordHandoffDivider,
     setClaudeSessionId,
     clearChat,
     removeLastTurn,
@@ -331,6 +343,7 @@ export const useChatStore = defineStore('chat', () => {
     deleteConversation,
     streamingConversationIds,
     getSessionStatus,
+    recordSessionEnd,
     clearSessionEndState,
     endSession,
     hasActiveTerminal,
@@ -360,10 +373,10 @@ export const useChatStore = defineStore('chat', () => {
     requestRevealMessage,
     takeRevealMessage,
     getChatSessionFor,
+    placementFor,
     getPermissionsFor,
     getTasksFor,
     addMessageTo,
-    // Message queue (WS10-4)
     getQueueFor,
     enqueueMessage,
     isQueuePaused,

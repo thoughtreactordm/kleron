@@ -1,5 +1,3 @@
-// Store init and space lifecycle hooks (WS47-6).
-
 import { useOllamaModels } from '@renderer/composables/useOllamaModels'
 import { ANTIGRAVITY_AGENT_PREFIX } from '@renderer/composables/useAgentConfig'
 import { useAntigravityModels } from '@renderer/composables/useAntigravityModels'
@@ -46,7 +44,6 @@ export function createChatLifecycle(c: ChatLifecycleContext) {
     terminalOwner
   } = c
 
-  // ── App-level initialization (called once from App.vue) ────────────────
   let _initialized = false
 
   async function init(): Promise<void> {
@@ -68,8 +65,8 @@ export function createChatLifecycle(c: ChatLifecycleContext) {
     if (!conversations.value.length) void loadConversations()
     void loadGroups()
 
-    // MCP self-grouping (WS57-3) and external group edits push `chat:groups-changed`
-    // so AgentsPanel and ChatSidebar refresh groups and conversation assignments immediately.
+    // MCP self-grouping and external group edits push `chat:groups-changed`, so AgentsPanel and
+    // ChatSidebar refresh groups and conversation assignments immediately.
     window.api.onChatGroupsChanged(() => {
       void loadGroups()
       void loadConversations()
@@ -141,13 +138,12 @@ export function createChatLifecycle(c: ChatLifecycleContext) {
     }
   }
 
-  // Register space lifecycle handling (WS35-11). A switch keeps every space's
-  // threads: a hidden space's turns keep streaming into their own states.
+  // Register space lifecycle handling. A switch keeps every space's threads: a hidden space's
+  // turns keep streaming into their own states.
   const lifecycle = useProjectLifecycle()
-  // Repopulate summaries on every open and show so derived views (Agents panel
-  // titles) are correct without depending on the chat sidebar mounting. Hub
-  // chats stay in the Hub's db when a space opens (spec-hub, open question 2);
-  // moving one into a space will be an explicit action.
+  // Repopulate summaries on every open and show so derived views (Agents panel titles) are correct
+  // without depending on the chat sidebar mounting. Hub chats stay in the Hub's db when a space
+  // opens; moving one into a space will be an explicit action.
   lifecycle.onSpaceOpen(async () => {
     await Promise.all([loadConversations(), loadGroups()])
   })
@@ -168,7 +164,7 @@ export function createChatLifecycle(c: ChatLifecycleContext) {
     for (const [key, sid] of convSpace) if (sid === spaceId) closedSpaceConvIds.add(key)
     for (const [key, state] of [...convStates]) {
       if (!owned(key)) continue
-      // Main ended its agent sessions (WS35-15). A turn on a PTY is killed here.
+      // Main ended its agent sessions; a turn on a PTY is killed here.
       if (state.activeTerminalId) window.api.terminalKill({ id: state.activeTerminalId })
       convStates.delete(key)
     }

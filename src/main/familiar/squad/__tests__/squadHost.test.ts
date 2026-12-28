@@ -106,7 +106,6 @@ interface Harness {
   squad: SquadSnapshot
   caps: SquadCaps
   dispatched: HubDispatchInput[]
-  /** Hub jobs' chats (the brief, U34). */
   hubDispatched: HubJobDispatchInput[]
   /** The live spaces' chats waiting on a prompt. */
   attention: BriefAttention[]
@@ -121,7 +120,7 @@ interface Harness {
   /** Each job's PR on GitHub, as the poll reads it. */
   prs: Map<string, JobPrState | PrStateInfo>
   prReads: number
-  /** Optional custom CI failure digest fetcher for `SquadReviews` tests (SH11). */
+  /** Optional custom CI failure digest fetcher for `SquadReviews` tests. */
   prCiDigest?: (job: Job, failedChecks: readonly PrFailedCheck[]) => Promise<string>
   /** Every state change, as `from>to`. */
   transitions: string[]
@@ -131,7 +130,7 @@ interface Harness {
   /** What landing a finished job answers; unset, the host has no `land`. */
   landResult?: LandResult
   landed: { branch: string; base: string; worktree: string }[]
-  /** Every card git metadata write (branch / prUrl auto-capture, WS50-4). */
+  /** Every card git metadata write (branch / prUrl auto-capture). */
   cardUpdates: { spaceId: string; cardId: string; patch: { branch?: string; prUrl?: string } }[]
   /** When set, `updateCard` rejects with this error to verify non-blocking behavior. */
   cardUpdateError?: Error
@@ -271,7 +270,6 @@ const running = (over: Partial<JobChatState> = {}): JobChatState => ({
 
 const job = (id: string): Job => h.store.getJob(id)!
 
-/** Queue a message job and let the pump settle. */
 async function queue(familiarId = 'pip', message = 'Fix the flaky test'): Promise<Job> {
   const j = await h.host.startJob({ familiar: familiarId, spaceId: SPACE.id, message })
   await h.host.pump()
@@ -527,7 +525,6 @@ describe('ending a job', () => {
     await h.host.pump()
     now = job(j.id)
     expect(now).toMatchObject({ state: 'stuck', tries: 2, waitReason: 'Lint failed again' })
-    // The second chat's cost adds to the first's.
     expect(now.costUsd).toBeCloseTo(0.3)
   })
 
@@ -1113,7 +1110,6 @@ describe('local Checks & GitHub Actions CI bounce-back (WS52-6, SH10, SH11)', ()
     expect(retried.verifyFailure?.digest.length).toBe(longDigest.length)
     expect(retried.verifyFailure?.digest).toContain('x'.repeat(3_500))
 
-    // Launching the retry injects the dedicated ## Checks failed section into the prompt.
     await h.host.pump()
     const prompt = h.dispatched.at(-1)!.prompt
     expect(prompt).toContain('## Checks failed')

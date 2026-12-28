@@ -99,7 +99,6 @@
       {{ declinedNote }}
     </p>
 
-    <!-- Collapsed: preview of first file's diff -->
     <div
       v-else-if="!expanded"
       class="diff-card-preview"
@@ -119,7 +118,6 @@
       </p>
     </div>
 
-    <!-- Expanded: all files with their diffs -->
     <div
       v-else
       class="diff-card-expanded"
@@ -268,10 +266,9 @@ async function openInEditor(file: DiffCardFile): Promise<void> {
         // A file the turn deleted reads as ''; any other read failure lands below.
         readWorkingTreeSide(absPath)
       ])
-      // Editable: `modified` here is the real working-tree content, so chunk
-      // accept/revert and apply write meaningful bytes back to `absPath` — and
-      // an open editor's unsaved buffer supersedes the read, for the same
-      // reason it is safe to write to.
+      // Editable: `modified` is the real working-tree content, so chunk accept/revert and apply
+      // write meaningful bytes back to `absPath`. An open editor's unsaved buffer supersedes the
+      // read, for the same reason it is safe to write to.
       editorPanel.openDiff(absPath, original, modified, {
         readOnly: false,
         modifiedFromDisk: true

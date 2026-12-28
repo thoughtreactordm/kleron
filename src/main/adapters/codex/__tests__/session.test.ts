@@ -4,7 +4,11 @@ import os from 'os'
 import path from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const h = vi.hoisted(() => ({ sandbox: false, broadcasts: [] as [string, unknown][] }))
+const h = vi.hoisted(() => ({
+  sandbox: false,
+  broadcasts: [] as [string, unknown][],
+  siblings: [] as string[]
+}))
 vi.mock('../../../services/SettingsService', () => ({
   settingsService: { get: (key: string) => key === 'chat.codexSandbox' && h.sandbox }
 }))
@@ -15,6 +19,9 @@ vi.mock('../../perTurnCliSession', () => ({
   PerTurnCliSession: class {
     slog(): void {
       // The base class's log line: nothing to record here.
+    }
+    siblingDirs(): string[] {
+      return h.siblings
     }
   }
 }))
@@ -84,6 +91,15 @@ describe('codexGitWritableRoots (WS11-10: git commit under workspace-write)', ()
     expect(JSON.parse(roots.slice(roots.indexOf('=') + 1))).toEqual(codexGitWritableRoots(wt))
   })
 
+  it('adds sibling folders after the git dirs, without their git dirs', () => {
+    const args = codexChatSandboxArgs(true, repo, ['/work/other app'])
+    const roots = args.at(-1)!
+    expect(JSON.parse(roots.slice(roots.indexOf('=') + 1))).toEqual([
+      path.join(repo, '.git'),
+      '/work/other app'
+    ])
+  })
+
   it('opens nothing in a squad worktree, whose git dir holds the pre-push hook', async () => {
     await installSquadHooks(wt, 'pip')
     expect(codexGitWritableRoots(wt)).toEqual([])
@@ -151,6 +167,17 @@ describe('CodexExecSession git guard (S9)', () => {
     expect(channel).toBe('notifications:toast')
     expect(toast.description).toContain('core.fsmonitor in .git/config')
     expect(toast.description).toContain('.git/hooks/pre-commit (added, removed)')
+  })
+
+  it('passes the sibling folders on a sandboxed exec turn', async () => {
+    h.siblings = ['/work/app']
+    try {
+      const entry = entryFor(repo)
+      await session.beforeSpawn(entry)
+      expect(session.buildTurnArgs(entry).join(' ')).toContain('"/work/app"]')
+    } finally {
+      h.siblings = []
+    }
   })
 
   it('stays quiet when the turn changed no command key', async () => {

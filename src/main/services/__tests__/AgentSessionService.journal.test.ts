@@ -1,10 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { StreamEvent } from '../../../shared/streamEvents'
 
-// A reloaded renderer replays the active turn from main's TurnJournal. Stop
-// closes the turn's bubble, so the stopped turn must not be replayable. Claude
-// drops a stopped turn's closer when a newer message is sent before it ends,
-// so its entry is forgotten at interrupt. Other brands are left as they were.
+// Reloads replay the active turn from TurnJournal. Stop closes the turn's bubble, so a stopped
+// turn must not be replayable. Claude forgets a stopped turn's entry at interrupt, because it
+// drops that turn's closer when a newer message is sent first. Other brands are left alone.
 
 const listeners = vi.hoisted(() => [] as Array<(channel: string, args: unknown[]) => void>)
 vi.mock('../windowBroadcast', () => ({

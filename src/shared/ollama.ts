@@ -12,11 +12,9 @@ export const OLLAMA_KEEP_ALIVE_PRESETS: readonly { label: string; value: string 
 ]
 
 /**
- * The `keep_alive` value to send for an `ollama.keepAlive` setting, or undefined
- * to send nothing. Ollama (0.40) takes a Go duration string ('30m') or a number
- * of seconds, and answers 400 to a unit-less numeric string ('-1', '600') or
- * any other text, which fails the whole request. So bare numbers go out as
- * numbers and anything unrecognised is dropped.
+ * `keep_alive` for `ollama.keepAlive`, or undefined to send nothing. Ollama 0.40 takes a Go
+ * duration ('30m') or a number of seconds; a unit-less numeric string ('-1') or other text gets a
+ * 400 and fails the request, so numbers go as numbers and unrecognised text is dropped.
  */
 export function ollamaKeepAliveValue(setting: unknown): string | number | undefined {
   if (typeof setting === 'number') {

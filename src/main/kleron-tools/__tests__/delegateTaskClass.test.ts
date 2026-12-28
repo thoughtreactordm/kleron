@@ -1,9 +1,9 @@
 import { tmpdir } from 'os'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-// kleron_delegate: which task class a started job carries. The caller's class
-// wins; a routed write job with none takes the router's; a read-only job
-// carries none, so the runner keeps its read-digest default (WS2-30).
+// kleron_delegate: which task class a started job carries. The caller's class wins; a routed write
+// job with none takes the router's; a read-only job carries none, so the runner keeps its
+// read-digest default.
 
 vi.mock('electron', () => ({
   app: { getPath: () => tmpdir(), getVersion: () => '0.0.0-test' },
@@ -19,7 +19,7 @@ const h = vi.hoisted(() => ({
 }))
 
 vi.mock('../../services/delegate', () => ({
-  delegateJobService: { start: h.start },
+  delegateJobService: { start: h.start, takeEarlierJobs: () => [] },
   resolveDelegateModel: h.resolve,
   resolveRoutingProfile: () => undefined,
   routerEnabled: () => true,

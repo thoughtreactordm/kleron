@@ -1,6 +1,5 @@
-// The Gemini key-session catalog (WS40-3): read from a real session's model
-// list, cached per sign-in without keeping the key, shared by concurrent
-// reads, and refused on a subscription fallback.
+// The Gemini key-session catalog: read from a real session's model list, cached per sign-in
+// without keeping the key, shared by concurrent reads, and refused on a subscription fallback.
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { AcpProcess, AcpSpawnOptions } from '../../acp/acpProcess'
 import { createFakeAcpAgent, type FakeAcpAgent } from '../../kiro/__tests__/fakeAcpAgent'

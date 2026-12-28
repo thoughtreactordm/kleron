@@ -5,8 +5,8 @@ import { join } from 'path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-// Migration 021 (WS48-5): the chat-list sort index, and subagent_runs.status
-// promoted out of the JSON so countSubagentRuns stops scanning every row.
+// Migration 021: the chat-list sort index, and subagent_runs.status promoted out of the JSON so
+// countSubagentRuns stops scanning every row.
 
 const dir = mkdtempSync(join(tmpdir(), 'kleron-migration-021-'))
 vi.mock('electron', () => ({ app: { getPath: () => dir } }))

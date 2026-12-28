@@ -1,5 +1,5 @@
 <template>
-  <!-- U13: a tile click opens this, anchored to the tile, so you stay in your space -->
+  <!-- A tile click opens this, anchored to the tile, so you stay in your space. -->
   <div
     class="flex h-[34rem] w-[26rem] flex-col overflow-hidden rounded-xl border border-default bg-default shadow-xl"
   >

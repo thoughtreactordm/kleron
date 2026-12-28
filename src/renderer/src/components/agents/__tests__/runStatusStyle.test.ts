@@ -2,9 +2,8 @@ import { describe, it, expect } from 'vitest'
 import type { AgentRunStatus } from '@shared/agents/run'
 import { runAttention, statusDotClass } from '../runStatusStyle'
 
-// Every AgentRunStatus must map to a stable, distinct class so the sidebar badge
-// (C6) and AgentRunRow read identically. These lock the exact semantics shared
-// across both surfaces.
+// Every AgentRunStatus maps to a stable, distinct class so the sidebar badge and AgentRunRow read
+// identically. These lock the exact semantics shared across both surfaces.
 
 describe('statusDotClass', () => {
   const cases: Array<[AgentRunStatus, string]> = [

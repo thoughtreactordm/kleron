@@ -21,6 +21,7 @@ import { useClearRunHistory } from '../useClearRunHistory'
 import { useChatSpinOff } from '../useChatSpinOff'
 import { useChatSend } from '../useChatSend'
 import { useChatDistill } from '../useChatDistill'
+import { useChatHandoff } from '../useChatHandoff'
 import { atHub } from '../hubState'
 import type { ChatGroup } from '@shared/chatDb'
 
@@ -50,13 +51,13 @@ export function useAgentCommands(): void {
   const { requestClearHistory } = useClearRunHistory()
   const toast = useToast()
   const spinOff = useChatSpinOff()
-  const { compactConversation } = useChatSend()
+  const { compactConversation, continueTurn } = useChatSend()
   const { distillToWiki } = useChatDistill()
+  const { previewHandoff } = useChatHandoff()
 
-  // Global chat shortcuts target the *visibly active* chat panel. When no chat
-  // panel is active we do not silently act on the last-focused conversation —
-  // that would be an invisible target. Instead we open/focus the conversation
-  // launcher and bail, so the next keypress has a visible target. (WS17-5)
+  // Global chat shortcuts target the visibly active chat panel. When none is active, do not act on
+  // the last-focused conversation, which would be an invisible target. Open or focus the
+  // conversation launcher and bail, so the next keypress has a visible target.
   function requireActiveChat(): boolean {
     if (layout.activePanelIsChat) return true
     void layout.launchConversation()
@@ -68,7 +69,6 @@ export function useAgentCommands(): void {
     return false
   }
 
-  // ── Chat tool-permission decisions ───────────────────────────────────────
   const MODE_TOAST: Record<'default' | 'auto' | 'plan', { label: string; icon: string }> = {
     default: {
       label: 'Permission mode: Default — prompt per tool',
@@ -109,8 +109,6 @@ export function useAgentCommands(): void {
     const mode = chatStore.cyclePermissionMode()
     toast.add({ title: MODE_TOAST[mode].label, icon: MODE_TOAST[mode].icon })
   })
-
-  // ── Chat composer selection (agent / effort / FAFO / fresh) ──────────────
 
   registerAction('chat:select-agent', () => {
     if (!requireActiveChat()) return
@@ -178,7 +176,6 @@ export function useAgentCommands(): void {
     toast.add({ title: VERBOSITY_TOAST[next].label, icon: VERBOSITY_TOAST[next].icon })
   })
 
-  // ── Subagent cards (expand/collapse all in the focused conversation) ────
   function setAllSubagentsExpanded(expanded: boolean): void {
     if (!requireActiveChat()) return
     const convId = chatStore.currentConversationId
@@ -209,8 +206,6 @@ export function useAgentCommands(): void {
     }
     backgroundTasksStore.toggleSubagentDrawer(convId)
   })
-
-  // ── Chat turn control ────────────────────────────────────────────────────
 
   registerAction('chat:show-earlier', () => {
     if (!requireActiveChat()) return
@@ -254,7 +249,39 @@ export function useAgentCommands(): void {
     toast.add({ title: 'Turn stopped', icon: 'i-tabler-square' })
   })
 
-  // ── Chat message queue ───────────────────────────────────────────────────
+  registerAction('chat:stop-delegates', () => {
+    if (!requireActiveChat()) return
+    const convId = chatStore.currentConversationId
+    if (!convId || !backgroundTasksStore.hasDelegates(convId)) {
+      toast.add({ title: 'No delegates running', icon: 'i-tabler-info-circle' })
+      return
+    }
+    void backgroundTasksStore.stopDelegates(convId)
+  })
+
+  registerAction('chat:run-delegates-again', () => {
+    if (!requireActiveChat()) return
+    const convId = chatStore.currentConversationId
+    const lost = backgroundTasksStore.lostDelegates(convId)
+    if (!convId || !lost.length) {
+      toast.add({ title: 'No interrupted delegates', icon: 'i-tabler-info-circle' })
+      return
+    }
+    void backgroundTasksStore.runAgain(convId, lost)
+  })
+
+  registerAction('chat:continue-turn', () => {
+    if (!requireActiveChat()) return
+    const convId = chatStore.currentConversationId
+    const cutOff = chatStore.cutOffFor(convId)
+    if (!convId || !cutOff) {
+      toast.add({ title: 'The last turn was not cut off', icon: 'i-tabler-info-circle' })
+      return
+    }
+    continueTurn(convId, cutOff.reason).catch((error) =>
+      notifyError({ title: "Couldn't continue the turn", error })
+    )
+  })
 
   registerAction('chat:push-queued', () => {
     if (!requireActiveChat()) return
@@ -278,7 +305,7 @@ export function useAgentCommands(): void {
     })
   })
 
-  // `/compact` with no focus; the composer takes `/compact <focus>` (spec-chat-compaction CC4).
+  // `/compact` with no focus; the composer takes `/compact <focus>`.
   registerAction('chat:compact-context', () => {
     if (!requireActiveChat()) return
     const convId = chatStore.currentConversationId
@@ -291,7 +318,7 @@ export function useAgentCommands(): void {
     )
   })
 
-  // Distill the active chat into a wiki doc, with a preview first (spec-chat-compaction CC8).
+  // Distill the active chat into a wiki doc, with a preview first.
   registerAction('chat:distill-to-wiki', () => {
     if (!requireActiveChat()) return
     const convId = chatStore.currentConversationId
@@ -301,6 +328,23 @@ export function useAgentCommands(): void {
     }
     distillToWiki({ conversationId: convId }).catch((err) =>
       notifyError({ title: "Couldn't distill to Wiki", error: err })
+    )
+  })
+
+  // Preview the exact context block the next mid-chat agent handoff would inject (§6.3).
+  registerAction('chat:preview-handoff', () => {
+    if (!requireActiveChat()) return
+    const convId = chatStore.currentConversationId
+    if (!convId) {
+      toast.add({
+        title: 'Nothing to preview yet',
+        description: 'Start a conversation first to preview its next handoff context.',
+        icon: 'i-tabler-info-circle'
+      })
+      return
+    }
+    previewHandoff(convId).catch((err) =>
+      notifyError({ title: "Couldn't preview handoff context", error: err })
     )
   })
 
@@ -386,7 +430,6 @@ export function useAgentCommands(): void {
     })
   })
 
-  // ── Chat speech (TTS) ────────────────────────────────────────────────────
   registerAction('chat:speak-last', () => {
     const enabled =
       (settingsStore.get('chat.speech.enabled') as boolean) &&
@@ -408,7 +451,6 @@ export function useAgentCommands(): void {
     stop()
   })
 
-  // ── Chat dictation (STT) ─────────────────────────────────────────────────
   registerAction('chat:toggle-dictation', () => {
     if (!dictation.isEnabled()) {
       toast.add({
@@ -439,7 +481,6 @@ export function useAgentCommands(): void {
       .catch((e) => notifyError({ title: 'Model download failed', error: e }))
   })
 
-  // ── Kleron MCP bridge (runtime adapter) ──────────────────────────────────
   registerAction('agents:bridge-status', () => {
     void window.api
       .kleronMcpStatus()
@@ -476,7 +517,6 @@ export function useAgentCommands(): void {
       .catch((e) => notifyError({ title: 'Bridge restart failed', error: e }))
   })
 
-  // ── Chat groups & sidebar (WS57-2) ───────────────────────────────────────
   registerAction('chat:toggle-sidebar', () => {
     chatStore.toggleSidebar()
   })

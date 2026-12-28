@@ -81,7 +81,7 @@
             :rows="16"
             :maxrows="24"
             autoresize
-            class="w-full font-mono"
+            class="w-full"
             :disabled="saving"
           />
         </UFormField>
@@ -134,10 +134,9 @@
 
 <script setup lang="ts">
 /**
- * Distill to Wiki preview (spec-chat-compaction CC8, §6.1–6.2). Opened through
- * `useChatDistill` so the HUD, a compaction divider and the palette share it.
- * Main only drafts (`chat:distillToWiki`); the write goes through `wiki:create`
- * or `wiki:update` here, after the user has read and edited the draft.
+ * Distill to Wiki preview. Opened through `useChatDistill` so the HUD, a compaction divider and
+ * the palette share it. Main only drafts (`chat:distillToWiki`); the write goes through
+ * `wiki:create` or `wiki:update` here, after the user has read and edited the draft.
  */
 import { computed, onMounted, ref, watch } from 'vue'
 import type { TabsItem } from '@nuxt/ui'
@@ -148,6 +147,7 @@ const props = defineProps<{
   conversationId: string
   checkpointId?: string
   dividerMessageId?: string
+  dividerId?: string
 }>()
 
 const emit = defineEmits<{
@@ -218,6 +218,7 @@ async function generate(): Promise<void> {
       conversationId: props.conversationId,
       ...(props.checkpointId && { checkpointId: props.checkpointId }),
       ...(props.dividerMessageId && { dividerMessageId: props.dividerMessageId }),
+      ...(props.dividerId && { dividerId: props.dividerId }),
       ...(target.value === 'append' && existingSlug.value && { docSlug: existingSlug.value }),
       ...(title.value.trim() && { title: title.value.trim() })
     })

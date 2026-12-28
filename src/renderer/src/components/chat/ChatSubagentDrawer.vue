@@ -70,21 +70,14 @@
               <UCommandPalette
                 v-model:search-term="historySearch"
                 :groups="historyGroups"
+                :loading="historyRefreshing"
                 placeholder="Search subagent history…"
                 preserve-group-order
-                :fuse="{
-                  fuseOptions: {
-                    ignoreLocation: true,
-                    threshold: 0.25,
-                    keys: ['label', 'description']
-                  },
-                  resultLimit: 80,
-                  matchAllWhenSearchEmpty: true
-                }"
+                :fuse="historyFuse"
                 :ui="{
                   root: 'max-h-72',
                   input: '[&>input]:text-xs',
-                  viewport: 'max-h-56',
+                  viewport: `max-h-56 ${historyListClass}`,
                   item: 'py-1.5'
                 }"
                 @update:model-value="onHistorySelect"
@@ -98,11 +91,15 @@
         </template>
       </UTabs>
 
-      <div class="flex items-start justify-between gap-2 px-3 pt-2.5">
+      <div class="flex items-start justify-between gap-2 px-4 pt-3">
         <SubagentHeaderMeta
           :title="title"
           :role="role"
           :model="model"
+          :brand-icon="brandIcon"
+          :brand-label="brandLabel"
+          :brand-color="brandColor"
+          :status="status"
           :status-label="statusLabel"
           :status-color="statusColor"
           :is-running="isRunning"
@@ -137,11 +134,12 @@
       </div>
 
       <!-- Capped so the drawer can never crowd out the transcript above it. -->
-      <div class="max-h-96 overflow-y-auto px-3 pb-3 pt-2">
+      <div class="max-h-96 overflow-y-auto px-4 pb-4 pt-3">
         <SubagentDetail
           v-if="task"
           :task="task"
           :steps="steps"
+          surface="drawer"
         />
         <p
           v-else
@@ -156,13 +154,15 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import type { CommandPaletteGroup, CommandPaletteItem } from '@nuxt/ui'
+import type { CommandPaletteItem } from '@nuxt/ui'
+import { paletteFuse, usePaletteGroups } from '@renderer/composables/usePaletteGroups'
 import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
 import { useChatStore } from '@renderer/stores/chat'
 import {
   useSubagentStatus,
   subagentTitle,
-  SUBAGENT_STATUS_ICONS
+  SUBAGENT_STATUS_ICONS,
+  subagentStatus
 } from '@renderer/composables/useSubagentStatus'
 import { splitSubagentTabs, subagentTabDetail } from './subagentTabs'
 import SubagentDetail from './SubagentDetail.vue'
@@ -170,16 +170,9 @@ import SubagentHeaderMeta from './SubagentHeaderMeta.vue'
 import type { BackgroundTask } from '@shared/streamEvents'
 
 /**
- * One subagent's prompt, activity and result, shown in a slide-up drawer
- * anchored above the composer INSIDE the chat panel — rather than the
- * window-blocking modal this replaces. The transcript above and the composer
- * below stay readable and usable while a subagent is being inspected, and
- * because the drawer is physically inside the panel there is no ambiguity
- * about which chat spawned it when several are open in split panels.
- *
- * Purely presentational: the owner (`ChatWaitingBar`) holds the selection and
- * open state via `useSubagentDrawer`, so the drawer survives the waiting bar
- * itself disappearing when the last subagent finishes.
+ * One subagent's prompt, activity and result in a slide-up drawer above the composer, inside the
+ * chat panel. The owner, ChatWaitingBar, holds the selection and open state via useSubagentDrawer,
+ * so the drawer survives the waiting bar disappearing. Purely presentational.
  */
 const props = defineProps<{
   open: boolean
@@ -212,8 +205,8 @@ const tabItems = computed(() =>
     value: t.id,
     label: subagentTitle(t),
     detail: subagentTabDetail(t, chatStore.modelLabel),
-    icon: SUBAGENT_STATUS_ICONS[t.status],
-    status: t.status
+    icon: SUBAGENT_STATUS_ICONS[subagentStatus(t)],
+    status: subagentStatus(t)
   }))
 )
 const historyOpen = ref(false)
@@ -235,24 +228,34 @@ interface SubagentHistoryItem extends CommandPaletteItem {
   taskId: string
 }
 
-const historyGroups = computed<CommandPaletteGroup[]>(() => [
-  {
-    id: 'history',
-    label: `Earlier runs (${tabSplit.value.history.length})`,
-    items: tabSplit.value.history.map((t) => {
-      const parts = [subagentTabDetail(t, chatStore.modelLabel)]
-      const dur = formatDuration(t.startedAt, t.finishedAt)
-      if (dur) parts.push(dur)
-      if (t.route?.tier) parts.push(`${t.route.tier} tier`)
-      return {
-        label: subagentTitle(t),
-        description: parts.filter(Boolean).join(' · '),
-        icon: SUBAGENT_STATUS_ICONS[t.status],
-        taskId: t.id
-      }
-    })
-  }
-])
+const historyFuse = paletteFuse(['label', 'description'])
+
+const {
+  groups: historyGroups,
+  refreshing: historyRefreshing,
+  listClass: historyListClass
+} = usePaletteGroups<CommandPaletteItem>({
+  open: () => historyOpen.value,
+  view: [() => historySearch.value],
+  build: () => [
+    {
+      id: 'history',
+      label: `Earlier runs (${tabSplit.value.history.length})`,
+      items: tabSplit.value.history.map((t) => {
+        const parts = [subagentTabDetail(t, chatStore.modelLabel)]
+        const dur = formatDuration(t.startedAt, t.finishedAt)
+        if (dur) parts.push(dur)
+        if (t.route?.tier) parts.push(`${t.route.tier} tier`)
+        return {
+          label: subagentTitle(t),
+          description: parts.filter(Boolean).join(' · '),
+          icon: SUBAGENT_STATUS_ICONS[subagentStatus(t)],
+          taskId: t.id
+        }
+      })
+    }
+  ]
+})
 
 function onHistorySelect(item: unknown): void {
   const picked = item as SubagentHistoryItem | undefined
@@ -261,14 +264,25 @@ function onHistorySelect(item: unknown): void {
   historyOpen.value = false
 }
 
-const { title, role, model, statusLabel, statusColor, isRunning, durationLabel } =
-  useSubagentStatus(
-    () => task.value,
-    undefined,
-    // The 1s duration clock must stop while the drawer is folded away, exactly
-    // as it does for the modal when closed.
-    () => props.open,
-    () => chatStore.agentActivity.get(props.conversationId ?? '')?.model,
-    chatStore.modelLabel
-  )
+const {
+  title,
+  role,
+  model,
+  brandIcon,
+  brandLabel,
+  brandColor,
+  status,
+  statusLabel,
+  statusColor,
+  isRunning,
+  durationLabel
+} = useSubagentStatus(
+  () => task.value,
+  undefined,
+  // The 1s duration clock must stop while the drawer is folded away.
+  () => props.open,
+  () => chatStore.agentActivity.get(props.conversationId ?? '')?.model,
+  chatStore.modelLabel,
+  () => (props.conversationId ? chatStore.conversationBrand(props.conversationId) : undefined)
+)
 </script>

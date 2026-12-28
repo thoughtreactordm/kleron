@@ -1,10 +1,6 @@
-// stores/squadStatus.ts — each Familiar's strip tile and peek (spec-familiar-squad
-// §7: R24, U1, U6) and the squad's rows in Needs you (R23, U2), read from main
-// together and refetched on `squad:changed`, so the tile counts and the list
-// agree. The Hub's Squad box (U3, U18) reads its summary in the same refresh.
-// The peek's actions (Pause, Domain file, Switch off), the squad pause and the
-// asks' answers go back through here. So does the squad list (U7, U9): it reads
-// the familiars folder even while the squad is off, for the first-run card (U10).
+// Each Familiar's strip tile and peek, and the squad's Needs you rows, read from main in one
+// refresh on `squad:changed` so counts and list agree. Peek actions, pause and ask answers go back
+// through here. The squad list reads the familiars folder even while the squad is off.
 
 import { defineStore } from 'pinia'
 import { ref, watch } from 'vue'
@@ -31,9 +27,9 @@ const REFRESH_DEBOUNCE_MS = 150
 const sentLooks = new Map<FamiliarId, string>()
 
 /**
- * Hand main a PNG of each Familiar whose look it hasn't seen: the chat app
- * uploads it as that Familiar's webhook avatar (spec-familiar-squad U30).
- * Background work: a failure only logs, and the next list read tries again.
+ * Hand main a PNG of each Familiar whose look it hasn't seen: the chat app uploads it as that
+ * Familiar's webhook avatar. Background work: a failure only logs, and the next list read tries
+ * again.
  */
 async function sendAvatarRenders(list: SquadList | null): Promise<void> {
   const renders: { familiar: FamiliarId; png: string }[] = []
@@ -63,15 +59,15 @@ export const useSquadStatusStore = defineStore('squadStatus', () => {
   const asks = ref<SquadAskView[]>([])
   /** The Squad box's pause, meters and next schedule; null while the squad is off. */
   const summary = ref<SquadSummary | null>(null)
-  /** All parked jobs (pause, quit, allowance, lost), oldest first (SH4). */
+  /** All parked jobs (pause, quit, allowance, lost), oldest first. */
   const parkedJobs = ref<Job[]>([])
-  /** Pending resume confirmation when resuming with >= 1 pause-parked job (SH4). */
+  /** Pending resume confirmation when resuming with >= 1 pause-parked job. */
   const pendingResume = ref<{ familiar?: FamiliarId } | null>(null)
   /** The squad list: every domain file, on or off; null until first read. */
   const list = ref<SquadList | null>(null)
   /**
-   * Why the last list read failed; null once one works. The roster shows it with a
-   * Retry (spec-settings-squad SQ3) instead of loading forever, and keeps the old list.
+   * Why the last list read failed; null once one works. The roster shows it with a Retry instead
+   * of loading forever, and keeps the old list.
    */
   const listError = ref<string | null>(null)
   let started = false
@@ -144,13 +140,13 @@ export const useSquadStatusStore = defineStore('squadStatus', () => {
     return statuses.value.get(familiar)
   }
 
-  /** Pause or resume one Familiar (U18). Throws with why. */
+  /** Pause or resume one Familiar. Throws with why. */
   async function setPaused(familiar: FamiliarId, paused: boolean): Promise<void> {
     await window.api.squadPause({ familiar, paused })
     await refresh()
   }
 
-  /** Pause or resume the whole squad (U18). Throws with why. */
+  /** Pause or resume the whole squad. Throws with why. */
   async function setSquadPaused(paused: boolean): Promise<void> {
     await window.api.squadPause({ paused })
     await refresh()
@@ -166,7 +162,7 @@ export const useSquadStatusStore = defineStore('squadStatus', () => {
     return parkedFor(familiar).filter((j) => j.parkedBy === 'pause')
   }
 
-  /** Cancel a single queued or parked job cleanly (SH4). Throws with why. */
+  /** Cancel a single queued or parked job cleanly. Throws with why. */
   async function cancelJob(jobId: string): Promise<boolean> {
     try {
       return await window.api.squadCancelJob({ jobId })
@@ -175,7 +171,7 @@ export const useSquadStatusStore = defineStore('squadStatus', () => {
     }
   }
 
-  /** Clear all matching parked jobs in one pass (SH4). Throws with why. */
+  /** Clear all matching parked jobs in one pass. Throws with why. */
   async function clearParked(opts?: {
     familiar?: FamiliarId
     reasons?: JobParkedBy[]
@@ -188,9 +184,8 @@ export const useSquadStatusStore = defineStore('squadStatus', () => {
   }
 
   /**
-   * Resume the squad (no `familiar`) or one Familiar (SH4):
-   * - If `>= 1` pause-parked job exists, opens the confirmation modal.
-   * - If 0 parked jobs exist, resumes immediately in one click.
+   * Resume the squad (no `familiar`) or one Familiar. If `>= 1` pause-parked job exists, opens the
+   * confirmation modal; if 0 exist, resumes immediately in one click.
    */
   async function requestResume(familiar?: FamiliarId): Promise<void> {
     if (pauseParkedFor(familiar).length > 0) {
@@ -205,7 +200,7 @@ export const useSquadStatusStore = defineStore('squadStatus', () => {
     pendingResume.value = null
   }
 
-  /** Switch a Familiar on or off (R11). Refused past the domain cap (R7). Throws with why. */
+  /** Switch a Familiar on or off. Refused past the domain cap. Throws with why. */
   function setOn(familiar: FamiliarId, on: boolean): Promise<void> {
     return afterListWrite(window.api.squadSetOn({ familiar, on }))
   }
@@ -234,7 +229,7 @@ export const useSquadStatusStore = defineStore('squadStatus', () => {
     return afterListWrite(window.api.squadSetTrigger({ familiar, trigger, held }))
   }
 
-  /** Put a built-in's shipped file back (U9). Throws with why. */
+  /** Put a built-in's shipped file back. Throws with why. */
   function resetBuiltIn(familiar: FamiliarId): Promise<void> {
     return afterListWrite(window.api.squadResetBuiltIn({ familiar }))
   }
@@ -244,12 +239,12 @@ export const useSquadStatusStore = defineStore('squadStatus', () => {
     return afterListWrite(window.api.squadRemove({ familiar }))
   }
 
-  /** Add a new Familiar from its checked file (R11). Throws with why. */
+  /** Add a new Familiar from its checked file. Throws with why. */
   function addFamiliar(file: string): Promise<void> {
     return afterListWrite(window.api.squadAddFamiliar(file))
   }
 
-  /** Bring every removed built-in back (U9). Throws with why. */
+  /** Bring every removed built-in back. Throws with why. */
   function restoreBuiltIns(): Promise<void> {
     return afterListWrite(window.api.squadRestoreBuiltIns())
   }
@@ -269,7 +264,7 @@ export const useSquadStatusStore = defineStore('squadStatus', () => {
     }
   }
 
-  /** Answer multiple asks sequentially (SH8). Returns `{ succeeded, failed }`. */
+  /** Answer multiple asks sequentially. Returns `{ succeeded, failed }`. */
   async function actOnAsks(ids: string[], action: 'do' | 'dismiss'): Promise<SquadAskBulkResult> {
     try {
       return await window.api.squadActAsks({ ids, action })
@@ -278,19 +273,19 @@ export const useSquadStatusStore = defineStore('squadStatus', () => {
     }
   }
 
-  /** Give a hint and retry a stuck job (U17). Throws with why. */
+  /** Give a hint and retry a stuck job. Throws with why. */
   async function retryJob(jobId: string, hint: string): Promise<void> {
     await window.api.squadRetryJob({ jobId, hint })
     await refresh()
   }
 
-  /** Move a stuck job's card to To Do (U17). Throws with why. */
+  /** Move a stuck job's card to To Do. Throws with why. */
   async function moveStuckToTodo(jobId: string): Promise<void> {
     await window.api.squadStuckToTodo({ jobId })
     await refresh()
   }
 
-  /** Stop a job (WS37-13): it ends stuck, with the ways out. Throws with why. */
+  /** Stop a job: it ends stuck, with the ways out. Throws with why. */
   async function stopJob(jobId: string): Promise<void> {
     try {
       await window.api.squadStopJob({ jobId })
@@ -300,8 +295,8 @@ export const useSquadStatusStore = defineStore('squadStatus', () => {
   }
 
   /**
-   * Take a job over (U14): main stops the Familiar and hands you the card and
-   * the worktree; the chat leaves the job's unattended mode for yours. Throws with why.
+   * Take a job over: main stops the Familiar and hands you the card and the worktree; the chat
+   * leaves the job's unattended mode for yours. Throws with why.
    */
   async function takeOver(jobId: string): Promise<void> {
     try {

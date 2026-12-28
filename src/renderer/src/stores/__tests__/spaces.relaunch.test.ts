@@ -11,9 +11,8 @@ import type { LiveSpace, SpaceEntry, SpaceRestoreFailure } from '@shared/spaces'
 const notifyError = vi.hoisted(() => vi.fn())
 vi.mock('@renderer/utils/notifyError', () => ({ notifyError }))
 
-// WS35-18 (spec-hub H26): at boot the renderer takes over the spaces main
-// brought back. Every one is a live tile, only the visible one is shown (so
-// only its grid mounts), and the others open their stores on first show.
+// At boot the renderer takes over the spaces main brought back. Every one is a live tile, only the
+// visible one is shown (so only its grid mounts), and the others open their stores on first show.
 
 const entry = (id: string, path: string): SpaceEntry => ({
   id,

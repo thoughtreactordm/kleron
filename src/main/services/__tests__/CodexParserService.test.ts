@@ -5,7 +5,6 @@ import { describe, expect, it } from 'vitest'
 import { CodexParser } from '../CodexParserService'
 import type { StreamEvent } from '../../../shared/streamEvents'
 
-/** Drive a parser with raw JSONL lines and collect every emitted StreamEvent. */
 function run(
   transportMode: 'one-shot' | 'stream-session',
   lines: object[]
@@ -137,14 +136,12 @@ describe('CodexParser — todo_list → Task diffing', () => {
     const creates = toolEvents.filter((e) => e.toolName === 'TaskCreate')
     const updates = toolEvents.filter((e) => e.toolName === 'TaskUpdate')
 
-    // 3 distinct items created exactly once each.
     expect(creates.map((e) => (e.toolInput as { subject: string }).subject)).toEqual([
       'Write code',
       'Run tests',
       'Ship'
     ])
 
-    // Updates: item 1 → completed (tick 2), item 3 created pending then → completed.
     const updateIds = updates.map((e) => (e.toolInput as { taskId: string }).taskId)
     expect(updateIds).toContain('1')
     expect(updateIds).toContain('3')

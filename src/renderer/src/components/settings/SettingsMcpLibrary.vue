@@ -1,5 +1,5 @@
 <template>
-  <!-- Read-only (spec-settings-inventories § MCP servers): no switch, no ⋯. -->
+  <!-- Read-only: no switch, no ⋯. -->
   <InventoryList
     ref="listRef"
     description="Read from Claude Code, Codex config, and active Kleron widget companions."
@@ -68,7 +68,6 @@
           variant="subtle"
           color="primary"
           size="sm"
-          class="font-mono"
         />
         <UBadge
           v-if="row.original.status"
@@ -88,7 +87,7 @@
     </template>
 
     <template #summary-cell="{ row }">
-      <span class="text-xs text-muted font-mono">{{ transportLabel(row.original.transport) }}</span>
+      <span class="text-xs text-muted">{{ transportLabel(row.original.transport) }}</span>
     </template>
 
     <template #panel="{ item }">
@@ -106,7 +105,6 @@
               variant="subtle"
               color="primary"
               size="sm"
-              class="font-mono"
             />
           </dd>
         </template>

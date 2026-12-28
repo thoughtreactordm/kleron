@@ -1,6 +1,6 @@
 <template>
-  <!-- One brand's page in Settings → Providers (spec-settings-providers PR7, PR8, PR11,
-       PR12): the Account row first, then the brand's own settings, then its note. -->
+  <!-- One brand's page in Settings → Providers: the Account row first, then the brand's own
+       settings, then its note. -->
   <div class="space-y-1">
     <!-- Antigravity is opt-in: its switch comes before everything else, and the rest of
          the page only shows while it is on. -->
@@ -51,7 +51,6 @@
       </div>
     </UFormField>
 
-    <!-- ── Claude ─────────────────────────────────────────────────────────── -->
     <template v-if="brand === 'claude'">
       <UFormField
         :id="settingRowId('usage.readLogin.claude')"
@@ -109,7 +108,6 @@
       </UFormField>
     </template>
 
-    <!-- ── Codex ──────────────────────────────────────────────────────────── -->
     <template v-else-if="brand === 'openai'">
       <UFormField
         :id="settingRowId('usage.readLogin.codex')"
@@ -136,7 +134,6 @@
       </UFormField>
     </template>
 
-    <!-- ── Cursor ─────────────────────────────────────────────────────────── -->
     <template v-else-if="brand === 'cursor'">
       <UFormField
         v-if="cursorMissing"
@@ -161,9 +158,8 @@
       </UFormField>
     </template>
 
-    <!-- ── Antigravity ────────────────────────────────────────────────────── -->
     <template v-else-if="brand === 'antigravity' && antigravityEnabled">
-      <!-- Sign in with sits beside Account (PR7): it decides what agy can reach. -->
+      <!-- Sign in with sits beside Account: it decides what agy can reach. -->
       <UFormField
         :id="settingRowId('antigravity.apiAuth')"
         :label="label('antigravity.apiAuth')"
@@ -231,7 +227,6 @@
       </UFormField>
     </template>
 
-    <!-- ── Kiro ───────────────────────────────────────────────────────────── -->
     <template v-else-if="brand === 'kiro'">
       <p class="type-section-label text-muted pt-6 pb-1">Sessions</p>
       <UFormField
@@ -254,7 +249,6 @@
       </UFormField>
     </template>
 
-    <!-- ── Muse ───────────────────────────────────────────────────────────── -->
     <template v-else-if="brand === 'muse'">
       <p class="type-section-label text-muted pt-6 pb-1">Sessions</p>
       <UFormField
@@ -284,7 +278,6 @@
       </UFormField>
     </template>
 
-    <!-- ── OpenRouter ─────────────────────────────────────────────────────── -->
     <template v-else-if="brand === 'openrouter'">
       <UFormField
         :id="settingRowId('openrouter.apiKey')"
@@ -342,7 +335,6 @@
       </UFormField>
     </template>
 
-    <!-- ── Vercel AI Gateway ──────────────────────────────────────────────── -->
     <template v-else-if="brand === 'vercel-gateway'">
       <UFormField
         :id="settingRowId('vercelGateway.apiKey')"
@@ -374,7 +366,7 @@
       </UFormField>
     </template>
 
-    <!-- Data-use notes: one muted line at the bottom of the page (PR12). -->
+    <!-- Data-use notes: one muted line at the bottom of the page. -->
     <p
       v-if="NOTE[brand]"
       class="text-xs text-muted px-4 pt-6"
@@ -466,8 +458,6 @@ const KEYS_URL = {
   vercel: 'https://vercel.com/d?to=%2F%5Bteam%5D%2F%7E%2Fai%2Fapi-keys'
 } as const
 
-// ── Account ─────────────────────────────────────────────────────────────────
-
 /** Sign in runs the CLI login in a terminal; Add key focuses the key field on this page. */
 function fix(): void {
   const remedy = PROVIDER_SIGN_IN[props.brand]
@@ -504,20 +494,14 @@ async function check(): Promise<void> {
   }
 }
 
-// ── Claude ──────────────────────────────────────────────────────────────────
-
 const readLoginClaude = settingModel('usage.readLogin.claude')
 const claudeStreamInput = settingModel('chat.claudeStreamInput')
 const claudeStreamReplies = settingModel('chat.claudeStreamReplies')
 const strictClaudeConfig = settingModel('agents.mcp.strictClaudeConfig')
 
-// ── Codex ───────────────────────────────────────────────────────────────────
-
 const readLoginCodex = settingModel('usage.readLogin.codex')
 const codexMultiTurn = settingModel('chat.codexMultiTurn')
 const codexSandbox = settingModel('chat.codexSandbox')
-
-// ── Antigravity ─────────────────────────────────────────────────────────────
 
 const antigravityEnabled = settingModel('antigravity.enabled')
 const readLoginAntigravity = settingModel('usage.readLogin.antigravity')
@@ -530,7 +514,7 @@ const ANTIGRAVITY_API_AUTH_ITEMS = [
   { label: 'Vertex', value: 'vertex', icon: 'i-tabler-cloud' }
 ]
 
-/** What each sign-in method can reach (spec-settings-providers, `antigravity.apiAuth`). */
+/** What each sign-in method can reach (`antigravity.apiAuth`). */
 const API_AUTH_REACH: Record<SettingsSchema['antigravity.apiAuth'], string> = {
   google:
     'Your Google subscription, through agy. Runs chat and delegates; Familiars need a key or Vertex.',
@@ -539,11 +523,7 @@ const API_AUTH_REACH: Record<SettingsSchema['antigravity.apiAuth'], string> = {
     'Vertex AI with your gcloud application-default credentials. Runs chat, Familiars and delegates.'
 }
 
-// ── Muse ────────────────────────────────────────────────────────────────────
-
 const museSuspendDuringTools = settingModel('muse.suspendTimeoutDuringTools')
-
-// ── Cursor ──────────────────────────────────────────────────────────────────
 
 /** Cursor's documented installer for its `agent` CLI. */
 const CURSOR_INSTALL = isWindows()
@@ -561,8 +541,6 @@ async function copyCursorInstall(): Promise<void> {
     notifyError({ title: "Couldn't copy the install command", description: CURSOR_INSTALL })
   }
 }
-
-// ── Gateways ────────────────────────────────────────────────────────────────
 
 const openrouterBaseUrl = settingModel('openrouter.baseUrl')
 const openrouterReferer = settingModel('openrouter.referer')

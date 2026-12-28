@@ -67,8 +67,7 @@ import {
   closeAllChatDatabases,
   createMessage,
   getChatDatabase,
-  getMessagesByConversation,
-  nextMessageSortOrder
+  getMessagesByConversation
 } from '../ChatDatabase'
 
 const PROJECT = 'C:/projects/on-conflict'
@@ -93,8 +92,7 @@ describe('createMessage onConflict', () => {
       id: 'u1',
       role: 'user',
       content: 'question',
-      timestamp: 't0',
-      sortOrder: 0
+      timestamp: 't0'
     })
     // Main's row: the answer's text, no tool parts.
     createMessage(PROJECT, CONV, {
@@ -103,7 +101,6 @@ describe('createMessage onConflict', () => {
       content: 'an answer',
       timestamp: 't1',
       terminalId: 'stream:conv-1',
-      sortOrder: nextMessageSortOrder(PROJECT, CONV),
       parts: [{ type: 'text', text: 'an answer' }],
       onConflict: 'ignore'
     })
@@ -128,7 +125,6 @@ describe('createMessage onConflict', () => {
       role: 'agent',
       content: 'a second go at it',
       timestamp: 't2',
-      sortOrder: 99,
       parts: [{ type: 'text', text: 'a second go at it' }],
       onConflict: 'ignore'
     })
@@ -147,8 +143,9 @@ describe('createMessage onConflict', () => {
       timestamp: 't2',
       terminalId: 'stream:conv-1',
       agentLabel: 'Opus 5.5',
-      // The desk's own index for the row, which must not move it.
-      sortOrder: 404,
+      // `before` would put a fresh row in front of the question; the row that is
+      // already there must keep the place it has.
+      before: ['u1'],
       parts: [
         { type: 'text', text: 'an answer' },
         { type: 'tool-use', toolName: 'Read', summary: 'Read file' }
@@ -172,7 +169,6 @@ describe('createMessage onConflict', () => {
       role: 'agent',
       content: 'a later answer',
       timestamp: 't3',
-      sortOrder: nextMessageSortOrder(PROJECT, CONV),
       parts: [{ type: 'text', text: 'a later answer' }],
       onConflict: 'replace'
     })
@@ -187,20 +183,8 @@ describe('createMessage onConflict', () => {
         id: 'u1',
         role: 'user',
         content: 'asked again',
-        timestamp: 't4',
-        sortOrder: 3
+        timestamp: 't4'
       })
     ).toThrow()
-  })
-
-  it('nextMessageSortOrder starts an empty thread at 0', () => {
-    getChatDatabase(PROJECT)
-      .prepare(
-        `INSERT INTO conversations (id, title, createdAt, updatedAt, messageCount)
-         VALUES ('conv-empty', 'empty', 1, 1, 0)`
-      )
-      .run()
-
-    expect(nextMessageSortOrder(PROJECT, 'conv-empty')).toBe(0)
   })
 })

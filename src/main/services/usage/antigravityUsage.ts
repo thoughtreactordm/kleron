@@ -1,26 +1,6 @@
-// antigravityUsage.ts — Antigravity plan quotas from `agy usage --json`.
-//
-// On a Google sign-in, `agy usage --json` queries account quota usage directly
-// without starting an agent turn, spending quota, or leaving a conversation
-// behind (checked live on agy 1.5.28: `num_turns: 0`, zero tokens,
-// `conversation_id: ""`). `--json` puts the figures under `command.data`:
-//
-//   groups[] { name, description: "Models within this group: …",
-//              buckets[] { id, window: '5h' | 'weekly', remaining_fraction, reset_time? } }
-//
-// Each group is a quota pool its models share. An unused bucket either omits
-// `reset_time` or reports `1970-01-01T00:00:00Z`: unused, with no reset pending.
-//
-// agy owns the Google sign-in, so Kleron never sees a token; it only runs the
-// official `agy usage` subcommand. It never runs while Antigravity is off,
-// `agy` is missing, or the sign-in is a Gemini API key or Vertex: those users
-// watch AI Studio or the Cloud Console, and Kleron doesn't call Google APIs on
-// their credentials.
-//
-// WS31-8: older agy has no `usage` subcommand at all (installed 1.5.18:
-// `agy usage --json` → exit 2, `unexpected argument "usage"`; `agy --help`
-// lists no usage). That maps to a stopped-until-restart error below, not a
-// bare exit code every poll.
+// Runs `agy usage --json` only on a Google sign-in: no turn, no quota spent, and Kleron never sees
+// a token. Never runs when Antigravity is off, agy is missing, or the sign-in is a Gemini API key
+// or Vertex. Older agy without `usage` exits 2; the fetcher then stops until restart.
 
 import {
   clampPercent,
@@ -83,13 +63,9 @@ function poolEntries(list: string): string[] {
 }
 
 /**
- * The model names a pool covers: its description's list, then its name. Full
- * names are kept, so `windowsForModel` picks the pool that names a model most
- * specifically; the name's bare family (`gemini`) catches models the list
- * leaves out.
- *
- * e.g. "Gemini Models" / "Models within this group: Gemini 4 Neon, Gemini 4 Carbon"
- *        -> ['gemini-4-neon', 'gemini-4-carbon', 'gemini']
+ * A pool covers the models listed in its description, then its name. Full names are kept so
+ * `windowsForModel` picks the most specific pool; the bare family (`gemini`) catches models the
+ * list leaves out.
  */
 function parseAppliesTo(description: unknown, name: unknown): string[] {
   const listed =
@@ -174,10 +150,8 @@ function ranAgentTurn(raw: unknown): boolean {
 }
 
 /**
- * True when the installed agy predates the `usage` subcommand (WS31-8).
- * The unknown-command shapes must name `usage` on the same line: an
- * unrelated failure that merely mentions an unknown command (a typo'd flag
- * path, a removed subcommand Kleron does not call) must not stop polling.
+ * True when agy predates `usage`. The unknown-command text must name `usage` on the same line, so
+ * an unrelated failure (a typo'd flag, a removed subcommand) does not stop polling.
  */
 export function isAgyUsageUnsupported(outcome: AgyCommandOutcome): boolean {
   if (outcome.ok) return false
@@ -253,9 +227,8 @@ export function createAntigravityUsageFetcher(
         return makeUsageSnapshot('antigravity', { ...base, error: refused })
       }
       if (!outcome.ok && isAgyUsageUnsupported(outcome)) {
-        // WS31-8: installed agy 1.5.18 has no `usage` subcommand at all
-        // (`Error: unexpected argument "usage"`, exit 2). The argv is right
-        // (verified on 1.5.28); this binary is just too old, and retrying
+        // agy 1.5.18 has no `usage` subcommand at all (`Error: unexpected argument "usage"`, exit
+        // 2). The argv is right (verified on 1.5.28); this binary is just too old, and retrying
         // every poll would spam the same bare exit code forever.
         refused =
           'This agy version does not support `agy usage`, so Kleron stopped checking Antigravity plan usage until restart. Update agy (usage is verified on agy 1.5.28).'

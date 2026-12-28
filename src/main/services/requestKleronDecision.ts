@@ -69,6 +69,13 @@ export async function gatedRunDecision(): Promise<PermissionDecision> {
   return { requestId: 'gated-run', behavior: 'allow' }
 }
 
+/** A delegate can outlive its chat's session. Nobody would see its card, so it is refused at once. */
+export const SESSION_GONE_DECISION: PermissionDecision = {
+  requestId: 'session-gone',
+  behavior: 'deny',
+  message: "The chat's session ended, so nobody could approve this."
+}
+
 /**
  * `detachable` is for callers behind an MCP client's timeout: after the ack window this throws
  * InteractionDetachedError but leaves the card up, and the answer is replayed as a user turn.
@@ -124,12 +131,9 @@ export async function requestKleronDecision(opts: {
 }
 
 /**
- * Raise a question card the agent already ended its turn on, whose answer it
- * reads from its next user turn (agy's native `ask_question`). Nothing awaits
- * the decision: the broker reports it `detached`, so the renderer sends the
- * answers as that turn. Aborting `signal` (the user sent something else, or
- * the session ended) drops the card. False when the conversation already has
- * a live card, which then stays the one shown.
+ * Raises a question card the agent already ended its turn on; its answer comes back as the next
+ * user turn. Nothing awaits it, so the card reports `detached`. Aborting `signal` drops the card.
+ * False when the conversation already has a live card.
  */
 export function raiseTurnQuestion(opts: {
   conversationId: string

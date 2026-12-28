@@ -1,7 +1,6 @@
-// The agent's preview-control state as the user sees it: the "agent is
-// driving" indicator and the user's revoke. Lives with the preview runtime, not
-// in kleron-tools, so the preview IPC (and MOD-4's preview split) can reach it
-// without importing the agent tool graph (WS47-2).
+// The agent's preview-control state as the user sees it: the "agent is driving" indicator and the
+// user's revoke. Lives here, not in kleron-tools, so the preview IPC can reach it without importing
+// the agent tool graph.
 
 import type { PreviewSession } from '../../shared/preview/preview'
 import { broadcast } from '../services/windowBroadcast'
@@ -11,8 +10,8 @@ import { pickTargetSession } from './previewAgentState'
 import { grantedTiers, hasAnyPreviewGrant, revokePreviewGrant } from './previewGrants'
 
 /**
- * The one session every preview tool targets: the target root's, preferring
- * ready > starting > sleeping (WS18-7 B5). See pickTargetSession.
+ * The one session every preview tool targets: the target root's, preferring ready > starting >
+ * sleeping. See pickTargetSession.
  */
 export function targetPreviewSession(): PreviewSession | null {
   return pickTargetSession(getPreviewSessionManager().list(), getPreviewTargetRoot())

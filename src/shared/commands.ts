@@ -1,10 +1,7 @@
 /**
- * Command registry — shared type definitions and static seed data.
- *
- * The seed is derived from the menu schema so every menu action is also
- * reachable via the command palette. Actions are intentionally absent here
- * (shared code has no access to renderer APIs); `useCommandRegistry` fills
- * them in at runtime.
+ * Actions are left out of the static seed on purpose: shared code cannot reach renderer APIs, so
+ * `useCommandRegistry` fills them in at runtime. Every menu action is seeded here so it is also
+ * reachable from the command palette.
  */
 
 import { menuSchema, isPaletteCommandAction, type MenuOwnedActionId } from './menuSchema'
@@ -14,10 +11,6 @@ import { HUB_BACKDROP_STYLES, type HubBackdropStyle } from './settings/types'
 import type { ShortcutAction } from './shortcuts'
 import { PANEL_SPACINGS, type PanelSpacing } from './theme/spacing'
 import { BUILT_IN_THEMES, DARK_SURFACES, type DarkSurface } from './theme/themes'
-
-// ---------------------------------------------------------------------------
-// Types
-// ---------------------------------------------------------------------------
 
 export type CommandCategory =
   | 'General'
@@ -36,7 +29,6 @@ export type CommandCategory =
   | 'Prose'
   | 'Artifacts'
 
-/** Display order for command palette category groups. */
 export const CATEGORY_ORDER: CommandCategory[] = [
   'General',
   'Spaces',
@@ -76,10 +68,6 @@ export interface Command {
 /** Static command shape before actions are wired in by the renderer. */
 export type CommandSeed = Omit<Command, 'action' | 'shortcut'>
 
-// ---------------------------------------------------------------------------
-// Menu action → category mapping
-// ---------------------------------------------------------------------------
-
 const MENU_ACTION_CATEGORY: Record<MenuOwnedActionId, CommandCategory> = {
   'file:open': 'General',
   'file:openRecent': 'General',
@@ -100,6 +88,7 @@ const MENU_ACTION_CATEGORY: Record<MenuOwnedActionId, CommandCategory> = {
   'view:explorer': 'Panels',
   'view:agents': 'Panels',
   'view:terminal': 'Panels',
+  'view:checks': 'Panels',
   'view:chat': 'Panels',
   'view:prose': 'Panels',
   'view:git': 'Panels',
@@ -140,6 +129,7 @@ const MENU_ACTION_ICON: Partial<Record<MenuOwnedActionId, string>> = {
   'view:explorer': 'i-tabler-binary-tree',
   'view:agents': 'i-tabler-robot',
   'view:terminal': 'i-tabler-terminal-2',
+  'view:checks': 'i-tabler-shield-check',
   'view:prose': 'i-tabler-feather',
   'view:git': 'i-tabler-git-branch',
   'view:history': 'i-tabler-git-fork',
@@ -161,10 +151,6 @@ const MENU_ACTION_ICON: Partial<Record<MenuOwnedActionId, string>> = {
   'file:saveWorkspaceAs': 'i-tabler-device-floppy',
   'file:openWorkspace': 'i-tabler-columns-2'
 }
-
-// ---------------------------------------------------------------------------
-// Static seed registry — one entry per menu leaf
-// ---------------------------------------------------------------------------
 
 const MENU_ACTION_ALIASES: Partial<Record<MenuOwnedActionId, string[]>> = {
   'view:preview': ['Preview Panel', 'Toggle Preview']
@@ -194,10 +180,6 @@ function buildCommandSeed(): CommandSeed[] {
   return seeds
 }
 
-// ---------------------------------------------------------------------------
-// Focus-panel command seeds — palette-only, not in the menu schema
-// ---------------------------------------------------------------------------
-
 const FOCUS_PANEL_SEEDS: CommandSeed[] = Object.values(PANEL_METADATA)
   .filter((meta) => !meta.internal)
   .map((meta) => ({
@@ -211,14 +193,13 @@ const FOCUS_PANEL_SEEDS: CommandSeed[] = Object.values(PANEL_METADATA)
 /** Id prefix of the per-widget "Open … Widget" commands (useWidgetCommands). */
 export const WIDGET_PANEL_COMMAND_PREFIX = 'panel:open-widget-'
 
-/** Id prefix of manifest-declared v3 widget palette commands (WS55-2). */
+/** Id prefix of manifest-declared v3 widget palette commands. */
 export const WIDGET_COMMAND_PREFIX = 'widget:cmd:'
 
 /**
- * The panel a view/focus command opens (`view:git`, `panel:focus-git` → `git`,
- * `panel:open-widget-<id>` / `widget:cmd:<id>:<cmd>` → `widget`), or null for
- * any other command. Lets the palette and menus hide commands for panels that
- * are turned off (WS24-2).
+ * The panel a view or focus command opens (`view:git`, `panel:focus-git` → `git`,
+ * `panel:open-widget-<id>` / `widget:cmd:<id>:<cmd>` → `widget`), or null for any other command.
+ * Lets the palette and menus hide commands for panels that are turned off.
  */
 export function commandPanelId(commandId: string): string | null {
   if (
@@ -256,9 +237,8 @@ export function commandPanelId(commandId: string): string | null {
 }
 
 /**
- * Commands offered only while a boolean setting is on (WS24-9 chat bounds,
- * WS24-10 workspaces). The palette and menus hide them; their handlers refuse
- * when the setting is off.
+ * Commands offered only while a boolean setting is on. The palette and menus hide them; their
+ * handlers refuse when the setting is off.
  */
 export const COMMAND_SETTING_GATES: Readonly<
   Record<
@@ -296,10 +276,6 @@ const PANEL_PICKER_SEEDS: CommandSeed[] = [
   }
 ]
 
-// ---------------------------------------------------------------------------
-// Preset switching seeds — palette-only
-// ---------------------------------------------------------------------------
-
 const PRESET_ICONS: Record<string, string> = {
   Orchestration: 'i-tabler-network',
   Minimal: 'i-tabler-arrows-minimize',
@@ -309,17 +285,19 @@ const PRESET_ICONS: Record<string, string> = {
 }
 
 const PRESET_SEEDS: CommandSeed[] = [
-  'Orchestration',
-  'Minimal',
-  'Writing',
-  'Designer',
-  'Agentic'
-].map((name) => ({
-  id: `layout:preset-${name.toLowerCase()}`,
-  label: `Switch to ${name} Layout`,
-  category: 'Layout' as CommandCategory,
-  icon: PRESET_ICONS[name]
-}))
+  ...['Orchestration', 'Minimal', 'Writing', 'Designer', 'Agentic'].map((name) => ({
+    id: `layout:preset-${name.toLowerCase()}`,
+    label: `Switch to ${name} Layout`,
+    category: 'Layout' as CommandCategory,
+    icon: PRESET_ICONS[name]
+  })),
+  {
+    id: 'layout:reset-preset',
+    label: 'Reset Current Layout Preset',
+    category: 'Layout',
+    icon: 'i-tabler-restore'
+  }
+]
 
 const MODE_SEEDS: CommandSeed[] = [
   {
@@ -329,10 +307,6 @@ const MODE_SEEDS: CommandSeed[] = [
     icon: 'i-tabler-layout-sidebar'
   }
 ]
-
-// ---------------------------------------------------------------------------
-// Context card command seeds — palette-only
-// ---------------------------------------------------------------------------
 
 const CONTEXT_SEEDS: CommandSeed[] = [
   {
@@ -355,9 +329,7 @@ const CONTEXT_SEEDS: CommandSeed[] = [
   }
 ]
 
-// ---------------------------------------------------------------------------
-// Browser command seeds — palette-only (legacy `preview:*` ids preserved)
-// ---------------------------------------------------------------------------
+// Legacy `preview:` ids are preserved for these browser commands.
 
 const BROWSER_SEEDS: CommandSeed[] = [
   {
@@ -524,10 +496,6 @@ const BROWSER_SEEDS: CommandSeed[] = [
   }
 ]
 
-// ---------------------------------------------------------------------------
-// Explorer command seeds — palette-only
-// ---------------------------------------------------------------------------
-
 const EXPLORER_SEEDS: CommandSeed[] = [
   {
     id: 'explorer:toggle-ignored-files',
@@ -597,10 +565,8 @@ const EXPLORER_SEEDS: CommandSeed[] = [
   }
 ]
 
-// ---------------------------------------------------------------------------
-// Workspace command seeds — palette-only (WS19-16). Save/Open Workspace come
-// from the File-menu schema; these three have no menu home.
-// ---------------------------------------------------------------------------
+// Palette-only workspace commands. Save and Open Workspace come from the File-menu schema; these
+// three have no menu home.
 
 const WORKSPACE_SEEDS: CommandSeed[] = [
   {
@@ -622,10 +588,6 @@ const WORKSPACE_SEEDS: CommandSeed[] = [
     icon: 'i-tabler-git-branch'
   }
 ]
-
-// ---------------------------------------------------------------------------
-// Agent command seeds — palette-only
-// ---------------------------------------------------------------------------
 
 const AGENT_SEEDS: CommandSeed[] = [
   {
@@ -677,10 +639,6 @@ const AGENT_SEEDS: CommandSeed[] = [
     icon: 'i-tabler-history'
   }
 ]
-
-// ---------------------------------------------------------------------------
-// Chat permission command seeds — palette-only
-// ---------------------------------------------------------------------------
 
 const CHAT_SEEDS: CommandSeed[] = [
   {
@@ -816,6 +774,24 @@ const CHAT_SEEDS: CommandSeed[] = [
     icon: 'i-tabler-square'
   },
   {
+    id: 'chat:stop-delegates',
+    label: 'Chat: Stop Delegates',
+    category: 'Chat',
+    icon: 'i-tabler-square'
+  },
+  {
+    id: 'chat:run-delegates-again',
+    label: 'Chat: Run Interrupted Delegates Again',
+    category: 'Chat',
+    icon: 'i-tabler-refresh'
+  },
+  {
+    id: 'chat:continue-turn',
+    label: 'Chat: Continue Cut-Off Turn',
+    category: 'Chat',
+    icon: 'i-tabler-player-play'
+  },
+  {
     id: 'chat:push-queued',
     label: 'Chat: Push Next Queued Message',
     category: 'Chat',
@@ -838,6 +814,12 @@ const CHAT_SEEDS: CommandSeed[] = [
     label: 'Chat: Distill Chat to Wiki',
     category: 'Chat',
     icon: 'i-tabler-book-upload'
+  },
+  {
+    id: 'chat:preview-handoff',
+    label: 'Chat: Preview Next Handoff Context',
+    category: 'Chat',
+    icon: 'i-tabler-arrows-exchange'
   },
   {
     id: 'chat:expand-all-subagents',
@@ -877,15 +859,9 @@ const CHAT_SEEDS: CommandSeed[] = [
   }
 ]
 
-// ---------------------------------------------------------------------------
-// Git command seeds — palette-only
-//
-// Zero-arg ops (pull/push/fetch/stash/stash-pop) run through the normal
-// registerAction path. The input/confirm ops (checkout/merge/rebase/
-// create-branch/commit/discard-all) are intercepted by id inside
-// CommandPalette.vue, which collects input via an in-palette sub-phase and
-// calls the run* helpers from useGitCommands.ts — they never call cmd.action().
-// ---------------------------------------------------------------------------
+// Zero-arg git ops run through registerAction. Input and confirm ops (checkout, merge, rebase,
+// create-branch, commit, discard-all) are intercepted by id in CommandPalette.vue, which calls the
+// helpers exported from useGitCommands.ts, so they never call cmd.action().
 
 const GIT_SEEDS: CommandSeed[] = [
   { id: 'git:pull', label: 'Git: Pull', category: 'Git', icon: 'i-tabler-arrow-down' },
@@ -936,10 +912,6 @@ const GIT_SEEDS: CommandSeed[] = [
   }
 ]
 
-// ---------------------------------------------------------------------------
-// Insights command seeds — palette-only
-// ---------------------------------------------------------------------------
-
 const INSIGHTS_SEEDS: CommandSeed[] = [
   {
     id: 'insights:show-console',
@@ -980,10 +952,6 @@ const INSIGHTS_SEEDS: CommandSeed[] = [
   }
 ]
 
-// ---------------------------------------------------------------------------
-// Terminal command seeds — palette-only
-// ---------------------------------------------------------------------------
-
 const TERMINAL_SEEDS: CommandSeed[] = [
   {
     id: 'terminal:new-panel',
@@ -993,16 +961,18 @@ const TERMINAL_SEEDS: CommandSeed[] = [
   }
 ]
 
-// ---------------------------------------------------------------------------
-// Kanban command seeds — palette-only
-// ---------------------------------------------------------------------------
-
 const KANBAN_SEEDS: CommandSeed[] = [
   {
     id: 'checks:run',
     label: 'Run Checks',
     category: 'Kanban',
     icon: 'i-tabler-shield-check'
+  },
+  {
+    id: 'checks:generate',
+    label: 'Generate Checks with Agent',
+    category: 'Kanban',
+    icon: 'i-tabler-sparkles'
   },
   {
     id: 'kanban:open-board',
@@ -1167,10 +1137,6 @@ const KANBAN_SEEDS: CommandSeed[] = [
   }
 ]
 
-// ---------------------------------------------------------------------------
-// Wiki command seeds — palette-only
-// ---------------------------------------------------------------------------
-
 const WIKI_SEEDS: CommandSeed[] = [
   {
     id: 'wiki:open-panel',
@@ -1221,10 +1187,6 @@ const WIKI_SEEDS: CommandSeed[] = [
     icon: 'i-tabler-arrow-right'
   }
 ]
-
-// ---------------------------------------------------------------------------
-// Prose command seeds — palette-only (WS27)
-// ---------------------------------------------------------------------------
 
 const PROSE_SEEDS: CommandSeed[] = [
   {
@@ -1295,10 +1257,6 @@ const PROSE_SEEDS: CommandSeed[] = [
   }
 ]
 
-// ---------------------------------------------------------------------------
-// Artifact command seeds — palette-only (WS14-3)
-// ---------------------------------------------------------------------------
-
 const ARTIFACT_SEEDS: CommandSeed[] = [
   {
     id: 'artifact:open-latest',
@@ -1343,10 +1301,6 @@ const ARTIFACT_SEEDS: CommandSeed[] = [
     icon: 'i-tabler-category'
   }
 ]
-
-// ---------------------------------------------------------------------------
-// Settings command seeds — palette-only
-// ---------------------------------------------------------------------------
 
 const SETTINGS_SEEDS: CommandSeed[] = [
   {
@@ -1640,19 +1594,15 @@ export function hubBackdropCommandId(style: HubBackdropStyle): string {
 
 export type PolishLayerId = 'depth' | 'sheen' | 'glass'
 
-/** Palette command toggling a UI 2.0 Polish layer (spec-themes-2 TH5). */
+/** Palette command toggling a UI 2.0 Polish layer. */
 export function polishCommandId(layer: PolishLayerId): string {
   return `theme:toggle-polish-${layer}`
 }
 
-/** Palette command applying a Panel spacing preset (spec-spaced-panels §5.9). */
+/** Palette command applying a Panel spacing preset. */
 export function panelSpacingCommandId(spacing: PanelSpacing): string {
   return `theme:spacing-${spacing}`
 }
-
-// ---------------------------------------------------------------------------
-// Onboarding command seeds — palette-only
-// ---------------------------------------------------------------------------
 
 const ONBOARDING_SEEDS: CommandSeed[] = [
   {
@@ -1668,10 +1618,6 @@ const ONBOARDING_SEEDS: CommandSeed[] = [
     icon: 'i-tabler-compass'
   }
 ]
-
-// ---------------------------------------------------------------------------
-// Experience mode command seeds — palette-only (WS24-6)
-// ---------------------------------------------------------------------------
 
 /** Palette command switching to an experience mode (through the summary modal). */
 export function modeCommandId(mode: ExperienceMode): string {
@@ -1692,10 +1638,6 @@ const EXPERIENCE_MODE_SEEDS: CommandSeed[] = [
     icon: 'i-tabler-adjustments-horizontal'
   }
 ]
-
-// ---------------------------------------------------------------------------
-// Combined seed registry
-// ---------------------------------------------------------------------------
 
 const BUG_REPORT_SEEDS: CommandSeed[] = [
   {
@@ -1733,29 +1675,23 @@ export const COMMAND_SEED: CommandSeed[] = [
   ...EXPERIENCE_MODE_SEEDS
 ]
 
-// ---------------------------------------------------------------------------
-// Command → ShortcutAction mapping
-// Maps command IDs (which use colon namespace convention) to the corresponding
-// ShortcutAction keys (dot namespace convention) so the command registry can
+// Maps command IDs (colon namespace) to ShortcutAction keys (dot namespace) so the registry can
 // resolve and display the user's current binding for each command.
-// ---------------------------------------------------------------------------
 
 export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
-  // Spaces (registered at runtime from the Spaces menu, useSpacesCommands)
+  // Spaces commands are registered at runtime from the Spaces menu (useSpacesCommands).
   'spaces:hub': 'spaces.goToHub',
   'spaces:back': 'spaces.backToLast',
   'spaces:toggle-strip': 'spaces.toggleStrip',
   'spaces:suspend': 'spaces.suspendSpace',
   'spaces:close': 'spaces.closeSpace',
-  // Terminal
   'terminal:new-panel': 'terminal.newPanel',
-  // File / Go menus
   'file:open': 'project.open',
   'go:file': 'commandPalette.fileSearch',
-  // Panel toggles (View menu)
   'view:explorer': 'fileExplorer.toggle',
   'view:agents': 'agents.toggle',
   'view:terminal': 'terminal.toggle',
+  'view:checks': 'checks.toggle',
   'view:prose': 'prose.toggle',
   'view:git': 'git.toggle',
   'view:history': 'history.toggle',
@@ -1763,9 +1699,7 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   'view:preview': 'preview.toggle',
   'view:insights': 'insights.toggle',
   'view:settings': 'settings.toggle',
-  // Workspace
   'workspace:add-folder': 'workspace.addFolder',
-  // Editor commands (Go / Edit menus + CodeMirror command registry)
   'go:definition': 'editor.goToDefinition',
   'go:references': 'editor.findReferences',
   'go:line': 'editor.gotoLine',
@@ -1811,7 +1745,6 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   'widgets:open-folder': 'widgets.openFolder',
   'widgets:toggle-dev-mode': 'widgets.toggleDevMode',
   'widgets:restart-backend': 'widgets.restartBackend',
-  // Kanban
   'kanban:new-card': 'kanban.newCard',
   'kanban:open-scope-deck': 'kanban.openScopeDeck',
   'kanban:filter': 'kanban.filter',
@@ -1827,36 +1760,30 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   'kanban:move-card-right': 'kanban.moveCardRight',
   'kanban:rename-card': 'kanban.renameCard',
   'checks:run': 'checks.run',
-  // Wiki
   'wiki:back': 'wiki.back',
   'wiki:forward': 'wiki.forward',
-  // Prose
   'prose:toggle-source': 'prose.toggleSource',
   'prose:search': 'prose.search',
-  // Artifacts
   'artifact:open-latest': 'artifacts.openLatest',
   'artifact:refine': 'artifacts.refine',
   'artifact:open-scope-deck': 'artifacts.openScopeDeck',
   'editor:open-scope-deck': 'editor.openScopeDeck',
   'media:open-scope-deck': 'media.openScopeDeck',
   'wiki:open-scope-deck': 'wiki.openScopeDeck',
-  // Panel navigation (Go menu)
   'panel:nextTab': 'panel.nextTab',
   'panel:previousTab': 'panel.previousTab',
   'panel:nextGroup': 'panel.nextGroup',
   'panel:previousGroup': 'panel.previousGroup',
   'panel:add-to-group': 'panel.addToGroup',
-  // Layout presets
   'layout:preset-orchestration': 'preset.orchestration',
   'layout:preset-minimal': 'preset.minimal',
   'layout:preset-writing': 'preset.writing',
   'layout:preset-designer': 'preset.designer',
   'layout:preset-agentic': 'preset.agentic',
+  'layout:reset-preset': 'preset.reset',
   'layout:toggle-mode': 'layout.toggleMode',
-  // Context cards
   'context:clear-all': 'contextCards.clearAll',
   'context:pin-selection': 'contextCards.pinSelection',
-  // Preview
   'preview:reload': 'preview.reload',
   'preview:toggle-picker': 'preview.togglePicker',
   'preview:toggle-screenshot-capture': 'preview.toggleCapture',
@@ -1866,7 +1793,6 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   'browser:new-tab': 'browser.newTab',
   'browser:close-tab': 'browser.closeTab',
   'browser:toggle-annotate-mode': 'browser.toggleAnnotateMode',
-  // Explorer
   'explorer:toggle-ignored-files': 'explorer.toggleIgnoredFiles',
   'explorer:rename': 'explorer.rename',
   'explorer:new-file': 'explorer.newFile',
@@ -1877,7 +1803,6 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   'explorer:reveal-active': 'explorer.revealActive',
   'explorer:delete': 'explorer.delete',
   'picker:open': 'projectPicker.open',
-  // Chat permissions
   'chat:permission-allow': 'chat.permission.allow',
   'chat:permission-allow-always': 'chat.permission.allowAlways',
   'chat:permission-deny': 'chat.permission.deny',
@@ -1893,9 +1818,11 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   'chat:toggle-dictation': 'chat.speech.dictate',
   'chat:push-queued': 'chat.queue.pushNext',
   'chat:stop-turn': 'chat.stopTurn',
+  'chat:stop-delegates': 'chat.stopDelegates',
+  'chat:run-delegates-again': 'chat.runDelegatesAgain',
+  'chat:continue-turn': 'chat.continueTurn',
   'chat:rolodex-next': 'chat.rolodex.next',
   'chat:rolodex-previous': 'chat.rolodex.previous',
-  // Git
   'git:pull': 'git.pull',
   'git:push': 'git.push',
   'git:fetch': 'git.fetch',

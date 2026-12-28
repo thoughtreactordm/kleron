@@ -58,6 +58,10 @@ export const REMOTE_READ_INVOKE = [
   // reported a failure and a retry spawned a second one (review).
   'claudeStream:lostResume',
   'claudeStream:getAgent',
+  // The delegate tasks a conversation has running. `backgroundTasks` awaits it
+  // beside `chat:listSubagentRuns` in one `Promise.all`, so a refusal here takes
+  // the whole hydration of that conversation's background work with it.
+  'claudeStream:delegateTasks',
   'claudeStream:getActiveTurn',
   // Familiars: the roster, the feed, open asks, a job's detail.
   'squad:roster',
@@ -131,6 +135,10 @@ export const REMOTE_CONTROL_INVOKE = [
   'claudeStream:end',
   // Answer a permission prompt (§3.3).
   'claudeStream:respondToPermission',
+  // Part of sending a message, not a thing of its own: the send path asks for it
+  // when the brand or model changed, and `requestHandoffContext` toasts on a
+  // refusal. A device that may start a turn may build the context for it.
+  'chat:buildHandoffContext',
   // Answer a Familiar: Needs you, routing, and a stuck job's ways out.
   'squad:act-ask',
   'squad:act-asks',

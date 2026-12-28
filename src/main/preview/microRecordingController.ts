@@ -1,13 +1,6 @@
-// =============================================================================
-// Browser Micro-Recording Controller (WS66-5, BR8)
-// =============================================================================
-// Coordinates:
-//   - In-page marquee region selection overlay (`microRecordingOverlay.ts`)
-//   - 10/15 Hz single-flight drift-compensated frame capture (viewport or crop)
-//   - InsightsBridge correlation (console errors, uncaught errors, failed HTTP)
-//   - Pending frame buffer for the scrubber modal (JPEG + compact thumbnail)
-//   - Selective keyframe commit to temp scratch dir + deterministic cleanup
-// =============================================================================
+// Coordinates the in-page marquee overlay, 10/15 Hz single-flight drift-compensated frame capture,
+// InsightsBridge error correlation, the pending frame buffer for the scrubber, and keyframe commit
+// to a temp scratch dir with cleanup.
 
 import { randomUUID } from 'node:crypto'
 import { rmSync } from 'node:fs'
@@ -184,10 +177,6 @@ function formatNetworkSummary(event: InsightEvent): string {
   return truncateText(`${reqLabel} — ${event.summary}`)
 }
 
-// -----------------------------------------------------------------------------
-// Pure Insights correlation collector (unit-tested independently)
-// -----------------------------------------------------------------------------
-
 export class RecordingInsightsCollector {
   private readonly startedAt: number
   private eventsById = new Map<string, InsightEvent>()
@@ -294,10 +283,6 @@ export class RecordingInsightsCollector {
   }
 }
 
-// -----------------------------------------------------------------------------
-// MicroRecordingController
-// -----------------------------------------------------------------------------
-
 export class MicroRecordingController {
   private readonly manager: MicroRecordingControllerManager
   private readonly sink: MicroRecordingEventSink
@@ -376,10 +361,6 @@ export class MicroRecordingController {
       // Base temp directory may not exist yet before the first committed recording.
     }
   }
-
-  // ---------------------------------------------------------------------------
-  // Marquee region selection
-  // ---------------------------------------------------------------------------
 
   async startRegionSelect(
     sessionId: string,
@@ -518,10 +499,6 @@ export class MicroRecordingController {
       // Session may be closed or navigating; safe to ignore overlay cleanup.
     }
   }
-
-  // ---------------------------------------------------------------------------
-  // Recording lifecycle
-  // ---------------------------------------------------------------------------
 
   async startRecording(
     sessionId: string,
@@ -795,7 +772,6 @@ export class MicroRecordingController {
       return null
     }
 
-    // Evict any prior uncommitted pending recording for the same session.
     const prevPendingId = this.pendingIdBySession.get(sessionId)
     if (prevPendingId && prevPendingId !== active.recordingId) {
       this.pendingById.delete(prevPendingId)
@@ -861,10 +837,6 @@ export class MicroRecordingController {
     }
     active.frames = []
   }
-
-  // ---------------------------------------------------------------------------
-  // Scrubber frame access, commit, discard & cleanup
-  // ---------------------------------------------------------------------------
 
   getFrame(recordingId: string, frameIndex: number): MicroRecordingFrameData {
     this.assertValidRecordingId(recordingId)
@@ -1004,10 +976,6 @@ export class MicroRecordingController {
       return null
     }
   }
-
-  // ---------------------------------------------------------------------------
-  // Session lifecycle hooks
-  // ---------------------------------------------------------------------------
 
   handleNavigated(sessionId: string): void {
     if (this.marqueeBySession.has(sessionId)) {

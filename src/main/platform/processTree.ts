@@ -2,10 +2,9 @@ import { isWindows } from '@shared/platform'
 import { spawn, type ChildProcess } from './process'
 
 /**
- * Signal a child's whole process tree. On POSIX the child must have been
- * spawned with `detached: true`, so it leads its own process group and the
- * signal reaches whatever its shell forked too. On Windows, taskkill /T walks
- * the tree (and always kills hard, so `signal` is ignored there).
+ * Signals a child's whole process tree. On POSIX the child must be spawned with detached: true so
+ * it leads its own process group. On Windows taskkill /T walks the tree and always kills hard, so
+ * signal is ignored.
  */
 export function killProcessGroup(child: ChildProcess, signal: NodeJS.Signals): void {
   if (child.pid === undefined) {

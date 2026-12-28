@@ -5,13 +5,9 @@ import type { ContextCard } from '@shared/contextCards'
 import type { KanbanCard } from '@shared/kanban'
 import { buildKanbanContextCard } from '../../utils/kanbanContextCard'
 
-// ---------------------------------------------------------------------------
-// contextCards.serialize — image delivery modes (WS10-3).
-//
-// serialize() flattens pinned cards into the agent-facing text prefix. Image
-// cards are special: they either travel as inline blocks (native → omitted from
-// text), reference an on-disk path (file), or fall back to a placeholder note.
-// ---------------------------------------------------------------------------
+// serialize() flattens pinned cards into the agent-facing text prefix. Image cards either travel
+// as inline blocks (native, omitted from text), reference an on-disk path (file), or fall back to
+// a placeholder note.
 
 function imageCard(id: string, title = 'shot.png'): ContextCard {
   return {
@@ -106,6 +102,8 @@ describe('contextCards — pinned kanban cards', () => {
     expect(out).not.toContain('…')
     expect(out).toContain('Status: In Progress')
     expect(out).toContain('Id: WS27-1')
+    expect(out).toContain('kleron_run_checks')
+    expect(out).toContain('kleron_task_in_review')
   })
 
   it('intentRequest includes default intents, for a send with nothing typed', () => {

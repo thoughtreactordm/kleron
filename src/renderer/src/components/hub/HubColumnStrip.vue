@@ -1,7 +1,6 @@
 <template>
-  <!-- The Hub's right column, collapsed (spec-hub H6): a button that opens the
-       squad, and a Needs you mark while anything waits. Transparent with no
-       border of its own, like the Spaces strip (H18). -->
+  <!-- The Hub's right column when collapsed: a button that opens the squad, and a Needs you mark
+       while anything waits. Transparent with no border of its own, like the Spaces strip. -->
   <nav
     aria-label="Familiars and Needs you"
     class="flex w-12 flex-col items-center gap-1.5 bg-transparent pt-1"

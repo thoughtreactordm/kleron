@@ -1,19 +1,6 @@
-// route.ts — `routeDelegate`: pick a delegate model for a task (WS23-7).
-// Pipeline steps 2–7 of the jev-decision-model-integration spec, § Layer 2:
-//
-//   2. roster    ladder ids that are runnable now (eligibility injected)
-//   3. facts     measured flags (size → long ctx, images → vision, hints.needs)
-//   4. short-circuit  ≤1 candidate satisfies the hard constraints → no Jev call
-//   5. profile   DecisionService, else the heuristic; facts + hints override it
-//   6. policy    class × complexity → tier, +1 on low confidence, clamp,
-//                budget clamp, prefer-local
-//   7. select    first qualifying model from the tier up to the ceiling
-//
-// Steps 2, 4, 6 and 7 are the pure decision in `shared/delegate/route.ts`
-// (`routeCandidates`, `planRoute`, `selectRoute`), shared with Settings →
-// Routing's Try a route. This module adds what only main has: the facts,
-// the profiling call and the orchestrator's tier.
-// Electron-free: every environmental input comes through RouteDeps.
+// Picks a delegate model for a task: roster, measured facts, a short-circuit when at most one
+// candidate qualifies, then profile, policy and selection. The pure steps live in
+// shared/delegate/route.ts. Electron-free: every environmental input comes through RouteDeps.
 
 import {
   RouteError,
@@ -115,7 +102,6 @@ export async function routeDelegate(input: RouteInput, deps: RouteDeps): Promise
   const { config } = input
   const hints = input.hints ?? {}
 
-  // 2. Eligible roster.
   const trail = { reasons }
   const candidates = routeCandidates(
     config.ladder,
@@ -124,7 +110,6 @@ export async function routeDelegate(input: RouteInput, deps: RouteDeps): Promise
     trail
   )
 
-  // 3. Deterministic facts.
   const facts = deriveFacts(input.prompt, input.preload, hints)
   const state: RouteState = {
     candidates,
@@ -148,15 +133,12 @@ export async function routeDelegate(input: RouteInput, deps: RouteDeps): Promise
     }
   }
 
-  // 4. Short-circuit on the hard constraints alone.
   const plan = planRoute(state, trail)
   if ('decision' in plan) return plan.decision
 
-  // 5. Profile, then let measured facts and hints override it.
   const profiled = await profileTask(input, deps, reasons)
   const profile = mergeFacts(profiled.profile, facts, reasons)
 
-  // 6–7. Policy, clamp, prefer-local, select.
   return {
     ...selectRoute(state, plan.bounds, profile, trail),
     source: profiled.source,

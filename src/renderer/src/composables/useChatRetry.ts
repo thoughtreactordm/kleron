@@ -1,7 +1,7 @@
 import { ref, type ComputedRef, type Ref, type WritableComputedRef } from 'vue'
 import { useChatStore } from '@renderer/stores/chat'
 import { useSettingsStore } from '@renderer/stores/settings'
-import { useAppStore } from '@renderer/stores/app'
+import { useKickoff } from './useKickoff'
 import { notifyError } from '@renderer/utils/notifyError'
 import { inlineImageBlocks, type AgentImageBlock } from '@shared/agentImages'
 import { normalizeReasoningEffort } from '@shared/modelCapabilities'
@@ -27,15 +27,13 @@ export interface ChatRetry {
    * the next composed message consumes it (see Chat.vue `composeQueued`).
    */
   retryPayload: Ref<{ content: string; displayContent: string } | null>
-  /** Remove the last turn and send it again. */
   retryLastMessage: () => Promise<void>
 }
 
-/** Retry the last turn of one chat panel's conversation. */
 export function useChatRetry(opts: ChatRetryOptions): ChatRetry {
   const chatStore = useChatStore()
   const settingsStore = useSettingsStore()
-  const appStore = useAppStore()
+  const { resolvePlacement } = useKickoff()
   const retryPayload = ref<{ content: string; displayContent: string } | null>(null)
 
   async function retryLastMessage(): Promise<void> {
@@ -62,8 +60,6 @@ export function useChatRetry(opts: ChatRetryOptions): ChatRetry {
     await opts.submit()
   }
 
-  // ── D2: Stream-session retry with kill → respawn → replay ─────────────
-
   async function retryStreamSession(agent: AgentConfig, convId: string): Promise<void> {
     if (chatStore.isReadOnlyFor(convId)) {
       notifyError({
@@ -75,10 +71,10 @@ export function useChatRetry(opts: ChatRetryOptions): ChatRetry {
     }
     const terminalId = `stream:${convId}`
 
-    // 1. Kill existing process and drain its terminal events.
-    if (await window.api.claudeStreamIsAlive(convId)) await endStreamSession(convId)
+    if (await window.api.claudeStreamIsAlive(convId)) await endStreamSession(convId, 'retry')
+    // No session, but its delegates may still be running.
+    else await window.api.claudeStreamEnd(convId, 'retry')
 
-    // 2. Remove last turn from in-memory + SQLite
     const { userMsg } = chatStore.removeLastTurn(convId)
     if (!userMsg) return
 
@@ -94,25 +90,17 @@ export function useChatRetry(opts: ChatRetryOptions): ChatRetry {
       opts.input.value = retryDisplay ?? retryContent
     }
 
-    // 3. Start a fresh session (never --resume for retry — the backend session
-    //    still holds the turn we just removed, so resuming creates a context
-    //    mismatch; a fresh session + replay gives correct semantics)
-    // Empty when no project is open (welcome chat) — main resolves to home dir.
-    const cwd = appStore.currentProject?.path ?? ''
-
-    const session = chatStore.getChatSessionFor(convId)
-    let streamCwd = cwd
-    if (session.worktreePath) streamCwd = session.worktreePath
-
+    // Never --resume for retry: the backend session still holds the turn just removed, so resuming
+    // causes a context mismatch. A fresh session plus replay gives correct semantics.
     const sendEffort = chatStore.effectiveEffortFor(opts.composerKey.value)
     const retryEffort =
       agent.brand === 'openai' && agent.capability && sendEffort
         ? normalizeReasoningEffort(agent.capability, sendEffort)
         : sendEffort
 
-    // WS20-9: replay needs EVERY prior user turn, but the panel's messages are
-    // only the loaded tail window — read the full thread from the DB (fall back
-    // to the window if that fails) so the reconstructed session isn't missing old turns.
+    // Replay needs every prior user turn, but the panel's messages are only the loaded tail
+    // window, so read the full thread from the DB (fall back to the window if that fails) so the
+    // reconstructed session isn't missing old turns.
     const replayHistory: Pick<ChatMessage, 'role' | 'content' | 'parts'>[] = await window.api
       .chatGetMessages(convId)
       .catch(() => chatStore.getMessagesFor(convId))
@@ -124,14 +112,19 @@ export function useChatRetry(opts: ChatRetryOptions): ChatRetry {
       chatStore.beginReplay(terminalId)
     }
     try {
+      const fafo = chatStore.fafoFor(convId)
+      const placement = await resolvePlacement({ agent, conversationId: convId, terminalId, fafo })
       await window.api.claudeStreamStart({
         conversationId: convId,
-        cwd: streamCwd,
+        cwd: placement.cwd,
+        placement: placement.reason,
         model: agent.model,
         effort: retryEffort ?? undefined,
         brand: agent.brand,
-        agentLabel: agent.label
+        agentLabel: agent.label,
+        fafo
       })
+      chatStore.recordPlacement(convId, placement)
     } catch (err) {
       chatStore.endReplay()
       // The turn is already gone from the thread: keep the prompt to send again.
@@ -143,10 +136,9 @@ export function useChatRetry(opts: ChatRetryOptions): ChatRetry {
     chatStore.clearSessionEndState(convId)
     chatStore.syncPermissionMode(convId)
 
-    // 4. Replay all prior user turns so the fresh CLI has context.
-    //    Send immediately — don't wait for system/init. The CLI emits init on
-    //    its own and processes buffered stdin; waiting creates a deadlock when
-    //    the CLI expects input before emitting init (observed in practice).
+    // Send the replayed turns immediately, without waiting for system/init: the CLI emits init on
+    // its own and processes buffered stdin, and waiting deadlocks when it expects input before
+    // emitting init.
     if (userMsgs.length > 0) {
       chatStore.beginReplay(terminalId)
 
@@ -179,7 +171,6 @@ export function useChatRetry(opts: ChatRetryOptions): ChatRetry {
       chatStore.endReplay()
     }
 
-    // 5. Send the retry prompt
     const newUserMsg: ChatMessage = {
       id: crypto.randomUUID(),
       role: 'user',
@@ -199,7 +190,7 @@ export function useChatRetry(opts: ChatRetryOptions): ChatRetry {
     }
 
     const images = retryImages(userMsg)
-    chatStore.startAgentMessage(terminalId, agent.label, agent.icon, agent.model ?? '')
+    chatStore.startAgentMessage(terminalId, agent.label, agent.icon, agent.model ?? '', agent.brand)
     const sent = await window.api.claudeStreamSendUser(convId, retryContent, images)
     if (!sent) {
       chatStore.completeAgentMessage(terminalId, true, 'error')

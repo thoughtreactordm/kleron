@@ -8,12 +8,12 @@ export interface ChatDistillTarget {
   conversationId: string
   checkpointId?: string
   dividerMessageId?: string
+  dividerId?: string
 }
 
 /**
- * Distill to Wiki (spec-chat-compaction CC8): open the preview modal, then
- * show the saved doc. Shared by the usage HUD, compaction dividers and the
- * `chat:distill-to-wiki` palette command.
+ * Distill to Wiki: open the preview modal, then show the saved doc. Shared by the usage HUD,
+ * compaction dividers and the `chat:distill-to-wiki` palette command.
  */
 export function useChatDistill(): {
   wikiAvailable: () => boolean

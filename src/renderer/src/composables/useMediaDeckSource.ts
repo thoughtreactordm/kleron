@@ -1,4 +1,4 @@
-import type { ComputedRef, Ref } from 'vue'
+import { computed, type ComputedRef, type Ref } from 'vue'
 import { isMediaPath, openMediaIn, useMediaRecents } from './useMediaPanel'
 import {
   useProjectFileItems,
@@ -8,11 +8,9 @@ import {
 } from './useRecentDiskFiles'
 
 /**
- * What the Media panel's empty state and Scope Deck offer: recent media and a
- * search over every image, audio and video file in the project. Media has no
- * "new". `instanceId` is the panel a pick fills. Disk listings run only while
- * the deck is open, except that an empty state's recents
- * (`listRecentsWhileClosed`) are always on show.
+ * Recent media and a search over every image, audio and video file in the project. `instanceId` is
+ * the panel a pick fills. Disk listings run only while the deck is open; `listRecentsWhileClosed`
+ * keeps an empty state's recents on show.
  */
 export function useMediaDeckSource(
   instanceId: () => string,
@@ -21,19 +19,24 @@ export function useMediaDeckSource(
 ): {
   groups: ComputedRef<RecentGroup<string>[]>
   items: Ref<RecentEntry<string>[]>
-  loading: Ref<boolean>
+  loading: ComputedRef<boolean>
   open: (path: string) => Promise<void>
 } {
   const recents = useMediaRecents()
 
-  const { groups, drop } = useRecentDiskFiles({
+  const {
+    groups,
+    loading: recentsLoading,
+    drop
+  } = useRecentDiskFiles({
     opened: () => recents.value,
     include: isMediaPath,
     tag: 'media:recents',
     active: opts.listRecentsWhileClosed ? undefined : deckOpen
   })
 
-  const { items, loading } = useProjectFileItems(isMediaPath, deckOpen)
+  const { items, loading: itemsLoading } = useProjectFileItems(isMediaPath, deckOpen)
+  const loading = computed(() => itemsLoading.value || recentsLoading.value)
 
   async function open(path: string): Promise<void> {
     // Deleted, renamed, or moved out from under the list — openMediaIn forgets

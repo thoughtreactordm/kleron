@@ -1,9 +1,5 @@
-// =============================================================================
-// Check run digest (WS43-7, spec-spec-to-ship §v1 F Parsers, K25, K46)
-// =============================================================================
-// The short text the model sees instead of raw output: one line per check,
-// then the failures of the failed ones, about 40 lines in all. Pure.
-// =============================================================================
+// The short text the model sees instead of raw output: one line per check, then the failures of
+// the failed ones, about 40 lines in all. Pure.
 
 import {
   isFailedResult,
@@ -65,7 +61,9 @@ export function buildDigest(run: CheckRun, maxLines = DIGEST_MAX_LINES): string 
       ? 'passed'
       : run.status === 'cancelled'
         ? 'cancelled'
-        : `failed: ${failed.length} of ${run.results.length}`
+        : run.status === 'queued'
+          ? 'queued'
+          : `failed: ${failed.length} of ${run.results.length}`
   const header = [`Checks ${verdict} (${run.stage}, ${seconds(run.durationMs) || 'running'}).`]
   if (run.sharedCheckout) header.push(`Note: this run ${SHARED_CHECKOUT_LABEL}.`)
 

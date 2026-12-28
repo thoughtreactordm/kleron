@@ -28,12 +28,15 @@ vi.mock('../../../services/StreamParserService', () => ({
 }))
 import { kleronMcpInteractionBroker as broker } from '../../../services/KleronMcpInteractionBroker'
 vi.mock('../../../services/delegate/shellGate', () => ({}))
-vi.mock('../../../services/gateHook', () => ({}))
+vi.mock('../../../services/gateHook', () => ({ openGateHook: async () => null }))
 vi.mock('../../../platform/environment', () => ({ buildAgentSpawnEnv: () => ({}) }))
 vi.mock('../../../platform/executable', () => ({
   resolveSpawnTarget: (command: string, args: string[]) => ({ command, args })
 }))
-vi.mock('../../../util/resolveCwd', () => ({ resolveAgentCwd: (cwd: string) => cwd }))
+vi.mock('../../../util/resolveCwd', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../util/resolveCwd')>()),
+  resolveAgentCwd: (cwd: string) => cwd
+}))
 vi.mock('../../../services/sessionMcp', () => ({
   bindCliSessionMcp: async ({ conversationId: id }: { conversationId: string }) => ({
     endpoint: { sessionToken: id },

@@ -208,6 +208,25 @@ function reply(channel, args) {
     case 'chat:listSubagentRuns':
     case 'chat:listAgentRuns':
       return []
+    // Live delegate tasks, read beside `chat:listSubagentRuns` in one `Promise.all`.
+    case 'claudeStream:delegateTasks':
+      return []
+    // 0.30.1 replays a thread through main rather than building it in the client,
+    // so a phone whose resume missed gets its history from here. The stub returns
+    // what main would: the turns it was asked for, wrapped.
+    case 'chat:buildHandoffContext': {
+      const turns = MESSAGES.map(
+        (m) =>
+          `  <${m.role === 'user' ? 'user' : 'assistant'}>${m.content}</${m.role === 'user' ? 'user' : 'assistant'}>`
+      ).join('\n')
+      return {
+        prefix: `<conversation_handoff>\n${turns}\n</conversation_handoff>`,
+        mode: 'transcript',
+        turnsIncluded: MESSAGES.length,
+        estimatedTokens: 100,
+        usedCheckpoint: false
+      }
+    }
     // The capability probe the agent pickers read. A real desktop answers a map;
     // answering `null` crashed every `result()` call in the store.
     case 'capabilities:detect':
@@ -339,7 +358,7 @@ const SWALLOWED_REFUSALS = new Map([
   // `stores/usage.ts` `.catch(...)`, warn only. The ping counts a turn against
   // the desk's own usage window; the phone's turns are the desk's turns, which
   // the desk has already counted.
-  ['invoke:usage:activity', 'control'],
+  ['invoke:usage:activity', 'any'],
   // A send, so fire-and-forget by construction (`permissions.ts`,
   // `wellbeing.ts`). An OS notification belongs to the machine the agent runs
   // on; a phone that is holding the chat open does not need one.
@@ -349,7 +368,13 @@ const SWALLOWED_REFUSALS = new Map([
   // instead, so the chat keeps the title the desk gave it. `ollama:listModels`
   // is a read and stays allowed; generating is the desk's own model doing work,
   // which is not a thing a paired phone gets to ask for.
-  ['invoke:ollama:generate', 'read']
+  ['invoke:ollama:generate', 'read'],
+  // `install.ts` sends it and reads nothing back. The desk's `diagnostics.jsonl`
+  // is what a tester sends in, and a device may not write records into it: the
+  // phone's own console keeps them instead. `on-failure`, because the renderer
+  // only reports once something has already gone wrong — a clean run never sends
+  // one, so this entry is accepted where it appears and never required.
+  ['send:diag:report', 'on-failure']
 ])
 
 /**
@@ -853,7 +878,11 @@ try {
   // Every call the real allowlist refused, minus the ones a check above is
   // deliberately about. A new name here is a call the client should not be
   // making — the shape of both the round-24 and round-25 findings.
+  // Which run must make the call. `on-failure` never must: the renderer sends it
+  // only once something else has gone wrong, so requiring it would mean asking a
+  // clean run to break first.
   const reaches = (when) => when === 'any' || when === SCOPE
+  const required = (when) => when !== 'on-failure' && reaches(when)
   // `reaches(undefined)` is false, so this catches both a name that is not
   // listed at all and one listed for the other run.
   const unexpected = refusedByAllowlist.filter(
@@ -868,7 +897,7 @@ try {
   // that is supposed to call it is a line of justification above that no longer
   // earns its place.
   const unused = [...SWALLOWED_REFUSALS]
-    .filter(([c, when]) => reaches(when) && !refusedByAllowlist.includes(c))
+    .filter(([c, when]) => required(when) && !refusedByAllowlist.includes(c))
     .map(([c]) => c)
   check(
     `every refusal a ${SCOPE} run swallows is still one it makes`,

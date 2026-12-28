@@ -1,11 +1,9 @@
 /**
- * Lifecycle pieces every chat session class shares (`ClaudeStreamSession`,
- * `PerTurnCliSession`, `AcpChatSession`, `HttpAgenticSession`): the registry of
- * live sessions by conversation, and the idle timer that reaps a quiet one.
- * Electron-free, so the ACP sessions stay reachable from vitest.
+ * Lifecycle pieces every chat session class shares: the registry of live sessions by conversation
+ * and the idle timer that reaps a quiet one. Electron-free so the ACP sessions stay reachable from
+ * vitest.
  */
 
-/** What every session entry carries. */
 export interface SessionEntryBase {
   /** Set once the session is over (stopped, exited, crashed). */
   dead: boolean
@@ -13,7 +11,6 @@ export interface SessionEntryBase {
   idle: IdleTimer
 }
 
-/** Live sessions by conversation id. */
 export class SessionRegistry<E extends SessionEntryBase> extends Map<string, E> {
   isAlive(conversationId: string): boolean {
     const entry = this.get(conversationId)
@@ -26,9 +23,8 @@ export class SessionRegistry<E extends SessionEntryBase> extends Map<string, E> 
   }
 
   /**
-   * An idle timer for `conversationId`'s entry. It arms and fires only while
-   * the live entry under that id is the one holding it, so a timer left on a
-   * replaced or stopped session never reaps its successor.
+   * Arms and fires only while the live entry under this id still holds the timer, so a timer left
+   * on a replaced or stopped session never reaps its successor.
    */
   idleTimer(conversationId: string, opts: Omit<IdleTimerOpts, 'alive'>): IdleTimer {
     const timer: IdleTimer = new IdleTimer({

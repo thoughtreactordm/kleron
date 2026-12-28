@@ -1,10 +1,5 @@
-// =============================================================================
-// bugReportBundle — scrubbed diagnostics snapshot for Bug Reporting (WS56-9).
-// =============================================================================
-// Pure Node: no Electron import, so it is unit-testable directly against a
-// `DiagnosticsLog` instance with fake paths and secrets. `diagnosticsHandlers`
-// supplies the live Electron metadata (version, platform, active settings).
-// =============================================================================
+// Pure Node with no Electron import, so it is unit-testable against a `DiagnosticsLog` with fake
+// paths and secrets. `diagnosticsHandlers` supplies the live Electron metadata.
 
 import crypto from 'crypto'
 import os from 'os'
@@ -91,10 +86,8 @@ function validIpv4(candidate: string): boolean {
 }
 
 /**
- * Mandatory scrubber for bug-report payloads. Masks workspace absolute paths,
- * home directory paths, Authorization headers, Bearer tokens, JWTs, common API
- * keys (`sk-*`, `ghp_*`, `gho_*`, `AIza*`, `xox*`, `AKIA*`), emails, and
- * local/private IPv4 addresses, counting every replacement.
+ * Mandatory scrubber for bug-report payloads. Masks workspace and home paths, auth headers, bearer
+ * tokens, JWTs, API keys, emails and private IPv4 addresses, counting each replacement.
  */
 export function scrubBugReportText(input: string, opts: ScrubOptions = {}): ScrubResult {
   if (!input) return { text: input, redactionCount: 0 }
@@ -128,7 +121,6 @@ export function scrubBugReportText(input: string, opts: ScrubOptions = {}): Scru
     }
   }
 
-  // 2. Home directory.
   const homeDir = opts.homeDir !== undefined ? opts.homeDir : os.homedir()
   if (homeDir && homeDir.trim().length >= 3) {
     const flags = isCaseInsensitivePath(homeDir) ? 'gi' : 'g'
@@ -137,7 +129,6 @@ export function scrubBugReportText(input: string, opts: ScrubOptions = {}): Scru
     }
   }
 
-  // 3. Authorization headers, Bearer tokens, JWTs, API keys.
   replaceCounted(AUTH_HEADER_RE, (_m, prefix) => `${prefix}[REDACTED_AUTH]`)
   replaceCounted(BEARER_TOKEN_RE, 'Bearer [REDACTED_TOKEN]')
   replaceCounted(JWT_RE, '[REDACTED_JWT]')
@@ -145,10 +136,8 @@ export function scrubBugReportText(input: string, opts: ScrubOptions = {}): Scru
     replaceCounted(keyRe, '[REDACTED_KEY]')
   }
 
-  // 4. Email addresses.
   replaceCounted(EMAIL_RE, '[REDACTED_EMAIL]')
 
-  // 5. Local / private IPv4 addresses.
   replaceCounted(LOCAL_IPV4_RE, (match) => (validIpv4(match) ? '[REDACTED_IP]' : match))
 
   return { text, redactionCount }

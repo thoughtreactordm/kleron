@@ -1,6 +1,6 @@
 <template>
-  <!-- Compact inline diff preview for a `doc-edit` ask (spec-familiar-polish-2 §7.3, FP5).
-       Shared by Hub Needs you (`HubSquadAsk`) and inline thread asks (`SquadAskQuickActions`). -->
+  <!-- Compact inline diff preview for a `doc-edit` ask, shared by Hub Needs you (`HubSquadAsk`) and
+       inline thread asks (`SquadAskQuickActions`). -->
   <div
     data-testid="doc-edit-preview"
     class="flex flex-col gap-1"

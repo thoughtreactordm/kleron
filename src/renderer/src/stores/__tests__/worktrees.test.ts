@@ -3,6 +3,7 @@ import { setupHarness, type ApiMock } from './_harness'
 import { useWorktreesStore, worktreeStoreKey } from '../worktrees'
 import { useAppStore } from '../app'
 import { useChatStore } from '../chat'
+import { useChatRoutingStore } from '../chat/routing'
 import { useTaskBindingsStore } from '../taskBindings'
 import type { WorktreeInfo } from '../../types/worktree'
 import type { Project } from '../../types'
@@ -14,10 +15,6 @@ vi.mock('../git', () => ({ useGitStore: () => ({ refresh: vi.fn(async () => {}) 
 beforeEach(() => {
   vi.stubGlobal('useToast', () => ({ add: vi.fn() }))
 })
-
-// ---------------------------------------------------------------------------
-// B5: worktree ↔ conversation binding + hydration on project open.
-// ---------------------------------------------------------------------------
 
 function wt(overrides: Partial<WorktreeInfo>): WorktreeInfo {
   return {
@@ -87,8 +84,8 @@ describe('worktrees store — hydrate on project open', () => {
   })
 
   it('reconciles persisted metadata against the live git worktree list', async () => {
-    // Persisted (legacy whole map): two worktrees with rich metadata. The
-    // WS31-1 migration splits it into the per-folder key hydrate then reads.
+    // Persisted as the legacy whole map: two worktrees with rich metadata. The migration splits it
+    // into the per-folder key that hydrate then reads.
     const slim = (w: WorktreeInfo): Record<string, unknown> => ({
       path: w.path,
       status: w.status,
@@ -136,6 +133,23 @@ describe('worktrees store — hydrate on project open', () => {
     expect(store.worktrees[0].conversationId).toBeUndefined()
   })
 
+  it('keeps a chat’s worktree after its branch was renamed, whichever slashes git prints', async () => {
+    const saved = 'C:\\proj\\.claude\\worktrees\\wt-a'
+    ;(chat.api.storeGet as ReturnType<typeof vi.fn>).mockImplementation(async (key: string) =>
+      key === 'worktrees.records'
+        ? {}
+        : [{ path: saved, status: 'running', agentLabel: 'Claude', conversationId: 'conv-1' }]
+    )
+    ;(chat.api.worktreeList as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { id: 'wt-a', branch: 'feat/renamed', path: 'C:/proj/.claude/worktrees/wt-a' }
+    ])
+
+    await store.hydrate()
+
+    expect(chat.api.worktreeList).toHaveBeenCalledWith('/proj', [saved])
+    expect(store.byConversationId('conv-1').map((w) => w.id)).toEqual(['wt-a'])
+  })
+
   it('is a no-op when no project is open', async () => {
     useAppStore().currentProject = null
     await store.hydrate()
@@ -143,10 +157,6 @@ describe('worktrees store — hydrate on project open', () => {
     expect(store.worktrees).toEqual([])
   })
 })
-
-// ---------------------------------------------------------------------------
-// WS24-13: chat Changes card — pending changes, Apply, Discard.
-// ---------------------------------------------------------------------------
 
 describe('worktrees store — chat changes', () => {
   let chat: ApiMock
@@ -189,6 +199,24 @@ describe('worktrees store — chat changes', () => {
     expect(chatStore.getChatSessionFor('conv-1').worktreeId).toBeUndefined()
   })
 
+  it('Apply keeps the worktree and its binding when new changes came in meanwhile', async () => {
+    const late = { ...change, path: 'late.txt', status: 'A' }
+    chat.api.worktreeApplyToIndex = vi.fn(async () => ({
+      ok: true,
+      files: [change],
+      kept: { reason: 'new-changes' }
+    }))
+    chat.api.worktreeChanges = vi.fn(async () => ({ files: [late] }))
+    const chatStore = useChatStore()
+    chatStore.bindChatWorktree('wt-a', '/proj/.claude/worktrees/wt-a', 'claude', 'conv-1')
+
+    await store.applyForConversation('conv-1')
+
+    expect(store.byId('wt-a')).toBeDefined()
+    expect(chatStore.getChatSessionFor('conv-1').worktreeId).toBe('wt-a')
+    await vi.waitFor(() => expect(store.changesForConversation('conv-1')).toEqual([late]))
+  })
+
   it('a refused Apply keeps the worktree and its binding', async () => {
     chat.api.worktreeApplyToIndex = vi.fn(async () => ({
       ok: false,
@@ -226,6 +254,27 @@ describe('worktrees store — chat changes', () => {
     expect(chatStore.getChatSessionFor('conv-1').worktreeId).toBeUndefined()
   })
 
+  it('learns a renamed branch on the next refresh', async () => {
+    chat.api.worktreeChanges = vi.fn(async () => ({ files: [change], branch: 'feat/renamed' }))
+    await store.refreshConversationChanges('conv-1')
+    expect(store.forConversation('conv-1')?.branch).toBe('feat/renamed')
+  })
+
+  it('keeps a missing worktree while a turn runs, and prunes it on the refresh after', async () => {
+    const chatStore = useChatStore()
+    chatStore.bindChatWorktree('wt-a', '/proj/.claude/worktrees/wt-a', 'claude', 'conv-1')
+    expect(await store.refreshConversationChanges('conv-1')).toEqual([change])
+    chat.api.worktreeChanges = vi.fn(async () => ({ files: [], missing: true }))
+
+    useChatRoutingStore().setTurnCheck((convId) => convId === 'conv-1')
+    expect(await store.refreshConversationChanges('conv-1')).toEqual([change])
+    expect(chatStore.getChatSessionFor('conv-1').worktreeId).toBe('wt-a')
+
+    useChatRoutingStore().setTurnCheck(() => false)
+    expect(await store.refreshConversationChanges('conv-1')).toEqual([])
+    expect(chatStore.getChatSessionFor('conv-1').worktreeId).toBeUndefined()
+  })
+
   it('prunes a missing worktree when worktreeChanges throws no longer exists', async () => {
     const chatStore = useChatStore()
     chatStore.bindChatWorktree('wt-a', '/proj/.claude/worktrees/wt-a', 'claude', 'conv-1')
@@ -252,10 +301,6 @@ describe('worktrees store — chat changes', () => {
     expect(chatStore.getChatSessionFor('conv-1').worktreeId).toBeUndefined()
   })
 })
-
-// ---------------------------------------------------------------------------
-// WS31-1: per-folder persistence, legacy migration, dead-folder pruning.
-// ---------------------------------------------------------------------------
 
 describe('worktrees store — WS31-1 persistence', () => {
   let chat: ApiMock
@@ -394,7 +439,6 @@ describe('worktrees store — WS31-1 persistence', () => {
     await hydratePromise
     await new Promise((r) => setTimeout(r, 0))
 
-    // Verify that storeGet was only called once for 'worktrees.records'
     const legacyReads = getSpy.mock.calls.filter(([k]) => k === 'worktrees.records')
     expect(legacyReads).toHaveLength(1)
 

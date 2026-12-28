@@ -57,7 +57,7 @@ describe('ProjectClaimRegistry', () => {
 
   it('reclaims a project whose owning instance has died (stale-lock recovery)', () => {
     writeRegistry({ '/proj/c': { pid: DEAD_PID, claimedAt: 'x' } })
-    expect(isClaimedByOther('/proj/c')).toBe(false) // dead PID pruned on read
+    expect(isClaimedByOther('/proj/c')).toBe(false)
     expect(claimProject('/proj/c')).toBe(true)
   })
 
@@ -91,7 +91,6 @@ describe('ProjectClaimRegistry', () => {
   it('release frees this process’s claim', () => {
     claimProject('/proj/a')
     releaseProject('/proj/a')
-    // After release the on-disk entry for /proj/a owned by us is gone.
     const raw = JSON.parse(fs.readFileSync(path.join(dir, 'open-projects.json'), 'utf8'))
     expect(raw['/proj/a']).toBeUndefined()
   })
@@ -116,7 +115,6 @@ describe('ProjectClaimRegistry', () => {
     claimProject('/proj/a')
     const raw = JSON.parse(fs.readFileSync(path.join(dir, 'open-projects.json'), 'utf8'))
     expect(raw['/proj/a'].build).toBe('dev')
-    // Its own claim has no other holder.
     expect(claimHolder('/proj/a')).toBeNull()
 
     writeRegistry({

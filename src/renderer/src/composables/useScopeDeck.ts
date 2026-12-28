@@ -12,10 +12,9 @@ export interface ScopeDeckAction {
 }
 
 /**
- * The open request a palette command or panel shortcut hands a panel's Scope
- * Deck. Each deck is keyed by its panel instance (`editor:<instanceId>`,
- * `media-2`, …), so a command opens the deck of the one panel it resolved.
- * The Kanban deck keeps its own flag in the kanban store.
+ * A palette command or panel shortcut's request for a panel's Scope Deck. Decks are keyed by panel
+ * instance (`editor:<instanceId>`, `media-2`, …), so a command opens the deck of the one panel it
+ * resolved. The Kanban deck keeps its own flag in the kanban store.
  */
 const requestedDeck = ref<string | null>(null)
 
@@ -43,10 +42,9 @@ export function onScopeDeckRequest(deckId: () => string, open: () => void): void
 const OVERLAY_SELECTOR = '[role="listbox"],[role="menu"],[role="dialog"]'
 
 /**
- * A panel-scoped Scope Deck key (the bare `G` of Artifacts and Media, as on the
- * Kanban): bind `onKeydown` on the panel root. It stands down while typing and
- * while another overlay is open. `hint` is the binding for the deck's footer
- * when it is a single bare key.
+ * A panel-scoped Scope Deck key (the bare `G` of Artifacts and Media, as on the Kanban): bind
+ * `onKeydown` on the panel root. It stands down while typing or while another overlay is open.
+ * `hint` is the deck footer's binding when it is a single bare key.
  */
 export function useScopeDeckKey(
   action: ShortcutAction,

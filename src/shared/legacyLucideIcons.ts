@@ -1,10 +1,7 @@
 /**
- * Lightweight fallback map from legacy saved Lucide icon names to their Tabler
- * equivalents so existing chat groups persisted before the Tabler migration
- * render cleanly instead of drawing blank.
- *
- * Keys intentionally omit the legacy icon prefix so `bundledIcons.test.ts`
- * verifies every Tabler target without flagging retired tokens.
+ * Fallback map from legacy saved Lucide icon names to Tabler equivalents, so chat groups persisted
+ * before the Tabler migration render instead of drawing blank. Keys omit the `i-lucide-` prefix so
+ * `bundledIcons.test.ts` checks every Tabler target.
  */
 const LEGACY_PREFIX = /^i-lucide-(.+)$/
 

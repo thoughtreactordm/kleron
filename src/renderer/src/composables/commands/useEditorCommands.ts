@@ -3,26 +3,9 @@ import { useCommandRegistry } from '../useCommandRegistry'
 import { useEditorPanel } from '../useEditorPanel'
 
 /**
- * Bridge the CodeMirror command registry into the app command palette.
- *
- * Every entry in `EDITOR_COMMANDS` becomes a palette command in the `Editor`
- * category, carrying its keybinding as a shortcut hint, and dispatches through
- * `codeStore.runEditorCommand` against the focused view. Adding a command to
- * the registry is therefore enough to make it searchable — there is no second
- * list to keep in sync, which is what the previous engine's `getSupportedActions()`
- * introspection used to buy us.
- *
- * The four `go:*` commands register under their menu-schema id rather than their
- * registry id, because the Go menu already seeds those into the palette;
- * `registerCommand` updates the existing entry in place, so they gain an action
- * and a shortcut hint without turning into duplicates.
- *
- * The registry imports CodeMirror, which stays out of the boot chunk
- * (spec-codebase-hardening D6), so the bridge loads once the shell is idle. A
- * command can only act on an open editor, and opening one loads the same
- * module, so nothing runs against a half-installed bridge.
- *
- * Call once at app init, alongside the other command composables.
+ * Bridges `EDITOR_COMMANDS` into the palette as `Editor` commands, with keybindings as shortcut
+ * hints, dispatched through `codeStore.runEditorCommand`. CodeMirror stays out of the boot chunk,
+ * so the bridge loads once the shell is idle.
  */
 export function useEditorCommands(): void {
   const codeStore = useCodeStore()
@@ -34,11 +17,9 @@ export function useEditorCommands(): void {
       import('@renderer/codemirror')
     ])
 
-    // Teach the LSP navigation commands how to open a file they do not own. They
-    // cannot import `useEditorPanel` themselves — it reaches `stores/code`, which
-    // the editor modules bind into — so the dependency is installed from here
-    // instead, the same shape the previous engine's editor-opener hook used to
-    // break the identical cycle.
+    // The LSP navigation commands cannot import `useEditorPanel` themselves, since it reaches
+    // `stores/code`, which the editor modules bind into. The dependency is installed here instead,
+    // through `setNavigationHost`, to break that cycle.
     setNavigationHost({
       // openFile reports its own failures; the host only needs to know it finished.
       openLocation: async (path, line, column) => {
@@ -47,11 +28,9 @@ export function useEditorCommands(): void {
     })
 
     for (const command of EDITOR_COMMANDS) {
-      // Deferred a frame on purpose. The palette runs `action()` and *then*
-      // closes, and closing hands focus back to whatever held it before the
-      // palette opened — which would undo the view focus these commands depend
-      // on, and steal focus from the panel `gotoLine` opens. Running after the
-      // teardown frame lets the editor keep what it takes.
+      // Deferred a frame on purpose: the palette runs `action()` and then closes, handing focus
+      // back to whatever held it before, which would undo the view focus these commands need.
+      // Running after the teardown frame lets the editor keep focus.
       const run = (): void => {
         requestAnimationFrame(() => {
           codeStore.runEditorCommand(command.id)
@@ -94,7 +73,6 @@ export const EDITOR_NAV_COMMANDS = {
 
 export type EditorNavMenuId = keyof typeof EDITOR_NAV_COMMANDS
 
-/** Same idea for the Edit menu's find/replace leaves. */
 export const EDITOR_EDIT_COMMANDS = {
   'edit:find': 'editor.find',
   'edit:replace': 'editor.replace'
@@ -102,6 +80,10 @@ export const EDITOR_EDIT_COMMANDS = {
 
 export type EditorEditMenuId = keyof typeof EDITOR_EDIT_COMMANDS
 
+/**
+ * The palette is already seeded with these menu ids, so registering under them updates that entry
+ * instead of adding a duplicate.
+ */
 const MENU_ID_BY_COMMAND: Record<string, string> = Object.fromEntries(
   [...Object.entries(EDITOR_NAV_COMMANDS), ...Object.entries(EDITOR_EDIT_COMMANDS)].map(
     ([menuId, commandId]) => [commandId, menuId]

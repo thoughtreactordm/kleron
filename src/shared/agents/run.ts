@@ -1,17 +1,7 @@
-// ---------------------------------------------------------------------------
-// Shared AgentRun model — the run-centric data the Agents panel renders.
-// ---------------------------------------------------------------------------
-//
-// A "run" is one agent's work inside one conversation. It deliberately mirrors
-// the per-conversation foundation (Workstream B): the renderer keys stream state
-// by `conversationId` and the main process names each stream terminal
-// `stream:{conversationId}`, so a run's identity IS its conversation. A worktree
-// is a *property* of a run (the filesystem the agent ran in), not a separate
-// concept — FAFO runs simply have no worktree and report `(main)`.
-//
-// This type lives in `shared/` because C2 persists runs through the main-process
-// SQLite chat store; main and renderer must agree on the same shape rather than
-// drift two parallel definitions across the IPC boundary.
+// Shared AgentRun model for the Agents panel. A run's identity is its conversation: the renderer
+// keys stream state by `conversationId` and main names each stream terminal
+// `stream:{conversationId}`. A worktree is a property of a run; FAFO runs have none and report
+// `(main)`.
 
 import type { UsageSource } from '../streamEvents'
 
@@ -53,9 +43,8 @@ export const RUN_ACTIVITY_FIELDS = [
 ] as const satisfies readonly (keyof RunActivity)[]
 
 /**
- * Tool and time activity (WS9-27). Each field is undefined for runs that
- * predate it; `waitingMs` is also undefined for brands with no approval path
- * (Codex), so "never asked" doesn't read as zero time spent waiting.
+ * Each field is undefined for runs that predate it; `waitingMs` is also undefined for brands with
+ * no approval path (Codex), so "never asked" doesn't read as zero time spent waiting.
  */
 export interface RunActivity {
   /** Distinct tool calls, counted once per call id. */
@@ -73,10 +62,9 @@ export interface RunActivity {
 }
 
 /**
- * What a worktree run changed since its branch point, uncommitted edits
- * included (WS9-28). A snapshot of the whole worktree, not a per-run delta, so
- * runs sharing a worktree are never summed. Undefined for main-checkout runs,
- * which can't be attributed by branch.
+ * What a worktree run changed since its branch point, uncommitted edits included. A snapshot of
+ * the whole worktree, not a per-run delta, so runs sharing a worktree are never summed. Undefined
+ * for main-checkout runs, which can't be attributed by branch.
  */
 export interface RunChurn {
   diffFiles?: number
@@ -92,17 +80,15 @@ export interface AgentRun extends RunTokens, RunActivity, RunChurn {
   /** Human-readable agent label (e.g. "Claude", "Cursor"). */
   agentLabel: string
   /**
-   * Exact model id/version the agent ran (e.g. "claude-opus-4-8", "gpt-5.4",
-   * "composer-2", or an Ollama model name). Part of the run's identity together
-   * with `conversationId` — switching model mid-conversation starts a new run.
-   * Empty string when unknown (legacy pre-model rows).
+   * Exact model id/version the agent ran (e.g. "gpt-5.4" or an Ollama model name). Part of the
+   * run's identity with `conversationId`: switching model mid-conversation starts a new run. Empty
+   * string when unknown (legacy pre-model rows).
    */
   model: string
   /** Agent icon key, when known (from the conversation row). */
   agentIcon?: string
   /** Conversation title, for the card heading. */
   title: string
-  /** Live lifecycle status. */
   status: AgentRunStatus
   /** Worktree id when the run is isolated; undefined for FAFO/main runs. */
   worktreeId?: string
@@ -147,7 +133,7 @@ export interface ConversationRunGroup extends RunTokens, RunActivity, RunChurn {
   startedAt?: string
   /** Latest updatedAt across runs. */
   updatedAt?: string
-  /** From the live worktree binding (as today), else undefined. */
+  /** From the live worktree binding, else undefined. */
   worktreeId?: string
   branch?: string
 }

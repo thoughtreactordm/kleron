@@ -5,10 +5,8 @@ import { useSettingsStore } from '../settings'
 import { useAgentConfig } from '../../composables/useAgentConfig'
 import type { AgentConfig } from '../../types'
 
-// ---------------------------------------------------------------------------
-// Lite chat bounds (WS24-9): FAFO, the effort ceiling and the Auto permission
-// mode resolve at the store, so every send path inherits them.
-// ---------------------------------------------------------------------------
+// Lite chat bounds: FAFO, the effort ceiling and the Auto permission mode resolve at the store, so
+// every send path inherits them.
 
 function catalogAgent(id: string): AgentConfig {
   const agent = useAgentConfig().getAgentById(id)

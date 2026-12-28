@@ -112,32 +112,27 @@ describe('ChatSidebar (Spaces & Hub parity)', () => {
     chatStore.chatGroups = spaceGroups
     await settle()
 
-    // Primitives present
     expect(wrapper.find('input[data-chat-sidebar-search]').exists()).toBe(true)
     expect(wrapper.find('[data-chat-sidebar-new-chat]').exists()).toBe(true)
     expect(wrapper.find('[data-chat-sidebar-new-group]').exists()).toBe(true)
     expect(wrapper.find('[data-chat-sidebar-close]').exists()).toBe(true)
 
-    // Section order: groups -> recent
     const sections = wrapper
       .findAll('[data-chat-sidebar-section]')
       .map((el) => el.attributes('data-chat-sidebar-section'))
     expect(sections).toEqual(['groups', 'recent'])
 
-    // Group header shows emoji & name
     const header = wrapper.find('[data-chat-group-header][data-chat-group-id="grp-a"]')
     expect(header.exists()).toBe(true)
     expect(header.text()).toContain('🚀')
     expect(header.text()).toContain('Frontend')
 
-    // Within-section pin sorting in Groups and Recent
     const groupRowIds = wrapper
       .find('[data-chat-sidebar-group-body][data-chat-group-id="grp-a"]')
       .findAll('[data-chat-sidebar-row]')
       .map((el) => el.attributes('data-conversation-id'))
     expect(groupRowIds).toEqual(['c-g2', 'c-g1'])
 
-    // Inline markdown preview renders strong/code/em and strips heading syntax
     const formattedRow = wrapper.find('[data-chat-sidebar-row][data-conversation-id="c-g1"]')
     expect(formattedRow.find('strong').text()).toBe('Fixed')
     expect(formattedRow.find('code').text()).toBe('auth.ts')
@@ -158,12 +153,10 @@ describe('ChatSidebar (Spaces & Hub parity)', () => {
     expect(activeRow.classes()).not.toContain('border-l-2')
     expect(activeRow.classes()).toContain('bg-elevated')
 
-    // Auto-close on chat selection
     await activeRow.find('button').trigger('click')
     expect(onSelect).toHaveBeenCalledWith('c-g2')
     expect(chatStore.sidebarOpen).toBe(false)
 
-    // Auto-close on + New chat
     chatStore.setSidebarOpen(true)
     await wrapper.find('[data-chat-sidebar-new-chat]').trigger('click')
     expect(onNewChat).toHaveBeenCalledTimes(1)
@@ -204,7 +197,6 @@ describe('ChatSidebar (Spaces & Hub parity)', () => {
       'Hub Ideas'
     )
 
-    // Clicking a hub chat selects it and closes the sidebar
     await wrapper
       .find('[data-chat-sidebar-row][data-conversation-id="h-1"] button')
       .trigger('click')
@@ -249,7 +241,6 @@ describe('Chat overlay drawer (zero reflow, auto-close, keyboard a11y)', () => {
     toggleBtn.focus()
     expect(document.activeElement).toBe(toggleBtn)
 
-    // Open overlay sidebar via the floating trigger
     toggleBtn.click()
     await settle(4)
 
@@ -263,16 +254,13 @@ describe('Chat overlay drawer (zero reflow, auto-close, keyboard a11y)', () => {
     expect(backdrop.className).toContain('absolute')
     expect(drawer.closest('.relative.overflow-hidden')).not.toBeNull()
 
-    // Accessibility attributes
     expect(drawer.getAttribute('role')).toBe('dialog')
     expect(drawer.getAttribute('aria-modal')).toBe('true')
     expect(drawer.getAttribute('aria-label')).toBe('Conversations')
 
-    // Initial focus moved inside the drawer (search input)
     const searchInput = drawer.querySelector<HTMLInputElement>('input[data-chat-sidebar-search]')!
     expect(document.activeElement).toBe(searchInput)
 
-    // Focus trap: Shift+Tab from first focusable wraps to last; Tab from last wraps to first
     const focusables = Array.from(
       drawer.querySelectorAll<HTMLElement>(
         'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
@@ -286,14 +274,12 @@ describe('Chat overlay drawer (zero reflow, auto-close, keyboard a11y)', () => {
     press('Tab', { shiftKey: false }, focusables[focusables.length - 1])
     expect(document.activeElement).toBe(focusables[0])
 
-    // Escape closes the overlay and returns focus to the trigger button
     press('Escape', {}, drawer)
     await settle(4)
     expect(chatStore.sidebarOpen).toBe(false)
     expect(document.querySelector('[data-chat-sidebar-drawer]')).toBeNull()
     expect(document.activeElement).toBe(toggleBtn)
 
-    // Backdrop click closes the overlay and returns focus
     chatStore.setSidebarOpen(true)
     await settle(4)
     const backdrop2 = document.querySelector<HTMLElement>('[data-chat-sidebar-backdrop]')!

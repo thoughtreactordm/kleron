@@ -109,7 +109,6 @@ describe('WorkstreamService', () => {
     })
 
     it('never reuses the tag of a deleted latest workstream across alpha, integer, and decimal', () => {
-      // Integer
       const intSvc = make({ numberingModel: 'integer', typeInitial: 'WS' })
       const ws1 = intSvc.createWorkstream({ name: 'One' })
       const ws2 = intSvc.createWorkstream({ name: 'Two' })
@@ -118,7 +117,6 @@ describe('WorkstreamService', () => {
       expect(intSvc.deleteWorkstream('WS2')).toBe(true)
       expect(intSvc.createWorkstream({ name: 'Three' }).tag).toBe('WS3')
 
-      // Alpha
       fs.rmSync(storeFile(), { force: true })
       const alphaSvc = make({ numberingModel: 'alpha', typeInitial: 'KLR' })
       expect(alphaSvc.createWorkstream({ name: 'A' }).tag).toBe('KLRA')
@@ -126,7 +124,7 @@ describe('WorkstreamService', () => {
       expect(alphaSvc.deleteWorkstream('KLRB')).toBe(true)
       expect(alphaSvc.createWorkstream({ name: 'C' }).tag).toBe('KLRC')
 
-      // Decimal (respects major part of manual minor like KLR2.4)
+      // Decimal numbering respects the major part of a manual minor, like KLR2.4.
       fs.rmSync(storeFile(), { force: true })
       const decSvc = make({ numberingModel: 'decimal', typeInitial: 'KLR' })
       decSvc.createWorkstream({ name: 'One', tag: 'KLR1' })

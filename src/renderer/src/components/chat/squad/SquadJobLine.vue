@@ -1,8 +1,7 @@
 <template>
-  <!-- Conversational Familiar job update (spec-familiar-conversational-feed CF1–CF7,
-       spec-familiar-polish-2 FP1): leads with Familiar prose at AgentMessage rhythm
-       and tucks status, space, branch, PR, steps, and job-chat link into a single
-       muted borderless receipt line underneath. -->
+  <!-- Conversational Familiar job update: it leads with Familiar prose at AgentMessage rhythm and
+       tucks status, space, branch, PR, steps, and job-chat link into a single muted borderless
+       receipt line underneath. -->
   <div
     v-if="familiar"
     :class="hideFamiliarAvatars ? 'group/msg' : 'group/msg flex items-start gap-3'"
@@ -56,7 +55,6 @@
       />
       <!-- eslint-enable vue/no-v-html, vuejs-accessibility/click-events-have-key-events, kleron-a11y/no-static-element-interactions -->
 
-      <!-- Understated working line while a job is in flight (FP1) -->
       <div
         v-else-if="line.event === 'started'"
         data-testid="squad-job-started"
@@ -71,7 +69,6 @@
         <span>{{ headline }}</span>
       </div>
 
-      <!-- Fallback conversational line when no markdown result is present -->
       <p
         v-else
         data-testid="squad-job-headline"
@@ -80,7 +77,6 @@
         {{ headline }}
       </p>
 
-      <!-- Ephemeral deterministic live activity one-liner while actively working (CF6, FP1) -->
       <div
         v-if="liveActivity"
         class="flex items-center gap-1.5 text-xs text-dimmed"
@@ -92,7 +88,6 @@
         <span>{{ liveActivity.text }}</span>
       </div>
 
-      <!-- Expandable failure digest for checks-failed (SH10, SH11) -->
       <UCollapsible
         v-if="failureDetail"
         v-model:open="detailOpen"
@@ -113,14 +108,12 @@
         </template>
       </UCollapsible>
 
-      <!-- Inline quick-reply action chips for open asks (CF5) -->
       <SquadAskQuickActions
         v-if="openAsks.length"
         :asks="openAsks"
         :line="line"
       />
 
-      <!-- Single muted, borderless inline receipt line (FP1) -->
       <div
         data-testid="squad-job-receipt"
         class="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-dimmed"
@@ -182,7 +175,6 @@
         </template>
       </div>
 
-      <!-- Expanded lifecycle steps timeline -->
       <div
         v-if="steps && steps.length > 1 && stepsOpen"
         class="flex flex-col gap-0.5 text-xs text-dimmed"
@@ -197,7 +189,6 @@
         </div>
       </div>
 
-      <!-- Hover feedback bar + pinned reactions (CF7) -->
       <SquadFeedbackBar
         v-if="msg"
         :msg="msg"
@@ -206,7 +197,6 @@
     </div>
   </div>
 
-  <!-- Fallback when rendered without a Familiar context -->
   <div
     v-else
     class="ms-10 flex max-w-2xl flex-col gap-1 py-1"
@@ -252,10 +242,9 @@
 
 <script setup lang="ts">
 /**
- * A job update in a Familiar's thread (WS37-8, spec-familiar-conversational-feed
- * CF1, CF2, CF4, CF6, CF7): rendered in the Familiar's voice with its 40px
- * avatar, a borderless metadata strip, expandable lifecycle steps, and an
- * ephemeral deterministic live activity one-liner while actively working.
+ * A job update in a Familiar's thread, rendered in the Familiar's voice with its 40px avatar, a
+ * borderless metadata strip, expandable lifecycle steps, and an ephemeral deterministic live
+ * activity one-liner while actively working.
  */
 import { computed, ref, watch } from 'vue'
 import { matchingOpenAsksForLine } from '@shared/familiar/squadFeed'
@@ -411,14 +400,14 @@ const liveActivity = useFamiliarLiveActivity(
   () => isWorking.value
 )
 
-/** Conversational markdown reply for completed or in-review jobs (R30, FP1). */
+/** Conversational markdown reply for completed or in-review jobs. */
 const resultHtml = computed(() =>
   (props.line.event === 'done' || props.line.event === 'in-review') && props.line.note?.trim()
     ? renderMarkdown(props.line.note)
     : ''
 )
 
-/** Expandable failure digest for `checks-failed` lines (SH10, SH11). */
+/** Expandable failure digest for `checks-failed` lines. */
 const failureDetail = computed(() =>
   props.line.event === 'checks-failed' && props.line.detail?.trim() ? props.line.detail.trim() : ''
 )

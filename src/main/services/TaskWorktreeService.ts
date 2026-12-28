@@ -8,7 +8,7 @@ import { getCurrentProjectPath, workspaceForPmRoot } from './projectState'
 import { getChatDatabase } from './ChatDatabase'
 import { kanbanServiceFor } from './KanbanService'
 import { settingsService } from './SettingsService'
-import { listWorktrees } from '../git/WorktreeService'
+import { listAllWorktrees } from '../git/WorktreeService'
 import { noteGitFailure } from '../git/repoHealth'
 import { createGit } from '../git/gitService'
 import { FAMILIAR_BRANCH_PREFIX } from '../../shared/familiar/helpers'
@@ -30,6 +30,18 @@ import {
   type TaskWorktreeBinding,
   type TaskWorktreeBindInput
 } from '../../shared/kanban'
+
+type BindingInvalidator = (taskId: string, conversationId?: string | null) => void
+
+let bindingInvalidator: BindingInvalidator | null = null
+
+/**
+ * Registered at wiring time in `src/main/index.ts` with `invalidateBoundTaskCache`.
+ * Injected rather than imported because `conversation.ts` imports this module.
+ */
+export function registerBindingInvalidator(fn: BindingInvalidator): void {
+  bindingInvalidator = fn
+}
 
 function storeFor(projectPath: string): BindingStore {
   return new SqliteBindingStore(getChatDatabase(projectPath))
@@ -70,16 +82,22 @@ export function bindTaskWorktree(
   projectPath: string,
   input: TaskWorktreeBindInput
 ): TaskWorktreeBinding {
-  const binding = bindWorktree(storeFor(projectPath), {
+  const store = storeFor(projectPath)
+  const previous = findByConversationOwner(store, input.taskId)
+  const binding = bindWorktree(store, {
     ...input,
     createdAt: new Date().toISOString()
   })
+  bindingInvalidator?.(input.taskId, previous?.conversationId)
   emitChanged(projectPath)
   return binding
 }
 
 export function unbindTaskWorktree(projectPath: string, taskId: string): void {
-  unbindWorktree(storeFor(projectPath), taskId)
+  const store = storeFor(projectPath)
+  const existing = findByConversationOwner(store, taskId)
+  unbindWorktree(store, taskId)
+  bindingInvalidator?.(taskId, existing?.conversationId)
   emitChanged(projectPath)
 }
 
@@ -126,6 +144,7 @@ export function assignTaskToConversation(
     conversationId: input.conversationId,
     createdAt: new Date().toISOString()
   })
+  if (heldByOther) bindingInvalidator?.(input.taskId, existing!.conversationId)
   emitChanged(projectPath)
   return { ok: true, binding, reassignedFrom: heldByOther ? existing!.conversationId! : undefined }
 }
@@ -144,6 +163,7 @@ export function releaseChatAssignment(
   if (!binding || !isChatOnlyBinding(binding)) return false
   if (conversationId && binding.conversationId !== conversationId) return false
   unbindWorktree(store, taskId)
+  bindingInvalidator?.(taskId, binding.conversationId)
   emitChanged(projectPath)
   return true
 }
@@ -161,9 +181,11 @@ export function releaseChatAssignmentOnReview(projectPath: string, taskId: strin
   }
 }
 
+/** `kept`: the worktree is still there with new work, so its card stays linked and can merge again. */
 export async function handleWorktreeMerged(
   projectPath: string | null,
-  branch: string
+  branch: string,
+  kept = false
 ): Promise<void> {
   try {
     if (!projectPath) return
@@ -185,7 +207,9 @@ export async function handleWorktreeMerged(
         }
       }
     }
+    if (kept) return
     unbindWorktree(store, binding.taskId)
+    bindingInvalidator?.(binding.taskId, binding.conversationId)
     emitChanged(projectPath)
   } catch (err) {
     recordDiagnostic({
@@ -234,6 +258,7 @@ export function handleWorktreeDiscarded(
     if (!binding) return
 
     unbindWorktree(store, binding.taskId)
+    bindingInvalidator?.(binding.taskId, binding.conversationId)
     emitChanged(projectPath, {
       color: 'info',
       title: 'Card unlinked from worktree',
@@ -268,7 +293,9 @@ export async function pruneStaleBindings(projectPath: string): Promise<void> {
   try {
     const roots = workspace.folders.map((f) => f.path)
     const listings = await Promise.all(
-      (roots.length > 0 ? roots : [projectPath]).map((root) => readGit(root, listWorktrees(root)))
+      (roots.length > 0 ? roots : [projectPath]).map((root) =>
+        readGit(root, listAllWorktrees(root))
+      )
     )
     const familiar = await readGit(projectPath, familiarBranchIds(projectPath))
 
@@ -278,7 +305,10 @@ export async function pruneStaleBindings(projectPath: string): Promise<void> {
     const live = listings.flatMap((l) => l ?? [])
     if (!workspaceForPmRoot(projectPath)) return
     const removed = pruneBindings(storeFor(projectPath), [...live.map((w) => w.id), ...familiar])
-    if (removed.length > 0) emitChanged(projectPath)
+    if (removed.length > 0) {
+      for (const binding of removed) bindingInvalidator?.(binding.taskId, binding.conversationId)
+      emitChanged(projectPath)
+    }
   } catch (err) {
     recordDiagnostic({
       level: 'warn',

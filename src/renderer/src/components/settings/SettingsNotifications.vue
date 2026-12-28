@@ -1,7 +1,6 @@
 <template>
   <SettingsSection section="notifications">
     <div class="space-y-8">
-      <!-- In-app -->
       <div v-show="vis('notifications.toastPosition')">
         <p class="type-section-label text-muted mb-4">In-app</p>
         <UFormField
@@ -15,7 +14,6 @@
         </UFormField>
       </div>
 
-      <!-- Desktop -->
       <div v-show="anyVis(...DESKTOP_KEYS)">
         <p class="type-section-label text-muted mb-4">Desktop</p>
         <div class="space-y-4">
@@ -83,7 +81,6 @@
         </div>
       </div>
 
-      <!-- Phone (ntfy, spec-notifications N3) -->
       <div v-show="anyVis(...PHONE_KEYS)">
         <p class="type-section-label text-muted mb-4">Phone (ntfy)</p>
         <div class="space-y-4">
@@ -206,8 +203,8 @@ const settingsStore = useSettingsStore()
 // comment and stops type-checking the rest of the template (vuejs/language-tools#6322).
 const NTFY_SERVER_PLACEHOLDER = 'https://ntfy.sh'
 
-// Every macOS build is unsigned until release CI signs them (WS16), and since
-// Electron 44 those can't show notifications (spec-notifications §3.4).
+// Every macOS build is unsigned until release CI signs them, and since Electron 44 those can't
+// show notifications.
 
 const TOAST_POSITION_ITEMS = [
   { label: 'Top Left', value: 'top-left' },

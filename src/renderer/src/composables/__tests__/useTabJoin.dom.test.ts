@@ -116,9 +116,9 @@ describe('useTabJoin & TabJoinSeam', () => {
     wrapper.appendChild(content)
     document.body.append(button, wrapper)
 
-    // Reproduce the 90% zoom bug: trigger bottom snaps to 32 device px (35.5556 CSS px)
-    // while sheet top snaps to 40 device px (44.4444 CSS px) — an 8-device-px gap that
-    // `Math.round(gap)` previously truncated to 8 CSS px (7.2 -> 7 device px).
+    // Reproduces the 90% zoom bug: trigger bottom snaps to 32 device px (35.5556 CSS px) while
+    // sheet top snaps to 40 device px (44.4444 CSS px), an 8-device-px gap that `Math.round(gap)`
+    // truncated to 8 CSS px (7.2 -> 7 device px).
     mockRect(button, { left: 32.2222, top: 4.4444, width: 52.2222, height: 30.7556 })
     mockRect(wrapper, { left: 32.2222, top: 44.4444, width: 224.4444, height: 300 })
 
@@ -304,6 +304,69 @@ describe('useTabJoin & TabJoinSeam', () => {
     const bottomSeam = mount(TabJoinSeam, { props: { join: bottomJoin } })
     expect(bottomSeam.findAll('[data-fx-join-rim]')).toHaveLength(0)
     bottomSeam.unmount()
+
+    scope.stop()
+  })
+
+  it('retains join and trigger classes through a sheet close animation until animationend', async () => {
+    const button = document.createElement('button')
+    button.setAttribute('aria-controls', 'closing-sheet')
+    const wrapper = document.createElement('div')
+    const content = document.createElement('div')
+    content.id = 'closing-sheet'
+    content.dataset.side = 'right'
+    content.dataset.state = 'open'
+    content.style.animationName = 'fade-out'
+    const child = document.createElement('span')
+    content.appendChild(child)
+    wrapper.appendChild(content)
+    document.body.append(button, wrapper)
+
+    mockRect(button, { left: 12, top: 40, width: 260, height: 80 })
+    mockRect(wrapper, { left: 280, top: 40, width: 288, height: 220 })
+
+    const open = ref(false)
+    const scope = effectScope()
+    const state = scope.run(() =>
+      useTabJoin(
+        () => open.value,
+        () => button,
+        () => 'right'
+      )
+    )!
+
+    open.value = true
+    await nextTick()
+    await nextTick()
+    flushRaf(2)
+
+    expect(state.join.value).not.toBeNull()
+    expect(state.triggerClass.value).toContain('fx-tab-join-start')
+
+    const activeObserver = resizeObservers.find((r) => r.targets.size > 0)
+    expect(activeObserver?.targets.size).toBeGreaterThan(0)
+
+    // Reka marks the sheet closed before its CSS exit animation finishes.
+    content.dataset.state = 'closed'
+    open.value = false
+    await nextTick()
+    await nextTick()
+
+    // Observers disconnect immediately, while join + classes hold through fade-out.
+    expect(activeObserver?.targets.size).toBe(0)
+    expect(state.join.value).not.toBeNull()
+    expect(state.sheetCornerClass.value).toBe('rounded-tl-none')
+    expect(state.triggerClass.value).toContain('fx-tab-join-start')
+
+    // Descendant animations (e.g. running agent spinners) must not cancel retention.
+    child.dispatchEvent(new Event('animationend', { bubbles: true }))
+    expect(state.join.value).not.toBeNull()
+
+    // Once the sheet's own close animation ends, everything clears.
+    content.dispatchEvent(new Event('animationend', { bubbles: true }))
+    expect(state.join.value).toBeNull()
+    expect(state.sheetCornerClass.value).toBe('')
+    expect(state.triggerClass.value).toBe('')
 
     scope.stop()
   })

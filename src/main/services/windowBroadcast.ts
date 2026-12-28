@@ -6,9 +6,9 @@ export type BroadcastListener = (channel: string, args: unknown[]) => void
 const listeners = new Set<BroadcastListener>()
 
 /**
- * Supplies the windows a broadcast reaches. Registered at wiring time in
- * `src/main/index.ts` (main window, popouts) so this module never imports the
- * window managers, which would close a runtime import cycle (WS47-2).
+ * Supplies the windows a broadcast reaches. Registered at wiring time in `src/main/index.ts` (main
+ * window, popouts) so this module never imports the window managers, which would close a runtime
+ * import cycle.
  */
 export type BroadcastTarget = () => Iterable<BrowserWindow | null | undefined>
 
@@ -22,7 +22,6 @@ export function registerBroadcastTarget(fn: BroadcastTarget): () => void {
   }
 }
 
-/** Subscribe to every `broadcast()` call. Returns an unsubscribe function. */
 export function onBroadcast(listener: BroadcastListener): () => void {
   listeners.add(listener)
   return () => {
@@ -49,13 +48,9 @@ function sendToWindows(channel: string, args: unknown[]): void {
 }
 
 /**
- * Send an IPC message to all open windows (main + popouts).
- * Silently skips destroyed windows. Also fans out to {@link onBroadcast} listeners
- * so main-process consumers (the executors) can observe the same events.
- *
- * Anything queued by {@link queueBroadcast} / {@link queueBroadcastText} goes
- * out first, so a direct send (`terminal:exit`, `stream:idle-end`) never
- * overtakes the stream events queued before it.
+ * Sends to all open windows (main and popouts), skipping destroyed ones, and fans out to
+ * `onBroadcast` listeners. Items queued by `queueBroadcast` or `queueBroadcastText` go out first,
+ * so a direct send such as `terminal:exit` never overtakes them.
  */
 export function broadcast(channel: string, ...args: unknown[]): void {
   flushQueuedBroadcasts()
@@ -63,17 +58,9 @@ export function broadcast(channel: string, ...args: unknown[]): void {
   sendToWindows(channel, args)
 }
 
-// ---------------------------------------------------------------------------
-// Batched broadcasts (WS48-5) — the one IPC batcher every stream source uses.
-// ---------------------------------------------------------------------------
-// A busy turn emits an event per token and a terminal a chunk per read. Sent
-// one by one they flood the renderer's event loop, so they queue here and go
-// out at most once per BATCH_WINDOW_MS: the first item after a quiet spell
-// leaves on the next event-loop turn (keystroke echo stays instant), and a
-// sustained stream is capped at one message per channel (per terminal for
-// text) per frame. Main-process listeners see the batch at the same moment,
-// never from inside the emitter: an executor that stops a session on
-// `turn:end` must not re-enter the parser mid-feed.
+// Items go out at most once per BATCH_WINDOW_MS per channel (per terminal for text); the first
+// after a quiet spell leaves on the next event-loop turn, for instant keystroke echo. Listeners run
+// outside the emitter: an executor that stops a session on `turn:end` must not re-enter the parser.
 
 /** One frame: the most often a batched channel reaches a window. */
 export const BATCH_WINDOW_MS = 16

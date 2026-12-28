@@ -100,7 +100,7 @@ function onClick(path: string, title?: string): void {
 
 const { openWiki } = useWikiPanel()
 
-/** Middle-click (Q5) keeps this doc open: the backlink opens in its own tab or panel. */
+/** Middle-click keeps this doc open: the backlink opens in its own tab or panel. */
 function onAuxOpen(bl: WikiBacklink, intent: OpenIntent): void {
   if (bl.source.path && bl.source.kind !== 'card') {
     openWiki(bl.source.path, { newPanel: intent.newPanel })

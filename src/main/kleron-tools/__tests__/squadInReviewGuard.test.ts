@@ -3,10 +3,10 @@ import { tmpdir } from 'os'
 import { join } from 'path'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
-// WS52-6 (SH10): Familiars calling kleron_kanban_move_card(status: "in-review"),
-// kleron_kanban_update_card(status: "in-review"), or kleron_task_in_review mid-turn
-// receive an instructive non-destructive note instead of prematurely moving the
-// card and triggering wrong-directory checks.
+// Familiars calling kleron_kanban_move_card(status: "in-review"),
+// kleron_kanban_update_card(status: "in-review"), or kleron_task_in_review mid-turn receive an
+// instructive non-destructive note instead of prematurely moving the card and triggering
+// wrong-directory checks.
 
 vi.mock('electron', () => ({
   app: { getPath: () => tmpdir(), getVersion: () => '0.0.0-test' },

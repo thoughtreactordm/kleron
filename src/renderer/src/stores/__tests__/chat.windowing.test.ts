@@ -3,12 +3,9 @@ import { openSpace, setupHarness, type ApiMock } from './_harness'
 import { useChatStore } from '../chat'
 import type { ChatMessage } from '../../types'
 
-// ---------------------------------------------------------------------------
-// Windowed message rendering + lazy older-page loading (WS20-9).
-// Hydration loads only the tail page; "Show earlier" prepends older pages and
-// advances the cursor; the window offset keeps persisted sortOrder globally
-// correct even though only the tail lives in memory.
-// ---------------------------------------------------------------------------
+// Windowed message rendering with lazy older-page loading. Hydration loads only the tail page,
+// 'Show earlier' prepends older pages and advances the cursor, and the window offset keeps
+// persisted sortOrder globally correct though only the tail lives in memory.
 
 import type { PersistedChatMessage } from '@shared/chatDb'
 
@@ -27,6 +24,8 @@ function persistedMsg(
     terminalId: null,
     agentLabel: null,
     agentIcon: null,
+    agentBrand: null,
+    agentModel: null,
     sortOrder,
     parts: []
   }
@@ -125,7 +124,7 @@ describe('chat store — windowed rendering (WS20-9)', () => {
     expect((h.api.chatGetMessages as ReturnType<typeof vi.fn>).mock.calls.length).toBe(before)
   })
 
-  it('persists tail messages with a window-offset sortOrder, not the local index', async () => {
+  it('saves a new message at the end of a chat that is only partly loaded', async () => {
     // Hydrate a windowed thread whose oldest loaded message is at sortOrder 950.
     mockPage(h, {
       messages: [persistedMsg('m950', 950), persistedMsg('m951', 951, 'agent')],
@@ -145,8 +144,7 @@ describe('chat store — windowed rendering (WS20-9)', () => {
     await chat.persistMessage('conv-jumbo', fresh)
 
     const addCall = (h.api.chatAddMessage as ReturnType<typeof vi.fn>).mock.calls.at(-1)
-    // Global sortOrder = windowBase(950) + localIndex(2) = 952, NOT the bare
-    // array index 2 — otherwise it would sort before the older history.
-    expect(addCall?.[1].sortOrder).toBe(952)
+    // Nothing comes after it, so the database puts it last.
+    expect(addCall?.[1].before).toEqual([])
   })
 })

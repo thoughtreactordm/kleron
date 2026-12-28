@@ -80,7 +80,7 @@
     <template #name-cell="{ row }">
       <div class="min-w-0">
         <div class="flex items-center gap-2 min-w-0">
-          <span class="truncate font-mono text-sm">
+          <span class="truncate text-sm">
             {{ row.original.id === DRAFT_ID ? 'New server' : row.original.id }}
           </span>
           <UBadge
@@ -262,8 +262,6 @@ const columns: TableColumn<LspRegistryEntry>[] = [
 
 const listRef = ref<{ open: (id: string) => void; close: () => void } | null>(null)
 
-// ── Loading ─────────────────────────────────────────────────────────────────
-
 /** Re-read the table. Quiet on failure: it re-runs on every registry or status change. */
 async function refresh(): Promise<void> {
   snapshot.value = await window.api
@@ -288,8 +286,6 @@ async function reread(): Promise<void> {
 useIpcListener(window.api.onLspRegistryChanged, () => void refresh())
 useIpcListener(window.api.onLspServerStatus, () => void refresh())
 onMounted(() => void refresh())
-
-// ── Row actions ─────────────────────────────────────────────────────────────
 
 async function setEnabled(id: string, enabled: boolean): Promise<void> {
   const current = settingsStore.get('editor.lsp.disabled')
@@ -334,7 +330,7 @@ async function copyInstall(entry: LspRegistryEntry): Promise<void> {
   }
 }
 
-// IN6: removing your own server is fully restorable, so it goes straight away with Undo.
+// Removing your own server is fully restorable, so it goes straight away with Undo.
 async function remove(entry: LspRegistryEntry): Promise<void> {
   const scope = entry.source === 'project' ? 'project' : 'global'
   const title = `Couldn't remove ${entry.id}`
@@ -377,8 +373,6 @@ async function undoRemove(
   }
 }
 
-// ── Draft + editor ──────────────────────────────────────────────────────────
-
 async function addDraft(): Promise<void> {
   draft.value ??= {
     id: DRAFT_ID,
@@ -407,7 +401,6 @@ async function openConfig(path: string | null | undefined): Promise<void> {
   try {
     content = await window.api.fsReadFile(path)
   } catch {
-    // missing file: start it as an empty array (see above)
     content = '[]\n'
   }
   await editorPanel.openFile(path, { content, pin: true })

@@ -1,4 +1,3 @@
-// KleronMcpService — Kleron's internal MCP server (the agent bridge).
 import { recordDiagnostic } from '../diagnostics/record'
 import {
   createServer,
@@ -26,7 +25,7 @@ import { clipToolResult, type StreamEvent } from '../../shared/streamEvents'
 import { widgetMcpAttribution, widgetMcpServerName } from '../../shared/widgets'
 import { broadcast } from './windowBroadcast'
 import { kleronMcpInteractionBroker } from './KleronMcpInteractionBroker'
-import { requestKleronDecision } from './requestKleronDecision'
+import { requestKleronDecision, SESSION_GONE_DECISION } from './requestKleronDecision'
 import { GATE_WIRE_HEADER } from './delegate/shellGate'
 import { getVisibleSpaceId, spaceIdForPmRoot } from './projectState'
 import { widgetBackendManager } from './widgets/WidgetBackendManager'
@@ -144,6 +143,11 @@ export interface IssueSessionOpts {
 
 function slog(event: string, meta?: Record<string, unknown>): void {
   recordDiagnostic({ level: 'info', tag: 'mcp:session', msg: event, data: { ...meta } })
+}
+
+function combineAbortSignals(a?: AbortSignal, b?: AbortSignal): AbortSignal | undefined {
+  if (a && b) return AbortSignal.any([a, b])
+  return a ?? b
 }
 
 function toCallToolResult(result: ToolResult, nudges: string[] = []): CallToolResult {
@@ -475,9 +479,17 @@ export class KleronMcpService {
     slog('session-revoked', { conversationId: binding.conversationId, requests })
   }
 
+  private hasSession(conversationId: string): boolean {
+    for (const b of this.bindings.values()) {
+      if (b.conversationId === conversationId && !b.widgetOnly) return true
+    }
+    return false
+  }
+
   revokeByConversation(conversationId: string): void {
     for (const [token, binding] of this.bindings) {
-      if (binding.conversationId === conversationId) this.revoke(token)
+      // A widget-only binding belongs to a delegate, which outlives the session and revokes its own.
+      if (binding.conversationId === conversationId && !binding.widgetOnly) this.revoke(token)
     }
     this.recentResults.delete(conversationId)
     clearKleronToolConversation(conversationId)
@@ -682,12 +694,15 @@ export class KleronMcpService {
       const body = await this.readJsonBody(req)
       this.noteMcpRequest(binding, body)
 
-      const mcp = this.buildServerFor(binding)
+      const requestAbort = new AbortController()
+      if (res.destroyed && !res.writableEnded) requestAbort.abort()
+      const mcp = this.buildServerFor(binding, requestAbort.signal)
       const transport = new StreamableHTTPServerTransport({
         sessionIdGenerator: undefined,
         enableJsonResponse: true
       })
       res.on('close', () => {
+        if (!res.writableEnded) requestAbort.abort()
         void transport.close()
         void mcp.close()
       })
@@ -775,7 +790,7 @@ export class KleronMcpService {
     }
   }
 
-  private buildServerFor(binding: McpSessionBinding): McpServer {
+  private buildServerFor(binding: McpSessionBinding, requestSignal?: AbortSignal): McpServer {
     const mcp = new McpServer({ name: 'kleron', version: app.getVersion() })
     const adapter = getAdapter(binding.brand)
     const root = toolRoot(binding)
@@ -796,22 +811,31 @@ export class KleronMcpService {
     })
     const ctx = this.toolContext(binding)
     for (const tool of KLERON_TOOLS) {
-      if (exposesKleronTool(tool, gateInput)) this.registerKleronTool(mcp, ctx, tool)
+      if (exposesKleronTool(tool, gateInput)) {
+        this.registerKleronTool(mcp, ctx, tool, requestSignal)
+      }
     }
     return mcp
   }
 
-  private registerKleronTool(mcp: McpServer, ctx: KleronToolContext, tool: KleronTool): void {
+  private registerKleronTool(
+    mcp: McpServer,
+    ctx: KleronToolContext,
+    tool: KleronTool,
+    requestSignal?: AbortSignal
+  ): void {
     mcp.registerTool(
       tool.name,
       { description: toolDescription(tool), inputSchema: tool.inputSchema },
-      async (args: Record<string, unknown>) => {
+      async (args: Record<string, unknown>, extra) => {
         const safeArgs = args ?? {}
-        const result = await tool.handler(safeArgs, ctx)
-        if (ctx.brand === 'antigravity') {
-          this.recordRecentToolResult(ctx.conversationId, tool.name, safeArgs, result)
+        const signal = combineAbortSignals(extra?.signal, requestSignal)
+        const callCtx: KleronToolContext = signal ? { ...ctx, signal } : ctx
+        const result = await tool.handler(safeArgs, callCtx)
+        if (callCtx.brand === 'antigravity') {
+          this.recordRecentToolResult(callCtx.conversationId, tool.name, safeArgs, result)
         }
-        const nudges = result.isError ? [] : await nudgeBlocks(tool, ctx)
+        const nudges = result.isError ? [] : await nudgeBlocks(tool, callCtx)
         return toCallToolResult(result, nudges)
       }
     )
@@ -987,14 +1011,16 @@ export class KleronMcpService {
       cwd: binding.cwd,
       emit: (partial) => this.emit(binding, partial),
 
-      requestDecision: (request) =>
-        requestKleronDecision({
-          conversationId: binding.conversationId,
-          sessionToken: binding.sessionToken,
-          emit: (partial) => this.emit(binding, partial),
-          request,
-          detachable: true
-        })
+      requestDecision: async (request) =>
+        this.hasSession(binding.conversationId)
+          ? requestKleronDecision({
+              conversationId: binding.conversationId,
+              sessionToken: binding.sessionToken,
+              emit: (partial) => this.emit(binding, partial),
+              request,
+              detachable: true
+            })
+          : SESSION_GONE_DECISION
     }
   }
 }

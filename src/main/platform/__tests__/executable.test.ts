@@ -49,7 +49,6 @@ describe('platform/executable', () => {
     fs.writeFileSync(exeFile, 'fake binary')
 
     try {
-      // 1. Without extension via pathEnv + pathExt
       const resolvedBat = resolveWindowsExecutable('mockcli', {
         pathEnv: tmpDir,
         pathExt: '.COM;.EXE;.BAT;.CMD'
@@ -57,14 +56,12 @@ describe('platform/executable', () => {
       expect(resolvedBat).toBeTruthy()
       expect(path.resolve(resolvedBat!)).toBe(path.resolve(batFile))
 
-      // 2. Exact match with extension
       const resolvedExe = resolveWindowsExecutable('mockservice.exe', {
         pathEnv: tmpDir
       })
       expect(resolvedExe).toBeTruthy()
       expect(path.resolve(resolvedExe!)).toBe(path.resolve(exeFile))
 
-      // 3. Absolute path without extension
       const directWithoutExt = path.join(tmpDir, 'mockservice')
       const resolvedDirect = resolveWindowsExecutable(directWithoutExt, {
         pathExt: '.EXE;.BAT'
@@ -82,12 +79,10 @@ describe('platform/executable', () => {
     fs.writeFileSync(scriptFile, '#!/bin/sh\necho posix\n', { mode: 0o755 })
 
     try {
-      // Direct path
       const resolvedDirect = resolvePosixExecutable(scriptFile)
       expect(resolvedDirect).toBeTruthy()
       expect(path.resolve(resolvedDirect!)).toBe(path.resolve(scriptFile))
 
-      // Search via pathEnv
       const resolvedFromPath = resolvePosixExecutable('mockposix', {
         pathEnv: tmpDir
       })

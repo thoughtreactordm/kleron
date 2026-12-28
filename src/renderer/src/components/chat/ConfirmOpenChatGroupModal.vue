@@ -28,10 +28,7 @@
 </template>
 
 <script setup lang="ts">
-/**
- * Confirmation gate before opening a large chat group (> 8 chats) in one
- * tabbed panel group (WS57-2, spec-agents-panel-3 §5).
- */
+/** Confirmation gate before opening a large chat group (> 8 chats) in one tabbed panel group. */
 defineProps<{
   count: number
   groupName: string

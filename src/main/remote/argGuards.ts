@@ -158,6 +158,12 @@ function optBool(value: unknown, what: string): boolean | undefined {
   return value
 }
 
+function num(value: unknown, what: string): number {
+  if (typeof value !== 'number' || !Number.isFinite(value))
+    throw new RemoteGuardError(`${what} must be a number.`)
+  return value
+}
+
 function enumOf<T extends string>(value: unknown, allowed: readonly T[], what: string): T {
   if (typeof value !== 'string' || !(allowed as readonly string[]).includes(value)) {
     throw new RemoteGuardError(`${what} must be one of ${allowed.join(', ')}`)
@@ -269,6 +275,32 @@ export const REMOTE_ARG_GUARDS: {
   [C in (typeof REMOTE_CONTROL_INVOKE)[number]]: RemoteArgGuard
 } = {
   // ── Chat rows ────────────────────────────────────────────────────────────
+  // Everything here is the conversation's own history; the only field that reaches
+  // further is the brand, which picks the summary model.
+  'chat:buildHandoffContext': ([req]) => {
+    const o = asObject(req, 'req')
+    return [
+      {
+        conversationId: str(o.conversationId, 'req.conversationId'),
+        targetBrand: streamBrand(o.targetBrand),
+        targetAgentLabel: str(o.targetAgentLabel, 'req.targetAgentLabel'),
+        ...(o.targetModel === undefined
+          ? {}
+          : { targetModel: optStr(o.targetModel, 'req.targetModel') }),
+        ...(o.targetContextLimit === undefined
+          ? {}
+          : { targetContextLimit: num(o.targetContextLimit, 'req.targetContextLimit') }),
+        ...(o.sinceMessageId === undefined
+          ? {}
+          : { sinceMessageId: optStr(o.sinceMessageId, 'req.sinceMessageId') }),
+        ...(o.excludeFromMessageId === undefined
+          ? {}
+          : { excludeFromMessageId: optStr(o.excludeFromMessageId, 'req.excludeFromMessageId') })
+        // `modeOverride` is dropped: the desk's `chat.handoff.mode` setting stands.
+      }
+    ]
+  },
+
   'chat:createConversation': ([input], ctx) => {
     const o = asObject(input, 'input')
     return [

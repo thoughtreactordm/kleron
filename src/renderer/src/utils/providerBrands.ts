@@ -1,8 +1,8 @@
 import type { AgentBrand } from '@shared/adapters/types'
 
 /**
- * The rows of Settings → Providers' "Agents and models" list (spec-settings-providers PR3),
- * in display order within each group. Store-free so settings search can import it.
+ * The rows of Settings → Providers' "Agents and models" list, in display order within each group.
+ * Stays store-free so settings search can import it.
  */
 export type ProviderGroup = 'cli' | 'gateway' | 'local'
 
@@ -10,10 +10,9 @@ export interface ProviderBrandDef {
   brand: AgentBrand
   /** The row name. Not `agentBrandLabel`, which names the vendor ("OpenAI", "Google"). */
   name: string
-  /** How Kleron reaches the brand. */
   access: string
   group: ProviderGroup
-  /** Links out to its own tab instead of drilling into a brand page (PR9). */
+  /** Links out to its own tab instead of drilling into a brand page. */
   linksTo?: 'ollama'
 }
 

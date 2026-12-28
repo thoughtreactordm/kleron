@@ -1,9 +1,7 @@
 /**
- * Emulated plan-mode prompt — prepended to the outgoing user turn for brands
- * whose adapter declares `planFlow: 'emulated'` (used from Phase 2).
- *
- * Unlike Claude's harness-enforced plan mode, this is prompt-level discipline;
- * the blocking `kleron_propose_plan` MCP tool provides the approval gate.
+ * Prepended to the outgoing user turn for brands whose adapter declares `planFlow: 'emulated'`.
+ * Unlike Claude's harness-enforced plan mode, this is prompt-level discipline; the blocking
+ * `kleron_propose_plan` tool is the approval gate.
  */
 export function buildEmulatedPlanPrompt(): string {
   return [

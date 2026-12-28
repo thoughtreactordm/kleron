@@ -1,19 +1,19 @@
-// Distill a chat (or one of its compaction checkpoints) into a wiki doc draft
-// (spec-chat-compaction CC8). Pure: main runs the model call, the renderer
-// shows the preview. The deterministic digest is the fallback when no model
-// answers, so the action always gives the user something to edit.
+// Distills a chat, or one of its compaction checkpoints, into a wiki doc draft. Pure: main runs
+// the model call and the renderer shows the preview. The deterministic digest is the fallback when
+// no model answers.
 
 import { normalizeWikiKey } from './wiki'
 import { clipTranscriptText } from './chatTranscript'
 import type { ChatMessagePart, ChatMessageRole } from './chat'
 
-/** What `chat:distillToWiki` takes. */
 export interface ChatDistillInput {
   conversationId: string
   /** A stored (HTTP/Ollama) checkpoint: distill the chat up to it, with its summary. */
   checkpointId?: string
   /** A compaction divider row: distill the chat up to it, with its summary (CLI brands keep no checkpoint row). */
   dividerMessageId?: string
+  /** The divider's own id: when it sits inside a reply, distill only what came before it. */
+  dividerId?: string
   /** An existing doc the draft will be appended to, so the model doesn't repeat it. */
   docSlug?: string
   /** A title or topic to steer the draft. */
@@ -31,7 +31,6 @@ export interface ChatDistillDraft {
   fallback?: boolean
 }
 
-/** The message fields a distill reads. */
 export interface DistillMessage {
   id: string
   role: ChatMessageRole
@@ -45,40 +44,53 @@ const MESSAGE_CHARS = 3_000
 const TRANSCRIPT_CHARS = 60_000
 
 function compactionSummaryOf(m: DistillMessage): string | undefined {
+  let summary: string | undefined
   for (const p of m.parts ?? []) {
-    if (p.type === 'compaction-divider' && p.summary?.trim()) return p.summary.trim()
+    if (p.type === 'compaction-divider' && p.summary?.trim()) summary = p.summary.trim()
   }
-  return undefined
+  return summary
+}
+
+function talkOf(parts: readonly ChatMessagePart[]): string {
+  return parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('\n\n')
 }
 
 /**
  * The messages a distill reads: the whole chat, or the chat up to and
- * including a divider (`upToMessageId`). Unknown ids read the whole chat.
+ * including a divider: the message `upToMessageId`, cut at the part `dividerId`
+ * when the divider sits inside a reply. Unknown ids read the whole chat.
  */
-export function distillSlice<T extends { id: string }>(
+export function distillSlice<T extends DistillMessage>(
   messages: readonly T[],
-  upToMessageId?: string
+  upToMessageId?: string,
+  dividerId?: string
 ): T[] {
   if (!upToMessageId) return [...messages]
   const at = messages.findIndex((m) => m.id === upToMessageId)
-  return at < 0 ? [...messages] : messages.slice(0, at + 1)
+  if (at < 0) return [...messages]
+  const slice = messages.slice(0, at + 1)
+  const last = slice[at]
+  if (!dividerId || last.role === 'system') return slice
+  const cut = (last.parts ?? []).findIndex(
+    (p) => p.type === 'compaction-divider' && p.id === dividerId
+  )
+  if (cut < 0) return slice
+  const parts = last.parts!.slice(0, cut + 1)
+  slice[at] = { ...last, parts, content: talkOf(parts) }
+  return slice
 }
 
 /** The transcript the model reads: user and agent talk, plus earlier compaction summaries. */
 export function distillTranscript(messages: readonly DistillMessage[]): string {
   const lines: string[] = []
   for (const m of messages) {
-    if (m.role === 'system') {
-      const summary = compactionSummaryOf(m)
-      if (summary) lines.push(`[Earlier context was compacted. Its summary:]\n${summary}`)
-      continue
-    }
-    if (!m.content.trim()) continue
+    const summary = compactionSummaryOf(m)
+    if (summary) lines.push(`[Earlier context was compacted. Its summary:]\n${summary}`)
+    if (m.role === 'system' || !m.content.trim()) continue
     lines.push(
       `${m.role === 'user' ? 'User' : 'Agent'}: ${clipTranscriptText(m.content, MESSAGE_CHARS)}`
     )
   }
-  // Keep the newest lines that fit.
   const kept: string[] = []
   let total = 0
   for (let i = lines.length - 1; i >= 0; i--) {
@@ -89,7 +101,6 @@ export function distillTranscript(messages: readonly DistillMessage[]): string {
   return kept.join('\n\n')
 }
 
-/** The prompt that turns a transcript into a wiki doc. */
 export function distillPrompt(input: {
   transcript: string
   chatTitle: string
@@ -125,13 +136,11 @@ export function distillPrompt(input: {
   return parts.join('\n\n')
 }
 
-/** Strip a fence the model wrapped the whole page in. */
 function unfence(text: string): string {
   const m = /^```(?:markdown|md)?\s*\n([\s\S]*?)\n```\s*$/.exec(text.trim())
   return m ? m[1] : text.trim()
 }
 
-/** Split a model's page into its `# Title` and the body below it. */
 export function parseDistillDraft(
   text: string,
   fallbackTitle: string

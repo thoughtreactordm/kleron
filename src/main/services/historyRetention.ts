@@ -1,6 +1,6 @@
-// How far back finished history is kept (`storage.historyRetentionDays`). The
-// delegate route log and the squad's done jobs, closed asks, routes and briefs
-// are pruned past it at startup (WS48-5). Chats are never pruned.
+// How far back finished history is kept (`storage.historyRetentionDays`). The delegate route log
+// and the squad's done jobs, closed asks, routes and briefs are pruned past it at startup. Chats
+// are never pruned.
 
 import { settingsService } from './SettingsService'
 

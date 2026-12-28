@@ -1,16 +1,7 @@
-// providers/vercelGateway.ts — Vercel AI Gateway adapter on the shared
-// OpenAI-compat chat path. Base URL already includes `/v1`, so chat is
-// `/chat/completions`. Auth is a Bearer AI Gateway API key. Catalog + tool
-// probe both come from `GET /models`, which returns far more than the bare
-// OpenAI shape: `type` (language/image/embedding/…), `modalities`, and
-// `supported_parameters` (∋ `"tools"`).
-//
-// Tool rerouting: the catalog's `tools` flag is the union over a model's
-// upstreams, and an upstream can still reject `tools[]` (DeepInfra's Llama 4
-// Maverick returns 405 "Tool calling is not supported"). On that rejection we
-// read the failed upstream from the error's `providerMetadata.gateway.routing`,
-// then pin the model to the remaining tool-capable upstreams from
-// `GET /models/{id}/endpoints` via `providerOptions.gateway.only`.
+// Tool rerouting: the catalog's `tools` flag is a union over a model's upstreams, and one can
+// still reject `tools[]`. On rejection, the failed upstream is read from
+// `providerMetadata.gateway.routing` and the model is pinned to the tool-capable rest via
+// `providerOptions.gateway.only`.
 
 import { OpenAiCompatProvider } from './openaiCompat'
 import { createCatalogCache } from './catalogCache'

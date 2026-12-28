@@ -5,9 +5,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-// Cursor's per-turn session as a Familiar run drives it (WS31-82): a steer that
-// lands while the turn's process is still exiting waits for it, and a resume of
-// a chat Cursor no longer has starts fresh and says so.
+// Cursor's per-turn session as a Familiar run drives it: a steer that lands while the turn's
+// process is still exiting waits for it, and a resume of a chat Cursor no longer has starts fresh
+// and says so.
 
 interface FakeProc extends EventEmitter {
   args: string[]
@@ -71,7 +71,9 @@ vi.mock('../../../services/SettingsService', () => ({
           ? flags.mcp
           : key === 'chat.cursorSandbox'
             ? flags.sandbox
-            : false
+            : key === 'kanban.blockShellChecks'
+              ? true
+              : false
   }
 }))
 const TOKEN = '0f4e2b8a-6c1d-4e9f-a3b7-5d2c8e1f9a60'
@@ -103,9 +105,26 @@ vi.mock('../../../kleron-tools/modeSteer', () => ({
   currentExperienceModeSteer: () => null,
   sessionSteer: () => null
 }))
-vi.mock('../../../services/gateHook', () => ({ openGateHook: async () => null }))
+const gateMock = vi.hoisted(() => ({
+  openGateHook: vi.fn<(...args: unknown[]) => Promise<unknown>>(async () => null),
+  binding: vi.fn<(root: string, id: string) => unknown>(() => null)
+}))
+vi.mock('../../../services/gateHook', () => ({
+  openGateHook: (...args: unknown[]) => gateMock.openGateHook(...args)
+}))
+vi.mock('../../../services/TaskWorktreeService', () => ({
+  getBindingForConversation: (root: string, id: string) => gateMock.binding(root, id)
+}))
+vi.mock('../../../services/checks/checksFile', () => ({
+  readChecks: () => ({
+    status: 'ok',
+    checks: [{ name: 'lint', command: 'npm run lint' }]
+  })
+}))
 
 const { CursorExecSession } = await import('../session')
+const { addFolder } = await import('../../../services/projectState')
+const { closeAllSpaces, showOnlyFolder } = await import('../../../services/__tests__/spaceFixtures')
 
 const sessions: InstanceType<typeof CursorExecSession>[] = []
 afterEach(() => {
@@ -115,6 +134,8 @@ afterEach(() => {
   vi.unstubAllEnvs()
   flags.mcp = false
   flags.sandbox = false
+  gateMock.openGateHook.mockReset().mockResolvedValue(null)
+  gateMock.binding.mockReset().mockReturnValue(null)
 })
 
 function newSession(): InstanceType<typeof CursorExecSession> {
@@ -132,6 +153,32 @@ describe('Cursor chat sandbox (chat.cursorSandbox, retired in WS11-10)', () => {
     session.sendUser('s1', 'hi')
     expect(procs[0].args).toEqual(expect.arrayContaining(['--force', '--trust']))
     expect(procs[0].args).not.toContain('--sandbox')
+  })
+})
+
+describe('Cursor chat in a multi-root workspace', () => {
+  afterEach(closeAllSpaces)
+
+  it('adds the sibling folders to a chat, but not to a bound or headless run', async () => {
+    const site = mkdtempSync(join(tmpdir(), 'cursor-site-'))
+    const app = mkdtempSync(join(tmpdir(), 'cursor-app-'))
+    showOnlyFolder(app)
+    addFolder(site)
+    const session = newSession()
+    await session.start({ conversationId: 'chat', cwd: site })
+    session.sendUser('chat', 'hi')
+    expect(procs[0].args[procs[0].args.indexOf('--add-dir') + 1]).toBe(app)
+
+    await session.start({ conversationId: 'bound', cwd: site, projectRoot: app })
+    session.sendUser('bound', 'hi')
+    await session.start({
+      conversationId: 'headless',
+      cwd: site,
+      permissionHandler: (async () => ({ behavior: 'deny' })) as never
+    })
+    session.sendUser('headless', 'hi')
+    expect(procs).toHaveLength(3)
+    for (const proc of procs.slice(1)) expect(proc.args).not.toContain('--add-dir')
   })
 })
 
@@ -256,7 +303,7 @@ describe('Kleron MCP outside the working tree (WS38-3)', () => {
     expect(existsSync(join(dir, '.cursor-plugin', 'plugin.json'))).toBe(true)
     // Nothing lands in the project, during the chat or after it.
     expect(existsSync(join(cwd, '.cursor'))).toBe(false)
-    session.stop('m')
+    session.stop('m', 'model-switch')
     expect(existsSync(join(cwd, '.cursor'))).toBe(false)
   })
 
@@ -299,6 +346,75 @@ describe('Kleron MCP outside the working tree (WS38-3)', () => {
     await session.start({ conversationId: 'u2', cwd: broken })
     expect(JSON.parse(readFileSync(mcpJson(mine), 'utf-8'))).toEqual(userEntry)
     expect(readFileSync(mcpJson(broken), 'utf-8')).toBe('{ not json')
+  })
+})
+
+describe('Cursor fail-open beforeShellExecution hook (WS70-4)', () => {
+  it('passes --plugin-dir and fail-open env without touching CURSOR_CONFIG_DIR, checks binding at call time, and cleans up on stop', async () => {
+    const close = vi.fn()
+    let answerFn: ((wire: string, payload: unknown) => string) | undefined
+    gateMock.openGateHook.mockImplementationOnce(async (opts: unknown) => {
+      answerFn = (opts as { answer: (w: string, p: unknown) => string }).answer
+      return {
+        args: ['--plugin-dir', '/tmp/chat-shell-hook/1'],
+        env: {
+          KLERON_SHELL_GATE_URL: 'http://127.0.0.1:4567/gate',
+          KLERON_SHELL_GATE_FAIL_OPEN: '1',
+          ELECTRON_RUN_AS_NODE: '1'
+        },
+        invocation: { command: () => 'cmd', hookDir: '/tmp/chat-shell-hook/1', scope: 'shell' },
+        scriptPath: '/tmp/chat-shell-hook/1/shell-gate.cjs',
+        close
+      }
+    })
+    const cwd = mkdtempSync(join(tmpdir(), 'cursor-wt-'))
+    const session = newSession()
+    await session.start({ conversationId: 'cur-1', cwd, projectRoot: cwd })
+    session.sendUser('cur-1', 'run checks')
+
+    expect(gateMock.openGateHook).toHaveBeenCalledWith(
+      expect.objectContaining({
+        brand: 'cursor',
+        scope: 'shell',
+        failOpen: true,
+        dirName: 'chat-shell-hook'
+      })
+    )
+    expect(procs[0].args).toEqual(
+      expect.arrayContaining(['--force', '--trust', '--plugin-dir', '/tmp/chat-shell-hook/1'])
+    )
+    expect(procs[0].env).toMatchObject({
+      KLERON_SHELL_GATE_URL: 'http://127.0.0.1:4567/gate',
+      KLERON_SHELL_GATE_FAIL_OPEN: '1'
+    })
+    expect(procs[0].env.CURSOR_CONFIG_DIR).toBeUndefined()
+
+    // Call-time binding check: unbound allows, bound blocks configured check, narrowed allows.
+    expect(answerFn).toBeDefined()
+    gateMock.binding.mockReturnValue(null)
+    expect(JSON.parse(answerFn!('before-shell-hook', { command: 'npm run lint' }))).toEqual({
+      permission: 'allow'
+    })
+    gateMock.binding.mockReturnValue({ cardId: 'card-1' })
+    const denied = JSON.parse(answerFn!('before-shell-hook', { command: 'npm run lint' }))
+    expect(denied.permission).toBe('deny')
+    expect(denied.agent_message).toContain('kleron_run_checks')
+    expect(
+      JSON.parse(answerFn!('before-shell-hook', { command: 'npx vitest run src/foo.test.ts' }))
+    ).toEqual({ permission: 'allow' })
+
+    session.stop('cur-1', 'model-switch')
+    expect(close).toHaveBeenCalledTimes(1)
+  })
+
+  it('fails open and starts normally when hook setup returns null', async () => {
+    gateMock.openGateHook.mockResolvedValueOnce(null)
+    const cwd = mkdtempSync(join(tmpdir(), 'cursor-wt-'))
+    const session = newSession()
+    await session.start({ conversationId: 'cur-fo', cwd })
+    session.sendUser('cur-fo', 'hi')
+    expect(procs[0].args).not.toContain('--plugin-dir')
+    expect(procs[0].env.KLERON_SHELL_GATE_URL).toBeUndefined()
   })
 })
 

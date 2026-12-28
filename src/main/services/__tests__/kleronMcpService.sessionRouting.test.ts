@@ -1,17 +1,7 @@
 // @vitest-environment node
-//
-// Regression coverage for per-conversation MCP tool-call routing: each
-// `issueSession()` call must hand back a distinct token, and an inbound tool
-// call on session A's URL must resolve back to session A's conversation, never
-// session B's, however recently B was issued or called, or however the two
-// calls interleave. The original incident (on Antigravity's Cascade transport,
-// since removed) was a `rename` landing on the wrong conversation.
-//
-// These tests drive the REAL http server `KleronMcpService` binds, not a
-// reimplementation of its token lookup. Only the Electron shell and the
-// renderer-window broadcast are stubbed; everything else (session issuance,
-// HTTP routing, auth, the real MCP server + `kleron_report_progress` tool
-// handler) runs for real.
+// Each `issueSession()` call hands back a distinct token, and a tool call on one session's URL
+// resolves to that conversation, never another's. Only the Electron shell and the renderer
+// broadcast are stubbed; the HTTP server, auth and tool handler run for real.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as os from 'os'
 
@@ -21,11 +11,9 @@ vi.mock('electron', () => ({
     getVersion: () => '0.0.0-test'
   }
 }))
-// Narrowest-module mock (not the 'electron' barrel-adjacent WindowManager graph):
-// broadcasting to real BrowserWindows is irrelevant to token routing, and pulling
-// in WindowManager/PopoutWindowManager drags in @electron-toolkit/utils, which
-// needs a much larger 'electron' surface than this test cares about. Established
-// pattern — see StreamParserService.cursor.test.ts / LoopWatcher.test.ts.
+// Narrowest-module mock: broadcasting to real BrowserWindows is irrelevant to token routing, and
+// WindowManager pulls in @electron-toolkit/utils, which needs a much larger 'electron' surface
+// than this test uses.
 const diag = vi.hoisted(() => ({
   records: [] as Array<{ tag: string; msg: string; data?: Record<string, unknown> }>
 }))
@@ -42,8 +30,8 @@ import { kleronMcpService } from '../KleronMcpService'
 import { broadcast } from '../windowBroadcast'
 import { settingsService } from '../SettingsService'
 
-// A fresh profile has no experience mode, which hides every tool but the
-// pre-mode whitelist (WS24-4). This suite is about routing, not gating.
+// A fresh profile has no experience mode, which hides every tool but the pre-mode whitelist. This
+// suite is about routing, not gating.
 vi.spyOn(settingsService, 'getMode').mockReturnValue('advanced')
 import type { KleronMcpEndpoint } from '../../../shared/adapters/types'
 

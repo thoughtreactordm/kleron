@@ -1,28 +1,8 @@
 /* eslint-disable @typescript-eslint/explicit-function-return-type, @typescript-eslint/no-require-imports */
-// A minimal, honest LSP server for testing `LanguageServerManager`.
-//
-// It speaks the real base protocol over real pipes, so the test exercises the
-// framing, the request/response correlation and the process supervision as
-// they actually run — a mocked `child_process` would verify the mock instead.
-//
-// Beyond the standard methods it answers two of its own:
-//
-//   - `kleron/trace` (request) → every notification it has received, in order.
-//     This is how a test asserts on document sync: what the *server* saw, not
-//     what the client believes it sent.
-//   - `kleron/crash` (notification) → exit immediately, for the restart path.
-//   - `kleron/askTsserver` (request) → play Volar: emit a `tsserver/request`
-//     notification, wait for the client to route it, and answer with whatever
-//     came back. That is the whole hybrid-mode contract, from the server's side.
-//
-// Flags: `--no-references` drops that capability from the initialize result,
-// `--garbage` writes an unframed line before answering (a real server logging
-// to stdout by mistake), `--slow-init <ms>` delays the initialize response,
-// `--suffix <text>` appends to every completion label and symbol name so two
-// instances can be told apart when their answers are merged, `--tcp <port>`
-// listens on a socket instead of speaking stdio — the same server body, reached
-// the way a non-owned peer is (pass `0` to let the OS choose; the chosen port is
-// printed as `LISTENING <port>` on stdout so a test can read it back).
+// Minimal LSP server for `LanguageServerManager` tests, speaking the real protocol over pipes so
+// framing and supervision are exercised. Flags: `--no-references`, `--garbage` (unframed stdout
+// line), `--slow-init <ms>`, `--suffix`, `--tcp <port>` (0 lets the OS choose; printed as
+// `LISTENING <port>`).
 
 const net = require('net')
 
@@ -49,7 +29,6 @@ const received = []
 /** Where `send` writes — process.stdout in stdio mode, the socket in tcp mode. */
 let out = process.stdout
 
-/** Decode framed messages off `input`, dispatching each to `handle`. */
 function readFrom(input) {
   let buffer = Buffer.alloc(0)
   input.on('data', (chunk) => {

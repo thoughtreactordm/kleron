@@ -323,7 +323,7 @@ describe('ACP background task lifecycle (WS31-11)', () => {
       status: 'running'
     })
 
-    // Turn ends: preserved (WS31-13), task still live.
+    // Turn ends: preserved, task still live.
     expect(settleAcpTurn(state, taskCtx)).toEqual([])
     expect(state.backgroundTasks.get('run-1')?.label).toBe('Workflow a · 1/2 running')
 
@@ -747,6 +747,98 @@ describe('ACP normalizeAcpUpdate with AGY_EVENT_DIALECT', () => {
       callId: 'r1',
       content: '',
       isError: false
+    })
+  })
+
+  it('classifies agy MCP tools sent with kind execute as MCP calls, never Bash/Shell', () => {
+    const events = normalizeAgy(
+      [
+        {
+          sessionUpdate: 'tool_call',
+          toolCallId: 'mcp-exec-1',
+          kind: 'execute',
+          status: 'in_progress',
+          title: 'MCP Tool kleron_delegate',
+          rawInput: {
+            ServerName: 'kleron',
+            ToolName: 'kleron_delegate',
+            Arguments: { prompt: 'Inspect ChatToolCard.vue' }
+          }
+        },
+        {
+          sessionUpdate: 'tool_call',
+          toolCallId: 'mcp-exec-2',
+          kind: 'execute',
+          status: 'in_progress',
+          title: 'MCP Tool kleron_delegate_await',
+          rawInput: {}
+        },
+        {
+          sessionUpdate: 'tool_call',
+          toolCallId: 'mcp-exec-3',
+          name: 'call_mcp_tool',
+          kind: 'execute',
+          status: 'in_progress',
+          title: 'MCP Tool kleron_wiki_list',
+          rawInput: {}
+        }
+      ],
+      { mcpServers: ['kleron'] }
+    )
+
+    expect(events[0]).toMatchObject({
+      type: 'agent:tool-use',
+      toolName: 'mcp__kleron__kleron_delegate',
+      message: 'Delegate: Inspect ChatToolCard.vue',
+      toolInput: { prompt: 'Inspect ChatToolCard.vue' }
+    })
+    expect(events[1]).toMatchObject({
+      type: 'agent:tool-use',
+      toolName: 'mcp__kleron__kleron_delegate_await',
+      message: 'Delegate await'
+    })
+    expect(events[2]).toMatchObject({
+      type: 'agent:tool-use',
+      toolName: 'mcp__kleron__kleron_wiki_list',
+      message: 'List docs'
+    })
+  })
+
+  it('unwraps shell wrappers and drops the Shell: prefix on execute calls', () => {
+    const events = normalizeAgy([
+      {
+        sessionUpdate: 'tool_call',
+        toolCallId: 'sh-1',
+        name: 'run_command',
+        kind: 'execute',
+        status: 'in_progress',
+        rawInput: {
+          CommandLine:
+            '"C:\\\\Windows\\\\System32\\\\WindowsPowerShell\\\\v1.0\\\\powershell.exe" -NoProfile -Command "git status --short"'
+        }
+      },
+      {
+        sessionUpdate: 'tool_call',
+        toolCallId: 'sh-2',
+        name: 'run_command',
+        kind: 'execute',
+        status: 'in_progress',
+        rawInput: {
+          CommandLine: 'npm run lint',
+          toolSummary: 'Run linter'
+        }
+      }
+    ])
+
+    expect(events[0]).toMatchObject({
+      type: 'agent:shell-cmd',
+      toolName: 'Bash',
+      message: 'git status --short'
+    })
+    expect(events[1]).toMatchObject({
+      type: 'agent:shell-cmd',
+      toolName: 'Bash',
+      message: 'Run linter'
     })
   })
 })

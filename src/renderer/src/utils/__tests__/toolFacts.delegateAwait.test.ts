@@ -3,7 +3,7 @@ import { toolFacts } from '../toolFacts'
 import { parseToolResult } from '../toolResultBlocks'
 
 describe('delegate_await tool facts and result blocks', () => {
-  it('yields done/model/duration/cost badges in that order for a successful await', () => {
+  it('yields unboxed model/duration/cost text facts in order for a successful await', () => {
     const toolUse: Parameters<typeof toolFacts>[0] = {
       type: 'tool-use',
       callId: 'call_1',
@@ -24,10 +24,9 @@ describe('delegate_await tool facts and result blocks', () => {
     }
     const facts = toolFacts(toolUse, result)
     expect(facts).toEqual([
-      { kind: 'badge', label: 'done', color: 'success', icon: 'i-tabler-check' },
-      { kind: 'badge', label: 'claude-3-7-sonnet' },
-      { kind: 'badge', label: '4s' },
-      { kind: 'badge', label: '$0.04' }
+      { kind: 'text', label: 'claude-3-7-sonnet' },
+      { kind: 'text', label: '4s' },
+      { kind: 'text', label: '$0.04' }
     ])
   })
 
@@ -122,12 +121,8 @@ describe('delegate_await tool facts and result blocks', () => {
         callId: 'call_4',
         content: JSON.stringify(content)
       }).map((f) => f.label)
-    expect(facts({ success: true, costUsd: 0, durationMs: 999 })).toEqual(['done', '999ms'])
-    expect(facts({ success: true, costUsd: 0.01, durationMs: 1000 })).toEqual([
-      'done',
-      '1s',
-      '$0.01'
-    ])
-    expect(facts({ success: true, costUsd: 0.005 })).toEqual(['done', '$0.0050'])
+    expect(facts({ success: true, costUsd: 0, durationMs: 999 })).toEqual(['999ms'])
+    expect(facts({ success: true, costUsd: 0.01, durationMs: 1000 })).toEqual(['1s', '$0.01'])
+    expect(facts({ success: true, costUsd: 0.005 })).toEqual(['$0.0050'])
   })
 })

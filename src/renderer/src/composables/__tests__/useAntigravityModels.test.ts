@@ -21,12 +21,8 @@ h.enabled = ref(true)
 
 import { useAntigravityModels, ensureModelsForAgent } from '../useAntigravityModels'
 
-// ---------------------------------------------------------------------------
-// useAntigravityModels — cache guard + the shared ensureModelsLoaded() trigger
-// ---------------------------------------------------------------------------
-// `models`/`health`/`loading` are module-level singletons, so every test here
-// resets them — a leak would silently mask the very "already loaded" guard
-// this file exists to verify.
+// `models`, `health` and `loading` are module-level singletons, so every test here resets them; a
+// leak would silently mask the "already loaded" guard this file exists to verify.
 
 function mockCatalog(): ReturnType<typeof vi.fn> {
   return vi.fn().mockResolvedValue({
@@ -102,10 +98,9 @@ describe('useAntigravityModels', () => {
     expect(window.api.antigravityListModels).toHaveBeenCalledTimes(1)
   })
 
-  // ── Cache authoritativeness (the bug: a failed discovery used to poison the ──
-  // module-level cache forever, so the picker stayed stuck on the seed list
-  // plus a stale "could not reach the language server" banner even after the
-  // Antigravity IDE was reopened and healthy again) ──────────────────────────
+  // A failed discovery must not poison the module-level cache: otherwise the picker stays stuck on
+  // the seed list and a stale "could not reach the language server" banner, even after the
+  // Antigravity IDE is reopened and healthy.
 
   it('does not re-fetch after a healthy (state: ok) result', async () => {
     ;(window as unknown as { api: Record<string, unknown> }).api = {

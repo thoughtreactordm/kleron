@@ -1,13 +1,7 @@
-// =============================================================================
-// Workspace model — shared types (WS19-8)
-// =============================================================================
-// A workspace is one-or-more folders with a designated PM root (the folder that
-// owns .kleron/ + chat.db) and one active repo. The single-folder case the app
-// has always shipped is just a workspace with one folder whose active repo is
-// that folder — see `buildSingleFolderWorkspace` in main/services/projectState.
-// =============================================================================
+// Workspace model shared types. A workspace is one or more folders with a PM root that owns
+// `.kleron/` and `chat.db`, plus one active repo. A single-folder workspace is built by
+// `buildSingleFolderWorkspace`.
 
-/** A folder that is part of the workspace. */
 export interface WorkspaceFolder {
   /** Stable ULID — survives the folder being moved on disk. */
   id: string
@@ -16,10 +10,9 @@ export interface WorkspaceFolder {
   /** Display name; defaults to the basename, user-renamable. */
   name: string
   /**
-   * False when another live Kleron window already holds this folder's claim.
-   * An unavailable folder still renders (as a disabled root — WS19-11) but is
-   * excluded from `getWorkspaceRoots()`, so no watcher, write boundary, or
-   * SQLite handle of this instance ever touches it. See WS19-9.
+   * False when another live Kleron window holds this folder's claim. It still renders as a
+   * disabled root but is left out of `getWorkspaceRoots()`, so this instance never touches it with
+   * a watcher, write boundary or SQLite handle.
    */
   available: boolean
 }
@@ -46,14 +39,11 @@ export interface Workspace {
 }
 
 /**
- * Per-machine persisted workspace snapshot (app store, keyed by the PM-root
- * absolute path). Unlike `WorkspaceFile`, paths are absolute — this never leaves
- * the machine, so there is nothing to make portable. Written on every workspace
- * mutation and restored on the next open of that PM root, so a multi-folder
- * workspace survives a reboot without the user re-adding folders (WS19-16).
+ * Per-machine snapshot in the app store, keyed by the PM-root absolute path. Paths stay absolute
+ * since it never leaves the machine. Written on every workspace mutation and restored on the next
+ * open of that PM root.
  */
 export interface PersistedWorkspace {
-  /** The user-facing workspace name. */
   name: string
   /** Every folder, absolute path + display name. */
   folders: { path: string; name: string }[]
@@ -78,10 +68,9 @@ export type AddFolderResult =
 export type RemoveFolderResult = { ok: boolean; reason?: 'pm-root' }
 
 /**
- * Result of `workspace:open`. `unavailable` lists the paths of folders that
- * could not be opened for this window — either they no longer exist on disk
- * (dropped) or another Kleron window holds their claim (kept as a disabled
- * root). The workspace still opens; the UI explains the shortfall once (WS19-9).
+ * Result of `workspace:open`. `unavailable` lists paths of folders that could not be opened for
+ * this window: they no longer exist on disk, or another Kleron window holds their claim (kept as a
+ * disabled root). The workspace still opens.
  */
 export type OpenWorkspaceResult = { ok: boolean; unavailable: string[] }
 

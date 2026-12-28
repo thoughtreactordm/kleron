@@ -17,7 +17,6 @@
     <span class="type-item-title block min-w-0 break-words leading-snug text-default">{{
       title
     }}</span>
-    <!-- Hand-off provenance: which Familiar filed it, from which job -->
     <div
       v-if="from"
       class="type-micro mt-1 flex items-center gap-1 text-muted"

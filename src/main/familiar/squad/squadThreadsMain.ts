@@ -274,7 +274,7 @@ export function installThreadIpc(get: () => ThreadDeps | null): void {
       input: {
         conversationId: string
         foldIds: string[]
-        summary: Omit<CreateMessageInput, 'sortOrder'>
+        summary: Omit<CreateMessageInput, 'before'>
       }
     ) => {
       const origin = getConversation(SCRATCH_PROJECT_KEY, input.conversationId)?.origin

@@ -1,12 +1,6 @@
-// ---------------------------------------------------------------------------
-// useKiroModels — renderer seam for the Kiro catalog (WS28-9)
-// ---------------------------------------------------------------------------
-//
-// Lists what the installed Kiro account advertises: models, modes, per-model
-// effort and image support. Main discovers it through one throwaway ACP
-// session and pushes every change (including a live session's
-// `config_option_update`) over `kiro:catalogChanged`. Lazy like Antigravity:
-// a picker open or a restored Kiro selection triggers it, never app start.
+// Main discovers the Kiro catalog through one throwaway ACP session and pushes changes over
+// `kiro:catalogChanged`, including a live session's `config_option_update`. Lazy: a picker open or
+// a restored Kiro selection triggers discovery, never app start.
 
 import { ref } from 'vue'
 import { createModelCatalogStore } from './createModelCatalogStore'

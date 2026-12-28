@@ -96,7 +96,6 @@ const props = defineProps<{
 
 const PREVIEW_ROWS = 5
 
-/** Icon, icon colour, text colour and row tint per level. */
 const LEVELS: Record<ConsoleLevel, { icon: string; tone: string; text: string; row: string }> = {
   error: {
     icon: 'i-tabler-circle-x',

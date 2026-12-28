@@ -7,7 +7,6 @@
           status="Idle"
           expression="idle"
         >
-          <!-- What changed and why: the weekly digest -->
           <div class="flex gap-2">
             <FamiliarAvatar
               :look="RYDIA.look"
@@ -33,7 +32,6 @@
             </div>
           </div>
 
-          <!-- A spaced quiz question -->
           <div class="flex gap-2">
             <FamiliarAvatar
               :look="RYDIA.look"

@@ -11,15 +11,9 @@ import { useSettingsStore } from './settings'
 import { useKiroModels } from '@renderer/composables/useKiroModels'
 
 /**
- * Runtime dependency availability (agent CLIs + bundled speech engines).
- *
- * Hydrated fire-and-forget at startup — detection spawns shells and can take
- * several seconds, so it must never block window paint. Consumers read
- * `isAvailable` reactively; pickers re-render once the map settles.
- *
- * APP-SCOPED — no project-close reset. This maps the ambient runtime (agent CLIs,
- * bundled speech engines) of the machine itself, which is identical whichever
- * project is open. Re-probing happens on explicit `refresh()`, not on switch.
+ * Hydrated fire-and-forget at startup: detection spawns shells and can take seconds, so it must
+ * never block window paint. App-scoped with no project-close reset; re-probes only on explicit
+ * `refresh()`.
  */
 export const useCapabilitiesStore = defineStore('capabilities', () => {
   const _map = ref<Partial<CapabilityMap>>({})

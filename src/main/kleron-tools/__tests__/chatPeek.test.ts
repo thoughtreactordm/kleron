@@ -138,7 +138,6 @@ describe('WS65-1: read-only kleron_chat_peek over related chats', () => {
     const group = createGroup(SPACE_A, { name: 'Backend' })
     createConversation(SPACE_A, { id: 'ungrouped', title: 'Solo' })
     createConversation(SPACE_A, { id: 'in-group', title: 'Group member', groupId: group.id })
-    // Ungrouped parent that gets a spin-off, and the ungrouped spin-off itself.
     createConversation(SPACE_A, { id: 'parent', title: 'Parent' })
     createConversation(SPACE_A, {
       id: 'child',
@@ -175,27 +174,22 @@ describe('WS65-1: read-only kleron_chat_peek over related chats', () => {
       }
     }
 
-    // Ungrouped chat with no links: NOT exposed.
     const solo = gateFor('ungrouped')
     expect(solo.chatPeekable).toBe(false)
     expect(exposesKleronTool(chatPeek, solo.gate)).toBe(false)
 
-    // Group member: exposed.
     const grouped = gateFor('in-group')
     expect(grouped.chatPeekable).toBe(true)
     expect(exposesKleronTool(chatPeek, grouped.gate)).toBe(true)
 
-    // Ungrouped spin-off (has a parent): exposed.
     const child = gateFor('child')
     expect(child.chatPeekable).toBe(true)
     expect(exposesKleronTool(chatPeek, child.gate)).toBe(true)
 
-    // Ungrouped parent that now has a spin-off: exposed.
     const parent = gateFor('parent')
     expect(parent.chatPeekable).toBe(true)
     expect(exposesKleronTool(chatPeek, parent.gate)).toBe(true)
 
-    // Pre-mode (modeSelected: false): hidden even when related chats exist.
     expect(exposesKleronTool(chatPeek, { ...grouped.gate, modeSelected: false })).toBe(false)
   })
 
@@ -203,7 +197,6 @@ describe('WS65-1: read-only kleron_chat_peek over related chats', () => {
     const group = createGroup(SPACE_A, { name: 'Backend' })
     const otherGroup = createGroup(SPACE_A, { name: 'Other' })
 
-    // Ungrouped parent P that the caller A was spun off from.
     createConversation(SPACE_A, { id: 'chat-p', title: 'Parent P' })
     createConversation(SPACE_A, {
       id: 'chat-a',
@@ -212,7 +205,6 @@ describe('WS65-1: read-only kleron_chat_peek over related chats', () => {
       handoffFromId: 'chat-p'
     })
     createConversation(SPACE_A, { id: 'chat-b', title: 'Sibling B', groupId: group.id })
-    // Ungrouped spin-off S of A.
     createConversation(SPACE_A, {
       id: 'chat-s',
       title: 'Spin-off S',
@@ -232,15 +224,13 @@ describe('WS65-1: read-only kleron_chat_peek over related chats', () => {
       role: 'user',
       content: 'Expanded prompt with giant pinned context...',
       displayContent: 'Why did the SQLite migration fail?',
-      timestamp: '2026-12-18T10:00:00Z',
-      sortOrder: 0
+      timestamp: '2026-12-18T10:00:00Z'
     })
     createMessage(SPACE_A, 'chat-b', {
       id: 'm-2',
       role: 'agent',
       content: 'Because of a duplicate column name.',
-      timestamp: '2026-12-18T10:00:05Z',
-      sortOrder: 1
+      timestamp: '2026-12-18T10:00:05Z'
     })
     upsertAgentRun(SPACE_A, {
       conversationId: 'chat-b',
@@ -302,7 +292,6 @@ describe('WS65-1: read-only kleron_chat_peek over related chats', () => {
     expect(s.status).toBe('idle')
     expect(s.spinOffSource?.sourceConversationId).toBe('chat-a')
 
-    // Respects `limit` and sets `truncated: true`.
     const limitedRes = await dispatchKleronTool(
       'kleron_chat_peek',
       { action: 'list', limit: 1 },
@@ -327,22 +316,19 @@ describe('WS65-1: read-only kleron_chat_peek over related chats', () => {
       id: 'm0',
       role: 'user',
       content: 'Old question 0',
-      timestamp: '2026-12-18T10:00:00Z',
-      sortOrder: 0
+      timestamp: '2026-12-18T10:00:00Z'
     })
     createMessage(SPACE_A, 'conv-sib', {
       id: 'm1',
       role: 'agent',
       content: 'Old answer 1',
-      timestamp: '2026-12-18T10:00:01Z',
-      sortOrder: 1
+      timestamp: '2026-12-18T10:00:01Z'
     })
     createMessage(SPACE_A, 'conv-sib', {
       id: 'm-stop',
       role: 'system',
       content: `${STOP_MARKER_PREFIX}user stopped`,
-      timestamp: '2026-12-18T10:00:02Z',
-      sortOrder: 2
+      timestamp: '2026-12-18T10:00:02Z'
     })
     const giantBase64 = 'A'.repeat(2000)
     createMessage(SPACE_A, 'conv-sib', {
@@ -351,7 +337,6 @@ describe('WS65-1: read-only kleron_chat_peek over related chats', () => {
       content: `Full expanded prompt with data:image/png;base64,${giantBase64}`,
       displayContent: 'Check this screenshot and pinned file',
       timestamp: '2026-12-18T10:01:00Z',
-      sortOrder: 3,
       parts: [
         {
           type: 'image',
@@ -373,7 +358,6 @@ describe('WS65-1: read-only kleron_chat_peek over related chats', () => {
       role: 'agent',
       content: 'Found the bug in server.ts.',
       timestamp: '2026-12-18T10:01:10Z',
-      sortOrder: 4,
       parts: [
         { type: 'thinking', text: 'SUPER SECRET LONG INTERNAL REASONING '.repeat(100) },
         {
@@ -421,7 +405,6 @@ describe('WS65-1: read-only kleron_chat_peek over related chats', () => {
     expect(payload.truncated).toBe(true)
     expect(payload.turns.map((t) => t.id)).toEqual(['m2', 'm3'])
 
-    // Verify user turn uses displayContent + concise part summaries without raw blobs.
     const userTurn = payload.turns[0]
     expect(userTurn.role).toBe('user')
     expect(userTurn.text).toContain('Check this screenshot and pinned file')
@@ -432,7 +415,6 @@ describe('WS65-1: read-only kleron_chat_peek over related chats', () => {
     expect(res.content).not.toContain('ZZZZZ')
     expect(res.content).not.toContain('SUPER SECRET LONG INTERNAL REASONING')
 
-    // Verify assistant turn reconciled tool-use + tool-result and capped outputPreview.
     const assistantTurn = payload.turns[1]
     expect(assistantTurn.role).toBe('assistant')
     expect(assistantTurn.text).toBe('Found the null dereference in `src/server.ts:42`.')
@@ -441,7 +423,6 @@ describe('WS65-1: read-only kleron_chat_peek over related chats', () => {
     expect(assistantTurn.tools![0].filePath).toBe('src/server.ts')
     expect(assistantTurn.tools![0].outputPreview!.length).toBeLessThanOrEqual(400)
 
-    // Verify maxChars truncation keeps the newest turn within budget and sets truncated=true.
     const tinyRes = await dispatchKleronTool(
       'kleron_chat_peek',
       { action: 'read', conversationId: 'conv-sib', tailMessages: 10, maxChars: 220 },
@@ -482,11 +463,9 @@ describe('WS65-1: read-only kleron_chat_peek over related chats', () => {
       id: 'sb-m1',
       role: 'user',
       content: 'CONFIDENTIAL SPACE B PAYLOAD',
-      timestamp: '2026-12-18T10:00:00Z',
-      sortOrder: 0
+      timestamp: '2026-12-18T10:00:00Z'
     })
 
-    // Seed a Hub Chat Group as well.
     const hubGroup = createGroup(SCRATCH_PROJECT_KEY, { name: 'Hub Group' })
     createConversation(SCRATCH_PROJECT_KEY, {
       id: 'hub-conv-1',
@@ -502,13 +481,11 @@ describe('WS65-1: read-only kleron_chat_peek over related chats', () => {
       id: 'hub-m1',
       role: 'user',
       content: 'Hub sibling message',
-      timestamp: '2026-12-18T10:00:00Z',
-      sortOrder: 0
+      timestamp: '2026-12-18T10:00:00Z'
     })
 
     const { ctx: ctxA } = makeCtx({ conversationId: 'caller-a', spaceRoot: SPACE_A, hub: false })
 
-    // 1. Cross-group read in the same space -> rejected without leaking title/content.
     const crossGroup = await dispatchKleronTool(
       'kleron_chat_peek',
       { action: 'read', conversationId: 'other-group-b' },
@@ -518,7 +495,6 @@ describe('WS65-1: read-only kleron_chat_peek over related chats', () => {
     expect(crossGroup.content).toMatch(/Access denied/i)
     expect(crossGroup.content).not.toContain('Secret B')
 
-    // 2. Ungrouped target in the same space -> rejected.
     const ungroupedTarget = await dispatchKleronTool(
       'kleron_chat_peek',
       { action: 'read', conversationId: 'ungrouped-a' },
@@ -537,7 +513,6 @@ describe('WS65-1: read-only kleron_chat_peek over related chats', () => {
     expect(crossSpace.content).toMatch(/Access denied/i)
     expect(crossSpace.content).not.toContain('CONFIDENTIAL')
 
-    // 4. Space caller attempting to read Hub chat -> rejected.
     const spaceToHub = await dispatchKleronTool(
       'kleron_chat_peek',
       { action: 'read', conversationId: 'hub-conv-2' },
@@ -546,7 +521,6 @@ describe('WS65-1: read-only kleron_chat_peek over related chats', () => {
     expect(spaceToHub.isError).toBe(true)
     expect(spaceToHub.content).toMatch(/Access denied/i)
 
-    // 5. Hub caller can read its own Hub group sibling, but NOT a space chat.
     const { ctx: ctxHub } = makeCtx({
       conversationId: 'hub-conv-1',
       spaceRoot: undefined,
@@ -569,7 +543,6 @@ describe('WS65-1: read-only kleron_chat_peek over related chats', () => {
     expect(hubToSpace.isError).toBe(true)
     expect(hubToSpace.content).toMatch(/Access denied/i)
 
-    // 6. Ungrouped caller with no parent or spin-offs: lists nothing, reads nothing.
     const { ctx: ctxUngrouped } = makeCtx({
       conversationId: 'ungrouped-a',
       spaceRoot: SPACE_A,
@@ -595,19 +568,16 @@ describe('WS65-1: read-only kleron_chat_peek over related chats', () => {
       expect(denied.content).toContain('Access denied')
     }
 
-    // 7. Missing conversationId for action='read' -> rejected.
     const missingId = await dispatchKleronTool('kleron_chat_peek', { action: 'read' }, ctxA)
     expect(missingId.isError).toBe(true)
     expect(missingId.content).toMatch(/conversationId is required/i)
 
-    // 8. Ungrouped spin-off and its ungrouped parent can read each other.
     createConversation(SPACE_A, { id: 'solo-parent', title: 'Solo parent' })
     createMessage(SPACE_A, 'solo-parent', {
       id: 'sp-m1',
       role: 'user',
       content: 'Parent message',
-      timestamp: '2026-12-18T10:00:00Z',
-      sortOrder: 0
+      timestamp: '2026-12-18T10:00:00Z'
     })
     createConversation(SPACE_A, {
       id: 'solo-child',
@@ -623,8 +593,7 @@ describe('WS65-1: read-only kleron_chat_peek over related chats', () => {
       id: 'sc-m1',
       role: 'user',
       content: 'Child message',
-      timestamp: '2026-12-18T10:01:00Z',
-      sortOrder: 0
+      timestamp: '2026-12-18T10:01:00Z'
     })
 
     const { ctx: ctxChild } = makeCtx({ conversationId: 'solo-child' })
@@ -678,7 +647,6 @@ describe('WS65-1: read-only kleron_chat_peek over related chats', () => {
     expect(peekRelation(caller, load('rel-sibling'))).toBe('group')
     expect(peekRelation(caller, caller)).toBeNull()
     expect(peekRelation(caller, load('rel-unrelated'))).toBeNull()
-    // Symmetric from the other side: the parent sees the caller as its spin-off.
     expect(peekRelation(load('rel-parent'), caller)).toBe('spin-off')
   })
 })

@@ -69,7 +69,6 @@ const CLAUDE_BASE = {
 }
 
 const PHASE1_AGENTS: AgentConfig[] = [
-  // -- Claude Code (via `claude` CLI) --
   {
     ...CLAUDE_BASE,
     id: 'claude-opus-5.6',
@@ -150,7 +149,6 @@ const PHASE1_AGENTS: AgentConfig[] = [
     model: 'claude-fable-5-2',
     metered: true
   },
-  // -- Codex (via `codex` CLI) --
   ...(
     [
       { id: 'codex-gpt-6.3-astra', label: 'GPT 6.3 Astra', model: 'gpt-6.3-astra' },
@@ -178,12 +176,9 @@ const PHASE1_AGENTS: AgentConfig[] = [
     brand: 'openai' as const,
     cliCommand: CODEX_CMD,
     shell: AGENT_SHELL,
-    // --dangerously-bypass-approvals-and-sandbox (not --full-auto): codex's
-    // workspace-write sandbox blocks the MCP client's localhost HTTP calls
-    // mid-turn and its non-interactive approval path cancels MCP tool calls
-    // ("user cancelled MCP tool call") — both verified on codex 0.137. Kleron's
-    // isolation model is git worktrees, matching Claude's
-    // --dangerously-skip-permissions semantics here.
+    // Uses --dangerously-bypass-approvals-and-sandbox, not --full-auto: codex's workspace-write
+    // sandbox blocks the MCP client's localhost calls mid-turn, and its non-interactive approvals
+    // cancel MCP tool calls (verified on codex 0.137). Isolation is the git worktree.
     headlessFlags: 'exec --json --dangerously-bypass-approvals-and-sandbox',
     supportsRemoteControl: false,
     supportsResume: getOpenAIModelCapability(m.model)?.supportsResume ?? true,
@@ -192,7 +187,6 @@ const PHASE1_AGENTS: AgentConfig[] = [
     capability: getOpenAIModelCapability(m.model),
     supportsVision: codexNativeImages(m.model)
   })),
-  // -- Cursor (via `agent` CLI) — Composer models --
   {
     ...CURSOR_AGENT_BASE,
     id: 'cursor-composer-2.5',
@@ -211,7 +205,6 @@ const PHASE1_AGENTS: AgentConfig[] = [
     label: 'Composer 1.5',
     model: 'composer-1.5'
   },
-  // -- Cursor (via `agent` CLI) — xAI models --
   {
     ...CURSOR_AGENT_BASE,
     id: 'cursor-grok-4.7',
@@ -230,7 +223,6 @@ const PHASE1_AGENTS: AgentConfig[] = [
     label: 'Grok 4.5',
     model: 'grok-4.5'
   },
-  // -- Cursor (via `agent` CLI) — OpenAI models --
   {
     ...CURSOR_AGENT_BASE,
     id: 'cursor-gpt-6.3-astra',
@@ -309,7 +301,6 @@ const PHASE1_AGENTS: AgentConfig[] = [
     label: 'GPT 5.4 Mini',
     model: 'gpt-5.4-mini'
   },
-  // -- Cursor (via `agent` CLI) — Claude models --
   {
     ...CURSOR_AGENT_BASE,
     id: 'cursor-opus-5.6',
@@ -380,12 +371,9 @@ const PHASE1_AGENTS: AgentConfig[] = [
 ]
 
 /**
- * Synthesize an AgentConfig for each installed Ollama model so Ollama uses the
- * same `selectedAgent` path as every other brand. These have no CLI (the
- * in-process HTTP-agentic loop runs them) — `cliCommand` is nominal and unused.
- * The list is empty when Ollama isn't running / has no models, which is what
- * gates the brand in the picker (`ollama` is intentionally absent from
- * BRAND_CAPABILITY, so `isAgentAvailable` fails open).
+ * One AgentConfig per installed Ollama model, so Ollama uses the same `selectedAgent` path as
+ * other brands. The HTTP-agentic loop runs these, so `cliCommand` is nominal. Empty when Ollama
+ * isn't running or has no models, which hides the brand.
  */
 function buildOllamaAgents(models: { name: string }[]): AgentConfig[] {
   return models.map((m) => ({
@@ -405,11 +393,9 @@ function buildOllamaAgents(models: { name: string }[]): AgentConfig[] {
 }
 
 /**
- * Synthesize an AgentConfig per catalog entry of a key-gated HTTP-agentic brand
- * (OpenRouter, Vercel AI Gateway), id'd `<brand>:<model id>`. Empty when the
- * API key is unset or the catalog fetch failed — these brands are absent from
- * BRAND_CAPABILITY, so `isAgentAvailable` fails open and the picker simply
- * hides the brand group when this list is empty.
+ * One AgentConfig per catalog entry of a key-gated brand (OpenRouter, Vercel AI Gateway), id'd
+ * `<brand>:<model id>`. Empty when the API key is unset or the fetch failed; the brand isn't in
+ * BRAND_CAPABILITY, so `isAgentAvailable` fails open and the picker hides the group.
  */
 function buildCatalogAgents(brand: AgentBrand, models: CatalogModelInfo[]): AgentConfig[] {
   return models.map((m) => ({
@@ -437,10 +423,9 @@ function buildCatalogAgents(brand: AgentBrand, models: CatalogModelInfo[]): Agen
 export const ANTIGRAVITY_AGENT_PREFIX = 'antigravity:'
 
 /**
- * Synthesize an AgentConfig per discovered Muse model. The chat runs on
- * `muse acp` through its own session, so `cliCommand` is nominal. Agent ids
- * keep the static list's shape (`muse-ember-1.1`) so persisted selections
- * resolve unchanged whether they came from the fallback list or the catalog.
+ * One AgentConfig per discovered Muse model. The chat runs on `muse acp` through its own session,
+ * so `cliCommand` is nominal. Ids keep the static list's shape (`muse-ember-1.1`), so persisted
+ * selections resolve whether they came from the fallback list or the catalog.
  */
 function buildMuseAgents(models: { key: string; displayName: string }[]): AgentConfig[] {
   return models.map((m) => {
@@ -469,13 +454,9 @@ function buildMuseAgents(models: { key: string; displayName: string }[]): AgentC
 }
 
 /**
- * Synthesize an AgentConfig per discovered Antigravity model. The chat runs on
- * `agy acp` through its own session, so `cliCommand` is nominal and unused,
- * same as Ollama/OpenRouter. No API key gate —
- * `antigravity` is intentionally absent from BRAND_CAPABILITY, so
- * `isAgentAvailable` fails open; discovery itself reports install/sign-in
- * problems via `health` rather than gating the brand out of the picker.
- * `adapter` says whether Plan is offered (`antigravityAdapterFor`).
+ * One AgentConfig per discovered Antigravity model. The chat runs on `agy acp` in its own session,
+ * so `cliCommand` is nominal and unused. No API key gate: discovery reports install or sign-in
+ * problems via `health`. `adapter` decides whether Plan is offered (`antigravityAdapterFor`).
  */
 function buildAntigravityAgents(
   models: { key: string; displayName: string; vendor?: AntigravityModelVendor }[],
@@ -526,12 +507,9 @@ const KIRO_ADAPTER_NO_PLAN: KleronAgentAdapter = {
 }
 
 /**
- * Synthesize an AgentConfig per model the Kiro account advertises (`kiro:<model
- * id>`), Kiro's default first. Everything comes from the catalog: effort only
- * where the model advertises Kleron-named levels, images only when Kiro's
- * `initialize` reports them, and Plan only when Kiro has a `plan` mode (until
- * the catalog has `loaded`, Plan stays offered). `cliCommand` is nominal: Kiro
- * has no CLI transport and never runs as a one-shot spawn.
+ * One AgentConfig per model the Kiro account advertises (`kiro:<model id>`), default first.
+ * Effort, images and Plan come from the catalog; Plan stays offered until the catalog has
+ * `loaded`. `cliCommand` is nominal: Kiro never runs as a one-shot spawn.
  */
 function buildKiroAgents(catalog: KiroCatalog, loaded = true): AgentConfig[] {
   const adapter = !loaded || kiroHasPlanMode(catalog) ? KIRO_ADAPTER : KIRO_ADAPTER_NO_PLAN
@@ -561,10 +539,9 @@ function buildKiroAgents(catalog: KiroCatalog, loaded = true): AgentConfig[] {
 }
 
 /**
- * The lazy-discovery trigger every agent picker calls when it opens: loads the
- * Antigravity and Kiro catalogs, each guarded against re-fetching what it
- * already has. Discovery stays lazy (both spawn a process); this only
- * centralizes the trigger.
+ * The lazy-discovery trigger every agent picker calls on open. Discovery stays lazy because it
+ * spawns processes; this only centralizes the trigger, and each catalog guards against re-fetching
+ * what it has.
  */
 export function ensureLazyCatalogsLoaded(): void {
   useAntigravityModels().ensureModelsLoaded()
@@ -581,16 +558,16 @@ export function agentCapability(agent: AgentConfig): CapabilityId | undefined {
  * Resolve the runtime adapter descriptor for an agent — explicit override
  * first, then by brand. Undefined for brand-less custom agents.
  */
-export function adapterOf(agent: AgentConfig): KleronAgentAdapter | undefined {
+export function adapterOf(
+  agent: Pick<AgentConfig, 'brand' | 'adapter'>
+): KleronAgentAdapter | undefined {
   return agent.adapter ?? (agent.brand ? getAdapter(agent.brand) : undefined)
 }
 
 /**
- * Whether an agent runs over the persistent stream-session pipeline (vs a
- * one-shot PTY spawn): Claude's NDJSON stream, Codex's `exec resume`
- * multi-turn when enabled, HTTP-agentic sessions (Ollama/OpenRouter/Kimi),
- * or brands with no CLI transport (Antigravity). The chat composer's check;
- * `useKickoff` keeps its own narrower gate (Claude and Antigravity only).
+ * Whether an agent runs over the stream-session pipeline rather than a one-shot PTY spawn:
+ * Claude's NDJSON stream, Codex's multi-turn resume when enabled, HTTP-agentic brands, or no-CLI
+ * brands like Antigravity. The composer's check; `useKickoff` keeps a narrower gate.
  */
 export function usesStreamSession(
   agent: AgentConfig | undefined | null,
@@ -611,39 +588,54 @@ export function usesStreamSession(
   return adapter?.capabilities.multiTurn === 'resume-exec' && !!settings.get('chat.codexMultiTurn')
 }
 
-/**
- * Resolve the CLI/session id to resume `agent` with, from a chat thread's
- * session state. `session.sessionIds` is a brand-keyed map (see the
- * `ChatSession.sessionIds` doc in chat.ts); prefer it so a brand switch
- * mid-conversation resumes its own session rather than inheriting whichever
- * brand most recently overwrote the legacy single "last-run" slot
- * (`claudeSessionId`/`agentId`). Falls back to that legacy slot for threads
- * that predate the brand-keyed map.
- *
- * Shared by Chat.vue's `streamSessionKickoff` and useKickoff.ts's `kickoff()`
- * so both stream-start paths resume identically — do not reintroduce a
- * second, divergent copy of this check.
- */
-export function resumeSessionFor(
-  session: { claudeSessionId?: string; agentId?: string; sessionIds?: Record<string, string> },
-  agent: Pick<AgentConfig, 'id' | 'brand'>
-): string | undefined {
-  const brandSessionId = agent.brand ? session.sessionIds?.[agent.brand] : undefined
-  if (brandSessionId) {
-    const brandAgentId = session.sessionIds?.[`${agent.brand}AgentId`]
-    // Require an explicit agent-id match before resuming this brand's slot —
-    // a missing marker means "unknown", not "safe to assume it matches".
-    // Falls through to the legacy single-slot check below, same as an
-    // explicit mismatch always did.
-    if (brandAgentId === agent.id) return brandSessionId
-  }
-  return session.agentId === agent.id ? session.claudeSessionId : undefined
+export interface ResumeSessionResolution {
+  sessionId: string
+  /** True when reusing the brand's session after switching to another model on the same brand (AH5). */
+  nativeModelSwitch: boolean
 }
 
 /**
- * `sessionIds` key marking a brand's slot as someone else's session to fork
- * rather than continue (Continue in chat, spec-familiar Q6). Cleared once the
- * forked session reports its own id.
+ * Resolves the session id to resume `agent` with, preferring the brand-keyed `sessionIds` map (see
+ * `ChatSession.sessionIds`) so a brand switch resumes its own session. The legacy single slot is a
+ * fallback for older threads. Both stream-start paths share this; don't copy it.
+ * A session from another model of the same brand is reused only when the adapter advertises
+ * `resumeAcrossModels`; `nativeModelSwitch: true` then tells the caller to switch model in place.
+ */
+export function resumeSessionFor(
+  session: { claudeSessionId?: string; agentId?: string; sessionIds?: Record<string, string> },
+  agent: Pick<AgentConfig, 'id' | 'brand' | 'adapter'>
+): ResumeSessionResolution | undefined {
+  const brandSessionId = agent.brand ? session.sessionIds?.[agent.brand] : undefined
+  if (brandSessionId) {
+    const brandAgentId = session.sessionIds?.[`${agent.brand}AgentId`]
+    if (brandAgentId === agent.id) {
+      return { sessionId: brandSessionId, nativeModelSwitch: false }
+    }
+    // Preserve exact legacy single-slot match when the per-brand agent marker is absent.
+    if (!brandAgentId && session.agentId === agent.id && session.claudeSessionId) {
+      return { sessionId: session.claudeSessionId, nativeModelSwitch: false }
+    }
+    if (adapterOf(agent)?.capabilities.resumeAcrossModels === true) {
+      return { sessionId: brandSessionId, nativeModelSwitch: true }
+    }
+  }
+  if (session.agentId === agent.id && session.claudeSessionId) {
+    return { sessionId: session.claudeSessionId, nativeModelSwitch: false }
+  }
+  return undefined
+}
+
+/**
+ * `sessionIds` key recording the newest persisted message id already present in
+ * `brand`'s native session (spec-mid-chat-agent-handoff AH4, §3.2).
+ */
+export function syncedMsgKey(brand: string): string {
+  return `${brand}SyncedMsgId`
+}
+
+/**
+ * `sessionIds` key marking a brand's slot as someone else's session to fork rather than continue
+ * (Continue in chat). Cleared once the forked session reports its own id.
  */
 export function forkMarkerKey(brand: string): string {
   return `${brand}Fork`
@@ -680,15 +672,10 @@ function capitalize(word: string): string {
 }
 
 /**
- * Display name of a model id or alias, or undefined when nothing is known (callers
- * then show the raw id, never a brand name). Pure: pass `useAgentConfig().agents`.
- *
- * Order: exact catalogue match on `agent.model` (the same brand wins a tie), then the
- * id without a `[1m]` suffix and without a trailing `-YYYYMMDD`, then a bare Claude
- * alias (`sonnet` -> "Sonnet"), then a `claude-<family>-<n>-<m>` id the catalogue
- * lags behind (`claude-haiku-5-5` -> "Haiku 5.5", and the older
- * `claude-3-5-sonnet` -> "Sonnet 3.5"). A leading `<brand>:` (delegate ids) is
- * dropped and decides the brand, overriding the `brand` argument.
+ * Display name for a model id or alias, or undefined when unknown (callers then show the raw id).
+ * Tries the exact catalogue match first, then the id without `[1m]` or `-YYYYMMDD`, then bare
+ * Claude aliases and `claude-<family>-<n>-<m>` ids the catalogue lags behind. A leading `<brand>:`
+ * sets the brand.
  */
 export function agentModelLabel(
   model: string | null | undefined,
@@ -800,10 +787,9 @@ export function useAgentConfig() {
     const found = agents.value.find((a) => a.id === id)
     if (found) return found
 
-    // If an Antigravity agent was requested but dynamic discovery hasn't completed yet
-    // (or models.value is still empty), synthesize a provisional agent rather than
-    // returning undefined. This prevents chatStore reload / watcher from clobbering
-    // the user's Antigravity selection to a fallback CLI agent.
+    // If an Antigravity agent is requested before discovery finishes (or the list is still empty),
+    // synthesize a provisional agent instead of returning undefined. Otherwise a chatStore reload
+    // or watcher would clobber the user's Antigravity selection with a fallback CLI agent.
     if (id.startsWith(ANTIGRAVITY_AGENT_PREFIX)) {
       const modelKey = id.slice(ANTIGRAVITY_AGENT_PREFIX.length)
       return buildAntigravityAgents(
@@ -812,10 +798,9 @@ export function useAgentConfig() {
       )[0]
     }
 
-    // Same provisional synthesis for a restored Muse selection the loaded
-    // catalog (or the static fallback) doesn't list: the agent id is the
-    // model id, and the ACP session falls back to Muse's default model
-    // when it no longer offers it (chat's forgiving behavior, unchanged).
+    // Same provisional synthesis for a restored Muse selection the loaded catalog (or static
+    // fallback) doesn't list. The agent id is the model id; the ACP session falls back to Muse's
+    // default model if it no longer offers it.
     if (id.startsWith('muse-')) {
       return buildMuseAgents([{ key: id, displayName: id }])[0]
     }

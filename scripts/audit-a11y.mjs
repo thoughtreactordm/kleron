@@ -1,25 +1,8 @@
 #!/usr/bin/env node
 /* eslint-disable @typescript-eslint/explicit-function-return-type -- plain JS script, no type annotations */
-// Runtime accessibility audit (WS49-6, spec-codebase-hardening D8).
-//
-// Builds the app, launches it under Playwright's `_electron` with an isolated
-// profile and a scratch project seeded from this repo's own board and wiki,
-// walks the surfaces below and runs axe-core with the WCAG 2.2 AA rule tags on
-// each. Exits 1 when any surface has a critical or serious violation, or when
-// reaching one raises the app's "Unexpected error" toast.
-//
-//   npm run audit:a11y                    build, then audit every surface
-//   npm run audit:a11y -- --no-build      reuse the last build
-//   npm run audit:a11y -- --only=kanban,settings
-//   npm run audit:a11y -- --json=a11y.json   full axe results per surface
-//   npm run audit:a11y -- --screenshots=dir  a PNG of each surface as scanned
-//   npm run audit:a11y -- --verbose       list nodes for moderate/minor too
-//   npm run audit:a11y -- --headed        on Linux, use your display instead of Xvfb
-//
-// Nothing touches your own profile, projects or `out/`: the build goes to
-// node_modules/.cache/kleron-a11y and the profile to a temp dir (HOME and
-// XDG_CONFIG_HOME both point into it). On Linux it runs under `xvfb-run` when
-// that is installed, so no window opens on your desktop.
+// Accessibility audit: builds the app, drives each surface under Playwright's `_electron` in a
+// temp profile, and runs axe-core on the WCAG 2.2 AA tags. Exits 1 on a critical or serious
+// violation or an 'Unexpected error' toast. Your own profile and out/ are never touched.
 import { spawn, spawnSync, execFileSync } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -40,8 +23,6 @@ const args = new Map(
     return [key, value ?? true]
   })
 )
-
-// ── Setup ───────────────────────────────────────────────────────────────────
 
 const buildDir = join(repo, 'node_modules', '.cache', 'kleron-a11y', 'build')
 
@@ -107,8 +88,6 @@ function sandbox() {
   return { root, config, home, project }
 }
 
-// ── Renderer helpers (run in the page) ──────────────────────────────────────
-
 /** Call `fn(stores)` in the renderer, with Pinia stores looked up by id. */
 function inStores(page, fn, arg) {
   return page.evaluate(
@@ -142,8 +121,6 @@ async function axe(page, include) {
     { tags: TAGS, include }
   )
 }
-
-// ── Surfaces ────────────────────────────────────────────────────────────────
 
 /**
  * Each surface puts the app in a state, then names what axe scans (the whole
@@ -285,8 +262,6 @@ const SURFACES = [
   }
 ]
 
-// ── Run ─────────────────────────────────────────────────────────────────────
-
 function summarize(violations) {
   const counts = { critical: 0, serious: 0, moderate: 0, minor: 0 }
   for (const v of violations) counts[v.impact] = (counts[v.impact] ?? 0) + 1
@@ -397,8 +372,6 @@ async function main() {
   )
   process.exit(failed ? 1 : 0)
 }
-
-// ── Entry: re-run under Xvfb on Linux, else audit ────────────────────────────────────────────────────────────────────
 
 if (
   process.platform === 'linux' &&

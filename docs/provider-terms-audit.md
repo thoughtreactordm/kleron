@@ -283,7 +283,7 @@ Kleron never runs `agy -p` *(2026-11-27: the earlier `agy -p /usage` and `agy -p
 
 ### P1 — Usage readers
 
-5. **Drop the Anthropic OAuth usage HTTP call.** *(Done in WS40-13: Kleron runs Claude Code's own `claude -p /usage`, a local command that starts no turn, and `claude auth status`. It never reads the login or calls Anthropic itself.)* No compliant substitute exists for the subscription-window data, so the honest options are to remove the panel's Claude windows, or keep only what local files legitimately provide. A convenience HUD is not worth a clause that says "may not collect […] session tokens".
+5. **Drop the Anthropic OAuth usage HTTP call.** *(Done in WS40-13: Kleron runs Claude Code's own `claude -p /usage`, a local command that starts no turn, and `claude auth status`. It never reads the login or calls Anthropic itself. To spot an out-of-date plan name it also opens Claude Code's `.claude.json` and uses only the plan fields and organization id in its account profile. It never opens `.credentials.json`.)* No compliant substitute exists for the subscription-window data, so the honest options are to remove the panel's Claude windows, or keep only what local files legitimately provide. A convenience HUD is not worth a clause that says "may not collect […] session tokens".
 6. **Drop the `chatgpt.com/backend-api/wham/usage` call and keep Source B.** *(Done in WS40-13: sign-in comes from `codex login status`, windows from the session logs.)* The local `rollout-*.jsonl` scan already provides rate-limit and token telemetry with no OpenAI endpoint and no token read. Deleting Source A costs little and removes the clearest "programmatically extract data" exposure in the codebase.
 
 ### P2 — Housekeeping

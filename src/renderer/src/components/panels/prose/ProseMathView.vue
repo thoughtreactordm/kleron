@@ -61,10 +61,9 @@ import katex from 'katex'
 import 'katex/dist/katex.min.css'
 
 /**
- * `mathInline` / `mathBlock` (WS27-17): KaTeX output, with the TeX in a
- * popover. The node stores the source verbatim; block math keeps the newlines
- * just inside its `$$`, so the editor shows it trimmed and writes it back
- * wrapped the way it was.
+ * `mathInline` / `mathBlock`: KaTeX output, with the TeX in a popover. The node stores the source
+ * verbatim; block math keeps the newlines just inside its `$$`, so the editor shows it trimmed and
+ * writes it back wrapped the way it was.
  */
 const props = defineProps(nodeViewProps)
 

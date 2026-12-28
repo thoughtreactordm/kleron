@@ -287,9 +287,9 @@ export class SquadAskFlow {
   }
 
   /**
-   * Act on multiple asks sequentially, avoiding parallel `git push origin --delete` lock races.
-   * Emits one `onChange()` at the end. Failed asks remain open with their error message recorded,
-   * and later asks still execute.
+   * Acts on asks one at a time, so parallel `git push origin --delete` calls don't race on locks.
+   * Emits one `onChange()` at the end. A failed ask stays open with its error recorded, and later
+   * asks still run.
    */
   async actMany(ids: readonly string[], action: AskAction): Promise<SquadAskBulkResult> {
     const succeeded: string[] = []

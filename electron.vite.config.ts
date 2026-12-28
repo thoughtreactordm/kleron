@@ -12,10 +12,9 @@ import { bundleReport } from './scripts/viteBundleReport'
 import { iconSubset } from './scripts/viteIconSubset'
 
 export default defineConfig(({ mode }) => {
-  // `electron-vite dev` resolves mode 'development'; `electron-vite build`
-  // resolves 'production'. electron-builder.yml also excludes `**/*.map`, and
-  // skipping production maps here keeps Vite builds faster and avoids writing
-  // unused ~2.7 MB maps to `out/`.
+  // Sourcemaps are on outside production (`electron-vite dev` resolves 'development').
+  // electron-builder.yml already excludes map files, and skipping them here keeps Vite builds
+  // faster and avoids writing unused ~2.7 MB maps to `out/`.
   const sourcemap = mode !== 'production'
 
   // Pin syntax targets to the Electron we ship (45 → Node 24 / Chrome 156)
@@ -28,10 +27,9 @@ export default defineConfig(({ mode }) => {
     main: {
       build: {
         target: nodeTarget,
-        // Main runs with `process.setSourceMapsEnabled(true)` (mainDiagnostics)
-        // unconditionally — with no map file (and no `sourceMappingURL` comment,
-        // which `sourcemap: false` also drops) that call is a harmless no-op in
-        // production, and it still gives readable stack traces in dev.
+        // Main always runs `process.setSourceMapsEnabled(true)` (mainDiagnostics). With no map file and no
+        // `sourceMappingURL` comment (`sourcemap: false` drops both) that is a no-op in production, and
+        // dev still gets readable stack traces.
         sourcemap,
         rolldownOptions: {
           external: ['node-pty', 'better-sqlite3']

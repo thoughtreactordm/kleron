@@ -1,16 +1,14 @@
 /**
- * The sign-in the user configured for `agy acp` (`antigravity.apiAuth` + the
- * `antigravity.geminiApiKey` secret). Chat and delegates run on any configured
- * sign-in (Google subscription, Gemini API key, or Vertex); Familiars stay on
- * a key or Vertex because unattended work isn't allowed on a Google
- * subscription (WS40-10).
+ * The sign-in the user configured for `agy acp` (`antigravity.apiAuth` and the
+ * `antigravity.geminiApiKey` secret). Chat and delegates run on any configured sign-in; Familiars
+ * stay on a key or Vertex because unattended work isn't allowed on a Google subscription.
  */
 import { resolveExecutable } from '../../platform/executable'
 import { settingsService } from '../../services/SettingsService'
 import { getSecretsService } from '../../services/secretsHost'
 import { AGY_COMMAND, type AgyApiSignIn, type AgySignIn } from './agyAcp'
 
-/** The `antigravity.enabled` opt-in (WS40-2); unreadable settings count as off. */
+/** The `antigravity.enabled` opt-in; unreadable settings count as off. */
 export function readAntigravityEnabled(): boolean {
   try {
     return settingsService.get('antigravity.enabled') === true
@@ -50,11 +48,10 @@ export function agyApiSignIn(): AgyApiSignIn | null {
 }
 
 /**
- * The sign-in Antigravity delegates run on: any configured sign-in (Google
- * subscription, Gemini API key, or Vertex), only while `antigravity.enabled`
- * is on. Off means no Antigravity through agy anywhere, so delegates are
- * refused and drop out of the roster like chat does. Returns null when
- * `api-key` is selected with no key saved yet.
+ * The sign-in Antigravity delegates run on: any configured sign-in, only while
+ * `antigravity.enabled` is on. Off means no Antigravity through agy anywhere, so delegates are
+ * refused and drop out of the roster like chat. Returns null when `api-key` is selected with no
+ * key saved yet.
  */
 export function agyDelegateSignIn(): AgySignIn | null {
   if (!readAntigravityEnabled()) return null

@@ -1,16 +1,6 @@
-// =============================================================================
-// screenshotEncoding — bring a raw PNG under a model-turn budget (WS14-9/WS18-3).
-// =============================================================================
-// Factored out of artifactScreenshot so the preview-readback screenshot tool
-// (WS18-3) reuses the *exact* transport the artifact self-review loop already
-// proved: downscale to a width cap, trade PNG for JPEG, downscale harder — in
-// escalating steps until the encoded image fits a model turn — then drop a
-// temp-file copy so a vision-less model (or the user) can still reach it.
-//
-// This is the "transport, not capture" the WS18-3 card calls out: capturing the
-// pixels differs between an artifact WebContentsView and a live dev-server
-// preview, but the budget/encode/write path must not be duplicated.
-// =============================================================================
+// Brings a raw PNG under a model-turn budget, shared by the artifact and live-preview screenshot
+// tools so both use one transport. Steps: downscale to a width cap, trade PNG for JPEG, then
+// downscale and compress harder, then drop a temp-file copy.
 
 import { app, nativeImage } from 'electron'
 import { mkdir, writeFile } from 'node:fs/promises'
@@ -43,11 +33,9 @@ const JPEG_LADDER: ReadonlyArray<{ width: number; quality: number }> = [
 ]
 
 /**
- * Bring `pngBase64` under `MAX_IMAGE_BYTES` in escalating steps: downscale to
- * the width cap, then trade PNG for JPEG, then downscale and compress harder.
- * A screenshot that blows a model's turn budget is worse than a slightly soft
- * one. Throws if even the last step is over budget (a very tall page) rather
- * than hand back an image the turn can't carry.
+ * Brings pngBase64 under MAX_IMAGE_BYTES in escalating steps: width cap, then JPEG, then harder
+ * downscale and compression. Throws if the last step is still over budget, such as a very tall
+ * page, rather than return an image a turn cannot carry.
  */
 export function encodeScreenshotWithinBudget(pngBase64: string): EncodedScreenshot {
   const decoded = nativeImage.createFromBuffer(Buffer.from(pngBase64, 'base64'))

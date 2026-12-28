@@ -24,7 +24,7 @@
       <div class="pointer-events-auto"><EditorLspStatus :language-id="languageId" /></div>
     </div>
 
-    <!-- Selection actions — follow the end of the selection, as they always have -->
+    <!-- Selection actions follow the end of the selection. -->
     <div
       v-if="overlayStyle"
       class="absolute z-10 flex items-center gap-px"
@@ -93,12 +93,9 @@ const props = defineProps<{
 }>()
 
 /**
- * The *LSP* language id for this file — the id the client attaches under and
- * that `statusFor` is keyed by, resolved exactly as `createEditor` does. This is
- * deliberately `lspLanguageIdFromPath`, not the highlighting `languageIdFromPath`:
- * an unknown extension like `.tcplsp` has no grammar (that id collapses to
- * `plaintext`) yet still has a language server, and the status pill must key off
- * the same id the server attached under or it can never match.
+ * The LSP id `statusFor` is keyed by, from `lspLanguageIdFromPath`, not the highlighting
+ * `languageIdFromPath`: an unknown extension like `.tcplsp` has no grammar but still has a
+ * language server, so the pill must match the id the server attached under.
  */
 const languageId = computed(() => lspLanguageIdFromPath(props.tab.filepath))
 
@@ -125,25 +122,21 @@ function focusEditor(): void {
   editorHandle?.view.focus()
 }
 
-// Plain `let`, not a ref: the handle owns an EditorView, and a Vue proxy over a
-// CodeMirror view is both pointless (nothing in the template reads it) and a
-// hazard (deep reactivity over an editor's internal graph is what hung tab
-// close under the previous engine). Nothing outside this component needs it either — the
+// Plain `let`, not a ref: the handle owns an EditorView, and deep Vue reactivity over an editor's
+// internal graph hung tab close in the previous engine. Nothing in the template reads it, and the
 // store gets the raw view via `registerEditor`.
 let editorHandle: EditorHandle | null = null
 
 let autoSaveTimer: ReturnType<typeof setTimeout> | null = null
 let destroyed = false
 
-// A single in-flight save promise per tab. Concurrent triggers (Ctrl+S while an
-// autosave is mid-write) coalesce onto it instead of racing through boolean
-// flags, which is what previously left the dirty flag wedged.
+// A single in-flight save promise per tab. Concurrent triggers (Ctrl+S mid-autosave) coalesce onto
+// it instead of racing through boolean flags, the pattern that left the dirty flag wedged.
 let saveInFlight: Promise<void> | null = null
 
-// One format pass at a time — two in flight would race to apply results computed
-// from different documents. A request that arrives mid-pass is queued instead of
-// dropped, so the edit that triggered it still gets formatted; `queuedResave`
-// carries whether any of the coalesced requests wanted the result written back.
+// One format pass at a time, since two in flight would apply results computed from different
+// documents. A request mid-pass is queued, not dropped, and `queuedResave` records whether any
+// coalesced request wanted the result written back.
 let formatInFlight = false
 let queuedResave: boolean | null = null
 
@@ -152,12 +145,9 @@ let queuedResave: boolean | null = null
 let applyingFormat = false
 
 /**
- * CodeMirror language id → the id Prettier/Biome key their parsers off.
- *
- * The store's `tab.language` cannot stand in for this: `languageFromExt` reports
- * `.vue` as `html` and `.tsx` as `typescript` — right for the formatter, wrong
- * for the grammar — so the two consumers need separate lookups. Ids absent from
- * this table are already what the formatter expects.
+ * CodeMirror language id to the id Prettier/Biome key their parsers off. `tab.language` can't
+ * stand in: `languageFromExt` maps `.vue` to `html` and `.tsx` to `typescript`, right for the
+ * formatter but wrong for the grammar. Ids absent from this table already match.
  */
 const FORMATTER_LANGUAGES: Partial<Record<LanguageId, string>> = {
   tsx: 'typescript',
@@ -170,13 +160,10 @@ function formatterLanguage(): string {
   return FORMATTER_LANGUAGES[id] ?? id
 }
 
-// ── Save ────────────────────────────────────────────────────────────────────
-
 /**
- * Persist the tab to disk. The CodeMirror document — not the Pinia store — is
- * the source of truth; we read it at write time so whatever is on screen is
- * exactly what lands on disk. Concurrent calls coalesce onto a single in-flight
- * promise.
+ * Persist the tab to disk. The CodeMirror document, not the Pinia store, is the source of truth,
+ * read at write time so what is on screen is what lands on disk. Concurrent calls coalesce onto a
+ * single in-flight promise.
  */
 function saveTab(): Promise<void> {
   if (saveInFlight) return saveInFlight
@@ -187,13 +174,9 @@ function saveTab(): Promise<void> {
 }
 
 /**
- * Write first, format second.
- *
- * The old save path awaited the formatter *before* touching disk, so Ctrl+S on
- * a large file left the dirty dot lit and the UI unresponsive for as long as
- * Prettier took. Here the bytes on screen hit disk immediately and the tab goes
- * clean; formatting runs detached and re-saves silently if it changed anything.
- * The user's feedback loop is one `fsWriteFile` regardless of file size.
+ * Write first, format second: the bytes on screen hit disk at once and the tab goes clean.
+ * Formatting runs detached and re-saves silently if it changed anything, so Ctrl+S on a large file
+ * never blocks on Prettier.
  */
 async function doSave(): Promise<void> {
   const handle = editorHandle
@@ -239,12 +222,9 @@ async function writeToDisk(content: string): Promise<boolean> {
 }
 
 /**
- * Format the buffer and apply the result as an ordinary (undoable) changeset.
- * `resave` writes the formatted text back silently — the save path sets it, the
- * format-on-paste path does not.
- *
- * If the user typed while the formatter was running, their text wins and the
- * result is dropped; re-applying it would silently revert those keystrokes.
+ * Format the buffer and apply the result as an undoable changeset. `resave` writes it back
+ * silently: the save path sets it, format-on-paste does not. If the user typed during the format,
+ * their text wins and the result is dropped, since re-applying would revert those keystrokes.
  */
 async function runFormatPass(resave: boolean): Promise<void> {
   if (!editorHandle) return
@@ -281,18 +261,9 @@ async function runFormatPass(resave: boolean): Promise<void> {
 }
 
 /**
- * Replace the document with `formatted`, keeping the caret on the same
- * line/column and the viewport where it was. A whole-document changeset would
- * otherwise collapse the selection to the start and jump the scroller to the
- * top.
- *
- * The viewport is preserved with `view.scrollSnapshot()` rather than by poking
- * `scrollDOM.scrollTop` after dispatch. CM6 renders only the visible viewport
- * and estimates the rest; a whole-document replace momentarily shrinks
- * `scrollHeight` to the freshly-rendered top chunk, so a direct `scrollTop =`
- * assignment clamps silently to that shrunken max and the caret's target never
- * sticks. The snapshot effect is applied inside CM's own measure cycle, after
- * heights are re-estimated, so it is immune to that clamp.
+ * Replace the document with `formatted` as one changeset, keeping the caret's line and column. The
+ * viewport comes from `view.scrollSnapshot()`, not `scrollTop`: a whole-document replace shrinks
+ * `scrollHeight`, and a direct assignment clamps to that shrunken max.
  */
 function applyFormatted(view: EditorView, formatted: string): void {
   const head = view.state.selection.main.head
@@ -325,8 +296,6 @@ function scheduleAutoSave(): void {
     void saveTab()
   }, settingsStore.get('editor.autoSaveDelay'))
 }
-
-// ── Selection: drag handle + pin-to-chat ───────────────────────────────────
 
 const overlayStyle = ref<{ top: string; left: string } | null>(null)
 
@@ -421,8 +390,6 @@ function pinSelectionToChat(): void {
   contextCardsStore.add(buildSelectionCard(sel, true))
 }
 
-// ── Lifecycle ────────────────────────────────────────────────────────────────
-
 onMounted(() => {
   const container = containerRef.value
   if (!container) return
@@ -451,11 +418,9 @@ onMounted(() => {
         notify: (message) =>
           toast.add({ title: message, icon: 'i-tabler-info-circle', color: 'neutral' })
       }),
-      // Satisfies the registry's `editor.formatDocument`, which owns the
-      // keybinding and palette entry but not the formatting itself. Resaving
-      // matches the format-on-save path: the buffer on disk stays the buffer on
-      // screen. Views without this facet (diff panes) report the command as
-      // unhandled.
+      // Satisfies the registry's `editor.formatDocument`, which owns the keybinding and palette
+      // entry but not the formatting. It resaves, matching format-on-save. Views without this
+      // facet, such as diff panes, report the command as unhandled.
       formatDocumentHandler.of(() => {
         void runFormatPass(true)
       }),

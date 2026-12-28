@@ -94,7 +94,6 @@ describe('RecordingInsightsCollector', () => {
       1100
     )
 
-    // Console error
     collector.ingest(
       {
         kind: 'event',
@@ -111,7 +110,6 @@ describe('RecordingInsightsCollector', () => {
       1250
     )
 
-    // Uncaught exception
     collector.ingest(
       {
         kind: 'event',
@@ -196,7 +194,6 @@ describe('RecordingInsightsCollector', () => {
       }
     ])
 
-    // Finalizing with a shorter duration clamps timestamps into [0, durationMs]
     expect(collector.finalize(700)[3].timestampMs).toBe(700)
   })
 })
@@ -305,7 +302,6 @@ describe('MicroRecordingController', () => {
       )
     ).toBe(true)
     expect(clip!.frames.length).toBeGreaterThanOrEqual(4)
-    // Width should be scaled down to max 1280px
     expect(clip!.frames[0].width).toBe(1280)
     expect(clip!.frames[0].thumbDataUri.startsWith('data:image/jpeg;base64,')).toBe(true)
     expect(clip!.correlatedEvents).toEqual([
@@ -315,7 +311,6 @@ describe('MicroRecordingController', () => {
     const fullFrame = controller.getFrame(clip!.recordingId, 1)
     expect(fullFrame.dataUri.startsWith('data:image/jpeg;base64,')).toBe(true)
 
-    // Commit only frame 0 and frame 2
     const committed = await controller.commitRecording({
       recordingId: clip!.recordingId,
       keyframes: [
@@ -333,23 +328,19 @@ describe('MicroRecordingController', () => {
     const bytes = await readFile(committed.item.annotatedFrames[0].imagePath)
     expect(bytes.toString('utf8')).toContain('jpg:f1:1280x720')
 
-    // Pending buffer is freed immediately after commit
     expect(() => controller.getFrame(clip!.recordingId, 0)).toThrow()
 
-    // Can read committed frame back as data URI
     const readBack = await controller.readCommittedFrameDataUri(
       clip!.recordingId,
       committed.item.annotatedFrames[0].imagePath
     )
     expect(readBack?.startsWith('data:image/jpeg;base64,')).toBe(true)
 
-    // Rejects path traversal / foreign paths
     await expect(
       controller.readCommittedFrameDataUri(clip!.recordingId, '/etc/passwd.jpg')
     ).rejects.toThrow()
     await expect(controller.cleanupRecording('../escape')).rejects.toThrow()
 
-    // Cleanup removes temp directory
     await controller.cleanupRecording(clip!.recordingId)
     await expect(stat(join(tempDir, clip!.recordingId))).rejects.toThrow()
   })
@@ -384,7 +375,6 @@ describe('MicroRecordingController', () => {
       height: 100
     })
 
-    // Advance past 3s cap
     fakeTime += 3050
     await vi.advanceTimersByTimeAsync(150)
 
@@ -410,7 +400,6 @@ describe('MicroRecordingController', () => {
       )
     ).toBe(true)
 
-    // Re-applies cursor tracker + region outline after navigation during an active clip
     commands.length = 0
     await controller.startRecording('sess-1', {
       scope: 'region',
@@ -547,7 +536,6 @@ describe('MicroRecordingController', () => {
     const sheetB64 = Buffer.from('FAKE_JPEG_SHEET').toString('base64')
     const sheetDataUri = `data:image/jpeg;base64,${sheetB64}`
 
-    // Rejects invalid MIME
     const clipBad = await startAndStop()
     await expect(
       controller.commitRecording({
@@ -588,7 +576,6 @@ describe('MicroRecordingController', () => {
     await controller.cleanupRecording(clipOnly.recordingId)
     await expect(stat(join(tempDir, clipOnly.recordingId))).rejects.toThrow()
 
-    // Contact sheet + 1 pinned close-up frame
     const clipBoth = await startAndStop()
     const committedBoth = await controller.commitRecording({
       recordingId: clipBoth.recordingId,

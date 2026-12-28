@@ -25,8 +25,8 @@
 
 <script setup lang="ts">
 /**
- * Clear-history confirm (D13). Opened through `useOverlay` (see
- * `useClearRunHistory`) so the palette command works without the Agents panel.
+ * Clear-history confirm, opened through `useOverlay` (see `useClearRunHistory`) so the palette
+ * command works without the Agents panel.
  */
 defineProps<{
   count: number

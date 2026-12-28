@@ -111,7 +111,6 @@ describe('SquadJobLine metadata strip, steps timeline, and live activity (WS54-6
     }))
     await settle(4)
 
-    // Metadata strip preserves branch, PR link, model header, and Open job chat
     expect(document.body.textContent).toContain('In review')
     expect(document.body.textContent).toContain('ws54/polish-feed')
     expect(document.body.textContent).toContain('Claude Sonnet 5.5')
@@ -121,7 +120,6 @@ describe('SquadJobLine metadata strip, steps timeline, and live activity (WS54-6
     )
     expect(prLink).not.toBeNull()
 
-    // Expandable "2 steps" toggle starts collapsed
     const stepsBtn = Array.from(document.querySelectorAll('button')).find((b) =>
       b.textContent?.includes('2 steps')
     )!
@@ -129,7 +127,6 @@ describe('SquadJobLine metadata strip, steps timeline, and live activity (WS54-6
     expect(stepsBtn.getAttribute('aria-expanded')).toBe('false')
     expect(document.body.textContent).not.toContain('Started in worktree ws54/polish-feed')
 
-    // Clicking expands the chronological steps timeline
     stepsBtn.click()
     await settle(2)
     expect(stepsBtn.getAttribute('aria-expanded')).toBe('true')
@@ -195,7 +192,6 @@ describe('SquadJobLine metadata strip, steps timeline, and live activity (WS54-6
     }))
     await settle(4)
 
-    // Emit live agent:tool-use event on the running job's chatId
     for (const listener of parserListeners) {
       listener({
         type: 'agent:tool-use',
@@ -220,7 +216,6 @@ describe('SquadJobLine metadata strip, steps timeline, and live activity (WS54-6
     expect(document.body.textContent).not.toContain('Reading squadFeed.ts')
     expect(document.body.textContent).toContain('Running tests')
 
-    // Once the job finishes, the ephemeral one-liner disappears
     activeLine.value = { ...activeLine.value, event: 'done' }
     await settle(3)
     expect(document.body.textContent).not.toContain('Running tests')
@@ -272,7 +267,6 @@ describe('SquadJobLine metadata strip, steps timeline, and live activity (WS54-6
     }))
     await settle(4)
 
-    // Conversational prose leads at AgentMessage rhythm (text-base, chat-markdown), without card framing
     const prose = document.querySelector<HTMLElement>('[data-testid="squad-job-prose"]')
     expect(prose).not.toBeNull()
     expect(prose!.className).toContain('chat-markdown')
@@ -280,7 +274,6 @@ describe('SquadJobLine metadata strip, steps timeline, and live activity (WS54-6
     expect(prose!.textContent).toContain('Rewrote the Squad prompt rules')
     expect(document.querySelector('[data-testid="squad-job-headline"]')).toBeNull()
 
-    // Receipt line sits underneath as a single muted, borderless inline strip
     const receipt = document.querySelector<HTMLElement>('[data-testid="squad-job-receipt"]')
     expect(receipt).not.toBeNull()
     expect(receipt!.className).toContain('text-xs')
@@ -290,10 +283,8 @@ describe('SquadJobLine metadata strip, steps timeline, and live activity (WS54-6
     expect(receipt!.textContent).toContain('2 steps')
     expect(receipt!.textContent).toContain('Open job chat')
 
-    // Space chip renders borderless (plain) inside the receipt line
     expect(receipt!.querySelector('.border')).toBeNull()
 
-    // PR link stays primary & clickable
     const prLink = receipt!.querySelector<HTMLAnchorElement>(
       'a[href="https://github.com/org/repo/pull/88"]'
     )
@@ -364,7 +355,6 @@ describe('SquadJobLine metadata strip, steps timeline, and live activity (WS54-6
     expect(started!.className).toContain('text-muted')
     expect(document.querySelector('[data-testid="squad-live-pulse"]')).not.toBeNull()
 
-    // Once done with conversational prose, started + pulse disappear and prose takes over
     activeLine.value = {
       ...activeLine.value,
       event: 'done',

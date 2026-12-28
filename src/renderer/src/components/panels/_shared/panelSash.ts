@@ -1,18 +1,8 @@
 /**
- * Shared class builder for in-panel resize sashes (Browser docked Insights,
- * Kanban card splits) styled in `main.css` (`.kleron-sash`) to mirror Kleron's
- * Dockview panel sashes in `PanelHost.vue` across flush and spaced modes.
- *
- * `orientation` matches `USplitter`:
- * - `'vertical'` stacks panes top/bottom (horizontal divider bar, `ns-resize`)
- * - `'horizontal'` stacks panes left/right (vertical divider bar, `ew-resize`)
- *
- * `mode`:
- * - `'seam'` (default): 1px layout footprint for pure-DOM `USplitter` handles
- *   where Reka's `hitAreaMargins` provides the wider pointer grab area.
- * - `'native-view'`: 4px transparent strip (matching Dockview `.dv-sash`) so an
- *   adjacent OS-level `WebContentsView` cannot steal pointer events or clip the
- *   4px hover bar.
+ * Class builder for in-panel sashes, styled by `.kleron-sash` in `main.css`. `seam` (default) is a
+ * 1px footprint for USplitter handles that rely on Reka's hitAreaMargins. `native-view` is a 4px
+ * transparent strip so an adjacent OS-level WebContentsView cannot steal pointer events or clip
+ * the hover bar.
  */
 export type PanelSashOrientation = 'horizontal' | 'vertical'
 

@@ -41,7 +41,6 @@
       </template>
     </div>
 
-    <!-- Multiple choice -->
     <div
       v-else-if="seg.kind === 'choice'"
       :data-chat-seg="idx"
@@ -66,7 +65,7 @@
           size="sm"
           :variant="seg.part.selectedKey === choice.key ? 'solid' : 'soft'"
           color="primary"
-          class="mt-px shrink-0 font-mono"
+          class="mt-px shrink-0 tabular-nums"
         />
         <span class="flex-1 text-sm leading-relaxed text-default">{{ choice.text }}</span>
         <UIcon
@@ -77,7 +76,6 @@
       </button>
     </div>
 
-    <!-- Binary choice (Yes / No) -->
     <div
       v-else-if="seg.kind === 'binary-choice'"
       :data-chat-seg="idx"
@@ -113,7 +111,6 @@
       </button>
     </div>
 
-    <!-- Plan card -->
     <ChatPlanCard
       v-else-if="seg.kind === 'plan'"
       :data-chat-seg="idx"
@@ -131,7 +128,6 @@
       @open-markdown="emit('openPlanMarkdown', seg.part)"
     />
 
-    <!-- Agent error -->
     <div
       v-else-if="seg.kind === 'error'"
       :data-chat-seg="idx"
@@ -158,7 +154,6 @@
       </div>
     </div>
 
-    <!-- End-of-turn net/summary diff card -->
     <ChatDiffCard
       v-else-if="seg.kind === 'diff'"
       :data-chat-seg="idx"
@@ -171,7 +166,6 @@
       :base-missing="seg.part.baseMissing"
     />
 
-    <!-- Mid-stream per-edit slice (WS10-7) -->
     <ChatDiffCard
       v-else-if="seg.kind === 'diff-slice'"
       :data-chat-seg="idx"
@@ -182,7 +176,15 @@
       :rejection-reason="seg.rejectionReason"
     />
 
-    <!-- Inline artifact reference (WS14-7) -->
+    <CompactionDividerRow
+      v-else-if="seg.kind === 'compaction'"
+      :data-chat-seg="idx"
+      class="chat-entrance"
+      in-reply
+      :part="seg.part"
+      :message-id="messageId!"
+    />
+
     <ChatArtifactCard
       v-else-if="seg.kind === 'artifact'"
       :data-chat-seg="idx"
@@ -193,7 +195,6 @@
       :version="seg.part.version"
     />
 
-    <!-- Inline preview screenshot (WS18-3) — visible proof of the agent's capture -->
     <figure
       v-else-if="seg.kind === 'image'"
       :data-chat-seg="idx"
@@ -207,15 +208,14 @@
       />
       <figcaption
         v-if="seg.part.caption"
-        class="border-t border-default px-3 py-1.5 font-mono text-xs text-muted"
+        class="border-t border-default px-3 py-1.5 text-xs text-muted"
       >
         {{ seg.part.caption }}
       </figcaption>
     </figure>
 
-    <!-- Round: reasoning + tool activity between text chunks.
-         Quiet suppresses rounds. Compact auto-collapses finished rounds.
-         default/verbose stay expanded with tool cards. -->
+    <!-- A round is reasoning and tool activity between text chunks. Quiet suppresses rounds; compact
+         auto-collapses finished ones; default and verbose keep them expanded with tool cards. -->
     <template v-else-if="seg.kind === 'round' && verbosityMode !== 'quiet'">
       <Transition
         name="chat-round"
@@ -294,6 +294,7 @@ import RoundCardList from './RoundCardList.vue'
 import ChatDiffCard from './ChatDiffCard.vue'
 import ChatPlanCard from './ChatPlanCard.vue'
 import ChatArtifactCard from './ChatArtifactCard.vue'
+import CompactionDividerRow from './CompactionDividerRow.vue'
 import type {
   Segment,
   TextPart,
@@ -379,7 +380,6 @@ const useToolCards = computed(
   () => verbosityMode.value === 'default' || verbosityMode.value === 'verbose'
 )
 
-/** Only compact auto-collapses finished rounds into a summary chip. */
 const autoCollapseRounds = computed(
   () => verbosityMode.value === 'compact' && props.isRoundCollapsed
 )

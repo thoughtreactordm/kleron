@@ -1,15 +1,6 @@
-// =============================================================================
-// Phase X — WS-E — useInsightsFeedStore
-// =============================================================================
-// Pinia store for the Insights Strip feed. Ingests InsightEvents from the
-// main-process InsightsBridge via IPC, applies the search to the active tab,
-// and provides the reactive state for the Insights panel.
-//
-// Named `insightsFeed` to avoid collision with the existing `insights` store
-// (File Explorer insights mode — a separate feature).
-//
-// Reference: WS-E — Insights Strip §useInsightsStore
-// =============================================================================
+// Feed for the Insights Strip. Ingests InsightEvents from the main-process InsightsBridge over
+// IPC. Named `insightsFeed` to avoid colliding with the existing `insights` store, which is the
+// File Explorer insights mode.
 
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
@@ -72,9 +63,9 @@ function getSearchableDetailText(event: InsightEvent): string {
 export type InsightsTab = 'console' | 'network' | 'storage' | 'a11y'
 
 export const useInsightsFeedStore = defineStore('insightsFeed', () => {
-  // Each live space keeps its own feed and Insights host mode (WS35-11, BR2);
-  // `events`, selection, and hostMode are the shown space's, while tab/filter
-  // preferences and retention cap stay shared across dock <-> undock swaps.
+  // Each live space keeps its own feed and Insights host mode. `events`, selection and hostMode
+  // are the shown space's, while tab and filter preferences and the retention cap stay shared
+  // across dock and undock swaps.
   const slots = spaceSlots(() => ({
     events: [] as InsightEvent[],
     selectedEventId: null as string | null,
@@ -137,7 +128,6 @@ export const useInsightsFeedStore = defineStore('insightsFeed', () => {
     return events.value.find((e) => e.id === selectedEventId.value) ?? null
   })
 
-  // ── Accessibility audit state (BR5) ───────────────────────────────────────
   const a11yState = computed<A11yTabState>(() => {
     const key = tabStateKey(slots.shown.lastTabId)
     return slots.shown.a11yByTab[key] ?? emptyA11yTabState()
@@ -174,15 +164,14 @@ export const useInsightsFeedStore = defineStore('insightsFeed', () => {
     return a11yFindings.value.find((f) => f.id === id) ?? null
   })
 
-  /** Add one event and enforce the cap. */
   function ingest(event: InsightEvent): void {
     insert(event)
     evictOverflow()
   }
 
-  // A dev server's first load can push ~1000 requests in a few batches, so a
-  // batch inserts everything, then trims once: one splice instead of a shift
-  // (which re-indexes the whole reactive array) per event past the cap.
+  // A dev server's first load can push ~1000 requests in a few batches. Insert the whole batch,
+  // then trim once: one splice instead of a shift per event past the cap, since each shift
+  // re-indexes the reactive array.
   function applyBatch(items: InsightBatchItem[]): void {
     for (const item of items) {
       if (item.kind === 'event') insert(item.event)
@@ -204,7 +193,6 @@ export const useInsightsFeedStore = defineStore('insightsFeed', () => {
     ) {
       events.value.push(event)
     } else {
-      // Out-of-order: find insertion point
       let lo = 0
       let hi = events.value.length
       while (lo < hi) {
@@ -216,7 +204,6 @@ export const useInsightsFeedStore = defineStore('insightsFeed', () => {
     }
   }
 
-  /** FIFO eviction down to the retention cap, in one splice. */
   function evictOverflow(): void {
     const overflow = events.value.length - retentionCap.value
     if (overflow > 0) events.value.splice(0, overflow)
@@ -228,7 +215,6 @@ export const useInsightsFeedStore = defineStore('insightsFeed', () => {
     if (idx === -1) return
     const event = events.value[idx]
 
-    // Apply top-level patches
     if (patch.severity !== undefined) event.severity = patch.severity
     if (patch.summary !== undefined) event.summary = patch.summary
 
@@ -442,7 +428,6 @@ export const useInsightsFeedStore = defineStore('insightsFeed', () => {
   }
 
   function select(id: string | null): void {
-    // Toggle off if re-selecting the same event
     selectedEventId.value = selectedEventId.value === id ? null : id
   }
 
@@ -460,7 +445,6 @@ export const useInsightsFeedStore = defineStore('insightsFeed', () => {
     selectedEventId.value = null
   }
 
-  /** Forget a closed space's feed. */
   function dropSpace(spaceId: string): void {
     slots.drop(spaceId)
   }

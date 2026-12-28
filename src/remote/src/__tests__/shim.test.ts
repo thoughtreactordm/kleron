@@ -563,4 +563,64 @@ describe('desktop-only housekeeping channels answered locally', () => {
     await expect(ipc.invoke('settings:set', 'remote.enabled', false)).rejects.toThrow(/denied/)
     expect(calls).toHaveLength(2)
   })
+
+  it('keeps a watching device out of a conversation it is only reading', async () => {
+    const calls: string[] = []
+    const doFetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push(String(input))
+      const body = init?.body ? JSON.parse(String(init.body)) : {}
+      if (String(input).endsWith('/session')) {
+        return Promise.resolve(
+          jsonResponse(200, {
+            device: { id: 'd1', name: 'Pixel', scope: 'read', pairedAt: 1, lastSeenAt: 1 },
+            desktopName: 'desk',
+            appVersion: '0.30.1',
+            projectName: null,
+            windowOpen: true,
+            spaces: []
+          })
+        )
+      }
+      return Promise.resolve(
+        jsonResponse(403, { ok: false, error: `${body.channel} denied`, code: 'forbidden' })
+      )
+    }) as typeof fetch
+
+    const ipc = createRemoteIpc({
+      baseUrl: BASE,
+      token: 'tok',
+      space: 'space-a',
+      onStatus: () => {},
+      fetch: doFetch
+    })
+
+    // The composer pick a device resolves on open is its own, whatever it is paired as.
+    expect(
+      await ipc.invoke('chat:updateConversation', {
+        id: 'c1',
+        input: { composerSelection: { agentId: 'a', effort: '' } }
+      })
+    ).toBeUndefined()
+
+    // `sessionIds` turns on the scope: a control device records the turn it started.
+    await expect(
+      ipc.invoke('chat:updateConversation', { id: 'c1', input: { sessionIds: { claude: 's1' } } })
+    ).rejects.toThrow(/denied/)
+
+    expect((await ipc.session()).device.scope).toBe('read')
+    expect(
+      await ipc.invoke('chat:updateConversation', {
+        id: 'c1',
+        input: { sessionIds: { claude: 's1' } }
+      })
+    ).toBeUndefined()
+
+    // Anything else in the patch goes to the gateway either way.
+    await expect(
+      ipc.invoke('chat:updateConversation', {
+        id: 'c1',
+        input: { sessionIds: { claude: 's1' }, title: 'renamed' }
+      })
+    ).rejects.toThrow(/denied/)
+  })
 })

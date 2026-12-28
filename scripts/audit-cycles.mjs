@@ -1,19 +1,8 @@
 #!/usr/bin/env node
 /* eslint-disable @typescript-eslint/explicit-function-return-type -- plain JS script, no type annotations */
-// Runtime import-cycle guard (WS47-2, spec-codebase-hardening §B2).
-//
-// Builds the static import graph of each scope and fails on any strongly
-// connected component (a value cycle). Type-only imports (`import type`,
-// `import { type X }` where every binding is a type, `export type … from`)
-// are erased at build time and never form a runtime cycle, so they are
-// skipped. Dynamic `import()` is lazy and skipped too.
-//
-// Scopes: src/main/ and src/renderer/src/stores/, both cycle-free. WS47-6
-// emptied the stores allowlist: a store lower in the graph notifies a higher
-// one through `utils/appEvents.ts` and asks shared questions of a store below
-// both (e.g. `stores/chat/routing.ts`). A scope's allowlist may only shrink.
-//
-// Usage: node scripts/audit-cycles.mjs [--list]
+// Fails on any strongly connected component in each scope's static import graph. Type-only and
+// dynamic imports are skipped. A scope's allowlist may only shrink; a lower store notifies a
+// higher one through utils/appEvents.ts.
 
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs'
 import { join, relative, dirname, resolve, sep } from 'node:path'
@@ -74,7 +63,6 @@ function scriptText(file) {
   return [...text.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]).join('\n')
 }
 
-/** Value (runtime) import specifiers of a file. */
 function valueImports(file) {
   const sf = ts.createSourceFile(
     file,
@@ -150,7 +138,6 @@ function cycles(graph) {
   return out
 }
 
-/** One concrete cycle path inside a component, for a readable report. */
 function samplePath(graph, comp) {
   const members = new Set(comp)
   const start = comp[0]

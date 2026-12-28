@@ -50,7 +50,6 @@ export function parseToolResult(content: string, ctx: ResultContext): ResultBloc
   const trailing: ResultBlock[] = []
   let body = content.trim()
 
-  // Peel wrapper sections off both ends; whatever is left is the body proper.
   for (let m = SECTION_TAG.exec(body); m; m = SECTION_TAG.exec(body)) {
     leading.push(...sectionBlocks(m[1], m[2], ctx))
     body = body.slice(m[0].length).trim()

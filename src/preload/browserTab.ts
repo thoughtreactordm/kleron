@@ -1,10 +1,6 @@
-// ---------------------------------------------------------------------------
-// Isolated preload for embedded Browser WebContentsViews (WS66-2 / BR3).
-//
-// Exposes NOTHING to `window` (never calls contextBridge). Only intercepts
-// middle-click on http(s) links so Kleron opens them in a new Browser tab
-// instead of spawning a stray Electron popup or triggering OS autoscroll.
-// ---------------------------------------------------------------------------
+// Isolated preload for embedded Browser WebContentsViews. Exposes nothing to `window` (never calls
+// contextBridge). It only intercepts middle-click on http(s) links so they open in a new Browser
+// tab, not a stray Electron popup or OS autoscroll.
 import { ipcRenderer } from 'electron'
 
 function findHttpAnchorHref(event: MouseEvent): string | null {

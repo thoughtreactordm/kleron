@@ -1,4 +1,4 @@
-// Test helpers for the live-space contexts in projectState (WS35-9).
+// Test helpers for the live-space contexts in projectState.
 import {
   buildSingleFolderWorkspace,
   closeSpace,
@@ -20,9 +20,8 @@ export function showWorkspace(workspace: Workspace): string {
 }
 
 /**
- * Close every live space, then show `folder` as a single-folder project space.
- * A null folder leaves nothing live. The stand-in for the old single-workspace
- * `setSingleFolderWorkspace`.
+ * Close every live space, then show `folder` as a single-folder project space. A null folder
+ * leaves nothing live.
  */
 export function showOnlyFolder(folder: string | null): string | null {
   closeAllSpaces()

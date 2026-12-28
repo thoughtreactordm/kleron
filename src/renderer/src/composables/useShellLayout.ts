@@ -4,8 +4,8 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import { stripReserved, useSpacesStrip } from './useSpacesStrip'
 import { recentlyShown, warmSpaceIds } from './spaceGrids'
 
-// 4rem = the strip's w-16 (64px, WS60-4 Option 1a), which aligns under the
-// header logo cell; 18.75rem = the Hub's Spaces column (w-75).
+// 4rem = the strip's w-16 (64px), which aligns under the header logo cell; 18.75rem = the Hub's
+// Spaces column (w-75).
 const STRIP_W = '4rem'
 const COLUMN_W = '18.75rem'
 
@@ -23,10 +23,9 @@ export interface ShellLayout {
 }
 
 /**
- * The window shell's geometry around the Hub and the spaces: the Spaces
- * column/strip on the left, the Hub beside it, and the warm space grids.
- * Also keeps the strip in step with the open project and reports space
- * status to main.
+ * The window shell's geometry around the Hub and the spaces: the Spaces column/strip on the left,
+ * the Hub beside it, and the warm space grids. Also keeps the strip in step with the open project
+ * and reports space status to main.
  */
 export function useShellLayout(): ShellLayout {
   const store = useAppStore()
@@ -41,8 +40,8 @@ export function useShellLayout(): ShellLayout {
     { immediate: true }
   )
 
-  // Hub chats' `kleron_spaces_list` reads each live space's status from main
-  // (WS35-23). Compared as JSON: the strip rebuilds on changes the report doesn't carry.
+  // Hub chats' `kleron_spaces_list` reads each live space's status from main. Compared as JSON:
+  // the strip rebuilds on changes the report doesn't carry.
   watch(
     () => JSON.stringify(spacesStrip.statusReports.value),
     (reports) => window.api.setSpacesStatus(JSON.parse(reports)),

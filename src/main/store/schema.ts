@@ -5,11 +5,11 @@ import type { PersistedWorkspace } from '../../shared/workspace'
 import type { PersistedLiveSpaces, SpaceEntry } from '../../shared/spaces'
 
 /**
- * Legacy: read once by the space registry's migration (WS35-1), then left in
- * place for one release. Nothing else reads or writes it.
+ * Legacy: read once by the space registry's migration, then left in place for one release. Nothing
+ * else reads or writes it.
  */
 export interface RecentProject {
-  path: string // absolute path
+  path: string
   name: string // directory basename
   lastOpened: string // ISO-8601
 }
@@ -33,21 +33,21 @@ export interface RecentWorkspace {
 }
 
 export interface AppStore {
-  recentProjects: RecentProject[] // legacy (WS35-1): migration input only
-  recentWorkspaces: RecentWorkspace[] // legacy (WS35-1): migration input only
-  // The space registry (spec-hub H4): uncapped, owned by spaceRegistry.ts.
+  recentProjects: RecentProject[] // legacy: migration input only
+  recentWorkspaces: RecentWorkspace[] // legacy: migration input only
+  // The space registry: uncapped, owned by spaceRegistry.ts.
   spaces: SpaceEntry[]
   // The legacy lists were migrated into `spaces`; a removed space stays removed.
   spacesMigrated: boolean
   activeProject: string | null // absolute path of last open project
-  // The live spaces and the visible one, for the next launch (WS35-18, H26).
-  // Null until main first writes it; then the legacy `activeProject` is ignored at boot.
+  // The live spaces and the visible one, for the next launch. Null until main first writes it;
+  // then the legacy `activeProject` is ignored at boot.
   liveSpaces: PersistedLiveSpaces | null
   // Per-machine multi-folder workspace snapshots, keyed by PM-root abs path.
   // Restored on the next open of that PM root so folders survive a reboot.
   workspaces: Record<string, PersistedWorkspace>
-  // Prose navigator Recent docs, keyed by PM-root abs path. Root ids are the
-  // portable prose.json root keys. Local only — never committed (WS27-2).
+  // Prose navigator Recent docs, keyed by PM-root abs path. Root ids are the portable prose.json
+  // root keys. Local only; never committed.
   proseRecent: Record<string, ProseRef[]>
   settings: AppSettings
 }
@@ -71,9 +71,8 @@ const spaceEntry = z.looseObject({
 })
 
 /**
- * Validation for the typed `AppStore` keys (WS16-23, replacing electron-store's
- * ajv option). Loose objects so a field added later, or an older build's
- * extra field, round-trips instead of being stripped.
+ * Validation for the typed `AppStore` keys, replacing electron-store's ajv option. Loose objects
+ * so a field added later, or an older build's extra field, round-trips instead of being stripped.
  */
 export const appStoreFields: FieldSchemas<AppStore> = {
   recentProjects: z.array(recentEntry),

@@ -12,7 +12,6 @@ import { openSquadStore } from './squadDbHarness'
 const MIN = 60_000
 const at = (iso: string): number => Date.parse(iso)
 
-/** A fake wall clock the scheduler reads. */
 function clock(start: string): {
   now: () => number
   set: (iso: string) => void

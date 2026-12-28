@@ -1,8 +1,6 @@
-// providers/catalogCache.ts — TTL + in-flight-dedupe cache for a provider's
-// model catalog, keyed by `baseUrl|Authorization` so a changed endpoint or key
-// refetches. Providers are constructed per resolve, so each provider module
-// holds one module-level cache and reads through it. Every cache registers
-// itself so a secrets change can drop them all at once.
+// TTL cache with in-flight dedupe, keyed by `baseUrl|Authorization` so a changed endpoint or key
+// refetches. Providers are built per resolve, so each keeps one module-level cache. Every cache
+// registers, so a secrets change can drop them all.
 
 import type { HttpProvider, ModelInfo } from './types'
 

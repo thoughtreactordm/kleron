@@ -1,5 +1,3 @@
-// TerminalManager: spawns PTY and headless terminals, batches their output, and handles input,
-// resize, interrupt and kill.
 import { createDropRecorder, recordDiagnostic } from '../diagnostics/record'
 import { isWindows } from '@shared/platform'
 import fs from 'fs'

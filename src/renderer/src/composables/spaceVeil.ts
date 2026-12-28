@@ -1,18 +1,11 @@
-// =============================================================================
-// The cold-return veil (WS35-13, spec-hub H22)
-// =============================================================================
-// Entering a space whose grid isn't warm rebuilds the grid, which blocks the
-// main thread for a few hundred ms. Instead of letting that freeze the camera
-// mid-move, a veil styled like the boot splash goes up first: a blurred
-// backdrop of the view being left, with a mark animation that runs on the
-// compositor. The grid is mounted behind it, and the camera moves only once
-// the grid has settled. Warm returns never veil.
-//
-// Kept free of Pinia and .vue imports so node-only unit tests can use it.
-// =============================================================================
+// Veil for cold returns: rebuilding a cold space's grid blocks the main thread for a few hundred
+// ms, so a veil goes up first and lifts once the grid settles. Warm returns never veil. Keep this
+// free of Pinia and .vue imports so node-only tests can use it.
 
-import { ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import type { SpaceId } from '@shared/spaces'
+import { shownSpaceId } from './spaceScope'
+import { atHub } from './hubState'
 
 /** The veil is up (App.vue's `SpaceVeil`). Native views stay hidden under it. */
 export const veilUp = ref(false)
@@ -22,6 +15,66 @@ export const veilUp = ref(false)
  * rather than the half-built grid. Null when the view left is the Hub.
  */
 export const heldSpaceId = ref<SpaceId | null>(null)
+
+/** Duration of the warm space-to-space fade (matches `--animate-space-fade-in`). */
+export const SPACE_FADE_MS = 120
+
+/** The incoming space currently fading in on a warm switch, or null when idle. */
+export const fadingSpaceId = ref<SpaceId | null>(null)
+
+/** True while a warm space-to-space fade is running; native views wait for it to end. */
+export const spaceFading = computed(() => fadingSpaceId.value !== null)
+
+let fadeTimer: ReturnType<typeof setTimeout> | null = null
+
+export function prefersReducedMotion(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  )
+}
+
+function clearFadeTimer(): void {
+  if (fadeTimer !== null) {
+    clearTimeout(fadeTimer)
+    fadeTimer = null
+  }
+}
+
+export function clearSpaceFade(): void {
+  clearFadeTimer()
+  fadingSpaceId.value = null
+}
+
+// Run synchronously so `spaceFading` is already true before the layout store
+// activates the incoming grid, preventing native views from flashing on frame 0.
+watch(
+  shownSpaceId,
+  (next, prev) => {
+    clearFadeTimer()
+    if (!next || !prev || next === prev || atHub.value || veilUp.value || prefersReducedMotion()) {
+      fadingSpaceId.value = null
+      return
+    }
+    // Assign directly without passing through `null`, or sync watchers on
+    // `spaceFading` briefly see `false` mid-switch and flash an outgoing view.
+    fadingSpaceId.value = next
+    fadeTimer = setTimeout(() => {
+      fadeTimer = null
+      fadingSpaceId.value = null
+    }, SPACE_FADE_MS)
+  },
+  { flush: 'sync' }
+)
+
+watch(
+  [atHub, veilUp],
+  ([hub, veil]) => {
+    if (hub || veil) clearSpaceFade()
+  },
+  { flush: 'sync' }
+)
 
 /** A frame later than this means a long task ran in between (the Long Tasks API's threshold). */
 export const LONG_FRAME_MS = 50
@@ -88,9 +141,8 @@ export interface VeiledSwitch {
 }
 
 /**
- * Run a cold switch under the veil: up, enter, wait for the grid to restore
- * and the main thread to go calm, then lift it while the camera moves. One at
- * a time: a second pick waits for the first to finish.
+ * Runs a cold switch under the veil: up, enter, wait for the grid to restore and the main thread
+ * to calm, then lift it as the camera moves. One at a time: a second pick waits for the first.
  */
 export function runVeiledSwitch(step: VeiledSwitch): Promise<boolean> {
   const run = inFlight.then(async () => {

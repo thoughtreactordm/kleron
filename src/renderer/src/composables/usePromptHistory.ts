@@ -55,10 +55,9 @@ function isOnVisualEdgeLine(
     mirror.style[prop] = style[prop]
   }
 
-  // One untouched text node, measured with Ranges. Marker elements spliced in at
-  // the caret change the wrapping they measure: a zero-width space is a break
-  // opportunity, so mid-word it pulled the word's head back onto the line above
-  // and a caret on the second visual line read as the first.
+  // Measures one untouched text node with Ranges. Marker elements spliced in at the caret change
+  // the wrapping, because a zero-width space is a break opportunity and pulled the word's head
+  // back onto the line above.
   const node = document.createTextNode(text)
   mirror.append(node)
   document.body.appendChild(mirror)
@@ -73,10 +72,9 @@ function isOnVisualEdgeLine(
 }
 
 /**
- * Top of the visual line the caret at `offset` sits on, read from the character
- * after it. That matches the textarea, which draws a caret at a soft wrap at the
- * start of the next line. At the end of the text, or before a newline (which
- * has no box of its own), the character before the caret stands in.
+ * Top of the visual line the caret at `offset` sits on, read from the character after it, as the
+ * textarea draws a caret at a soft wrap on the next line. At the end of the text, or before a
+ * newline, the character before the caret stands in.
  */
 function charTop(node: Text, offset: number): number | null {
   const text = node.data

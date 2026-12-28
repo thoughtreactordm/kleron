@@ -1,4 +1,4 @@
-// notifications/os.ts — the OS channel (spec-notifications §3.1). Electron-bound.
+// The OS notification channel. Electron-bound.
 
 import { Notification, type NotificationConstructorOptions } from 'electron'
 import { appIconPath } from '../../window/WindowManager'
@@ -15,10 +15,9 @@ export interface OsNotificationOptions {
 }
 
 /**
- * Raise an OS notification, or run `fallback` when the OS won't show one.
- * Since Electron 44, unsigned macOS builds (ours) emit `failed` instead of
- * showing, and Windows can too. The failure is logged; the console tee puts it
- * in diagnostics.jsonl.
+ * Raise an OS notification, or run `fallback` when the OS won't show one. Since Electron 44,
+ * unsigned macOS builds (ours) emit `failed` instead of showing, and Windows can too. The failure
+ * is logged.
  */
 export function showOsNotification(
   options: NotificationConstructorOptions,

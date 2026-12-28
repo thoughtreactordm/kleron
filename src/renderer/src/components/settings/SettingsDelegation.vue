@@ -156,7 +156,7 @@
           width-class="w-64"
         />
       </UFormField>
-      <!-- Budgets and the route preview belong to the Delegator, not one profile (RS2). -->
+      <!-- Budgets and the route preview belong to the Delegator, not one profile. -->
       <UFormField
         v-show="vis('agents.delegator.router.sessionBudgetUsd')"
         :label="label('agents.delegator.router.sessionBudgetUsd')"
@@ -215,8 +215,6 @@ const props = defineProps<{
 const { vis, anyVis, label, desc } = useSettingsFields(props)
 
 const settingsStore = useSettingsStore()
-
-// ── Delegator ─────────────────────────────────────────────────────────────────
 
 const delegatorEnabled = settingModel('agents.delegator.enabled')
 
@@ -326,9 +324,9 @@ const onStopItems: { label: string; value: DelegateStopPolicy }[] = [
   { label: 'Keep — leave delegates running', value: 'keep' }
 ]
 
-// Delegate-model options: Ollama (installed) + Claude tiers from the agent
-// catalog — the only brands with a runner today (design Q1). Value is the
-// brand-qualified delegate id (`<brand>:<model>`) resolveDelegateModel expects.
+// Delegate-model options: Ollama (installed) + Claude tiers from the agent catalog — the only
+// brands with a runner today. Value is the brand-qualified delegate id (`<brand>:<model>`)
+// resolveDelegateModel expects.
 const { agents, isAgentAvailable } = useAgentConfig()
 const DELEGATE_BRAND_LABELS: Record<string, string> = { ollama: 'Ollama', claude: 'Claude' }
 const delegateModelItems = computed(() => {

@@ -96,6 +96,16 @@
           />
         </UFormField>
         <UFormField
+          v-show="vis('kanban.blockShellChecks')"
+          :label="label('kanban.blockShellChecks')"
+          :description="desc('kanban.blockShellChecks')"
+        >
+          <USwitch
+            v-model="kanbanBlockShellChecks"
+            :disabled="!kanbanEnabled"
+          />
+        </UFormField>
+        <UFormField
           v-show="vis('kanban.boardGroupBy')"
           :label="label('kanban.boardGroupBy')"
           :description="desc('kanban.boardGroupBy')"
@@ -637,6 +647,7 @@ const kanbanConfirmCardDelete = settingModel('kanban.confirmCardDelete')
 const kanbanMoveToInProgressOnKickoff = settingModel('kanban.moveToInProgressOnKickoff')
 const kanbanAutoDoneOnMerge = settingModel('kanban.autoDoneOnMerge')
 const kanbanSuggestChecks = settingModel('kanban.suggestChecks')
+const kanbanBlockShellChecks = settingModel('kanban.blockShellChecks')
 
 const cardProperties = computed<KanbanCardProperties>(() =>
   normalizeKanbanCardProperties(settingsStore.get('kanban.cardProperties'))

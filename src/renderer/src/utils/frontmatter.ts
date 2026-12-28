@@ -1,17 +1,7 @@
 /**
- * Minimal, dependency-free frontmatter reader and writer for the renderer.
- *
- * The backend parses frontmatter with js-yaml (`src/main/util/frontmatter.ts`),
- * which doesn't belong in the renderer bundle, and the renderer only needs the
- * leading `---` block as key/value rows. Wiki docs, kanban cards and most
- * notes write a simple YAML subset — scalars, single/double-quoted scalars, and
- * block/flow sequences (e.g. a card's `labels`) — so a focused line parser
- * covers them without pulling in YAML.
- *
- * Writing (the Prose properties block, WS27-10) is surgical: untouched entries
- * keep their original lines byte for byte, and only edited entries are
- * re-serialized. Anything outside the subset is marked `complex` (shown, never
- * rewritten), and comments or anchors make the whole block read-only.
+ * Renderer frontmatter reader and writer for the YAML subset wiki docs and cards use, so js-yaml
+ * stays out of the bundle. Untouched entries keep their bytes; anything outside the subset is
+ * `complex` and read-only, and comments or anchors lock the whole block.
  */
 
 /** How a value is edited. `complex` values are display-only. */
@@ -69,7 +59,6 @@ type Scalar =
   /** A comment or anchor: the block can't be rewritten without losing it. */
   | { kind: 'unsafe'; value: string; reason: string }
 
-/** Read one scalar written in the supported subset. */
 function readScalar(text: string): Scalar {
   const s = text.trim()
   if (s[0] === '"') {
@@ -101,7 +90,6 @@ function readScalar(text: string): Scalar {
   return { kind: 'text', value: s }
 }
 
-/** Split a flow sequence's inner text on commas outside quotes. */
 function splitFlow(inner: string): string[] {
   const parts: string[] = []
   let quote = ''
@@ -121,10 +109,6 @@ function splitFlow(inner: string): string[] {
   return parts
 }
 
-/**
- * Parse the leading frontmatter block into ordered entries, plus whether it
- * can be safely rewritten.
- */
 export function readFrontmatter(raw: string): FrontmatterBlock {
   const match = FRONTMATTER_BLOCK_RE.exec(raw)
   if (!match) return { present: false, entries: [], readOnlyReason: null }
@@ -166,7 +150,6 @@ export function readFrontmatter(raw: string): FrontmatterBlock {
       inSequence = rest === ''
 
       if (rest.startsWith('[') && rest.endsWith(']')) {
-        // Inline flow sequence: [a, b, c].
         const inner = rest.slice(1, -1)
         const items = splitFlow(inner)
           .filter((p) => p.trim())
@@ -249,7 +232,6 @@ function yamlString(value: string, inFlow = false): string {
   return plain ? value : JSON.stringify(value)
 }
 
-/** Fresh YAML lines for an edited entry. */
 function serializeEntry(entry: FrontmatterEntry): string[] {
   if (entry.kind === 'list') {
     const items = entry.items ?? []

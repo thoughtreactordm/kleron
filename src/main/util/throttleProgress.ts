@@ -1,14 +1,6 @@
-// Coalesce a high-frequency progress stream before it crosses IPC.
-//
-// Download sources (Ollama's /api/pull NDJSON, https `data` events) report
-// once per network chunk — hundreds to thousands of times a second on a fast
-// link. Forwarding each one makes the renderer re-render and re-lay-out the
-// progress UI per chunk, which tanks the whole window. This passes through
-// at most one update per `intervalMs`, except that a change in `key` (e.g. a
-// new pull phase) always goes through immediately so phase labels never
-// lag. Call `flush()` when the stream ends to deliver the final held update,
-// or pass `trailing` for a stream with no end (pointer hover): the held update
-// then goes out on its own once the interval has passed.
+// Caps progress updates to one per `intervalMs` before they cross IPC, since per-chunk updates
+// re-lay-out the whole window. A change in `key` (e.g. a new pull phase) always goes through at
+// once. Call `flush()` at stream end, or pass `trailing` for an open-ended stream.
 
 export interface ProgressThrottle<T> {
   push(p: T): void

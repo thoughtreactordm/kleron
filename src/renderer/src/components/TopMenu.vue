@@ -88,21 +88,14 @@
                 <UCommandPalette
                   v-model:search-term="spacesSearch"
                   :groups="spacesPaletteGroups"
+                  :loading="spacesRefreshing"
                   placeholder="Search spaces & actions…"
                   preserve-group-order
-                  :fuse="{
-                    fuseOptions: {
-                      ignoreLocation: true,
-                      threshold: 0.25,
-                      keys: ['label', 'description', 'suffix']
-                    },
-                    resultLimit: 80,
-                    matchAllWhenSearchEmpty: true
-                  }"
+                  :fuse="spacesFuse"
                   :ui="{
                     root: 'max-h-80',
                     input: '[&>input]:text-xs',
-                    viewport: 'max-h-64',
+                    viewport: `max-h-64 ${spacesListClass}`,
                     item: 'py-1.5'
                   }"
                   @update:model-value="onSpacesPaletteSelect"
@@ -164,18 +157,17 @@
           </template>
         </div>
       </div>
-      <!-- macOS uses the native menu bar, so only the logo sits here, centred in
-           w-13 (26px) with the traffic lights to its right (x=52px in
-           WindowManager.ts). The pad clears the lights: 4.25rem past the logo's
-           3.25rem cell (7.5rem total), or the overlay's own inset if wider. -->
+      <!-- macOS uses the native menu bar; traffic lights sit at x=60px
+           (WindowManager.ts) beside the 4rem logo cell, so pad to 8rem
+           (or the overlay's own inset if wider) to keep them clear. -->
       <span
         v-else
         class="flex h-full items-center"
       >
-        <HubLogoButton :align-to-strip="false" />
+        <HubLogoButton />
         <span
           aria-hidden="true"
-          class="w-[max(4.25rem,calc(env(titlebar-area-x,0px)_-_3.25rem))] shrink-0"
+          class="w-[max(4rem,calc(env(titlebar-area-x,0px)_-_4rem))] shrink-0"
         />
       </span>
     </template>
@@ -224,21 +216,14 @@
             <UCommandPalette
               v-model:search-term="presetSearch"
               :groups="presetPaletteGroups"
+              :loading="presetRefreshing"
               placeholder="Search layout presets…"
               preserve-group-order
-              :fuse="{
-                fuseOptions: {
-                  ignoreLocation: true,
-                  threshold: 0.25,
-                  keys: ['label', 'description']
-                },
-                resultLimit: 50,
-                matchAllWhenSearchEmpty: true
-              }"
+              :fuse="presetFuse"
               :ui="{
                 root: 'max-h-72',
                 input: '[&>input]:text-xs',
-                viewport: 'max-h-52',
+                viewport: `max-h-52 ${presetListClass}`,
                 item: 'py-1.5',
                 footer: 'p-1.5'
               }"
@@ -266,21 +251,38 @@
                 <div class="py-5 text-center text-xs text-muted">No matching presets</div>
               </template>
               <template #footer>
-                <UButton
-                  label="Save current layout…"
-                  icon="i-tabler-plus"
-                  size="xs"
-                  variant="ghost"
-                  color="neutral"
-                  block
-                  :ui="{ base: 'justify-start' }"
-                  @click="
-                    () => {
-                      presetOpen = false
-                      promptSavePreset()
-                    }
-                  "
-                />
+                <div class="flex w-full flex-col">
+                  <UButton
+                    label="Save current layout…"
+                    icon="i-tabler-plus"
+                    size="xs"
+                    variant="ghost"
+                    color="neutral"
+                    block
+                    :ui="{ base: 'justify-start' }"
+                    @click="
+                      () => {
+                        presetOpen = false
+                        promptSavePreset()
+                      }
+                    "
+                  />
+                  <UButton
+                    label="Reset current preset"
+                    icon="i-tabler-restore"
+                    size="xs"
+                    variant="ghost"
+                    color="neutral"
+                    block
+                    :ui="{ base: 'justify-start' }"
+                    @click="
+                      () => {
+                        presetOpen = false
+                        void layoutStore.resetActivePreset()
+                      }
+                    "
+                  />
+                </div>
               </template>
             </UCommandPalette>
           </template>
@@ -306,32 +308,6 @@
           size="sm"
           @click="toggleSettings()"
         />
-        <!-- <UButton
-          icon="i-tabler-git-branch"
-          :variant="isPanelOpen('git') ? 'soft' : 'ghost'"
-          size="sm"
-          title="Version Control"
-          @click="toggleDockviewPanel('git')"
-        />
-        <UButton
-          icon="i-tabler-terminal-2"
-          variant="ghost"
-          size="sm"
-          title="Toggle terminal (Ctrl+`)"
-          @click="toggleDockviewPanel('terminal')"
-        >
-          <template
-            v-if="terminalStore.runningAgentCount > 0"
-            #trailing
-          >
-            <UBadge
-              :label="String(terminalStore.runningAgentCount)"
-              color="primary"
-              variant="solid"
-              size="sm"
-            />
-          </template>
-        </UButton> -->
       </section>
     </template>
   </UHeader>
@@ -379,7 +355,10 @@
     :ui="{ footer: 'justify-end' }"
   >
     <template #body>
-      <UFormField label="Preset name">
+      <UFormField
+        label="Preset name"
+        :error="savePresetNameTaken && 'A built-in preset already has this name.'"
+      >
         <UInput
           v-model="savePresetName"
           placeholder="e.g. My Layout"
@@ -399,7 +378,7 @@
       <UButton
         label="Save"
         color="primary"
-        :disabled="!savePresetName.trim()"
+        :disabled="!savePresetName.trim() || savePresetNameTaken"
         @click="confirmSavePreset"
       />
     </template>
@@ -412,7 +391,7 @@
   >
     <template #body>
       <div class="flex flex-col items-center gap-3 py-2 text-center">
-        <span class="font-mono text-lg font-medium text-primary">
+        <span class="text-primary">
           <Logo
             width="172"
             height="172"
@@ -461,7 +440,6 @@
 </template>
 
 <script setup lang="ts">
-// TopMenu — the app menu bar: menus, shortcuts, and recent-item actions.
 import IconButton from '@renderer/components/shared/IconButton.vue'
 import CommandPickerModal from '@renderer/components/shared/CommandPickerModal.vue'
 import { timeAgo } from '@renderer/utils/timeAgo'
@@ -477,13 +455,14 @@ import TabJoinSeam from './layout/TabJoinSeam.vue'
 import { TAB_JOIN_GAP, useTabJoin } from '@renderer/composables/useTabJoin'
 
 import type { CommandPaletteGroup, CommandPaletteItem, DropdownMenuItem } from '@nuxt/ui'
+import { paletteFuse, usePaletteGroups } from '@renderer/composables/usePaletteGroups'
 import { computed, markRaw, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { useIpcListener } from '@renderer/composables/useIpcListener'
 import { useAppStore } from '@renderer/stores/app'
 import { useChatStore } from '@renderer/stores/chat'
 import { useCodeStore } from '@renderer/stores/code'
 import { useCommandPaletteStore } from '@renderer/stores/commandPalette'
-import { useLayoutStore, presetsForMode } from '@renderer/stores/layout'
+import { useLayoutStore, presetsForMode, BUILT_IN_PRESETS } from '@renderer/stores/layout'
 import { storeToRefs } from 'pinia'
 import { useOnboardingStore } from '@renderer/stores/onboarding'
 import type { LayoutPresetName } from '@renderer/stores/layout'
@@ -842,6 +821,7 @@ const actionHandlers: Record<MenuOwnedActionId, () => void> = {
   'view:explorer': () => toggleDockviewPanel('explorer'),
   'view:agents': () => toggleDockviewPanel('agents'),
   'view:terminal': () => toggleDockviewPanel('terminal'),
+  'view:checks': () => toggleDockviewPanel('checks'),
   'view:chat': () => void layoutStore.launchConversation(),
   'view:prose': () => toggleDockviewPanel('prose'),
   'view:git': () => toggleDockviewPanel('git'),
@@ -891,6 +871,7 @@ const PANEL_TOGGLE_ACTIONS: Record<string, string> = {
   'view:explorer': 'explorer',
   'view:agents': 'agents',
   'view:terminal': 'terminal',
+  'view:checks': 'checks',
   'view:chat': 'chat',
   'view:prose': 'prose',
   'view:git': 'git',
@@ -987,23 +968,33 @@ interface SpacesPaletteItem extends CommandPaletteItem {
   runAction: () => void
 }
 
-const spacesPaletteGroups = computed<CommandPaletteGroup[]>(() => {
-  const { sections } = spacesStrip.menu.value
-  return sections
-    .filter((s) => s.items.length > 0)
-    .map((section, idx) => ({
-      id: section.label ? `spaces-${section.label}` : `spaces-${idx}`,
-      label: section.label,
-      items: section.items.map((item): SpacesPaletteItem => ({
-        label: item.label,
-        suffix: item.suffix,
-        description: item.kind === 'needs-you' ? 'Needs attention' : undefined,
-        icon: SPACES_ITEM_ICONS[item.kind],
-        kbds: item.shortcut ? bindingToKbds(item.shortcut) : undefined,
-        ui: item.kind === 'needs-you' ? { itemLeadingIcon: 'text-warning' } : undefined,
-        runAction: () => spacesStrip.runMenuAction(item.action)
+const spacesFuse = paletteFuse(['label', 'description', 'suffix'])
+
+const {
+  groups: spacesPaletteGroups,
+  refreshing: spacesRefreshing,
+  listClass: spacesListClass
+} = usePaletteGroups<CommandPaletteItem>({
+  open: () => openMenu.value === 'Spaces' || spacesModalOpen.value,
+  view: [() => spacesSearch.value],
+  build: () => {
+    const { sections } = spacesStrip.menu.value
+    return sections
+      .filter((s) => s.items.length > 0)
+      .map((section, idx) => ({
+        id: section.label ? `spaces-${section.label}` : `spaces-${idx}`,
+        label: section.label,
+        items: section.items.map((item): SpacesPaletteItem => ({
+          label: item.label,
+          suffix: item.suffix,
+          description: item.kind === 'needs-you' ? 'Needs attention' : undefined,
+          icon: SPACES_ITEM_ICONS[item.kind],
+          kbds: item.shortcut ? bindingToKbds(item.shortcut) : undefined,
+          ui: item.kind === 'needs-you' ? { itemLeadingIcon: 'text-warning' } : undefined,
+          runAction: () => spacesStrip.runMenuAction(item.action)
+        }))
       }))
-    }))
+  }
 })
 
 function onSpacesPaletteSelect(item: unknown): void {
@@ -1085,6 +1076,9 @@ const presetIcons: Record<LayoutPresetName, string> = {
 
 const savePresetName = ref('')
 const showSavePresetModal = ref(false)
+const savePresetNameTaken = computed(() =>
+  BUILT_IN_PRESETS.includes(savePresetName.value.trim() as LayoutPresetName)
+)
 
 function promptSavePreset(): void {
   savePresetName.value = ''
@@ -1093,7 +1087,7 @@ function promptSavePreset(): void {
 
 async function confirmSavePreset(): Promise<void> {
   const name = savePresetName.value.trim()
-  if (!name) return
+  if (!name || savePresetNameTaken.value) return
   try {
     await layoutStore.saveCustomPreset(name)
     showSavePresetModal.value = false
@@ -1114,30 +1108,44 @@ interface PresetPaletteItem extends CommandPaletteItem {
   active: boolean
 }
 
-const presetPaletteGroups = computed<CommandPaletteGroup[]>(() => {
-  const builtIn: PresetPaletteItem[] = presetsForMode(workspaceMode.value).map((name) => ({
-    label: name,
-    description: 'Built-in layout',
-    icon: presetIcons[name],
-    presetName: name,
-    custom: false,
-    active: layoutStore.activePreset === name
-  }))
+function presetDescription(name: string, fallback: string): string {
+  return layoutStore.keptPresets.includes(name) ? 'Opens as you left it' : fallback
+}
 
-  const custom: PresetPaletteItem[] = layoutStore.customPresetNames.map((name) => ({
-    label: name,
-    description: 'Custom saved layout',
-    icon: 'i-tabler-layout-grid',
-    presetName: name,
-    custom: true,
-    active: layoutStore.activePreset === name
-  }))
+const presetFuse = paletteFuse(['label', 'description'], { resultLimit: 50 })
 
-  const groups: CommandPaletteGroup[] = [{ id: 'builtin', label: 'Built-in', items: builtIn }]
-  if (custom.length > 0) {
-    groups.push({ id: 'custom', label: 'Saved layouts', items: custom })
+const {
+  groups: presetPaletteGroups,
+  refreshing: presetRefreshing,
+  listClass: presetListClass
+} = usePaletteGroups<CommandPaletteItem>({
+  open: () => presetOpen.value,
+  view: [() => presetSearch.value],
+  build: () => {
+    const builtIn: PresetPaletteItem[] = presetsForMode(workspaceMode.value).map((name) => ({
+      label: name,
+      description: presetDescription(name, 'Built-in layout'),
+      icon: presetIcons[name],
+      presetName: name,
+      custom: false,
+      active: layoutStore.activePreset === name
+    }))
+
+    const custom: PresetPaletteItem[] = layoutStore.customPresetNames.map((name) => ({
+      label: name,
+      description: presetDescription(name, 'Custom saved layout'),
+      icon: 'i-tabler-layout-grid',
+      presetName: name,
+      custom: true,
+      active: layoutStore.activePreset === name
+    }))
+
+    const groups: CommandPaletteGroup[] = [{ id: 'builtin', label: 'Built-in', items: builtIn }]
+    if (custom.length > 0) {
+      groups.push({ id: 'custom', label: 'Saved layouts', items: custom })
+    }
+    return groups
   }
-  return groups
 })
 
 function onPresetPaletteSelect(item: unknown): void {

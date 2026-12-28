@@ -35,8 +35,7 @@ function harness(opts: { projectFor?: (id: string) => string | null; throws?: bo
       if (opts.throws) throw new Error('db is gone')
       written.push({ projectKey, conversationId, input })
       return { ...input, conversationId, parts: input.parts ?? [] }
-    }) as never,
-    nextSortOrder: () => 7
+    }) as never
   })
   return { writer, written }
 }
@@ -79,7 +78,9 @@ describe('turnReplyWriter', () => {
     expect(input.parts).toEqual([{ type: 'text', text: 'Hello world' }])
     expect(input.terminalId).toBe(TERM)
     expect(input.agentLabel).toBe('Opus 5.5')
-    expect(input.sortOrder).toBe(7)
+    // No `before`, so the row lands at the end of the thread, which is where a
+    // reply that has just finished belongs.
+    expect(input.before).toBeUndefined()
     // A renderer may have written the richer bubble first; its row stands.
     expect(input.onConflict).toBe('ignore')
   })

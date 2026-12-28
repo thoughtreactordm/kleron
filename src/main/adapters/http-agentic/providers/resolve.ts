@@ -1,8 +1,6 @@
-// providers/resolve.ts — brand → HttpProvider. Ollama uses its native
-// `/api/chat` provider (so `num_ctx` is honored; see ollama.ts). OpenRouter and
-// Vercel AI Gateway use the OpenAI-compat `/chat/completions` path with
-// SecretsService auth.
-// Kimi stays unwired until its provider card.
+// Brand → HttpProvider. Ollama uses its native `/api/chat` provider so `num_ctx` is honored;
+// OpenRouter and Vercel AI Gateway use the OpenAI-compat `/chat/completions` path with
+// SecretsService auth. Kimi stays unwired.
 
 import { settingsService } from '../../../services/SettingsService'
 import { getSecretsService } from '../../../services/secretsHost'

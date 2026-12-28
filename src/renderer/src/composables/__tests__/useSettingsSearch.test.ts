@@ -79,11 +79,11 @@ describe('settings search registry', () => {
           t.section === entry.section &&
           (WHOLE_SECTION_FILES.has(t.file) ||
             t.source.includes(`'${entry.id}'`) ||
-            // Routing profile fields anchor their rows through profileFieldKey (RS14).
+            // Routing profile fields anchor their rows through profileFieldKey.
             t.source.includes(
               `profileFieldKey('${entry.id.replace(/^routing\.profile\./, '')}')`
             ) ||
-            // Rows generated from the metadata group by key prefix (Squad's caps and pings, SQ7).
+            // Rows generated from the metadata group by key prefix (Squad's caps and pings).
             [...t.source.matchAll(/key\.startsWith\('([^']+)'\)/g)].some((m) =>
               entry.id.startsWith(m[1])
             ))

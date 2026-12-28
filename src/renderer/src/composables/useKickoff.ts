@@ -13,10 +13,8 @@ import { useLayoutStore } from '../stores/layout'
 import { useWorkspaceStore } from '../stores/workspace'
 import type { AgentConfig, ChatMessage, EffortLevel } from '@renderer/types'
 import { adapterOf, forkSessionFor, resumeSessionFor, usesStreamSession } from './useAgentConfig'
-import {
-  agentContentForHistory,
-  historyBeforeCurrentTurn
-} from '@renderer/utils/conversationHistory'
+import { historyBeforeCurrentTurn } from '@renderer/utils/conversationHistory'
+import { requestHandoffContext } from '@renderer/utils/handoff'
 import type { ExecutionMode } from '@renderer/types/terminal'
 import type { ResolvedTerminalShellId } from '@shared/terminalShell'
 import { normalizeReasoningEffort } from '@shared/modelCapabilities'
@@ -34,6 +32,7 @@ import {
   suggestCardBranchName
 } from '@shared/kanbanGit'
 import { hasNoCliTransport } from '@shared/adapters'
+import { IsolationFailedError, type ChatPlacement } from '@shared/chatPlacement'
 
 export type WikilinkResolver = (target: string) => string | null | Promise<string | null>
 
@@ -204,31 +203,6 @@ export type RefineWorkstreamResult =
   | { status: 'no-agent' }
   | { status: 'error'; message: string }
 
-/**
- * Only genuine prior turns: the current message is appended separately as `currentPrompt`, and a
- * fresh chat would otherwise frame its own first message as a resumed session.
- */
-function buildMultiTurnPrompt(currentPrompt: string, priorMessages: ChatMessage[]): string {
-  const history = priorMessages.filter(
-    (m) => (m.role === 'user' || m.role === 'agent') && m.content.trim()
-  )
-
-  if (history.length === 0) return currentPrompt
-
-  const turns = history
-    .map((m) => {
-      if (m.role === 'user') return `<user>\n${m.content}\n</user>`
-      return `<assistant>\n${agentContentForHistory(m.content)}\n</assistant>`
-    })
-    .join('\n')
-
-  return (
-    `<conversation_history>\n${turns}\n</conversation_history>\n\n` +
-    `The above is earlier conversation history. Continue the conversation naturally, ` +
-    `taking it into account.\n\n${currentPrompt}`
-  )
-}
-
 interface KickoffOptions {
   agent: AgentConfig
 
@@ -332,12 +306,11 @@ function buildCommandParts(
   return undefined
 }
 
-/**
- * Why a send stopped when isolation is required (FAFO disallowed) but no worktree could be made.
- * Never silently fall back to the project root.
- */
-function isolationFailedMessage(reason: string): string {
-  return `${reason}. This chat must run in an isolated worktree, so it wasn't sent. Fix the repository (it needs git), then retry.`
+function errorText(err: unknown): string {
+  if (err instanceof Error) return err.message
+  return typeof err === 'object' && err !== null && 'message' in err
+    ? String((err as { message: unknown }).message)
+    : String(err)
 }
 
 // eslint-disable-next-line @typescript-eslint/explicit-function-return-type
@@ -353,12 +326,31 @@ export function useKickoff() {
   const workspaceStore = useWorkspaceStore()
   const toast = useToast()
 
-  async function resolveStreamCwd(opts: {
+  /**
+   * A worktree could not be made. Never fall back to the user's checkout without them choosing it:
+   * throw, unless the folder isn't a git repository, where there is nothing to isolate.
+   */
+  function acceptNoWorktree(err: unknown): void {
+    const msg = errorText(err)
+    if (!chatStore.fafoAllowed || !/not a git repository/i.test(msg)) {
+      throw new IsolationFailedError(msg)
+    }
+    toast.add({
+      title: 'Worktree creation failed',
+      description: `${msg} — agent will run in project root.`,
+      color: 'warning',
+      icon: 'i-tabler-alert-triangle'
+    })
+  }
+
+  /** The folder a chat's next session runs in, and why. Makes its worktree when it needs one. */
+  async function resolvePlacement(opts: {
     agent: AgentConfig
     conversationId: string
     terminalId: string
     fafo: boolean
-  }): Promise<string> {
+  }): Promise<ChatPlacement> {
+    const at = Date.now()
     // The chat's own space's project: a hidden space's chat (a Hub dispatch, a queued send) isn't
     // the shown one's.
     const home = chatStore.spaceOfConversation(opts.conversationId)
@@ -367,26 +359,40 @@ export function useKickoff() {
     // Bug-diagnosis sessions already run inside their own isolated worktree or fork clone prepared
     // by DiagnosisWorkspaceService — never nest a second worktree.
     if (chatStore.summaryOf(opts.conversationId)?.origin?.kind === 'bug-diagnosis') {
-      return chatStore.cwdFor(opts.conversationId) ?? ''
+      return { cwd: chatStore.cwdFor(opts.conversationId) ?? '', reason: 'prepared', at }
     }
 
     if (!project || chatStore.inHub(opts.conversationId)) {
-      return chatStore.cwdFor(opts.conversationId) ?? ''
+      return { cwd: chatStore.cwdFor(opts.conversationId) ?? '', reason: 'no-project', at }
     }
 
     const cwd = chatStore.cwdFor(opts.conversationId) ?? project.path
 
-    if (opts.fafo && chatStore.fafoAllowed) return cwd
+    if (opts.fafo && chatStore.fafoAllowed) return { cwd, reason: 'fafo', at }
 
     const session = chatStore.getChatSessionFor(opts.conversationId)
-    if (session.worktreeId && session.worktreePath) return session.worktreePath
+    if (session.worktreeId && session.worktreePath) {
+      return {
+        cwd: session.worktreePath,
+        reason: 'worktree-bound',
+        worktreeId: session.worktreeId,
+        branch: worktreesStore.byId(session.worktreeId)?.branch,
+        at
+      }
+    }
 
     // The binding is in memory only, but the worktree record persists with its conversation. After a
     // restart, pick the kept worktree back up rather than cutting a second one beside it.
     const kept = worktreesStore.byConversationId(opts.conversationId)[0]
     if (kept) {
       chatStore.bindChatWorktree(kept.id, kept.path, opts.agent.id, opts.conversationId)
-      return kept.path
+      return {
+        cwd: kept.path,
+        reason: 'worktree-restored',
+        worktreeId: kept.id,
+        branch: kept.branch,
+        at
+      }
     }
 
     try {
@@ -406,22 +412,16 @@ export function useKickoff() {
         createdAt: wtInfo.createdAt
       })
       chatStore.bindChatWorktree(wtInfo.id, wtInfo.path, opts.agent.id, opts.conversationId)
-      return wtInfo.path
+      return {
+        cwd: wtInfo.path,
+        reason: 'worktree-created',
+        worktreeId: wtInfo.id,
+        branch: wtInfo.branch,
+        at
+      }
     } catch (err: unknown) {
-      const msg =
-        err instanceof Error
-          ? err.message
-          : typeof err === 'object' && err !== null && 'message' in err
-            ? String((err as { message: unknown }).message)
-            : String(err)
-      if (!chatStore.fafoAllowed) throw new Error(isolationFailedMessage(msg))
-      toast.add({
-        title: 'Worktree creation failed',
-        description: `${msg} — agent will run in project root.`,
-        color: 'warning',
-        icon: 'i-tabler-alert-triangle'
-      })
-      return cwd
+      acceptNoWorktree(err)
+      return { cwd, reason: 'no-git', at }
     }
   }
 
@@ -452,21 +452,22 @@ export function useKickoff() {
       const terminalId = `stream:${convId}`
 
       if (!isAlive) {
-        let streamCwd = cwd
-
-        if (!fafo) {
-          const sess = chatStore.chatSession
-          if (sess.worktreePath) {
-            streamCwd = sess.worktreePath
-          }
-        }
-
         const session = chatStore.chatSession
-        const resumeSessionId = agent.supportsResume ? resumeSessionFor(session, agent) : undefined
+        const resumeSessionId = agent.supportsResume
+          ? resumeSessionFor(session, agent)?.sessionId
+          : undefined
+        const placement = await resolvePlacement({
+          agent,
+          conversationId: convId,
+          terminalId,
+          fafo
+        })
 
         await window.api.claudeStreamStart({
           conversationId: convId,
-          cwd: streamCwd,
+          cwd: placement.cwd,
+          fafo,
+          placement: placement.reason,
           model: agent.model,
           effort: effort ?? undefined,
           resumeSessionId,
@@ -474,6 +475,8 @@ export function useKickoff() {
           brand: agent.brand,
           agentLabel: agent.label
         })
+
+        chatStore.recordPlacement(convId, placement)
 
         // Capture the brand that started this stream, so its session id lands in the right `sessionIds`
         // slot even if the composer moves to another brand before the stream ends.
@@ -485,8 +488,17 @@ export function useKickoff() {
       }
 
       if (prompt) {
-        chatStore.startAgentMessage(terminalId, agent.label, agent.icon, agent.model ?? '')
+        chatStore.startAgentMessage(
+          terminalId,
+          agent.label,
+          agent.icon,
+          agent.model ?? '',
+          agent.brand
+        )
         const sent = await window.api.claudeStreamSendUser(convId, prompt)
+        if (sent) {
+          chatStore.markTurnAccepted(convId, agent.brand ?? 'claude', userMsgId)
+        }
         if (!sent) {
           chatStore.completeAgentMessage(terminalId, false, 'error')
           notifyError({
@@ -511,21 +523,37 @@ export function useKickoff() {
       })
     ])
 
-    // Resume needs a captured session id, an agent that supports --resume, and the same agent.id the
-    // session was opened with (a different model is a different session).
+    // Resume needs a captured session id, an agent that supports --resume, and a compatible
+    // model (or adapter with `resumeAcrossModels: true`).
     const session = chatStore.chatSession
-    const canResumeChat =
-      mode === 'auto' &&
-      !!agent.supportsResume &&
-      !!session.claudeSessionId &&
-      session.agentId === agent.id
+    const resumeInfo =
+      mode === 'auto' && agent.supportsResume ? resumeSessionFor(session, agent) : undefined
+    const canResumeChat = mode === 'auto' && !!resumeInfo
 
-    // When resuming, the CLI carries its own conversation state, so don't re-inject the XML history
-    // blob — just send the bare new user turn.
-    const effectivePrompt =
-      prompt && !canResumeChat
-        ? buildMultiTurnPrompt(prompt, historyBeforeCurrentTurn(chatStore.messages))
-        : prompt
+    // When resuming, the CLI carries its own conversation state, so don't re-inject context.
+    // Otherwise reuse the main-process handoff builder (`chatBuildHandoffContext`) so there is
+    // never a second divergent transcript formatter.
+    let effectivePrompt = prompt
+    const convId = chatStore.currentConversationId
+    const handoffEnabled = settingsStore.get('chat.handoff.enabled') !== false
+    if (prompt && !canResumeChat && convId && handoffEnabled) {
+      const msgs = chatStore.messages
+      const cutIdx = userMsgId ? msgs.findIndex((m) => m.id === userMsgId) : -1
+      const priorMessages = cutIdx >= 0 ? msgs.slice(0, cutIdx) : historyBeforeCurrentTurn(msgs)
+      const hasPrior = priorMessages.some(
+        (m) => (m.role === 'user' || m.role === 'agent') && !m.streaming && m.content.trim()
+      )
+      if (hasPrior) {
+        const handoff = await requestHandoffContext({
+          conversationId: convId,
+          agent,
+          excludeFromMessageId: userMsgId
+        })
+        if (handoff?.prefix) {
+          effectivePrompt = `${handoff.prefix}\n\n${prompt}`
+        }
+      }
+    }
 
     // Kleron MCP bridge — ephemeral per-spawn attachment (auto-mode runs only). Best-effort: bridge
     // failures must never block the kickoff.
@@ -582,13 +610,13 @@ export function useKickoff() {
       effectivePrompt,
       mode,
       remoteControl,
-      canResumeChat ? session.claudeSessionId : undefined,
+      canResumeChat ? resumeInfo?.sessionId : undefined,
       effort,
       mcpFlags
     )
 
-    // Assemble the final shell command. In auto mode the exit suffix forces the shell to terminate —
-    // ConPTY on Windows doesn't always propagate child exit to the PTY cleanly.
+    // In auto mode the exit suffix forces the shell to terminate, because ConPTY on Windows
+    // doesn't always propagate child exit to the PTY cleanly.
     let command: string | undefined
     if (parts) {
       const base = parts.agent
@@ -633,25 +661,12 @@ export function useKickoff() {
 
         chatStore.bindChatWorktree(wtInfo.id, wtInfo.path, agent.id)
       } catch (err: unknown) {
-        const msg =
-          err instanceof Error
-            ? err.message
-            : typeof err === 'object' && err !== null && 'message' in err
-              ? String((err as { message: unknown }).message)
-              : String(err)
-        if (!chatStore.fafoAllowed) {
-          notifyError({
-            title: 'Worktree creation failed',
-            description: isolationFailedMessage(msg)
-          })
+        try {
+          acceptNoWorktree(err)
+        } catch (refused) {
+          notifyError({ title: 'Worktree creation failed', error: refused })
           return null
         }
-        toast.add({
-          title: 'Worktree creation failed',
-          description: `${msg} — agent will run in project root.`,
-          color: 'warning',
-          icon: 'i-tabler-alert-triangle'
-        })
       }
     }
 
@@ -699,7 +714,8 @@ export function useKickoff() {
       appStore.isTerminalPanelOpen = true
     }
 
-    chatStore.startAgentMessage(tabId, agent.label, agent.icon, agent.model ?? '')
+    chatStore.startAgentMessage(tabId, agent.label, agent.icon, agent.model ?? '', agent.brand)
+    if (convId) chatStore.markTurnAccepted(convId, agent.brand ?? 'claude', userMsgId)
 
     return tabId
   }
@@ -818,7 +834,15 @@ export function useKickoff() {
           conversationId,
           cwd: wt.path,
           model: agent.model,
-          effort: effort ?? undefined
+          effort: effort ?? undefined,
+          placement: 'worktree-created'
+        })
+        chatStore.recordPlacement(conversationId, {
+          cwd: wt.path,
+          reason: 'worktree-created',
+          worktreeId: wt.worktreeId,
+          branch: wt.branch,
+          at: Date.now()
         })
         chatStore.markPersistentStream(conversationId)
         chatStore.clearSessionEndState(conversationId)
@@ -841,7 +865,13 @@ export function useKickoff() {
           return { status: 'error', message: 'Kickoff message could not be saved' }
         }
 
-        chatStore.startAgentMessage(terminalId, agent.label, agent.icon, agent.model ?? '')
+        chatStore.startAgentMessage(
+          terminalId,
+          agent.label,
+          agent.icon,
+          agent.model ?? '',
+          agent.brand
+        )
         const sent = await window.api.claudeStreamSendUser(conversationId, payload)
         if (!sent) {
           chatStore.completeAgentMessage(terminalId, false, 'error')
@@ -1009,27 +1039,32 @@ export function useKickoff() {
     try {
       if (usesStreamSession(agent, settingsStore)) {
         const terminalId = `stream:${conversationId}`
-        const streamCwd = await resolveStreamCwd({
-          agent,
-          conversationId,
-          terminalId,
-          fafo: chatStore.fafoFor(conversationId)
-        })
+        const fafo = chatStore.fafoFor(conversationId)
+        const placement = await resolvePlacement({ agent, conversationId, terminalId, fafo })
         await window.api.claudeStreamStart({
           conversationId,
-          cwd: streamCwd,
+          cwd: placement.cwd,
           model: agent.model,
           effort: effort ?? undefined,
           brand: agent.brand,
-          agentLabel: agent.label
+          agentLabel: agent.label,
+          fafo,
+          placement: placement.reason
         })
+        chatStore.recordPlacement(conversationId, placement)
         const session = chatStore.getChatSessionFor(conversationId)
         session.agentId = agent.id
         session.brand = agent.brand
         chatStore.markPersistentStream(conversationId)
         chatStore.clearSessionEndState(conversationId)
 
-        chatStore.startAgentMessage(terminalId, agent.label, agent.icon, agent.model ?? '')
+        chatStore.startAgentMessage(
+          terminalId,
+          agent.label,
+          agent.icon,
+          agent.model ?? '',
+          agent.brand
+        )
         const sent = await window.api.claudeStreamSendUser(conversationId, prompt)
         if (!sent) {
           chatStore.completeAgentMessage(terminalId, false, 'error')
@@ -1058,5 +1093,5 @@ export function useKickoff() {
     }
   }
 
-  return { kickoff, kickoffCard, refineWorkstreamInChat, resolveStreamCwd }
+  return { kickoff, kickoffCard, refineWorkstreamInChat, resolvePlacement }
 }

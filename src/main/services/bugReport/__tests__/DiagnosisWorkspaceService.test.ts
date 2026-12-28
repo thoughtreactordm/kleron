@@ -1,4 +1,6 @@
 // @vitest-environment node
+import fs from 'fs'
+import os from 'os'
 import path from 'path'
 import { describe, expect, it, vi } from 'vitest'
 import {
@@ -268,7 +270,7 @@ describe('DiagnosisWorkspaceService', () => {
   })
 
   it('computes a diff summary with files, line counts, and untracked files', async () => {
-    const ws = '/tmp/kleron-userdata/diagnosis-workspaces/issue-42'
+    const ws = path.resolve('/tmp/kleron-userdata/diagnosis-workspaces/issue-42')
     const { service } = createMockService({
       pathExists: (p) => p === ws,
       gitRaw: async (_cwd, args) => {
@@ -298,7 +300,7 @@ describe('DiagnosisWorkspaceService', () => {
   })
 
   it('refuses to push or open a Draft PR without explicit user approval or when dirty', async () => {
-    const ws = '/tmp/kleron-userdata/diagnosis-workspaces/issue-42'
+    const ws = path.resolve('/tmp/kleron-userdata/diagnosis-workspaces/issue-42')
     const { service, runGh, gitRaw } = createMockService({
       pathExists: (p) => p === ws
     })
@@ -342,7 +344,7 @@ describe('DiagnosisWorkspaceService', () => {
   })
 
   it('pushes to fork and creates a Draft PR with Fixes #N and disclosure footer on approval', async () => {
-    const ws = '/tmp/kleron-userdata/diagnosis-workspaces/issue-42'
+    const ws = path.resolve('/tmp/kleron-userdata/diagnosis-workspaces/issue-42')
     const { service, runGh, gitRaw } = createMockService({
       pathExists: (p) => p === ws,
       runGh: vi.fn(async (args) => {
@@ -405,7 +407,7 @@ describe('DiagnosisWorkspaceService', () => {
   })
 
   it('creates a fork remote when pushing from a local checkout whose origin is upstream', async () => {
-    const ws = '/dev/kleron/.claude/worktrees/fix-issue-42'
+    const ws = path.resolve('/dev/kleron/.claude/worktrees/fix-issue-42')
     const { service, runGh, gitRaw } = createMockService({
       pathExists: (p) => p === ws,
       runGh: vi.fn(async (args) => {
@@ -474,5 +476,28 @@ describe('DiagnosisWorkspaceService', () => {
     const validPath = path.join('/tmp/kleron-userdata', 'diagnosis-workspaces', 'issue-42')
     await service.removeWorkspace({ workspacePath: validPath, source: 'fork-clone' })
     expect(rmRecursive).toHaveBeenCalledWith(path.resolve(validPath))
+  })
+
+  it('keeps a diagnosis worktree while another worktree is inside it', async () => {
+    const repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'kleron-diagnosis-')))
+    try {
+      const workspacePath = path.join(repo, '.claude', 'worktrees', 'fix-issue-42')
+      const innerName = path.join('.claude', 'worktrees', 'inner')
+      const inner = path.join(workspacePath, innerName)
+      fs.mkdirSync(inner, { recursive: true })
+      const { service, gitRaw, rmRecursive } = createMockService({
+        gitRaw: vi.fn(
+          async () => `worktree ${repo}\n\nworktree ${workspacePath}\n\nworktree ${inner}\n`
+        )
+      })
+
+      await expect(
+        service.removeWorkspace({ workspacePath, source: 'local-worktree', localRepoPath: repo })
+      ).rejects.toThrow(innerName)
+      expect(gitRaw).not.toHaveBeenCalledWith(repo, expect.arrayContaining(['remove']))
+      expect(rmRecursive).not.toHaveBeenCalled()
+    } finally {
+      fs.rmSync(repo, { recursive: true, force: true })
+    }
   })
 })

@@ -27,6 +27,26 @@ describe('distillSlice', () => {
   it('reads up to and including the divider', () => {
     expect(distillSlice(msgs, 'd1').map((m) => m.id)).toEqual(['u1', 'a1', 'd1'])
   })
+  it('cuts a reply at the divider inside it', () => {
+    const reply: DistillMessage = {
+      id: 'a3',
+      role: 'agent',
+      content: 'before\n\nafter',
+      parts: [
+        { type: 'text', text: 'before' },
+        { type: 'compaction-divider', id: 'c1', trigger: 'auto', summary: 'So far.' },
+        { type: 'text', text: 'after' }
+      ]
+    }
+    const chat = [...msgs, reply]
+    const cut = distillSlice(chat, 'a3', 'c1')
+    expect(cut).toHaveLength(6)
+    expect(cut[5].content).toBe('before')
+    expect(cut[5].parts?.at(-1)).toMatchObject({ summary: 'So far.' })
+    expect(distillTranscript(cut)).toContain('So far.')
+    expect(distillSlice(chat, 'a3', 'gone')[5].content).toBe('before\n\nafter')
+    expect(reply.parts).toHaveLength(3)
+  })
   it('reads the whole chat for no id or an unknown one', () => {
     expect(distillSlice(msgs)).toHaveLength(5)
     expect(distillSlice(msgs, 'gone')).toHaveLength(5)

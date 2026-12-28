@@ -1,28 +1,7 @@
 /**
- * Per-agent memory containment on Linux via systemd transient user scopes.
- *
- * Every agent CLI (Claude, Codex, Cursor, ACP agents, one-shot delegates, and
- * Kleron-hosted tool shells) runs inside its own `systemd-run --user --scope`
- * cgroup capped with `MemoryMax`, `MemorySwapMax=0`, and `OOMPolicy=kill`.
- * When a runaway tool command allocates past the cap, the kernel OOM-kills
- * only that agent's scope (`Result=oom-kill`) while Kleron and all other
- * spaces, chats, and Familiars keep running.
- *
- * Platform scope:
- * - Linux with a reachable systemd user manager: active.
- * - Linux without a systemd user manager (containers, WSL1, non-systemd init):
- *   falls back to unwrapped spawns with a one-time warning and diagnostics record.
- * - macOS / Windows: out of scope for this module (no-op pass-through).
- *   Future equivalents: Windows Job Objects (`JOB_OBJECT_LIMIT_JOB_MEMORY` /
- *   `JOB_OBJECT_LIMIT_PROCESS_MEMORY`) and macOS per-process limits / Jetsam.
- *
- * Follow-up candidates outside agent CLIs (not wrapped here):
- * - Interactive `node-pty` terminals (`src/main/platform/ptyHelper.ts`)
- * - Language servers (`src/main/services/lsp/transport.ts`)
- * - Preview dev servers (`src/main/preview/PreviewServerLifecycle.ts`)
- *
- * Electron-free at top level so unit tests can import this module without
- * Electron stubs (same pattern as `keepAwake.ts`).
+ * Wraps agent CLI spawns in a memory-capped systemd user scope on Linux, so an OOM kill hits only
+ * that agent. Without a systemd user manager it spawns unwrapped; macOS and Windows pass through.
+ * Keep this module free of top-level Electron imports so unit tests can load it.
  */
 
 import { execFile, execFileSync } from './process'
@@ -31,12 +10,9 @@ import { resolveMemoryLimitBytes, type AgentMemoryLimit } from '../../shared/age
 import type { SpawnTarget } from './executable'
 
 /**
- * Generous task ceiling for ungated agent scopes.
- *
- * Caution (WS61-10): under `TasksMax=128`, codex-cli panicked spawning worker
- * threads (`os error 11`) and failed OPEN on its PreToolUse policy hook.
- * Gated sessions omit `TasksMax` entirely; ungated sessions get wide headroom
- * (4096 tasks) so compilers/test runners work while fork bombs stay bounded.
+ * Ungated scopes get this task ceiling so compilers and test runners have headroom while fork
+ * bombs stay bounded. At TasksMax=128, codex-cli panicked spawning worker threads and failed open
+ * on its PreToolUse policy hook. Gated sessions omit TasksMax entirely.
  */
 export const DEFAULT_UNGATED_TASKS_MAX = 4096
 
@@ -54,8 +30,8 @@ export interface AgentContainmentRequest {
   /** Optional conversationId or jobId for diagnostics correlation. */
   sessionKey?: string
   /**
-   * True when a policy gate / PreToolUse hook is attached to this session.
-   * Omits `TasksMax` so thread/process limits can never starve the gate hook (WS61-10).
+   * True when a policy gate or PreToolUse hook is attached. Omits TasksMax so thread and process
+   * limits can never starve the gate hook.
    */
   gated?: boolean
   /** Explicit cap override in bytes (`null` disables containment). Defaults to `agents.memoryLimit`. */
@@ -68,9 +44,7 @@ export interface AgentOomResult {
   unitResult?: string
   /** Peak memory usage in bytes reported by systemd (`MemoryPeak`), when available. */
   memoryPeakBytes?: number
-  /** Configured memory cap in bytes for this scope. */
   memoryLimitBytes: number
-  /** Systemd transient scope unit name. */
   unitName: string
 }
 
@@ -85,10 +59,9 @@ export interface AgentScopeHandle {
   readonly role: string
   readonly sessionKey?: string
   /**
-   * Inspect systemd after the contained process exits to determine whether the
-   * kernel cgroup OOM killer terminated the scope (`Result=oom-kill`). Resets
-   * any failed transient unit so `systemctl --user --failed` stays clean.
-   * Idempotent: caches the promise after the first call.
+   * Checks systemd after the contained process exits whether the kernel OOM killer ended the scope
+   * (Result=oom-kill). Resets any failed transient unit so systemctl --user --failed stays clean.
+   * Idempotent: the promise is cached after the first call.
    */
   inspectExit(exit?: AgentScopeExitHint): Promise<AgentOomResult>
 }
@@ -480,7 +453,6 @@ export function recordAgentOom(details: AgentOomRecord): void {
   sharedAgentContainment().recordOom(details)
 }
 
-/** Test seam: replace or restore the singleton containment instance. */
 export function setAgentContainmentForTests(instance: AgentContainment | null): void {
   testOverride = instance
 }

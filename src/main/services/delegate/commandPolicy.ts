@@ -11,10 +11,9 @@ export type DelegateCommandDecision = { allow: true } | { allow: false; reason: 
 const ALLOWED_CHARS = /^[A-Za-z0-9 _./:@=,+*-]+$/
 
 /**
- * Tier 1 permits `.` and `/`, so `npx prettier --write ../../../` or `npm run lint --prefix
- * ../..` could reach outside the project.
- * Applied to every `=`/`,`-separated part of a token, because `--prefix=..` and
- * `--ignore=a,/etc` carry the path after the flag.
+ * Tier 1 permits `.` and `/`, so `npx prettier --write ../../../` could reach outside the project.
+ * Applied to every `=`/`,`-separated part of a token, since `--prefix=..` and `--ignore=a,/etc`
+ * carry the path after the flag.
  */
 const ESCAPING_PATH = /(^|\/)\.\.(\/|$)|^\/|^[A-Za-z]:/
 

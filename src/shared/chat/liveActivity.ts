@@ -1,10 +1,6 @@
-// shared/chat/liveActivity.ts — deterministic live activity & busy-status
-// derivation shared by standard Chat (GeneratingIndicator) and Familiar
-// (SquadJobLine via shared/familiar/liveActivity.ts).
-//
-// Pure and side-effect free: translates live stream events or streaming message
-// parts + background tasks into grounded status descriptors with zero latency
-// and zero model calls.
+// Pure, side-effect-free live activity and busy-status derivation shared by standard Chat and
+// Familiar. It makes no model calls: status comes from stream events, message parts and background
+// tasks, with zero latency.
 
 import type { ChatMessagePart } from '../chat'
 import type { BackgroundTask } from '../streamEvents'
@@ -100,7 +96,6 @@ function describeShellCommand(cmd: string, voice: LiveActivityVoice): LiveToolAc
   const trimmed = cmd.trim()
   const familiar = voice === 'familiar'
 
-  // Git commit
   if (/\bgit\s+commit\b/i.test(trimmed)) {
     const msgMatch = /-m\s+["']([^"']+)["']/.exec(trimmed)
     if (msgMatch?.[1]) {
@@ -116,7 +111,6 @@ function describeShellCommand(cmd: string, voice: LiveActivityVoice): LiveToolAc
     }
   }
 
-  // Git push
   if (/\bgit\s+push\b/i.test(trimmed)) {
     return {
       icon: 'i-tabler-git-branch',
@@ -124,7 +118,6 @@ function describeShellCommand(cmd: string, voice: LiveActivityVoice): LiveToolAc
     }
   }
 
-  // GitHub PR creation / edit
   if (/\bgh\s+pr\s+create\b/i.test(trimmed)) {
     return {
       icon: 'i-tabler-git-pull-request',
@@ -138,7 +131,6 @@ function describeShellCommand(cmd: string, voice: LiveActivityVoice): LiveToolAc
     }
   }
 
-  // Git status / diff / log
   if (/\bgit\s+(status|diff|log)\b/i.test(trimmed)) {
     return {
       icon: 'i-tabler-git-compare',
@@ -146,7 +138,6 @@ function describeShellCommand(cmd: string, voice: LiveActivityVoice): LiveToolAc
     }
   }
 
-  // Tests, lint, typecheck, build
   if (
     /\b(vitest|jest|pytest|cargo\s+test|go\s+test|npm\s+test|npm\s+run\s+test)\b/i.test(trimmed)
   ) {
@@ -193,7 +184,6 @@ export function describeLiveToolActivity(
   const displayName = formatToolDisplayName(rawName)
   const lower = displayName.toLowerCase()
 
-  // Dedicated Kleron MCP tools
   if (lower.includes('kleron_run_checks')) {
     return {
       icon: 'i-tabler-shield-check',
@@ -248,7 +238,6 @@ export function describeLiveToolActivity(
     return { icon: 'i-tabler-world', text: 'Inspecting preview…' }
   }
 
-  // Shell commands
   if (
     event.type === 'agent:shell-cmd' ||
     lower === 'bash' ||
@@ -269,7 +258,6 @@ export function describeLiveToolActivity(
     }
   }
 
-  // File edits & writes
   if (
     event.type === 'agent:file-edit' ||
     lower === 'edit' ||
@@ -300,7 +288,6 @@ export function describeLiveToolActivity(
     return { icon: 'i-tabler-file-pencil', text: 'Editing files…' }
   }
 
-  // File reads
   if (lower === 'read' || lower === 'read_file' || lower === 'view_file') {
     const file = firstString(input, ['file_path', 'path', 'Path', 'target_file', 'filePath'])
     if (file) {
@@ -312,7 +299,6 @@ export function describeLiveToolActivity(
     }
   }
 
-  // Search / grep / glob / directory listing
   if (
     lower === 'grep' ||
     lower === 'ripgrep' ||
@@ -338,7 +324,6 @@ export function describeLiveToolActivity(
     }
   }
 
-  // Web search & fetch
   if (lower === 'websearch' || lower === 'web_search' || lower === 'search_web') {
     const query = firstString(input, ['query', 'Query'])
     return {
@@ -423,7 +408,6 @@ function singleDelegateDetail(task: BackgroundTask): string | undefined {
 
 type ToolUsePart = Extract<ChatMessagePart, { type: 'tool-use' }>
 
-/** Find the latest `tool-use` part that has no matching `tool-result` yet. */
 function findLatestPendingTool(parts: readonly ChatMessagePart[]): ToolUsePart | null {
   const completedCallIds = new Set<string>()
   for (const p of parts) {
@@ -479,7 +463,6 @@ export function deriveLiveBusyStatus(input: LiveBusyInput): LiveBusyStatus {
   const startedAt = input.startedAt
   const latestPendingTool = findLatestPendingTool(parts)
 
-  // 1. Blocked waiting on user approval / question
   if (input.hasPendingPermission) {
     return {
       phase: 'waiting-permission',
@@ -499,7 +482,6 @@ export function deriveLiveBusyStatus(input: LiveBusyInput): LiveBusyStatus {
 
   const runningDelegates = (input.runningTasks ?? []).filter(isDelegateTask)
 
-  // 2. Active uncompleted tool call
   if (latestPendingTool) {
     if (runningDelegates.length > 0 && isDelegateTool(latestPendingTool.toolName)) {
       return buildDelegatingStatus(runningDelegates, startedAt)
@@ -516,12 +498,12 @@ export function deriveLiveBusyStatus(input: LiveBusyInput): LiveBusyStatus {
     }
   }
 
-  // 3. Running delegates / subagents (e.g. kleron_delegate returned immediately)
+  // Running delegates or subagents (`kleron_delegate` returns immediately).
   if (runningDelegates.length > 0) {
     return buildDelegatingStatus(runningDelegates, startedAt)
   }
 
-  // 3b. Running non-delegate background tasks (e.g. backgrounded shell commands)
+  // Running non-delegate background tasks, e.g. backgrounded shell commands.
   const runningBackground = (input.runningTasks ?? []).filter((t) => !isDelegateTask(t))
   if (runningBackground.length > 0) {
     const n = runningBackground.length
@@ -536,7 +518,6 @@ export function deriveLiveBusyStatus(input: LiveBusyInput): LiveBusyStatus {
     }
   }
 
-  // 4. Inspect the tail of the message stream
   const lastPart = parts.length > 0 ? parts[parts.length - 1] : null
 
   if (!lastPart) {

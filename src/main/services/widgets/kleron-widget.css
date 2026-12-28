@@ -29,8 +29,6 @@
  */
 
 @layer kleron {
-  /* ── Base ──────────────────────────────────────────────────────────────── */
-
   body {
     font-family: var(--font-sans, system-ui, sans-serif);
     font-size: var(--text-xs, 0.75rem);
@@ -43,7 +41,6 @@
     box-sizing: border-box;
   }
 
-  /* Colour roles shared by buttons and badges. */
   :where(.k-btn, .k-badge) {
     --k-color: var(--ui-primary);
   }
@@ -72,8 +69,6 @@
   .k-highlighted {
     color: var(--ui-text-highlighted);
   }
-
-  /* ── Buttons (UButton) ─────────────────────────────────────────────────── */
 
   .k-btn {
     display: inline-flex;
@@ -211,15 +206,12 @@
     font-size: var(--text-sm, 0.875rem);
     line-height: 1.25rem;
   }
-  /* An icon-only button: equal padding on every side. */
   .k-btn.k-square {
     padding: 0.375rem;
   }
   .k-btn.k-xs.k-square {
     padding: 0.25rem;
   }
-
-  /* ── Badges (UBadge) ───────────────────────────────────────────────────── */
 
   .k-badge {
     display: inline-flex;
@@ -279,8 +271,6 @@
     font-size: var(--text-sm, 0.875rem);
     line-height: 1.25rem;
   }
-
-  /* ── Fields (UInput, USelect, UTextarea) ───────────────────────────────── */
 
   .k-input,
   .k-select,
@@ -374,7 +364,6 @@
     font-weight: 500;
     color: var(--ui-text);
   }
-  /* A label, its control and an optional .k-field-help / .k-field-error line. */
   .k-field {
     display: flex;
     flex-direction: column;
@@ -388,8 +377,6 @@
     font-size: var(--text-xs, 0.75rem);
     color: var(--ui-error);
   }
-
-  /* ── Tables (UTable) ───────────────────────────────────────────────────── */
 
   .k-table-wrap {
     position: relative;
@@ -434,8 +421,6 @@
     text-align: center;
     color: var(--ui-text-muted);
   }
-
-  /* ── Empty states (UEmpty) ─────────────────────────────────────────────── */
 
   .k-empty {
     display: flex;
@@ -489,8 +474,6 @@
     gap: 0.375rem;
     margin-top: 0.5rem;
   }
-
-  /* ── Layout ────────────────────────────────────────────────────────────── */
 
   .k-card {
     overflow: hidden;

@@ -1,19 +1,6 @@
-// kiroUsage.ts — Kiro plan credits from `kiro-cli chat --no-interactive /usage`.
-//
-// Kiro bills in credits against a plan allotment that resets monthly (or on a
-// rolling 30 days for some enterprise plans). Nothing in the ACP stream carries
-// the account-level figure, and the API behind it (`GetUsageLimits`) needs
-// Kiro's bearer token, which Kleron deliberately never holds: sessions run with
-// `--auth-method=cli` (spec `kiro-cli-acp-integration`, locked decision 1). So
-// the fetcher asks kiro-cli itself and parses the text `/usage` prints:
-//
-//   Estimated Usage | resets on 2026-11-01 | KIRO FREE
-//   Credits (4.31 of 50 covered in plan), 8.6%
-//
-// The command makes no model call and bills nothing, but each run leaves an
-// empty session stub under `~/.kiro/sessions/cli`. It runs from a dedicated temp
-// directory so those stubs never surface in a project's resume list, and the
-// fetcher's activity gap keeps the count low.
+// Kiro plan credits from `kiro-cli chat --no-interactive /usage`. Kleron deliberately never holds
+// the bearer token the account API needs, so it parses the CLI's text. The run makes no model call
+// but leaves an empty session stub under `~/.kiro/sessions/cli`, so it runs from a temp directory.
 
 import { execFile } from '../../platform/process'
 import { mkdir } from 'node:fs/promises'

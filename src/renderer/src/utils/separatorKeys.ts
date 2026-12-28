@@ -1,8 +1,6 @@
 /**
- * Keyboard resizing for a `role="separator"` drag handle (the WAI-ARIA window
- * splitter pattern). Arrow keys step the value (Shift steps four times as far),
- * Home and End jump to the bounds. Returns the clamped next value, or null for a
- * key the separator doesn't handle.
+ * Keyboard resizing for a `role="separator"` drag handle, following the WAI-ARIA window splitter
+ * pattern. Returns the clamped next value, or null for a key the separator doesn't handle.
  */
 export function separatorKeyValue(
   e: KeyboardEvent,

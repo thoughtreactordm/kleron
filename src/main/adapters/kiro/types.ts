@@ -1,8 +1,7 @@
 /**
- * The narrow `_meta.kiro` envelopes Kleron reads or writes on top of standard
- * ACP v1. The standard schema itself comes from `@agentclientprotocol/sdk`;
- * never copy it here. Shapes are from the WS28-1 probe (see the
- * `kiro-cli-acp-integration` spec, "Probe findings").
+ * The narrow `_meta.kiro` envelopes Kleron reads or writes on top of standard ACP v1. The standard
+ * schema comes from `@agentclientprotocol/sdk`; never copy it here. Shapes come from the Kiro
+ * probe.
  */
 import type { AcpPermissionMeta } from '../acp/permissions'
 
@@ -33,7 +32,7 @@ export interface KiroUpdateMeta {
   kind?: string
 }
 
-/** `session_info_update` → `_meta.kiro` fields WS28-5 reads. */
+/** `session_info_update` → `_meta.kiro` fields Kleron reads. */
 export interface KiroInfoMeta extends KiroUpdateMeta {
   /** On `context_usage`: percent of the model's context window in use (0–100). */
   contextUsage?: { usagePercentage?: number }
@@ -48,17 +47,15 @@ export interface KiroToolMeta {
 }
 
 /**
- * `_meta.kiro` on a `session/request_permission` (WS28-1 "Permissions"), read
- * as the shared bridge's {@link AcpPermissionMeta}: untrusted display hints,
- * where only `command` (the exact string `terminal/create` will carry) is read
- * for anything but display, and `mcpTool` identifies a call to Kleron's own
- * server (see `isKleronMcpCall` in `permissions.ts`).
+ * `_meta.kiro` on a `session/request_permission`, read as the shared {@link AcpPermissionMeta}:
+ * untrusted display hints. Only `command` (the exact string `terminal/create` will carry) is read
+ * for anything but display; `mcpTool` identifies a call to Kleron's own server.
  */
 export interface KiroPermissionMeta extends AcpPermissionMeta {
   toolId?: string
 }
 
-/** `_kiro/mcp/status` params (WS28-1 "MCP"): one entry per server the session declared. */
+/** `_kiro/mcp/status` params: one entry per server the session declared. */
 export interface KiroMcpStatusParams {
   sessionId?: string
   servers?: Array<{

@@ -1,6 +1,6 @@
-// The Squad roster's shared state (spec-settings-squad SQ3, SQ4): each Familiar's run-time
-// status in the StatusDot vocabulary, and the on/off switch with its domain cap, used by
-// the roster rows and by a Familiar's page header alike.
+// The Squad roster's shared state: each Familiar's run-time status in the StatusDot vocabulary,
+// and the on/off switch with its domain cap, used by the roster rows and by a Familiar's page
+// header alike.
 import { computed, ref, type ComputedRef, type Ref } from 'vue'
 import type { SquadList, SquadListEntry } from '@shared/familiar/squad'
 import type { SquadFamiliarStatus } from '@shared/familiar/squadThread'
@@ -9,7 +9,7 @@ import { useSquadStatusStore } from '@renderer/stores/squadStatus'
 import { notifyError } from '@renderer/utils/notifyError'
 import type { StatusDotState } from './statusDot'
 
-/** The search entries on every Familiar's page (SQ9); a match notes each roster row. */
+/** The search entries on every Familiar's page; a match notes each roster row. */
 export const FAMILIAR_PAGE_FIELDS = [
   'squad.familiar.look',
   'squad.familiar.model',
@@ -55,7 +55,7 @@ export interface SquadRoster {
   squadOn: ComputedRef<boolean>
   cap: ComputedRef<number>
   onCount: ComputedRef<number>
-  /** Switching this one on would pass the domain cap (R7). */
+  /** Switching this one on would pass the domain cap. */
   atCap: (f: SquadListEntry) => boolean
   /** Familiars whose switch is mid-write. */
   busy: Ref<Set<string>>

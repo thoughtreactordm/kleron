@@ -60,7 +60,7 @@ export function useProseCommands(): void {
     })
   }
 
-  // The panel's confirm dialog takes it from here (WS27-15).
+  // The panel's confirm dialog takes it from here.
   registerAction('prose:promote-to-wiki', () => {
     const path = proseStore.activeTab?.filepath
     if (!canPromote(path)) {
@@ -76,9 +76,8 @@ export function useProseCommands(): void {
     proseStore.promotePath = path!
   })
 
-  // Inline AI actions on the active doc's selection (WS27-14).
-  // `useProseAi` imports TipTap/ProseMirror (~650 KB); load it only when a
-  // Prose doc is actually open so it stays out of the app boot chunk.
+  // Inline AI actions on the active doc's selection. `useProseAi` imports TipTap/ProseMirror (~650
+  // KB), so load it only when a Prose doc is actually open to keep it out of the app boot chunk.
   for (const action of PROSE_AI_ACTIONS) {
     registerAction(`prose:ai-${action}`, () => {
       if (!settingsStore.get('prose.ai.enabled')) return

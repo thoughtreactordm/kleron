@@ -1,31 +1,6 @@
-// =============================================================================
-// Phase X — Preview Mode — Inspector IPC handlers (WS-C)
-// =============================================================================
-// Registers the envelope-based `preview:*` channels that make the element
-// picker and selection resolution work end-to-end:
-//
-//   preview:picker:enter           — request → void
-//   preview:picker:exit            — request → void
-//   preview:inspect:node           — request → SelectedElement
-//   preview:inspect:resolveEditable — request → ResolveEditableResponse
-//
-// And these push events (main → renderer):
-//
-//   preview:picker:hover           — { backendNodeId, boundingBox }
-//   preview:picker:pick            — { backendNodeId }
-//
-// Every request is wrapped in a PreviewIpcEnvelope and unwrapped into a
-// PreviewIpcResult<T> with a correlationId echo. Errors never throw across
-// the IPC boundary — they are classified into a `PreviewError` code by the
-// `toPreviewError` helper from the CDP wrappers and returned as `ok: false`.
-//
-// The raw CDP wrappers (screenshot, evaluate, highlight, raw) are owned by
-// a follow-up card and land in a sibling file when the consumers for them
-// start mattering. Keeping them out of here means this file is exactly the
-// "what the picker needs to work" slice of the WS-C IPC surface.
-//
-// Reference: WS-C — CDP Bridge & Selection Store §preview:* IPC channel taxonomy.
-// =============================================================================
+// Registers the envelope-based `preview:*` channels for the element picker and selection
+// resolution. Errors never throw across the IPC boundary: `toPreviewError` classifies them and
+// they come back as `ok: false`.
 
 import { readFile } from 'node:fs/promises'
 import { BrowserWindow, ipcMain } from 'electron'
@@ -72,16 +47,10 @@ import { BrowserAnnotationController } from '../preview/annotationController'
 import { throttleProgress } from '../util/throttleProgress'
 import { BATCH_WINDOW_MS } from '../services/windowBroadcast'
 
-// -----------------------------------------------------------------------------
-// Envelope helpers
-// -----------------------------------------------------------------------------
-
 /**
- * Run a typed envelope handler and pack the result (or a classified error)
- * into a `PreviewIpcResult<T>`. The outer IPC boundary MUST always resolve
- * with a result object — never reject — so the preload bridge can unwrap
- * `ok: false` into a thrown tagged Error and the store sees a discriminated
- * value either way.
+ * The outer IPC boundary must always resolve with a `PreviewIpcResult<T>`, never reject, so the
+ * preload bridge can unwrap `ok: false` into a thrown tagged Error and the store always sees a
+ * discriminated value.
  */
 async function runEnvelope<TReq, TRes>(
   channel: string,
@@ -110,14 +79,9 @@ async function runEnvelope<TReq, TRes>(
 }
 
 /**
- * Build a `CdpSession` by fusing the shared `PreviewSession` data bag with a
- * closure over `manager.sendCommand(sessionId, …)`. Lets the cdp-wrappers +
- * resolver call into the debugger without holding a reference to the manager
- * or the underlying WebContentsView — same rationale as the CDP wrappers'
- * "PreviewSession shape gap" note.
- *
- * Throws if the session isn't known to the manager — callers surface that
- * as a `no_session` PreviewError via toPreviewError's string heuristics.
+ * Builds a `CdpSession` from the shared `PreviewSession` data plus a closure over
+ * `manager.sendCommand`. Throws if the session isn't known to the manager; callers surface that as
+ * a `no_session` PreviewError via toPreviewError's string heuristics.
  */
 function buildCdpSession(sessionId: string): CdpSession {
   const manager = getPreviewSessionManager()
@@ -132,10 +96,6 @@ function buildCdpSession(sessionId: string): CdpSession {
   }
 }
 
-// -----------------------------------------------------------------------------
-// Registration
-// -----------------------------------------------------------------------------
-
 let registered = false
 
 export function registerPreviewInspectorHandlers(getMainWindow: () => BrowserWindow | null): void {
@@ -144,9 +104,8 @@ export function registerPreviewInspectorHandlers(getMainWindow: () => BrowserWin
 
   const manager = getPreviewSessionManager()
 
-  // Sweeping the pointer across a page fires a hover per element crossed: at
-  // most one reaches the renderer per frame, and the last one always does
-  // (WS48-5).
+  // Sweeping the pointer across a page fires a hover per element crossed: at most one reaches the
+  // renderer per frame, and the last one always does.
   const hover = throttleProgress(
     (event: PickerHoverEvent) => {
       const window = getMainWindow()
@@ -165,10 +124,9 @@ export function registerPreviewInspectorHandlers(getMainWindow: () => BrowserWin
     { intervalMs: BATCH_WINDOW_MS, trailing: true }
   )
 
-  // Push-event sink: the picker controller calls these when Overlay events
-  // fire; single-pick events forward to `preview:picker:pick` while multi-pick
-  // events flow to `BrowserAnnotationController` (keeping WS-C single-pick
-  // ContextCard creation cleanly separated from WS66-4 Annotate Mode).
+  // The picker controller calls this sink on Overlay events: single-pick events forward to
+  // `preview:picker:pick`, while multi-pick events flow to `BrowserAnnotationController`, keeping
+  // single-pick ContextCard creation separate from Annotate Mode.
   const sink: PickerEventSink = {
     onHover(payload) {
       if (annotations?.getMode(payload.sessionId) === 'dom') {
@@ -176,12 +134,9 @@ export function registerPreviewInspectorHandlers(getMainWindow: () => BrowserWin
       }
       const window = getMainWindow()
       if (!window || window.isDestroyed()) return
-      // The picker controller only carries a backendNodeId today; the
-      // charter's PickerHoverEvent also has a boundingBox. We fill a zero
-      // rect here — the disclosure UI doesn't render it and a hot-path
-      // DOM.getBoxModel per hover would double the CDP round-trip cost for
-      // no user-visible win. When the insights strip needs it, upgrade to
-      // a batched box-model fetch.
+      // The picker only carries a backendNodeId, so this boundingBox is a zero rect: a
+      // DOM.getBoxModel per hover would double the CDP round-trip cost, and the disclosure UI
+      // doesn't render it. Batch a box-model fetch once the insights strip needs it.
       const event: PickerHoverEvent = {
         sessionId: payload.sessionId,
         backendNodeId: payload.backendNodeId,
@@ -240,9 +195,8 @@ export function registerPreviewInspectorHandlers(getMainWindow: () => BrowserWin
     annotations.forget(data.sessionId)
   })
 
-  // A navigation replaces the document: inspect mode and every nodeId die with
-  // it (E11). Exit picking and tell the renderer, which drops its picking
-  // state and re-resolves the selection by source.
+  // A navigation replaces the document: inspect mode and every nodeId die with it. Exit picking
+  // and tell the renderer, which drops its picking state and re-resolves the selection by source.
   manager.on('session:navigated', (data: SessionNavigatedEvent) => {
     if (picker.isPicking(data.sessionId)) void picker.exitPicker(data.sessionId)
     annotations.handleNavigated(data.sessionId)
@@ -258,7 +212,6 @@ export function registerPreviewInspectorHandlers(getMainWindow: () => BrowserWin
     window.webContents.send(PREVIEW_CHANNELS.SESSION_NAVIGATED, event)
   })
 
-  // ---- preview:picker:enter ------------------------------------------------
   ipcMain.handle(
     PREVIEW_CHANNELS.PICKER_ENTER,
     (_event, envelope: PreviewIpcEnvelope<EmptyPayload>) =>
@@ -271,7 +224,6 @@ export function registerPreviewInspectorHandlers(getMainWindow: () => BrowserWin
       )
   )
 
-  // ---- preview:picker:exit -------------------------------------------------
   ipcMain.handle(
     PREVIEW_CHANNELS.PICKER_EXIT,
     (_event, envelope: PreviewIpcEnvelope<EmptyPayload>) =>
@@ -280,7 +232,6 @@ export function registerPreviewInspectorHandlers(getMainWindow: () => BrowserWin
       })
   )
 
-  // ---- preview:inspect:node ------------------------------------------------
   ipcMain.handle(
     PREVIEW_CHANNELS.INSPECT_NODE,
     (_event, envelope: PreviewIpcEnvelope<InspectNodeRequest>) =>
@@ -289,7 +240,7 @@ export function registerPreviewInspectorHandlers(getMainWindow: () => BrowserWin
         envelope,
         async (sessionId, req) => {
           const session = buildCdpSession(sessionId)
-          // Computed styles come back empty unless CSS is enabled, after DOM (E4).
+          // Computed styles come back empty unless CSS is enabled, after DOM.
           await manager.enableDomain(sessionId, 'DOM', 'inspector')
           await manager.enableDomain(sessionId, 'CSS', 'inspector')
           const element = await cdpInspect(session, req.backendNodeId, {
@@ -323,7 +274,6 @@ export function registerPreviewInspectorHandlers(getMainWindow: () => BrowserWin
       )
   )
 
-  // ---- preview:inspect:resolveEditable ------------------------------------
   ipcMain.handle(
     PREVIEW_CHANNELS.INSPECT_RESOLVE_EDITABLE,
     (_event, envelope: PreviewIpcEnvelope<ResolveEditableRequest>) =>
@@ -337,7 +287,6 @@ export function registerPreviewInspectorHandlers(getMainWindow: () => BrowserWin
       )
   )
 
-  // ---- preview:highlight ---------------------------------------------------
   ipcMain.handle(
     PREVIEW_CHANNELS.HIGHLIGHT,
     (_event, envelope: PreviewIpcEnvelope<HighlightRequest>) =>
@@ -351,7 +300,6 @@ export function registerPreviewInspectorHandlers(getMainWindow: () => BrowserWin
       )
   )
 
-  // ---- preview:evaluate ---------------------------------------------------
   ipcMain.handle(
     PREVIEW_CHANNELS.EVALUATE,
     (_event, envelope: PreviewIpcEnvelope<EvaluateRequest>) =>
@@ -365,7 +313,6 @@ export function registerPreviewInspectorHandlers(getMainWindow: () => BrowserWin
       )
   )
 
-  // ---- preview:screenshot -------------------------------------------------
   ipcMain.handle(
     PREVIEW_CHANNELS.SCREENSHOT,
     (_event, envelope: PreviewIpcEnvelope<ScreenshotRequest>) =>
@@ -379,7 +326,6 @@ export function registerPreviewInspectorHandlers(getMainWindow: () => BrowserWin
       )
   )
 
-  // ---- preview:raw --------------------------------------------------------
   ipcMain.handle(PREVIEW_CHANNELS.RAW, (_event, envelope: PreviewIpcEnvelope<RawRequest>) =>
     runEnvelope<RawRequest, RawResponse>(PREVIEW_CHANNELS.RAW, envelope, async (sessionId, req) => {
       const result = await cdpRaw(buildCdpSession(sessionId), req.domain, req.method, req.params)
@@ -387,7 +333,6 @@ export function registerPreviewInspectorHandlers(getMainWindow: () => BrowserWin
     })
   )
 
-  // ---- preview:annotate:setMode -------------------------------------------
   ipcMain.handle(
     ANNOTATION_CHANNELS.SET_MODE,
     (_event, envelope: PreviewIpcEnvelope<SetAnnotateModeRequest>) =>
@@ -400,7 +345,6 @@ export function registerPreviewInspectorHandlers(getMainWindow: () => BrowserWin
       )
   )
 
-  // ---- preview:annotate:captureTextSelection ------------------------------
   ipcMain.handle(
     ANNOTATION_CHANNELS.CAPTURE_TEXT_SELECTION,
     (_event, envelope: PreviewIpcEnvelope<EmptyPayload>) =>
@@ -414,7 +358,6 @@ export function registerPreviewInspectorHandlers(getMainWindow: () => BrowserWin
       )
   )
 
-  // ---- preview:annotate:syncPins ------------------------------------------
   ipcMain.handle(
     ANNOTATION_CHANNELS.SYNC_PINS,
     (_event, envelope: PreviewIpcEnvelope<SyncAnnotationPinsRequest>) =>
@@ -427,7 +370,6 @@ export function registerPreviewInspectorHandlers(getMainWindow: () => BrowserWin
       )
   )
 
-  // ---- preview:annotate:scrollToTarget ------------------------------------
   ipcMain.handle(
     ANNOTATION_CHANNELS.SCROLL_TO_TARGET,
     (_event, envelope: PreviewIpcEnvelope<ScrollToAnnotationRequest>) =>

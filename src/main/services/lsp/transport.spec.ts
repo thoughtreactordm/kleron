@@ -18,7 +18,6 @@ import {
 
 const FIXTURE = path.join(__dirname, '__fixtures__', 'stubLanguageServer.cjs')
 
-/** Spawn the stub in `--tcp` mode and resolve once it prints its chosen port. */
 function startTcpStub(): Promise<{ proc: ChildProcessWithoutNullStreams; port: number }> {
   const proc = spawn(process.execPath, [FIXTURE, '--tcp', '0'])
   return new Promise((resolve, reject) => {

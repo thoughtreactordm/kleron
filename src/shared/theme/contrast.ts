@@ -1,11 +1,7 @@
 /**
- * WCAG 2.1 contrast, and the pairs of tokens worth checking.
- *
- * Warn, never block. A user who wants a low-contrast theme gets one —
- * it is their machine and their eyes — but they are told, on the row that did
- * it, at the moment they do it. The card's requirement is that contrast is not
- * *silently* destroyable, which is a different and much better requirement than
- * contrast being undestroyable.
+ * WCAG 2.1 contrast, and the pairs of tokens worth checking. Contrast warns rather than blocks: a
+ * user who wants a low-contrast theme gets one, and is told on the row that did it, so contrast is
+ * never silently destroyed.
  */
 
 import { parseColor, relativeLuminance, type Oklch } from './color'
@@ -26,14 +22,9 @@ const DEMAND_RATIO: Record<ContrastDemand, number> = {
 }
 
 /**
- * Composite a partially transparent foreground over its background, because the
- * contrast of a colour with alpha is a property of the pair, not of the colour.
- * `--ui-text-dimmed` at 60% over a dark surface and over a pale one are two
- * different measurements, and checking the uncomposited value would pass both
- * or fail both.
- *
- * Mixing happens in linear-light terms via luminance rather than by mixing the
- * OKLCH coordinates, since luminance is the only thing the ratio consumes.
+ * Composite translucent foregrounds over their background first: contrast belongs to the pair, and
+ * `--ui-text-dimmed` at 60% over a dark and a pale surface are two different measurements. Mixing
+ * runs on linear-light luminance, not OKLCH coordinates.
  */
 function compositeLuminance(foreground: Oklch, background: Oklch): number {
   const fg = relativeLuminance(foreground)
@@ -74,12 +65,9 @@ export interface ContrastFinding {
 }
 
 /**
- * Check every pair against a resolved token map.
- *
- * A pair naming a token the map does not hold is skipped rather than reported.
- * Overrides may name tokens a theme has dropped (the unknown-key rule), and a
- * missing token is a gap in the catalog, not a contrast failure — reporting it
- * here would put the wrong words on the wrong screen.
+ * A pair naming a token the map does not hold is skipped, not reported. Overrides may name tokens
+ * a theme has dropped, and a missing token is a gap in the catalog rather than a contrast failure,
+ * so reporting it would put the wrong words on the wrong screen.
  */
 export function findContrastFailures(
   tokens: ReadonlyMap<string, string>,
@@ -117,9 +105,8 @@ export function findContrastFailures(
 }
 
 /**
- * The pairs. Deliberately a short list of the combinations that actually appear
- * on screen rather than the cross product of every text token with every
- * surface — a warning that fires on a pairing no component renders teaches the
+ * A short list of the pairings that actually appear on screen, not the cross product of every text
+ * token with every surface. A warning that fires on a pairing no component renders teaches the
  * user to ignore warnings.
  */
 export const CONTRAST_PAIRS: readonly ContrastPair[] = [
@@ -148,9 +135,9 @@ export const CONTRAST_PAIRS: readonly ContrastPair[] = [
     where: 'help text under a setting'
   },
   /*
-   * `text.dimmed` is held to body-text AA, not the large-text or exempt bar a
-   * disabled state would allow, because placeholder text uses it and
-   * placeholders are not exempt (WS49-3). Checked on both surfaces it lands on.
+   * `text.dimmed` is held to body-text AA, not the large-text or exempt bar a disabled state would
+   * allow, because placeholder text uses it and placeholders are not exempt. Checked on both
+   * surfaces it lands on.
    */
   {
     foreground: 'text.dimmed',
@@ -189,9 +176,8 @@ export const CONTRAST_PAIRS: readonly ContrastPair[] = [
     where: 'text on a recessed surface — a table header'
   },
   /*
-   * The canvas carries the tab strip in both modes, and in spaced mode the
-   * titlebar and bottom bar as well. `text.muted` on it was below AA until the
-   * WS49-3 half step lifted it.
+   * The canvas carries the tab strip in both modes, and in spaced mode the titlebar and bottom bar
+   * as well.
    */
   {
     foreground: 'text.base',
@@ -212,17 +198,9 @@ export const CONTRAST_PAIRS: readonly ContrastPair[] = [
     where: 'text on an inverted surface — a tooltip'
   },
   /*
-   * `border.accented` on a surface is absent for a related reason.
-   *
-   * It is 1.49:1 in light mode. WCAG 1.4.11 asks 3:1 of a control boundary, but
-   * qualifies that with "required to identify" the control — and this app's
-   * inputs and controls are identified by their fill and their text as well as
-   * their edge. Meeting it would mean replacing every hairline in the app with
-   * a mid-grey rule, which is a different-looking application, not a more
-   * accessible one.
-   *
-   * The cost is real and worth naming: this variable is also the hovered scrollbar
-   * thumb, which has no fill to fall back on, and at 1.49:1 it is faint.
+   * `border.accented` is left out: at 1.49:1 in light mode, meeting WCAG 1.4.11's 3:1 would mean
+   * mid-grey rules everywhere, because fill and text already identify controls here. Its cost is
+   * the faint hovered scrollbar thumb.
    */
   /*
    * The accent tokens, not a step of the ramp. `text-primary` resolves to one
@@ -262,14 +240,9 @@ export const CONTRAST_PAIRS: readonly ContrastPair[] = [
 ]
 
 /**
- * The pairs the shipped defaults deliberately do not meet — `border.accented`,
- * for the reason given above `CONTRAST_PAIRS`' accent entries.
- *
- * Kept as data rather than deleted, because a dropped check that leaves no
- * trace is indistinguishable from a check nobody thought of. The High Contrast
- * theme is measured against these as well, which is what stops
- * `CONTRAST_PAIRS` being *lenient* from decaying into `CONTRAST_PAIRS` being
- * *wrong* — if the checker itself breaks, the strict run notices.
+ * The pairs the shipped defaults deliberately do not meet, such as `border.accented`. Kept as data
+ * so a dropped check leaves a trace, and High Contrast is measured against them too, so if the
+ * checker breaks the strict run notices.
  */
 export const STRICT_CONTRAST_PAIRS: readonly ContrastPair[] = [
   {

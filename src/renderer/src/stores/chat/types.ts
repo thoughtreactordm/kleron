@@ -1,29 +1,17 @@
-// Types for the chat store's internal modules (WS47-6).
-
+import type { ChatPlacement } from '@shared/chatPlacement'
 import type { AgentBrand } from '@shared/adapters/types'
 import type { ChatMessage, EffortLevel } from '../../types'
 import type { AgentConfigReport, BackgroundTask } from '@shared/streamEvents'
 import type { QueuedChatMessage } from './shared'
 
-// ── Per-conversation state (B2) ─────────────────────────────────────────
-//
-// The main process is already fully per-conversation (ClaudeStreamSession
-// keys by conversationId, a parser per terminalId, events stamped with
-// `stream:{convId}`). This store mirrors that: every conversation owns its
-// own messages, session, and live terminal pointers, keyed by conversation
-// id. `currentConversationId` is *pure UI focus* — it selects which
-// conversation the foreground accessors below project, and is fully
-// decoupled from stream/session routing. Ingestion events route to the
-// conversation that OWNS the emitting terminal, never to whatever is focused,
-// so N conversations can stream concurrently and correctly.
+// currentConversationId is pure UI focus, decoupled from stream and session routing. Stream events
+// go to the conversation that owns the emitting terminal, never the focused one, so several
+// conversations can stream at once.
 
 /**
- * Per-thread CLI session state. A chat thread binds to a single worktree the
- * first time an agent runs in it, so subsequent turns share the same filesystem
- * (the agent can `ls`, run tests, and edit files the prior turn produced).
- * `claudeSessionId` is captured from the CLI's stream-json `system/init` event
- * and replayed via `--resume` on the next turn so the agent itself stays
- * conversationally stateful — provided the agent's id hasn't changed.
+ * A thread binds to one worktree on its first agent run, so later turns share its files.
+ * claudeSessionId comes from the CLI's stream-json `system/init` event and is replayed with
+ * `--resume` on the next turn, only while the agent id is unchanged.
  */
 export interface ChatSession {
   worktreeId?: string
@@ -31,56 +19,40 @@ export interface ChatSession {
   /** Agent id at session creation. Resume only applies when the agent matches. */
   agentId?: string
   /**
-   * Brand captured at the moment a stream actually started (or restored on
-   * hydration) — the source of truth for which `sessionIds` slot a session id
-   * belongs to. Deliberately NOT re-derived from the composer's current
-   * selection at write time: the composer can move to a different brand
-   * mid-turn, and re-deriving would attribute the running turn's session id
-   * to the wrong brand's slot.
+   * Brand captured when a stream actually starts or is restored on hydration; it decides which
+   * `sessionIds` slot a session id belongs to. Not re-derived from the composer at write time,
+   * since the composer can switch brand mid-turn and misfile the running turn's session id.
    */
   brand?: AgentBrand
   /** Most recent CLI session id seen via stream-json init. */
   claudeSessionId?: string
   /**
-   * Raw mirror of the persisted `sessionIds` column — one resumable session id
-   * per agent BRAND (`{ [brand]: sessionId, [brand]AgentId: agentId }`), e.g.
-   * `{ claude: '...', claudeAgentId: '...', antigravity: '...',
-   * antigravityAgentId: '...' }`. `claudeSessionId`/`agentId` above stay as the
-   * single "last-run" slot every existing read site already keys off — this
-   * map exists so a brand switch mid-conversation persists without clobbering
-   * another brand's own resumable session under the legacy fixed `claude` key
-   * (`chatUpdateConversation` replaces the whole column, it does not merge).
-   * See 001_init.sql: `sessionIds TEXT -- JSON: { agentBrand: resumeSessionId }`.
+   * One resumable session id per agent brand, e.g. `{ claude: '...', claudeAgentId: '...' }`.
+   * `claudeSessionId` and `agentId` stay the single last-run slot that read sites use.
+   * `chatUpdateConversation` replaces the whole column and does not merge.
    */
   sessionIds?: Record<string, string>
 }
 
 export interface ConversationState {
   /**
-   * True once this state's messages/session have been loaded from persistence
-   * (or the conversation was minted in-session, making memory authoritative).
-   * Distinguishes a real hydrated state from the empty placeholder that
-   * `ensureConvState` inserts when a panel is opened — without this flag,
-   * `hydrateConversation` would see the placeholder and skip the DB load,
-   * leaving the chat blank.
+   * True once messages and session are loaded from persistence, or the conversation was minted
+   * in-session. Without it, `hydrateConversation` treats the empty placeholder that
+   * `ensureConvState` inserts as hydrated, skips the DB load and leaves the chat blank.
    */
   hydrated: boolean
   /**
-   * A cold DB hydrate for this conversation is in flight (WS20-3). Drives the
-   * chat panel's skeleton rows and the sidebar/Agents spinners. Per-conversation
-   * on purpose — N chat panels are mounted at once, so a global flag would
-   * leak loading chrome across threads. Guaranteed to reset on every exit
-   * path of `hydrateConversation` (try/finally).
+   * True while a cold DB hydrate is in flight; drives skeleton rows and spinners. Per conversation
+   * on purpose, since several chat panels mount at once and a global flag would leak loading
+   * chrome across threads. Resets on every exit of `hydrateConversation` (try/finally).
    */
   hydrating: Promise<void> | null
   messages: ChatMessage[]
   chatSession: ChatSession
   /**
-   * Working directory pinned to this conversation. Seeded at creation from the
-   * active repo (per `chat.defaultCwd`) and persisted, so a later Picker switch
-   * never redirects it (WS19-14). `null` on an unsent draft — the composer then
-   * shows the live default and pinning happens at `ensureConversation`. A
-   * worktree binding (chatSession.worktreePath) still layers on top of this.
+   * Working directory pinned to this conversation, seeded per `chat.defaultCwd` at creation and
+   * persisted, so a Picker switch never redirects it. `null` on an unsent draft until
+   * `ensureConversation` pins it. A worktree binding (`chatSession.worktreePath`) layers on top.
    */
   cwd: string | null
   /** Terminal tab ID of a streaming one-shot agent response in this conversation. */
@@ -98,29 +70,33 @@ export interface ConversationState {
   /** The last user-submitted prompt text — cleared on natural completion. */
   lastSubmittedPrompt: string
   /**
-   * Background tasks parking the last turn. Non-empty means the CLI ended a
-   * turn while background work was still running and will auto-resume when it
-   * completes. Set on `turn:waiting`; cleared when the next turn starts or the
-   * session ends. Drives the "waiting on N tasks" chip above the composer.
+   * Set once the current turn's user prompt has been accepted by the agent
+   * session (`claudeStreamSendUser` returned true or one-shot tab spawned).
+   * Distinguishes a Stop after dispatch (which advances `<brand>SyncedMsgId`)
+   * from a Stop during setup or a rejected send (which must not).
+   */
+  acceptedTurn: { brand: AgentBrand; userMsgId?: string } | null
+  /**
+   * Background tasks parking the last turn. Non-empty means the CLI ended a turn while background
+   * work was still running and will auto-resume when it completes. Set on `turn:waiting`; cleared
+   * when the next turn starts or the session ends.
    */
   backgroundWaitTasks: BackgroundTask[]
   /**
-   * Messages typed while a turn was running, in send order. Drains FIFO when
-   * the turn completes (or immediately, via push). Never disabling the
-   * composer is the point: this is where those keystrokes go.
+   * Messages typed while a turn was running, in send order. Drains FIFO when the turn completes,
+   * or immediately via push. The composer is never disabled; this is where those keystrokes go.
    */
   messageQueue: QueuedChatMessage[]
   /**
-   * Suppresses auto-drain. Set when the user stops a turn by hand: Stop means
-   * "I'm taking over", so firing the backlog at the agent immediately after
-   * would defeat it. Queued text is kept (never silently discarded) and
-   * surfaced with an explicit send affordance. Cleared by any dispatch.
+   * Suppresses auto-drain. Set when the user stops a turn by hand, since Stop means taking over
+   * and the backlog must not fire straight away. Queued text is kept, never discarded, and shown
+   * with an explicit send affordance. Any dispatch clears it.
    */
   queuePaused: boolean
   /**
-   * A queued message is mid-dispatch. The composer's drain watcher lives per
-   * Chat panel, so a conversation open in two panels would otherwise fire two
-   * drains at once and start two concurrent turns from one queue.
+   * A queued message is mid-dispatch. The drain watcher lives per Chat panel, so a conversation
+   * open in two panels would otherwise fire two drains and start two concurrent turns from one
+   * queue.
    */
   queueDispatching: boolean
   /** Catalog agent id for this conversation's composer. Resolved through the catalog on read. */
@@ -132,11 +108,12 @@ export interface ConversationState {
    */
   agentReportedConfig: AgentConfigReport | null
   /**
-   * FAFO ("Fuck Around and Find Out") — next kickoff runs in the project root
-   * on the current branch, bypassing worktree isolation. Per-chat, but never
-   * persisted across reloads on purpose.
+   * Next kickoff runs in the project root on the current branch, bypassing worktree isolation. Per
+   * chat. A restart sets it back to what `placement` last ran with.
    */
   fafoMode: boolean
+  /** Where this chat's agent last ran, and why. Null until a session has started. */
+  placement: ChatPlacement | null
   /** Unsent composer text. Survives panel unmount/remount for this conversation. */
   draft: string
   /** Prior submitted prompts for up/down navigation in this conversation. */
@@ -146,28 +123,21 @@ export interface ConversationState {
   /** Composer text stashed when prompt-history navigation began. */
   promptHistoryDraft: string
   /**
-   * Windowed rendering (WS20-9). Persisted `sortOrder` of the oldest message
-   * currently loaded into `messages`. Two jobs: (1) the offset that keeps
-   * `resolveMessageIndex` producing globally-correct sortOrders even though
-   * only the tail is in memory — a new tail message's DB sortOrder is
-   * `windowBaseSortOrder + localIndex`, not its bare array index; (2) the
-   * exclusive `beforeSortOrder` cursor for fetching the next older page.
-   * 0 for the draft, empty threads, and in-session-minted conversations.
+   * Persisted `sortOrder` of the oldest message loaded into `messages`, used as the exclusive
+   * `beforeSortOrder` cursor for the next older page. 0 for the draft, empty threads, and
+   * in-session-minted conversations.
    */
   windowBaseSortOrder: number
-  /** Older (unloaded) messages exist below the loaded window (WS20-9). */
+  /** Older (unloaded) messages exist below the loaded window. */
   hasMoreOlder: boolean
-  /** A "Show earlier messages" page fetch is in flight (WS20-9). */
+  /** A "Show earlier messages" page fetch is in flight. */
   loadingOlder: boolean
 }
 
 /**
- * Latest agent identity per conversation — label, icon, and the *exact* model
- * id. Populated by `startAgentMessage` (the single chokepoint hit by every
- * brand: stream, one-shot, and ollama), so the Agents panel can surface a run
- * for every brand and key runs by conversation + model. The `model` here is
- * the conversation's *current* model; when it changes, the agentRuns store
- * treats the previous model's run as completed and opens a new one.
+ * Latest agent identity per conversation: label, icon and the exact model id. Populated by
+ * `startAgentMessage`, the single chokepoint every brand hits. When `model` changes, the agentRuns
+ * store treats the previous model's run as completed and opens a new one.
  */
 export interface AgentActivity {
   agentLabel: string
@@ -180,28 +150,15 @@ export type SessionEndReason = 'completed' | 'error' | 'idle-timeout'
 
 export type SessionStatus = 'streaming' | 'idle' | 'error' | 'timed-out' | 'closed' | null
 
-// ── Panel-tab chrome status (WS17-5) ────────────────────────────────────
-//
-// A coarse per-conversation status for the panel tab and global attention
-// chrome. Keyed by conversation id — never the focused projection — so every
-// mounted panel tab reflects its own thread while N conversations run at once.
-// Priority order: a pending permission/question (needs the user *now*) outranks
-// active streaming, which outranks a turn parked on background work, which
-// outranks idle. These map to the four tab states: idle · streaming · waiting
-// on permission/question · waiting on the user.
+// Coarse per-conversation status for the panel tab and global attention chrome, keyed by
+// conversation id and never the focused projection. Priority: a pending permission or question
+// outranks streaming, which outranks waiting on background work, which outranks idle.
 export type ConversationChrome = 'permission' | 'streaming' | 'waiting' | 'idle'
 
-// ── Permission mode (per-conversation) ─────────────────────────────────
-//
-// The composer's Auto / Plan / Default toggle (Claude stream agents only).
-// - `default`: every gated tool surfaces a permission card.
-// - `auto`: generic tool requests are auto-allowed; AskUserQuestion and
-//   ExitPlanMode still surface (they need the user). Also pushes the CLI to
-//   `acceptEdits` so edits don't even round-trip.
-// - `plan`: the live session is switched to `plan` mode so the agent presents
-//   a plan via ExitPlanMode instead of executing.
-// The choice is applied to the live session as a `set_permission_mode` control
-// request; it is re-applied on session (re)start by `syncPermissionMode`.
+// Auto / Plan / Default toggle for Claude stream agents. `auto` allows generic tools but
+// AskUserQuestion and ExitPlanMode still surface, and it also sets the CLI to `acceptEdits`. Sent
+// to the live session as `set_permission_mode` and re-applied on session start by
+// `syncPermissionMode`.
 export type PermissionMode = 'default' | 'auto' | 'plan'
 export type ClaudeCliMode = 'plan' | 'acceptEdits' | 'default' | 'bypassPermissions'
 

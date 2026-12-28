@@ -30,7 +30,7 @@
             v-model="pullInput"
             placeholder="Pull a model…"
             size="sm"
-            class="flex-1 font-mono"
+            class="flex-1"
             aria-label="Model to pull, e.g. qwen2.5-coder:7b"
             @keydown.enter="pullSubmit"
           />
@@ -68,7 +68,7 @@
 
       <template #name-cell="{ row }">
         <div class="min-w-0">
-          <p class="truncate font-mono text-sm">{{ row.original.id }}</p>
+          <p class="truncate text-sm">{{ row.original.id }}</p>
           <div
             v-if="row.original.pull?.status === 'pulling'"
             class="mt-1 flex items-center gap-2"
@@ -156,15 +156,15 @@
       </template>
     </InventoryList>
 
-    <!-- IN6: deleting can't be undone (the model has to be downloaded again), so confirm. -->
+    <!-- Deleting can't be undone (the model has to be downloaded again), so confirm. -->
     <UModal
       v-model:open="deleteOpen"
       title="Delete model"
     >
       <template #body>
         <p class="text-sm">
-          Remove <span class="font-mono">{{ deleteTarget }}</span> from this machine? Using it again
-          means downloading it again.
+          Remove <span class="font-medium">{{ deleteTarget }}</span> from this machine? Using it
+          again means downloading it again.
         </p>
       </template>
       <template #footer>
@@ -289,8 +289,6 @@ function menuItems(row: ModelRow): DropdownMenuItem[] {
   return items
 }
 
-// ── Pull ────────────────────────────────────────────────────────────────────
-
 const pullInput = ref('')
 
 function pullSubmit(): void {
@@ -321,10 +319,6 @@ function pullLabel(pull: PullState): string {
   const n = (b: number): string => (b / unit).toFixed(gb ? 1 : 0)
   return `${n(p.received)} / ${n(p.total)} ${gb ? 'GB' : 'MB'} · ${Math.round(p.fraction * 100)}%`
 }
-
-// ── Rows ────────────────────────────────────────────────────────────────────
-
-// ── Runtime profiles (`ollama.modelProfiles`) ───────────────────────────────
 
 withDefaults(
   defineProps<{
@@ -370,8 +364,6 @@ function formatModified(value: string): string {
   if (Number.isNaN(date.getTime())) return value
   return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(date)
 }
-
-// ── Delete ──────────────────────────────────────────────────────────────────
 
 const deleteOpen = ref(false)
 const deleteTarget = ref('')

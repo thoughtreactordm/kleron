@@ -1,34 +1,19 @@
 import type MarkdownIt from 'markdown-it'
 
 /**
- * File-reference detection regex.
- *
- * Matches patterns like:
- *   src/renderer/src/composables/useEditorPanel.ts
- *   src/foo.ts:42
- *   /absolute/path/to/file.py:100
- *
- * Requirements:
- *  - Must contain at least one path separator (/ or \)
- *  - Must end with a known file extension
- *  - Optionally followed by :N (line number)
- *
- * Intentionally conservative to avoid false positives on URLs or
- * other colon-containing strings.
+ * Detects file paths in prose and code: needs a path separator, a known extension, and an optional
+ * :N line suffix. Kept conservative to avoid matching URLs or other colon strings.
  */
 export const FILE_REF_RE =
   /^((?:[a-zA-Z]:[\\/]|\.{1,2}[\\/]|[\\/])?(?:[^\s<>"'`|*?:\\/]+[\\/])+[^\s<>"'`|*?:\\/]+\.(?:ts|tsx|js|jsx|mjs|cjs|vue|json|css|html|htm|md|py|sh|bash|zsh|yaml|yml|toml|rs|go|java|kt|swift|cpp|c|h|rb|php))(?::(\d+))?$/
 
 /**
- * Matches a bare file reference (no surrounding backticks) inside inline
- * text. Inline rules run before emphasis/link rules so we get first pick.
- *
- * We only match when the token looks like a real path (has a separator and
- * a recognised extension) to keep false positives low.
+ * Matches a bare file reference with no surrounding backticks in inline text. Inline rules run
+ * before emphasis and link rules, so this rule gets first pick. Only real paths match: a separator
+ * and a recognised extension.
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const fileRefInlineRule = (state: any, silent: boolean): boolean => {
-  // Only trigger at the start of a potential path character
   const ch = state.src.charCodeAt(state.pos)
   // Must start with alphanum, dot, slash, or backslash
   if (!(
@@ -61,13 +46,10 @@ const fileRefInlineRule = (state: any, silent: boolean): boolean => {
   const m = FILE_REF_RE.exec(candidate)
   if (!m) return false
 
-  // NOTE: even in silent mode we MUST advance state.pos before returning true.
-  // markdown-it's skipToken() (used by parseLinkLabel while scanning [..] link
-  // labels) throws "inline rule didn't increment state.pos" if a rule reports a
-  // match without consuming input. GPT/Codex emit [label](path) links whose
-  // labels contain file paths, so the silent scan hits this rule constantly —
-  // returning true without advancing pos crashed renderMarkdown and blanked the
-  // entire message bubble.
+  // Even in silent mode, advance state.pos before returning true: markdown-it's skipToken() throws
+  // "inline rule didn't increment state.pos" while scanning [..] link labels (GPT/Codex
+  // [label](path) links). Not advancing crashed renderMarkdown and blanked the whole message
+  // bubble.
   if (!silent) {
     const filePath = m[1]
     const lineNum = m[2] ? parseInt(m[2], 10) : undefined
@@ -103,10 +85,9 @@ export interface FileRefOptions {
 }
 
 /**
- * Markdown-it plugin that:
- * 1. Adds an inline rule to detect bare file paths in prose.
- * 2. Overrides the `code_inline` renderer so backtick-wrapped paths
- *    (`src/foo.ts:42`) also get the `chat-file-ref` treatment.
+ * Markdown-it plugin: adds an inline rule that detects bare file paths in prose, and overrides the
+ * code_inline renderer so backtick-wrapped paths (`src/foo.ts:42`) also get the chat-file-ref
+ * treatment.
  */
 export function fileRefPlugin(md: MarkdownIt, opts: FileRefOptions = {}): void {
   const { chip } = opts
@@ -114,7 +95,6 @@ export function fileRefPlugin(md: MarkdownIt, opts: FileRefOptions = {}): void {
   const originalValidateLink = md.validateLink.bind(md)
   md.validateLink = (url: string) => /^file:\/\//i.test(url) || originalValidateLink(url)
 
-  // ── Bare path detection in prose ──────────────────────────────────────────
   md.inline.ruler.before('text', 'file_ref', fileRefInlineRule)
 
   // Render our custom `file_ref` token as an interactive span
@@ -138,7 +118,6 @@ export function fileRefPlugin(md: MarkdownIt, opts: FileRefOptions = {}): void {
     return `<span class="chat-file-ref" data-path="${md.utils.escapeHtml(path)}"${lineAttr} tabindex="0" role="button" data-tooltip="${title}" aria-description="${title}">${content}</span>`
   }
 
-  // ── Backtick-wrapped code inline override ─────────────────────────────────
   const originalCodeInline = md.renderer.rules['code_inline']
 
   md.renderer.rules['code_inline'] = (tokens, idx, options, env, self) => {
@@ -160,22 +139,15 @@ export function fileRefPlugin(md: MarkdownIt, opts: FileRefOptions = {}): void {
       return `<code class="chat-file-ref" data-path="${md.utils.escapeHtml(filePath)}"${lineAttr} tabindex="0" role="button" data-tooltip="${title}" aria-description="${title}">${md.utils.escapeHtml(code)}</code>`
     }
 
-    // Not a file ref — delegate to default renderer
     if (originalCodeInline) {
       return originalCodeInline(tokens, idx, options, env, self)
     }
     return self.renderToken(tokens, idx, options)
   }
 
-  // ── Markdown links pointing to local file paths ───────────────────────────
-  // GPT/Codex models output file references as [filename](filepath) markdown
-  // links. Convert these to .chat-file-ref elements so they get the same
-  // interactive badge treatment as bare file paths and backtick-wrapped paths.
-  //
-  // For links we use a broad check: no URL protocol + recognized file extension.
-  // FILE_REF_RE is too strict here (requires separators, rejects fragments, etc.)
-  // — the user already expressed "this is a link to X" so we just need to
-  // distinguish local files from URLs/anchors.
+  // GPT/Codex output file references as [filename](filepath) links; render local ones as
+  // .chat-file-ref, like bare and backtick paths. The check is broad (no URL protocol, known
+  // extension) because FILE_REF_RE requires separators and rejects fragments.
   const LINK_FILE_EXT_RE =
     /\.(?:ts|tsx|js|jsx|mjs|cjs|vue|json|css|html|htm|md|py|sh|bash|zsh|yaml|yml|toml|rs|go|java|kt|swift|cpp|c|h|rb|php)(?:[:#].*)?$/
   const PROTOCOL_RE = /^[a-z][a-z0-9+.-]*:/i
@@ -215,10 +187,9 @@ export function fileRefPlugin(md: MarkdownIt, opts: FileRefOptions = {}): void {
       // `file://host/share/x` names a UNC path; `file://C:/x` is a drive path.
       if (!href.startsWith('/') && !/^[a-zA-Z]:/.test(href)) href = `//${href}`
     } else {
-      // markdown-it percent-encodes every href: a space becomes %20 (so the
-      // path never exists on disk) and a backslash %5C (so `C:\x` fails the
-      // drive check and renders as a web link). Decode before any check; web
-      // links still render from the token's own, encoded href.
+      // markdown-it percent-encodes every href: a space becomes %20 (so the path never exists on
+      // disk) and a backslash %5C (so `C:\x` fails the drive check and renders as a web link).
+      // Decode before any check; web links still render from the token's own, encoded href.
       try {
         href = decodeURIComponent(href)
       } catch {
@@ -243,7 +214,6 @@ export function fileRefPlugin(md: MarkdownIt, opts: FileRefOptions = {}): void {
     if (LINK_FILE_EXT_RE.test(href)) {
       // Strip fragment/line suffixes to get the clean file path (only match :line at end, not Windows drive letter)
       const cleaned = href.replace(/:(\d+)$|#.*$/, '')
-      // Extract line number from :N or #LN suffix
       const lineMatch = href.match(/:(\d+)$|#L?(\d+)$/i)
       const lineNum = lineMatch ? (lineMatch[1] ?? lineMatch[2]) : undefined
       const lineAttr = lineNum ? ` data-line="${lineNum}"` : ''
@@ -262,7 +232,6 @@ export function fileRefPlugin(md: MarkdownIt, opts: FileRefOptions = {}): void {
   }
 
   md.renderer.rules['link_close'] = (tokens, idx, options, env, self) => {
-    // Walk backwards to find the matching link_open
     let openIdx = idx - 1
     let depth = 1
     while (openIdx >= 0 && depth > 0) {

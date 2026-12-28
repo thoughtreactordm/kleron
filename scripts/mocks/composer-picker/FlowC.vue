@@ -1,6 +1,5 @@
 <template>
-  <!-- C · Summary menu: a UDropdownMenu with submenus. "Change model…" opens the full
-       picker anchored to the same trigger. -->
+  <!-- Change model opens the full picker anchored to the same trigger. -->
   <span
     ref="anchor"
     class="inline-flex min-w-0"

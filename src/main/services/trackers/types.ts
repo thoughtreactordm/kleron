@@ -1,10 +1,5 @@
-// =============================================================================
-// External tracker adapters — main-process contract & error helpers
-// =============================================================================
-// Pull-only adapter interface shared by Jira, GitHub Issues, Linear, and
-// Link-only implementations (spec-kanban-v2 §5.2, V15). Intentionally free of
+// Main-process contract for external tracker adapters, plus error helpers. Pull-only, and free of
 // Electron imports so every adapter is unit-testable in Node.
-// =============================================================================
 
 import type {
   NormalizedTicket,
@@ -18,7 +13,6 @@ export interface TrackerAdapter {
   readonly provider: TrackerProvider
   /** Recognize a tracker URL (or shorthand like `owner/repo#42`) and return `{ key, url }`, or null. */
   parseLink(url: string): TrackerRef | null
-  /** Fetch and normalize a single Story/Issue. */
   fetch(ref: TrackerRef): Promise<NormalizedTicket>
   /** Optional "Assigned to me" (empty query) and quick-search picker. */
   search?(query: string): Promise<NormalizedTicket[]>
@@ -42,7 +36,6 @@ const PROVIDER_LABELS: Record<TrackerProvider, string> = {
   link: 'Link'
 }
 
-/** Human-readable provider label for error messages and UI status text. */
 export function trackerProviderLabel(provider: TrackerProvider): string {
   return PROVIDER_LABELS[provider]
 }
@@ -82,7 +75,6 @@ export function isTrackerAuthError(err: unknown): boolean {
   return isTrackerError(err) && (err.code === 'auth' || err.code === 'not-configured')
 }
 
-/** Build an actionable not-configured error pointing the user to Settings → Kanban. */
 export function trackerNotConfiguredError(provider: TrackerProvider, detail: string): TrackerError {
   const name = trackerProviderLabel(provider)
   return new TrackerError(
@@ -144,7 +136,6 @@ export function trackerHttpError(
   )
 }
 
-/** Extract a safe, readable detail string from an error (including Node `fetch` `cause`). */
 function formatNetworkErrorDetail(err: unknown): string {
   const base = err instanceof Error ? err.message : String(err)
   const cause = err instanceof Error ? (err as { cause?: unknown }).cause : undefined
@@ -162,7 +153,6 @@ function formatNetworkErrorDetail(err: unknown): string {
   return base
 }
 
-/** Wrap a fetch / transport failure as a retryable network `TrackerError`. */
 export function trackerNetworkError(provider: TrackerProvider, err: unknown): TrackerError {
   if (isTrackerError(err)) return err
   const name = trackerProviderLabel(provider)
@@ -173,7 +163,6 @@ export function trackerNetworkError(provider: TrackerProvider, err: unknown): Tr
   })
 }
 
-/** Convert any caught adapter error into a `TrackerConnectionTestResult`. */
 export function trackerErrorToConnectionResult(
   provider: TrackerProvider,
   err: unknown,

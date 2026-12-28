@@ -4,8 +4,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-// Regression tests for WS53-3 (Bug 2: main-process preview & artifact view
-// races during rapid warm-space switching).
+// Regression tests for main-process preview and artifact view races during rapid warm-space
+// switching.
 
 interface FakeDebugger extends EventEmitter {
   isAttached: Mock<() => boolean>
@@ -179,7 +179,6 @@ describe('PreviewSessionManager & PreviewViewHost rapid-switch guards (WS53-3)',
     await manager.start(session.id)
     const view = createdViews[0]
 
-    // Give it a visible surface and capture once.
     manager.setBounds(session.id, { x: 0, y: 0, width: 800, height: 600 })
     manager.setVisible(session.id, true)
 
@@ -365,7 +364,6 @@ describe('ArtifactViewService multi-space resolution & serialization (WS53-3)', 
     resolveFirst()
 
     const [s1, s2] = await Promise.all([pOpen1, pOpen2, pClose])
-    // Second open reused the first session (no duplicate view), and close tore it down cleanly.
     expect(s1.id).toBe(s2.id)
     expect(svc.getSessionId(artA)).toBeNull()
     expect(manager.get(s1.id)?.status).toBe('stopped')

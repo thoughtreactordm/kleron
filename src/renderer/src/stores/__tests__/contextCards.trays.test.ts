@@ -4,9 +4,7 @@ import { useContextCardsStore } from '../contextCards'
 import { useChatStore } from '../chat'
 import type { ContextCard } from '@shared/contextCards'
 
-// ---------------------------------------------------------------------------
-// SK10 — pin trays keyed by tray: one per conversation, apart from the focused chat's.
-// ---------------------------------------------------------------------------
+// Pin trays are keyed by tray: one per conversation, apart from the focused chat's.
 
 function makeCard(id: string, type: ContextCard['type'] = 'file'): ContextCard {
   return {

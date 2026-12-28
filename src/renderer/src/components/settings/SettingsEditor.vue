@@ -1,7 +1,6 @@
 <template>
   <SettingsSection section="editor">
     <div class="space-y-8">
-      <!-- Font -->
       <div v-show="fontGroupVisible">
         <p class="type-section-label text-muted mb-4">Font</p>
         <div class="space-y-4">
@@ -45,7 +44,6 @@
         </div>
       </div>
 
-      <!-- Display -->
       <div v-show="displayGroupVisible">
         <p class="type-section-label text-muted mb-4">Display</p>
         <div class="space-y-4">
@@ -160,7 +158,6 @@
         </div>
       </div>
 
-      <!-- Behavior -->
       <div v-show="behaviorGroupVisible">
         <p class="type-section-label text-muted mb-4">Behavior</p>
         <div class="space-y-4">
@@ -225,7 +222,6 @@
         </div>
       </div>
 
-      <!-- Formatting -->
       <div v-show="formattingGroupVisible">
         <p class="type-section-label text-muted mb-4">Formatting</p>
         <div class="space-y-4">
@@ -258,7 +254,6 @@
         </div>
       </div>
 
-      <!-- Auto-save -->
       <div v-show="autoSaveGroupVisible">
         <p class="type-section-label text-muted mb-4">Auto Save</p>
         <div class="space-y-4">
@@ -287,7 +282,6 @@
         </div>
       </div>
 
-      <!-- External Editor -->
       <div v-show="externalGroupVisible">
         <p class="type-section-label text-muted mb-4">External Editor</p>
         <div class="space-y-4">

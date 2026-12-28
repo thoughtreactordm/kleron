@@ -107,11 +107,9 @@ const MUTED_STEP = 0.3
 const DIMMED_STEP = 0.55
 
 /**
- * How much of `surface` the canvas keeps when mixed with black — the tab
- * strip's old `color-mix(in oklab, base p%, black)`, per mode. Material has a
- * `surface_container_lowest`, but adding a role would invalidate every palette
- * file already on disk, and computing the old mix keeps a Noctalia strip
- * exactly where it was (spec-spaced-panels S16).
+ * How much of `surface` the canvas keeps when mixed with black, per mode. Material has a
+ * `surface_container_lowest` role, but adding a role would invalidate every palette file already
+ * on disk, so the mix is computed instead.
  */
 const CANVAS_MIX: Record<ThemeMode, number> = { light: 0.97, dark: 0.915 }
 
@@ -191,10 +189,9 @@ export function withNoctaliaColors(
     'surface.inverted': c.inverse_surface,
     'text.base': c.on_surface,
     'text.highlighted': c.on_surface,
-    // Material has two text roles for Kleron's five tiers. Mapping all three
-    // lower tiers to on_surface_variant left sub-labels as bright as their
-    // labels, so muted and dimmed step down toward the surface, each backing
-    // off until it keeps AA on the window and on a raised panel (contrast.ts).
+    // Material has two text roles for Kleron's five tiers. Mapping all three lower tiers to
+    // on_surface_variant left sub-labels as bright as their labels, so muted and dimmed step
+    // toward the surface, each backing off until it keeps AA on the window and a raised panel.
     'text.toned': c.on_surface_variant,
     'text.muted': muted.color,
     'text.dimmed': dimmed.color,

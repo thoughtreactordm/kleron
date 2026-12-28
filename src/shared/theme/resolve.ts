@@ -1,11 +1,7 @@
 /**
- * Composing a theme, a user's overrides and the system's motion
- * preference into one flat map of token id to CSS value.
- *
- * Pure, and deliberately so: this is the function the renderer calls on every
- * keystroke in the token editor, and it is also the function the tests assert
- * "swapping a theme touches zero component code" against. Nothing here reaches
- * for the DOM.
+ * Composes a theme, the user's overrides and the system's motion preference into one flat map of
+ * token id to CSS value. Pure, because the token editor calls it on every keystroke; nothing here
+ * reaches for the DOM.
  */
 
 import { clampToGamut, formatOklch, oklch, parseColor } from './color'
@@ -42,17 +38,15 @@ export interface ResolvedTheme {
   /** CSS custom property to value — what the bridge writes. */
   readonly cssVars: ReadonlyMap<string, string>
   /**
-   * Overrides that named a real token but could not be resolved — an
-   * unparseable colour, a palette name that is not Tailwind's, a length that is
-   * not px, rem or a bare zero (see `lengthPx`). Reported so the
-   * editor can mark the row rather than showing a value nobody chose.
+   * Overrides that named a real token but could not be resolved: an unparseable colour, a
+   * non-Tailwind palette name, or a length that is not px, rem or a bare zero (see `lengthPx`).
+   * Reported so the editor can mark the row.
    */
   readonly unresolved: readonly string[]
   /**
-   * Overrides naming a token the catalog does not define. **Kept, not
-   * dropped.** Themes gain and lose tokens, and a user who switches theme,
-   * finds a token gone and switches back must find their override intact. They
-   * are inert until a theme defines the name again.
+   * Overrides naming a token the catalog does not define. These are kept, not dropped, because
+   * themes gain and lose tokens and an override must survive switching theme and back. They stay
+   * inert until a theme defines the name again.
    */
   readonly unknown: readonly string[]
 }
@@ -79,7 +73,6 @@ function isRampSpec(value: unknown): value is RampSpec {
   return typeof value === 'object' && value !== null && 'mode' in value
 }
 
-/** Resolve a `SemanticSource` against the already-expanded ramp steps. */
 function readSource(source: SemanticSource, tokens: Map<string, string>): string | null {
   if (typeof source === 'string') return source
   const at = tokens.get(rampTokenId(source.role, source.step)) ?? null
@@ -155,7 +148,7 @@ export function resolveTheme(options: ResolveOptions): ResolvedTheme {
 
   // 5. The user, last — except for the motion clamp below.
   for (const [id, value] of Object.entries(overrides)) {
-    if (isRampSpec(value)) continue // handled in step 1
+    if (isRampSpec(value)) continue
     const token = findToken(id)
     if (!token) {
       unknown.push(id)
@@ -201,11 +194,9 @@ export function resolveTheme(options: ResolveOptions): ResolvedTheme {
 }
 
 /**
- * Map token ids onto the custom properties the bridge writes.
- *
- * Ramp steps take their role's variable with the step appended, which is why
- * the catalog only declares the base. A token with no descriptor is skipped —
- * that is the unknown-override case, and it has no variable to land on.
+ * Ramp steps take their role's variable with the step appended, which is why the catalog only
+ * declares the base. A token with no descriptor is skipped: that is an unknown override, with no
+ * variable to land on.
  */
 function toCssVars(tokens: ReadonlyMap<string, string>): Map<string, string> {
   const vars = new Map<string, string>()

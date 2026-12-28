@@ -1,7 +1,6 @@
-// shared/familiar/squadAskBatch.ts — grouping keys, target labels, and summary
-// copy for batched "Needs you" asks (spec-squad-hardening §4, SH8). Shared by
-// main (Discord, thread coalescing) and renderer (HubNeedsYou, FamiliarPeek) so
-// every surface groups and labels asks the same way. Browser-safe (no node:*).
+// Grouping keys, target labels and summary copy for batched "Needs you" asks. Shared by main
+// (Discord, thread coalescing) and renderer (HubNeedsYou, FamiliarPeek) so every surface groups
+// and labels asks the same way. Browser-safe: no `node:` imports.
 
 import type { JobState, SquadAsk } from './squad'
 
@@ -22,11 +21,8 @@ export function deleteTargetInfo(target: string): { kind: DeleteTargetKind; disp
 }
 
 /**
- * The secondary grouping discriminator within an ask kind (SH8):
- * - `delete`: target kind (`branch` | `card` | `doc` | `file`)
- * - `doc-edit`: target (`playbook` | `you`)
- * - `memory` (legacy): memory op (`add` | `update` | `retire`)
- * - otherwise: `ask.kind`
+ * Secondary grouping discriminator within an ask kind: target kind for `delete`, target for
+ * `doc-edit`, op for legacy `memory`, otherwise `ask.kind`.
  */
 export function askSubKind(ask: SquadAsk): string {
   if (ask.kind === 'delete') return deleteTargetInfo(ask.target).kind
@@ -43,7 +39,7 @@ export function isBatchableAsk(ask: SquadAsk, jobState?: JobState | null): boole
   return true
 }
 
-/** Stable grouping key sharing `(familiar, jobId, kind, subKind)` (SH8). */
+/** Stable grouping key sharing `(familiar, jobId, kind, subKind)`. */
 export function askGroupKey(familiar: string | null, ask: SquadAsk): string {
   const jobId = 'jobId' in ask ? ask.jobId : ''
   return `${familiar ?? ''}\0${jobId}\0${ask.kind}\0${askSubKind(ask)}`

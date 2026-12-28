@@ -1,6 +1,5 @@
-// claudeRunner.ts — the Claude one-shot delegate: `claude -p --output-format
-// stream-json`, whose result event yields `.result`, `.usage` and
-// `.total_cost_usd`. Claude flags only. Electron-free.
+// The Claude one-shot delegate: `claude -p --output-format stream-json`, whose result event yields
+// `.result`, `.usage` and `.total_cost_usd`. Claude flags only. Electron-free.
 import { claudeDelegatePermissionArgs } from './toolCatalog'
 import {
   type CliToolCall,
@@ -123,16 +122,9 @@ export function claudeToolResults(line: string): CliToolResult[] {
 }
 
 /**
- * Run a Claude CLI one-shot (`claude -p --output-format stream-json --model <m>`)
- * and return its result + real token/cost usage. It streams so the idle timer
- * sees every token (`--include-partial-messages`; a long tool input would
- * otherwise arrive as one silent message), and `parse` reads only the closing
- * result event. The permission flags
- * (`claudeDelegatePermissionArgs`) mirror the KRA catalog: reads + write/edit
- * pre-approved, `Bash` denied outright unless `allowBash` — the CLI's default
- * headless permissions decline every write, so without them a "writeable
- * delegate" could not write (WS14-10; this is the permission answer
- * [[delegator-design]] left open). Never throws.
+ * Never throws. `--include-partial-messages` lets the idle timer see every token; parse reads only
+ * the closing result event. Reads and write/edit are pre-approved because default headless
+ * permissions decline every write. Bash is denied unless allowBash.
  */
 export function runClaudeDelegate(params: ClaudeDelegateParams): Promise<DelegateRunResult> {
   return runOneShotCli({
@@ -174,5 +166,3 @@ export function runClaudeDelegate(params: ClaudeDelegateParams): Promise<Delegat
     parse: parseClaudeOutput
   })
 }
-
-// Codex

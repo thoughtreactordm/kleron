@@ -1,13 +1,8 @@
 /**
- * Managed Custom CSS override layer (spec-themes-2 TH4).
- *
- * Injects a single `<style id="kleron-custom-theme-css">` at the end of
- * `document.head` so user CSS always cascades after base theme tokens,
- * `bridge.css`, and `polish.css`. Content is written strictly via
- * `textContent` and validated against the 128 KB / NUL-byte cap.
- *
- * Turning `theme.customCssEnabled` off immediately clears `textContent`
- * without erasing the stored CSS string, providing one-click safe recovery.
+ * Injects one managed `<style>` at the end of `document.head`, so user CSS cascades after base
+ * tokens, `bridge.css` and `polish.css`. Content is set only via `textContent`, validated against
+ * the 128 KB / NUL-byte cap. Turning the setting off clears the sheet without erasing the stored
+ * CSS.
  */
 
 import { validateThemeCss } from '@shared/theme'
@@ -26,10 +21,8 @@ function findManagedStyleElement(doc: Document): HTMLStyleElement | null {
 }
 
 /**
- * Apply or clear the managed custom CSS `<style>` element.
- *
- * Always appends the managed element at the end of `<head>` when active so it
- * sits after base tokens and `polish.css`, even if styles are injected later.
+ * Always appends the managed element at the end of `<head>` when active, so it sits after base
+ * tokens and `polish.css` even if styles are injected later.
  */
 export function applyCustomCss(
   enabled: boolean,
@@ -60,7 +53,6 @@ export function applyCustomCss(
     styleEl.id = CUSTOM_CSS_STYLE_ID
     doc.head.appendChild(styleEl)
   } else if (styleEl.parentNode !== doc.head || doc.head.lastElementChild !== styleEl) {
-    // Keep the override sheet at the very end of <head>, after base tokens and polish.css.
     doc.head.appendChild(styleEl)
   }
 

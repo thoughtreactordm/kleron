@@ -1,6 +1,6 @@
 <template>
-  <!-- Raise the squad's weekly allowance (U18): from a spend ask in Needs you,
-       and from the Squad box's spent banner. The default slot is the trigger. -->
+  <!-- Raise the squad's weekly allowance: from a spend ask in Needs you, and from the Squad box's
+       spent banner. The default slot is the trigger. -->
   <UPopover v-model:open="open">
     <slot />
     <template #content>

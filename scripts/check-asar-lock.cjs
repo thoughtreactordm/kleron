@@ -1,27 +1,8 @@
 #!/usr/bin/env node
 /* eslint-disable @typescript-eslint/no-require-imports, @typescript-eslint/explicit-function-return-type */
-// =============================================================================
-// Regression check: Kleron's project walker must not pin `.asar` archives.
-// =============================================================================
-//   npm run check:asar
-//
-// This CANNOT live in the vitest suite. Vitest runs in a plain node process,
-// where Electron's asar `fs` shim is not installed — the pin under test simply
-// cannot happen there, so the assertion would pass vacuously and forever. It has
-// to run inside a real Electron main process, which is what this script is.
-//
-// The bug: Electron patches `fs` so that `stat`/`lstat` of any path ending in
-// `.asar` opens the archive and caches its file descriptor in a process-global
-// cache that is never evicted. A walker that stats a vendored archive pins it
-// for the lifetime of the Kleron process, and the user's own electron-builder
-// run then dies with `EBUSY: resource busy or locked` moving its output.
-//
-// Two assertions, in order:
-//   1. The mechanism still exists in this Electron version. If Electron ever
-//      stops pinning, this check must say so loudly rather than start passing
-//      for the wrong reason.
-//   2. Walking a project with the real ignore rules leaves the archive free.
-// =============================================================================
+// Must run in a real Electron main process: plain node has no asar fs shim, so the pin cannot
+// happen there and the check would pass vacuously. Electron's fs caches a handle for any stat'd
+// `.asar`, so a walker pins it and electron-builder fails with EBUSY.
 
 const fs = require('fs')
 const os = require('os')
@@ -58,7 +39,6 @@ function loadProjectIgnore() {
   return module.exports
 }
 
-/** A project tree shaped like the repro: a gitignored Electron build output. */
 function makeProject() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'kleron-asar-check-'))
   fs.writeFileSync(path.join(root, '.gitignore'), 'release/\n')
@@ -101,7 +81,6 @@ const check = (ok, label, detail) => {
 }
 
 async function main() {
-  // --- 1. The mechanism still exists -------------------------------------
   {
     const { asar } = makeProject()
     fs.lstatSync(asar) // the intercepted call
@@ -113,7 +92,6 @@ async function main() {
     )
   }
 
-  // --- 2. The walker leaves it alone --------------------------------------
   {
     const { createProjectIgnore } = loadProjectIgnore()
     const { root, asar } = makeProject()

@@ -55,7 +55,6 @@ if (popoutPanelId) {
     app.mount('#app')
   })
 } else {
-  // Normal full app mount
   import('./App.vue').then(({ default: App }) => {
     // Resolves the settings.json path so an editor tab on it gets schema
     // completion, hover and lint the moment it opens.

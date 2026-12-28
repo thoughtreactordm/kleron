@@ -1,20 +1,6 @@
-// AgentSessionService — brand-agnostic facade over the persistent chat-session
-// transports. Keyed by conversationId, it presents exactly the
-// ClaudeStreamSessionService surface (the renderer's `claudeStream:*` IPC speaks
-// to it unchanged) plus a `brand` in start opts, and routes each call to the
-// per-brand implementation:
-//
-//   - claude                     → ClaudeStreamSessionService (persistent NDJSON stream)
-//   - openai                     → CodexAppServerSession or CodexExecSession, by `codexTransport()`
-//                                  (one `codex app-server` per conversation, or re-spawn-per-turn `codex exec resume`)
-//   - cursor                     → CursorExecSession          (re-spawn-per-turn `agent --resume`)
-//   - antigravity                → AgyAcpChat                 (Google's `agy acp`)
-//   - kiro                       → KiroAcpSession             (one `kiro-cli acp` process per conversation)
-//   - muse                       → MuseAcpSession             (one `muse acp` process per conversation)
-//   - ollama/openrouter/kimi/vercel-gateway → HttpAgenticSession (in-process HTTP-agentic runtime)
-//
-// The brand for a conversation is recorded at start() and consulted for every
-// later call (sendUser/interrupt/…), which only carry a conversationId.
+// Brand-agnostic facade over the chat-session transports, keyed by conversationId and presenting
+// the ClaudeStreamSessionService surface. The brand is recorded at start() and used for every
+// later call, which carries only a conversationId.
 
 import {
   claudeStreamSessionService,
@@ -33,18 +19,21 @@ import { museAcpSession } from '../adapters/muse/session'
 import type { AgentBrand } from '../../shared/adapters/types'
 import { isHttpAgenticBrand, manualCompactOf } from '../../shared/adapters'
 import type { ChatCompactResult } from '@shared/chat'
+import type { ChatPlacementReason } from '@shared/chatPlacement'
 import { AGENT_BRAND_LABELS } from '@shared/agentBrands'
 import { getDiagnosticsLog } from '../diagnostics/mainDiagnostics'
+import { recordDiagnostic } from '../diagnostics/record'
 import type { AgentImageBlock } from '@shared/agentImages'
+import { delegateJobService } from './delegate'
 import { onBroadcast } from './windowBroadcast'
 import { turnReplyWriter } from './turnReplyWriter'
 import { TurnJournal } from './TurnJournal'
-import { delegateJobService } from './delegate'
+import { stopDelegatesFor } from './sessionStop'
 import { settingsService } from './SettingsService'
 import { cachedCapabilities } from './CapabilityService'
 import { ollamaService } from './OllamaService'
 import { pickFallbackBrand } from './executors/LocalAgentExecutor'
-import { DELEGATE_STOP_POLICIES, type DelegateStopPolicy } from '@shared/settings/types'
+import type { SessionStopReason } from '@shared/sessionStop'
 import { TOOL_GATE_BRANDS } from '@shared/permissions'
 import { squadToolGateFor } from '../familiar/squad/squadGate'
 import { squadThreadGateFor } from '../familiar/squad/squadThreads'
@@ -61,14 +50,15 @@ export interface AgentSessionStartOpts extends StreamSessionStartOpts {
   agentLabel?: string
   /** Whether the session was started in FAFO mode (live branch, bypassing worktree isolation). */
   fafo?: boolean
+  /** Why it runs in `cwd`, and the folder it ran in before when that changed. Logged only. */
+  placement?: ChatPlacementReason
+  movedFrom?: string
 }
 
 /**
- * `endCommands`: the user pressed Stop, so a brand that can end the background
- * commands its turn started should, and every brand's
- * `kleron_delegate` jobs for the conversation are cancelled as
- * `agents.delegator.onStop` says. Pushing a queued message interrupts without
- * it: the next message goes to the same session, which may still await those jobs.
+ * `endCommands` is set on the user's Stop: brands that can should end their turn's background
+ * commands, and delegate jobs follow `agents.delegator.onStop`. A queued push omits it, since the
+ * next message reuses the session, which may still await those jobs.
  */
 export interface InterruptOptions {
   endCommands?: boolean
@@ -83,7 +73,7 @@ interface AgentSessionImpl {
   setPermissionMode(conversationId: string, mode: ClaudePermissionMode): boolean
   pendingPermission?(conversationId: string): StreamEvent | undefined
   respondToPermission(conversationId: string, decision: PermissionDecision): boolean
-  stop(conversationId: string): void
+  stop(conversationId: string, reason: SessionStopReason): void
   isAlive(conversationId: string): boolean
   getSessionId(conversationId: string): string | undefined
   /** Asked to resume a session its CLI no longer has, so it started empty. */
@@ -99,9 +89,9 @@ interface AgentSessionImpl {
 }
 
 /**
- * Brands whose session answers permission requests through a start-time
- * `permissionHandler` (WS31-8). Any other brand refuses one rather than run
- * ungated. Antigravity's `agy acp` chat hook makes edits ask (WS40-11).
+ * Brands whose session answers permission requests through a start-time `permissionHandler`. Any
+ * other brand refuses one rather than run ungated. Antigravity's `agy acp` chat hook makes edits
+ * ask.
  */
 const PERMISSION_HANDLER_BRANDS: ReadonlySet<AgentBrand> = new Set([
   'claude',
@@ -151,7 +141,12 @@ export class AgentSessionService {
     const terminalId = `${STREAM_TERMINAL_PREFIX}${conversationId}`
     const events = this.journal.activeTurn(terminalId)
     const prompt = this.resolve(conversationId)?.pendingPermission?.(conversationId)
-    return events ? { terminalId, events: prompt ? [...events, prompt] : events } : null
+    if (!events) return null
+    return {
+      terminalId,
+      events: prompt ? [...events, prompt] : events,
+      ...(this.journal.isTruncated(terminalId) && { truncated: true })
+    }
   }
 
   private implFor(brand: AgentBrand): AgentSessionImpl {
@@ -201,19 +196,42 @@ export class AgentSessionService {
     if (opts.toolGate && !TOOL_GATE_BRANDS.has(brand)) {
       throw new Error(`${brand} sessions can't route tool calls through a gate`)
     }
-    // A session in a squad worktree (a Familiar's job, or you typing into one)
-    // runs under the squad's hard lines (spec-familiar-squad §6.1), and a
-    // Familiar's Hub thread under its read-only gate (R25). A session that
+    // A session in a squad worktree (a Familiar's job, or you typing into one) runs under the
+    // squad's hard lines, and a Familiar's Hub thread under its read-only gate. A session that
     // brings its own gate keeps it.
     const toolGate =
       opts.toolGate ??
-      squadToolGateFor(opts.cwd, brand) ??
+      squadToolGateFor(opts.cwd, brand, {
+        conversationId: opts.conversationId,
+        pmRoot: opts.projectRoot
+      }) ??
       squadThreadGateFor(opts.conversationId, brand)
     // Resolve first so a brand with no session impl fails before it is recorded.
     const impl = this.implFor(brand)
+    // Stop any live session from a different brand before overwriting brandOf
+    // so an orphaned CLI/ACP process cannot keep writing to `stream:<conversationId>`.
+    const prevBrand = this.brandOf.get(opts.conversationId)
+    if (prevBrand && prevBrand !== brand && this.isAlive(opts.conversationId)) {
+      this.stop(opts.conversationId, 'model-switch')
+    }
     this.brandOf.set(opts.conversationId, brand)
     this.modelOf.set(opts.conversationId, opts.model?.trim() || undefined)
     this.fafoOf.set(opts.conversationId, opts.fafo)
+    recordDiagnostic({
+      level: 'info',
+      tag: 'session:start',
+      msg: 'session starting',
+      data: {
+        conversationId: opts.conversationId,
+        brand,
+        cwd: opts.cwd,
+        fafo: opts.fafo ?? null,
+        placement: opts.placement ?? null,
+        ...(opts.movedFrom && { movedFrom: opts.movedFrom }),
+        resumed: !!opts.resumeSessionId
+      }
+    })
+    delegateJobService.sessionStarted(opts.conversationId)
     return impl.start(toolGate ? { ...opts, toolGate } : opts)
   }
 
@@ -224,31 +242,16 @@ export class AgentSessionService {
   interrupt(conversationId: string, opts?: InterruptOptions): void {
     const impl = this.resolve(conversationId)
     impl?.interrupt(conversationId, opts)
-    // Claude drops a stopped turn's closing event when a newer message is sent
-    // before it ends, so its journal entry would stay open until the new turn's
-    // turn:start, and a reload in between would replay the stopped turn. Stop
-    // already closed it in the chat, so forget it now.
+    // Claude drops a stopped turn's closing event when a newer message is sent before it ends, so
+    // the journal would replay that turn on a reload. Stop already closed it in the chat, so
+    // forget it now.
     if (impl === claudeStreamSessionService) {
       this.journal.forget(`${STREAM_TERMINAL_PREFIX}${conversationId}`)
     }
     // The user's Stop also stops the delegates the conversation started, or
     // they run (and queued ones start) with nobody left to read the result.
     // How far that goes is the user's choice (`agents.delegator.onStop`).
-    if (!opts?.endCommands) return
-    const policy = this.delegateStopPolicy()
-    if (policy === 'keep') return
-    delegateJobService.cancelAll(conversationId, policy === 'cancel-queued' ? 'queued' : 'all')
-  }
-
-  /** The stored Stop policy; an unreadable or unknown value falls back to cancelling all. */
-  private delegateStopPolicy(): DelegateStopPolicy {
-    try {
-      const v = settingsService.get('agents.delegator.onStop')
-      return DELEGATE_STOP_POLICIES.includes(v) ? v : 'cancel-all'
-    } catch {
-      // settings key unreadable: use the documented default policy
-      return 'cancel-all'
-    }
+    stopDelegatesFor(conversationId, opts?.endCommands ? 'user-stop' : 'push-queued')
   }
 
   setPermissionMode(conversationId: string, mode: ClaudePermissionMode): boolean {
@@ -259,10 +262,15 @@ export class AgentSessionService {
     return this.resolve(conversationId)?.respondToPermission(conversationId, decision) ?? false
   }
 
-  stop(conversationId: string): void {
+  /**
+   * End the session. The reason alone decides what happens to the chat's
+   * delegates, which can outlive it, so this also runs with no live session.
+   */
+  stop(conversationId: string, reason: SessionStopReason): void {
     this.ensureTapped()
-    this.resolve(conversationId)?.stop(conversationId)
+    this.resolve(conversationId)?.stop(conversationId, reason)
     this.journal.forget(`${STREAM_TERMINAL_PREFIX}${conversationId}`)
+    stopDelegatesFor(conversationId, reason)
   }
 
   isAlive(conversationId: string): boolean {
@@ -282,11 +290,9 @@ export class AgentSessionService {
   }
 
   /**
-   * Compact a live session's context now (spec-chat-compaction CC4): a
-   * `'slash'` brand takes `/compact [focus]` as its next turn, Codex App
-   * Server a `thread/compact/start`, and an HTTP brand folds its older turns
-   * into a checkpoint (Kleron's own compactor). The compaction then streams through the
-   * session's usual events, so the chat shows it like any other turn.
+   * Compacts a live session's context now: a `'slash'` brand takes `/compact [focus]` as its next
+   * turn, Codex App Server a `thread/compact/start`, and an HTTP brand folds its older turns into
+   * a checkpoint. The compaction streams through the usual session events.
    */
   compact(conversationId: string, focus?: string): ChatCompactResult {
     const brand = this.brandOf.get(conversationId)
@@ -340,25 +346,21 @@ export class AgentSessionService {
   }
 
   /**
-   * End every live session `pick` chooses, with the delegates its conversation
-   * started: a closed space's chats (WS35-15, H24), whose turns would
-   * otherwise run on with nothing left to show them. Returns the conversations
-   * whose sessions were stopped.
+   * End every live session `pick` chooses, with the delegates its conversation started: a closed
+   * space's chats, whose turns would otherwise run on with nothing left to show them. Returns the
+   * conversations whose sessions were stopped.
    */
   stopWhere(pick: (conversationId: string) => boolean): string[] {
     const stopped: string[] = []
     for (const conversationId of [...this.brandOf.keys()]) {
       if (!pick(conversationId)) continue
-      if (this.isAlive(conversationId)) {
-        this.stop(conversationId)
-        stopped.push(conversationId)
-      }
-      delegateJobService.cancelAll(conversationId, 'all')
+      if (this.isAlive(conversationId)) stopped.push(conversationId)
+      this.stop(conversationId, 'space-closed')
     }
     return stopped
   }
 
-  /** Conversations with a turn running now, of every brand (WS20-13: no VACUUM under them). */
+  /** Conversations with a turn running now, of every brand, so no VACUUM runs under them. */
   conversationsWithActiveTurn(): string[] {
     return [...this.brandOf.keys()].filter((id) => this.getActiveTurn(id) !== null)
   }
@@ -366,9 +368,8 @@ export class AgentSessionService {
   private stopAllDone = false
 
   stopAll(): void {
-    // Window close and will-quit both call this. The second call must be a
-    // no-op: re-stopping re-spawns a taskkill per session and doubles the
-    // shutdown log noise for no benefit. start() re-arms it.
+    // Window close and will-quit both call this. A second call must be a no-op: re-stopping
+    // re-spawns a taskkill per session and doubles shutdown log noise. start() re-arms it.
     if (this.stopAllDone) return
     this.stopAllDone = true
     const startedAt = Date.now()
@@ -391,6 +392,7 @@ export class AgentSessionService {
         console.warn(`[AgentSessionService] ${brand} stopAll failed`, err)
       }
     }
+    for (const conversationId of this.brandOf.keys()) stopDelegatesFor(conversationId, 'app-quit')
     // Shutdown must feel instant. A slow stop is the one line worth having
     // in the log; a fast one stays silent.
     const elapsedMs = Date.now() - startedAt

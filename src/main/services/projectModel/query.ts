@@ -1,7 +1,3 @@
-/**
- * Query helpers for the model service: the in-memory filter, sort and paging,
- * the cursor codec, and the title rule.
- */
 import {
   MODEL_PAGE_DEFAULT,
   MODEL_PAGE_MAX,

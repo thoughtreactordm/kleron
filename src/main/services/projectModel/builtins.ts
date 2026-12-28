@@ -1,10 +1,7 @@
 /**
- * The built-in model types (WS3-25): the kanban board's cards as `kleron.card`
- * and the wiki's docs as `kleron.doc`, the only types widgets read. Read-only:
- * writes stay with the kanban and wiki services and their tools, which carry
- * lifecycle rules a generic write must not skip.
- *
- * Electron-free: the registry passes the readers, bound to the PM root.
+ * Built-in read-only types: cards as `kleron.card`, wiki docs as `kleron.doc`. Writes stay with
+ * the kanban and wiki services, whose lifecycle rules a generic write must not skip.
+ * Electron-free: the registry passes in readers bound to the PM root.
  */
 import type { KanbanCard } from '../../../shared/kanban'
 import {
