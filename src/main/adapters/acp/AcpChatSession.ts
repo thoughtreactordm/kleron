@@ -1404,7 +1404,7 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     const tickMs = this.deps.watchdogTickMs ?? Math.min(5000, Math.max(50, timeoutMs / 4))
     turn.watchdog = setInterval(() => {
       if (turn.settled || turn.cancelRequested) return
-      const suspendOnTools = this.deps.suspendTimeoutDuringTools?.() === true
+      const suspendOnTools = this.deps.suspendTimeoutDuringTools?.() !== false
       const activeTools = suspendOnTools ? this.activeToolCount(entry) : 0
       const externalActive =
         suspendOnTools &&
