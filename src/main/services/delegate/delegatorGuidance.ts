@@ -8,8 +8,6 @@ import path from 'path'
 import type { DelegatorAssertiveness } from '../../../shared/settings/types'
 import type { RoutingProfileSummary } from '../../../shared/delegate/route'
 
-export type { DelegatorAssertiveness }
-
 export interface DelegatorGuidanceOptions {
   /**
    * Name of a native subagent tool this session also disables alongside the guidance (Claude

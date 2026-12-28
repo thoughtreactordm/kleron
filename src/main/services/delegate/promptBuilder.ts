@@ -22,7 +22,7 @@ const PRELOAD_BYTES_PER_TOKEN = 3
 
 /**
  * Fixed headroom held back from a message's byte cap when sizing the preload,
- * covering `formatPreload`'s wrapper lines, truncation marker, and omitted-doc
+ * covering `layoutPreload`'s wrapper lines, truncation marker, and omitted-doc
  * notice so preload + prompt stays within `maxBytes`.
  */
 const PRELOAD_WRAPPER_MARGIN_BYTES = 1024
@@ -30,7 +30,7 @@ const PRELOAD_WRAPPER_MARGIN_BYTES = 1024
 /**
  * The preload byte budget for a run. With a fixed context window (Ollama `num_ctx`), an
  * over-budget prompt is not rejected: Ollama silently drops its front, where the system prompt and
- * preload sit. So the budget shrinks to fit, and `formatPreload` names what it dropped.
+ * preload sit. So the budget shrinks to fit, and `layoutPreload` names what it dropped.
  */
 export function preloadBudgetBytes(numCtx?: number): number {
   if (typeof numCtx !== 'number' || numCtx <= 0) return DELEGATE_DEFAULTS.maxPreloadBytes
@@ -81,20 +81,12 @@ export const TOOLLESS_SYSTEM_PROMPT =
   'tools: answer from the text in the request alone, as a single concise reply.'
 
 /**
- * Formats preloaded docs into one leading context block capped at `maxPreloadBytes`; later docs
+ * Formats preloaded docs into one leading context block capped at `maxBytes`; later docs
  * are dropped or truncated once the budget is spent. Dropped docs are named so the delegate can
- * read them with its tools. Returns '' when there is nothing to preload. Pure, shared by both
+ * read them with its tools. The text is '' when there is nothing to preload. Pure, shared by both
  * runners.
  */
-export function formatPreload(
-  docs: PreloadDoc[] | undefined,
-  maxBytes: number = DELEGATE_DEFAULTS.maxPreloadBytes
-): string {
-  return layoutPreload(docs, maxBytes).text
-}
-
-/** `formatPreload`'s text, plus which docs were cut short or left out. */
-function layoutPreload(docs: PreloadDoc[] | undefined, maxBytes: number): PreloadLayout {
+export function layoutPreload(docs: PreloadDoc[] | undefined, maxBytes: number): PreloadLayout {
   if (!docs || docs.length === 0) return { text: '', truncated: [], omitted: [] }
   const parts: string[] = []
   const dropped: string[] = []
@@ -129,7 +121,7 @@ function layoutPreload(docs: PreloadDoc[] | undefined, maxBytes: number): Preloa
 
 /**
  * Composes a delegate's user message from optional preloaded docs and the task prompt under one
- * total byte cap. The prompt is reserved first, plus a small margin for `formatPreload`'s headers
+ * total byte cap. The prompt is reserved first, plus a small margin for `layoutPreload`'s headers
  * and truncation notice, so a large preload never pushes the task past the transport's limit.
  */
 export function composeDelegateMessage(
