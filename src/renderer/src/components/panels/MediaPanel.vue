@@ -649,6 +649,8 @@ async function bindEntry(resetImageView = false): Promise<void> {
   const e = entry.value
   if (e?.kind === 'audio' && e.url) {
     const env = await buildEnvelope(e.url)
+    // A longer file bound earlier can finish decoding after the one now shown.
+    if (entry.value?.path !== e.path) return
     envelope.value = env
     await nextTick()
     drawWaveform()
