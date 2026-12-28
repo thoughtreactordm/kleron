@@ -20,6 +20,7 @@ import { worktreeDirFor } from '../../shared/familiar/squad'
 import { errorMessage } from '../../shared/errorStrategy'
 import { foldPathCase } from '../../shared/platform'
 import { sanitizeGitBranchName } from '../../shared/kanbanGit'
+import { isWithinProjectRoot, realpathOrAncestor } from '../util/pathConfinement'
 
 const worktreeDrop = createDropRecorder('worktree:probe')
 
@@ -371,12 +372,43 @@ async function keptItsName(git: ReturnType<typeof createGit>, branch: string): P
   }
 }
 
+/**
+ * Why `wtPath` can't go while other worktrees are inside it, at any depth. Undefined when none are.
+ * `.claude/worktrees/` is ignored, so git deletes them with the folder and doesn't refuse.
+ */
+export async function nestedWorktreesReason(
+  gitRaw: (args: string[]) => Promise<string>,
+  wtPath: string
+): Promise<string | undefined> {
+  const real = (p: string): string => realpathOrAncestor(p) ?? path.resolve(p)
+  const root = real(wtPath)
+  const list = await gitRaw(['worktree', 'list', '--porcelain'])
+  const inside = [...list.matchAll(/^worktree (.+)$/gm)]
+    .filter((m) => fs.existsSync(m[1]))
+    .map((m) => real(m[1]))
+    .filter((p) => isWithinProjectRoot(root, p) && !isWithinProjectRoot(p, root))
+    .map((p) => path.relative(root, p))
+    .sort()
+  if (inside.length === 0) return undefined
+  return inside.length === 1
+    ? `Another worktree is inside it and would be deleted too: ${inside[0]}. Save that work and remove that worktree first.`
+    : `${inside.length} other worktrees are inside it and would be deleted too: ${inside.join(', ')}. Save their work and remove them first.`
+}
+
+/**
+ * Forced, so the user must have confirmed it. Throws before `beforeRemove` runs, with nothing
+ * removed, while other worktrees are inside this one.
+ */
 export async function removeWorktree(
   wtPath: string,
   branchName: string,
-  repoPath?: string
+  opts: { repoPath?: string; beforeRemove?: () => Promise<void> } = {}
 ): Promise<void> {
-  const git = repoPath ? createGit(repoPath) : getGit()
+  const git = opts.repoPath ? createGit(opts.repoPath) : getGit()
+
+  const nested = await nestedWorktreesReason((args) => git.raw(args), wtPath)
+  if (nested) throw new Error(nested)
+  await opts.beforeRemove?.()
 
   try {
     await git.raw(['worktree', 'remove', '--force', wtPath])
@@ -439,6 +471,8 @@ export async function removeLandedWorktree(
     if (fs.existsSync(wtPath) && (await checkedOutCommit(wtPath)) !== landed) {
       return { reason: 'new-changes' }
     }
+    const nested = await nestedWorktreesReason((args) => git.raw(args), wtPath)
+    if (nested) return { reason: 'nested-worktrees', detail: nested }
     await git.raw(['-c', 'status.showUntrackedFiles=all', 'worktree', 'remove', wtPath])
   } catch (err) {
     const kept = await whyKept(git, wtPath, err)
@@ -730,8 +764,10 @@ export async function discardWorktreeChanges(
   // Already removed from git — discarding it is a no-op so the renderer can forget it cleanly.
   if (!found) return
   const { wt, checkout } = found
-  await opts.beforeRemove?.(wt)
-  await removeWorktree(wt.path, wt.branch, checkout)
+  await removeWorktree(wt.path, wt.branch, {
+    repoPath: checkout,
+    beforeRemove: async () => opts.beforeRemove?.(wt)
+  })
 }
 
 const MAX_PATCH_CHARS = 100_000

@@ -2,7 +2,7 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { execFileSync } from 'child_process'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { showOnlyFolder } from '../../services/__tests__/spaceFixtures'
 import { stageOwnedFile } from '../gitService'
 import {
@@ -576,6 +576,8 @@ describe('discardWorktreeChanges', () => {
 })
 
 describe('a worktree with another worktree inside it', { timeout: 20_000 }, () => {
+  const innerName = path.join('.claude', 'worktrees', 'inner')
+
   function nest(parent: string, name: string): string {
     const dir = path.join(parent, '.claude', 'worktrees', name)
     git(parent, 'worktree', 'add', '-q', '-b', `nested/${name}`, dir)
@@ -605,6 +607,78 @@ describe('a worktree with another worktree inside it', { timeout: 20_000 }, () =
 
     expect(fs.readFileSync(path.join(inner, 'b.txt'), 'utf8')).toBe('inner edit\n')
     expect(fs.readFileSync(path.join(deepest, 'new.txt'), 'utf8')).toBe('deepest file\n')
+  })
+
+  it.each(['merge', 'apply'])('%s brings the work over and says what is inside', async (action) => {
+    const wt = await newWorktree()
+    write(wt.path, 'a.txt', 'outer\n')
+    nest(nest(wt.path, 'inner'), 'deepest')
+
+    const result = await removals[action](wt)
+
+    const kept = action === 'apply' ? (result as { kept?: unknown }).kept : result
+    const deepestName = path.join(innerName, '.claude', 'worktrees', 'deepest')
+    expect(kept).toEqual({
+      reason: 'nested-worktrees',
+      detail: expect.stringContaining(`: ${innerName}, ${deepestName}.`)
+    })
+    expect(fs.readFileSync(path.join(repo, 'a.txt'), 'utf8')).toBe('outer\n')
+    expect(git(repo, 'branch', '--list', wt.branch).trim()).not.toBe('')
+  })
+
+  it('refuses to discard before anything is torn down', async () => {
+    const wt = await newWorktree()
+    write(wt.path, 'a.txt', 'outer\n')
+    nest(wt.path, 'inner')
+    const beforeRemove = vi.fn(async () => {})
+
+    await expect(discardWorktreeChanges(wt.id, { folderPath: repo, beforeRemove })).rejects.toThrow(
+      innerName
+    )
+
+    expect(beforeRemove).not.toHaveBeenCalled()
+    expect(fs.readFileSync(path.join(wt.path, 'a.txt'), 'utf8')).toBe('outer\n')
+    expect(git(repo, 'branch', '--list', wt.branch).trim()).not.toBe('')
+  })
+
+  // A fresh project's `.gitignore` entry is uncommitted, so its worktrees are cut without it.
+  it('protects a nested worktree that git does not ignore', async () => {
+    git(repo, 'rm', '-q', '.gitignore')
+    git(repo, 'commit', '-qm', 'no gitignore')
+    const wt = await newWorktree()
+    const inner = nest(wt.path, 'inner')
+    write(inner, 'new.txt', 'inner file\n')
+    await expect(removeWorktree(wt.path, wt.branch)).rejects.toThrow(innerName)
+    expect(fs.readFileSync(path.join(inner, 'new.txt'), 'utf8')).toBe('inner file\n')
+  })
+
+  it('finds a nested worktree through a symlinked path', async () => {
+    const wt = await newWorktree()
+    nest(wt.path, 'inner')
+    const link = `${repo}-link`
+    fs.symlinkSync(repo, link, 'junction')
+    try {
+      const viaLink = path.join(link, path.relative(repo, wt.path))
+      await expect(removeWorktree(viaLink, wt.branch)).rejects.toThrow(innerName)
+    } finally {
+      fs.unlinkSync(link)
+    }
+  })
+
+  it.each(Object.keys(removals))('%s works once the nested one is gone', async (action) => {
+    const wt = await newWorktree()
+    git(repo, 'worktree', 'remove', nest(wt.path, 'removed'))
+    // Deleted by hand, so git still lists it.
+    fs.rmSync(nest(wt.path, 'stale'), { recursive: true })
+    // Shares the start of its path, but is next to it.
+    const sibling = `${wt.path}-2`
+    git(repo, 'worktree', 'add', '-q', '-b', 'sibling', sibling)
+
+    await removals[action](wt)
+
+    expect(fs.existsSync(wt.path)).toBe(false)
+    expect(git(repo, 'branch', '--list', wt.branch).trim()).toBe('')
+    expect(fs.existsSync(path.join(sibling, 'a.txt'))).toBe(true)
   })
 })
 

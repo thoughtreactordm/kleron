@@ -11,7 +11,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const h = vi.hoisted(() => ({
   handlers: new Map<string, (...args: unknown[]) => unknown>(),
   onMerged: vi.fn(),
-  onDiscarded: vi.fn()
+  onDiscarded: vi.fn(),
+  stopPreview: vi.fn(async () => {})
 }))
 
 vi.mock('electron', () => ({
@@ -20,7 +21,7 @@ vi.mock('electron', () => ({
   }
 }))
 vi.mock('../../preview/PreviewSessionManager', () => ({
-  getPreviewSessionManager: () => ({ stopByProjectRoot: async () => {} })
+  getPreviewSessionManager: () => ({ stopByProjectRoot: h.stopPreview })
 }))
 vi.mock('../../services/TaskWorktreeService', () => ({
   handleWorktreeMerged: h.onMerged,
@@ -46,6 +47,7 @@ describe('worktree:merge', { timeout: 20_000 }, () => {
   beforeEach(async () => {
     h.onMerged.mockReset()
     h.onDiscarded.mockReset()
+    h.stopPreview.mockClear()
     registerWorktreeHandlers()
     repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'kleron-wt-merge-')))
     git(repo, 'init', '-q', '-b', 'main')
@@ -116,5 +118,47 @@ describe('worktree:merge', { timeout: 20_000 }, () => {
     expect(h.onMerged).not.toHaveBeenCalled()
     expect(h.onDiscarded).not.toHaveBeenCalled()
     expect(fs.readFileSync(path.join(wt.path, 'a.txt'), 'utf8')).toBe('agent\n')
+  })
+
+  describe('with another worktree inside', () => {
+    const innerName = path.join('.claude', 'worktrees', 'inner')
+    let inner: string
+
+    beforeEach(() => {
+      inner = path.join(wt.path, innerName)
+      git(wt.path, 'worktree', 'add', '-q', '-b', 'inner', inner)
+      write(inner, 'new.txt', 'inner file\n')
+      write(wt.path, 'a.txt', 'agent\n')
+    })
+
+    it('merges, keeps both worktrees and leaves the card linked', async () => {
+      expect(await merge()).toEqual({
+        success: true,
+        merged: true,
+        kept: { reason: 'nested-worktrees', detail: expect.stringContaining(innerName) }
+      })
+      expect(git(repo, 'show', 'HEAD:a.txt')).toBe('agent\n')
+      expect(h.onMerged).toHaveBeenCalledExactlyOnceWith(repo, wt.id, true)
+      expect(fs.readFileSync(path.join(inner, 'new.txt'), 'utf8')).toBe('inner file\n')
+    })
+
+    it.each([
+      ['worktree:discard', () => ({ wtPath: wt.path, branchName: wt.branch })],
+      ['worktree:discardChanges', () => ({ worktreeId: wt.id, folderPath: repo })]
+    ])('%s refuses, leaving the card and preview alone', async (channel, payload) => {
+      const discard = async (): Promise<unknown> => h.handlers.get(channel)!({}, payload())
+
+      await expect(discard()).rejects.toThrow(innerName)
+      expect(h.onDiscarded).not.toHaveBeenCalled()
+      expect(h.stopPreview).not.toHaveBeenCalled()
+      expect(fs.readFileSync(path.join(inner, 'new.txt'), 'utf8')).toBe('inner file\n')
+      expect(fs.readFileSync(path.join(wt.path, 'a.txt'), 'utf8')).toBe('agent\n')
+
+      git(repo, 'worktree', 'remove', '--force', inner)
+      await discard()
+      expect(h.onDiscarded).toHaveBeenCalledTimes(1)
+      expect(h.stopPreview).toHaveBeenCalledTimes(1)
+      expect(fs.existsSync(wt.path)).toBe(false)
+    })
   })
 })

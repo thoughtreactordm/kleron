@@ -71,16 +71,18 @@ export function registerWorktreeHandlers(): void {
 
   handleIpc(
     'worktree:discard',
-    async (_e, { wtPath, branchName }: { wtPath: string; branchName: string }) => {
-      // Stop any preview session running against this worktree BEFORE
-      // removing it. Without this, the dev-server PTY is orphaned and the
-      // WebContentsView points at a deleted project root.
-      await getPreviewSessionManager().stopByProjectRoot(wtPath)
-      // Discard: unbind only (leave card status untouched) + toast. A no-op when
-      // nothing is bound.
-      handleWorktreeDiscarded(getCurrentProjectPath(), path.basename(wtPath))
-      return WorktreeService.removeWorktree(wtPath, branchName)
-    }
+    async (_e, { wtPath, branchName }: { wtPath: string; branchName: string }) =>
+      WorktreeService.removeWorktree(wtPath, branchName, {
+        beforeRemove: async () => {
+          // Stop any preview session running against this worktree BEFORE
+          // removing it. Without this, the dev-server PTY is orphaned and the
+          // WebContentsView points at a deleted project root.
+          await getPreviewSessionManager().stopByProjectRoot(wtPath)
+          // Discard: unbind only (leave card status untouched) + toast. A no-op when
+          // nothing is bound.
+          handleWorktreeDiscarded(getCurrentProjectPath(), path.basename(wtPath))
+        }
+      })
   )
 
   // Chat worktrees (WS24-11): Apply stages the changes in the checkout without

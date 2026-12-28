@@ -96,6 +96,41 @@ describe('useWorktreeActions — worktree ops for run cards (C4)', () => {
     expect(toasts[0].description).toContain('containing submodules cannot be removed')
   })
 
+  it('names the worktree inside when that is why it was kept', async () => {
+    ;(mock.api as Record<string, unknown>).worktreeMerge = vi.fn(async () => ({
+      success: true,
+      merged: true,
+      kept: { reason: 'nested-worktrees', detail: 'Another worktree is inside it: /tmp/inner.' }
+    }))
+    await useWorktreeActions().mergeWorktree(worktree('conv-nested'))
+    expect(toasts).toMatchObject([
+      {
+        title: 'Merged, but the worktree was kept',
+        description:
+          'Another worktree is inside it: /tmp/inner. You can remove this one after that.'
+      }
+    ])
+  })
+
+  it('keeps the entry and says why when a discard is refused', async () => {
+    const wts = useWorktreesStore()
+    ;(mock.api as Record<string, unknown>).worktreeDiscard = vi.fn(async () => {
+      throw new Error('Another worktree is inside it: /tmp/inner.')
+    })
+    const wt = worktree('conv-refused-discard')
+    wts.add(wt)
+
+    const actions = useWorktreeActions()
+    actions.openDiscardDialog(wt)
+    actions.confirmDiscard()
+    await flush()
+
+    expect(wts.byId(wt.id)?.status).toBe('running')
+    expect(toasts).toMatchObject([
+      { title: 'Discard failed', description: 'Another worktree is inside it: /tmp/inner.' }
+    ])
+  })
+
   it('does NOT discard on merge conflict (keeps the worktree)', async () => {
     const wts = useWorktreesStore()
     ;(mock.api as Record<string, unknown>).worktreeMerge = vi.fn(async () => ({

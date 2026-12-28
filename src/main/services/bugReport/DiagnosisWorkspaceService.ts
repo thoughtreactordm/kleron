@@ -35,7 +35,12 @@ import {
 } from '../../../shared/bugReport'
 import { worktreeDirFor } from '../../../shared/familiar/squad'
 import { createGit } from '../../git/gitService'
-import { createWorktree, isGitWorkTree, type WorktreeInfo } from '../../git/WorktreeService'
+import {
+  createWorktree,
+  isGitWorkTree,
+  nestedWorktreesReason,
+  type WorktreeInfo
+} from '../../git/WorktreeService'
 import { ghError, runGh, type RunGhFn } from '../../util/ghCli'
 import { settingsService } from '../SettingsService'
 
@@ -591,15 +596,21 @@ export class DiagnosisWorkspaceService {
       return
     }
 
-    if (!input.localRepoPath) {
+    const repo = input.localRepoPath
+    if (!repo) {
       throw new Error('localRepoPath is required to remove a diagnosis worktree.')
     }
-    const worktreesRoot = path.join(path.resolve(input.localRepoPath), '.claude', 'worktrees')
+    const worktreesRoot = path.join(path.resolve(repo), '.claude', 'worktrees')
     if (!isInsideDir(resolvedTarget, worktreesRoot)) {
       throw new Error(`Refusing to remove worktree outside ${worktreesRoot}`)
     }
+    const nested = await nestedWorktreesReason(
+      (args) => this.deps.gitRaw(repo, args),
+      resolvedTarget
+    )
+    if (nested) throw new Error(nested)
     try {
-      await this.deps.gitRaw(input.localRepoPath, ['worktree', 'remove', '--force', resolvedTarget])
+      await this.deps.gitRaw(repo, ['worktree', 'remove', '--force', resolvedTarget])
     } catch {
       // Worktree already unregistered in git metadata; clean up remaining directory.
       await this.deps.rmRecursive(resolvedTarget)

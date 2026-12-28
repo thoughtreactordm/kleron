@@ -21,9 +21,12 @@ export interface WorktreeChurn {
 
 /** Why a worktree is still there after its work was brought over. */
 export interface WorktreeKept {
-  /** `new-changes`: it holds work that was not brought over. `refused`: git would not remove it. */
-  reason: 'new-changes' | 'refused'
-  /** Git's own words, for `refused`. */
+  /**
+   * `new-changes`: it holds work that was not brought over. `nested-worktrees`: other worktrees are
+   * inside its folder. `refused`: git would not remove it.
+   */
+  reason: 'new-changes' | 'nested-worktrees' | 'refused'
+  /** Git's own words for `refused`. For `nested-worktrees`, which ones and what to do. */
   detail?: string
 }
 
