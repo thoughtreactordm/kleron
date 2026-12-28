@@ -91,14 +91,6 @@ export function executorOption(id: string | undefined | null): ExecutorOption | 
 }
 
 /**
- * Human-readable label for a registry id, falling back to the trimmed id, or `executor` when the
- * id is empty.
- */
-export function executorLabel(id: string | undefined | null): string {
-  return executorOption(id)?.label ?? (id?.trim() || 'executor')
-}
-
-/**
  * Payload handed to {@link Executor.dispatch}. `signal` is main-process only
  * (kill switch / AbortSignal from the caller) and is never IPC-serialized.
  */

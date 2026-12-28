@@ -7,12 +7,9 @@ import {
   EXECUTOR_IDS,
   EXECUTOR_OPTIONS,
   EXECUTOR_SESSION_PREFIX,
-  REMOTE_EXEC_CONTRACTS,
   isExecutorSessionId,
   isExecutorStreamTerminalId,
-  executorLabel,
   executorOption,
-  remoteExecContract,
   type Executor
 } from '../index'
 
@@ -34,8 +31,6 @@ describe('shared/executors barrel', () => {
     expect(ids).toEqual(Object.values(EXECUTOR_IDS))
     expect(executorOption(EXECUTOR_IDS.LOCAL_AGENT)?.locality).toBe('local')
     expect(executorOption(EXECUTOR_IDS.CLAUDE_CLOUD)?.locality).toBe('cloud')
-    expect(executorLabel(EXECUTOR_IDS.DELEGATE)).toBe('Local model')
-    expect(executorLabel('unknown-exec')).toBe('unknown-exec')
   })
 
   it('types an Executor dispatch→poll→cancel contract', async () => {
@@ -58,18 +53,5 @@ describe('shared/executors barrel', () => {
     })
     const status = await fake.poll(handle)
     expect(status.status).toBe('done')
-  })
-
-  it('exposes RemoteExecContract recipes from the LM-16 spike', () => {
-    expect(REMOTE_EXEC_CONTRACTS.length).toBeGreaterThanOrEqual(3)
-    const bg = remoteExecContract('claude', 'claude-local-bg')
-    expect(bg?.liveSmokeProven).toBe(true)
-    expect(bg?.commands.dispatch).toContain('--bg')
-    const codex = remoteExecContract('codex', 'codex-cloud')
-    expect(codex?.commands.dispatch).toContain('codex cloud exec')
-    expect(codex?.liveSmokeProven).toBe(false)
-    expect(codex?.statusMap.ready).toBe('done')
-    expect(codex?.statusMap.pending).toBe('pending')
-    expect(codex?.statusMap.error).toBe('failed')
   })
 })

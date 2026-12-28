@@ -3,7 +3,7 @@
 // cancel only marks the local handle cancelled. Codex flags only.
 
 import type { ExecStatus, ExecStatusKind, ExecutionRequest } from '../../../shared/executors'
-import { EXECUTOR_IDS, remoteExecContract } from '../../../shared/executors'
+import { EXECUTOR_IDS } from '../../../shared/executors'
 import {
   CloudCliExecutor,
   createCloudCliRunner,
@@ -12,8 +12,6 @@ import {
   type CloudCliRunner,
   type CloudJob
 } from './CloudCliExecutor'
-
-const CODEX_CLOUD = remoteExecContract('codex', 'codex-cloud')!
 
 /** Vendor status strings from Codex CLI (`PENDING|READY|APPLIED|ERROR`). */
 const DEFAULT_STATUS_MAP: Record<string, ExecStatusKind> = {
@@ -142,8 +140,6 @@ function stripTaskIdToken(raw: string): string {
 export function mapCodexCloudStatus(status: string | null | undefined): ExecStatusKind {
   if (!status) return 'pending'
   const key = status.trim().toLowerCase()
-  const fromContract = CODEX_CLOUD.statusMap[key] ?? CODEX_CLOUD.statusMap[status.trim()]
-  if (fromContract) return fromContract
   if (DEFAULT_STATUS_MAP[key]) return DEFAULT_STATUS_MAP[key]
   // Unknown but present → still in flight.
   return 'running'
@@ -240,7 +236,7 @@ function parseApplyFilesChanged(output: string): string[] {
 
 /**
  * Production apply: `codex cloud apply <TASK_ID>` (git-apply locally).
- * No cancel verb exists — see RemoteExecContract constraints.
+ * No cancel verb exists.
  */
 export async function applyCodexCloudTask(
   opts: CodexCloudApplyOpts,
