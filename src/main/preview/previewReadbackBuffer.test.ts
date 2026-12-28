@@ -111,6 +111,13 @@ describe('PreviewSessionBuffer — console', () => {
     const res = b.readConsole()
     expect(res.entries.some((e) => e.text === 'the-one-error')).toBe(true)
   })
+
+  it('adds no plain logs once errors alone fill the result cap', () => {
+    const b = new PreviewSessionBuffer()
+    for (let i = 0; i < 200; i++) b.recordConsoleApi(consoleEvent('error', `error${i}`), i + 1)
+    for (let i = 0; i < 50; i++) b.recordConsoleApi(consoleEvent('log', `log${i}`), 201 + i)
+    expect(b.readConsole().entries).toHaveLength(200)
+  })
 })
 
 describe('PreviewSessionBuffer — network', () => {
@@ -139,6 +146,19 @@ describe('PreviewSessionBuffer — network', () => {
 
     const all = b.readNetwork({ failedOnly: false })
     expect(all.entries).toHaveLength(2)
+  })
+
+  it('adds no successful requests once failures alone fill the result cap', () => {
+    const b = new PreviewSessionBuffer()
+    for (let i = 0; i < 120; i++) {
+      const url = `http://localhost/${i}`
+      b.recordRequest(request(String(i), url), i)
+      b.recordResponse({
+        requestId: String(i),
+        response: { url, status: i < 100 ? 500 : 200, mimeType: 'text/html' }
+      })
+    }
+    expect(b.readNetwork({ failedOnly: false }).entries).toHaveLength(100)
   })
 
   it('marks connection failures and captures the failure text', () => {
