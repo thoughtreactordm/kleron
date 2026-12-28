@@ -39,6 +39,8 @@ import { serializeError } from '@shared/diagnostics'
 const lspDrop = createDropRecorder('lsp:probe')
 
 const MAX_RESTARTS = 5
+/** Running this long earns a fresh restart budget; just initializing does not. */
+const STABLE_RUN_MS = 30_000
 
 const IDLE_SHUTDOWN_MS = 5 * 60_000
 const DEFAULT_INITIALIZE_TIMEOUT_MS = 30_000
@@ -73,6 +75,7 @@ export class LanguageServerSession {
   private message: string | undefined
   private capabilities: LspServerCapabilities | undefined
   private restarts = 0
+  private runningSince: number | null = null
   private starting: Promise<void> | null = null
   private restartTimer: ReturnType<typeof setTimeout> | null = null
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null
@@ -229,7 +232,7 @@ export class LanguageServerSession {
 
       this.capabilities = readCapabilities(result)
       this.notify('initialized', {})
-      this.restarts = 0
+      this.runningSince = Date.now()
       this.setState('running')
 
       this.resyncDocuments()
@@ -288,6 +291,11 @@ export class LanguageServerSession {
       this.setState('stopped', reason)
       return
     }
+
+    if (this.runningSince !== null && Date.now() - this.runningSince >= STABLE_RUN_MS) {
+      this.restarts = 0
+    }
+    this.runningSince = null
 
     if (this.restarts >= MAX_RESTARTS) {
       this.fail(

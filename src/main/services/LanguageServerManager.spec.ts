@@ -423,11 +423,7 @@ describe('crash recovery', () => {
     expect(restarting.message).toContain('exited')
 
     // `restartDelay(1)` is 500ms; the fresh session then re-`didOpen`s.
-    const revived = await awaitStatus(
-      manager,
-      (status) => status.state === 'running' && status.restarts === 0,
-      15_000
-    )
+    const revived = await awaitStatus(manager, (status) => status.state === 'running', 15_000)
     expect(revived.capabilities?.hover).toBe(true)
 
     const entries = await trace(manager)
@@ -453,6 +449,44 @@ describe('crash recovery', () => {
     await new Promise((r) => setTimeout(r, 700))
     expect(statuses.filter((status) => status.state === 'starting')).toHaveLength(1)
   }, 15_000)
+
+  it('gives up on a server that initializes and then crashes on the replayed file', async () => {
+    manager.shutdownAll()
+    manager = build(['--crash-on-open'])
+    let version = 1
+    manager.onStatus((status) => {
+      if (status.state !== 'restarting') return
+      setTimeout(() => {
+        manager.notify({ kind: 'didChange', document: document('alpha\n', ++version) })
+      })
+    })
+    manager.notify({ kind: 'didOpen', document: document('alpha\n', version) })
+
+    await awaitStatus(manager, (status) => status.state === 'failed')
+    expect(statuses.filter((status) => status.state === 'running')).toHaveLength(6)
+  }, 20_000)
+
+  it('counts restarts afresh after a crash that follows a long run', async () => {
+    manager.notify({ kind: 'didOpen', document: document('alpha beta\n', 1) })
+    const crash = async (): Promise<LspServerStatus> => {
+      await running(manager)
+      const session = manager.sessionFor(filePath, 'stub-lang')!
+      statuses.length = 0
+      await expect(session.request('kleron/crash', {}, 3000)).rejects.toThrow()
+      return awaitStatus(manager, (status) => status.state === 'restarting')
+    }
+    await crash()
+    expect((await crash()).restarts).toBe(2)
+
+    await running(manager)
+    const later = Date.now() + 60_000
+    vi.spyOn(Date, 'now').mockReturnValue(later)
+    try {
+      expect((await crash()).restarts).toBe(1)
+    } finally {
+      vi.restoreAllMocks()
+    }
+  }, 20_000)
 
   it('closes a server that refuses to initialize, and gives up after the restart budget', async () => {
     manager.shutdownAll()
