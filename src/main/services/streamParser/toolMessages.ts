@@ -213,9 +213,6 @@ const KLERON_TOOL_LABELS: Record<string, (input: ToolInput) => string> = {
   space_result: () => 'Space result',
   squad_ask: (i) => (str(i.kind) ? `Squad ask (${str(i.kind)})` : 'Squad ask'),
   squad_file_card: (i) => `File squad card: ${str(i.title) || 'untitled'}`,
-  squad_remember: (i) =>
-    `Remember: ${clipText(str(i.title) || str(i.topic) || str(i.note), 50) || 'note'}`,
-  squad_recall: (i) => (str(i.query) ? `Recall: ${clipText(str(i.query), 40)}` : 'Recall'),
   squad_start_job: () => 'Start squad job',
   squad_message: (i) =>
     str(i.text) ? `Squad message: ${clipText(str(i.text), 50)}` : 'Squad message',

@@ -474,7 +474,5 @@ export interface HandoffData {
   agentLabel: string
   completedAt: number
   filesChanged: { path: string; action: 'created' | 'modified' | 'deleted' }[]
-  decisions: string[]
-  warnings: string[]
   cost: AgentCostData
 }

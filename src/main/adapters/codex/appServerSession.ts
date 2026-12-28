@@ -993,8 +993,6 @@ export class CodexAppServerSession extends CodexExecSession {
         agentLabel: entry.agentLabel,
         completedAt: Date.now(),
         filesChanged,
-        decisions: [],
-        warnings: [],
         cost: {
           agentId,
           inputTokens: 0,

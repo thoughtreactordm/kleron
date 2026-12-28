@@ -29,8 +29,6 @@ function handoff(convId: string, files: string[], costUsd: number): HandoffData 
     agentLabel: 'Claude',
     completedAt: 2_000,
     filesChanged: files.map((path) => ({ path, action: 'modified' as const })),
-    decisions: [],
-    warnings: [],
     cost: cost(streamTerminal(convId), costUsd)
   }
 }
