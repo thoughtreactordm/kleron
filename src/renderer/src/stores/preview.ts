@@ -4,19 +4,9 @@
 
 import { notifyError } from '@renderer/utils/notifyError'
 import { defineStore } from 'pinia'
-import { ref, computed } from 'vue'
+import { ref } from 'vue'
 import type { PreviewSelection, SelectedElement } from '@shared/preview/types'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
-
-/**
- * Local error shape for picker and selection failures. Kept apart from PreviewError because some
- * codes (`ambiguous_rebind`, `rebind_failed`, `session_crashed`) originate in the store and are
- * not part of the IPC-level PreviewErrorCode union.
- */
-export interface PreviewStorePickerError {
-  code: string
-  message: string
-}
 
 /**
  * Bridge surface the store calls into for picker mode + selection resolution.
@@ -47,19 +37,6 @@ export const usePreviewStore = defineStore('preview', () => {
   const selection = ref<PreviewSelection | null>(null)
   const activeSessionId = ref<string | null>(null)
   const sessionEpoch = ref(0)
-  const lastPickerError = ref<PreviewStorePickerError | null>(null)
-
-  const hasSelection = computed<boolean>(() => selection.value !== null)
-  const divergedSelection = computed<boolean>(
-    () => selection.value !== null && selection.value.converged === false
-  )
-  const editableSource = computed<SelectedElement['source']>(
-    () => selection.value?.editable.source ?? null
-  )
-  const pointedSource = computed<SelectedElement['source']>(
-    () => selection.value?.pointed.source ?? null
-  )
-  const canJumpToSource = computed<boolean>(() => selection.value?.editable.source != null)
 
   /**
    * Wire the bridge surface. Called once by `usePreview()` on mount. Safe to
@@ -92,34 +69,23 @@ export const usePreviewStore = defineStore('preview', () => {
 
   /**
    * Reachable from the palette and a shortcut with the Preview panel closed, so every failure is
-   * reported here rather than left in `lastPickerError` for a panel that may not exist.
+   * reported here.
    */
   async function enterPickerMode(): Promise<void> {
     // The bridge only exists while the Preview panel is mounted (usePreview).
     if (!activeSessionId.value || !bridge) {
-      lastPickerError.value = {
-        code: 'no_session',
-        message: 'Cannot enter picker mode without an active preview session.'
-      }
       notifyError({
         title: "Couldn't start the element picker",
         description: 'Open the Preview panel and start a preview first.'
       })
       return
     }
-    // Clear any stale error from a previous pick attempt so the UI reflects
-    // the fresh activation cleanly.
-    lastPickerError.value = null
     try {
       const b = _requireBridge()
       await b.enterPickerMode(activeSessionId.value)
       pickerActive.value = true
     } catch (err) {
       pickerActive.value = false
-      lastPickerError.value = {
-        code: 'picker_enter_failed',
-        message: (err as Error).message
-      }
       notifyError({ title: "Couldn't start the element picker", error: err })
     }
   }
@@ -134,25 +100,14 @@ export const usePreviewStore = defineStore('preview', () => {
       await b.exitPickerMode(sessionId)
     } catch (err) {
       console.error('[usePreviewStore] exitPickerMode failed:', err)
-      lastPickerError.value = {
-        code: 'picker_exit_failed',
-        message: (err as Error).message
-      }
     }
   }
 
   async function selectNode(backendNodeId: number): Promise<void> {
     const sessionId = activeSessionId.value
-    if (!sessionId) {
-      lastPickerError.value = {
-        code: 'no_session',
-        message: 'Cannot select a node without an active preview session.'
-      }
-      return
-    }
+    if (!sessionId) return
     // Main-side picker auto-exits on every pick, so mirror that here immediately. Otherwise a slow
-    // or failing inspect leaves the UI stuck in the picking state and hides the error readout
-    // behind the hover branch.
+    // or failing inspect leaves the UI stuck in the picking state.
     pickerActive.value = false
     pickerHoverNodeId.value = null
 
@@ -172,12 +127,7 @@ export const usePreviewStore = defineStore('preview', () => {
         selectionId: generateSelectionId(),
         sessionEpoch: sessionEpoch.value
       }
-      lastPickerError.value = null
     } catch (err) {
-      lastPickerError.value = {
-        code: 'inspect_failed',
-        message: (err as Error).message
-      }
       notifyError({
         title: "Couldn't inspect that element",
         description: 'It may have changed or left the page. Start the picker and click it again.',
@@ -191,19 +141,6 @@ export const usePreviewStore = defineStore('preview', () => {
     pickerHoverNodeId.value = null
   }
 
-  /**
-   * Fires whatever CODE-view open action the host wired in via
-   * `setJumpToSourceHandler`. Default is a no-op so the store can be used in
-   * isolation (tests, headless contexts) without a router.
-   */
-  function jumpToSource(target: 'editable' | 'pointed' = 'editable'): void {
-    const sel = selection.value
-    if (!sel) return
-    const source = target === 'editable' ? sel.editable.source : sel.pointed.source
-    if (!source) return
-    jumpToSourceHandler(source)
-  }
-
   function handleNavigation(url: string): void {
     // `url` is accepted for future use (URL-scoped heuristics / telemetry);
     // today we only need the bump + clear.
@@ -214,13 +151,9 @@ export const usePreviewStore = defineStore('preview', () => {
     clearSelection()
   }
 
-  function handleSessionCrash(reason = 'Preview session crashed.'): void {
+  function handleSessionCrash(): void {
     clearSelection()
     pickerActive.value = false
-    lastPickerError.value = {
-      code: 'session_crashed',
-      message: reason
-    }
   }
 
   return {
@@ -229,37 +162,17 @@ export const usePreviewStore = defineStore('preview', () => {
     selection,
     activeSessionId,
     sessionEpoch,
-    lastPickerError,
-    hasSelection,
-    divergedSelection,
-    editableSource,
-    pointedSource,
-    canJumpToSource,
     setBridge,
-    _requireBridge,
     setActiveSession,
     setPickerHover,
     enterPickerMode,
     exitPickerMode,
     selectNode,
     clearSelection,
-    jumpToSource,
     handleNavigation,
     handleSessionCrash
   }
 })
-
-// The store cannot import useRouter directly, since Pinia stores may be instantiated outside a
-// component setup scope. usePreview() installs the handler during setup, wiring the existing
-// useFileOpen path; the default is a no-op so unit tests and router-less contexts do not break.
-
-type JumpToSourceHandler = (source: NonNullable<SelectedElement['source']>) => void
-
-let jumpToSourceHandler: JumpToSourceHandler = () => {}
-
-export function setJumpToSourceHandler(handler: JumpToSourceHandler | null): void {
-  jumpToSourceHandler = handler ?? (() => {})
-}
 
 // The picker and its selection belong to the shown space's preview document:
 // leaving the space drops them.
@@ -271,5 +184,4 @@ lifecycle.onSpaceLeave(() => {
   store.pickerHoverNodeId = null
   store.activeSessionId = null
   store.sessionEpoch = 0
-  store.lastPickerError = null
 })
