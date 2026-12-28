@@ -113,6 +113,18 @@ describe('settings.json secrets in the editor', () => {
     service.stopWatching()
   })
 
+  it('keeps following the file after a tool replaces it by rename', async () => {
+    const service = serviceWith(STORED)
+    service.watchFile()
+
+    for (const size of [16, 17, 18]) {
+      fs.writeFileSync(`${file()}.tmp`, JSON.stringify({ 'editor.fontSize': size }))
+      fs.renameSync(`${file()}.tmp`, file())
+      await vi.waitFor(() => expect(service.get('editor.fontSize')).toBe(size))
+    }
+    service.stopWatching()
+  })
+
   it('repairing a broken file in the editor keeps the stored keys', () => {
     fs.writeFileSync(file(), '{ "openrouter.apiKey": "plain:v1:sk-or-secret", }')
     const service = new SettingsService()

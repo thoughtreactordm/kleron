@@ -256,6 +256,9 @@ export class SettingsService extends EventEmitter {
       if (this.debounceTimer) clearTimeout(this.debounceTimer)
       this.debounceTimer = setTimeout(() => {
         this.debounceTimer = null
+        // A tool that saves by rename leaves the watcher on the old file, so watch the path anew.
+        this.stopWatching()
+        if (fs.existsSync(this.filePath)) this.watchFile()
         const raw = readJsonFile(this.filePath)
         if (!raw) return
 
