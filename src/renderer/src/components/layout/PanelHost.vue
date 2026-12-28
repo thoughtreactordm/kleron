@@ -228,14 +228,15 @@ function onPointerUp(e: PointerEvent): void {
   }
 }
 
-function beginDrag(panelId: string | null): void {
+function beginDrag(panelId: string | null, event: DragEvent | PointerEvent): void {
   releaseDragListeners?.()
   draggedPanelId = panelId
   layout.setPanelDragging(true)
 
   const onEnd = (): void => endDrag()
   document.addEventListener('pointerup', onPointerUp as EventListener)
-  document.addEventListener('pointercancel', onEnd)
+  // Chromium cancels the pointer as a native drag starts; only a touch drag ends that way.
+  if (event.type !== 'dragstart') document.addEventListener('pointercancel', onEnd)
   document.addEventListener('dragend', onEnd, true)
   document.addEventListener('drop', onEnd, true)
   // Last resort: a drag that ends in a way none of the above reports (dropped
@@ -269,11 +270,11 @@ function onReady(event: DockviewReadyEvent): void {
 
   event.api.onWillDragPanel((e) => {
     if (!panelCapabilitiesFor(event.api, e.panel.id).movable) e.nativeEvent.preventDefault()
-    beginDrag(e.panel.id)
+    beginDrag(e.panel.id, e.nativeEvent)
   })
 
-  event.api.onWillDragGroup(() => {
-    beginDrag(null)
+  event.api.onWillDragGroup((e) => {
+    beginDrag(null, e.nativeEvent)
   })
 
   // Allow splits above/below the chat zone but block tab-stacking into its group
