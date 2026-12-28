@@ -28,12 +28,6 @@ export interface SelectedTheme {
   readonly mode: ThemeMode
   /** The theme actually showing — the default when the selected id is unknown. */
   readonly themeId: string
-  /**
-   * True when the selected id names nothing we ship. The default is shown but
-   * the setting is *not* rewritten: a theme that disappears on a downgrade
-   * should come back on the upgrade.
-   */
-  readonly themeMissing: boolean
 }
 
 export function selectTheme(selection: ThemeSelection): SelectedTheme {
@@ -48,8 +42,7 @@ export function selectTheme(selection: ThemeSelection): SelectedTheme {
       darkSurface: selection.darkSurface
     }),
     mode: selection.mode,
-    themeId: theme.id,
-    themeMissing: selected === undefined
+    themeId: theme.id
   }
 }
 

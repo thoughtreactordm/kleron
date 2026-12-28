@@ -64,17 +64,6 @@
     @update:model-value="emit('update', String($event))"
   />
 
-  <UInputNumber
-    v-else-if="kind === 'number'"
-    :model-value="asNumber"
-    :step="0.05"
-    :disabled="disabled"
-    size="xs"
-    class="min-w-0 flex-1"
-    :aria-label="descriptor.label"
-    @update:model-value="onNumber($event)"
-  />
-
   <UInput
     v-else
     :model-value="draft"
@@ -180,15 +169,6 @@ const styleItems: Option[] = FONT_STYLES.map((style) => ({
   label: style.label,
   value: style.value
 }))
-
-const asNumber = computed(() => {
-  const parsed = Number.parseFloat(props.value)
-  return Number.isFinite(parsed) ? parsed : 0
-})
-
-function onNumber(next: unknown): void {
-  if (typeof next === 'number' && Number.isFinite(next)) emit('update', String(next))
-}
 
 /** What a bare text field should say it wants, since the kind is not on screen. */
 const placeholder = computed(() => {
