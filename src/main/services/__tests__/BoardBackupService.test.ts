@@ -136,6 +136,36 @@ describe('BoardBackupService — git-wipe protection & auto-recovery', { timeout
     expect(wsSvc.readStore().workstreams.map((w) => w.tag)).toEqual(['WS1', 'WS2'])
   })
 
+  it('keeps card edits, renames and deletions made while a git operation runs', async () => {
+    initGitRepo(repoDir)
+    const wsSvc = new WorkstreamService(() => repoDir)
+    const kbSvc = new KanbanService(() => repoDir, wsSvc)
+    await kbSvc.init({ storage: 'exclude' })
+    const moved = await kbSvc.createCard({ title: 'Move me' })
+    const renamed = await kbSvc.createCard({ title: 'Rename me' })
+    const deleted = await kbSvc.createCard({ title: 'Delete me' })
+    const wiped = await kbSvc.createCard({ title: 'Wiped by git' })
+    const cardsDir = path.join(repoDir, '.kleron', 'board')
+
+    await withLocalBoardPreserved(repoDir, async () => {
+      await kbSvc.moveCard(moved.taskId, 'todo')
+      await kbSvc.updateCard(renamed.taskId, { title: 'Renamed' })
+      await kbSvc.deleteCard(deleted.taskId)
+      const wipedFile = fs.readdirSync(cardsDir).find((f) => f.startsWith(wiped.taskId))!
+      fs.unlinkSync(path.join(cardsDir, wipedFile))
+    })
+
+    expect(fs.readdirSync(cardsDir)).toHaveLength(3)
+    const { cards } = (await kbSvc.getBoard())!
+    expect(cards.map((c) => [c.taskId, c.title, c.status]).sort()).toEqual(
+      [
+        [moved.taskId, 'Move me', 'todo'],
+        [renamed.taskId, 'Renamed', renamed.status],
+        [wiped.taskId, 'Wiped by git', wiped.status]
+      ].sort()
+    )
+  })
+
   it('never treats a board with surviving card files as uninitialized even with no mirror', async () => {
     // Disable mirror completely to test zero-mirror fallback recovery.
     setBoardMirrorBaseDirResolver(() => null)
