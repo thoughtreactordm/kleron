@@ -57,6 +57,7 @@ import QRCode from 'qrcode'
 import { isLightColorMode } from '@renderer/codemirror/theme/selection'
 import { resolvedColorMode } from '@renderer/composables/useThemeSync'
 import { copyToClipboard } from '@renderer/utils/clipboard'
+import { notifyError } from '@renderer/utils/notifyError'
 
 const props = defineProps<{
   open: boolean
@@ -92,6 +93,11 @@ async function copyUrl(): Promise<void> {
   const success = await copyToClipboard(props.url)
   if (success) {
     toast.add({ title: 'URL copied', color: 'success', icon: 'i-tabler-check' })
+  } else {
+    notifyError({
+      title: "Couldn't copy the URL",
+      description: 'Select it in the field and copy it from there.'
+    })
   }
 }
 
