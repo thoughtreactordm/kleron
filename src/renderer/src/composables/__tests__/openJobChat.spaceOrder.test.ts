@@ -9,6 +9,7 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import { atHub } from '@renderer/composables/hubState'
 import { shownSpaceId } from '@renderer/composables/spaceScope'
 import type { SpaceGrid } from '@renderer/composables/spaceGrids'
+import { useProjectLifecycle } from '@renderer/composables/useProjectLifecycle'
 import { useSpacesStrip } from '@renderer/composables/useSpacesStrip'
 import { useSquadThreads } from '@renderer/composables/useSquadThreads'
 import { chatPanelId } from '@shared/panelId'
@@ -317,6 +318,29 @@ describe('openJobChat & cross-space chat guards (WS53-3)', () => {
     expect(gridA.shown.value).toBe(true)
     expect(gridB.shown.value).toBe(false)
     expect(dockviewApi.value).toBe(a.api)
+  })
+
+  it('opens a space on its next show when a newer switch overtook its first one', async () => {
+    const opened: string[] = []
+    useProjectLifecycle().onSpaceOpen((_project, id) => void opened.push(id))
+    await app.openProject(A)
+    let answerWorkspace!: (workspace: null) => void
+    ;(h.api.workspaceGet as Mock).mockReturnValueOnce(
+      new Promise((resolve) => (answerWorkspace = resolve))
+    )
+    const calls = (h.api.workspaceGet as Mock).mock.calls.length
+    const first = app.openProject(B)
+    await vi.waitFor(() =>
+      expect((h.api.workspaceGet as Mock).mock.calls.length).toBeGreaterThan(calls)
+    )
+    const back = app.showSpace(ID_A)
+    answerWorkspace(null)
+    await Promise.all([first, back])
+    expect(shownSpaceId.value).toBe(ID_A)
+    expect(opened).toEqual([ID_A])
+
+    await app.showSpace(ID_B)
+    expect(opened).toEqual([ID_A, ID_B])
   })
 
   it('serializes rapid warm-space toggles without leaving the final shown grid frozen', async () => {
