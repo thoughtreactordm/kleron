@@ -46,7 +46,6 @@ import { ABOUT_YOU_MAX_CHARS, SquadAboutYou } from '../aboutYou'
 import { SquadRoster } from '../SquadRoster'
 import { jobPrompt } from '../jobBrief'
 import { SquadStore } from '../SquadStore'
-import type { LandResult } from '../landJob'
 
 const squadSql = import.meta.glob('../sql/*.sql', {
   query: '?raw',
@@ -127,9 +126,6 @@ interface Harness {
   dispatchResult: (input: HubDispatchInput) => HubDispatchOutcome
   /** card-1's workstream integration branch. */
   cardBase?: string
-  /** What landing a finished job answers; unset, the host has no `land`. */
-  landResult?: LandResult
-  landed: { branch: string; base: string; worktree: string }[]
   /** Every card git metadata write (branch / prUrl auto-capture). */
   cardUpdates: { spaceId: string; cardId: string; patch: { branch?: string; prUrl?: string } }[]
   /** When set, `updateCard` rejects with this error to verify non-blocking behavior. */
@@ -173,7 +169,6 @@ function harness(db = openDb()): Harness {
     prs: new Map(),
     prReads: 0,
     transitions: [],
-    landed: [],
     cardUpdates: [],
     dispatchResult: (input) => {
       const wt = typeof input.worktree === 'object' ? input.worktree : null
@@ -209,11 +204,6 @@ function harness(db = openDb()): Harness {
         updateCard: async (spaceId, cardId, patch) => {
           self.cardUpdates.push({ spaceId, cardId, patch })
           if (self.cardUpdateError) throw self.cardUpdateError
-        },
-        land: async (j) => {
-          self.landed.push({ branch: j.branch, base: j.base, worktree: j.worktree })
-          if (!self.landResult) throw new Error('no landResult set')
-          return self.landResult
         },
         dispatch: async (input) => {
           self.dispatched.push(input)
@@ -1094,9 +1084,7 @@ describe('workstream integration branch & In Review entry (SH9)', () => {
 
   it('finished card job with integrationBranch enters in-review without auto-landing to done (SH9)', async () => {
     h.cardBase = 'ws9/integration'
-    h.landResult = { ok: true, moved: true }
     const finished = await finishCardJob()
-    expect(h.landed).toEqual([])
     expect(finished).toMatchObject({ state: 'in-review', base: 'ws9/integration', costUsd: 0.1 })
     expect(finished.landedOn).toBeUndefined()
     expect(finished.prUrl).toBeUndefined()
