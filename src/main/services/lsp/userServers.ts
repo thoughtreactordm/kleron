@@ -38,8 +38,8 @@ export interface UserServerEntry {
   searchDirs?: string[]
 }
 
-// Kept small on purpose. Unknown extensions pass through as-is: an unrecognised language id means
-// no server for the file, not a crash.
+// Must give the ids the editor opens files with (`lspLanguageIdFromPath`), or the server never
+// matches. Unknown extensions pass through as-is on both sides.
 
 const EXTENSION_TO_LANGUAGE: Record<string, LspLanguageId> = {
   '.ts': 'typescript',
@@ -51,16 +51,21 @@ const EXTENSION_TO_LANGUAGE: Record<string, LspLanguageId> = {
   '.cjs': 'javascript',
   '.jsx': 'jsx',
   '.json': 'json',
+  '.jsonc': 'json',
+  '.json5': 'json',
   '.css': 'css',
   '.scss': 'scss',
   '.sass': 'sass',
+  '.less': 'css',
   '.html': 'html',
   '.htm': 'html',
   '.md': 'markdown',
+  '.mdx': 'markdown',
   '.yaml': 'yaml',
   '.yml': 'yaml',
   '.py': 'python',
   '.pyi': 'python',
+  '.pyw': 'python',
   '.rs': 'rust',
   '.vue': 'vue',
   '.sh': 'shell',
@@ -69,6 +74,7 @@ const EXTENSION_TO_LANGUAGE: Record<string, LspLanguageId> = {
   '.fish': 'shell',
   '.go': 'go',
   '.rb': 'ruby',
+  '.erb': 'ruby',
   '.java': 'java',
   '.kt': 'kotlin',
   '.kts': 'kotlin',
@@ -78,7 +84,10 @@ const EXTENSION_TO_LANGUAGE: Record<string, LspLanguageId> = {
   '.cxx': 'cpp',
   '.cc': 'cpp',
   '.hpp': 'cpp',
+  '.hh': 'cpp',
   '.hxx': 'cpp',
+  '.m': 'objective-c',
+  '.mm': 'objective-c',
   '.cs': 'csharp',
   '.lua': 'lua',
   '.zig': 'zig',
@@ -95,6 +104,7 @@ const EXTENSION_TO_LANGUAGE: Record<string, LspLanguageId> = {
   '.r': 'r',
   '.R': 'r',
   '.scala': 'scala',
+  '.sc': 'scala',
   '.clj': 'clojure',
   '.cljs': 'clojure',
   '.cljc': 'clojure',
@@ -102,7 +112,23 @@ const EXTENSION_TO_LANGUAGE: Record<string, LspLanguageId> = {
   '.astro': 'astro',
   '.toml': 'toml',
   '.php': 'php',
-  '.nim': 'nim'
+  '.phtml': 'php',
+  '.nim': 'nim',
+  '.xsl': 'xml',
+  '.xsd': 'xml',
+  '.svg': 'xml',
+  '.wsdl': 'xml',
+  '.pl': 'perl',
+  '.pm': 'perl',
+  '.ps1': 'powershell',
+  '.psm1': 'powershell',
+  '.psd1': 'powershell',
+  '.gd': 'gdscript',
+  '.gdshaderinc': 'gdshader',
+  '.tscn': 'gdresource',
+  '.tres': 'gdresource',
+  '.godot': 'gdresource',
+  '.import': 'gdresource'
 }
 
 /** Desugar `.go` → `go`. Unknown extensions pass through without the dot. */
@@ -251,9 +277,8 @@ function entryToConfig(
   scope?: UserServerScope,
   configPath?: string
 ): LanguageServerConfig {
-  const languageIds: LspLanguageId[] = entry.languageIds
-    ? [...entry.languageIds]
-    : extensionsToLanguageIds(entry.extensions!)
+  // A hand-written id may be a bare extension (`hs`), so it is resolved the same way.
+  const languageIds = extensionsToLanguageIds(entry.languageIds ?? entry.extensions!)
 
   const isTcp = entry.transport?.kind === 'tcp'
   const searchDirs = resolveSearchDirs(entry.searchDirs)

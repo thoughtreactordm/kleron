@@ -239,6 +239,25 @@ describe('lspLanguageIdFromPath', () => {
     expect(lspLanguageIdFromPath('/a/b.haskell')).toBe('haskell')
   })
 
+  // Main's half of this contract is in `userServers.spec.ts`.
+  it('gives the id a user server declared by extension is matched on', () => {
+    expect(
+      ['hs', 'ex', 'erl', 'ml', 'clj', 'less', 'gd', 'ps1', 'pl'].map((ext) =>
+        lspLanguageIdFromPath(`/a/b.${ext}`)
+      )
+    ).toEqual([
+      'haskell',
+      'elixir',
+      'erlang',
+      'ocaml',
+      'clojure',
+      'css',
+      'gdscript',
+      'powershell',
+      'perl'
+    ])
+  })
+
   it('returns proper LSP ids for special filenames', () => {
     expect(lspLanguageIdFromPath('/project/go.mod')).toBe('go.mod')
     expect(lspLanguageIdFromPath('/project/go.sum')).toBe('go.sum')
