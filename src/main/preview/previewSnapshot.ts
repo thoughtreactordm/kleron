@@ -95,9 +95,10 @@ export async function capturePreviewSnapshot(
   }
 
   const byId = new Map(nodes.map((n) => [n.nodeId, n]))
+  const childIds = new Set(nodes.flatMap((n) => n.childIds ?? []))
   const roots = rootId
     ? [rootId]
-    : nodes.filter((n) => !nodes.some((p) => p.childIds?.includes(n.nodeId))).map((n) => n.nodeId)
+    : nodes.filter((n) => !childIds.has(n.nodeId)).map((n) => n.nodeId)
 
   const lines: string[] = []
   let truncated = false
