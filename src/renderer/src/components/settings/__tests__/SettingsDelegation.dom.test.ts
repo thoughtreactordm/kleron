@@ -22,6 +22,21 @@ describe('SettingsDelegation — playbook wiki article picker', () => {
     wrapper?.unmount()
   })
 
+  it('offers every brand that can run as a delegate, under its delegate id', async () => {
+    wrapper = mountInApp(SettingsDelegation).wrapper
+    await settle(5)
+
+    const items = wrapper.findComponent({ name: 'SelectMenu' }).props('items') as Array<{
+      type?: string
+      label: string
+      value?: string
+    }>
+    expect(items.map((i) => i.value)).toEqual(
+      expect.arrayContaining(['claude:haiku', 'codex:gpt-5.4', 'cursor:composer-2.5'])
+    )
+    expect(items.some((i) => i.type === 'label' && i.label === 'OpenAI')).toBe(true)
+  })
+
   it('lists project wiki articles (excluding cards), selects/clears, and normalizes custom entries', async () => {
     const mounted = mountInApp(SettingsDelegation)
     wrapper = mounted.wrapper
