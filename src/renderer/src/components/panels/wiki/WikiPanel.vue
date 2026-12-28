@@ -117,7 +117,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useWikiStore, PRIMARY_WIKI_INSTANCE_ID } from '@renderer/stores/wiki'
 import { useSpaceGrid } from '@renderer/composables/spaceGrids'
 import { useSettingsStore } from '@renderer/stores/settings'
@@ -131,6 +131,7 @@ import WikiToolbar from './WikiToolbar.vue'
 import WikiReadView from './WikiReadView.vue'
 import WikiEditView from './WikiEditView.vue'
 import WikiSearchPopover from './WikiSearchPopover.vue'
+import { useWikiPanel } from '@renderer/composables/useWikiPanel'
 import { useWikiSearch } from '@renderer/composables/useWikiSearch'
 import { useWikiDeckSource } from '@renderer/composables/useWikiDeckSource'
 
@@ -149,6 +150,7 @@ const wikiStore = useWikiStore()
 const settingsStore = useSettingsStore()
 const { resolve } = useShortcuts()
 const { open: searchOpen, openSearch } = useWikiSearch()
+const { historyRequest } = useWikiPanel()
 
 const instanceId = computed(
   () => props.params?.params?.instanceId ?? props.params?.api?.id ?? PRIMARY_WIKI_INSTANCE_ID
@@ -249,6 +251,17 @@ function onForward(): void {
   const tab = activeTab.value
   if (tab) void guarded(tab.id, () => wikiStore.forward(tab.id))
 }
+
+watch(
+  historyRequest,
+  (direction) => {
+    if (!direction || instanceId.value !== wikiStore.activeInstanceId) return
+    historyRequest.value = null
+    if (direction === 'back') onBack()
+    else onForward()
+  },
+  { immediate: true }
+)
 
 function onSave(): void {
   const tab = activeTab.value
