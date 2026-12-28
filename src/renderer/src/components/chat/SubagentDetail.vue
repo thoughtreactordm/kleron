@@ -178,7 +178,7 @@ import { copyToClipboard } from '@renderer/utils/clipboard'
 import { notifyError } from '@renderer/utils/notifyError'
 import { openExternal } from '@renderer/utils/openExternal'
 import { useFileOpen } from '@renderer/composables/useFileOpen'
-import { useChatFileRoots } from '@renderer/composables/chatFileRoots'
+import { chatFileRoots } from '@renderer/composables/chatFileRoots'
 import RoundGroupView from './RoundGroupView.vue'
 import KleronListFooter from './kleron/KleronListFooter.vue'
 import {
@@ -220,7 +220,6 @@ const labelTextClass = computed(() =>
 )
 
 const { openChatFile } = useFileOpen()
-const fileRoots = useChatFileRoots()
 
 function reportCopyFailed(): void {
   notifyError({
@@ -260,7 +259,7 @@ function onMarkdownClick(event: MouseEvent): void {
     const line = refEl.dataset.line ? parseInt(refEl.dataset.line, 10) : undefined
     void openChatFile(refEl.dataset.path, {
       ...(line && Number.isFinite(line) ? { line } : {}),
-      roots: fileRoots()
+      roots: chatFileRoots()
     })
     return
   }
