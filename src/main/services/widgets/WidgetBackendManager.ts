@@ -441,7 +441,10 @@ export class WidgetBackendManager {
             `config-restart:${id}`
           )
         })
-      } else if (existing.status.state === 'stopped' && !existing.restartTimer) {
+      } else if (
+        existing.stopPromise ||
+        (existing.status.state === 'stopped' && !existing.restartTimer)
+      ) {
         void this.start(id).catch((err) => {
           this.warnDiagnostic(
             'failed to start stopped backend',

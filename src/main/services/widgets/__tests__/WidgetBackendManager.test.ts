@@ -473,6 +473,20 @@ describe('WidgetBackendManager', () => {
     await expect(manager.call('kill-me', 'ping')).rejects.toThrow(/disabled/i)
   })
 
+  it('starts a companion again when backends are switched back on while it is stopping', async () => {
+    manager.install()
+    widgetRegistry.setManifests([writeGlobalWidget('slow-exit', SLOW_EXIT_COMPANION_JS)])
+    const first = await manager.call<{ pid: number }>('slow-exit', 'ping')
+    diag.records.length = 0
+
+    setSetting('widgets.allowBackends', false)
+    setSetting('widgets.allowBackends', true)
+
+    await waitFor(() => diag.records.some((r) => r.msg === 'spawning companion'))
+    await waitFor(() => manager.status('slow-exit').state === 'running')
+    expect((await manager.call<{ pid: number }>('slow-exit', 'ping')).pid).not.toBe(first.pid)
+  })
+
   it('supports hash-pinned project-local widgets and kills immediately on trust revocation or space close', async () => {
     manager.install()
     const projDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'kleron-proj-backend-')))
