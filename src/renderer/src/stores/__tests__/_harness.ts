@@ -4,6 +4,7 @@ import type { StreamEvent, StreamEventType, AgentCostData } from '@shared/stream
 import type { BuildHandoffRequest, BuildHandoffResult } from '@shared/chatHandoff'
 import { stopMarkerKind } from '@renderer/utils/conversationHistory'
 import { agentContentForHistory } from '@shared/chatTranscript'
+import { emptyProseConfig } from '@shared/prose'
 import { atHub } from '@renderer/composables/hubState'
 import { shownSpaceId } from '@renderer/composables/spaceScope'
 import { useAppStore } from '@renderer/stores/app'
@@ -65,11 +66,15 @@ export function createApiMock(): ApiMock {
     onKleronMcpInteractionCancelled: register(mcpCancelled),
     onSquadChanged: vi.fn(() => () => {}),
     onUsageUpdate: vi.fn(() => () => {}),
+    onProseConfigChanged: vi.fn(() => () => {}),
+    proseGetConfig: vi.fn(async () => ({ config: emptyProseConfig(), recent: [], error: null })),
 
     squadStatus: vi.fn(async () => [] as unknown[]),
     squadAsks: vi.fn(async () => [] as unknown[]),
     squadSummary: vi.fn(async () => null),
     squadList: vi.fn(async () => ({ familiars: [], broken: [], removedBuiltIns: [] })),
+    taskClaimPinnedCard: vi.fn(async () => null as unknown),
+    taskReleaseChatAssignment: vi.fn(async () => false),
 
     chatCreateConversation: vi.fn(async () => {}),
     chatUpdateConversation: vi.fn(async () => {}),

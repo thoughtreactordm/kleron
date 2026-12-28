@@ -19,6 +19,9 @@ import {
 /** Bounded wait for an agent-driven navigate or reload to finish loading. */
 export const PREVIEW_NAV_TIMEOUT_MS = 15_000
 
+/** Domain-claim owner name for `browser.disableCache` (see PreviewSessionManager.enableDomain). */
+export const CACHE_DOMAIN_OWNER = 'browser-cache'
+
 /** Main-only state for one tab inside a Browser or Preview session. */
 export interface InternalBrowserTab {
   id: string
@@ -39,6 +42,8 @@ export interface InternalBrowserTab {
   cdpMessageListener: ((event: Electron.Event, method: string, params: unknown) => void) | null
   /** Bound CDP `'detach'` listener attached to `view.webContents.debugger` while active. */
   cdpDetachListener: ((event: Electron.Event, reason: string) => void) | null
+  /** True when a background tab started loading before CDP attached; cleared once armed. */
+  loadedWithoutCdp: boolean
 }
 
 export interface InternalPreviewSessionRecord {
@@ -195,6 +200,7 @@ export interface PreviewSessionEvents {
     url: string,
     opts: { activate: boolean; disposition?: string }
   ) => void
+  isCacheDisabled?: () => boolean
 }
 
 /** Derive a concise tab label when the document hasn't reported a title yet. */

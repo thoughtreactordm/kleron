@@ -439,6 +439,20 @@ const BROWSER_SEEDS: CommandSeed[] = [
     icon: 'i-tabler-refresh'
   },
   {
+    id: 'preview:hard-reload',
+    label: 'Browser: Hard Reload',
+    aliases: ['Hard Reload Preview', 'Preview: Hard Reload', 'Reload Ignoring Cache'],
+    category: 'Browser',
+    icon: 'i-tabler-refresh-alert'
+  },
+  {
+    id: 'preview:toggle-disable-cache',
+    label: 'Browser: Toggle Disable Cache',
+    aliases: ['Disable Cache', 'Browser: Disable Cache', 'Preview: Toggle Disable Cache'],
+    category: 'Browser',
+    icon: 'i-tabler-database-off'
+  },
+  {
     id: 'preview:switch-config',
     label: 'Browser: Switch Build Config',
     aliases: ['Switch Build Config', 'Preview: Switch Build Config'],
@@ -1802,6 +1816,7 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   'context:clear-all': 'contextCards.clearAll',
   'context:pin-selection': 'contextCards.pinSelection',
   'preview:reload': 'preview.reload',
+  'preview:hard-reload': 'preview.hardReload',
   'preview:toggle-picker': 'preview.togglePicker',
   'preview:toggle-screenshot-capture': 'preview.toggleCapture',
   'preview:zoom-in': 'preview.zoomIn',

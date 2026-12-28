@@ -38,15 +38,40 @@
             :disabled="!hasActiveSession || !canGoForward"
             @click="goForward"
           />
-          <IconButton
-            label="Reload"
-            icon="i-tabler-refresh"
-            size="xs"
-            variant="ghost"
-            color="neutral"
-            :disabled="!hasActiveSession"
-            @click="reload"
-          />
+          <UFieldGroup size="xs">
+            <UChip
+              :show="disableCache"
+              color="warning"
+              size="2xs"
+              position="top-right"
+              inset
+            >
+              <IconButton
+                :label="disableCache ? 'Reload (cache disabled)' : 'Reload'"
+                icon="i-tabler-refresh"
+                size="xs"
+                :variant="disableCache ? 'soft' : 'ghost'"
+                :color="disableCache ? 'warning' : 'neutral'"
+                :disabled="!hasActiveSession"
+                data-testid="browser-reload"
+                @click="reload"
+              />
+            </UChip>
+            <UDropdownMenu
+              :items="reloadMenuItems"
+              :content="{ align: 'start' }"
+            >
+              <IconButton
+                label="Reload and cache options"
+                icon="i-tabler-chevron-down"
+                size="xs"
+                :variant="disableCache ? 'soft' : 'ghost'"
+                :color="disableCache ? 'warning' : 'neutral'"
+                class="px-0.5"
+                data-testid="browser-reload-menu"
+              />
+            </UDropdownMenu>
+          </UFieldGroup>
 
           <UInput
             ref="urlBarRef"
@@ -826,6 +851,49 @@ function shortcutKbds(action: ShortcutAction): string[] | undefined {
   const binding = resolveShortcut(action)
   return binding && !binding.includes(' ') ? bindingToKbds(binding) : undefined
 }
+
+const disableCache = computed(() => settingsStore.get('browser.disableCache') === true)
+
+async function toggleDisableCache(): Promise<void> {
+  try {
+    await settingsStore.set('browser.disableCache', !disableCache.value)
+  } catch (err) {
+    notifyError({ title: "Couldn't update cache setting", error: err })
+  }
+}
+
+const reloadMenuItems = computed<DropdownMenuItem[][]>(() => [
+  [
+    {
+      label: 'Reload',
+      icon: 'i-tabler-refresh',
+      kbds: shortcutKbds('preview.reload'),
+      disabled: !hasActiveSession.value,
+      onSelect: () => {
+        void reload()
+      }
+    },
+    {
+      label: 'Hard reload',
+      icon: 'i-tabler-refresh-alert',
+      kbds: shortcutKbds('preview.hardReload'),
+      disabled: !hasActiveSession.value,
+      onSelect: () => {
+        void hardReload()
+      }
+    }
+  ],
+  [
+    {
+      label: 'Disable cache',
+      type: 'checkbox' as const,
+      checked: disableCache.value,
+      onUpdateChecked: () => {
+        void toggleDisableCache()
+      }
+    }
+  ]
+])
 
 const zoomFactor = computed(() => activeSession.value?.zoomFactor ?? 1)
 const zoomLabel = computed(() => formatPreviewZoom(zoomFactor.value))
@@ -1752,6 +1820,10 @@ async function goForward(): Promise<void> {
 
 function reload(): Promise<void> {
   return sendPageCommand('reload the Browser', 'Page.reload')
+}
+
+function hardReload(): Promise<void> {
+  return sendPageCommand('hard reload the Browser', 'Page.reload', { ignoreCache: true })
 }
 
 async function navigateToUrl(): Promise<void> {

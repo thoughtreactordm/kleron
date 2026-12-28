@@ -3,6 +3,7 @@ import { useChatStore, type QueuedChatMessage } from '@renderer/stores/chat'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useUsageStore } from '@renderer/stores/usage'
 import { notifyError } from '@renderer/utils/notifyError'
+import { claimPinnedCardForChat } from '@renderer/utils/claimPinnedCard'
 import { historyBeforeCurrentTurn } from '@renderer/utils/conversationHistory'
 import {
   countPriorTurns,
@@ -190,6 +191,9 @@ export function useChatSend() {
       return false
     })
     if (persisted === false) return
+    if (!queued.pinClaimHandled) {
+      await claimPinnedCardForChat(convId, queued.parts)
+    }
     // Name the chat from this message now, not after the first reply. Failures report nothing, so
     // the send never waits on it. A config without a brand is a Claude agent, as everywhere else
     // in the send path.

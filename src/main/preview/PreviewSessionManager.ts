@@ -33,6 +33,7 @@ import type {
 import { isHttpUrl, PreviewViewHost } from './PreviewViewHost'
 import { PreviewServerLifecycle } from './PreviewServerLifecycle'
 import {
+  CACHE_DOMAIN_OWNER,
   PREVIEW_NAV_TIMEOUT_MS,
   buildDeviceMetricsOverrideParams,
   fallbackTabTitle,
@@ -98,6 +99,7 @@ export class PreviewSessionManager extends EventEmitter {
   /** Recent link-to-tab opens keyed by `${sessionId}::${url}` to dedupe auxclick + windowOpen. */
   private readonly recentLinkOpens = new Map<string, number>()
   private lastMaxWarmTabs: number
+  private lastDisableCache: boolean
   private readonly unsubSettingsChange: (() => void) | null
   private readonly view = new PreviewViewHost({
     emit: (event, payload) => this.emit(event, payload),
@@ -107,7 +109,8 @@ export class PreviewSessionManager extends EventEmitter {
       void this.openLinkInNewTab(sessionId, url, opts).catch((err) => {
         previewDrop('PreviewSessionManager.ts:openLinkInNewTab', err, { sessionId })
       })
-    }
+    },
+    isCacheDisabled: () => this.getCacheDisabled()
   })
   private readonly lifecycle = new PreviewServerLifecycle(this.records, this.view, {
     emit: (event, payload) => this.emit(event, payload),
@@ -117,19 +120,26 @@ export class PreviewSessionManager extends EventEmitter {
   constructor() {
     super()
     this.lastMaxWarmTabs = this.getMaxWarmTabs()
+    this.lastDisableCache = this.getCacheDisabled()
     this.unsubSettingsChange =
       typeof settingsService?.onChange === 'function'
         ? settingsService.onChange((settings) => {
-            const next = clampMaxWarmTabs(settings?.['browser.maxWarmTabs'])
-            if (next === this.lastMaxWarmTabs) return
-            this.lastMaxWarmTabs = next
-            for (const record of this.records.values()) {
-              if (record.session.kind === 'static' || record.session.status !== 'ready') continue
-              void this.enforceWarmTabCap(record.session.id).catch((err) => {
-                previewDrop('PreviewSessionManager.ts:enforceWarmTabCap', err, {
-                  sessionId: record.session.id
+            const nextWarmTabs = clampMaxWarmTabs(settings?.['browser.maxWarmTabs'])
+            if (nextWarmTabs !== this.lastMaxWarmTabs) {
+              this.lastMaxWarmTabs = nextWarmTabs
+              for (const record of this.records.values()) {
+                if (record.session.kind === 'static' || record.session.status !== 'ready') continue
+                void this.enforceWarmTabCap(record.session.id).catch((err) => {
+                  previewDrop('PreviewSessionManager.ts:enforceWarmTabCap', err, {
+                    sessionId: record.session.id
+                  })
                 })
-              })
+              }
+            }
+            const nextDisableCache = settings?.['browser.disableCache'] === true
+            if (nextDisableCache !== this.lastDisableCache) {
+              this.lastDisableCache = nextDisableCache
+              void this.syncDisableCache(nextDisableCache)
             }
           })
         : null
@@ -146,6 +156,45 @@ export class PreviewSessionManager extends EventEmitter {
     } catch {
       // Fallback when SettingsService is unavailable in isolated tests.
       return DEFAULT_MAX_WARM_TABS
+    }
+  }
+
+  private getCacheDisabled(): boolean {
+    try {
+      return settingsService.get('browser.disableCache') === true
+    } catch {
+      // Fallback when SettingsService is unavailable in isolated tests.
+      return false
+    }
+  }
+
+  private async syncDisableCache(disabled: boolean): Promise<void> {
+    for (const record of this.records.values()) {
+      if (record.session.status === 'stopped') continue
+      const sessionId = record.session.id
+      try {
+        if (disabled) {
+          await this.enableDomain(sessionId, 'Network', CACHE_DOMAIN_OWNER)
+          if (this.lastDisableCache !== true) return
+          const view = record.view
+          if (view && !view.webContents.isDestroyed() && view.webContents.debugger.isAttached()) {
+            await view.webContents.debugger.sendCommand('Network.setCacheDisabled', {
+              cacheDisabled: true
+            })
+          }
+        } else {
+          const view = record.view
+          if (view && !view.webContents.isDestroyed() && view.webContents.debugger.isAttached()) {
+            await view.webContents.debugger.sendCommand('Network.setCacheDisabled', {
+              cacheDisabled: false
+            })
+          }
+          if (this.lastDisableCache !== false) return
+          await this.disableDomain(sessionId, 'Network', CACHE_DOMAIN_OWNER)
+        }
+      } catch (err) {
+        previewDrop('PreviewSessionManager.ts:syncDisableCache', err, { sessionId })
+      }
     }
   }
 
@@ -299,7 +348,8 @@ export class PreviewSessionManager extends EventEmitter {
       canGoForward: false,
       view: null,
       cdpMessageListener: null,
-      cdpDetachListener: null
+      cdpDetachListener: null,
+      loadedWithoutCdp: false
     }
 
     const cap = this.getMaxWarmTabs()

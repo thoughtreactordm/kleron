@@ -1,7 +1,7 @@
 <template>
   <section
     id="terminal-panel"
-    class="flex flex-col h-full overflow-hidden bg-elevated dark:bg-neutral-950/40 font-mono text-sm"
+    class="flex flex-col h-full overflow-hidden font-mono text-sm"
   >
     <!-- The strip draws the line; the tablist holds terminal tabs only. New terminal, the active
          tab's remote control, the group tools and Close pane sit beside it, because a tablist may

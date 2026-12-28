@@ -234,7 +234,33 @@ export function usePreviewCommands(): void {
     if (!projectRoot) return
     const session = usePreviewSessionsStore().sessionForProject(projectRoot)
     if (!session || session.status !== 'ready') return
-    await window.api.previewSendCommand(session.id, 'Page.reload')
+    try {
+      await window.api.previewSendCommand(session.id, 'Page.reload')
+    } catch (err) {
+      notifyError({ title: "Couldn't reload the Browser", error: err })
+    }
+  })
+
+  registerAction('preview:hard-reload', async () => {
+    const projectRoot = resolvePreviewRoot()
+    if (!projectRoot) return
+    const session = usePreviewSessionsStore().sessionForProject(projectRoot)
+    if (!session || session.status !== 'ready') return
+    try {
+      await window.api.previewSendCommand(session.id, 'Page.reload', { ignoreCache: true })
+    } catch (err) {
+      notifyError({ title: "Couldn't hard reload the Browser", error: err })
+    }
+  })
+
+  registerAction('preview:toggle-disable-cache', async () => {
+    const settings = useSettingsStore()
+    const current = settings.get('browser.disableCache') === true
+    try {
+      await settings.set('browser.disableCache', !current)
+    } catch (err) {
+      notifyError({ title: "Couldn't update cache setting", error: err })
+    }
   })
 
   registerAction('preview:switch-config', async () => {

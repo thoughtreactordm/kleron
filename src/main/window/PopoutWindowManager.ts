@@ -133,7 +133,11 @@ export function createPopoutWindow(
     boundsTimer = setTimeout(() => {
       if (win.isDestroyed()) return
       const rect = win.getBounds()
-      saveBounds(panelId, rect)
+      try {
+        saveBounds(panelId, rect)
+      } catch (err) {
+        console.warn('[popout] could not save the window position', err)
+      }
     }, 500)
   }
   win.on('resize', persistBounds)

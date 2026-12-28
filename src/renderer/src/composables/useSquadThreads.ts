@@ -28,6 +28,7 @@ import { useChatStore, type QueuedChatMessage } from '@renderer/stores/chat'
 import { useLayoutStore } from '@renderer/stores/layout'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { notifyError } from '@renderer/utils/notifyError'
+import { claimPinnedCardForChat } from '@renderer/utils/claimPinnedCard'
 import { atHub } from './hubState'
 import { shownSpaceId } from './spaceScope'
 import { useAgentConfig } from './useAgentConfig'
@@ -125,6 +126,26 @@ function queuedFrom(text: string): QueuedChatMessage {
   }
 }
 
+/** Preserve pinned context and parts when forwarding an `!name …` message to a Familiar. */
+export function forwardAddressedQueued(
+  queued: QueuedChatMessage,
+  strippedText: string
+): QueuedChatMessage {
+  const prefix =
+    queued.text && queued.agentPrompt.endsWith(queued.text)
+      ? queued.agentPrompt.slice(0, queued.agentPrompt.length - queued.text.length)
+      : ''
+  return {
+    id: crypto.randomUUID(),
+    agentPrompt: prefix + strippedText,
+    text: strippedText,
+    displayContent: strippedText,
+    ...(queued.imageBlocks ? { imageBlocks: queued.imageBlocks } : {}),
+    ...(queued.parts ? { parts: queued.parts } : {}),
+    queuedAt: queued.queuedAt
+  }
+}
+
 export interface SquadThreadsApi {
   roster: Ref<SquadRosterEntry[]>
   threads: ComputedRef<Map<FamiliarId, string>>
@@ -136,7 +157,7 @@ export interface SquadThreadsApi {
     text: string,
     familiar?: FamiliarId,
     by?: 'name' | 'sole' | 'jev',
-    opts?: { fromChatApp?: boolean }
+    opts?: { fromChatApp?: boolean; queued?: QueuedChatMessage }
   ): Promise<SquadRouteOutcome>
   intercept(convKey: string | null, queued: QueuedChatMessage): Promise<boolean>
   openThread(familiar: FamiliarId): Promise<void>
@@ -293,7 +314,12 @@ export function useSquadThreads(): SquadThreadsApi {
         timestamp: new Date().toISOString(),
         parts: queued.parts
       })
-      await sendAsTyped(job.chatId, { ...queued, id: crypto.randomUUID() })
+      if (!queued.pinClaimHandled) {
+        await claimPinnedCardForChat(job.chatId, queued.parts, {
+          assigneeLabel: nameOf(familiar)
+        })
+      }
+      await sendAsTyped(job.chatId, { ...queued, id: crypto.randomUUID(), pinClaimHandled: true })
       await postLine(jobLine(job, 'steered', { note: queued.text }))
       return {
         steered: { jobId: job.id, spaceId: job.spaceId, chatId: job.chatId, title: job.title }
@@ -313,7 +339,7 @@ export function useSquadThreads(): SquadThreadsApi {
     text: string,
     familiar?: FamiliarId,
     by: 'name' | 'sole' | 'jev' = 'name',
-    opts: { fromChatApp?: boolean } = {}
+    opts: { fromChatApp?: boolean; queued?: QueuedChatMessage } = {}
   ): Promise<SquadRouteOutcome> {
     let to = familiar
     let how = by
@@ -325,7 +351,7 @@ export function useSquadThreads(): SquadThreadsApi {
       how = route.by
     }
     const threadId = await ensureThread(to)
-    const queued = queuedFrom(text)
+    const queued = opts.queued ?? queuedFrom(text)
     // A steer's answer is the job's, in its chat: the chat app was told where it went.
     if (opts.fromChatApp) fromChatApp.set(queued.id, { threadId, familiar: to })
     const { steered } = await sendToThread(to, threadId, queued)
@@ -377,9 +403,11 @@ export function useSquadThreads(): SquadThreadsApi {
       timestamp: new Date().toISOString(),
       parts: queued.parts
     })
-    const outcome = await deliver(addressed.text, addressed.familiar, 'name').catch(
-      (err): SquadRouteOutcome => ({ error: err instanceof Error ? err.message : String(err) })
-    )
+    const outcome = await deliver(addressed.text, addressed.familiar, 'name', {
+      queued: forwardAddressedQueued(queued, addressed.text)
+    }).catch((err): SquadRouteOutcome => ({
+      error: err instanceof Error ? err.message : String(err)
+    }))
     await append(target, {
       id: crypto.randomUUID(),
       role: 'system',

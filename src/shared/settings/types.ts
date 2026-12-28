@@ -323,6 +323,8 @@ export interface SettingsSchema {
   'browser.insightsDefaultDock': 'bottom' | 'right'
   /** Max live Browser tabs kept warm in memory before hibernating inactive tabs */
   'browser.maxWarmTabs': number
+  /** Bypass the HTTP cache in Browser tabs via CDP Network.setCacheDisabled */
+  'browser.disableCache': boolean
   /** Capture rate (Hz) for Browser micro-recordings (10 or 15 fps) */
   'browser.microRecordingFps': 10 | 15
   /** Maximum capture length (seconds) for Browser micro-recordings (3–15) */

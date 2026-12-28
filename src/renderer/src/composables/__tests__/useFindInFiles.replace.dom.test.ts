@@ -140,4 +140,52 @@ describe('useFindInFiles.replace', () => {
     expect(codeStore.getTab(tabId)?.content).toBe('const foo = 2\n')
     expect(lastReplaceSnapshot.value).toBeNull()
   })
+
+  function groupFor(name: string): FindFileGroup {
+    return {
+      key: `/repo/${name}`,
+      rootId: 'r1',
+      rootPath: '/repo',
+      file: name,
+      absPath: `/repo/${name}`,
+      matches: []
+    }
+  }
+
+  it('undo skips a file deleted since the replace, and restores the rest', async () => {
+    files['/repo/kept.ts'] = 'const foo = 1\n'
+    files['/repo/deleted.ts'] = 'const foo = 2\n'
+    findQuery.value = 'foo'
+    replaceText.value = 'bar'
+    findGroups.value = ['deleted.ts', 'kept.ts'].map(groupFor)
+    await replaceAllMatches()
+
+    delete files['/repo/deleted.ts']
+    vi.mocked(window.api.fsReadFile).mockImplementation(async (path) => {
+      if (!(path in files)) throw new Error('File not found')
+      return files[path]
+    })
+    await undoLastReplace()
+    expect(files).toEqual({ '/repo/kept.ts': 'const foo = 1\n' })
+  })
+
+  it('undo skips files edited since the replace, and restores the rest', async () => {
+    files['/repo/untouched.ts'] = 'const foo = 1\n'
+    files['/repo/saved.ts'] = 'const foo = 2\n'
+    files['/repo/typing.ts'] = 'const foo = 3\n'
+    findQuery.value = 'foo'
+    replaceText.value = 'bar'
+    const typing = codeStore.openFile('/repo/typing.ts', 'const foo = 3\n', 'typescript')
+    codeStore.markDirty(typing, 'const foo = 4\n')
+    findGroups.value = ['untouched.ts', 'saved.ts', 'typing.ts'].map(groupFor)
+    await replaceAllMatches()
+
+    files['/repo/saved.ts'] = 'const bar = 2\nconst added = true\n'
+    codeStore.markDirty(typing, 'const bar = 4\nconst typed = true\n')
+    await undoLastReplace()
+
+    expect(files['/repo/untouched.ts']).toBe('const foo = 1\n')
+    expect(files['/repo/saved.ts']).toBe('const bar = 2\nconst added = true\n')
+    expect(codeStore.getTab(typing)?.content).toBe('const bar = 4\nconst typed = true\n')
+  })
 })

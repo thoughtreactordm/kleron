@@ -27,6 +27,8 @@ vi.mock('../../services/TaskWorktreeService', () => ({
   bindTaskWorktree: vi.fn(),
   unbindTaskWorktree: vi.fn(),
   listTaskBindings: h.listTaskBindings,
+  claimPinnedCardForConversation: vi.fn(async () => null),
+  releaseChatAssignment: vi.fn(() => false),
   pruneStaleBindings: vi.fn()
 }))
 vi.mock('../../services/projectState', () => ({
@@ -53,7 +55,13 @@ vi.mock('../wikiHandlers', () => ({}))
 vi.mock('../lspHandlers', () => ({}))
 vi.mock('../spaceHandlers', () => ({}))
 vi.mock('../../services/AgentSessionService', () => ({}))
-vi.mock('../../services/chatDbRouting', () => ({}))
+vi.mock('../../services/chatDbRouting', () => ({
+  SCRATCH_PROJECT_KEY: '<welcome-scratch>',
+  chatDbRouter: {
+    projectFor: () => '<welcome-scratch>',
+    spaceRootOf: () => undefined
+  }
+}))
 vi.mock('../../services/windowBroadcast', () => ({ broadcast: vi.fn() }))
 
 import { registerTaskBindingHandlers } from '../taskBindingHandlers'
@@ -90,6 +98,13 @@ describe('task binding handlers with no project open', () => {
       /No project is open/
     )
     expect(() => invoke('task:unbindWorktree', 't')).toThrow(/No project is open/)
+  })
+
+  it('task:claimPinnedCard and task:releaseChatAssignment answer cleanly with no project', async () => {
+    await expect(
+      invoke('task:claimPinnedCard', { conversationId: 'c1', taskIds: ['t1'] })
+    ).resolves.toBeNull()
+    expect(invoke('task:releaseChatAssignment', { taskId: 't1', conversationId: 'c1' })).toBe(false)
   })
 })
 

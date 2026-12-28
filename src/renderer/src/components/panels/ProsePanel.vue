@@ -8,13 +8,12 @@
       <USplitter
         ref="splitterRef"
         :key="splitterKey"
+        orientation="horizontal"
         :items="splitterItems"
         :auto-save-id="splitterKey"
+        :hit-area-margins="{ coarse: 8, fine: 4 }"
         class="flex-1 min-h-0"
-        :ui="{
-          handle:
-            'w-px bg-(--ui-border) hover:bg-primary data-[resize-handle-state=drag]:bg-primary'
-        }"
+        :ui="{ handle: panelSashClass('horizontal') }"
       >
         <template #navigator>
           <ProseNavigator />
@@ -314,6 +313,7 @@ import { PROSE_AI_ICONS, PROSE_AI_LABELS } from '@renderer/utils/proseAi'
 import { PROSE_AI_ACTIONS, type ProseAiAction } from '@shared/prose'
 import DockviewProviders from './DockviewProviders.vue'
 import PanelEmpty from './_shared/PanelEmpty.vue'
+import { panelSashClass } from './_shared/panelSash'
 import DocTabBar, { type DocTab } from './_shared/DocTabBar.vue'
 import DocToc from './_shared/DocToc.vue'
 import type { ContextCard } from '@shared/contextCards'

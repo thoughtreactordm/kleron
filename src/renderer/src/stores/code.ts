@@ -675,12 +675,21 @@ export const useCodeStore = defineStore('code', () => {
     if (fn) await fn()
   }
 
-  /** The dirty tabs of one space, or of every live space (`'all'`: quitting ends them all). */
-  function dirtyTabsIn(scope: SlotKey | 'all'): CodeTab[] {
+  function instancesIn(scope: SlotKey | 'all'): EditorInstance[] {
     const inScope =
       scope === 'all' ? [...slots.each()].map(([, slot]) => slot) : [slots.peek(scope)]
-    return inScope.flatMap((slot) =>
-      (slot?.instances ?? []).flatMap((inst) => inst.tabs.filter((t) => t.isDirty))
+    return inScope.flatMap((slot) => slot?.instances ?? [])
+  }
+
+  /** The dirty tabs of one space, or of every live space (`'all'`: quitting ends them all). */
+  function dirtyTabsIn(scope: SlotKey | 'all'): CodeTab[] {
+    return instancesIn(scope).flatMap((inst) => inst.tabs.filter((t) => t.isDirty))
+  }
+
+  /** Review diffs whose text is not on disk. The editor tab is gone, so nothing else holds it. */
+  function unsavedReviewsIn(scope: SlotKey | 'all'): DiffTab[] {
+    return instancesIn(scope).flatMap((inst) =>
+      inst.diffTabs.filter((d) => d.review && d.modified !== d.review.savedContent)
     )
   }
 
@@ -697,6 +706,17 @@ export const useCodeStore = defineStore('code', () => {
         await window.api.fsWriteFile(tab.filepath, tab.content)
         tab.savedContent = tab.content
         tab.isDirty = false
+      })
+    )
+  }
+
+  /** Apart from `saveAllDirty`, so the Save All command never writes over a change under review. */
+  async function saveUnsavedReviews(scope: SlotKey | 'all'): Promise<void> {
+    await Promise.all(
+      unsavedReviewsIn(scope).map(async (diff) => {
+        const { filepath, modified } = diff
+        await window.api.fsWriteFile(filepath, modified)
+        if (diff.review) diff.review.savedContent = modified
       })
     )
   }
@@ -729,7 +749,8 @@ export const useCodeStore = defineStore('code', () => {
     const effectiveModified = buffer ?? modified
     const modifiedFromBuffer = buffer !== null
 
-    const existing = inst.diffTabs.find((t) => t.filepath === filepath)
+    // A review tab holds the only copy of its unsaved text, so it is never reused.
+    const existing = inst.diffTabs.find((t) => t.filepath === filepath && !t.review)
     if (existing) {
       existing.original = original
       existing.modified = effectiveModified
@@ -1004,6 +1025,7 @@ export const useCodeStore = defineStore('code', () => {
     unregisterSaveFn,
     saveActiveTab,
     saveAllDirty,
+    saveUnsavedReviews,
     openDiff,
     findReviewDiff,
     reviewInPlace,
@@ -1026,6 +1048,7 @@ export const useCodeStore = defineStore('code', () => {
     reloadRecents,
 
     dirtyTabsIn,
+    unsavedReviewsIn,
     clearSpace
   }
 })

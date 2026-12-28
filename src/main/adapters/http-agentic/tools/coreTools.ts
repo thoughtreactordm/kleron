@@ -179,7 +179,7 @@ const editFile: CoreTool = {
     }
     const updated = replaceAll
       ? original.split(oldString).join(newString)
-      : original.replace(oldString, newString)
+      : original.replace(oldString, () => newString)
     await fs.writeFile(abs, updated, 'utf8')
     return `Edited ${rawPath} (${occurrences} replacement${occurrences === 1 ? '' : 's'})`
   }
