@@ -6,7 +6,7 @@ import { Text } from '@tiptap/extension-text'
 import { EditorState, TextSelection } from '@tiptap/pm/state'
 import { addRowBefore, tableEditing } from '@tiptap/pm/tables'
 import { PROSE_RICH_BLOCKS, calloutTone, headerRowPlugin, mathSources } from './proseRichBlocks'
-import { serializeProseBody } from './proseFidelity'
+import { checkFidelity } from './proseFidelity'
 
 const schema = getSchema([Document, Paragraph, Text, ...PROSE_RICH_BLOCKS])
 
@@ -68,6 +68,8 @@ describe('math', () => {
   })
 
   it('keeps math and plain text apart in one paragraph', () => {
-    expect(serializeProseBody('Pay $5, then $x^2$ and \\$y.\n')).toBe('Pay $5, then $x^2$ and $y.')
+    expect(checkFidelity('Pay $5, then $x^2$ and \\$y.\n').serializedBody).toBe(
+      'Pay $5, then $x^2$ and $y.'
+    )
   })
 })

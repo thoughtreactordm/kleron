@@ -14,8 +14,6 @@ import type { FidelityReport } from '@renderer/types'
 import { normalizeMarkdown, splitFrontmatter } from './frontmatter'
 import { PROSE_RICH_BLOCKS, mathSources } from './proseRichBlocks'
 
-export { normalizeMarkdown }
-
 /** TipTap `Markdown` options for Prose. `UEditor` and the guard both use them. */
 export const PROSE_MARKDOWN_OPTIONS = {
   indentation: { style: 'space' as const, size: 2 },
@@ -47,12 +45,6 @@ function getManager(): MarkdownManager {
 
 // linkify: GFM viewers autolink bare URLs, and TipTap writes them as explicit links.
 const md = new MarkdownIt({ html: true, linkify: true })
-
-/** TipTap serialization of a markdown body (no frontmatter). */
-export function serializeProseBody(body: string): string {
-  const m = getManager()
-  return m.serialize(m.parse(body))
-}
 
 const BLOCK_TAG_RE = /\s*(<\/?(?:li|ul|ol|h[1-6]|blockquote|pre|hr|br)\b[^>]*>)\s*/g
 
