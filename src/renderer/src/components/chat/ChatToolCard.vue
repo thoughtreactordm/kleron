@@ -521,6 +521,10 @@ watch(
       expanded.value = false
       return
     }
+    if (userManualState.value === 'collapsed') {
+      expanded.value = false
+      return
+    }
     if (keepExpanded || mode === 'always') {
       expanded.value = true
       return
@@ -529,7 +533,7 @@ watch(
       expanded.value = true
       return
     }
-    if (userManualState.value === 'collapsed' || mode === 'never') {
+    if (mode === 'never') {
       expanded.value = false
       return
     }
