@@ -86,6 +86,7 @@ export function usePanelCommands(): void {
   registerAction('insights:clear-tab', () => feedStore.clearActiveTab())
   registerAction('insights:refresh-storage', () => {
     showInsightsTab('storage')
+    feedStore.storageRefreshes++
   })
 
   registerAction('settings:open-mcp', () => {

@@ -88,6 +88,8 @@ export const useInsightsFeedStore = defineStore('insightsFeed', () => {
   const networkStatusFilter = ref<NetworkStatusFilter>('all')
   const storageType = ref<StorageType>('localStorage')
   const storageSearch = ref('')
+  /** Bumped to have an open Storage tab read its entries again. */
+  const storageRefreshes = ref(0)
   const a11yHiddenImpacts = ref<Set<A11yImpact>>(new Set())
   const a11yCategoryFilter = ref<A11yCategory | 'all'>('all')
   const a11ySearch = ref('')
@@ -465,6 +467,7 @@ export const useInsightsFeedStore = defineStore('insightsFeed', () => {
     networkStatusFilter,
     storageType,
     storageSearch,
+    storageRefreshes,
     a11yHiddenImpacts,
     a11yCategoryFilter,
     a11ySearch,
