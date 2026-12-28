@@ -77,11 +77,11 @@ function shown(filepath: string, root: string | null): string {
 
 /** The dirty files of one space, or of every live space when `spaceId` is undefined. */
 function dirtyFilepaths(spaceId?: SpaceId): string[] {
+  const code = useCodeStore()
+  const scope = spaceId ?? 'all'
   return [
     ...new Set(
-      useCodeStore()
-        .dirtyTabsIn(spaceId ?? 'all')
-        .map((tab) => tab.filepath)
+      [...code.dirtyTabsIn(scope), ...code.unsavedReviewsIn(scope)].map((tab) => tab.filepath)
     )
   ]
 }
@@ -175,7 +175,9 @@ async function ask(options: {
 
   unsavedGate.busy = true
   try {
-    await useCodeStore().saveAllDirty(spaceId ?? 'all')
+    const code = useCodeStore()
+    await code.saveAllDirty(spaceId ?? 'all')
+    await code.saveUnsavedReviews(spaceId ?? 'all')
   } catch (err) {
     close()
     notifyError({ title: "Couldn't save your changes", error: err })
