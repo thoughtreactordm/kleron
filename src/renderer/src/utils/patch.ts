@@ -12,8 +12,7 @@ export function stripDiffHeaders(patch: string): string {
 export function reconstructFromPatch(patch: string): { original: string; modified: string } {
   const original: string[] = []
   const modified: string[] = []
-  for (const line of patch.split('\n')) {
-    if (line.startsWith('+++') || line.startsWith('---') || line.startsWith('@@')) continue
+  for (const line of stripDiffHeaders(patch).split('\n')) {
     if (line.startsWith('+')) modified.push(line.slice(1))
     else if (line.startsWith('-')) original.push(line.slice(1))
     else if (line.startsWith(' ')) {
