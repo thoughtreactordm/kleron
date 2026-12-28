@@ -7,8 +7,8 @@ import {
   isLspCapableLanguage,
   nextVersion,
   registerDiagnosticsSink,
-  serverStatuses,
-  startLspBridge
+  startLspBridge,
+  statusesForLanguage
 } from './bridge'
 import { pathToUri } from './protocol'
 
@@ -87,7 +87,7 @@ describe('forgetReleasedSessions (WS35-14)', () => {
     forgetReleasedSessions({ sessions: [{ serverId: 'vue', root: '/work/a', uris: [URI] }] })
 
     expect(seen.at(-1)).toEqual(['tsserver'])
-    expect([...serverStatuses.keys()]).toEqual(['typescript /work/a'])
+    expect(statusesForLanguage('vue').map((s) => s.serverId)).toEqual(['typescript'])
   })
 
   it('clears the squiggles entirely once every server is released', () => {

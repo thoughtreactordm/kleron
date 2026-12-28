@@ -19,7 +19,6 @@ import {
   rangeToOffsets,
   rankBoost,
   symbolKindIcon,
-  symbolKindName,
   toCmDiagnostics,
   toCompletion,
   uriToPath
@@ -287,12 +286,10 @@ describe('diagnostics', () => {
 })
 
 describe('symbols', () => {
-  it('names and illustrates every kind', () => {
+  it('illustrates every kind', () => {
     for (let kind = 1; kind <= 26; kind++) {
-      expect(symbolKindName(kind)).not.toBe('Symbol')
       expect(symbolKindIcon(kind)).toMatch(/^i-tabler-/)
     }
-    expect(symbolKindName(99)).toBe('Symbol')
     expect(symbolKindIcon(99)).toBe('i-tabler-circle-dot')
   })
 
@@ -321,7 +318,7 @@ describe('symbols', () => {
     ])
 
     expect(flat).toHaveLength(1)
-    expect(flat[0]).toMatchObject({ container: 'crate', depth: 0, uri: 'file:///a.rs' })
+    expect(flat[0]).toMatchObject({ container: 'crate', depth: 0 })
     // With no `selectionRange`, the whole range stands in for the name.
     expect(flat[0].selectionRange).toEqual(range)
   })
