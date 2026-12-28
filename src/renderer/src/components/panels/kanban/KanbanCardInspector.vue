@@ -1231,13 +1231,10 @@ async function onKickoff(): Promise<void> {
   })
 }
 
-watch(
-  () => [props.card.taskId, props.card.agent, props.card.effort] as const,
-  () => {
-    kickoffAgentId.value = props.card.agent ?? chatStore.selectedAgent?.id ?? null
-    kickoffEffort.value = props.card.effort ?? chatStore.selectedEffort ?? null
-  }
-)
+watch([() => props.card.taskId, () => props.card.agent, () => props.card.effort], () => {
+  kickoffAgentId.value = props.card.agent ?? chatStore.selectedAgent?.id ?? null
+  kickoffEffort.value = props.card.effort ?? chatStore.selectedEffort ?? null
+})
 
 let queue: Promise<void> = Promise.resolve()
 

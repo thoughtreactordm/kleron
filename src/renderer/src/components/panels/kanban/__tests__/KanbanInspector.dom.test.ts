@@ -10,6 +10,7 @@ import KanbanBoard from '@renderer/components/panels/kanban/KanbanBoard.vue'
 import KanbanCardInspector from '@renderer/components/panels/kanban/KanbanCardInspector.vue'
 import KanbanWorkstreamPeek from '@renderer/components/panels/kanban/KanbanWorkstreamPeek.vue'
 import KanbanCardPanel from '@renderer/components/panels/kanban/KanbanCardPanel.vue'
+import AgentSelector from '@renderer/components/shared/AgentSelector.vue'
 import KanbanPanel from '@renderer/components/panels/kanban/KanbanPanel.vue'
 import { KANBAN_CARD_MENU, type KanbanCardMenu } from '@renderer/composables/useKanbanCardMenu'
 import { useKanbanSidePanel } from '@renderer/composables/useKanbanSidePanel'
@@ -17,8 +18,9 @@ import { useAppStore } from '@renderer/stores/app'
 import { useKanbanStore } from '@renderer/stores/kanban'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { dockviewApi } from '@renderer/stores/layout'
+import type { AgentConfig } from '@renderer/types'
 import { mountInApp, settle, stubWindowApi } from '@renderer/__tests__/mount'
-import { computed, ref } from 'vue'
+import { computed, ref, shallowReactive } from 'vue'
 
 const COLUMNS: KanbanColumn[] = [
   { id: 'todo', title: 'To Do', order: 0 },
@@ -316,6 +318,35 @@ describe('WS51-4 Unified USplitter Card Inspector, Workstream Peek & Dockview ta
     await settle()
     expect(sidePanel.confirmDiscardOpen.value).toBe(false)
     expect(wrapper.find('[data-kanban-inspector-dirty-badge]').exists()).toBe(false)
+  })
+
+  it('keeps the picked kickoff agent when a board refresh replaces the card object', async () => {
+    const card1 = makeCard('c1', 'todo', 0, { agent: 'agent-a' })
+    const menu = makeFakeCardMenu()
+    menu.resolveKickoffAgent = vi.fn((id: string | null) =>
+      id ? ({ id, label: id } as AgentConfig) : undefined
+    )
+    const props = shallowReactive({ card: card1, columns: COLUMNS, mode: 'bottom' })
+    const mounted = mountInApp(KanbanCardInspector, {
+      props,
+      global: { provide: { [KANBAN_CARD_MENU as symbol]: menu } }
+    })
+    wrapper = mounted.wrapper
+    seedStores([card1])
+    await settle()
+
+    const picker = wrapper.findComponent(AgentSelector)
+    picker.vm.$emit('select', 'agent-b')
+    await settle()
+    expect(picker.props('selectedId')).toBe('agent-b')
+
+    props.card = { ...card1, updated: '2026-12-03T00:00:00.000Z' }
+    await settle()
+    expect(picker.props('selectedId')).toBe('agent-b')
+
+    props.card = { ...card1, agent: 'agent-c' }
+    await settle()
+    expect(picker.props('selectedId')).toBe('agent-c')
   })
 
   it('KanbanWorkstreamPeek opens UPopover with progress, metadata rows, and scope/edit actions', async () => {
