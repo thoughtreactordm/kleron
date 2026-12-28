@@ -22,6 +22,11 @@ function filenameBase(path: string): string {
   return name.replace(/\.md$/i, '')
 }
 
+/** A new doc's title: its first `# heading`. */
+export function wikiDocTitle(text: string): string {
+  return text.match(/^\s*#\s+(.+?)\s*$/m)?.[1].trim() ?? 'Untitled'
+}
+
 // Per-tab save handlers registered by the active edit view. Kept outside reactive state: these are
 // imperative callbacks, not data.
 const saveHandlers = new Map<string, () => Promise<void>>()
@@ -350,12 +355,28 @@ export const useWikiStore = defineStore('wiki', () => {
     draftContents.delete(tabId)
   }
 
+  /** Save a tab whose edit view isn't mounted (a background tab): its text is the kept draft. */
+  async function saveDraft(tabId: string): Promise<void> {
+    const tab = getTab(tabId)
+    const draft = draftContents.get(tabId)
+    if (!tab || draft === undefined) return
+    const path = currentPath(tab)
+    if (path) {
+      await window.api.fsWriteFile(path, draft)
+    } else {
+      const doc = await window.api.wikiCreate({ title: wikiDocTitle(draft), body: draft })
+      const root = appStore.currentProject?.path
+      if (root) assignPath(tabId, `${root}/${WIKI_DIR}/${doc.name}.md`, doc.title)
+    }
+    draftContents.delete(tabId)
+    tab.isDirty = false
+  }
+
   /** Save a tab. Reports its own failure: false when the save failed, after the toast. */
   async function runSave(tabId: string): Promise<boolean> {
     const fn = saveHandlers.get(tabId)
-    if (!fn) return true
     try {
-      await fn()
+      await (fn ? fn() : saveDraft(tabId))
       return true
     } catch (error) {
       const title = getTab(tabId)?.title

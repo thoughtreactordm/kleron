@@ -25,7 +25,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import type { WikiTab } from '@renderer/types/wiki'
 import { WIKI_DIR } from '@shared/wiki'
 import { useAppStore } from '@renderer/stores/app'
-import { useWikiStore } from '@renderer/stores/wiki'
+import { useWikiStore, wikiDocTitle } from '@renderer/stores/wiki'
 import MarkdownEditor from '@renderer/components/shared/markdown/MarkdownEditor.vue'
 
 const props = defineProps<{ tab: WikiTab }>()
@@ -66,7 +66,7 @@ async function doSave(): Promise<void> {
   const value = editorRef.value?.getContent() ?? content.value
 
   if (isNewDoc.value) {
-    const title = deriveTitle(value)
+    const title = wikiDocTitle(value)
     const doc = await window.api.wikiCreate({ title, body: value })
     const latest = editorRef.value?.getContent() ?? content.value
     const hasPendingEdits = latest !== value
@@ -99,11 +99,6 @@ async function doSave(): Promise<void> {
     wikiStore.setDraft(props.tab.id, latest)
     wikiStore.setDirty(props.tab.id, true)
   }
-}
-
-function deriveTitle(text: string): string {
-  const m = text.match(/^\s*#\s+(.+?)\s*$/m)
-  return m ? m[1].trim() : 'Untitled'
 }
 
 function wikiVaultPath(name: string): string | null {
