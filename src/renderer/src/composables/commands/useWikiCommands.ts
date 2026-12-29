@@ -3,6 +3,7 @@ import { useWikiPanel } from '../useWikiPanel'
 import { useWikiSearch } from '../useWikiSearch'
 import { useAppStore } from '@renderer/stores/app'
 import { useWikiStore } from '@renderer/stores/wiki'
+import { useLayoutStore } from '@renderer/stores/layout'
 import { useCommandPaletteStore } from '@renderer/stores/commandPalette'
 
 /**
@@ -13,6 +14,7 @@ import { useCommandPaletteStore } from '@renderer/stores/commandPalette'
 export function useWikiCommands(): void {
   const appStore = useAppStore()
   const wikiStore = useWikiStore()
+  const layout = useLayoutStore()
   const { ensureVisible, historyRequest } = useWikiPanel()
   const { openSearch } = useWikiSearch()
   const palette = useCommandPaletteStore()
@@ -56,7 +58,8 @@ export function useWikiCommands(): void {
 
   function step(direction: 'back' | 'forward'): void {
     const id = wikiStore.activeTabId
-    if (!id) return
+    // With the panel off, nothing would take the request until it is on again.
+    if (!id || !layout.isPanelAvailable('wiki')) return
     if (wikiStore.getTab(id)?.isDirty) {
       ensureVisible()
       historyRequest.value = direction

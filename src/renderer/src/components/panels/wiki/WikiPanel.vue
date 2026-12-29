@@ -244,12 +244,12 @@ async function guarded(tabId: string, proceed: () => void): Promise<void> {
 
 function onBack(): void {
   const tab = activeTab.value
-  if (tab) void guarded(tab.id, () => wikiStore.back(tab.id))
+  if (tab && wikiStore.canGoBack(tab)) void guarded(tab.id, () => wikiStore.back(tab.id))
 }
 
 function onForward(): void {
   const tab = activeTab.value
-  if (tab) void guarded(tab.id, () => wikiStore.forward(tab.id))
+  if (tab && wikiStore.canGoForward(tab)) void guarded(tab.id, () => wikiStore.forward(tab.id))
 }
 
 watch(

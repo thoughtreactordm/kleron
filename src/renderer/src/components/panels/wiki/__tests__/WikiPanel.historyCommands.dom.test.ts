@@ -66,4 +66,9 @@ it('asks about unsaved edits before Wiki: Back and Wiki: Forward from the palett
   // Nothing unsaved: no prompt.
   await run('wiki:back')
   expect(path()).toBe('/a.md')
+
+  // Unsaved, but with nothing to go back to: no prompt either.
+  wiki.setDirty(tabId, true)
+  await run('wiki:back')
+  expect(button('Discard')).toBeUndefined()
 })
