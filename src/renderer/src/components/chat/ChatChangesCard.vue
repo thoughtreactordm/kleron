@@ -75,12 +75,12 @@
       color="warning"
       variant="subtle"
       icon="i-tabler-alert-triangle"
-      :title="
-        refusal.reason === 'conflict'
-          ? 'These changes conflict with your project'
-          : 'Your project has uncommitted changes to the same files'
+      :title="REFUSAL_TITLE[refusal.reason]"
+      :description="
+        refusal.reason === 'unfinished'
+          ? `Nothing was applied. ${refusal.error}`
+          : `${refusal.files.join(', ')}. Nothing was applied.`
       "
-      :description="`${refusal.files.join(', ')}. Nothing was applied.`"
       :actions="[
         {
           label: 'Keep in worktree',
@@ -182,6 +182,12 @@ const STATUS_COLOR = {
   M: 'info',
   D: 'error',
   T: 'neutral'
+} as const
+
+const REFUSAL_TITLE = {
+  conflict: 'These changes conflict with your project',
+  'dirty-overlap': 'Your project has uncommitted changes to the same files',
+  unfinished: 'The worktree is not ready to apply'
 } as const
 
 const worktrees = useWorktreesStore()
