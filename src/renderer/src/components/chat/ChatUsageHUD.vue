@@ -305,6 +305,7 @@
 import IconButton from '@renderer/components/shared/IconButton.vue'
 import { computed, ref, watch } from 'vue'
 import { useSpaceGrid, useUnveiledInterval } from '@renderer/composables/spaceGrids'
+import { useAgentRunsStore } from '@renderer/stores/agentRuns'
 import { useUsageStore } from '@renderer/stores/usage'
 import { useChatStore } from '@renderer/stores/chat'
 import { useSettingsStore } from '@renderer/stores/settings'
@@ -340,6 +341,7 @@ const props = defineProps<{
 }>()
 
 const usageStore = useUsageStore()
+const agentRunsStore = useAgentRunsStore()
 const chatStore = useChatStore()
 const settingsStore = useSettingsStore()
 
@@ -549,14 +551,11 @@ const contextButtonLabel = computed(() => {
   return parts.join(', ')
 })
 
-const turnCount = computed(() => {
-  const total = snapshot.value?.turnCount
-  if (total == null) return null
-  // Exclude replayed turns so retry reconstruction does not inflate the turn count.
-  const replayTurns = replayCost.value?.turnCount ?? 0
-  const net = total - replayTurns
-  return net > 0 ? net : null
-})
+const turnCount = computed(() =>
+  positive(
+    snapshot.value && conversationId.value ? agentRunsStore.turnsFor(conversationId.value) : 0
+  )
+)
 
 const sessionLifetime = computed<string | null>(() => {
   const s = snapshot.value

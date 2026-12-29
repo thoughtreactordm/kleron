@@ -144,6 +144,7 @@ export class CodexParser {
   // A process may fail before sending even its first JSONL record.
   beginTurn(): void {
     this.turnSerial++
+    this.turnCount++
     this.turnEndEmitted = false
     this.interrupted = false
     this.failed = false
@@ -271,7 +272,7 @@ export class CodexParser {
         return this.processItem(event.type, event.item)
 
       case 'turn.completed': {
-        this.turnCount++
+        if (!this.turnSerial) this.turnCount++
         const results: StreamEvent[] = []
         if (event.usage) {
           this.accumulateUsage(event.usage)

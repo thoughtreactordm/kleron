@@ -366,7 +366,7 @@ export interface StreamEvent {
   sevenDayPercentUsed?: number
   /** True when the account is currently consuming overage capacity. */
   isUsingOverage?: boolean
-  /** Number of turns completed in this stream session. */
+  /** Turns the user started in this stream session. Kiro only reports the finished ones. */
   turnCount?: number
   /** Unix epoch (ms) when the stream session started (first system/init). */
   sessionStartedAt?: number

@@ -212,6 +212,8 @@ export class ClaudeStreamParser {
   private transportMode: TransportMode
 
   private initCount = 0
+  /** Messages sent, not inits: the CLI also starts turns by itself after a background task. */
+  private userTurns: number
 
   private turnStartIndex = 0
 
@@ -239,6 +241,8 @@ export class ClaudeStreamParser {
     private streamReplies?: () => boolean
   ) {
     this.transportMode = transportMode
+    // A one-shot run got its only message on the command line.
+    this.userTurns = transportMode === 'one-shot' ? 1 : 0
     this.usageSource = usageSource
 
     // Seed the limit from the model id so the HUD percentage is right from the first usage event.
@@ -316,6 +320,10 @@ export class ClaudeStreamParser {
   /** Ends the rows of the tasks still running, for a session that can't report on them any more. */
   closeTasks(): void {
     this.emitEvents(this.tasks.closeAll())
+  }
+
+  beginTurn(): void {
+    this.userTurns++
   }
 
   private extractMeaningfulError(): string {
@@ -1533,7 +1541,7 @@ export class ClaudeStreamParser {
       ...(this.sevenDayPercentUsed != null && { sevenDayPercentUsed: this.sevenDayPercentUsed }),
       isUsingOverage: this.isUsingOverage,
       ...(this.model && { model: this.model }),
-      turnCount: this.initCount,
+      turnCount: this.userTurns,
       ...(this.sessionStartedAt != null && { sessionStartedAt: this.sessionStartedAt }),
       ...(this.rateLimitStatus && { rateLimitStatus: this.rateLimitStatus }),
       ...(this.cacheMissReason && { cacheMissReason: this.cacheMissReason })

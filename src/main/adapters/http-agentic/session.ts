@@ -84,7 +84,7 @@ import type { CompactionTrigger } from '../../../shared/streamEvents'
 import type { PermissionDecision } from '../../services/ClaudeStreamSession'
 import type { ToolGate } from '../../../shared/permissions'
 import type { MarkerDirective } from '../../../shared/adapters/markerGrammar'
-import type { ReasoningEffort } from '../../../shared/modelCapabilities'
+import { contextWindowFor, type ReasoningEffort } from '../../../shared/modelCapabilities'
 
 interface HttpSessionEntry extends SessionEntryBase {
   conversationId: string
@@ -110,6 +110,8 @@ interface HttpSessionEntry extends SessionEntryBase {
   /** The in-flight turn's controller, or null between turns. */
   abort: AbortController | null
   startedAt: number
+  /** Messages the user sent, each a turn; `steer` adds to the one in flight. */
+  turnCount: number
   /** Running token and cost totals across the session's turns. */
   usageTotals: UsageTotals
   /** The same totals for the user turn in flight, across its tool rounds. */
@@ -263,6 +265,7 @@ export class HttpAgenticSession {
       dead: false,
       idle: this.idleTimerFor(conversationId, terminalId),
       startedAt: Date.now(),
+      turnCount: 0,
       usageTotals: { inputTokens: 0, outputTokens: 0 },
       turnTotals: { inputTokens: 0, outputTokens: 0 },
       steers: [],
@@ -556,6 +559,7 @@ export class HttpAgenticSession {
     entry.history.push(userTurn)
     entry.userTurns.set(userTurn, { sentAt: Date.now() })
     entry.turnTotals = { inputTokens: 0, outputTokens: 0 }
+    entry.turnCount++
 
     const controller = new AbortController()
     entry.abort = controller
@@ -583,8 +587,7 @@ export class HttpAgenticSession {
         if (calibrated) entry.charsPerToken = calibrated
         // Context bar: contextUsedTokens / contextLimit. History is replayed each turn, so
         // inputTokens already covers the whole conversation; the response added gives how full the
-        // window is. Ollama uses num_ctx; catalog brands use their probed window (Kimi has none,
-        // so undefined).
+        // window is.
         const contextUsedTokens = (u.inputTokens ?? 0) + (u.outputTokens ?? 0)
         const contextLimit = this.contextLimit(entry)
         this.emit(entry, {
@@ -592,6 +595,8 @@ export class HttpAgenticSession {
           message: '',
           usageSource: entry.brand,
           model: entry.model,
+          turnCount: entry.turnCount,
+          sessionStartedAt: entry.startedAt,
           ...usageFields,
           ...(contextUsedTokens > 0 && { contextUsedTokens }),
           ...(contextLimit && { contextLimit })
@@ -703,11 +708,14 @@ export class HttpAgenticSession {
     this.emit(entry, { type: 'turn:end', message })
   }
 
-  /** The context window the HUD and compaction measure against; undefined when unknown. */
+  /**
+   * The context window the HUD and compaction measure against; undefined when unknown. Kimi has no
+   * catalog to probe, so its window comes from the table.
+   */
   private contextLimit(entry: HttpSessionEntry): number | undefined {
     return entry.brand === 'ollama'
       ? (entry.ollamaRuntime?.numCtx ?? entry.numCtx ?? this.contextWindow())
-      : entry.contextLength
+      : (entry.contextLength ?? contextWindowFor(entry.brand, entry.model))
   }
 
   private compactionSettings(): CompactionSettings {

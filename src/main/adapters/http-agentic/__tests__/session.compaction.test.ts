@@ -17,7 +17,8 @@ const h = vi.hoisted(() => ({
     'chat.compaction.httpTriggerRatio': 0.78,
     'chat.compaction.httpKeepToolTurns': 4
   } as Record<string, unknown>,
-  contextLength: 1_000,
+  contextLength: 1_000 as number | undefined,
+  reportUsage: false,
   store: {
     loadForResume: vi.fn(),
     saveCheckpoint: vi.fn(() => 'cp-new'),
@@ -76,7 +77,9 @@ vi.mock('../loop', () => ({
   runLoop: async (args: {
     messages: ChatMessage[]
     replayView?: (m: ChatMessage[]) => ChatMessage[]
+    emit: { usage: (u: { inputTokens: number }) => void }
   }) => {
+    if (h.reportUsage) args.emit.usage({ inputTokens: 10 })
     h.requests.push((args.replayView?.(args.messages) ?? args.messages).map((m) => ({ ...m })))
     args.messages.push({ role: 'assistant', content: `reply ${'r'.repeat(600)}` })
     return { stop: 'answered', finalThinkingChars: 0, iterations: 1 }
@@ -122,6 +125,29 @@ afterEach(() => {
   h.requests.length = 0
   h.settings['chat.compaction.httpEnabled'] = true
   vi.clearAllMocks()
+})
+
+describe('HttpAgenticSession usage', () => {
+  afterEach(() => {
+    h.contextLength = 1_000
+    h.reportUsage = false
+  })
+
+  it('reports the turns sent and when the session began, and Kimi its documented window', async () => {
+    h.contextLength = undefined
+    h.reportUsage = true
+    const session = new HttpAgenticSession()
+    sessions.push(session)
+    await session.start({ conversationId: 'kimi', cwd, brand: 'kimi', model: 'kimi-k3' })
+    await turn(session, 'kimi', 'one')
+    await turn(session, 'kimi', 'two')
+
+    const usage = h.events.filter((e) => e.type === 'agent:usage')
+    expect(usage.map((e) => e.turnCount)).toEqual([1, 2])
+    expect(usage[1]!.sessionStartedAt).toBe(usage[0]!.sessionStartedAt)
+    expect(usage[0]!.sessionStartedAt).toBeGreaterThan(0)
+    expect(usage[0]!.contextLimit).toBe(1_048_576)
+  })
 })
 
 describe('HttpAgenticSession compaction', () => {
