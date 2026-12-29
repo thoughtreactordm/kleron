@@ -114,9 +114,12 @@ function preflightGateHook(
     child.on('close', (code) => {
       if (out === expected) resolvePromise()
       else {
-        const detail = [out.trim(), errOut.trim()].filter(Boolean).join(' | ')
+        // Callers record or show this text, and a hook can print anything, so none of its output.
         const failure = new Error(
-          `hook preflight failed (exit ${code}): ${detail.slice(0, 200) || '(no output)'}`
+          `The check of the agent's tool hook failed (exit ${code}, ${out.length} characters of ` +
+            `output, ${errOut.length} of errors), so the run was refused. Check that security ` +
+            "software isn't blocking Kleron, then try again. With Diagnostic Logging on in Settings, " +
+            'the log has a gate:hook-failed line.'
         ) as Error & { preflightExit?: number | null; stdoutChars?: number; stderrChars?: number }
         failure.preflightExit = code
         failure.stdoutChars = out.length

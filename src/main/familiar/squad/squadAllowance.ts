@@ -1,7 +1,7 @@
 // The SquadHost's allowance accounting and caps: weekly spend, the subscription quota reserve,
 // and the first cap that holds a start. Electron-free.
 import { recordDiagnostic } from '../../diagnostics/record'
-import { serializeError } from '@shared/diagnostics'
+import { createRepeatCollapser, serializeError } from '@shared/diagnostics'
 import type { AgentBrand } from '../../../shared/adapters/types'
 import type { ProviderUsageSnapshot } from '../../../shared/providerUsage'
 import {
@@ -15,6 +15,8 @@ import type { SquadSummary } from '../../../shared/familiar/squadThread'
 import { systemTimeZone } from '../../../shared/familiar/wallClock'
 import { squadSummary, subscriptionBrands } from './squadStatus'
 import { parseFamiliarAgent, type HostCore } from './squadHostTypes'
+
+const quotaFailures = createRepeatCollapser(60_000)
 
 export function weekStart(now: number): number {
   const d = new Date(now)
@@ -125,12 +127,15 @@ export class SquadAllowance {
     try {
       snapshot = await this.deps.usage.get(brand)
     } catch (err) {
-      recordDiagnostic({
-        level: 'warn',
-        tag: 'squad',
-        msg: 'quota reading failed; starting without the reserve check',
-        data: { error: serializeError(err) }
-      })
+      const { report, repeats } = quotaFailures(`start:${brand}`, Date.now())
+      if (report) {
+        recordDiagnostic({
+          level: 'warn',
+          tag: 'squad',
+          msg: 'quota reading failed; starting without the reserve check',
+          data: { brand, ...(repeats ? { repeats } : {}), error: serializeError(err) }
+        })
+      }
       return null
     }
     const at = reserve * 100
@@ -154,11 +159,13 @@ export class SquadAllowance {
         try {
           usage.set(brand, (await this.deps.usage?.get(brand as AgentBrand)) ?? null)
         } catch (err) {
+          const { report, repeats } = quotaFailures(`summary:${brand}`, Date.now())
+          if (!report) return
           recordDiagnostic({
             level: 'warn',
             tag: 'squad',
-            msg: 'reading the {brand} quota failed',
-            data: { brand: brand, error: serializeError(err) }
+            msg: 'reading a quota failed',
+            data: { brand, ...(repeats ? { repeats } : {}), error: serializeError(err) }
           })
         }
       })

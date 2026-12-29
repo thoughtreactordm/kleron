@@ -1,6 +1,7 @@
 // widgetDevWatchers — debounced chokidar watchers for linked dev `dist/` dirs.
+import path from 'path'
 import { recordDiagnostic } from '../../diagnostics/record'
-import { serializeError } from '@shared/diagnostics'
+import { createRepeatCollapser, serializeError } from '@shared/diagnostics'
 import chokidar, { type FSWatcher } from 'chokidar'
 
 interface WatchedEntry {
@@ -13,6 +14,7 @@ const DEFAULT_DEBOUNCE_MS = 250
 
 export class WidgetDevWatchers {
   private entries = new Map<string, WatchedEntry>()
+  private readonly errors = createRepeatCollapser(60_000)
 
   constructor(private readonly debounceMs = DEFAULT_DEBOUNCE_MS) {}
 
@@ -47,11 +49,13 @@ export class WidgetDevWatchers {
         watcher.on('change', schedule)
         watcher.on('unlink', schedule)
         watcher.on('error', (err) => {
+          const { report, repeats } = this.errors(id, Date.now())
+          if (!report) return
           recordDiagnostic({
             level: 'warn',
             tag: 'widgets',
             msg: 'dev folder watcher error',
-            data: { widgetId: id, dir, error: serializeError(err) }
+            data: { widgetId: id, ...(repeats ? { repeats } : {}), error: serializeError(err) }
           })
         })
         this.entries.set(id, entry)
@@ -60,7 +64,7 @@ export class WidgetDevWatchers {
           level: 'warn',
           tag: 'widgets',
           msg: 'failed to watch dev widget folder',
-          data: { widgetId: id, dir, error: serializeError(err) }
+          data: { widgetId: id, folder: path.basename(dir), error: serializeError(err) }
         })
       }
     }

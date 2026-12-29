@@ -11,7 +11,7 @@ vi.mock('../../diagnostics/record', () => ({
 }))
 vi.mock('electron', () => ({ app: { getPath: () => '/tmp/kleron-gatehook-test' } }))
 
-import { openGateHook } from '../gateHook'
+import { openGateHook, registerGateRouteOpener } from '../gateHook'
 
 describe('openGateHook failure recording', () => {
   beforeEach(() => {
@@ -47,5 +47,28 @@ describe('openGateHook failure recording', () => {
         data: expect.objectContaining({ brand: 'antigravity', scope: 'tools', failOpen: true })
       })
     ])
+  })
+
+  it('refuses the run without repeating what the hook printed', async () => {
+    const close = vi.fn()
+    registerGateRouteOpener(async () => ({ url: 'http://127.0.0.1:1', close }))
+    vi.stubEnv('NODE_OPTIONS', '--require=/nowhere/secret-token-123.cjs')
+    try {
+      const refused = await openGateHook({
+        brand: 'claude',
+        scope: 'shell',
+        answer: () => '',
+        dirName: 'gate-test'
+      }).catch((err: Error) => err)
+      expect(refused).toBeInstanceOf(Error)
+      const { message } = refused as Error
+      expect(message).toMatch(/exit \d+, 0 characters of output, [1-9]\d* of errors/)
+      expect(message).toContain('the run was refused')
+      expect(message).not.toContain('secret-token')
+      expect(JSON.stringify(diag.records)).not.toContain('secret-token')
+      expect(close).toHaveBeenCalled()
+    } finally {
+      vi.unstubAllEnvs()
+    }
   })
 })

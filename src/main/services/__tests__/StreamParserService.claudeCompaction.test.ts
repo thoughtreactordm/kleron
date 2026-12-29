@@ -65,6 +65,58 @@ describe('ClaudeStreamParser - context compaction', () => {
     expect(failed).toMatchObject({ compactionPhase: 'failed', compactionError: 'failed' })
   })
 
+  it('reports the start once when the compacting status repeats', () => {
+    const line = JSON.stringify({ type: 'system', subtype: 'status', status: 'compacting' })
+    const events = parse([line, line, line])
+    expect(events).toHaveLength(1)
+    expect(events[0]).toMatchObject({ compactionPhase: 'started' })
+  })
+
+  it('reports again for a second compaction after the first completes', () => {
+    const start = JSON.stringify({ type: 'system', subtype: 'status', status: 'compacting' })
+    const boundary = fixtureLines().find((l) => l.includes('"compact_boundary"'))!
+    const events = parse([start, start, boundary, start])
+    expect(events.map((e) => e.compactionPhase)).toEqual(['started', 'completed', 'started'])
+  })
+
+  it('reports again after a failed compaction', () => {
+    const start = JSON.stringify({ type: 'system', subtype: 'status', status: 'compacting' })
+    const failed = JSON.stringify({
+      type: 'system',
+      subtype: 'status',
+      status: null,
+      compact_result: 'failed'
+    })
+    const events = parse([start, failed, start])
+    expect(events.map((e) => e.compactionPhase)).toEqual(['started', 'failed', 'started'])
+  })
+
+  it('reports again when a new run begins after an unfinished compaction', () => {
+    const start = JSON.stringify({ type: 'system', subtype: 'status', status: 'compacting' })
+    const init = JSON.stringify({ type: 'system', subtype: 'init', model: 'm', session_id: 's' })
+    const events = parse([start, init, start])
+    expect(events.map((e) => e.compactionPhase)).toEqual(['started', 'started'])
+  })
+
+  it('reports again after a success status that arrives without a boundary', () => {
+    const start = JSON.stringify({ type: 'system', subtype: 'status', status: 'compacting' })
+    const success = JSON.stringify({
+      type: 'system',
+      subtype: 'status',
+      status: null,
+      compact_result: 'success'
+    })
+    const events = parse([start, success, start])
+    expect(events.map((e) => e.compactionPhase)).toEqual(['started', 'started'])
+  })
+
+  it('reports again after a compaction that stopped without a result', () => {
+    const status = (status: string | null): string =>
+      JSON.stringify({ type: 'system', subtype: 'status', status })
+    const events = parse([status('compacting'), status(null), status('compacting')])
+    expect(events.map((e) => e.compactionPhase)).toEqual(['started', 'started'])
+  })
+
   it('ignores other status changes', () => {
     expect(
       parse([JSON.stringify({ type: 'system', subtype: 'status', status: 'requesting' })])

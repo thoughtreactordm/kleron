@@ -1421,6 +1421,11 @@ export const useLayoutStore = defineStore('layout', () => {
     }
   }
 
+  /** A preset of the user's own has a name that they typed. */
+  function presetForLog(name: string): string {
+    return (BUILT_IN_PRESETS as string[]).includes(name) ? name : 'custom'
+  }
+
   async function openPreset(name: string, reset: boolean): Promise<void> {
     const api = dockviewApi.value
     if (!api || layoutFlipInProgress.value) return
@@ -1446,8 +1451,17 @@ export const useLayoutStore = defineStore('layout', () => {
     const generation = ++restoreGeneration
     const isCurrent = (): boolean => generation === restoreGeneration && dockviewApi.value === api
     const projectPath = currentProjectPath()
-    rememberActivePreset(name)
     const kept = reset ? null : readPresetState(mode, name, projectPath)
+    diagEvent('layout', 'switching preset', {
+      to: presetForLog(name),
+      from: presetForLog(activePreset.value),
+      mode,
+      reset,
+      resuming: kept !== null,
+      panels: api.panels.length,
+      groups: api.groups.length
+    })
+    rememberActivePreset(name)
     const resumed = kept !== null && tryLoadPreset(api, name, kept)
     if (!resumed) buildBaseline(api, name)
     await finishRestore(api, { migratedLegacy: false }, isCurrent)

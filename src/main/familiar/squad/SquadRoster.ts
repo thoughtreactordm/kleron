@@ -1,7 +1,7 @@
 // The loaded squad: every `<id>.md` in the familiars folder, kept live as you hand-edit them.
 // A file that doesn't parse is listed as broken; loading never throws.
 import { recordDiagnostic } from '../../diagnostics/record'
-import { serializeError } from '@shared/diagnostics'
+import { createRepeatCollapser, serializeError } from '@shared/diagnostics'
 import fs from 'fs/promises'
 import path from 'path'
 import chokidar, { type FSWatcher } from 'chokidar'
@@ -33,6 +33,8 @@ import {
 
 const SEEDED_FILE = '.seeded.json'
 const DEBOUNCE_MS = 150
+
+const listenerFailures = createRepeatCollapser(60_000)
 
 const EMPTY: SquadSnapshot = { familiars: [], broken: [], removedBuiltIns: [] }
 
@@ -354,11 +356,13 @@ export class SquadRoster {
       try {
         listener(this.current)
       } catch (err) {
+        const { report, repeats } = listenerFailures('listener', Date.now())
+        if (!report) continue
         recordDiagnostic({
           level: 'warn',
           tag: 'squad',
           msg: 'a change listener failed',
-          data: { error: serializeError(err) }
+          data: { ...(repeats ? { repeats } : {}), error: serializeError(err) }
         })
       }
     }

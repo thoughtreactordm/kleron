@@ -52,6 +52,7 @@ import { useFileOpen } from './useFileOpen'
 import { useKickoff, initWikiKickoffResolver } from './useKickoff'
 import { useAgentConfig } from './useAgentConfig'
 import { useThemeSync } from './useThemeSync'
+import { useDialogTrace } from './useDialogTrace'
 import { useQueueDrain } from './useChatSend'
 import { useHubDispatch } from './useHubDispatch'
 import { useVerifyChat } from './useVerifyChat'
@@ -362,6 +363,7 @@ export function useAppBootstrap(opts: AppBootstrapOptions): { appReady: Ref<bool
       initSettingsListener()
       initPreviewConfigListener()
       useThemeSync()
+      useDialogTrace()
       void useCustomThemesStore().hydrate()
       useCatalogSync()
       useQueueDrain()

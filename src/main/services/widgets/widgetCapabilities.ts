@@ -1,6 +1,6 @@
 // widgetCapabilities — the main-process capability dispatcher (widgets:call).
 import { recordDiagnostic } from '../../diagnostics/record'
-import { serializeError } from '@shared/diagnostics'
+import { createRepeatCollapser, serializeError } from '@shared/diagnostics'
 import { shell } from 'electron'
 import * as fs from 'fs'
 import * as path from 'path'
@@ -352,6 +352,23 @@ function tierWithinCap(tier: string, cap: WidgetDelegateMaxTier): boolean {
   return idx >= 0 && idx <= capIdx
 }
 
+const delegateDenials = createRepeatCollapser(60_000)
+
+function recordDelegateDenial(
+  widgetId: string,
+  reason: 'concurrency_limit' | 'rate_limited',
+  detail: Record<string, number>
+): void {
+  const { report, repeats } = delegateDenials(`${widgetId}:${reason}`, Date.now())
+  if (!report) return
+  recordDiagnostic({
+    level: 'warn',
+    tag: 'widgets',
+    msg: 'delegate job denied by quota',
+    data: { widgetId, reason, ...detail, ...(repeats ? { repeats } : {}) }
+  })
+}
+
 async function delegateRun(
   widgetId: string,
   args: Record<string, unknown>,
@@ -400,11 +417,9 @@ async function delegateRun(
   const owner = widgetTaskOwner(widgetId)
   const active = activeWidgetJobCount(owner) + (delegateStarting.get(widgetId) ?? 0)
   if (active >= WIDGET_DELEGATE_MAX_CONCURRENT) {
-    recordDiagnostic({
-      level: 'warn',
-      tag: 'widgets',
-      msg: 'delegate job denied by quota',
-      data: { widgetId, reason: 'concurrency_limit', active, limit: WIDGET_DELEGATE_MAX_CONCURRENT }
+    recordDelegateDenial(widgetId, 'concurrency_limit', {
+      active,
+      limit: WIDGET_DELEGATE_MAX_CONCURRENT
     })
     return { ok: false, error: 'concurrency_limit' }
   }
@@ -415,17 +430,10 @@ async function delegateRun(
   )
   if (recent.length >= WIDGET_DELEGATE_RATE_LIMIT) {
     delegateRateTimestamps.set(widgetId, recent)
-    recordDiagnostic({
-      level: 'warn',
-      tag: 'widgets',
-      msg: 'delegate job denied by quota',
-      data: {
-        widgetId,
-        reason: 'rate_limited',
-        count: recent.length,
-        limit: WIDGET_DELEGATE_RATE_LIMIT,
-        windowMs: WIDGET_DELEGATE_RATE_WINDOW_MS
-      }
+    recordDelegateDenial(widgetId, 'rate_limited', {
+      count: recent.length,
+      limit: WIDGET_DELEGATE_RATE_LIMIT,
+      windowMs: WIDGET_DELEGATE_RATE_WINDOW_MS
     })
     return { ok: false, error: 'rate_limited' }
   }

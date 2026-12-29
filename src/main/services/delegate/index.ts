@@ -53,7 +53,7 @@ import {
   type DelegateDecisionFn,
   type DelegateJobRecord
 } from './DelegateJobService'
-import { buildRouteRow, getBudgetState } from './routeLog'
+import { buildRouteRow, finishedJobData, getBudgetState } from './routeLog'
 import { routeLogStore } from './routeLogDb'
 import { delegateAvailability, routeDeps } from './roster'
 import {
@@ -1086,7 +1086,13 @@ function localOllamaKey(id: string): string | undefined {
 
 export const delegateJobService = new DelegateJobService(
   (opts) => runDelegate(opts),
-  (record) =>
+  (record) => {
+    recordDiagnostic({
+      level: 'info',
+      tag: 'delegate',
+      msg: 'delegate finished',
+      data: finishedJobData(record)
+    })
     void recordDelegateJob(record).catch((err) =>
       recordDiagnostic({
         level: 'warn',
@@ -1094,7 +1100,8 @@ export const delegateJobService = new DelegateJobService(
         msg: 'route log write failed',
         data: { error: serializeError(err) }
       })
-    ),
+    )
+  },
   localOllamaKey
 )
 

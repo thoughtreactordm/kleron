@@ -176,6 +176,7 @@ export class ClaudeStreamParser {
 
   private apiErrorShown = false
   private emittedTextThisTurn = false
+  private compactionStarted = false
   private initSlashCommands: string[] = []
   private richCommands: ClaudeRichCommand[] = []
   private skillNames = new Set<string>()
@@ -759,11 +760,14 @@ export class ClaudeStreamParser {
 
   private onStatus(obj: Record<string, unknown>): StreamEvent[] {
     if (obj.status === 'compacting') {
+      if (this.compactionStarted) return []
+      this.compactionStarted = true
       return [
         this.makeEvent('agent:compaction', 'Compacting context…', { compactionPhase: 'started' })
       ]
     }
     const result = obj.compact_result
+    if (typeof result === 'string' || obj.status === null) this.compactionStarted = false
     if (typeof result !== 'string' || result === 'success') return []
     const error =
       typeof obj.compact_error === 'string' && obj.compact_error ? obj.compact_error : result
@@ -776,6 +780,7 @@ export class ClaudeStreamParser {
   }
 
   private onCompactBoundary(obj: Record<string, unknown>): StreamEvent[] {
+    this.compactionStarted = false
     const meta = (obj.compact_metadata ?? {}) as Record<string, unknown>
     const trigger = meta.trigger === 'manual' ? 'manual' : 'auto'
     const preTokens = this.numberField(meta, ['pre_tokens'])
@@ -799,6 +804,7 @@ export class ClaudeStreamParser {
     this.turn = emptyTurn()
     this.apiErrorShown = false
     this.emittedTextThisTurn = false
+    this.compactionStarted = false
     this.messageUsage.clear()
     this.streamedMessages.clear()
     this.cacheMissReason = undefined

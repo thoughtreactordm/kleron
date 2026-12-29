@@ -82,7 +82,13 @@ function open(project: string | null, roots: string[] = project ? [project] : []
 
 let router: ChatDbRouter
 
+let now = Date.now()
+
 function fresh(): void {
+  diag.records.length = 0
+  // One refusal per channel is recorded a minute, so each test needs a minute of its own.
+  now += 120_000
+  vi.spyOn(Date, 'now').mockReturnValue(now)
   h.handlers.clear()
   h.writes = []
   h.pmOf = {}
@@ -195,9 +201,7 @@ describe('chat db routing', () => {
     invoke('chat:createConversation', { id: 'c1' })
     open(B)
 
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     expect(addMessage('c1')).toBeNull()
-    warn.mockRestore()
 
     open(A)
     expect(addMessage('c1')).toBeUndefined()
