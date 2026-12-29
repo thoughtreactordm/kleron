@@ -37,7 +37,7 @@ import { openGateHook, type OpenGateHook } from './gateHook'
 import { openChatShellCheckHook } from './checks/shellCheckGuard'
 import { answerToolHook } from './delegate/shellGate'
 import { toolGatePermissionHandler } from './toolGate'
-import type { PermissionRequest } from '@shared/streamEvents'
+import type { PermissionRequest, RewindTarget } from '@shared/streamEvents'
 
 export interface StreamSessionStartOpts {
   conversationId: string
@@ -56,6 +56,8 @@ export interface StreamSessionStartOpts {
    * only.
    */
   forkSession?: boolean
+  /** With `forkSession`: cut the fork off after this entry. Claude only. */
+  rewind?: RewindTarget
   /**
    * Answers every permission request main-side. The session then never broadcasts a card, refuses
    * renderer replies and refuses any mode that skips the host. Only Claude and Kiro sessions
@@ -68,6 +70,11 @@ export interface StreamSessionStartOpts {
    * same gate as the backup. A gate that cannot be attached fails `start`.
    */
   toolGate?: ToolGate
+  /**
+   * The question being retried. Claude confirms that it is up, since the old answer goes once the
+   * question is sent. HTTP brands, which read the chat from the database, stop before it.
+   */
+  retryOfMessageId?: string
 }
 
 /** Why a turn failed when its CLI exited before the turn's `result`. */
@@ -248,14 +255,10 @@ export class ClaudeStreamSessionService {
     this.watchProcess(entry, handleStdout)
     entry.idle.reset()
 
-    if (resumeSessionId && !(await this.confirmResume(entry, handleStdout))) {
-      // The resumed session is gone and the CLI exited. Forget the spawn quietly: with the entry
-      // gone, `close` neither finalizes the parser into the chat nor broadcasts an exit, and the
-      // renderer sees isAlive() false and starts fresh with injected history.
+    const mustConfirm = !!resumeSessionId || !!opts.retryOfMessageId
+    if (mustConfirm && !(await this.confirmStart(entry, handleStdout))) {
+      // The renderer sees isAlive() false: it starts a resume again fresh, and gives up a retry.
       slog('replay-failed', conversationId, { resumeSessionId, reason: 'no-handshake' })
-      entry.dead = true
-      entry.idle.clear()
-      this.sessions.deleteIfCurrent(conversationId, entry)
     }
 
     return terminalId
@@ -275,7 +278,7 @@ export class ClaudeStreamSessionService {
     const args: string[] = [...STREAM_INPUT_FLAGS]
     if (model) args.push('--model', model)
     if (effort) args.push('--effort', effort)
-    if (resumeSessionId) args.push(...resumeFlags(resumeSessionId, opts.forkSession))
+    if (resumeSessionId) args.push(...resumeFlags(resumeSessionId, opts.forkSession, opts.rewind))
 
     // Familiar runs attach a fail-closed tool gate (`matcher: '*'`); interactive
     // chats attach a fail-open PreToolUse shell hook (`Bash|PowerShell`) without
@@ -482,7 +485,8 @@ export class ClaudeStreamSessionService {
           unitName: string
           memoryLimitBytes: number
           memoryPeakBytes?: number
-        } | null
+        } | null,
+        oomRuledOut = false
       ): void => {
         if (this.sessions.get(conversationId) !== entry) return
         if (oom) {
@@ -514,7 +518,13 @@ export class ClaudeStreamSessionService {
             streamParserService.hasOpenTurn(terminalId) ||
             streamParserService.hasPendingBackgroundTasks(terminalId)
           const diedMidTurn =
-            !entry.endRequested && unfinished ? diedMidTurnMessage(exitCode, exitSignal) : undefined
+            !entry.endRequested && unfinished
+              ? {
+                  message: diedMidTurnMessage(exitCode, exitSignal),
+                  signal: exitSignal,
+                  oomRuledOut
+                }
+              : undefined
           if (diedMidTurn)
             slog('died-mid-turn', conversationId, { code: exitCode, signal: exitSignal })
           streamParserService.detach(terminalId, exitCode, diedMidTurn)
@@ -526,7 +536,7 @@ export class ClaudeStreamSessionService {
       if (entry.scope && !entry.endRequested && (exitSignal || exitCode !== 0)) {
         void entry.scope
           .inspectExit({ code: exitCode, signal: exitSignal })
-          .then((oom) => finishClose(oom.oomKilled ? oom : null))
+          .then((oom) => finishClose(oom.oomKilled ? oom : null, !!oom.unitResult))
           .catch(() => {
             // scope inspection failed: fall back to the standard exit handler
             finishClose(null)
@@ -538,11 +548,11 @@ export class ClaudeStreamSessionService {
   }
 
   /**
-   * Confirms a `--resume` spawn loaded its session before anything is sent. `system/init` only
-   * follows a user message, so it can't signal this; `initialize` is answered once the session
-   * loads, and a missing session exits first. Held stdout is replayed through `handleStdout`.
+   * Confirms a spawn is up, and a `--resume` loaded its session, before anything is sent. Asks with
+   * `initialize`, since `system/init` only follows a user message. A missing session exits first.
+   * Held stdout is replayed through `handleStdout`.
    */
-  private confirmResume(
+  private confirmStart(
     entry: SessionEntry,
     handleStdout: (data: string) => void
   ): Promise<boolean> {
@@ -561,7 +571,9 @@ export class ClaudeStreamSessionService {
         slog('resume-confirm', entry.conversationId, {
           loaded,
           reason,
-          ms: Date.now() - entry.startedAt
+          ms: Date.now() - entry.startedAt,
+          // The CLI's own reason, such as a rewind it won't do.
+          ...(!loaded && { output: held.join('').slice(-300) })
         })
         if (loaded && held.length) handleStdout(held.join(''))
         resolve(loaded)
@@ -570,7 +582,12 @@ export class ClaudeStreamSessionService {
       const onData = (): void => {
         if (held.join('').includes(`"request_id":"${requestId}"`)) settle(true, 'handshake')
       }
-      const onEnd = (): void => settle(false, 'exited')
+      const onEnd = (): void => {
+        // Before the caller's `await` returns: `close` can follow `exit` in the same tick, and
+        // reports a session that is still listed as a crash in the chat.
+        this.sessions.deleteIfCurrent(entry.conversationId, entry)
+        settle(false, 'exited')
+      }
       // A slow CLI is still alive and resumed as far as anyone can tell, and a
       // duplicated history is worse than a slow first turn: treat it as loaded.
       const timer = setTimeout(() => settle(true, 'timeout'), RESUME_CONFIRM_TIMEOUT_MS)
@@ -589,7 +606,12 @@ export class ClaudeStreamSessionService {
     })
   }
 
-  sendUser(conversationId: string, text: string, images?: AgentImageBlock[]): boolean {
+  sendUser(
+    conversationId: string,
+    text: string,
+    images?: AgentImageBlock[],
+    messageId?: string
+  ): boolean {
     const entry = this.sessions.get(conversationId)
     if (!entry || entry.dead) {
       slog('sendUser', conversationId, { status: 'rejected', reason: 'dead-or-missing' })
@@ -618,6 +640,7 @@ export class ClaudeStreamSessionService {
 
     const ndjson = JSON.stringify({
       type: 'user',
+      ...(messageId && { uuid: messageId }),
       message: { role: 'user', content }
     })
 

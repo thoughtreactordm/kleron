@@ -24,12 +24,14 @@
       :job-steps="row.jobSteps"
       :user-context="row.userContext"
       :edit-proposed="row.editProposed"
+      :answers="answers.get(row.msg.id)?.answers"
+      :answers-settled="answers.get(row.msg.id)?.settled"
       @select-choice="(part, key) => emit('selectChoice', part, key)"
       @select-binary-choice="(part, key) => emit('selectBinaryChoice', part, key)"
       @approve-plan="(part) => emit('approvePlan', part)"
       @reject-plan="(part) => emit('rejectPlan', part)"
       @open-plan-markdown="(part) => emit('openPlanMarkdown', part)"
-      @retry="emit('retry')"
+      @retry="(confirmed) => emit('retry', confirmed)"
     />
   </template>
 </template>
@@ -49,6 +51,7 @@ import type {
 import { foldStopMarkers, type StopMarkKind } from '@renderer/utils/conversationHistory'
 import { timeMarks, type TimeMark } from '@renderer/utils/chatTimeMarks'
 import { foldSquadFeedRows, type SquadFeedRow } from '@shared/familiar/squadFeed'
+import type { AnswerVersions } from '@shared/chatDb'
 import { isJobLineMessage, type SquadRosterEntry } from '@shared/familiar/squadThread'
 import type { ChatMessage } from '../../types'
 import ChatMessageItem from './ChatMessageItem.vue'
@@ -78,6 +81,22 @@ const rows = computed(() => {
   return feedRows.map((r, i) => ({ ...r, time: marks[i] ?? {} }))
 })
 
+const answers = computed(() => {
+  const under = new Map<string, { answers: AnswerVersions; settled: boolean }>()
+  let turn: { answers?: AnswerVersions; end: string } | null = null
+  const close = (settled: boolean): void => {
+    if (turn?.answers) under.set(turn.end, { answers: turn.answers, settled })
+  }
+  for (const m of props.messages) {
+    if (m.role === 'user') {
+      close(true)
+      turn = { answers: m.answers, end: m.id }
+    } else if (m.role === 'agent' && turn) turn.end = m.id
+  }
+  close(false)
+  return under
+})
+
 const { conversationId } = useChatConversation()
 const { visible, ensureMounted } = useTranscriptBackfill(rows, (row) => row.msg.id, {
   resetKey: () => conversationId.value,
@@ -92,7 +111,7 @@ const emit = defineEmits<{
   (e: 'approvePlan', part: PlanPart): void
   (e: 'rejectPlan', part: PlanPart): void
   (e: 'openPlanMarkdown', part: PlanPart): void
-  (e: 'retry'): void
+  (e: 'retry', confirmed?: boolean): void
   /** Older rows were just mounted above the ones on screen. */
   (e: 'backfill'): void
 }>()

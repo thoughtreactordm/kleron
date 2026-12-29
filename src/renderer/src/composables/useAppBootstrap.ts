@@ -56,6 +56,7 @@ import { useDialogTrace } from './useDialogTrace'
 import { useQueueDrain } from './useChatSend'
 import { useHubDispatch } from './useHubDispatch'
 import { useVerifyChat } from './useVerifyChat'
+import { useAutoContinue } from './useAutoContinue'
 import { useSquadThreads } from './useSquadThreads'
 import { useSpacesStrip } from './useSpacesStrip'
 import { confirmLeaveAllChats } from './useLeaveChatGate'
@@ -371,6 +372,7 @@ export function useAppBootstrap(opts: AppBootstrapOptions): { appReady: Ref<bool
       useHubDispatch()
       // Verify's failed checks go back into the card's chat.
       useVerifyChat()
+      unsubscribers.push(useAutoContinue())
       // Familiar threads: job lines, routed messages, compaction.
       squadThreads.install()
       useAgentRunsStore().init()

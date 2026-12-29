@@ -65,6 +65,22 @@ export type UsageSource =
   | 'kiro'
   | 'muse'
 
+export interface SessionEntryRef {
+  sessionId: string
+  entryId: string
+}
+
+export interface RewindTarget extends SessionEntryRef {
+  /** The message whose turn goes. The agent refuses if the cut would drop anything else. */
+  dropsMessageId?: string
+}
+
+export interface RewindPoint {
+  end?: SessionEntryRef
+  /** For a retried reply: the fork it was asked in. Its source is intact, so it works again. */
+  from?: RewindTarget
+}
+
 export const STREAM_TERMINAL_PREFIX = 'stream:'
 
 /** In-flight turn on a still-alive session, for renderer reattach after a reload. */
@@ -282,7 +298,7 @@ export interface StreamEvent {
   /** Human-readable one-line summary of the event. */
   message: string
   /** Structured error classification for `agent:error` events with dedicated UI handling. */
-  errorCode?: 'oom-kill'
+  errorCode?: 'oom-kill' | 'process-died'
   /** Present when `errorCode === 'oom-kill'`: scope cap and observed peak in bytes. */
   oom?: {
     memoryLimitBytes: number
@@ -368,6 +384,8 @@ export interface StreamEvent {
   isUsingOverage?: boolean
   /** Turns the user started in this stream session. Kiro only reports the finished ones. */
   turnCount?: number
+  /** On a turn's end: the last entry the turn added to the agent's own session. */
+  sessionEntry?: SessionEntryRef
   /** Unix epoch (ms) when the stream session started (first system/init). */
   sessionStartedAt?: number
   /**

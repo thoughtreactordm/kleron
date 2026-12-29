@@ -349,16 +349,6 @@
                 :job="jobChat.job.value"
                 :familiar="jobChat.familiar.value"
               />
-              <div
-                v-if="convIsReplaying"
-                class="flex items-center gap-2 px-8 py-3 text-sm text-muted"
-              >
-                <UIcon
-                  name="i-tabler-loader-2"
-                  class="size-4 animate-spin"
-                />
-                <span>Reconstructing conversation history...</span>
-              </div>
             </div>
           </div>
         </div>
@@ -638,7 +628,7 @@
               aria-label="Message"
               variant="subtle"
               class="w-full"
-              :disabled="convIsReplaying || convReadOnly"
+              :disabled="convReadOnly"
               @submit="onSubmit()"
               @keydown="onPromptKeydown"
             >
@@ -669,7 +659,7 @@
                     <template #leading>
                       <AttachPicker
                         :conversation-id="effectiveConvId"
-                        :disabled="convIsReplaying || convReadOnly"
+                        :disabled="convReadOnly"
                         @browse="openFilePicker"
                       />
                     </template>
@@ -931,7 +921,6 @@ const composerFafo = computed(() => chatStore.fafoFor(composerKey.value))
 
 const convMessages = computed<ChatMessage[]>(() => chatStore.getMessagesFor(effectiveConvId.value))
 const convIsStreaming = computed(() => chatStore.isStreamingFor(effectiveConvId.value))
-const convIsReplaying = computed(() => chatStore.isReplayingFor(effectiveConvId.value))
 // The polite live text above the thread. Switching to another conversation
 // resets it quietly, so only a real turn start or end is spoken.
 const turnAnnouncement = ref('')
@@ -1037,13 +1026,7 @@ const input = computed({
   get: () => chatStore.draftFor(effectiveConvId.value),
   set: (v: string) => chatStore.setDraftFor(effectiveConvId.value, v)
 })
-const { retryPayload, retryLastMessage } = useChatRetry({
-  convId: effectiveConvId,
-  composerKey,
-  composerAgent,
-  input,
-  submit: () => onSubmit()
-})
+const { retryLastMessage } = useChatRetry({ convId: effectiveConvId, composerAgent })
 /**
  * Nuxt UI autoresize lays out the draft twice per keystroke, so a held key fell ~2 s behind on a
  * large paste. Past COMPOSER_AUTORESIZE_MAX_CHARS the box is already at `maxrows`, so autoresize
@@ -1185,15 +1168,12 @@ const convCardCount = computed(() => convPinnedCards.value.length)
 /** Empty composer is enough when pins carry the prompt. */
 const canSubmitWithoutText = computed(() => convCardCount.value > 0)
 const convReadOnly = computed(() => chatStore.isReadOnlyFor(effectiveConvId.value))
-const canSend = computed(
-  () => !convIsReplaying.value && !convReadOnly.value && !projectGit.isolationBlocked
-)
+const canSend = computed(() => !convReadOnly.value && !projectGit.isolationBlocked)
 const canSubmit = computed(
   () => canSend.value && (!!input.value.trim() || canSubmitWithoutText.value)
 )
 const promptPlaceholder = computed(() => {
   if (convReadOnly.value) return 'This chat is read-only (project closed)...'
-  if (convIsReplaying.value) return 'Reconstructing conversation history...'
   if (threadFamiliar.value && !convIsStreaming.value) {
     const other = mentionFamiliars.value.find((f) => f.id !== threadFamiliar.value?.id)
     return `Message ${threadFamiliar.value.name}…${other ? `  (!${other.id} to ask ${other.name})` : ''}`
@@ -1806,8 +1786,6 @@ function pinOnlyLabel(): string {
 }
 
 async function composeQueued(typedText: string): Promise<QueuedChatMessage> {
-  const retry = retryPayload.value
-  retryPayload.value = null
   // Capture before auto-dismiss clears the tray (pin-only send).
   const uiText = typedText || (convCardCount.value > 0 ? pinOnlyLabel() : '')
   if (typedText) promptHistory.addEntry(typedText)
@@ -1863,15 +1841,12 @@ async function composeQueued(typedText: string): Promise<QueuedChatMessage> {
   const convKey = effectiveConvId.value
   const contextPrefix = contextCardsStore.serialize(serializeOpts, convKey)
   const customHintPrefix = contextCardsStore.customHintPrefix(convKey)
-  const basePrompt = retry ? retry.content : typedText
   // Nothing typed and no custom hint: the pins' intents become the request, so
   // the turn ends on an ask rather than on pinned context. Ending on context has
   // had Opus 5.5 continue the turn in the user's voice and act on what it wrote.
   const pinOnlyRequest =
-    contextPrefix && !customHintPrefix && !basePrompt
-      ? contextCardsStore.intentRequest(convKey)
-      : ''
-  const agentPrompt = [contextPrefix, customHintPrefix, basePrompt, pinOnlyRequest]
+    contextPrefix && !customHintPrefix && !typedText ? contextCardsStore.intentRequest(convKey) : ''
+  const agentPrompt = [contextPrefix, customHintPrefix, typedText, pinOnlyRequest]
     .filter(Boolean)
     .join('\n\n')
 
@@ -1883,10 +1858,7 @@ async function composeQueued(typedText: string): Promise<QueuedChatMessage> {
     id: crypto.randomUUID(),
     agentPrompt,
     text: uiText,
-    displayContent:
-      retry?.displayContent ??
-      resolveDisplayContent(typedText) ??
-      (pinsSpeakForThemselves ? '' : uiText),
+    displayContent: resolveDisplayContent(typedText) ?? (pinsSpeakForThemselves ? '' : uiText),
     imageBlocks,
     parts: transcriptParts.length ? transcriptParts : undefined,
     queuedAt: new Date().toISOString()
@@ -1906,8 +1878,10 @@ function replyMessage(text: string): QueuedChatMessage {
 }
 
 /** Retry the last turn from a message's Retry or the error toast's, reporting a failed retry. */
-function retryReported(): void {
-  retryLastMessage().catch((retryErr) => notifyError({ title: 'Retry failed', error: retryErr }))
+function retryReported(confirmed = false): void {
+  retryLastMessage({ confirmed }).catch((retryErr) =>
+    notifyError({ title: 'Retry failed', error: retryErr })
+  )
 }
 
 /**

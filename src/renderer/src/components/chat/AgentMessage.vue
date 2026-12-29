@@ -168,7 +168,12 @@
 
               <div
                 v-if="!msg.streaming"
-                class="pointer-events-none flex items-center gap-0.5 opacity-0 transition-opacity group-hover/msg:pointer-events-auto group-hover/msg:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100"
+                class="flex items-center gap-0.5"
+                :class="
+                  answers
+                    ? ''
+                    : 'pointer-events-none opacity-0 transition-opacity group-hover/msg:pointer-events-auto group-hover/msg:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100'
+                "
               >
                 <IconButton
                   :label="isMsgCopied ? 'Copied!' : 'Copy'"
@@ -202,6 +207,7 @@
                 />
                 <IconButton
                   v-if="isLastAssistantMessage"
+                  ref="retryButton"
                   label="Retry"
                   :tooltip="armed"
                   icon="i-tabler-rotate"
@@ -211,7 +217,29 @@
                   :disabled="convIsStreaming"
                   @click="emit('retry')"
                 />
+                <AnswerArrows
+                  v-if="answers"
+                  :answers="answers"
+                  :settled="answersSettled"
+                />
               </div>
+              <p
+                v-if="answers && !answersSettled && !msg.streaming && answers.shown < answers.total"
+                class="text-xs text-muted"
+              >
+                Your next message goes on from this answer.
+              </p>
+
+              <ConfirmInPlace
+                v-if="retryQuestion"
+                class="rounded-lg border border-warning/40 bg-warning/5 px-3 py-2"
+                aria-label="Confirm retrying"
+                :text="retryWarning(retryQuestion)"
+                label="Retry"
+                icon="i-tabler-rotate"
+                @cancel="onCancelRetry"
+                @confirm="emit('retry', true)"
+              />
             </div>
           </div>
         </div>
@@ -221,7 +249,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, toRef } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, toRef, useTemplateRef } from 'vue'
 import type { ContextMenuItem } from '@nuxt/ui'
 import { STOP_MARKER_LABEL } from '@shared/chatStopMarker'
 import { agentBrandIcon } from '@shared/agentBrands'
@@ -231,6 +259,7 @@ import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
 import { useChecksStore } from '@renderer/stores/checks'
 import { useTaskBindingsStore } from '@renderer/stores/taskBindings'
 import { provideChatMessage, useChatConversation } from '@renderer/composables/useChatConversation'
+import { cancelRetry, retryQuestionFor, retryWarning } from '@renderer/composables/useChatRetry'
 import { useChatSpinOff } from '@renderer/composables/useChatSpinOff'
 import { useSettingsStore } from '@renderer/stores/settings'
 import type { ChatDensity } from '@shared/settings/schema'
@@ -243,7 +272,9 @@ import {
   type BinaryChoicePart,
   type PlanPart
 } from '@renderer/composables/useMessageSegments'
+import AnswerArrows from './AnswerArrows.vue'
 import MessageParts from './MessageParts.vue'
+import ConfirmInPlace from '@renderer/components/shared/ConfirmInPlace.vue'
 import IconButton from '@renderer/components/shared/IconButton.vue'
 import GeneratingIndicator from './GeneratingIndicator.vue'
 import FamiliarAvatar from '@renderer/components/panels/familiar/avatar/FamiliarAvatar.vue'
@@ -253,6 +284,7 @@ import { useChatEmbed } from '@renderer/composables/useChatEmbed'
 import { squadLook } from '@renderer/composables/useSquadCard'
 import { useSquadStatusStore } from '@renderer/stores/squadStatus'
 import { clockTime, fullDateTime } from '@renderer/utils/chatTimeMarks'
+import type { AnswerVersions } from '@shared/chatDb'
 import type { SquadDocEditTarget } from '@shared/familiar/squad'
 import type { SquadRosterEntry } from '@shared/familiar/squadThread'
 import type { ChatMessage } from '../../types'
@@ -265,6 +297,8 @@ const props = defineProps<{
   grouped?: boolean
   /** Target proposed via `kleron_squad_propose_edit` on this Familiar reply. */
   editProposed?: SquadDocEditTarget
+  answers?: AnswerVersions
+  answersSettled?: boolean
   /** Delegated click handler for `.chat-markdown` wrappers (file refs etc.). */
   onMarkdownClick: (event: MouseEvent) => void
 }>()
@@ -285,7 +319,7 @@ const emit = defineEmits<{
   (e: 'approvePlan', part: PlanPart): void
   (e: 'rejectPlan', part: PlanPart): void
   (e: 'openPlanMarkdown', part: PlanPart): void
-  (e: 'retry'): void
+  (e: 'retry', confirmed?: boolean): void
 }>()
 
 const chatStore = useChatStore()
@@ -471,6 +505,15 @@ const isLastAssistantMessage = computed(() => {
   if (props.msg.role !== 'agent') return false
   return chatStore.retryTargetIdFor(conversationId.value) === props.msg.id
 })
+
+const retryButton = useTemplateRef<{ el: HTMLElement | null }>('retryButton')
+const retryQuestion = computed(() =>
+  isLastAssistantMessage.value ? retryQuestionFor(conversationId.value) : null
+)
+function onCancelRetry(): void {
+  cancelRetry(conversationId.value)
+  void nextTick(() => retryButton.value?.el?.focus())
+}
 
 const { state: speechState, speak, stop } = useSpeech()
 

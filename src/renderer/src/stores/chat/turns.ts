@@ -1,23 +1,24 @@
 // Turn control for chat: session ids, clear, rewind/retry, and stop with stop markers.
-import { markRaw } from 'vue'
+import { markRaw, toRaw } from 'vue'
 import { forkMarkerKey, syncedMsgKey } from '@renderer/composables/useAgentConfig'
 import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
 import { useUsageStore } from '@renderer/stores/usage'
-import type { AgentBrand } from '@shared/adapters/types'
+import { AGENT_BRANDS, type AgentBrand } from '@shared/adapters/types'
 import type { HandoffDividerPart } from '@shared/chat'
 import { isExecutorSessionId } from '@shared/executors'
 import { KLERON_MCP_REQUEST_PREFIX } from '@shared/permissions'
 import { placementChangeText, samePlace, type ChatPlacement } from '@shared/chatPlacement'
+import type { KeptAnswer } from '@shared/chatDb'
 import { STOP_MARKER_TOKEN, type StopMarkKind } from '@shared/chatStopMarker'
 import type { SessionStopReason } from '@shared/sessionStop'
+import type { RewindTarget } from '@shared/streamEvents'
+import { changedFiles } from '@renderer/utils/changedFiles'
 import { stopMarkerKind } from '@renderer/utils/conversationHistory'
 import { handoffDividerLabel } from '@renderer/utils/handoff'
-import type { ChatMessage } from '../../types'
-import { serializeError } from '@shared/diagnostics'
-import { diagEvent } from '@renderer/diagnostics/install'
+import type { ChatMessage, ChatMessagePart } from '../../types'
 import { notifyError } from '@renderer/utils/notifyError'
-import { DRAFT_KEY, STREAM_PREFIX } from './shared'
-import type { RemovedTurn } from './types'
+import { DRAFT_KEY, STREAM_PREFIX, toRuntimeMessage } from './shared'
+import type { LastTurn, RetryRoute } from './types'
 import { onAppEvent } from '@renderer/utils/appEvents'
 import type { TurnsContext } from './context'
 
@@ -34,6 +35,7 @@ export function createTurns(c: TurnsContext) {
     ensureConvState,
     findStreamingMessage,
     inflightPersist,
+    isHoldingEvents,
     isStreamingFor,
     keyFor,
     notifyScroll,
@@ -45,6 +47,7 @@ export function createTurns(c: TurnsContext) {
     reportPersistFailure,
     resetViewState,
     runConvWrite,
+    settingsStore,
     summaryOf,
     terminalOwner
   } = c
@@ -211,85 +214,251 @@ export function createTurns(c: TurnsContext) {
     }
   }
 
-  function removeLastTurn(convId: string | null): RemovedTurn {
-    const state = convId === null ? readState(null) : convStates.get(convId)
-    if (!state) return { userMsg: null, agentMsg: null }
-    const msgs = state.messages
-
-    let agentIdx = -1
-    for (let i = msgs.length - 1; i >= 0; i--) {
-      if (msgs[i].role === 'agent') {
-        agentIdx = i
-        break
-      }
+  /**
+   * The last question and all that came of it, answered or not. Its markers and dividers go with it,
+   * or they would sit on an earlier message. Lines about the chat itself (it moved folder, a job
+   * started) are no part of the turn.
+   */
+  function lastTurnFor(convId: string | null): LastTurn | null {
+    if (convId !== null && !convStates.has(convId)) return null
+    const msgs = readState(convId).messages
+    const at = msgs.findLastIndex((m) => m.role === 'user')
+    if (at === -1) return null
+    const isPart = (m: ChatMessage, type: ChatMessagePart['type']): boolean =>
+      m.role === 'system' && !!m.parts?.some((p) => p.type === type)
+    const after = msgs.slice(at + 1)
+    let from = at
+    // What an earlier agent handed over for this turn.
+    while (from > 0 && isPart(msgs[from - 1], 'handoff-divider')) from--
+    return {
+      question: msgs[at],
+      replies: after.filter((m) => m.role === 'agent'),
+      notes: [
+        ...msgs.slice(from, at),
+        ...after.filter((m) => stopMarkerKind(m) || isPart(m, 'compaction-divider'))
+      ]
     }
-    if (agentIdx === -1) return { userMsg: null, agentMsg: null }
+  }
 
-    let userIdx = -1
-    for (let i = agentIdx - 1; i >= 0; i--) {
-      if (msgs[i].role === 'user') {
-        userIdx = i
-        break
-      }
+  /**
+   * How to ask `turn` again in Claude's own session as it was before it. Only when nothing is in
+   * doubt: a wrong cut would leave out part of the chat, and the history as text never does.
+   */
+  function retryRouteFor(convId: string, turn: LastTurn): RetryRoute {
+    const from = turn.replies.find((m) => m.rewindPoint?.from)?.rewindPoint?.from
+    if (from) return { rewind: { ...toRaw(from) } }
+    const cut = sessionCutBefore(convId, turn.question.id)
+    if (!cut.rewind) return cut
+    const current = readState(convId).chatSession.sessionIds?.claude
+    if (current !== cut.rewind.sessionId) return { why: 'another session' }
+    return { rewind: { ...cut.rewind, dropsMessageId: turn.question.id } }
+  }
+
+  function sessionCutBefore(convId: string, messageId: string): RetryRoute {
+    const { messages } = readState(convId)
+    const at = messages.findIndex((m) => m.id === messageId)
+    const before = messages.slice(0, Math.max(at, 0))
+    const kept = before.findLast((m) => m.role === 'agent')
+    if (!kept) return { why: 'first message' }
+    // Its session has no answer to end on after that message.
+    if (before.findLast((m) => m.role !== 'system') !== kept) return { why: 'unanswered message' }
+    const end = kept.rewindPoint?.end
+    if (!end) return { why: 'no saved point' }
+    return { rewind: { ...toRaw(end) } }
+  }
+
+  function dropFromView(convId: string | null, gone: readonly ChatMessage[]): void {
+    const state = readState(convId)
+    const ids = new Set(gone.map((m) => m.id))
+    for (let i = state.messages.length - 1; i >= 0; i--) {
+      if (ids.has(state.messages[i].id)) state.messages.splice(i, 1)
     }
-
-    const agentMsg = msgs[agentIdx]
-    const userMsg = userIdx >= 0 ? msgs[userIdx] : null
-
-    // The marker goes with its turn: "stopped" or "interrupted" sits right after the reply,
-    // "cancelled" right after the prompt. Left behind, it would badge an earlier message or show as
-    // a stray row.
-    const markerAt = (i: number, kind: StopMarkKind): number =>
-      i >= 0 && i < msgs.length && stopMarkerKind(msgs[i]) === kind ? i : -1
-    const stoppedIdx = Math.max(
-      markerAt(agentIdx + 1, 'stopped'),
-      markerAt(agentIdx + 1, 'interrupted')
-    )
-    const cancelledIdx = userIdx >= 0 ? markerAt(userIdx + 1, 'cancelled') : -1
-    const markers = [stoppedIdx, cancelledIdx].filter((i) => i !== -1).map((i) => msgs[i])
-    for (const i of [stoppedIdx, agentIdx, cancelledIdx, userIdx].filter((i) => i !== -1)) {
-      msgs.splice(i, 1)
+    const summary = convId && summaryOf(convId)
+    if (summary) {
+      const counted = gone.filter((m) => !stopMarkerKind(m)).length
+      summary.messageCount = Math.max(0, summary.messageCount - counted)
+      summary.lastMessagePreview =
+        state.messages.findLast((m) => !stopMarkerKind(m) && !m.streaming)?.content ?? null
     }
-
-    if (convId !== null) {
-      // A row's own write may still be in flight (the prompt's send-time persist, the reply's
-      // completion chain, a marker queued behind either). The delete waits for it, or the row would
-      // land afterwards and survive.
-      const deleteAfterWrite = (id: string, what: string): void => {
-        const pending = inflightPersist.get(id)
-        const remove = (): Promise<void | null> =>
-          runConvWrite(convId, `retry cleanup (${what})`, () =>
-            window.api.chatDeleteMessage(convId, id)
-          )
-        ;(pending
-          ? pending
-              .catch((err: unknown) => {
-                diagEvent(
-                  'chat:persist',
-                  'a prior write failed before the retry cleanup ran; its own failure was already reported',
-                  { conversationId: convId, messageId: id, what, error: serializeError(err) },
-                  'debug'
-                )
-                return undefined
-              })
-              .then(remove)
-          : remove()
-        ).catch(reportPersistFailure(`retry cleanup (${what})`))
-      }
-      deleteAfterWrite(agentMsg.id, 'agent message')
-      if (userMsg) deleteAfterWrite(userMsg.id, 'user message')
-      for (const marker of markers) deleteAfterWrite(marker.id, 'stop marker')
-
-      const summary = summaryOf(convId)
-      if (summary) {
-        summary.messageCount = Math.max(0, summary.messageCount - (userMsg ? 2 : 1))
-        summary.lastMessagePreview = msgs.findLast((m) => !stopMarkerKind(m))?.content ?? null
-      }
-    }
-
-    state.chatSession.claudeSessionId = undefined
     notifyScroll()
-    return { userMsg, agentMsg }
+  }
+
+  function forgetSession(ids: Record<string, string>, brand: string): void {
+    for (const key of [brand, `${brand}AgentId`, forkMarkerKey(brand), syncedMsgKey(brand)]) {
+      delete ids[key]
+    }
+  }
+
+  function messagesFrom(convId: string, messageId: string): ChatMessage[] {
+    const { messages } = readState(convId)
+    let at = messages.findIndex((m) => m.id === messageId && m.role === 'user')
+    if (at === -1) return []
+    while (messages[at - 1]?.parts?.some((p) => p.type === 'handoff-divider')) at--
+    return messages.slice(at)
+  }
+
+  /**
+   * Takes a chat back to before one of the user's messages, whose text returns to the composer.
+   * Returns how many messages went. Throws, with the chat as it was, when they can't be deleted.
+   */
+  async function removeFrom(convId: string, messageId: string): Promise<number> {
+    const gone = messagesFrom(convId, messageId)
+    // A row still being written would land after its delete and survive it.
+    await Promise.allSettled(gone.map((m) => inflightPersist.get(m.id)))
+    const state = readState(convId)
+    const goneIds = new Set(gone.map((m) => m.id))
+    const answered = new Set(gone.filter((m) => m.role === 'agent').map((m) => m.brand ?? 'claude'))
+    const ids: Record<string, string> = { ...state.chatSession.sessionIds }
+    for (const brand of AGENT_BRANDS) {
+      const synced = ids[syncedMsgKey(brand)]
+      // A session that has seen what goes must not be resumed. One of another brand may not have.
+      if (!answered.has(brand) && synced && !goneIds.has(synced)) continue
+      forgetSession(ids, brand)
+    }
+    await runConvWrite(convId, 'rewind', () =>
+      window.api.chatDeleteMessages(
+        convId,
+        gone.map((m) => m.id),
+        ids
+      )
+    )
+    state.chatSession.sessionIds = ids
+    state.chatSession.claudeSessionId = undefined
+    dropFromView(convId, gone)
+    const question = gone.find((m) => m.id === messageId)
+    const text = question?.displayContent ?? question?.content ?? ''
+    state.draft = [text, state.draft].filter((t) => t.trim()).join('\n\n')
+    return gone.filter((m) => m.role !== 'system').length
+  }
+
+  function keptAnswer(convId: string, turn: LastTurn): KeptAnswer | undefined {
+    if (!turn.replies.length) return undefined
+    const { chatSession, placement } = readState(convId)
+    return {
+      questionId: turn.question.id,
+      sessionIds: { ...toRaw(chatSession.sessionIds) },
+      placement: placement && { ...toRaw(placement) },
+      changedFiles: changedFiles(turn.replies, placement?.cwd)
+    }
+  }
+
+  function updateQuestion(convId: string, id: string, change: Partial<ChatMessage>): void {
+    const { messages } = readState(convId)
+    const at = messages.findIndex((m) => m.id === id)
+    if (at !== -1) messages[at] = markRaw({ ...toRaw(messages[at]), ...change })
+  }
+
+  /**
+   * A retry of `turn` was accepted: its old answer is put away, and the chat points at the new
+   * session. The question stays where it is. If the database refuses, the old answer stays above
+   * the new one.
+   */
+  async function replaceTurn(
+    convId: string,
+    turn: LastTurn,
+    next: { agentId: string; brand: AgentBrand; sessionId?: string; rewind?: RewindTarget }
+  ): Promise<void> {
+    const gone = [...turn.replies, ...turn.notes]
+    // A row still being written would land after its delete and survive it.
+    await Promise.allSettled(gone.map((m) => inflightPersist.get(m.id)))
+
+    const keep = settingsStore.get('chat.retry.keepAnswers') ? keptAnswer(convId, turn) : undefined
+    const session = readState(convId).chatSession
+    const ids: Record<string, string> = { ...session.sessionIds }
+    // Sessions that hold the old answer must not be resumed.
+    for (const brand of new Set([next.brand, ...turn.replies.map((m) => m.brand ?? 'claude')])) {
+      forgetSession(ids, brand)
+    }
+    if (next.sessionId) {
+      ids[next.brand] = next.sessionId
+      ids[`${next.brand}AgentId`] = next.agentId
+    }
+    session.agentId = next.agentId
+    session.brand = next.brand
+    session.claudeSessionId = next.sessionId
+    session.sessionIds = ids
+
+    if (next.rewind) noteRewound(convId, next.rewind)
+
+    const saved = await runConvWrite(convId, 'retried turn', () =>
+      window.api.chatDeleteMessages(
+        convId,
+        gone.map((m) => m.id),
+        ids,
+        keep
+      )
+    ).catch((err: unknown) => {
+      reportPersistFailure('retried turn')(err)
+      return null
+    })
+    if (saved === null) return
+
+    dropFromView(convId, gone)
+    const { answers } = turn.question
+    const total = (answers?.total ?? 1) + 1
+    const otherFiles = [...new Set([...(answers?.otherFiles ?? []), ...(keep?.changedFiles ?? [])])]
+    // The first attempt's git baseline would put its changes on the new answer's diff card.
+    updateQuestion(convId, turn.question.id, {
+      baselineSha: undefined,
+      untrackedBaseline: undefined,
+      ...(keep && { answers: { shown: total, total, otherFiles } })
+    })
+  }
+
+  /**
+   * The chat goes back to the session that ends with it, so the caller ends the live one first.
+   */
+  async function showAnswer(convId: string, by: 1 | -1): Promise<void> {
+    const turn = lastTurnFor(convId)
+    if (!turn?.question.answers) return
+    const version = turn.question.answers.shown + by
+    const gone = [...turn.replies, ...turn.notes]
+    await Promise.allSettled([turn.question, ...gone].map((m) => inflightPersist.get(m.id)))
+    const shown = await runConvWrite(convId, 'shown answer', () =>
+      window.api.chatShowAnswer({
+        conversationId: convId,
+        questionId: turn.question.id,
+        version,
+        messageIds: gone.map((m) => m.id),
+        keep: keptAnswer(convId, turn)
+      })
+    )
+    if (!shown) return
+
+    dropFromView(convId, gone)
+    updateQuestion(convId, turn.question.id, { answers: shown.answers })
+    const state = readState(convId)
+    const [before, after] = [shown.before, shown.after].map((side) =>
+      side.map((m) => markRaw(toRuntimeMessage(m)))
+    )
+    state.messages.splice(
+      state.messages.findIndex((m) => m.id === turn.question.id),
+      0,
+      ...before
+    )
+    state.messages.push(...after)
+    if (shown.placement) state.placement = shown.placement
+
+    const brand = after.findLast((m) => m.role === 'agent')?.brand ?? 'claude'
+    const session = state.chatSession
+    session.brand = brand
+    session.agentId = shown.sessionIds[`${brand}AgentId`]
+    session.claudeSessionId = shown.sessionIds[brand]
+    session.sessionIds = shown.sessionIds
+
+    const summary = summaryOf(convId)
+    const counted = [...before, ...after].filter((m) => !stopMarkerKind(m))
+    if (summary && counted.length) {
+      summary.messageCount += counted.length
+      summary.lastMessagePreview = counted.at(-1)!.content
+    }
+    notifyScroll()
+  }
+
+  /** The open reply answers in a cut session, so a Retry of it can cut that one again. */
+  function noteRewound(convId: string, from: RewindTarget): void {
+    const answer = readState(convId).messages.findLast((m) => m.streaming)
+    if (answer) answer.rewindPoint = { from }
   }
 
   function stopCurrentTurn(
@@ -325,7 +494,8 @@ export function createTurns(c: TurnsContext) {
       if (at !== -1 && !msg.parts?.some((p) => p.type !== 'thinking')) {
         const prompted = owner.messages[at - 1]
         owner.messages.splice(at, 1)
-        if (reason === 'user' && prompted?.role === 'user') {
+        // A retry not accepted yet leaves the chat as it was, so its Stop leaves no mark.
+        if (reason === 'user' && prompted?.role === 'user' && !isHoldingEvents(convKey)) {
           mark = { kind: 'cancelled', at, after: prompted.id, convKey }
         }
         // User stopped after dispatch was accepted, before any agent output was
@@ -430,7 +600,14 @@ export function createTurns(c: TurnsContext) {
     recordHandoffDivider,
     setClaudeSessionId,
     clearChat,
-    removeLastTurn,
+    lastTurnFor,
+    retryRouteFor,
+    sessionCutBefore,
+    noteRewound,
+    messagesFrom,
+    removeFrom,
+    replaceTurn,
+    showAnswer,
     stopCurrentTurn,
     cutOffFor,
     stopParkedTurn,

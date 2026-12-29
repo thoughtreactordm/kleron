@@ -72,7 +72,8 @@ describe('useQueueDrain', () => {
     expect(h.api.claudeStreamSendUser).toHaveBeenCalledWith(
       'conv-hidden',
       'second prompt',
-      undefined
+      undefined,
+      'a'
     )
     expect(chat.getQueueFor('conv-hidden')).toEqual([])
     expect(chat.getMessagesFor('conv-hidden').some((m) => m.id === 'a')).toBe(true)
@@ -96,7 +97,12 @@ describe('useQueueDrain', () => {
     await settle()
 
     expect(h.api.claudeStreamSendUser).toHaveBeenCalledTimes(1)
-    expect(h.api.claudeStreamSendUser).toHaveBeenCalledWith('conv-hidden', 'typed now', undefined)
+    expect(h.api.claudeStreamSendUser).toHaveBeenCalledWith(
+      'conv-hidden',
+      'typed now',
+      undefined,
+      'b'
+    )
     expect(chat.getQueueFor('conv-hidden').map((m) => m.id)).toEqual(['a'])
   })
 

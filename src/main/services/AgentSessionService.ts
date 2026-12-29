@@ -68,7 +68,13 @@ export interface InterruptOptions {
 /** The common surface both transports implement (mirrors ClaudeStreamSessionService). */
 interface AgentSessionImpl {
   start(opts: StreamSessionStartOpts & { agentLabel?: string; brand?: AgentBrand }): Promise<string>
-  sendUser(conversationId: string, text: string, images?: AgentImageBlock[]): boolean
+  /** `messageId`: Kleron's id for the message, for a brand whose session can keep it. */
+  sendUser(
+    conversationId: string,
+    text: string,
+    images?: AgentImageBlock[],
+    messageId?: string
+  ): boolean
   /** `endCommands`: the user's own Stop, which may also end background commands. */
   interrupt(conversationId: string, opts?: InterruptOptions): void
   setPermissionMode(conversationId: string, mode: ClaudePermissionMode): boolean
@@ -282,8 +288,13 @@ export class AgentSessionService {
     return impl.start(toolGate ? { ...opts, toolGate } : opts)
   }
 
-  sendUser(conversationId: string, text: string, images?: AgentImageBlock[]): boolean {
-    return this.resolve(conversationId)?.sendUser(conversationId, text, images) ?? false
+  sendUser(
+    conversationId: string,
+    text: string,
+    images?: AgentImageBlock[],
+    messageId?: string
+  ): boolean {
+    return this.resolve(conversationId)?.sendUser(conversationId, text, images, messageId) ?? false
   }
 
   interrupt(conversationId: string, opts?: InterruptOptions): void {

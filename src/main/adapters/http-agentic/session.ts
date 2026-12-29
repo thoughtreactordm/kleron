@@ -240,7 +240,7 @@ export class HttpAgenticSession {
     if (resumeId) this.kept.delete(resumeId)
     // A chat replays its stored talk (from the latest checkpoint on), so a
     // restart, idle timeout or model switch picks up where it left off.
-    const hydrated = opts.toolGate ? null : this.hydrate(conversationId)
+    const hydrated = opts.toolGate ? null : this.hydrate(conversationId, opts.retryOfMessageId)
     const userTurns = new WeakMap<ChatMessage, UserTurnRef>()
     for (const [msg, messageId] of hydrated?.userTurnIds ?? []) {
       userTurns.set(msg, { messageId, sentAt: 0 })
@@ -301,9 +301,12 @@ export class HttpAgenticSession {
    * read: the session starts empty and reports `lostResume`, so the renderer replays the thread
    * into the first prompt.
    */
-  private hydrate(conversationId: string): ReturnType<typeof hydrateHistory> | null | undefined {
+  private hydrate(
+    conversationId: string,
+    beforeMessageId?: string
+  ): ReturnType<typeof hydrateHistory> | null | undefined {
     try {
-      const loaded = loadForResume(conversationId)
+      const loaded = loadForResume(conversationId, beforeMessageId)
       if (!loaded || loaded.stored.length === 0) return null
       return hydrateHistory(loaded.stored, loaded.checkpoint, {
         formatAssistantMessage: formatHandoffMessage

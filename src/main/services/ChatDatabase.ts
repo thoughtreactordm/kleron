@@ -15,6 +15,7 @@ import { parsePlacement } from '../../shared/chatPlacement'
 import { STOP_MARKER_LIKE, STOP_MARKER_PREFIX } from '../../shared/chatStopMarker'
 import { remapLegacyLucideIcon } from '../../shared/legacyLucideIcons'
 import type {
+  AnswerVersions,
   ChatGroup,
   ChatGroupIconKind,
   ChatMessagesPage,
@@ -26,6 +27,7 @@ import type {
   ConversationOrigin,
   ConversationSummary,
   ChatSearchResult,
+  KeptAnswer,
   SearchMessagesOptions,
   CreateChatGroupInput,
   CreateCompactionCheckpointInput,
@@ -36,6 +38,7 @@ import type {
   CreateMessageInput,
   PersistedChatMessage,
   PersistedComposerSelection,
+  ShownAnswer,
   UpsertAgentRunInput,
   PersistedAgentRun,
   UpsertSubagentRunInput,
@@ -43,7 +46,7 @@ import type {
   SubagentRunCounts
 } from '../../shared/chatDb'
 import type { ChatMessagePart } from '../../shared/chat'
-import type { UsageSource } from '../../shared/streamEvents'
+import type { RewindPoint, UsageSource } from '../../shared/streamEvents'
 
 const nodeRequire = createRequire(__filename)
 
@@ -141,6 +144,11 @@ const CONVERSATION_TABLES: Array<{ table: string; where: string; omit?: string[]
     table: 'message_parts',
     where:
       'messageId IN (SELECT id FROM src.messages WHERE conversationId IN (SELECT value FROM json_each(?)))',
+    omit: ['id']
+  },
+  {
+    table: 'answer_versions',
+    where: 'conversation_id IN (SELECT value FROM json_each(?))',
     omit: ['id']
   },
   { table: 'agent_runs', where: 'conversation_id IN (SELECT value FROM json_each(?))' },
@@ -311,7 +319,8 @@ function parseComposerSelection(raw: string | null): PersistedComposerSelection 
     const parsed = JSON.parse(raw) as Partial<PersistedComposerSelection>
     return {
       agentId: parsed.agentId ?? null,
-      effort: parsed.effort ?? null
+      effort: parsed.effort ?? null,
+      ...(typeof parsed.autoContinue === 'boolean' && { autoContinue: parsed.autoContinue })
     }
   } catch {
     // unparseable stored selection JSON: treat as no saved selection (per-row, so not logged)
@@ -936,6 +945,7 @@ interface MessageRow {
   agentIcon: string | null
   agent_brand: string | null
   agent_model: string | null
+  rewind_point: string | null
   sortOrder: number
   unfinished: number
 }
@@ -965,6 +975,7 @@ function rowToMessage(row: MessageRow, partRows: MessagePartRow[]): PersistedCha
     agentIcon: row.agentIcon,
     agentBrand: row.agent_brand ?? null,
     agentModel: row.agent_model ?? null,
+    ...(row.rewind_point && { rewindPoint: JSON.parse(row.rewind_point) as RewindPoint }),
     sortOrder: row.sortOrder,
     ...(row.unfinished ? { unfinished: true } : {}),
     parts: partRows.map(partRowToPart)
@@ -987,8 +998,8 @@ function insertMessageRow(
 ): void {
   stmt(
     db,
-    `INSERT INTO messages (id, conversationId, role, content, displayContent, timestamp, terminalId, agentLabel, agentIcon, agent_brand, agent_model, sortOrder, unfinished)
-     VALUES (@id, @conversationId, @role, @content, @displayContent, @timestamp, @terminalId, @agentLabel, @agentIcon, @agentBrand, @agentModel, @sortOrder, @unfinished)`
+    `INSERT INTO messages (id, conversationId, role, content, displayContent, timestamp, terminalId, agentLabel, agentIcon, agent_brand, agent_model, rewind_point, sortOrder, unfinished)
+     VALUES (@id, @conversationId, @role, @content, @displayContent, @timestamp, @terminalId, @agentLabel, @agentIcon, @agentBrand, @agentModel, @rewindPoint, @sortOrder, @unfinished)`
   ).run({
     id: input.id,
     conversationId,
@@ -1001,6 +1012,7 @@ function insertMessageRow(
     agentIcon: input.agentIcon ?? null,
     agentBrand: input.agentBrand ?? null,
     agentModel: input.agentModel ?? null,
+    rewindPoint: input.rewindPoint ? JSON.stringify(input.rewindPoint) : null,
     sortOrder,
     unfinished
   })
@@ -1269,7 +1281,10 @@ export function getMessagesByConversation(
     }
   }
 
-  return messageRows.map((msg) => rowToMessage(msg, partsByMessage.get(msg.id) ?? []))
+  return withAnswers(
+    db,
+    messageRows.map((msg) => rowToMessage(msg, partsByMessage.get(msg.id) ?? []))
+  )
 }
 
 /**
@@ -1322,7 +1337,10 @@ function getMessagesPage(
   }
 
   return {
-    messages: messageRows.map((msg) => rowToMessage(msg, partsByMessage.get(msg.id) ?? [])),
+    messages: withAnswers(
+      db,
+      messageRows.map((msg) => rowToMessage(msg, partsByMessage.get(msg.id) ?? []))
+    ),
     hasMore,
     nextBeforeSortOrder: messageRows[0].sortOrder
   }
@@ -1354,6 +1372,172 @@ export function deleteMessage(projectPath: string, messageId: string): void {
       marker: STOP_MARKER_LIKE
     })
   })()
+}
+
+export function setRewindPoint(projectPath: string, messageId: string, point: RewindPoint): void {
+  stmt(getChatDatabase(projectPath), 'UPDATE messages SET rewind_point = ? WHERE id = ?').run(
+    JSON.stringify(point),
+    messageId
+  )
+}
+
+/**
+ * Delete several messages and save the session ids that go with the rest. `keep` puts them away as
+ * an earlier answer first. One transaction: a crash leaves the whole turn and its old session, or
+ * neither.
+ */
+export function deleteMessages(
+  projectPath: string,
+  conversationId: string,
+  messageIds: readonly string[],
+  sessionIds?: Record<string, string>,
+  keep?: KeptAnswer
+): void {
+  const db = getChatDatabase(projectPath)
+  db.transaction(() => {
+    if (keep) keepAnswer(db, conversationId, messageIds, keep)
+    for (const id of messageIds) deleteMessage(projectPath, id)
+    updateConversation(projectPath, conversationId, { sessionIds })
+  })()
+}
+
+type KeptMessages = Pick<ShownAnswer, 'before' | 'after'>
+
+function keepAnswer(
+  db: Database.Database,
+  conversationId: string,
+  messageIds: readonly string[],
+  { questionId, sessionIds, placement, changedFiles }: KeptAnswer
+): void {
+  const rows = stmt(
+    db,
+    'SELECT * FROM messages WHERE id IN (SELECT value FROM json_each(?)) ORDER BY sortOrder'
+  ).all(JSON.stringify(messageIds)) as MessageRow[]
+  const parts = stmt(db, 'SELECT * FROM message_parts WHERE messageId = ? ORDER BY partIndex')
+  const { sortOrder } = stmt(db, 'SELECT sortOrder FROM messages WHERE id = ?').get(
+    questionId
+  ) as Pick<MessageRow, 'sortOrder'>
+  const saved = rows.map((row) => rowToMessage(row, parts.all(row.id) as MessagePartRow[]))
+  const messages: KeptMessages = {
+    before: saved.filter((m) => m.sortOrder < sortOrder),
+    after: saved.filter((m) => m.sortOrder > sortOrder)
+  }
+  stmt(
+    db,
+    `INSERT INTO answer_versions
+       (conversation_id, question_id, position, messages, session_ids, placement, changed_files)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`
+  ).run(
+    conversationId,
+    questionId,
+    shownPosition(answerRows(db, [questionId])),
+    JSON.stringify(messages),
+    JSON.stringify(sessionIds),
+    placement && JSON.stringify(placement),
+    JSON.stringify(changedFiles)
+  )
+}
+
+interface AnswerRow {
+  id: number
+  question_id: string
+  position: number
+  changed_files: string
+}
+
+function answerRows(db: Database.Database, questionIds: readonly string[]): AnswerRow[] {
+  return stmt(
+    db,
+    `SELECT id, question_id, position, changed_files FROM answer_versions
+     WHERE question_id IN (SELECT value FROM json_each(?)) ORDER BY position`
+  ).all(JSON.stringify(questionIds)) as AnswerRow[]
+}
+
+function shownPosition(kept: readonly AnswerRow[]): number {
+  const gap = kept.findIndex((row, i) => row.position !== i + 1)
+  return (gap === -1 ? kept.length : gap) + 1
+}
+
+function answersOf(kept: readonly AnswerRow[]): AnswerVersions | undefined {
+  if (!kept.length) return undefined
+  const files = kept.flatMap((row) => JSON.parse(row.changed_files) as string[])
+  return {
+    shown: shownPosition(kept),
+    total: kept.length + 1,
+    ...(files.length && { otherFiles: [...new Set(files)] })
+  }
+}
+
+function withAnswers(
+  db: Database.Database,
+  messages: PersistedChatMessage[]
+): PersistedChatMessage[] {
+  const questions = messages.filter((m) => m.role === 'user')
+  const rows = answerRows(
+    db,
+    questions.map((m) => m.id)
+  )
+  if (!rows.length) return messages
+  for (const question of questions) {
+    const answers = answersOf(rows.filter((row) => row.question_id === question.id))
+    if (answers) question.answers = answers
+  }
+  return messages
+}
+
+/** Null, with nothing changed, when that answer isn't one that was put away. */
+export function showAnswer(
+  projectPath: string,
+  conversationId: string,
+  questionId: string,
+  version: number,
+  messageIds: readonly string[],
+  keep?: KeptAnswer
+): ShownAnswer | null {
+  const db = getChatDatabase(projectPath)
+  const kept = answerRows(db, [questionId])
+  const next = kept.find((row) => row.position === version)
+  if (!next) return null
+  const { messages, session_ids, placement } = stmt(
+    db,
+    'SELECT messages, session_ids, placement FROM answer_versions WHERE id = ?'
+  ).get(next.id) as { messages: string; session_ids: string; placement: string | null }
+  const { before, after } = JSON.parse(messages) as KeptMessages
+  const sessionIds = JSON.parse(session_ids) as Record<string, string>
+  const place = parsePlacement(placement)
+
+  db.transaction(() => {
+    if (keep) keepAnswer(db, conversationId, messageIds, keep)
+    else {
+      stmt(
+        db,
+        'UPDATE answer_versions SET position = position - 1 WHERE question_id = ? AND position > ?'
+      ).run(questionId, shownPosition(kept))
+    }
+    stmt(db, 'DELETE FROM answer_versions WHERE id = ?').run(next.id)
+    for (const id of messageIds) deleteMessage(projectPath, id)
+    for (const m of before) createMessage(projectPath, conversationId, asInput(m, [questionId]))
+    for (const m of after) createMessage(projectPath, conversationId, asInput(m))
+    updateConversation(projectPath, conversationId, {
+      sessionIds,
+      ...(place && { placement: place })
+    })
+  })()
+  const answers = answersOf(answerRows(db, [questionId]))
+  return { before, after, sessionIds, placement: place, ...(answers && { answers }) }
+}
+
+function asInput(m: PersistedChatMessage, before?: readonly string[]): CreateMessageInput {
+  return {
+    ...m,
+    displayContent: m.displayContent ?? undefined,
+    terminalId: m.terminalId ?? undefined,
+    agentLabel: m.agentLabel ?? undefined,
+    agentIcon: m.agentIcon ?? undefined,
+    agentBrand: m.agentBrand ?? undefined,
+    agentModel: m.agentModel ?? undefined,
+    before
+  }
 }
 
 /**

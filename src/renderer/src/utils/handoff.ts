@@ -257,6 +257,8 @@ export async function requestHandoffContext(opts: {
   sinceMessageId?: string
   excludeFromMessageId?: string
   onRetry?: () => void
+  /** Throw instead of reporting: the caller won't send without the context. */
+  required?: boolean
 }): Promise<BuildHandoffResult | null> {
   const effectiveBrand: AgentBrand = opts.agent.brand ?? 'claude'
   const buildActions = (): Array<{ label: string; icon?: string; onClick: () => void }> => {
@@ -296,6 +298,7 @@ export async function requestHandoffContext(opts: {
     }
     return result
   } catch (err) {
+    if (opts.required) throw err
     notifyError({
       title: "Couldn't build handoff context",
       description: 'Your message was sent without prior context from the previous agent.',

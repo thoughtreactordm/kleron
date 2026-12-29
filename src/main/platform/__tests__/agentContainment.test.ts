@@ -240,6 +240,7 @@ describe('createAgentContainment', () => {
 
     expect(first).toEqual({
       oomKilled: true,
+      unitResult: 'oom-kill',
       memoryPeakBytes: 16 * GIB,
       memoryLimitBytes: 16 * GIB,
       unitName: 'kleron-agent-acp-agy-4242-1.scope'

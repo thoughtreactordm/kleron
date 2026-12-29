@@ -151,6 +151,19 @@ describe('HttpAgenticSession usage', () => {
 })
 
 describe('HttpAgenticSession compaction', () => {
+  it('asks for the chat as it was before the message being retried', async () => {
+    const session = new HttpAgenticSession()
+    sessions.push(session)
+    await session.start({
+      conversationId: 'retried',
+      cwd,
+      brand: 'openrouter',
+      model: 'some/model',
+      retryOfMessageId: 'm3'
+    })
+    expect(h.store.loadForResume).toHaveBeenCalledWith('retried', 'm3')
+  })
+
   it('hydrates a restarted chat from its latest checkpoint and the messages after it', async () => {
     h.store.loadForResume.mockReturnValue({
       stored: [

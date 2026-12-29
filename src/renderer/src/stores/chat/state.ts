@@ -219,6 +219,7 @@ export function createChatState() {
       effort: sticky.effort,
       agentReportedConfig: null,
       fafoMode: false,
+      autoContinue: null,
       placement: null,
       draft: '',
       promptHistory: [],
@@ -433,26 +434,6 @@ export function createChatState() {
   }
   function clearPersistentStream(convId: string): void {
     persistentStreamConvIds.delete(convId)
-  }
-
-  const replaying = ref(false)
-  /** Terminal ID of the session being replayed — its content and usage events are suppressed. */
-  const replayTerminal = ref<string | null>(null)
-
-  function beginReplay(terminalId: string): void {
-    replaying.value = true
-    replayTerminal.value = terminalId
-  }
-  function endReplay(): void {
-    replaying.value = false
-    replayTerminal.value = null
-  }
-  function isReplayTerminal(terminalId: string): boolean {
-    return replaying.value && terminalId === replayTerminal.value
-  }
-  /** True while a retry replays this conversation's prior user turns into a fresh CLI session. */
-  function isReplayingFor(convId: string | null): boolean {
-    return convId !== null && isReplayTerminal(`${STREAM_PREFIX}${convId}`)
   }
 
   // Claude stream sessions run with `--permission-prompt-tool stdio`, so the CLI blocks each gated
@@ -759,13 +740,9 @@ export function createChatState() {
     notifyScroll,
     isStreaming,
     persistentStreamConvIds,
-    isReplayingFor,
     hasPersistentStream,
     markPersistentStream,
     clearPersistentStream,
-    beginReplay,
-    endReplay,
-    isReplayTerminal,
     pendingPermissions,
     focusedPermissions,
     conversationTasks,

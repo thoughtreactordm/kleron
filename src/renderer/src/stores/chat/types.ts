@@ -1,7 +1,7 @@
 import type { ChatPlacement } from '@shared/chatPlacement'
 import type { AgentBrand } from '@shared/adapters/types'
 import type { ChatMessage, EffortLevel } from '../../types'
-import type { AgentConfigReport, BackgroundTask } from '@shared/streamEvents'
+import type { AgentConfigReport, BackgroundTask, RewindTarget } from '@shared/streamEvents'
 import type { QueuedChatMessage } from './shared'
 
 // currentConversationId is pure UI focus, decoupled from stream and session routing. Stream events
@@ -119,6 +119,7 @@ export interface ConversationState {
    * chat. A restart sets it back to what `placement` last ran with.
    */
   fafoMode: boolean
+  autoContinue: boolean | null
   /** Where this chat's agent last ran, and why. Null until a session has started. */
   placement: ChatPlacement | null
   /** Unsent composer text. Survives panel unmount/remount for this conversation. */
@@ -169,7 +170,10 @@ export type ConversationChrome = 'permission' | 'streaming' | 'waiting' | 'idle'
 export type PermissionMode = 'default' | 'auto' | 'plan'
 export type ClaudeCliMode = 'plan' | 'acceptEdits' | 'default' | 'bypassPermissions'
 
-export interface RemovedTurn {
-  userMsg: ChatMessage | null
-  agentMsg: ChatMessage | null
+export interface LastTurn {
+  question: ChatMessage
+  replies: ChatMessage[]
+  notes: ChatMessage[]
 }
+
+export type RetryRoute = { rewind: RewindTarget } | { rewind?: undefined; why: string }

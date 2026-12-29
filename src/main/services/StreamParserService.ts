@@ -12,7 +12,7 @@ import {
   type TransportMode,
   type PermissionRequest
 } from '../../shared/streamEvents'
-import { ClaudeStreamParser } from './ClaudeStreamParser'
+import { ClaudeStreamParser, type MidTurnDeath } from './ClaudeStreamParser'
 import { CodexParser } from './CodexParserService'
 import { CursorStreamParser } from './CursorStreamParser'
 
@@ -25,7 +25,7 @@ export interface StreamErrorOverride {
 interface StreamParserAdapter {
   feed(data: string): void
   feedStderr?(data: string): void
-  finalize(exitCode?: number, diedMidTurn?: string, errorOverride?: StreamErrorOverride): void
+  finalize(exitCode?: number, diedMidTurn?: MidTurnDeath, errorOverride?: StreamErrorOverride): void
   beginTurn?(): void
   completeStaleTurn?(reason?: string, errorOverride?: StreamErrorOverride): void
   hasPendingBackgroundTasks?(): boolean
@@ -130,7 +130,7 @@ export class StreamParserService {
   detach(
     tabId: string,
     exitCode?: number,
-    diedMidTurn?: string,
+    diedMidTurn?: MidTurnDeath,
     errorOverride?: StreamErrorOverride
   ): void {
     const parser = this.parsers.get(tabId)

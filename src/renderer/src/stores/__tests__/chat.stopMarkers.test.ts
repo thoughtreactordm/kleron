@@ -393,8 +393,11 @@ describe('stopping a turn: cancelled and stopped markers', () => {
     })
   })
 
-  describe('Retry after a Stop', () => {
-    const del = (): ReturnType<typeof vi.fn> => h.api.chatDeleteMessage as ReturnType<typeof vi.fn>
+  describe('Rewind after a Stop', () => {
+    const del = (): ReturnType<typeof vi.fn> => h.api.chatDeleteMessages as ReturnType<typeof vi.fn>
+    const deleted = (): string[] => del().mock.calls.flatMap((c) => c[1] as string[])
+    /** Not awaited by the tests that hold a write back. */
+    const rewind = (): Promise<number> => chat.removeFrom(CONV, 'u1')
     const markerIds = (): string[] =>
       chat.messages.filter((m) => stopMarkerKind(m)).map((m) => m.id)
 
@@ -424,22 +427,22 @@ describe('stopping a turn: cancelled and stopped markers', () => {
       const marker = await stopAfterOutput()
       const agentId = chat.retryTargetIdFor(CONV)
 
-      chat.removeLastTurn(CONV)
+      await rewind()
 
       expect(chat.messages.map((m) => m.id)).toEqual(['u0', 'a0'])
       expect(foldStopMarkers(chat.messages).map((r) => r.mark)).toEqual([undefined, undefined])
-      await vi.waitFor(() => expect(del()).toHaveBeenCalledWith(CONV, marker))
-      expect(del()).toHaveBeenCalledWith(CONV, agentId)
-      expect(del()).toHaveBeenCalledWith(CONV, 'u1')
+      expect(deleted()).toContain(marker)
+      expect(deleted()).toContain(agentId)
+      expect(deleted()).toContain('u1')
     })
 
     it('a stopped first turn leaves no stray marker row', async () => {
       const marker = await stopAfterOutput()
 
-      chat.removeLastTurn(CONV)
+      await rewind()
 
       expect(chat.messages).toEqual([])
-      await vi.waitFor(() => expect(del()).toHaveBeenCalledWith(CONV, marker))
+      expect(deleted()).toContain(marker)
     })
 
     it("deletes the marker only after the marker's own write has gone out", async () => {
@@ -458,15 +461,15 @@ describe('stopping a turn: cancelled and stopped markers', () => {
       chat.stopCurrentTurn(CONV, { reason: 'user' })
       const [marker] = markerIds()
 
-      chat.removeLastTurn(CONV)
+      void rewind()
       await flushFrame()
-      expect(del()).not.toHaveBeenCalledWith(CONV, marker)
+      expect(del()).not.toHaveBeenCalled()
 
       release()
-      await vi.waitFor(() => expect(del()).toHaveBeenCalledWith(CONV, marker))
+      await vi.waitFor(() => expect(deleted()).toContain(marker))
       const add = h.api.chatAddMessage as ReturnType<typeof vi.fn>
       const addAt = add.mock.calls.findIndex((c) => (c[1] as ChatMessage).id === marker)
-      const delAt = del().mock.calls.findIndex((c) => c[1] === marker)
+      const delAt = del().mock.calls.findIndex((c) => c[1].includes(marker))
       expect(addAt).toBeGreaterThanOrEqual(0)
       expect(add.mock.invocationCallOrder[addAt]).toBeLessThan(
         del().mock.invocationCallOrder[delAt]
@@ -485,16 +488,16 @@ describe('stopping a turn: cancelled and stopped markers', () => {
       await flushFrame()
       expect(chat.messages.map((m) => m.role)).toEqual(['user', 'agent', 'user', 'system', 'agent'])
 
-      chat.removeLastTurn(CONV)
+      await rewind()
 
       expect(chat.messages.map((m) => m.id)).toEqual(['u0', 'a0'])
-      await vi.waitFor(() => expect(del()).toHaveBeenCalledWith(CONV, marker))
+      expect(deleted()).toContain(marker)
     })
 
     /** The row's insert went out before its delete. */
     function expectInsertBeforeDelete(id: string): void {
       const addAt = add().mock.calls.findIndex((c) => (c[1] as ChatMessage).id === id)
-      const delAt = del().mock.calls.findIndex((c) => c[1] === id)
+      const delAt = del().mock.calls.findIndex((c) => c[1].includes(id))
       expect(addAt).toBeGreaterThanOrEqual(0)
       expect(delAt).toBeGreaterThanOrEqual(0)
       expect(add().mock.invocationCallOrder[addAt]).toBeLessThan(
@@ -511,12 +514,12 @@ describe('stopping a turn: cancelled and stopped markers', () => {
       h.emitParserEvent(streamEvent('turn:end', TERM))
       await vi.waitFor(() => expect(add()).toHaveBeenCalledTimes(1))
 
-      chat.removeLastTurn(CONV)
+      void rewind()
       await flushFrame()
-      expect(del()).not.toHaveBeenCalledWith(CONV, agentId)
+      expect(del()).not.toHaveBeenCalled()
 
       release()
-      await vi.waitFor(() => expect(del()).toHaveBeenCalledWith(CONV, agentId))
+      await vi.waitFor(() => expect(deleted()).toContain(agentId))
       expectInsertBeforeDelete(agentId)
     })
 
@@ -526,36 +529,19 @@ describe('stopping a turn: cancelled and stopped markers', () => {
       chat.addMessageTo(CONV, prompt)
       const release = holdNextWrite()
       void chat.persistMessage(CONV, prompt) // the send-time write, still in flight
-      const agentId = chat.startAgentMessage(TERM, 'Claude')
+      chat.startAgentMessage(TERM, 'Claude')
       h.emitParserEvent(streamEvent('agent:reasoning', TERM, { content: 'whole answer' }))
       h.emitParserEvent(streamEvent('turn:end', TERM))
       await vi.waitFor(() => expect(add()).toHaveBeenCalledTimes(2))
       await flushFrame()
 
-      chat.removeLastTurn(CONV)
+      void rewind()
       await flushFrame()
-      // The reply's write is done, so its delete goes; the prompt's waits.
-      expect(del()).toHaveBeenCalledWith(CONV, agentId)
-      expect(del()).not.toHaveBeenCalledWith(CONV, 'u1')
+      expect(del()).not.toHaveBeenCalled()
 
       release()
-      await vi.waitFor(() => expect(del()).toHaveBeenCalledWith(CONV, 'u1'))
+      await vi.waitFor(() => expect(deleted()).toContain('u1'))
       expectInsertBeforeDelete('u1')
-    })
-
-    it('with no write pending, deletes the reply and the prompt at once', async () => {
-      earlierTurn()
-      const agentId = startTurn()
-      h.emitParserEvent(streamEvent('agent:reasoning', TERM, { content: 'whole answer' }))
-      h.emitParserEvent(streamEvent('turn:end', TERM))
-      await vi.waitFor(() => expect(add()).toHaveBeenCalledTimes(1))
-      await flushFrame()
-
-      chat.removeLastTurn(CONV)
-
-      // Deletes happen synchronously, since there is no write to wait for.
-      expect(del()).toHaveBeenCalledWith(CONV, agentId)
-      expect(del()).toHaveBeenCalledWith(CONV, 'u1')
     })
   })
 

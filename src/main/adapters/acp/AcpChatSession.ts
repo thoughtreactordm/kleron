@@ -42,6 +42,7 @@ import {
 } from './events'
 import { acpAllowedRoots } from './executionPolicy'
 import { recordAgentOom } from '../../platform/agentContainment'
+import { diedUnexpectedly } from '../../platform/agentExit'
 import { formatAgentOomMessage } from '../../../shared/agentMemory'
 import { SessionRegistry, type IdleTimer, type SessionEntryBase } from '../sessionLifecycle'
 import type {
@@ -1221,9 +1222,13 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     }
     this.finishTurn(entry, turn)
     entry.dead = true
+    const stderr = link.proc.stderrTail()
+    const died =
+      !!exit && diedUnexpectedly({ oomRuledOut: false, ...exit, stderr: stderr.length > 0 })
     this.emit(entry, {
       type: 'agent:error',
-      message: this.profile.describeExit(exit, link.proc.stderrTail(), link.proc)
+      message: this.profile.describeExit(exit, stderr, link.proc),
+      ...(died && { errorCode: 'process-died' })
     })
   }
 

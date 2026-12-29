@@ -5,6 +5,8 @@ import type { AgentTask, ChatMessage, ChatMessagePart } from '../../types'
 import type { CompactionDividerPart } from '@shared/chat'
 import { SESSION_STOP_RULES, type SessionStopReason } from '@shared/sessionStop'
 import { STOP_MARKER_TOKEN } from '@shared/chatStopMarker'
+import { refusesCutOff, type CutOff } from '@shared/autoContinue'
+import { emitAppEvent, type AppEventMap } from '@renderer/utils/appEvents'
 import { cutOffByUser, cutOffText, leavesCutOffMarker } from '@shared/turnCutOff'
 import { compactionLabel } from '@renderer/utils/compaction'
 import { notifyError } from '@renderer/utils/notifyError'
@@ -12,7 +14,7 @@ import { openSettingsAt } from '@renderer/composables/openSettingsAt'
 import { formatMemoryLimit } from '@shared/agentMemory'
 import { diagEvent } from '@renderer/diagnostics/install'
 import type { AgentBrand } from '@shared/adapters/types'
-import type { BackgroundTask, StreamEvent } from '@shared/streamEvents'
+import type { BackgroundTask, SessionEntryRef, StreamEvent } from '@shared/streamEvents'
 import { isExecutorSessionId, isExecutorStreamTerminalId } from '@shared/executors'
 import { displayableModel, shortModelLabel } from '@renderer/composables/useSubagentStatus'
 import { perfSpan } from '../../utils/perfMarks'
@@ -63,12 +65,12 @@ export function createStreamIngest(c: StreamIngestContext) {
     convStates,
     conversationTasks,
     ensureConvState,
-    isReplayTerminal,
     keyFor,
     maybeAutoTitle,
     titleFromReply,
     modelLabel,
     notifyChatEvent,
+    autoContinueFor,
     notifyScroll,
     notifyTurnComplete,
     ownerKeyOf,
@@ -164,20 +166,21 @@ export function createStreamIngest(c: StreamIngestContext) {
   function markCutOff(
     convId: string,
     state: ConversationState,
-    reason: SessionStopReason,
+    { reason, died }: CutOff,
     replyId?: string
-  ): void {
+  ): string {
     const marker: ChatMessage = {
       id: crypto.randomUUID(),
       role: 'system',
       content: STOP_MARKER_TOKEN.interrupted,
       timestamp: new Date().toISOString(),
-      parts: [{ type: 'cut-off', reason }]
+      parts: [{ type: 'cut-off', reason, ...(died && { died }) }]
     }
     const reply = state.messages.findIndex((m) => m.id === replyId)
     state.messages.splice(reply === -1 ? state.messages.length : reply + 1, 0, marker)
     if (convId === keyFor(_currentConvId.value)) notifyScroll()
     c.persistAfter(convId, marker, replyId).catch(reportPersistFailure('cut-off marker'))
+    return marker.id
   }
 
   function isStreamTerminal(terminalId: string): boolean {
@@ -459,6 +462,26 @@ export function createStreamIngest(c: StreamIngestContext) {
   }
 
   /**
+   * Keeps where the reply ends in the agent's own session, so a later Retry can go back to it. A
+   * stopped reply is saved before its turn ends, so it gets this in a write of its own.
+   */
+  function noteSessionEntry(terminalId: string, end: SessionEntryRef | undefined): void {
+    if (!end) return
+    const open = findStreamingMessage(terminalId)?.msg
+    if (open) {
+      open.rewindPoint = { ...toRaw(open.rewindPoint), end }
+      return
+    }
+    const convId = ownerKeyOf(terminalId)
+    const state = convId ? convStates.get(convId) : undefined
+    const stopped = state?.messages.findLast((m) => m.role !== 'system')
+    if (!convId || stopped?.role !== 'agent' || stopped.terminalId !== terminalId) return
+    const point = { ...toRaw(stopped.rewindPoint), end }
+    stopped.rewindPoint = point
+    c.persistRewindPoint(convId, stopped.id, point).catch(reportPersistFailure('rewind point'))
+  }
+
+  /**
    * Record that the given terminal's turn is parked on background tasks. Called
    * on `turn:waiting` after the streaming bubble is closed; surfaces the
    * "waiting on N tasks" chip until the CLI auto-resumes (next turn) or the
@@ -725,6 +748,27 @@ export function createStreamIngest(c: StreamIngestContext) {
     if (key) setAgentCommands(key, commands ?? [])
   }
 
+  /**
+   * What the agent sent for a retry it has not accepted yet, by chat. Handled at once, these events
+   * would save the new session over the old one, or close the chat's last turn with an error.
+   */
+  const heldEvents = new Map<string, StreamEvent[]>()
+
+  function holdEvents(convId: string): void {
+    heldEvents.set(convId, [])
+  }
+  function heldEventsFor(convId: string): readonly StreamEvent[] {
+    return heldEvents.get(convId) ?? []
+  }
+  function isHoldingEvents(convId: string): boolean {
+    return heldEvents.has(convId)
+  }
+  function releaseEvents(convId: string, deliver: boolean): void {
+    const held = heldEventsFor(convId)
+    heldEvents.delete(convId)
+    if (deliver) for (const event of held) ingestStreamEvent(event)
+  }
+
   function setTurnRunning(terminalId: string, running: boolean): void {
     if (!isStreamTerminal(terminalId)) return
     // What arrived before the end belongs to the turn, open reply or not.
@@ -759,13 +803,9 @@ export function createStreamIngest(c: StreamIngestContext) {
       if (closedSpaceConvIds.has(convId)) return
     }
 
-    // During history replay, suppress content events so replayed turns don't appear in the chat
-    // UI. Lifecycle events still flow through for session-ID capture and turn-completion
-    // detection.
-    if (isReplayTerminal(terminalId)) {
-      if (event.type === 'agent:started' || event.type === 'turn:start') {
-        if (event.sessionId) c.setClaudeSessionId(event.sessionId, terminalId)
-      }
+    const held = heldEvents.get(ownerKeyOf(terminalId) ?? '')
+    if (held) {
+      held.push(event)
       return
     }
 
@@ -962,8 +1002,10 @@ export function createStreamIngest(c: StreamIngestContext) {
           })
         }
         const owner = ownerKeyOf(terminalId)
-        if (owner) notifyChatEvent(owner, { type: 'turnError', message: event.message })
-        completeAgentMessage(terminalId, true, 'error')
+        const died = event.errorCode === 'process-died'
+        setTurnRunning(terminalId, false)
+        const left = completeAgentMessage(terminalId, true, 'error', undefined, died)
+        if (owner && !left) notifyChatEvent(owner, { type: 'turnError', message: event.message })
         break
       }
       case 'agent:warning':
@@ -971,6 +1013,7 @@ export function createStreamIngest(c: StreamIngestContext) {
         appendPart(terminalId, { type: 'error', text: event.message })
         break
       case 'turn:end':
+        noteSessionEntry(terminalId, event.sessionEntry)
         useUsageStore().settleCompaction(ownerKeyOf(terminalId))
         setTurnRunning(terminalId, false)
         if (leavesReplyOpen(event)) break
@@ -978,6 +1021,7 @@ export function createStreamIngest(c: StreamIngestContext) {
         completeAgentMessage(terminalId, false)
         break
       case 'turn:waiting':
+        noteSessionEntry(terminalId, event.sessionEntry)
         setTurnRunning(terminalId, false)
         if (leavesReplyOpen(event)) break
         completeAgentMessage(terminalId, false)
@@ -1388,16 +1432,17 @@ export function createStreamIngest(c: StreamIngestContext) {
   }
 
   /**
-   * Marks the streaming message for a terminal complete. `sessionEnd` is true when the whole
-   * stream session is over (agent:complete, agent:error, process exit), false for a turn:end where
-   * the process stays alive. Defaults to true for one-shot terminals.
+   * Marks a terminal's streaming message complete. `sessionEnd`: the whole session is over, as for
+   * one-shot terminals, not just a turn. Returns true when no notification is due yet: Kleron may
+   * continue the cut-off turn, and `useAutoContinue` reports how that goes.
    */
   function completeAgentMessage(
     terminalId: string,
     sessionEnd = true,
     endReason?: SessionEndReason,
-    planDecision?: 'approved' | 'rejected'
-  ): void {
+    planDecision?: 'approved' | 'rejected',
+    died = false
+  ): boolean {
     // Drain any parts still buffered for this terminal so the finalized bubble
     // includes them (and, on a permission split, the fresh bubble doesn't
     // inherit the previous turn's tail). No-op when nothing is buffered.
@@ -1549,13 +1594,18 @@ export function createStreamIngest(c: StreamIngestContext) {
     const ownerState = ownerKey ? convStates.get(ownerKey) : undefined
     if (!found && ownerState) ownerState.acceptedTurn = null
 
+    let marked: AppEventMap['chat:turn-cut-off'] | undefined
+    let leftToKleron = false
     // A turn parked on background work was going to carry on, so losing the session cuts it off too.
     const parked = !!ownerState?.backgroundWaitTasks.length
     const lostWork = parked || (!!found && (hasOutput || cutOff !== 'error-reap'))
     if (cutOff && ownerKey && ownerState && ownerKey !== DRAFT_KEY && !isCommand && lostWork) {
-      markCutOff(ownerKey, ownerState, cutOff, found?.msg.id)
+      const ending: CutOff = { reason: cutOff, ...(died && { died }) }
+      const markerId = markCutOff(ownerKey, ownerState, ending, found?.msg.id)
+      marked = { convId: ownerKey, markerId, cutOff: ending }
+      leftToKleron = !refusesCutOff(ending) && autoContinueFor(ownerKey)
       // An error has raised its own notification.
-      if (!cutOffByUser(cutOff) && cutOff !== 'error-reap') {
+      if (!cutOffByUser(cutOff) && cutOff !== 'error-reap' && !leftToKleron) {
         notifyChatEvent(ownerKey, { type: 'turnError', message: cutOffText(cutOff) })
       }
     }
@@ -1597,6 +1647,9 @@ export function createStreamIngest(c: StreamIngestContext) {
         useUsageStore().endSessionTimer(terminalId)
       }
     }
+    // Last, when the chat reads as idle.
+    if (marked) emitAppEvent('chat:turn-cut-off', marked)
+    return leftToKleron
   }
 
   return {
@@ -1612,6 +1665,10 @@ export function createStreamIngest(c: StreamIngestContext) {
     startAgentMessage,
     markCommandBubble,
     ingestAgentCommands,
+    holdEvents,
+    heldEventsFor,
+    isHoldingEvents,
+    releaseEvents,
     ingestStreamEvent,
     editCompactionSummary,
     replayActiveTurn,

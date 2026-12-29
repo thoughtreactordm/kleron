@@ -9,6 +9,7 @@ import {
   KleronMcpInteractionBroker,
   kleronMcpInteractionBroker
 } from '../services/KleronMcpInteractionBroker'
+import { stopDelegatesFor } from '../services/sessionStop'
 import { handleIpc } from './typedIpc'
 import { httpAgenticSession } from '../adapters/http-agentic/session'
 
@@ -24,8 +25,14 @@ export function registerClaudeStreamHandlers(): void {
 
   handleIpc(
     'claudeStream:sendUser',
-    (_event, conversationId: string, text: string, images?: AgentImageBlock[]) => {
-      return agentSessionService.sendUser(conversationId, text, images)
+    (
+      _event,
+      conversationId: string,
+      text: string,
+      images?: AgentImageBlock[],
+      messageId?: string
+    ) => {
+      return agentSessionService.sendUser(conversationId, text, images, messageId)
     }
   )
 
@@ -75,6 +82,13 @@ export function registerClaudeStreamHandlers(): void {
   handleIpc('claudeStream:end', (_event, conversationId: string, reason: SessionStopReason) => {
     agentSessionService.stop(conversationId, reason)
   })
+
+  handleIpc(
+    'claudeStream:settleDelegates',
+    (_event, conversationId: string, reason: SessionStopReason) => {
+      stopDelegatesFor(conversationId, reason)
+    }
+  )
 
   // The user asked for exactly this, so it ignores `agents.delegator.onStop`.
   handleIpc('claudeStream:stopDelegates', (_event, conversationId: string) => {

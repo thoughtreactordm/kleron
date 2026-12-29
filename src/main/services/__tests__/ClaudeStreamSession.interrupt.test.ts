@@ -569,6 +569,22 @@ describe('ClaudeStreamSession process death', () => {
     )
   })
 
+  it.each<[string, number | null, NodeJS.Signals | null, string, boolean]>([
+    ['a crash', null, 'SIGSEGV', '', true],
+    ['a process ended in Task Manager', 1, null, '', true],
+    ['an error of its own', 1, null, 'Claude usage limit reached', false],
+    ['a kill that may be the system out of memory', null, 'SIGKILL', '', false]
+  ])('tells a crash from the rest: %s', (_name, code, signal, stderr, died) => {
+    service.sendUser(CONV, 'hello')
+    emit(INIT)
+    emit(assistantText('working'))
+    if (stderr) proc().stderr.emit('data', Buffer.from(stderr))
+    proc().emit('exit', code, signal)
+    proc().emit('close')
+    const error = parserEvents().find((e) => e.type === 'agent:error')
+    expect(error?.errorCode).toBe(died ? 'process-died' : undefined)
+  })
+
   it('reports a session parked on a background task whose CLI died as an error', () => {
     service.sendUser(CONV, 'sleep in the background')
     emit(INIT)

@@ -175,6 +175,8 @@ export function toRuntimeMessage(p: PersistedChatMessage): ChatMessage {
     agentIcon: p.agentIcon ?? undefined,
     brand: p.agentBrand && isAgentBrand(p.agentBrand) ? p.agentBrand : undefined,
     model: p.agentModel ?? undefined,
+    rewindPoint: p.rewindPoint,
+    answers: p.answers,
     parts: p.parts.length ? p.parts : undefined
   }
 }

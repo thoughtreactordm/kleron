@@ -38,6 +38,8 @@ export interface AgentContainmentRequest {
 
 export interface AgentOomResult {
   oomKilled: boolean
+  /** Systemd's `Result` for the scope; absent when it could not be read. */
+  unitResult?: string
   /** Peak memory usage in bytes reported by systemd (`MemoryPeak`), when available. */
   memoryPeakBytes?: number
   memoryLimitBytes: number
@@ -287,6 +289,7 @@ export function createAgentContainment(deps: AgentContainmentDeps): AgentContain
         if (exit && exit.code === 0 && !exit.signal) {
           return {
             oomKilled: false,
+            unitResult: 'success',
             memoryLimitBytes,
             unitName
           }
@@ -302,7 +305,8 @@ export function createAgentContainment(deps: AgentContainmentDeps): AgentContain
           props = await deps.queryUnit(unitName)
         }
 
-        const oomKilled = props?.Result === 'oom-kill'
+        const unitResult = props?.Result
+        const oomKilled = unitResult === 'oom-kill'
         const memoryPeakBytes = parseMemoryPeakBytes(props?.MemoryPeak)
 
         if (oomKilled || props?.ActiveState === 'failed') {
@@ -311,6 +315,7 @@ export function createAgentContainment(deps: AgentContainmentDeps): AgentContain
 
         return {
           oomKilled,
+          ...(unitResult !== undefined && { unitResult }),
           ...(memoryPeakBytes !== undefined && { memoryPeakBytes }),
           memoryLimitBytes,
           unitName

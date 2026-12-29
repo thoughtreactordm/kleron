@@ -11,6 +11,7 @@ import type {
   CreateChatGroupInput,
   CreateConversationInput,
   CreateMessageInput,
+  KeptAnswer,
   PersistedChatMessage,
   UpdateChatGroupInput,
   UpdateConversationInput,
@@ -24,7 +25,9 @@ import type {
   ActiveTurnSnapshot,
   AgentCostData,
   HandoffData,
-  StreamEvent
+  StreamEvent,
+  RewindPoint,
+  RewindTarget
 } from '@shared/streamEvents'
 
 export const chatApi = {
@@ -74,6 +77,21 @@ export const chatApi = {
   },
   chatDeleteMessage: (conversationId: string, messageId: string) =>
     invokeIpc('chat:deleteMessage', { conversationId, messageId }),
+  chatSetRewindPoint: (conversationId: string, messageId: string, point: RewindPoint) =>
+    invokeIpc('chat:setRewindPoint', { conversationId, messageId, point }),
+  chatDeleteMessages: (
+    conversationId: string,
+    messageIds: string[],
+    sessionIds?: Record<string, string>,
+    keep?: KeptAnswer
+  ) => invokeIpc('chat:deleteMessages', { conversationId, messageIds, sessionIds, keep }),
+  chatShowAnswer: (payload: {
+    conversationId: string
+    questionId: string
+    version: number
+    messageIds: string[]
+    keep?: KeptAnswer
+  }) => invokeIpc('chat:showAnswer', payload),
   chatSearchMessages: (query: string, scope?: ChatScope) =>
     invokeIpc('chat:searchMessages', query, scope),
   chatPruneConversations: (maxCount: number, scope?: ChatScope) =>
@@ -112,14 +130,20 @@ export const chatApi = {
     resumeSessionId?: string
     /** With `resumeSessionId`: fork that session rather than continue it (Claude, Kiro). */
     forkSession?: boolean
+    rewind?: RewindTarget
     brand?: AgentBrand
     agentLabel?: string
     fafo?: boolean
     placement?: ChatPlacementReason
     movedFrom?: string
+    retryOfMessageId?: string
   }) => invokeIpc('claudeStream:start', opts),
-  claudeStreamSendUser: (conversationId: string, text: string, images?: AgentImageBlock[]) =>
-    invokeIpc('claudeStream:sendUser', conversationId, text, images),
+  claudeStreamSendUser: (
+    conversationId: string,
+    text: string,
+    images?: AgentImageBlock[],
+    messageId?: string
+  ) => invokeIpc('claudeStream:sendUser', conversationId, text, images, messageId),
   claudeStreamInterrupt: (conversationId: string, opts?: { endCommands?: boolean }) =>
     invokeIpc('claudeStream:interrupt', conversationId, opts),
   claudeStreamSetPermissionMode: (
@@ -130,6 +154,8 @@ export const chatApi = {
     invokeIpc('claudeStream:respondToPermission', conversationId, decision),
   claudeStreamEnd: (conversationId: string, reason: SessionStopReason) =>
     invokeIpc('claudeStream:end', conversationId, reason),
+  claudeStreamSettleDelegates: (conversationId: string, reason: SessionStopReason) =>
+    invokeIpc('claudeStream:settleDelegates', conversationId, reason),
   claudeStreamStopDelegates: (conversationId: string) =>
     invokeIpc('claudeStream:stopDelegates', conversationId),
   claudeStreamStopDelegate: (conversationId: string, jobId: string) =>
