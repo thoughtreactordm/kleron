@@ -109,22 +109,11 @@ export function detectPendingHandoff(input: DetectPendingHandoffInput): PendingH
 
   const lastBrand = lastAgentMsg.brand
   const targetBrand = input.selectedAgent.brand
-  const lastModel = lastAgentMsg.model?.trim() || undefined
-  const targetModel = input.selectedAgent.model?.trim() || undefined
   const fromLabel =
     lastAgentMsg.agentLabel?.trim() || (lastBrand ? agentBrandLabel(lastBrand) : 'previous agent')
   const toLabel = input.selectedAgent.label
 
-  let differs = false
-  if (lastBrand && targetBrand && lastBrand !== targetBrand) {
-    differs = true
-  } else if (lastModel && targetModel && lastModel !== targetModel) {
-    differs = true
-  } else if ((!lastModel || !targetModel) && lastAgentMsg.agentLabel?.trim()) {
-    differs = lastAgentMsg.agentLabel.trim() !== toLabel
-  }
-
-  if (!differs) return null
+  if (!isAgentSwitchFrom(lastAgentMsg, input.selectedAgent)) return null
 
   const sameBrand = Boolean(lastBrand && targetBrand && lastBrand === targetBrand)
   const sessionIds = input.sessionIds ?? {}
@@ -181,6 +170,17 @@ export function lastPriorAgentMessage(messages: readonly ChatMessage[]): ChatMes
   return undefined
 }
 
+/**
+ * The picker can hold a bare alias (`haiku`) while a reply carries the id the CLI resolved it to
+ * (`claude-haiku-5-5`, sometimes with a release date).
+ */
+function isSameModel(a: string, b: string): boolean {
+  const [x, y] = [a, b].map((id) => id.replace(/-\d{8}$/, ''))
+  const resolves = (alias: string, id: string): boolean =>
+    /^(opus|sonnet|haiku|fable)$/.test(alias) && id.startsWith(`claude-${alias}-`)
+  return x === y || resolves(x, y) || resolves(y, x)
+}
+
 /** Whether `target` differs in brand, model, or label from the previous agent message. */
 export function isAgentSwitchFrom(
   prevAgent: ChatMessage | undefined,
@@ -192,7 +192,7 @@ export function isAgentSwitchFrom(
   const lastModel = prevAgent.model?.trim() || undefined
   const targetModel = target.model?.trim() || undefined
   if (lastBrand && targetBrand && lastBrand !== targetBrand) return true
-  if (lastModel && targetModel && lastModel !== targetModel) return true
+  if (lastModel && targetModel && !isSameModel(lastModel, targetModel)) return true
   if ((!lastModel || !targetModel) && prevAgent.agentLabel?.trim()) {
     return prevAgent.agentLabel.trim() !== target.label
   }

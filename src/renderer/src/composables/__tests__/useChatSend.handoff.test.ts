@@ -550,6 +550,25 @@ describe('useChatSend: mid-chat handoff pipeline (WS73-3)', () => {
     expect(findDividers(chat.getMessagesFor(CONV))).toHaveLength(0)
   })
 
+  it('keeps the history of a Haiku chat that lost its session when handoffs are off', async () => {
+    const haiku = { ...CLAUDE_OPUS, id: 'claude-haiku', label: 'Haiku', model: 'haiku' }
+    chat.addMessageTo(CONV, userMsg('u0', 'Haiku question'))
+    chat.addMessageTo(CONV, {
+      ...agentMsg('a0', 'Haiku answer', haiku),
+      agentLabel: 'Haiku 5.5',
+      model: 'claude-haiku-5-5'
+    })
+    vi.spyOn(settings, 'get').mockImplementation(((key: string) =>
+      key === 'chat.handoff.enabled' ? false : undefined) as typeof settings.get)
+
+    selected = haiku
+    await useChatSend().sendMessage(CONV, queued('u1', 'Carry on'))
+
+    const sentPrompt = (h.api.claudeStreamSendUser as Mock).mock.calls[0][1] as string
+    expect(sentPrompt).toContain('Haiku answer')
+    expect(findDividers(chat.getMessagesFor(CONV))).toHaveLength(0)
+  })
+
   it('surfaces degraded handoff summary via non-blocking notifyError with Retry and Open settings actions', async () => {
     chat.addMessageTo(CONV, userMsg('u0', 'Long discussion'))
     chat.addMessageTo(CONV, agentMsg('a0', 'Detailed answer', CLAUDE_OPUS))

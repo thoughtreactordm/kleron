@@ -264,6 +264,7 @@
               :parts="seg.parts"
               :await-results="seg.awaitResults"
               :streaming="streaming"
+              :running-thought="idx === segments.length - 1 ? runningThought : null"
             />
           </template>
           <template v-else>
@@ -271,6 +272,7 @@
               v-for="(rp, rIdx) in seg.parts"
               :key="rIdx"
               :part="rp"
+              :thought-running="rp === runningThought"
             />
           </template>
         </div>
@@ -300,7 +302,8 @@ import type {
   ChoicePart,
   BinaryChoicePart,
   PlanPart,
-  RoundInnerPart
+  RoundInnerPart,
+  ThinkingPart
 } from '@renderer/composables/useMessageSegments'
 
 const props = defineProps<{
@@ -309,6 +312,7 @@ const props = defineProps<{
   isRoundCollapsed: boolean
   /** Whether the parent message is still streaming (controls round rendering). */
   streaming: boolean
+  runningThought: ThinkingPart | null
   roundSummary: (parts: RoundInnerPart[]) => string
   /** Delegated click handler for `.chat-markdown` wrappers (file refs etc.). */
   onMarkdownClick: (event: MouseEvent) => void

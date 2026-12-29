@@ -102,6 +102,7 @@
                 :rendered-text-chunks="renderedTextChunks"
                 :is-round-collapsed="isRoundCollapsed"
                 :streaming="msg.streaming === true"
+                :running-thought="runningThought"
                 :round-summary="roundSummary"
                 :on-markdown-click="onMarkdownClick"
                 @select-choice="(part, key) => emit('selectChoice', part, key)"
@@ -390,6 +391,7 @@ const {
   showParts,
   fallbackContentHtml,
   isRoundCollapsed,
+  runningThought,
   roundSummary
 } = useMessageSegments(toRef(props, 'msg'))
 

@@ -1,16 +1,8 @@
 <template>
-  <UChatReasoning
+  <ThoughtRow
     v-if="group.kind === 'thinking'"
-    class="chat-entrance"
-    :text="group.part.text"
-    :streaming="streaming"
-    icon="i-tabler-brain"
-    :ui="{
-      trigger: 'group flex w-full items-center gap-1.5 text-muted text-sm min-w-0',
-      leading: 'inline-flex size-4 shrink-0 items-center justify-center',
-      leadingIcon: 'block size-3.5',
-      label: 'truncate leading-none'
-    }"
+    :parts="group.parts"
+    :running="thoughtRunning"
   />
 
   <template v-else-if="group.kind === 'tool-card' && subagentCards.length > 0">
@@ -38,7 +30,6 @@
     class="chat-entrance"
     :tool-use="group.toolUse"
     :result="group.result"
-    :thinking="group.thinking"
     :streaming="streaming"
     :keep-expanded="keepExpanded"
   />
@@ -79,6 +70,7 @@ import { parseToolResult } from '@renderer/utils/toolResultBlocks'
 import { extractExitCode, formatToolResultHeader } from '@renderer/utils/toolResultAttribution'
 import ChatChecksCard from './ChatChecksCard.vue'
 import ChatToolCard from './ChatToolCard.vue'
+import ThoughtRow from './ThoughtRow.vue'
 import ToolResultBody from './ToolResultBody.vue'
 import ChatSubagentCard from './ChatSubagentCard.vue'
 import { checkToolKind, parseCheckToolCall, type ParsedCheckToolCall } from './checkToolCard'
@@ -86,6 +78,7 @@ import { checkToolKind, parseCheckToolCall, type ParsedCheckToolCall } from './c
 const props = defineProps<{
   group: RoundGroup
   streaming: boolean
+  thoughtRunning?: boolean
   /** When true, tool-card bodies stay open after the turn finishes (spacious). */
   keepExpanded?: boolean
 }>()

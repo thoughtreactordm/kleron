@@ -2,7 +2,7 @@
   <div
     ref="rootRef"
     class="chat-card group/card"
-    :class="{ 'chat-card--error': result?.isError }"
+    :class="{ 'chat-card--error': result?.isError, '@container': cardSpec }"
     :style="{ '--tool-hue': hue }"
   >
     <div
@@ -10,6 +10,7 @@
       :class="{ 'chat-card-header--clickable': hasBody }"
       :role="hasBody ? 'button' : undefined"
       :tabindex="hasBody ? 0 : undefined"
+      :aria-expanded="cardSpec ? cardOpen : undefined"
       @click="toggleExpanded"
       @keydown.enter.prevent="toggleExpanded"
       @keydown.space.prevent="toggleExpanded"
@@ -27,12 +28,26 @@
             :class="{ 'motion-safe:animate-pulse': running }"
           />
         </span>
+        <span
+          v-if="cardSpec"
+          class="min-w-0 flex-1 text-sm text-default"
+          :class="cardOpen ? 'break-words' : 'truncate'"
+        >
+          <span
+            v-if="cardAction"
+            class="me-2 text-muted"
+            >{{ cardAction }}</span><span :class="{ 'text-dimmed line-through': cardDeleted }">{{
+            cardTitle
+          }}</span>
+        </span>
         <!-- Without a body the summary itself opens the file, so it takes focus and
              Enter/Space; with one, the header row is the control. -->
         <span
+          v-else
           class="text-muted truncate"
           :class="[
             isShellCommand ? 'font-mono text-xs' : 'text-sm',
+            { 'shrink-0': cardFailure?.title },
             { 'cursor-pointer hover:text-default transition-colors': opensFile }
           ]"
           :title="displaySummaryTitle"
@@ -45,6 +60,19 @@
           {{ displaySummary }}
         </span>
         <span
+          v-if="cardFailure?.title"
+          class="min-w-0 truncate text-sm text-default"
+        >
+          {{ cardFailure.title }}
+        </span>
+        <span
+          v-if="cardFailure && !expanded"
+          class="min-w-0 truncate text-xs text-error"
+          :title="cardFailure.reason"
+        >
+          {{ cardFailure.reason }}
+        </span>
+        <span
           v-if="toolUse.count && toolUse.count > 1"
           class="shrink-0 text-xs tabular-nums text-dimmed"
         >
@@ -52,6 +80,7 @@
         </span>
         <!-- Result facts sit right-justified; takes no room once the row overflows. -->
         <span
+          v-if="!cardSpec"
           class="-ms-2 flex-1"
           aria-hidden="true"
         />
@@ -109,8 +138,35 @@
         v-if="hasTrailing"
         class="flex items-center gap-1.5 shrink-0"
       >
+        <template v-if="cardSpec && !cardOpen">
+          <!-- Plain text: a button here would catch clicks meant to open the row. -->
+          <span
+            v-if="cardFailedChecks"
+            class="inline-flex shrink-0 items-center gap-1 px-1 text-xs text-error"
+          >
+            <UIcon
+              name="i-tabler-circle-x"
+              class="size-3.5 shrink-0"
+            />
+            {{ cardFailedChecks }} failed
+          </span>
+          <KleronCardColumns
+            v-if="!cardDeleted"
+            :columns="cardColumns"
+            compact
+            class="px-1 text-xs text-muted"
+          />
+        </template>
+        <UBadge
+          v-if="cardSpec && cardDeleted"
+          label="Deleted"
+          size="sm"
+          variant="subtle"
+          color="neutral"
+          class="shrink-0"
+        />
         <button
-          v-if="cardId"
+          v-else-if="cardId && !cardDeleted && (bodyOpen || !(cardSpec || cardFailure))"
           class="inline-flex items-center gap-1 text-xs text-secondary hover:text-highlighted transition-colors px-1"
           v-bind="auxOpenListeners(() => layoutStore.openKanbanCardPanel(cardId!))"
           @click.stop="openCard(cardId)"
@@ -166,7 +222,7 @@
         />
         <!-- Hover-only action collapses to 0px at rest so it never steals width from the title. -->
         <span
-          v-if="spinOffAvailable"
+          v-if="spinOffShown"
           class="inline-flex h-5 w-0 shrink-0 items-center overflow-hidden opacity-0 transition-[width,opacity] group-hover/card:w-5 group-hover/card:overflow-visible group-hover/card:opacity-100 focus-within:w-5 focus-within:overflow-visible focus-within:opacity-100"
         >
           <IconButton
@@ -184,7 +240,7 @@
           class="size-3 shrink-0 text-muted opacity-50"
         />
         <UButton
-          v-if="hasBody && widget"
+          v-if="hasBody && widget && !cardSpec"
           label="Raw"
           icon="i-tabler-braces"
           size="xs"
@@ -195,10 +251,10 @@
         />
         <IconButton
           v-else-if="hasBody"
-          :label="expanded ? 'Collapse result' : 'Expand result'"
+          :label="bodyOpen ? 'Collapse result' : 'Expand result'"
           :tooltip="false"
-          :aria-expanded="expanded"
-          :icon="expanded ? 'i-tabler-chevron-up' : 'i-tabler-chevron-down'"
+          :aria-expanded="bodyOpen"
+          :icon="bodyOpen ? 'i-tabler-chevron-up' : 'i-tabler-chevron-down'"
           size="xs"
           variant="ghost"
           color="neutral"
@@ -207,35 +263,31 @@
       </div>
     </div>
 
-    <!-- Rich result: stays visible when collapsed; the body is then the raw result. -->
+    <!-- Rich result: stays visible when collapsed, except on a card row. The body is then the
+         raw result. -->
     <div
-      v-if="widget"
-      class="border-t border-muted p-1.5"
+      v-if="widget && (!cardSpec || cardOpen)"
+      class="flex items-end gap-2 border-t border-muted p-1.5"
     >
-      <KleronToolWidget :spec="widget" />
+      <div class="min-w-0 flex-1">
+        <KleronToolWidget :spec="widget" />
+      </div>
+      <UButton
+        v-if="cardSpec"
+        label="Raw"
+        icon="i-tabler-braces"
+        size="xs"
+        :variant="expanded ? 'soft' : 'ghost'"
+        color="neutral"
+        :aria-pressed="expanded"
+        @click="toggleRaw"
+      />
     </div>
 
     <div
-      v-if="hasBody && expanded"
+      v-if="hasBody && expanded && (!cardSpec || cardOpen)"
       class="chat-card-body"
     >
-      <div
-        v-for="(t, i) in thinking"
-        :key="'t-' + i"
-        class="chat-card-section"
-      >
-        <div class="chat-card-section-label">
-          <span
-            class="chat-card-section-icon"
-            aria-hidden="true"
-          >
-            <UIcon name="i-tabler-brain" />
-          </span>
-          <span class="chat-card-section-text">Thinking</span>
-        </div>
-        <pre class="chat-card-pre">{{ t.text }}</pre>
-      </div>
-
       <div
         v-if="result?.content"
         class="chat-card-section"
@@ -303,15 +355,15 @@ import { useSharedNow } from '@renderer/composables/useSubagentStatus'
 import ToolResultBody from './ToolResultBody.vue'
 import { auxOpenListeners } from '@renderer/utils/auxOpen'
 import KleronToolWidget from './kleron/KleronToolWidget.vue'
+import KleronCardColumns from './kleron/KleronCardColumns.vue'
+import { useKleronCard } from '@renderer/composables/useKleronCard'
 
 type ToolUsePart = Extract<ChatMessagePart, { type: 'tool-use' }> & { count?: number }
 type ToolResultPart = Extract<ChatMessagePart, { type: 'tool-result' }>
-type ThinkingPart = Extract<ChatMessagePart, { type: 'thinking' }>
 
 const props = defineProps<{
   toolUse: ToolUsePart
   result?: ToolResultPart
-  thinking?: ThinkingPart[]
   /** Prefer expanded while the parent message is still streaming and no result yet. */
   streaming?: boolean
   /** Keep the body open after the turn finishes (spacious density). */
@@ -329,8 +381,6 @@ const chatStore = useChatStore()
 const autoExpandMode = computed(
   () => (settingsStore.get('chat.tools.autoExpandMode') as ChatToolAutoExpandMode) ?? 'active-only'
 )
-
-const thinking = computed(() => props.thinking ?? [])
 
 const category = computed(() => toolCategory(props.toolUse.toolName))
 
@@ -370,7 +420,7 @@ const isPendingBackground = computed(() => isBackgroundPendingResult(props.resul
 const resultExitCode = computed(() => extractExitCode(props.result))
 
 const facts = computed(() => {
-  if (isPendingBackground.value) return []
+  if (isPendingBackground.value || cardSpec.value) return []
   const all = toolFacts(props.toolUse, props.result, chatStore.modelLabel)
   return [...all.filter((f) => f.kind === 'text'), ...all.filter((f) => f.kind === 'badge')]
 })
@@ -390,6 +440,9 @@ const spinOffAvailable = computed(
     props.result.content.trim() !== ''
 )
 
+/** A closed card row has no hidden buttons: they would catch clicks meant to open it. */
+const spinOffShown = computed(() => spinOffAvailable.value && (!cardSpec.value || cardOpen.value))
+
 /** Spin off a side chat seeded with this call and its result (or error). */
 function spinOffResult(): void {
   const result = props.result
@@ -408,7 +461,7 @@ const isDelegateAwait = computed(() => kleronOp(props.toolUse.toolName) === 'del
 
 /** Muted duration outside the status badge; sub-second runs stay quiet (no `0:00` noise). */
 const durationLabel = computed<string | null>(() => {
-  if (running.value || !props.result || isPendingBackground.value) return null
+  if (cardSpec.value || running.value || !props.result || isPendingBackground.value) return null
   // `delegate_await` already carries the delegate's own duration in `facts`.
   if (isDelegateAwait.value && facts.value.length > 0) return null
   const ms = props.result.durationMs
@@ -444,6 +497,7 @@ const statusBadge = computed<{
 /** Quiet unboxed check for completed shell, background, and delegate-await calls. */
 const showSuccessIcon = computed(
   () =>
+    !cardSpec.value &&
     !running.value &&
     !!props.result &&
     !isPendingBackground.value &&
@@ -488,9 +542,30 @@ const widget = computed(() =>
       )
     : null
 )
-const hasBody = computed(
-  () => thinking.value.length > 0 || !!(props.result?.content && props.result.content.length > 0)
+const cardSpec = computed(() => (widget.value?.kind === 'card' ? widget.value : null))
+const cardId = computed(
+  () => cardSpec.value?.taskId ?? toolCardId(props.toolUse.toolName, props.toolUse.toolInput)
 )
+const {
+  live: liveCard,
+  title: cardTitle,
+  deleted: cardDeleted,
+  columns: cardColumns,
+  failedChecks: cardFailedChecks
+} = useKleronCard(
+  () => cardSpec.value ?? (cardId.value ? { kind: 'card', taskId: cardId.value } : null)
+)
+const cardFailure = computed(() => {
+  const { result, toolUse } = props
+  if (!result?.isError || !kleronOp(toolUse.toolName)?.startsWith('kanban_')) return null
+  return { title: liveCard.value?.title, reason: result.content.trim().split('\n', 1)[0] }
+})
+/** What was done to the card. A move needs no words, since its columns show it. */
+const cardAction = computed(() =>
+  cardSpec.value?.from ? '' : props.toolUse.summary.split(':')[0].trim()
+)
+
+const hasBody = computed(() => !!props.result?.content)
 const opensFile = computed(() => !!props.toolUse.filePath && !hasBody.value)
 
 /**
@@ -547,6 +622,13 @@ watch(
   { immediate: true }
 )
 
+/** A card row's own open state; `expanded` is then only its raw result. */
+const cardToggled = ref<boolean | null>(null)
+const cardOpen = computed(
+  () => cardToggled.value ?? (!!props.keepExpanded || autoExpandMode.value === 'always')
+)
+const bodyOpen = computed(() => (cardSpec.value ? cardOpen.value : expanded.value))
+
 const rootRef = ref<HTMLElement | null>(null)
 
 /**
@@ -556,24 +638,31 @@ const rootRef = ref<HTMLElement | null>(null)
  */
 function toggleExpanded(): void {
   if (!hasBody.value) return
-  expanded.value = !expanded.value
-  userManualState.value = expanded.value ? 'expanded' : 'collapsed'
-  if (expanded.value) {
-    nextTick(() => rootRef.value?.scrollIntoView({ block: 'nearest' }))
-  }
+  if (!cardSpec.value) return toggleRaw()
+  cardToggled.value = !cardOpen.value
+  if (cardOpen.value) scrollIntoReach()
 }
 
-const cardId = computed(() => toolCardId(props.toolUse.toolName, props.toolUse.toolInput))
+function toggleRaw(): void {
+  expanded.value = !expanded.value
+  userManualState.value = expanded.value ? 'expanded' : 'collapsed'
+  if (expanded.value) scrollIntoReach()
+}
+
+function scrollIntoReach(): void {
+  void nextTick(() => rootRef.value?.scrollIntoView({ block: 'nearest' }))
+}
+
 const docRef = computed(() => toolDocRef(props.toolUse.toolName, props.toolUse.toolInput))
 const hasTrailing = computed(
   () =>
-    !!cardId.value ||
+    (!!cardId.value && !cardDeleted.value) ||
     (!!docRef.value && widget.value?.kind !== 'doc') ||
     !!durationLabel.value ||
     running.value ||
     !!statusBadge.value ||
     showSuccessIcon.value ||
-    spinOffAvailable.value ||
+    spinOffShown.value ||
     (!!props.toolUse.filePath && !hasBody.value) ||
     hasBody.value
 )

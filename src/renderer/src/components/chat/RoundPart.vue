@@ -1,4 +1,10 @@
 <template>
+  <ThoughtRow
+    v-if="part.type === 'thinking'"
+    :parts="[part]"
+    :running="thoughtRunning"
+  />
+
   <div
     v-if="part.type === 'tool-use'"
     class="chat-entrance chat-density-tool flex items-center gap-2 text-sm text-muted"
@@ -80,6 +86,7 @@ import { useLayoutStore } from '@renderer/stores/layout'
 import { toolIcon, toolHue, toolCardId, toolDocRef } from '@renderer/utils/toolPartUi'
 import { parseToolResult } from '@renderer/utils/toolResultBlocks'
 import { extractExitCode, formatToolResultHeader } from '@renderer/utils/toolResultAttribution'
+import ThoughtRow from './ThoughtRow.vue'
 import ToolResultBody from './ToolResultBody.vue'
 import { auxOpenListeners } from '@renderer/utils/auxOpen'
 
@@ -90,6 +97,7 @@ type RoundInnerPart = Extract<
 
 defineProps<{
   part: RoundInnerPart
+  thoughtRunning?: boolean
 }>()
 
 const { openChatFile } = useFileOpen()

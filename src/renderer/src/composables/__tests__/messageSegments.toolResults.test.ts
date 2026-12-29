@@ -211,4 +211,32 @@ describe('useMessageSegments — parallel subagent spawns', () => {
     expect(round.kind === 'round' && round.parts).toHaveLength(1)
     expect(round.kind === 'round' && round.parts[0].count).toBe(2)
   })
+
+  it('keeps parallel calls apart once one has a result, so each result sits with its own call', () => {
+    const bash = (callId: string, summary: string): ChatMessagePart => ({
+      type: 'tool-use',
+      toolName: 'Bash',
+      callId,
+      summary
+    })
+    const { segments } = useMessageSegments(
+      ref(
+        message([
+          bash('b1', 'Shell: lint'),
+          bash('b2', 'Shell: build'),
+          { type: 'tool-result', callId: 'b1', content: 'lint ok' },
+          { type: 'tool-result', callId: 'b2', content: 'built' }
+        ])
+      )
+    )
+    const round = segments.value[0]
+    if (round.kind !== 'round') throw new Error('expected a round')
+    const rows = groupRoundParts(round.parts).map((g) =>
+      g.kind === 'tool-card' ? [g.toolUse.summary, g.result?.content] : [g.kind]
+    )
+    expect(rows).toEqual([
+      ['Shell: lint', 'lint ok'],
+      ['Shell: build', 'built']
+    ])
+  })
 })

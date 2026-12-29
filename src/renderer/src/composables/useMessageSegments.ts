@@ -108,6 +108,8 @@ export interface UseMessageSegmentsReturn {
   showParts: ComputedRef<boolean>
   fallbackContentHtml: ComputedRef<string>
   isRoundCollapsed: ComputedRef<boolean>
+  /** The thought being written now: the last part of a reply that is still streaming. */
+  runningThought: ComputedRef<ThinkingPart | null>
   roundSummary: (parts: RoundInnerPart[]) => string
 }
 
@@ -356,9 +358,12 @@ function shareRoundGroup(prev: RoundGroup, next: RoundGroup): RoundGroup {
     const same =
       p.toolUse === next.toolUse &&
       p.result === next.result &&
-      sameAwaitResult(p.awaitResult, next.awaitResult) &&
-      shareArray(p.thinking, next.thinking, (a, b) => (a === b ? a : b)) === p.thinking
+      sameAwaitResult(p.awaitResult, next.awaitResult)
     return same ? prev : next
+  }
+  if (next.kind === 'thinking') {
+    const p = prev as Extract<RoundGroup, { kind: 'thinking' }>
+    return shareArray(p.parts, next.parts, (a, b) => (a === b ? a : b)) === p.parts ? prev : next
   }
   return (prev as { part: unknown }).part === next.part ? prev : next
 }
@@ -641,9 +646,14 @@ export function buildSegments(
       // spawns: each parallel `Agent` call keeps its own card keyed by callId, because one
       // collapsed chip could only correlate the first child.
       const pairedResult = pairedByUseIndex.get(i)
+      // Parallel calls with results stay apart: a merged chip keeps one call's name beside
+      // another's result and leaves the second result without a row.
+      const hasResult = (callId?: string): boolean => !!callId && resultByCallId.has(callId)
       const sameTool =
         !pairedResult &&
         prev?.type === 'tool-use' &&
+        !hasResult(prev.callId) &&
+        !hasResult(part.callId) &&
         prev.toolName === part.toolName &&
         !prev.filePath &&
         !part.filePath &&
@@ -721,12 +731,18 @@ export function useMessageSegments(msg: Ref<ChatMessage>): UseMessageSegmentsRet
     return segments.value.some((s) => s.kind === 'text')
   })
 
+  const runningThought = computed(() => {
+    const last = msg.value.streaming ? msg.value.parts?.at(-1) : undefined
+    return last?.type === 'thinking' ? last : null
+  })
+
   return {
     segments,
     renderedTextChunks,
     showParts,
     fallbackContentHtml,
     isRoundCollapsed,
+    runningThought,
     roundSummary
   }
 }
@@ -760,12 +776,11 @@ export interface DelegateAwaitResult {
 
 /** A round part grouped for card-density rendering (default / spacious). */
 export type RoundGroup =
-  | { kind: 'thinking'; part: ThinkingPart }
+  | { kind: 'thinking'; parts: ThinkingPart[] }
   | {
       kind: 'tool-card'
       toolUse: ToolUsePart
       result?: ToolResultPart
-      thinking: ThinkingPart[]
       awaitResult?: DelegateAwaitResult
     }
   | { kind: 'tool-result'; part: ToolResultPart }
@@ -867,9 +882,9 @@ export function foldDelegateAwaits(groups: RoundGroup[]): RoundGroup[] {
 }
 
 /**
- * Pair each tool-use with its result (by callId, else next orphan result) and
- * attach any immediately preceding thinking blocks into the same card.
- * Orphan thinking / results pass through as standalone groups.
+ * Pair each tool-use with its result (by callId, else next orphan result).
+ * Unpaired results and thoughts get a row of their own, where they happened;
+ * thoughts that follow each other share one.
  */
 export function groupRoundParts(
   parts: RoundInnerPart[],
@@ -877,17 +892,13 @@ export function groupRoundParts(
 ): RoundGroup[] {
   const usedResults = new Set<number>()
   const groups: RoundGroup[] = []
-  let pendingThinking: ThinkingPart[] = []
-
-  const flushThinking = (): void => {
-    for (const t of pendingThinking) groups.push({ kind: 'thinking', part: t })
-    pendingThinking = []
-  }
 
   for (let i = 0; i < parts.length; i++) {
     const p = parts[i]
     if (p.type === 'thinking') {
-      pendingThinking.push(p)
+      const last = groups.at(-1)
+      if (last?.kind === 'thinking') last.parts.push(p)
+      else groups.push({ kind: 'thinking', parts: [p] })
       continue
     }
     if (p.type === 'tool-use') {
@@ -912,22 +923,14 @@ export function groupRoundParts(
           }
         }
       }
-      groups.push({
-        kind: 'tool-card',
-        toolUse: p,
-        result,
-        thinking: pendingThinking
-      })
-      pendingThinking = []
+      groups.push({ kind: 'tool-card', toolUse: p, result })
       continue
     }
     if (p.type === 'tool-result') {
       if (usedResults.has(i)) continue
-      flushThinking()
       groups.push({ kind: 'tool-result', part: p })
     }
   }
-  flushThinking()
   const folded = foldDelegateAwaits(groups)
   if (!awaitResults || awaitResults.size === 0) return folded
   return folded.map((g) => {
@@ -945,9 +948,8 @@ export function groupRoundParts(
 }
 
 /**
- * Fold a round's groups down to the most recent `max`, so the running call is
- * always on screen. Kleron tool calls never count against the cap and never
- * fold — they carry board/wiki state the user needs to see.
+ * Keeps the last `max` calls, so the running one is always on screen. Kleron's own calls carry
+ * board and wiki state, so they never fold or count; a thought goes with the call after it.
  */
 export function capRoundGroups(
   groups: RoundGroup[],
@@ -957,7 +959,9 @@ export function capRoundGroups(
   const keep = new Set<RoundGroup>()
   for (let i = groups.length - 1; i >= 0; i--) {
     const g = groups[i]
-    if (g.kind === 'tool-card' && kleronOp(g.toolUse.toolName) !== null) {
+    if (g.kind === 'thinking') {
+      if (i === groups.length - 1 || keep.has(groups[i + 1])) keep.add(g)
+    } else if (g.kind === 'tool-card' && kleronOp(g.toolUse.toolName) !== null) {
       keep.add(g)
     } else if (budget > 0) {
       keep.add(g)
@@ -965,5 +969,6 @@ export function capRoundGroups(
     }
   }
   const visible = groups.filter((g) => keep.has(g))
-  return { visible, hiddenCount: groups.length - visible.length }
+  const hiddenCount = groups.filter((g) => g.kind !== 'thinking' && !keep.has(g)).length
+  return { visible, hiddenCount }
 }

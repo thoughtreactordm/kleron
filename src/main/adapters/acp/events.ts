@@ -40,6 +40,11 @@ export interface AcpEventDialect {
   toolInput?(input: Record<string, unknown>, call: AcpToolCall): Record<string, unknown>
   /** Tool result text without the agent's own boilerplate. */
   resultText?(text: string, call: AcpToolCall): string
+  /**
+   * Other open calls that are over now that `call` has finished, for an agent that shows one piece
+   * of work as two calls and only finishes one of them. `calls` holds the whole turn.
+   */
+  alsoFinished?(call: AcpToolCall, calls: readonly AcpToolCall[]): AcpToolCall[]
   /** Events for a `session_info_update` beyond its title (vendor usage). */
   info?(update: InfoUpdate, state: AcpEventState): AcpEvent[]
   /** The vendor kind of a `session_info_update`, for the ignored-kinds log. */
@@ -275,6 +280,11 @@ function toolEvents(update: ToolUpdate, state: AcpEventState, ctx: AcpEventConte
   if (call.announced && !call.settled && terminal) {
     out.push(toolResultEvent(call, ctx, state.backgroundTasks.get(call.callId)))
     call.settled = true
+    for (const other of ctx.dialect.alsoFinished?.(call, [...state.tools.values()]) ?? []) {
+      other.status = 'completed'
+      out.push(toolResultEvent(other, ctx))
+      other.settled = true
+    }
   }
   out.push(...backgroundTaskEvents(state, call, terminal))
   return out
