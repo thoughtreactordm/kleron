@@ -239,10 +239,10 @@ describe('mergeWorktree', { timeout: 20_000 }, () => {
 
     expect(await mergeWorktree(wt.branch, wt.path)).toMatchObject({ success: true, merged: true })
 
-    const landed = ['committed.txt', 'a.txt', 'b.txt', 'src/new.ts'].map((file) => {
-      const full = path.join(repo, file)
-      return fs.existsSync(full) ? fs.readFileSync(full, 'utf8') : 'missing'
-    })
+    // The commit, because files on disk get CRLF with `core.autocrlf=true`.
+    const landed = ['committed.txt', 'a.txt', 'b.txt', 'src/new.ts'].map((file) =>
+      git(repo, 'show', `HEAD:${file}`)
+    )
     expect(landed).toEqual(['committed\n', 'one\nEDITED\nthree\n', 'staged bee\n', 'export {}\n'])
     expect(status()).toBe('')
   })
@@ -332,21 +332,6 @@ describe('mergeWorktree', { timeout: 20_000 }, () => {
     expect(git(wt.path, 'status', '--porcelain')).toBe(wtStatus)
   })
 
-  it('does not commit the conflict markers of an unfinished merge', async () => {
-    const wt = await newWorktree()
-    write(wt.path, 'a.txt', 'agent\n')
-    git(wt.path, 'commit', '-qam', 'agent commit')
-    write(repo, 'a.txt', 'user\n')
-    git(repo, 'commit', '-qam', 'user edit')
-    expect(() => git(wt.path, 'merge', 'main')).toThrow()
-
-    const result = await mergeWorktree(wt.branch, wt.path)
-
-    expect(result).toMatchObject({ success: false, merged: false })
-    expect(result.error).toMatch(/unresolved merge conflicts/)
-    expect(git(wt.path, 'status', '--porcelain')).toBe('UU a.txt\n')
-  })
-
   it('undoes and reports a merge that git leaves uncommitted', async () => {
     const wt = await newWorktree()
     write(wt.path, 'a.txt', 'agent\n')
@@ -360,6 +345,90 @@ describe('mergeWorktree', { timeout: 20_000 }, () => {
     expect(status()).toBe('')
   })
 
+  it('undoes a merge that a hook refuses, and gives its reason', async () => {
+    const wt = await newWorktree()
+    write(wt.path, 'a.txt', 'agent\n')
+    write(repo, 'b.txt', 'user\n')
+    git(repo, 'commit', '-qam', 'user edit')
+    const hook = path.join(repo, '.git', 'hooks', 'pre-merge-commit')
+    write(path.dirname(hook), 'pre-merge-commit', '#!/bin/sh\necho "not today" >&2\nexit 1\n')
+    fs.chmodSync(hook, 0o755)
+    const before = head()
+
+    const result = await mergeWorktree(wt.branch, wt.path)
+
+    expect(result).toMatchObject({ success: false, merged: false })
+    expect(result.conflict).toBeUndefined()
+    expect(result.error).toMatch(/so it was undone.*not today/)
+    expect(head()).toBe(before)
+    expect(status()).toBe('')
+  })
+
+  it('leaves a merge the user has in progress alone', async () => {
+    const wt = await newWorktree()
+    write(wt.path, 'a.txt', 'agent\n')
+    git(repo, 'checkout', '-q', '-b', 'side')
+    write(repo, 'b.txt', 'side\n')
+    git(repo, 'commit', '-qam', 'side edit')
+    git(repo, 'checkout', '-q', 'main')
+    write(repo, 'b.txt', 'user\n')
+    git(repo, 'commit', '-qam', 'user edit')
+    expect(() => execFileSync('git', ['merge', 'side'], { cwd: repo, stdio: 'pipe' })).toThrow()
+
+    const result = await mergeWorktree(wt.branch, wt.path)
+
+    expect(result).toMatchObject({ success: false, merged: false })
+    expect(result.conflict).toBeUndefined()
+    expect(status()).toBe('UU b.txt\n')
+    expect(fs.existsSync(path.join(repo, '.git', 'MERGE_HEAD'))).toBe(true)
+  })
+
+  describe('over CRLF files that git has to read again', () => {
+    beforeEach(() => {
+      git(repo, 'config', 'core.autocrlf', 'true')
+    })
+
+    /** Checks a.txt and b.txt out with CRLF, then makes git's cached stat for them stale. */
+    function staleCheckout(): void {
+      for (const file of ['a.txt', 'b.txt']) {
+        fs.rmSync(path.join(repo, file))
+        git(repo, 'checkout', '--', file)
+        expect(fs.readFileSync(path.join(repo, file), 'utf8')).toContain('\r\n')
+        const later = new Date(Date.now() + 60_000)
+        fs.utimesSync(path.join(repo, file), later, later)
+      }
+    }
+
+    it.each(['fast-forward', 'merge commit'])('merges with a %s', async (kind) => {
+      const wt = await newWorktree()
+      write(wt.path, 'a.txt', 'agent\r\n')
+      if (kind === 'merge commit') {
+        write(repo, 'c.txt', 'user\r\n')
+        git(repo, 'add', 'c.txt')
+        git(repo, 'commit', '-qm', 'user file')
+      }
+      staleCheckout()
+
+      expect(await mergeWorktree(wt.branch, wt.path)).toMatchObject({ success: true, merged: true })
+      expect(git(repo, 'show', 'HEAD:a.txt')).toBe('agent\n')
+      expect(fs.readFileSync(path.join(repo, 'a.txt'), 'utf8')).toBe('agent\r\n')
+    })
+
+    it('undoes a conflicting merge', async () => {
+      const wt = await newWorktree()
+      write(wt.path, 'a.txt', 'agent\r\n')
+      write(wt.path, 'b.txt', 'agent bee\r\n')
+      write(repo, 'a.txt', 'user\r\n')
+      git(repo, 'commit', '-qam', 'user edit')
+      staleCheckout()
+
+      expect(await mergeWorktree(wt.branch, wt.path)).toMatchObject({ conflict: true })
+      expect(status()).toBe('')
+      expect(fs.readFileSync(path.join(repo, 'a.txt'), 'utf8')).toBe('user\r\n')
+      expect(fs.readFileSync(path.join(repo, 'b.txt'), 'utf8')).toBe('bee\r\n')
+    })
+  })
+
   it.each(['renamed', 'detached'])('brings over uncommitted work when %s', async (state) => {
     const wt = await newWorktree()
     if (state === 'renamed') git(wt.path, 'branch', '-m', 'feat/renamed')
@@ -371,6 +440,220 @@ describe('mergeWorktree', { timeout: 20_000 }, () => {
     expect(await mergeWorktree(wt.branch, wt.path)).toMatchObject({ success: true, merged: true })
     expect(git(repo, 'show', 'HEAD:c.txt')).toBe('committed\n')
     expect(git(repo, 'show', 'HEAD:new.txt')).toBe('new\n')
+  })
+})
+
+describe('a worktree git is stopped partway through', { timeout: 30_000 }, () => {
+  const editor = ['-c', 'core.editor=true']
+  const stops = (cwd: string, ...args: string[]): void =>
+    expect(() => execFileSync('git', args, { cwd, stdio: 'pipe' })).toThrow()
+  const commit = (cwd: string, file: string, content: string, message: string): string => {
+    write(cwd, file, content)
+    git(cwd, 'add', '-A')
+    git(cwd, 'commit', '-qm', message)
+    return git(cwd, 'rev-parse', 'HEAD').trim()
+  }
+  const resolve = (cwd: string): void => {
+    write(cwd, 'a.txt', 'both\n')
+    git(cwd, 'add', 'a.txt')
+  }
+  /** Leaves git's conflict in `a.txt`, with the commit for `c.txt` still to be replayed. */
+  const rebaseConflict = (dir: string, ...args: string[]): void =>
+    stops(dir, 'rebase', '-q', ...args, 'main')
+  const pickConflict = (dir: string): void => stops(dir, 'cherry-pick', 'other~1', 'other')
+
+  // Each starts with the worktree on its own branch, which has commits for a.txt and then c.txt.
+  // `main` changed a.txt too, and so did `other`, which has a second commit for d.txt.
+  const states: Record<string, [command: string, setUp: (dir: string) => void]> = {
+    'rebase conflict': ['rebase', (dir) => rebaseConflict(dir)],
+    'rebase conflict, staged': [
+      'rebase',
+      (dir) => {
+        rebaseConflict(dir)
+        resolve(dir)
+      }
+    ],
+    'rebase conflict, apply backend': ['rebase', (dir) => rebaseConflict(dir, '--apply')],
+    'rebase stopped at edit': [
+      'rebase',
+      (dir) => {
+        const todo = 'sequence.editor=sed -i.bak -e "1s/^pick/edit/"'
+        execFileSync('git', ['-c', todo, 'rebase', '-i', 'HEAD~2'], { cwd: dir, stdio: 'pipe' })
+        expect(git(dir, 'status', '--porcelain')).toBe('')
+      }
+    ],
+    'merge conflict': ['merge', (dir) => stops(dir, 'merge', 'main')],
+    'merge conflict, staged': [
+      'merge',
+      (dir) => {
+        stops(dir, 'merge', 'main')
+        resolve(dir)
+      }
+    ],
+    'cherry-pick conflict': ['cherry-pick', pickConflict],
+    'cherry-pick conflict, staged': [
+      'cherry-pick',
+      (dir) => {
+        pickConflict(dir)
+        resolve(dir)
+      }
+    ],
+    'cherry-pick conflict, committed by hand': [
+      'cherry-pick',
+      (dir) => {
+        pickConflict(dir)
+        resolve(dir)
+        git(dir, 'commit', '-qm', 'picked by hand')
+        expect(git(dir, 'status', '--porcelain')).toBe('')
+      }
+    ],
+    'revert conflict': [
+      'revert',
+      (dir) => {
+        commit(dir, 'a.txt', 'newer\n', 'change it again')
+        stops(dir, 'revert', '--no-edit', 'HEAD~2')
+      }
+    ],
+    'revert conflict, committed by hand': [
+      'revert',
+      (dir) => {
+        commit(dir, 'a.txt', 'newer\n', 'change it again')
+        stops(dir, 'revert', '--no-edit', 'HEAD~2', 'HEAD~1')
+        resolve(dir)
+        git(dir, 'commit', '-qm', 'reverted by hand')
+      }
+    ],
+    'git am conflict': [
+      'am',
+      (dir) => {
+        const patches = path.join(repo, '.git', 'patches')
+        git(dir, 'format-patch', '-q', '-o', patches, 'main..other')
+        stops(dir, 'am', ...fs.readdirSync(patches).map((name) => path.join(patches, name)))
+        expect(git(dir, 'status', '--porcelain')).toBe('')
+      }
+    ]
+  }
+
+  const readTree = (dir: string): Record<string, string> =>
+    Object.fromEntries(
+      fs
+        .readdirSync(dir, { recursive: true, withFileTypes: true })
+        .filter((entry) => entry.isFile())
+        .map((entry) => path.join(entry.parentPath, entry.name))
+        .sort()
+        .map((file) => [path.relative(dir, file), fs.readFileSync(file, 'base64')])
+    )
+  /** Every byte in the checkout, the worktree and git's own folder: index, refs, rebase state. */
+  const everything = (): Record<string, string> => readTree(repo)
+
+  const act = {
+    merge: async (wt: WorktreeInfo): Promise<{ ok: boolean; error?: string }> => {
+      const { success, error } = await mergeWorktree(wt.branch, wt.path)
+      return { ok: success, error }
+    },
+    apply: async (
+      wt: WorktreeInfo,
+      beforeRemove?: () => Promise<void>
+    ): Promise<{ ok: boolean; error?: string }> =>
+      applyWorktreeToIndex(wt.id, { folderPath: repo, beforeRemove })
+  }
+  const actions = Object.keys(act) as Array<keyof typeof act>
+  const cases = Object.keys(states).flatMap((name) => actions.map((a) => [a, name] as const))
+
+  let wt: WorktreeInfo
+
+  beforeEach(async () => {
+    git(repo, 'branch', 'other')
+    wt = await newWorktree()
+    commit(wt.path, 'a.txt', 'agent\n', 'agent edit')
+    commit(wt.path, 'c.txt', 'later\n', 'agent file')
+    git(repo, 'checkout', '-q', 'other')
+    commit(repo, 'a.txt', 'other\n', 'other edit')
+    commit(repo, 'd.txt', 'other\n', 'other file')
+    git(repo, 'checkout', '-q', 'main')
+    commit(repo, 'a.txt', 'user\n', 'user edit')
+    // A diverged checkout would refuse for its own reason: the conflict in a.txt.
+    git(repo, 'checkout', '-q', '--detach', 'main~1')
+  })
+
+  it.each(cases)('%s refuses at a %s, changing nothing', async (action, name) => {
+    const [command, setUp] = states[name]
+    setUp(wt.path)
+    const before = everything()
+    const beforeRemove = vi.fn(async () => {})
+
+    const result = await act[action](wt, beforeRemove)
+
+    expect(everything()).toEqual(before)
+    expect(beforeRemove).not.toHaveBeenCalled()
+    expect(result).toMatchObject({ ok: false })
+    expect(result.error).toContain(`${command} in progress`)
+    expect(result.error).toContain(`git ${command} --continue`)
+    expect(result.error).toContain(`git ${command} --abort`)
+  })
+
+  it.each(actions)('%s refuses during a bisect, then works once it is reset', async (action) => {
+    git(wt.path, 'bisect', 'start', 'HEAD', 'HEAD~2')
+    expect(fs.existsSync(path.join(wt.path, 'c.txt'))).toBe(false)
+    const before = everything()
+
+    const result = await act[action](wt)
+
+    expect(everything()).toEqual(before)
+    expect(result).toMatchObject({ ok: false })
+    expect(result.error).toContain('bisect in progress')
+    expect(result.error).toContain('git bisect reset')
+    expect(result.error).not.toMatch(/--continue|--abort/)
+
+    execFileSync('git', ['bisect', 'reset'], { cwd: wt.path, stdio: 'pipe' })
+    expect(await act[action](wt)).toMatchObject({ ok: true })
+    expect(git(repo, 'show', ':c.txt')).toBe('later\n')
+  })
+
+  it.each(actions)('%s refuses unmerged paths with nothing in progress', async (action) => {
+    write(wt.path, 'a.txt', 'stashed\n')
+    git(wt.path, 'stash')
+    commit(wt.path, 'a.txt', 'newer\n', 'change it again')
+    stops(wt.path, 'stash', 'pop')
+    const before = everything()
+
+    const result = await act[action](wt)
+
+    expect(everything()).toEqual(before)
+    expect(result).toMatchObject({ ok: false })
+    expect(result.error).toContain('unresolved merge conflicts in a.txt')
+  })
+
+  it.each(actions)('%s brings over every commit once the rebase is finished', async (action) => {
+    rebaseConflict(wt.path)
+    resolve(wt.path)
+    git(repo, 'checkout', '-q', 'main')
+    expect(await act[action](wt)).toMatchObject({ ok: false })
+    execFileSync('git', [...editor, 'rebase', '--continue'], { cwd: wt.path, stdio: 'pipe' })
+
+    expect(await act[action](wt)).toMatchObject({ ok: true })
+    expect(git(repo, 'show', ':a.txt')).toBe('both\n')
+    expect(git(repo, 'show', ':c.txt')).toBe('later\n')
+  })
+
+  it.each(actions)('%s works again once the rebase is aborted', async (action) => {
+    rebaseConflict(wt.path)
+    git(wt.path, 'rebase', '--abort')
+
+    expect(await act[action](wt)).toMatchObject({ ok: true })
+    expect(git(repo, 'show', ':a.txt')).toBe('agent\n')
+    expect(git(repo, 'show', ':c.txt')).toBe('later\n')
+  })
+
+  it.each(actions)('%s still works on a detached HEAD', async (action) => {
+    git(wt.path, 'checkout', '-q', '--detach')
+    commit(wt.path, 'e.txt', 'detached\n', 'detached commit')
+    write(wt.path, 'new.txt', 'new\n')
+
+    expect(await act[action](wt)).toMatchObject({ ok: true })
+    expect(git(repo, 'show', ':c.txt')).toBe('later\n')
+    expect(git(repo, 'show', ':e.txt')).toBe('detached\n')
+    expect(git(repo, 'show', ':new.txt')).toBe('new\n')
   })
 })
 

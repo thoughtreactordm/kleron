@@ -20,6 +20,12 @@ interface GateState {
   resolve: ((choice: LeaveChoice) => void) | null
 }
 
+const REFUSAL_TITLE = {
+  conflict: "Couldn't apply: changes conflict",
+  'dirty-overlap': "Couldn't apply: uncommitted changes in the way",
+  unfinished: "Couldn't apply: the worktree is not ready"
+} as const
+
 export const gateState = reactive<GateState>({
   open: false,
   conversationId: null,
@@ -97,11 +103,11 @@ export async function confirmLeaveChat(
     close()
     if (!result.ok) {
       notifyError({
-        title:
-          result.reason === 'conflict'
-            ? "Couldn't apply: changes conflict"
-            : "Couldn't apply: uncommitted changes in the way",
-        description: `${result.error} Files: ${result.files.join(', ')}. The changes are still in the chat.`
+        title: REFUSAL_TITLE[result.reason],
+        description:
+          result.reason === 'unfinished'
+            ? `${result.error} The changes are still in the chat.`
+            : `${result.error} Files: ${result.files.join(', ')}. The changes are still in the chat.`
       })
       return false
     }
