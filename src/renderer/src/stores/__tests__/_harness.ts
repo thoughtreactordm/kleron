@@ -202,7 +202,6 @@ export function createApiMock(): ApiMock {
       delivered: true,
       needsResume: false
     })),
-    kleronMcpIsInteractionDetached: vi.fn(async () => false),
 
     fsExists: vi.fn(async () => ({ exists: true })),
 

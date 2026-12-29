@@ -71,8 +71,6 @@ export const agentsApi = {
     invokeIpc('kleronMcp:bindTerminal', sessionToken, terminalId),
   kleronMcpRevokeByConversation: (conversationId: string) =>
     invokeIpc('kleronMcp:revokeByConversation', conversationId),
-  kleronMcpIsInteractionDetached: (requestId: string) =>
-    invokeIpc('kleronMcp:isInteractionDetached', requestId),
   kleronMcpStatus: () => invokeIpc('kleronMcp:status'),
   kleronMcpRestart: () => invokeIpc('kleronMcp:restart'),
   onKleronMcpInteractionCancelled: (

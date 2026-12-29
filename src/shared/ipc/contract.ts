@@ -724,7 +724,6 @@ export interface IpcInvokeMap {
   }
   'kleronMcp:bindTerminal': (sessionToken: string, terminalId: string) => void
   'kleronMcp:revokeByConversation': (conversationId: string) => void
-  'kleronMcp:isInteractionDetached': (requestId: string) => boolean
   'kleronMcp:status': () => {
     running: boolean
     port?: number
