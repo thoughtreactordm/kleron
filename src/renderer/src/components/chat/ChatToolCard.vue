@@ -580,9 +580,9 @@ function openFile(filePath: string): void {
 }
 
 function onSummaryClick(event: MouseEvent): void {
-  if (!props.toolUse.filePath) return
+  if (!opensFile.value) return
   event.stopPropagation()
-  openFile(props.toolUse.filePath)
+  openFile(props.toolUse.filePath!)
 }
 
 function openCard(taskId: string): void {

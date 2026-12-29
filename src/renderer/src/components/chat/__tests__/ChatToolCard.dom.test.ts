@@ -30,4 +30,24 @@ describe('ChatToolCard', () => {
 
     expect(wrapper.find('.chat-card-body').exists()).toBe(true)
   })
+
+  it('expands instead of opening the file when a card with a file has a body', async () => {
+    ;({ wrapper } = mountInApp(ChatToolCard, {
+      props: {
+        toolUse: {
+          type: 'tool-use',
+          callId: 'c1',
+          toolName: 'Read',
+          summary: 'src/a.ts',
+          filePath: '/repo/src/a.ts'
+        },
+        result: { type: 'tool-result', callId: 'c1', content: 'const a = 1' }
+      }
+    }))
+    await wrapper
+      .findAll('span')
+      .find((s) => s.text() === 'src/a.ts')!
+      .trigger('click')
+    expect(wrapper.find('.chat-card-body').exists()).toBe(true)
+  })
 })
