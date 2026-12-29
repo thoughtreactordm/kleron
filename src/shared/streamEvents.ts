@@ -312,6 +312,8 @@ export interface StreamEvent {
   toolInput?: unknown
   /** Tool call ID linking tool-use → tool-result. */
   callId?: string
+  /** On a tool-use event: it corrects the row already shown for `callId`. */
+  replacesCall?: true
   /** Tool result content (truncated). */
   content?: string
   /** Whether the tool result is an error. */

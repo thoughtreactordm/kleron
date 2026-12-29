@@ -1072,7 +1072,7 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     const knownCall = lateCallId ? entry.events.tools.get(lateCallId) : undefined
     const lateBackground = !!knownCall && isLiveBackgroundCall(knownCall)
     if (entry.turn || lateBackground || !TRANSCRIPT_UPDATES.has(update.sessionUpdate)) {
-      const resolveMcpResult = this.deps.resolveMcpResult
+      const { resolveMcpResult, matchOwnToolRun } = this.deps
       const mcpServers = this.attachedMcpServerNames(entry.link?.mcp ?? null)
       const ctx = {
         cwd: entry.cwd,
@@ -1084,6 +1084,11 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
             toolName: string,
             input: Record<string, unknown>
           ) => resolveMcpResult(entry.conversationId, serverName, toolName, input)
+        }),
+        ...(matchOwnToolRun && {
+          matchOwnToolRun: (content: string) => matchOwnToolRun(entry.conversationId, content),
+          onUnclearCall: (shape: string, matchedTool?: string) =>
+            this.log('tool-name-parse-failed', entry.conversationId, { shape, matchedTool })
         })
       }
       const emitted = normalizeAcpUpdate(update, entry.events, ctx)

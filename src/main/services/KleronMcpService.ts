@@ -538,6 +538,21 @@ export class KleronMcpService {
     }
   }
 
+  /** The one Kleron tool that returned `content`. Null when none did, or two different ones. */
+  findRecentToolRun(
+    conversationId: string,
+    content: string
+  ): { serverName: string; toolName: string; args: Record<string, unknown> } | null {
+    if (!content.trim()) return null
+    const clipped = clipToolResult(content).content
+    const hits = (this.recentResults.get(conversationId) ?? []).filter(
+      (entry) => entry.tool.startsWith('kleron_') && entry.content === clipped
+    )
+    const last = hits.at(-1)
+    if (!last || hits.some((entry) => entry.tool !== last.tool)) return null
+    return { serverName: 'kleron', toolName: last.tool, args: JSON.parse(last.argsKey) }
+  }
+
   revokeByTerminal(terminalId: string): void {
     for (const [token, binding] of this.bindings) {
       if (binding.terminalId === terminalId) this.revoke(token)

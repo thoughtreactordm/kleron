@@ -53,6 +53,8 @@ import type { StreamIngestContext } from './context'
 /** How often a running reply is saved, so a crash loses seconds of it and not hours. */
 const SAVE_REPLY_EVERY_MS = 5_000
 
+type ToolUsePart = Extract<ChatMessagePart, { type: 'tool-use' }>
+
 const unsavedReplies = createRepeatCollapser(60_000)
 
 // eslint-disable-next-line @typescript-eslint/explicit-function-return-type -- the API is the inferred return; see ./context
@@ -197,6 +199,15 @@ export function createStreamIngest(c: StreamIngestContext) {
   /** Call ids of suppressed checklist tool calls whose matching tool-result should also stay quiet. */
   const suppressedChecklistCalls = new Set<string>()
   const MAX_SUPPRESSED_CHECKLIST_CALLS = 500
+
+  function shownToolUse(terminalId: string, callId: string | undefined): ToolUsePart | undefined {
+    const match = (part: ChatMessagePart): part is ToolUsePart =>
+      part.type === 'tool-use' && part.callId === callId
+    return (
+      pendingParts.get(terminalId)?.find(match) ??
+      findStreamingMessage(terminalId)?.msg.parts?.find(match)
+    )
+  }
 
   function suppressChecklistCall(callId: string | undefined): void {
     if (!callId) return
@@ -842,13 +853,8 @@ export function createStreamIngest(c: StreamIngestContext) {
         })
         break
       case 'agent:tool-progress': {
-        const match = (part: ChatMessagePart): boolean =>
-          part.type === 'tool-use' && part.callId === event.callId
-        const part =
-          pendingParts.get(terminalId)?.find(match) ??
-          findStreamingMessage(terminalId)?.msg.parts?.find(match)
-        if (part?.type === 'tool-use')
-          part.toolInput = { ...part.toolInput, progress: event.content }
+        const part = shownToolUse(terminalId, event.callId)
+        if (part) part.toolInput = { ...part.toolInput, progress: event.content }
         break
       }
       case 'agent:tool-use':
@@ -881,7 +887,7 @@ export function createStreamIngest(c: StreamIngestContext) {
         // namespaced or bare) feed the same checklist and deduplicate against the
         // synthetic TaskCreate / TaskUpdate emitted by the MCP tool handler.
         const op = kleronOp(toolName)
-        if (op === 'task_create' || op === 'task_update') {
+        if ((op === 'task_create' || op === 'task_update') && !event.replacesCall) {
           if (op === 'task_create') {
             ingestTaskCreate(terminalId, {
               subject: String(input?.subject ?? ''),
@@ -915,14 +921,17 @@ export function createStreamIngest(c: StreamIngestContext) {
             ? ((input.file_path ?? input.path ?? input.filePath ?? input.file) as
                 string | undefined)
             : undefined
-        appendPart(terminalId, {
+        const toolUse: ToolUsePart = {
           type: 'tool-use',
           toolName: event.toolName ?? 'unknown',
           callId: event.callId,
           summary: event.message,
           ...(filePath && { filePath }),
           ...(input && { toolInput: input })
-        })
+        }
+        const shown = event.replacesCall ? shownToolUse(terminalId, event.callId) : undefined
+        if (shown) Object.assign(shown, toolUse)
+        else appendPart(terminalId, toolUse)
         break
       }
       case 'agent:tool-result':

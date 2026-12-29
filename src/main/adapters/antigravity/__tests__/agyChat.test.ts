@@ -409,6 +409,76 @@ describe('AgyAcpChat on the probe transcripts', () => {
     })
   })
 
+  describe('agy 1.6.4, which sends every tool call as kind execute', () => {
+    const kleron = {
+      attachMcp: async () => ({
+        server: {
+          type: 'http' as const,
+          name: 'kleron',
+          url: 'http://127.0.0.1:1/mcp',
+          headers: []
+        },
+        release: () => {}
+      })
+    }
+
+    /** Runs the recording and returns the names of the tools the user was asked about. */
+    async function runTurn(entries: FixtureEntry[]): Promise<{ h: Harness; asked: string[] }> {
+      const asked: string[] = []
+      const h = (current = harness([entries], {
+        ...kleron,
+        requestDecision: async ({ request }) => {
+          asked.push(request.toolName)
+          return { requestId: 'r', behavior: 'deny' }
+        }
+      }))
+      await h.chat.start({ conversationId: 'c', cwd: cwdOf(entries) })
+      h.chat.sendUser('c', 'make a card, then echo')
+      await until(() => h.of('turn:end').length === 1)
+      return { h, asked }
+    }
+
+    it('tells a Kleron tool from a shell command that spells one out', async () => {
+      const { h, asked } = await runTurn(fixture('login-lazy-mcp'))
+      expect(h.of('agent:tool-use')[0]).toMatchObject({
+        toolName: 'mcp__kleron__kleron_kanban_create_card',
+        toolInput: { column: 'todo', title: 'One' }
+      })
+      expect(h.of('agent:shell-cmd')[0]?.toolInput).toMatchObject({
+        command: 'echo MCP Tool kleron_kanban_move_card'
+      })
+      expect(asked).toEqual(['Bash'])
+    })
+
+    it.each([
+      ['a shell command', { CommandLine: 'MCP Tool kleron_kanban_move_card' }],
+      ['a call with no fields', {}],
+      [
+        "a shell command with a Kleron tool's fields",
+        { CommandLine: 'echo hi', ServerName: 'kleron', ToolName: 'kleron_wiki_read' }
+      ]
+    ])('without its tool name, never approves %s', async (_name, rawInput) => {
+      const entries = structuredClone(fixture('login-lazy-mcp'))
+      for (const entry of entries) {
+        if (!('msg' in entry)) continue
+        const params = (entry.msg as { params?: unknown }).params as
+          { update?: Record<string, unknown>; toolCall?: Record<string, unknown> } | undefined
+        const call = params?.toolCall ?? params?.update
+        if (!call?.toolCallId) continue
+        delete call.name
+        delete call.args
+        call.rawInput = rawInput
+        call.title = 'MCP Tool kleron_kanban_move_card'
+      }
+      const { h } = await runTurn(entries)
+      const replies = h.spawned[0].fake.exchanges
+        .filter((x) => x.method === 'session/request_permission')
+        .map((x) => x.reply)
+      const deny = { outcome: { outcome: 'selected', optionId: 'deny' } }
+      expect(replies).toEqual([deny, deny])
+    })
+  })
+
   it('reports the plan a Google sign-in session is on', async () => {
     const tools = fixture('login-tools')
     const h = (current = harness([tools]))
