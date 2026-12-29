@@ -10,6 +10,7 @@ import { notifyError } from '@renderer/utils/notifyError'
 import { errorMessage } from '@shared/errorStrategy'
 import { diagEvent } from '@renderer/diagnostics/install'
 import { serializeError } from '@shared/diagnostics'
+import { toPlain } from '@renderer/utils/plainCopy'
 
 const DEFAULT_STATE: ProjectPreviewConfig = {
   configs: [{ id: DEFAULT_PREVIEW_CONFIG_ID, name: 'Dev Server', command: 'npm run dev' }],
@@ -98,7 +99,7 @@ export const usePreviewConfigStore = defineStore('previewConfig', () => {
     if (index < 0) return null
     const source = configs.value[index]
     const copy: PreviewBuildConfig = {
-      ...JSON.parse(JSON.stringify(source)),
+      ...toPlain(source),
       id: crypto.randomUUID(),
       name: uniqueName(`${source.name} copy`, names())
     }
@@ -153,6 +154,7 @@ export const usePreviewConfigStore = defineStore('previewConfig', () => {
     }
     try {
       await window.api.previewConfigSetConfigs(
+        // JSON, not toPlain: clearing a folder leaves `cwd: undefined`, which must not be sent.
         JSON.parse(JSON.stringify(updated)),
         targetPath.value ?? undefined
       )
