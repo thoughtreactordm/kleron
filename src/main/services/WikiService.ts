@@ -549,7 +549,12 @@ export class WikiService {
   private resolveTarget(target: string, nodes: WikiIndexNode[]): WikiResolveResult {
     const key = normalizeKey(target)
     const tiers: Array<[WikiResolveVia, (n: WikiIndexNode) => boolean]> = [
-      ['wiki-filename', (n) => n.kind === 'wiki' && normalizeKey(baseName(n.name)) === key],
+      [
+        'wiki-filename',
+        (n) =>
+          n.kind === 'wiki' &&
+          (normalizeKey(baseName(n.name)) === key || normalizeKey(n.name) === key)
+      ],
       ['card-filename', (n) => n.kind === 'card' && normalizeKey(n.name) === key],
       ['card-title', (n) => n.kind === 'card' && normalizeKey(n.title) === key],
       ['ulid-prefix', (n) => n.kind === 'card' && isUlidPrefixMatch(target, n.taskId)]
