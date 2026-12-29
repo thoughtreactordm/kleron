@@ -294,6 +294,7 @@ export class CodexAppServerSession extends CodexExecSession {
             entry.effort = undefined
         }
         entry.resumeId = acknowledged
+        resuming = false
         entry.ready = true
         entry.rpc.onApproval = (rpcId, method, params) => {
           const turn = entry.turn

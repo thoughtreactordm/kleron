@@ -747,3 +747,23 @@ it('routes /review to Codex App Server review/start and renders exitedReviewMode
   )
   session.stopAll()
 })
+
+it('does not call the history lost when starting fails after the thread resumed', async () => {
+  const session = new CodexAppServerSession()
+  const { child, sent } = fake()
+  h.spawn.mockReturnValueOnce(child)
+  const pending = session.start({ conversationId: 'late-error', cwd: '/w', resumeSessionId: 'old' })
+  const reply = async (id: number, result: unknown): Promise<void> => {
+    await vi.waitFor(() => expect(sent.some((x) => x.id === id)).toBe(true))
+    child.stdout.push(JSON.stringify({ id, result }) + '\n')
+  }
+  await reply(1, { userAgent: 'fake' })
+  await reply(2, { thread: { id: 'old', turns: [] } })
+  await vi.waitFor(() => expect(sent.some((x) => x.id === 3)).toBe(true))
+  vi.mocked(broadcast).mockImplementationOnce(() => {
+    throw new Error('window gone')
+  })
+  await reply(3, { thread: { id: 'old' } })
+  await expect(pending).rejects.toThrow('window gone')
+  expect(session.lostResume('late-error')).toBe(false)
+})
