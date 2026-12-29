@@ -63,4 +63,18 @@ describe('kanban moveCards', () => {
     expect(todo()).toEqual(['a', 'b', 'c', 'x', 'y'])
     expect(mock.api.kanbanMoveCard).toHaveBeenCalledTimes(2)
   })
+
+  it('puts every card back when one of them cannot be moved', async () => {
+    const orders = (): number[] => kanban.cardsByColumn.todo.map((c) => c.order)
+    const move = mock.api.kanbanMoveCard as unknown as (
+      ...args: [string, string, number?]
+    ) => Promise<unknown>
+    mock.api.kanbanMoveCard = vi.fn((taskId: string, status: string, order?: number) =>
+      taskId === 'b' ? Promise.reject(new Error('locked')) : move(taskId, status, order)
+    )
+    await expect(kanban.moveCards(['x'], 'todo', 'b')).rejects.toThrow('locked')
+    expect(todo()).toEqual(['a', 'b', 'c'])
+    expect(orders()).toEqual([0, 5, 9])
+    expect(kanban.cardByTaskId('x')!.status).toBe('doing')
+  })
 })

@@ -643,7 +643,13 @@ export const useKanbanStore = defineStore('kanban', () => {
       ...ordered,
       ...column.slice(from).filter(stays)
     ]
-    await Promise.all(next.map((id, order) => moveCard(id, status, order)))
+    const before = next.flatMap((id) => cardByTaskId.value(id) ?? [])
+    const moves = await Promise.allSettled(next.map((id, order) => moveCard(id, status, order)))
+    const failed = moves.find((m) => m.status === 'rejected')
+    if (!failed) return
+    // Put the cards that did move back, so no half-renumbered column is left behind.
+    await Promise.allSettled(before.map((c) => moveCard(c.taskId, c.status, c.order)))
+    throw failed.reason
   }
 
   function pruneHiddenSelection(): void {

@@ -180,7 +180,6 @@ export function useKanbanDnd() {
   function onColumnDrop(e: DragEvent, targetStatus: string, fixedIndex?: number): void {
     e.preventDefault()
     const index = fixedIndex ?? dropIndex.value ?? computeDropIndex(e)
-    const beforeId = columnCardEls(e)[index]?.dataset.kanbanCard
     dropIndex.value = null
 
     const raw = e.dataTransfer?.getData(KANBAN_CARD_MIME)
@@ -191,7 +190,22 @@ export function useKanbanDnd() {
         // Fall back to the module-level payload set on dragstart.
       }
     }
-    void onDrop(targetStatus, beforeId)
+    void onDrop(targetStatus, dropBefore(e, targetStatus, index))
+  }
+
+  /**
+   * The card to insert ahead of, or undefined for the end. In a column grouped by workstream, the
+   * card shown after a group's last one starts another group, so take the last one's own successor.
+   */
+  function dropBefore(e: DragEvent, status: string, index: number): string | undefined {
+    const [last, next] = [index - 1, index].map((i) => columnCardEls(e)[i])
+    const grouped = next?.closest('[data-workstream-group]')
+    const dragged = activeDrag.value && kanban.cardByTaskId(activeDrag.value.taskId)?.workstream
+    const inDraggedGroup = (el?: HTMLElement): boolean =>
+      !!el && kanban.cardByTaskId(el.dataset.kanbanCard!)?.workstream === dragged
+    if (!grouped || inDraggedGroup(next) || !inDraggedGroup(last)) return next?.dataset.kanbanCard
+    const column = kanban.cardsByColumn[status].map((c) => c.taskId)
+    return column[column.indexOf(last.dataset.kanbanCard!) + 1]
   }
 
   /**
@@ -202,8 +216,13 @@ export function useKanbanDnd() {
     const payload = activeDrag.value
     activeDrag.value = null
     if (!payload) return
+    const ids = payload.taskIds ?? [payload.taskId]
     try {
-      await kanban.moveCards(payload.taskIds ?? [payload.taskId], targetStatus, beforeId)
+      if (kanban.isColumnSorted(targetStatus)) {
+        // The sort places the cards, so leave the manual order alone and only change the column.
+        const moved = ids.filter((id) => kanban.cardByTaskId(id)?.status !== targetStatus)
+        await kanban.moveCards(moved, targetStatus)
+      } else await kanban.moveCards(ids, targetStatus, beforeId)
     } catch (err) {
       notifyError({ title: 'Could not move card', error: err })
     }
