@@ -333,7 +333,7 @@ const { agents, isAgentAvailable } = useAgentConfig()
 const delegateModelItems = computed(() => {
   const byBrand = new Map<AgentBrand, typeof agents.value>()
   for (const a of agents.value) {
-    if (!a.brand || !DELEGATE_BRAND_OF_AGENT[a.brand]) continue
+    if (!a.model || !a.brand || !DELEGATE_BRAND_OF_AGENT[a.brand]) continue
     const list = byBrand.get(a.brand) ?? []
     list.push(a)
     byBrand.set(a.brand, list)
@@ -357,7 +357,7 @@ const delegateModelItems = computed(() => {
     items.push({ type: 'label', label: agentBrandLabel(brand) })
     for (const a of list) {
       const available = isAgentAvailable(a)
-      const meta: string[] = a.model ? [a.model] : []
+      const meta = [a.model]
       if (a.supportsVision) meta.push('vision')
       if (!available) meta.push('not installed')
       items.push({
