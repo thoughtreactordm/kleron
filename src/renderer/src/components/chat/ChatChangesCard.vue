@@ -75,12 +75,12 @@
       color="warning"
       variant="subtle"
       icon="i-tabler-alert-triangle"
-      :title="
-        refusal.reason === 'conflict'
-          ? 'These changes conflict with your project'
-          : 'Your project has uncommitted changes to the same files'
+      :title="REFUSAL_TITLE[refusal.reason]"
+      :description="
+        refusal.reason === 'unfinished'
+          ? `Nothing was applied. ${refusal.error}`
+          : `${refusal.files.join(', ')}. Nothing was applied.`
       "
-      :description="`${refusal.files.join(', ')}. Nothing was applied.`"
       :actions="[
         {
           label: 'Keep in worktree',
@@ -158,6 +158,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
 import { useWorktreesStore } from '@renderer/stores/worktrees'
+import { useChatRoutingStore } from '@renderer/stores/chat/routing'
 import { useLayoutStore } from '@renderer/stores/layout'
 import { useEditorPanel } from '@renderer/composables/useEditorPanel'
 import { notifyStaged } from '@renderer/composables/useLeaveChatGate'
@@ -184,7 +185,14 @@ const STATUS_COLOR = {
   T: 'neutral'
 } as const
 
+const REFUSAL_TITLE = {
+  conflict: 'These changes conflict with your project',
+  'dirty-overlap': 'Your project has uncommitted changes to the same files',
+  unfinished: 'The worktree is not ready to apply'
+} as const
+
 const worktrees = useWorktreesStore()
+const routing = useChatRoutingStore()
 const layoutStore = useLayoutStore()
 const editorPanel = useEditorPanel()
 
@@ -209,7 +217,8 @@ function refresh(): void {
 }
 
 // Reload when the chat changes, and whenever a turn ends: that's when the
-// agent's edits for the turn are complete.
+// agent's edits for the turn are complete. A turn that stops to wait on background work reloads
+// again once it is over, because a worktree that is gone is only let go then.
 watch(
   () => props.conversationId,
   () => {
@@ -219,12 +228,9 @@ watch(
   },
   { immediate: true }
 )
-watch(
-  () => props.streaming,
-  (now, before) => {
-    if (before && !now) refresh()
-  }
-)
+watch([() => props.streaming, () => routing.isTurnRunning(props.conversationId)], (now, before) => {
+  if (now.some((open, i) => before[i] && !open)) refresh()
+})
 
 function toggleFile(path: string): void {
   if (openFiles.has(path)) openFiles.delete(path)

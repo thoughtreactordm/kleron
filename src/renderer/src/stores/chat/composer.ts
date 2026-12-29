@@ -45,7 +45,11 @@ export function createComposer(c: ComposerContext) {
     if (!state) return
     runConvWrite(convKey, 'composer selection', () =>
       window.api.chatUpdateConversation(convKey, {
-        composerSelection: { agentId: state.agentId, effort: state.effort }
+        composerSelection: {
+          agentId: state.agentId,
+          effort: state.effort,
+          ...(state.autoContinue !== null && { autoContinue: state.autoContinue })
+        }
       })
     ).catch(reportPersistFailure('composer selection'))
   }
@@ -207,6 +211,14 @@ export function createComposer(c: ComposerContext) {
     ensureViewState(convId).fafoMode = v
   }
 
+  function autoContinueFor(convId: string | null): boolean {
+    return readState(convId).autoContinue ?? settingsStore.get('chat.autoContinue.enabled')
+  }
+  function setAutoContinueFor(convId: string | null, on: boolean): void {
+    ensureViewState(convId).autoContinue = on
+    persistComposerSelection(keyFor(convId))
+  }
+
   // Richest-to-leanest effort ring, filtered per the selected agent exactly like the effort picker
   // in AgentSelectorBar: max and ultracode stay Claude-only, and 'none' only appears when an agent
   // lists it in `validEfforts`.
@@ -328,6 +340,8 @@ export function createComposer(c: ComposerContext) {
     fafoMode,
     effortFor,
     fafoFor,
+    autoContinueFor,
+    setAutoContinueFor,
     boundedEffort,
     effectiveEffortFor,
     setComposerAgent,

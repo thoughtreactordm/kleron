@@ -1,3 +1,4 @@
+import path from 'path'
 import { createDropRecorder, recordDiagnostic } from '../diagnostics/record'
 import { isWindows } from '@shared/platform'
 import fs from 'fs'
@@ -104,6 +105,11 @@ export function listShells(): ReturnType<typeof listAvailableShells> {
   return listAvailableShells()
 }
 
+/** The helper's state without its path, which holds the user's name. */
+function helperState(status: string | null): string | undefined {
+  return status?.match(/mode=\d+|unavailable|unresolved/)?.[0]
+}
+
 export function spawnTerminal(opts: TerminalSpawnOptions): string {
   const shellConfig = getShellSpawnConfig(opts.shell, opts.command)
   const shell = shellConfig.shell.path
@@ -202,8 +208,15 @@ export function spawnTerminal(opts: TerminalSpawnOptions): string {
     recordDiagnostic({
       level: 'error',
       tag: 'terminal:spawn',
-      msg: 'Failed for tabId="{optsId}" shell="{shell}" cwd="{cwd}": {detailedMessage}',
-      data: { optsId: opts.id, shell: shell, cwd: cwd, detailedMessage: detailedMessage }
+      msg: 'a terminal could not be started',
+      data: {
+        tabId: opts.id,
+        shell: path.basename(shell),
+        code: (err as NodeJS.ErrnoException | null)?.code,
+        messageChars: message.length,
+        cwdMissing: !isReadableDirectory(cwd),
+        helper: helperState(helperStatus)
+      }
     })
     queueBroadcastText(
       'terminal:data',
@@ -261,7 +274,12 @@ export function spawnTerminal(opts: TerminalSpawnOptions): string {
         level: 'error',
         tag: 'terminal:spawn',
         msg: 'a terminal exited on launch',
-        data: { tabId: opts.id, shell, how, helperStatus: helperStatus ?? undefined }
+        data: {
+          tabId: opts.id,
+          shell: path.basename(shell),
+          how,
+          helper: helperState(helperStatus)
+        }
       })
     }
 

@@ -8,7 +8,7 @@ import ui from '@nuxt/ui/vue-plugin'
 import { createPinia } from 'pinia'
 import { installBundledIcons } from './icons'
 import { initSettingsFilePath } from './stores/settings'
-import { installRendererDiagnostics } from './diagnostics/install'
+import { installRendererDiagnostics, reportBootFailure } from './diagnostics/install'
 import { openExternal } from './utils/openExternal'
 
 installBundledIcons()
@@ -47,27 +47,31 @@ if (popoutPanelId) {
   // boot splash in index.html is for the main window's startup; a popout has no
   // such sequence (and never flips `appReady`), so drop it right away.
   document.getElementById('splash')?.remove()
-  import('./components/layout/PopoutShell.vue').then(({ default: PopoutShell }) => {
-    const app = createApp(PopoutShell, { panelId: popoutPanelId })
-    installRendererDiagnostics(app, { kind: 'popout' })
-    app.use(createPinia())
-    app.use(ui)
-    app.mount('#app')
-  })
+  import('./components/layout/PopoutShell.vue')
+    .then(({ default: PopoutShell }) => {
+      const app = createApp(PopoutShell, { panelId: popoutPanelId })
+      installRendererDiagnostics(app, { kind: 'popout' })
+      app.use(createPinia())
+      app.use(ui)
+      app.mount('#app')
+    })
+    .catch((err) => reportBootFailure('popout', err))
 } else {
-  import('./App.vue').then(({ default: App }) => {
-    // Resolves the settings.json path so an editor tab on it gets schema
-    // completion, hover and lint the moment it opens.
-    void initSettingsFilePath()
+  import('./App.vue')
+    .then(({ default: App }) => {
+      // Resolves the settings.json path so an editor tab on it gets schema
+      // completion, hover and lint the moment it opens.
+      void initSettingsFilePath()
 
-    const app = createApp(App)
-    installRendererDiagnostics(app, { kind: 'app' })
+      const app = createApp(App)
+      installRendererDiagnostics(app, { kind: 'app' })
 
-    app.use(createPinia())
-    app.use(ui)
+      app.use(createPinia())
+      app.use(ui)
 
-    initFormatterCoordinator()
+      initFormatterCoordinator()
 
-    app.mount('#app')
-  })
+      app.mount('#app')
+    })
+    .catch((err) => reportBootFailure('app', err))
 }

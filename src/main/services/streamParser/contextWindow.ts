@@ -4,18 +4,10 @@
  * windows learned from `result.modelUsage`. Electron-free.
  */
 
-// Families with a native 1M window, matched by name: the stream echoes the bare API name and the
-// configured id has no `[1m]` marker. Without this, the 200k fallback pushes the HUD past 100% on
-// turn 1. Opus 4.6 is absent on purpose: it is 200k unless its `[1m]` variant is chosen.
-const NATIVE_1M_MODEL = /opus-5|opus-4-8|opus-4-7|sonnet-5|haiku-5|fable/
+import { contextWindowFor } from '../../../shared/modelCapabilities'
 
 /** `message.model` the CLI stamps on lines it wrote itself (not a model that replied). */
 export const SYNTHETIC_MODEL = '<synthetic>'
-
-// Bare CLI aliases (`--model haiku`). From CLI 2.1.294 all three resolve to 1M-window models (Opus
-// 5.5, Sonnet 5.5, Haiku 5.5). An older CLI still on a 200k model is corrected by the result
-// event.
-const NATIVE_1M_ALIAS = /^(opus|sonnet|haiku)$/
 
 // Windows learned from authoritative `result.modelUsage`, keyed by the reported id, its
 // `canonicalModel` and Kleron's configured id, so later sessions seed the fallback from turn 1.
@@ -51,14 +43,13 @@ export function parentContextWindow(
 
 // Fallback limit until `result.modelUsage` reports the real window, in order: a window learned
 // this process; the `[1m]` marker, which survives only on the configured id (e.g.
-// claude-opus-4-6[1m]); a natively-1M family or bare alias. Stream names have the marker stripped.
+// claude-opus-4-6[1m]); the shared table. Stream names have the marker stripped.
 export function fallbackContextLimit(model: string | undefined): number {
   if (!model) return 200_000
   const learned = learnedContextWindows.get(model)
   if (learned) return learned
   if (/\[1m\]/.test(model)) return 1_000_000
-  if (NATIVE_1M_MODEL.test(model) || NATIVE_1M_ALIAS.test(model)) return 1_000_000
-  return 200_000
+  return contextWindowFor('claude', model) ?? 200_000
 }
 
 /**

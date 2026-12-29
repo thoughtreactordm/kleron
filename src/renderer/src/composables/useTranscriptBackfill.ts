@@ -1,8 +1,19 @@
-import { computed, nextTick, onScopeDispose, ref, watch, type ComputedRef, type Ref } from 'vue'
+import {
+  computed,
+  inject,
+  nextTick,
+  onScopeDispose,
+  provide,
+  ref,
+  watch,
+  type ComputedRef,
+  type InjectionKey,
+  type Ref
+} from 'vue'
 
 /**
- * Mounts a transcript newest-first: the newest `tail` rows at once and older rows `chunk` at a
- * time in idle callbacks, so mounting a whole window cannot block the renderer for up to ~800 ms.
+ * Mounts a transcript, or one reply's segments, newest-first: the newest `tail` rows at once and
+ * older rows `chunk` at a time in idle callbacks, so mounting all of them never freezes the window.
  * The boundary is the oldest mounted row's id, so appends and prepends leave it alone.
  */
 export interface TranscriptBackfillOptions {
@@ -23,6 +34,25 @@ export interface TranscriptBackfill<T> {
   visible: ComputedRef<readonly T[]>
   /** Mount everything from the row with `id` onward, now (a revealed message). */
   ensureMounted: (id: string) => void
+  /** The same a chunk at a time, letting the window draw in between: a reply can be very long. */
+  mountTo: (id: string) => Promise<void>
+}
+
+/** What a transcript shares with the replies in it, which mount their own segments. */
+export interface TranscriptContext {
+  onChunk: () => void
+  /** How to mount a reply from one of its segments onward, by message id. */
+  replies: Map<string, (seg: number) => Promise<void>>
+}
+
+const TRANSCRIPT_KEY: InjectionKey<TranscriptContext> = Symbol('transcript')
+
+export function provideTranscript(context: TranscriptContext): void {
+  provide(TRANSCRIPT_KEY, context)
+}
+
+export function useTranscript(): TranscriptContext | null {
+  return inject(TRANSCRIPT_KEY, null)
 }
 
 export const BACKFILL_TAIL = 6
@@ -60,6 +90,7 @@ export function useTranscriptBackfill<T>(
   /** Oldest mounted row; `null` mounts every row. */
   const boundaryId = ref<string | null>(null)
   let pending: number | null = null
+  let disposed = false
 
   function indexOf(id: string): number {
     return rows.value.findIndex((r) => idOf(r) === id)
@@ -106,7 +137,10 @@ export function useTranscriptBackfill<T>(
     { immediate: true }
   )
 
-  onScopeDispose(stop)
+  onScopeDispose(() => {
+    disposed = true
+    stop()
+  })
 
   const visible = computed<readonly T[]>(() => {
     const id = boundaryId.value
@@ -124,5 +158,15 @@ export function useTranscriptBackfill<T>(
     if (boundaryId.value === null) stop()
   }
 
-  return { visible, ensureMounted }
+  async function mountTo(id: string): Promise<void> {
+    while (!disposed && boundaryId.value !== null) {
+      const target = indexOf(id)
+      if (target < 0 || target >= indexOf(boundaryId.value)) return
+      stop()
+      step()
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    }
+  }
+
+  return { visible, ensureMounted, mountTo }
 }

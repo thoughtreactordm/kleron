@@ -377,7 +377,12 @@ describe('useChatSend: mid-chat handoff pipeline (WS73-3)', () => {
       })
     )
     expect(h.api.chatBuildHandoffContext).not.toHaveBeenCalled()
-    expect(h.api.claudeStreamSendUser).toHaveBeenCalledWith(CONV, 'Implement it fast', undefined)
+    expect(h.api.claudeStreamSendUser).toHaveBeenCalledWith(
+      CONV,
+      'Implement it fast',
+      undefined,
+      'u1'
+    )
 
     const dividers = findDividers(chat.getMessagesFor(CONV))
     expect(dividers).toHaveLength(1)
@@ -511,7 +516,12 @@ describe('useChatSend: mid-chat handoff pipeline (WS73-3)', () => {
     await useChatSend().sendMessage(CONV, queued('u1', 'Summarize locally'))
 
     expect(h.api.chatBuildHandoffContext).not.toHaveBeenCalled()
-    expect(h.api.claudeStreamSendUser).toHaveBeenCalledWith(CONV, 'Summarize locally', undefined)
+    expect(h.api.claudeStreamSendUser).toHaveBeenCalledWith(
+      CONV,
+      'Summarize locally',
+      undefined,
+      'u1'
+    )
 
     const dividers = findDividers(chat.getMessagesFor(CONV))
     expect(dividers).toHaveLength(1)
@@ -536,7 +546,26 @@ describe('useChatSend: mid-chat handoff pipeline (WS73-3)', () => {
     await useChatSend().sendMessage(CONV, queued('u1', 'Fresh start'))
 
     expect(h.api.chatBuildHandoffContext).not.toHaveBeenCalled()
-    expect(h.api.claudeStreamSendUser).toHaveBeenCalledWith(CONV, 'Fresh start', undefined)
+    expect(h.api.claudeStreamSendUser).toHaveBeenCalledWith(CONV, 'Fresh start', undefined, 'u1')
+    expect(findDividers(chat.getMessagesFor(CONV))).toHaveLength(0)
+  })
+
+  it('keeps the history of a Haiku chat that lost its session when handoffs are off', async () => {
+    const haiku = { ...CLAUDE_OPUS, id: 'claude-haiku', label: 'Haiku', model: 'haiku' }
+    chat.addMessageTo(CONV, userMsg('u0', 'Haiku question'))
+    chat.addMessageTo(CONV, {
+      ...agentMsg('a0', 'Haiku answer', haiku),
+      agentLabel: 'Haiku 5.5',
+      model: 'claude-haiku-5-5'
+    })
+    vi.spyOn(settings, 'get').mockImplementation(((key: string) =>
+      key === 'chat.handoff.enabled' ? false : undefined) as typeof settings.get)
+
+    selected = haiku
+    await useChatSend().sendMessage(CONV, queued('u1', 'Carry on'))
+
+    const sentPrompt = (h.api.claudeStreamSendUser as Mock).mock.calls[0][1] as string
+    expect(sentPrompt).toContain('Haiku answer')
     expect(findDividers(chat.getMessagesFor(CONV))).toHaveLength(0)
   })
 
@@ -664,7 +693,8 @@ describe('useChatSend: mid-chat handoff pipeline (WS73-3)', () => {
       1,
       CONV,
       '/review Check the diff',
-      undefined
+      undefined,
+      'u1'
     )
     expect(findDividers(chat.getMessagesFor(CONV))).toHaveLength(0)
 
@@ -717,7 +747,7 @@ describe('useChatSend: mid-chat handoff pipeline (WS73-3)', () => {
 
       const { sendMessage } = useChatSend()
       await sendMessage(CONV, queued('u1', text))
-      expect(h.api.claudeStreamSendUser).toHaveBeenNthCalledWith(1, CONV, text, undefined)
+      expect(h.api.claudeStreamSendUser).toHaveBeenNthCalledWith(1, CONV, text, undefined, 'u1')
 
       await sendMessage(CONV, queued('u2', 'Go on'))
       const next = (h.api.claudeStreamSendUser as Mock).mock.calls[1][1] as string

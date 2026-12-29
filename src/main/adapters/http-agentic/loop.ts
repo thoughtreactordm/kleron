@@ -115,7 +115,7 @@ interface TextScanner {
   flush(): string
 }
 
-export async function streamOnce(
+async function streamOnce(
   provider: HttpProvider,
   body: unknown,
   signal: AbortSignal,

@@ -12,6 +12,7 @@ import {
   type JobState,
   type SquadSnapshot
 } from '../../../../shared/familiar/squad'
+import { setDiagnosticsSink } from '../../../diagnostics/record'
 import type { ProviderUsageSnapshot } from '../../../../shared/providerUsage'
 import type { FamiliarsSkip, SpaceEntry } from '../../../../shared/spaces'
 import type {
@@ -392,6 +393,23 @@ describe('caps (§5): each one holds the job with a reason', () => {
     await queue('pip')
     const second = await queue('orin')
     expect(second.waitReason).toBe('1 jobs are already running (the cap)')
+  })
+
+  it('records a quota that cannot be read once per agent, and starts the work', async () => {
+    const sink = vi.fn()
+    setDiagnosticsSink(sink)
+    try {
+      h.squad.familiars[0] = familiar('pip', { agent: 'claude' })
+      h.usage.get = () => {
+        throw new Error('meter down')
+      }
+      for (let i = 0; i < 3; i++) await queue()
+      const failed = sink.mock.calls.filter(([r]) => /^quota reading failed/.test(r.msg))
+      expect(failed.map(([r]) => r.data.brand)).toEqual(['claude'])
+      expect(h.dispatched.length).toBeGreaterThan(0)
+    } finally {
+      setDiagnosticsSink(null)
+    }
   })
 
   it('the quota reserve on the agent’s subscription window', async () => {

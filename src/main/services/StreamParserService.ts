@@ -12,7 +12,7 @@ import {
   type TransportMode,
   type PermissionRequest
 } from '../../shared/streamEvents'
-import { ClaudeStreamParser } from './ClaudeStreamParser'
+import { ClaudeStreamParser, type MidTurnDeath } from './ClaudeStreamParser'
 import { CodexParser } from './CodexParserService'
 import { CursorStreamParser } from './CursorStreamParser'
 
@@ -25,13 +25,16 @@ export interface StreamErrorOverride {
 interface StreamParserAdapter {
   feed(data: string): void
   feedStderr?(data: string): void
-  finalize(exitCode?: number, diedMidTurn?: string, errorOverride?: StreamErrorOverride): void
+  finalize(exitCode?: number, diedMidTurn?: MidTurnDeath, errorOverride?: StreamErrorOverride): void
   beginTurn?(): void
   completeStaleTurn?(reason?: string, errorOverride?: StreamErrorOverride): void
   hasPendingBackgroundTasks?(): boolean
   hasOpenTurn?(): boolean
   markTurnInterrupted?(): void
   supersedeInterruptedTurn?(): void
+  messageSent?(text: string): void
+  isAwaitingReply?(): boolean
+  closeTasks?(): void
 }
 
 /** One `compaction` diagnostics record per compaction phase. */
@@ -95,6 +98,9 @@ export class StreamParserService {
       broadcast('parser:handoff', handoff)
     }
 
+    // A replaced session's process ends unheard, so its parser never gets finalized.
+    this.parsers.get(tabId)?.closeTasks?.()
+
     if (agentBrand === 'openai') {
       this.parsers.set(
         tabId,
@@ -124,7 +130,7 @@ export class StreamParserService {
   detach(
     tabId: string,
     exitCode?: number,
-    diedMidTurn?: string,
+    diedMidTurn?: MidTurnDeath,
     errorOverride?: StreamErrorOverride
   ): void {
     const parser = this.parsers.get(tabId)
@@ -168,6 +174,14 @@ export class StreamParserService {
   /** A newer message went out before the interrupted turn ended (see `AgentParser`). */
   supersedeInterruptedTurn(tabId: string): void {
     this.parsers.get(tabId)?.supersedeInterruptedTurn?.()
+  }
+
+  messageSent(tabId: string, text: string): void {
+    this.parsers.get(tabId)?.messageSent?.(text)
+  }
+
+  isAwaitingReply(tabId: string): boolean {
+    return this.parsers.get(tabId)?.isAwaitingReply?.() ?? false
   }
 }
 

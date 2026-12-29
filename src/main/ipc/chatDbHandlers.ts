@@ -12,6 +12,9 @@ import {
   getMessagesByConversation,
   saveUnfinishedMessage,
   deleteMessage,
+  deleteMessages,
+  setRewindPoint,
+  showAnswer,
   searchMessages,
   upsertAgentRun,
   deleteAgentRun,
@@ -187,6 +190,31 @@ export function registerChatDbHandlers(router: ChatDbRouter = chatDbRouter): voi
       if (!projectKey) return dropped('deleteMessage', conversationId)
       deleteMessage(projectKey, messageId)
       return undefined
+    }
+  )
+
+  handleIpc('chat:setRewindPoint', (_event, { conversationId, messageId, point }) => {
+    const projectKey = projectFor(conversationId)
+    if (!projectKey) return dropped('setRewindPoint', conversationId)
+    setRewindPoint(projectKey, messageId, point)
+    return undefined
+  })
+
+  handleIpc('chat:deleteMessages', (_event, { conversationId, messageIds, sessionIds, keep }) => {
+    const projectKey = projectFor(conversationId)
+    if (!projectKey) return dropped('deleteMessages', conversationId)
+    deleteMessages(projectKey, conversationId, messageIds, sessionIds, keep)
+    return undefined
+  })
+
+  handleIpc(
+    'chat:showAnswer',
+    (_event, { conversationId, questionId, version, messageIds, keep }) => {
+      const projectKey = projectFor(conversationId)
+      if (!projectKey) return dropped('showAnswer', conversationId)
+      const shown = showAnswer(projectKey, conversationId, questionId, version, messageIds, keep)
+      if (!shown) throw new Error('That answer is not saved in this chat any more.')
+      return shown
     }
   )
 

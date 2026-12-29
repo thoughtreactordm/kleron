@@ -14,6 +14,7 @@ const RULES = {
   'push-queued': { delegates: 'keep' },
   cleared: { delegates: 'setting', because: 'you cleared the chat' },
   retry: { delegates: 'setting', because: 'you retried the turn that started it' },
+  rewound: { delegates: 'setting', because: 'you rewound the chat' },
   deleted: { delegates: 'cancel', because: 'its chat was deleted' },
   'space-closed': { delegates: 'cancel', because: 'its space was closed' },
   'app-quit': { delegates: 'cancel', because: 'Kleron closed' },

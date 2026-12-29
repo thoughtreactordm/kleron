@@ -4,6 +4,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { beforeEach, describe, expect, it } from 'vitest'
 import {
   buildRouteRow,
+  finishedJobData,
   getBudgetState,
   localMidnight,
   resolveRunCost,
@@ -297,5 +298,25 @@ describe('getBudgetState', () => {
 
   it('localMidnight is the start of the local day', () => {
     expect(localMidnight(at(2026, 9, 23, 17, 30))).toBe(at(2026, 9, 23, 0, 0))
+  })
+})
+
+describe('finishedJobData', () => {
+  it('shows an escalation as a different model than the one asked for', () => {
+    const data = finishedJobData(
+      record({
+        model: 'claude:sonnet',
+        runs: [
+          { model: 'ollama:m', result: result({ success: false, error: 'secret detail' }) },
+          { model: 'claude:sonnet', result: result() }
+        ]
+      })
+    )
+    expect(data).toMatchObject({
+      requested: 'ollama:m',
+      ran: ['ollama:m', 'claude:sonnet'],
+      outcome: 'success'
+    })
+    expect(JSON.stringify(data)).not.toMatch(/secret detail|summarise/)
   })
 })

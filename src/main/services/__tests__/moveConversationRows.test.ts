@@ -50,6 +50,10 @@ function seed(db: DatabaseSync, id: string): void {
     ).run(`${id}-m${n}`)
   }
   db.prepare(
+    `INSERT INTO answer_versions (conversation_id, question_id, position, messages, session_ids)
+     VALUES (?, ?, 1, '{}', '{}')`
+  ).run(id, `${id}-m0`)
+  db.prepare(
     `INSERT INTO agent_runs (conversation_id, model, agent_label, agent_icon, status, started_at, updated_at)
      VALUES (?, 'm', 'Claude', '', 'done', 1, 2)`
   ).run(id)
@@ -97,6 +101,9 @@ describe('moveConversationRows', () => {
     ).toBe(2)
     expect(
       count(project, 'SELECT COUNT(*) n FROM agent_runs WHERE conversation_id = ?', 'w1')
+    ).toBe(1)
+    expect(
+      count(project, 'SELECT COUNT(*) n FROM answer_versions WHERE conversation_id = ?', 'w1')
     ).toBe(1)
     // Full-text search picks the moved messages up via the insert trigger.
     expect(

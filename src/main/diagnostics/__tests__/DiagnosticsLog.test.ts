@@ -245,6 +245,86 @@ describe('compactData redaction', () => {
     expect(out.label).toBe('not sensitive')
   })
 
+  it('lets a finite number through under a token-count key', () => {
+    const out = compactData({
+      preTokens: 120000,
+      postTokens: 8000,
+      compactionPreTokens: 120000,
+      compactionPostTokens: 8000,
+      tokenCount: 42,
+      nested: { contextTokens: 16384 }
+    })
+    expect(out.preTokens).toBe(120000)
+    expect(out.postTokens).toBe(8000)
+    expect(out.compactionPreTokens).toBe(120000)
+    expect(out.compactionPostTokens).toBe(8000)
+    expect(out.tokenCount).toBe(42)
+    expect((out.nested as Record<string, unknown>).contextTokens).toBe(16384)
+  })
+
+  it('still redacts strings and non-finite numbers under token-count keys', () => {
+    const out = compactData({
+      preTokens: '120000',
+      postTokens: Number.NaN,
+      tokenCount: Number.POSITIVE_INFINITY,
+      tokens: [120000]
+    })
+    expect(out.preTokens).toBe('[redacted]')
+    expect(out.postTokens).toBe('[redacted]')
+    expect(out.tokenCount).toBe('[redacted]')
+    expect(out.tokens).toEqual(['[redacted]'])
+  })
+
+  it('redacts bare and auth-shaped token keys even when the value is a finite number', () => {
+    const out = compactData({
+      token: 7,
+      tokens: 8,
+      authToken: 9,
+      accessTokens: 10,
+      sessionTokenCount: 11
+    })
+    expect(out.token).toBe('[redacted]')
+    expect(out.tokens).toBe('[redacted]')
+    expect(out.authToken).toBe('[redacted]')
+    expect(out.accessTokens).toBe('[redacted]')
+    expect(out.sessionTokenCount).toBe('[redacted]')
+  })
+
+  it('redacts a credential under every token key, count-like ones included', () => {
+    const secret = 'sk-ant-0123456789'
+    const keys = [
+      'token',
+      'accessToken',
+      'access_token',
+      'authToken',
+      'refreshToken',
+      'idToken',
+      'preTokens',
+      'postTokens',
+      'contextTokens',
+      'tokenCount',
+      'token_count'
+    ]
+    const out = compactData(Object.fromEntries(keys.map((key) => [key, secret])))
+    expect(out).toEqual(Object.fromEntries(keys.map((key) => [key, '[redacted]'])))
+    expect(JSON.stringify(compactData({ usage: { preTokens: { value: secret } } }))).not.toContain(
+      secret
+    )
+  })
+
+  it('redacts a number whose key only ends like a count', () => {
+    const out = compactData({ tokenAccount: 12345678, idToken: 7 })
+    expect(out).toEqual({ tokenAccount: '[redacted]', idToken: '[redacted]' })
+  })
+
+  it('still redacts numbers under credential keys, even token-shaped ones', () => {
+    const out = compactData({ apiKey: 123, secret: 42, csrfToken: 7, password: 9 })
+    expect(out.apiKey).toBe('[redacted]')
+    expect(out.secret).toBe('[redacted]')
+    expect(out.csrfToken).toBe('[redacted]')
+    expect(out.password).toBe('[redacted]')
+  })
+
   it('does not scrub ordinary data whose value merely looks credential-shaped', () => {
     const out = compactData({ message: 'user token was rejected by the server' })
     expect(out.message).toBe('user token was rejected by the server')

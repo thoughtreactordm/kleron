@@ -4,6 +4,7 @@ export type ChatNotificationEvent =
   | { type: 'attention'; toolName: string }
   | { type: 'turnComplete' }
   | { type: 'turnError'; message?: string }
+  | { type: 'turnContinued' }
 
 export interface ChatNotificationContext {
   conversationId: string
@@ -63,6 +64,14 @@ export function chatNotifyRequest(
         title: `${ctx.agentName} hit an error`,
         body: clip(event.message ? `${ctx.chatTitle}: ${event.message}` : ctx.chatTitle),
         push: { title: 'Agent error', message: where, priority: 4, tags: ['warning'] },
+        target
+      }
+    case 'turnContinued':
+      return {
+        type: 'turnError',
+        title: `${ctx.agentName} was cut off, and Kleron continued it`,
+        body: clip(ctx.chatTitle),
+        push: { title: 'Turn cut off and continued', message: where, tags: ['arrow_forward'] },
         target
       }
   }

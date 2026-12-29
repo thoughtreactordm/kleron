@@ -249,6 +249,16 @@ export function sanitizeReport(input: unknown): DiagReport | null {
  */
 const SENSITIVE_KEY_PATTERN = /token|csrf|bearer|authorization|api[-_]?key|secret|password/i
 
+const TOKEN_COUNT_KEY_PATTERN = /(?:.tokens|tokens?[-_]?count)$/i
+const CREDENTIAL_KEY_PATTERN =
+  /csrf|bearer|authorization|api[-_]?key|secret|password|auth|access|refresh|session/i
+
+function isTokenCount(key: string, value: unknown): boolean {
+  return (
+    Number.isFinite(value) && TOKEN_COUNT_KEY_PATTERN.test(key) && !CREDENTIAL_KEY_PATTERN.test(key)
+  )
+}
+
 function redactValue(value: unknown): unknown {
   if (value === null || value === undefined) return value
   if (Array.isArray(value)) return value.map(() => '[redacted]')
@@ -265,7 +275,10 @@ export const DIAG_MAX_DATA_KEYS = 50
 export function compactData(data: Record<string, unknown>, depth = 0): Record<string, unknown> {
   const out: Record<string, unknown> = {}
   for (const [key, value] of Object.entries(data).slice(0, DIAG_MAX_DATA_KEYS)) {
-    out[key] = SENSITIVE_KEY_PATTERN.test(key) ? redactValue(value) : compactValue(value, depth)
+    out[key] =
+      SENSITIVE_KEY_PATTERN.test(key) && !isTokenCount(key, value)
+        ? redactValue(value)
+        : compactValue(value, depth)
   }
   return out
 }

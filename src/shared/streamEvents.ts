@@ -65,6 +65,22 @@ export type UsageSource =
   | 'kiro'
   | 'muse'
 
+export interface SessionEntryRef {
+  sessionId: string
+  entryId: string
+}
+
+export interface RewindTarget extends SessionEntryRef {
+  /** The message whose turn goes. The agent refuses if the cut would drop anything else. */
+  dropsMessageId?: string
+}
+
+export interface RewindPoint {
+  end?: SessionEntryRef
+  /** For a retried reply: the fork it was asked in. Its source is intact, so it works again. */
+  from?: RewindTarget
+}
+
 export const STREAM_TERMINAL_PREFIX = 'stream:'
 
 /** In-flight turn on a still-alive session, for renderer reattach after a reload. */
@@ -112,7 +128,9 @@ export interface BackgroundTask {
   route?: DelegateRouteInfo
   /** Delegates only: the folder the job works in. */
   cwd?: string
-  /** Delegates only: someone stopped it, so `failed` does not mean it went wrong. How far it was. */
+  /** Its session can stop this one task (`stopTask`). Delegates are stopped as jobs instead. */
+  stoppable?: true
+  /** Someone stopped it, so `failed` does not mean it went wrong. How far it was. */
   cancelled?: 'queued' | 'running'
   /** Delegates only: how far the job was when Kleron closed. `unknown` means it may have started. */
   lostWhile?: 'queued' | 'running' | 'unknown'
@@ -280,7 +298,7 @@ export interface StreamEvent {
   /** Human-readable one-line summary of the event. */
   message: string
   /** Structured error classification for `agent:error` events with dedicated UI handling. */
-  errorCode?: 'oom-kill'
+  errorCode?: 'oom-kill' | 'process-died'
   /** Present when `errorCode === 'oom-kill'`: scope cap and observed peak in bytes. */
   oom?: {
     memoryLimitBytes: number
@@ -294,6 +312,8 @@ export interface StreamEvent {
   toolInput?: unknown
   /** Tool call ID linking tool-use → tool-result. */
   callId?: string
+  /** On a tool-use event: it corrects the row already shown for `callId`. */
+  replacesCall?: true
   /** Tool result content (truncated). */
   content?: string
   /** Whether the tool result is an error. */
@@ -364,8 +384,10 @@ export interface StreamEvent {
   sevenDayPercentUsed?: number
   /** True when the account is currently consuming overage capacity. */
   isUsingOverage?: boolean
-  /** Number of turns completed in this stream session. */
+  /** Turns the user started in this stream session. Kiro only reports the finished ones. */
   turnCount?: number
+  /** On a turn's end: the last entry the turn added to the agent's own session. */
+  sessionEntry?: SessionEntryRef
   /** Unix epoch (ms) when the stream session started (first system/init). */
   sessionStartedAt?: number
   /**
@@ -378,6 +400,11 @@ export interface StreamEvent {
   cacheMissReason?: string
   /** Permission request payload — present only on `agent:permission-request`. */
   permission?: PermissionRequest
+  /**
+   * On `turn:end` and `turn:waiting`: the agent ran this turn by itself because a background task
+   * ended, and said and did nothing in it. A message sent meanwhile still has its answer coming.
+   */
+  answeredNothing?: true
   /** In-flight background tasks parking the turn — present on `turn:waiting`. */
   pendingTasks?: BackgroundTask[]
   /** The task this event concerns — present on `agent:task-*` events. */

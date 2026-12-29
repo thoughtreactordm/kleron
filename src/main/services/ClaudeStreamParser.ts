@@ -7,8 +7,10 @@ import type {
   HandoffData,
   TransportMode,
   PermissionSuggestion,
+  SessionEntryRef,
   UsageSource
 } from '../../shared/streamEvents'
+import { diedUnexpectedly } from '../platform/agentExit'
 import { clipToolResult } from '../../shared/streamEvents'
 import { createRepeatCollapser, serializeError } from '@shared/diagnostics'
 import { recordDiagnostic } from '../diagnostics/record'
@@ -55,6 +57,12 @@ const INTERRUPTED_TURN_EVENTS = new Set<string>([
   'agent:shell-cmd',
   'agent:tool-result',
   'agent:raw'
+])
+
+/** A turn with one of these said or did something. */
+const TURN_OUTPUT_EVENTS = new Set<string>([
+  ...[...INTERRUPTED_TURN_EVENTS].filter((type) => type !== 'turn:start'),
+  'agent:compaction'
 ])
 
 /**
@@ -148,6 +156,12 @@ export type StreamHandler = (obj: Record<string, unknown>) => StreamEvent[]
 
 const IGNORED_EVENTS = ['control_response', 'direct', 'text', 'message']
 
+export interface MidTurnDeath {
+  message: string
+  signal: string | null
+  oomRuledOut: boolean
+}
+
 export class ClaudeStreamParser {
   private jsonBuffer = ''
   private braceDepth = 0
@@ -159,6 +173,11 @@ export class ClaudeStreamParser {
   private turnOpen = false
 
   private interruptedTurn: 'stopped' | 'superseded' | null = null
+
+  private awaiting: 'reply' | 'command' | null = null
+  private taskNotified = false
+  private startedByNotification = false
+  private turnHadOutput = false
 
   private discardingLine = false
   private ringBuffer: StreamEvent[] = []
@@ -176,6 +195,7 @@ export class ClaudeStreamParser {
 
   private apiErrorShown = false
   private emittedTextThisTurn = false
+  private compactionStarted = false
   private initSlashCommands: string[] = []
   private richCommands: ClaudeRichCommand[] = []
   private skillNames = new Set<string>()
@@ -200,6 +220,9 @@ export class ClaudeStreamParser {
   private transportMode: TransportMode
 
   private initCount = 0
+  /** Messages sent, not inits: the CLI also starts turns by itself after a background task. */
+  private userTurns: number
+  private sessionEntry: SessionEntryRef | undefined
 
   private turnStartIndex = 0
 
@@ -227,6 +250,8 @@ export class ClaudeStreamParser {
     private streamReplies?: () => boolean
   ) {
     this.transportMode = transportMode
+    // A one-shot run got its only message on the command line.
+    this.userTurns = transportMode === 'one-shot' ? 1 : 0
     this.usageSource = usageSource
 
     // Seed the limit from the model id so the HUD percentage is right from the first usage event.
@@ -237,7 +262,8 @@ export class ClaudeStreamParser {
     }
     this.tasks = new BackgroundTaskTracker(
       (type, message, extra) => this.makeEvent(type, message, extra),
-      STREAM_DEBUG
+      STREAM_DEBUG,
+      usageSource === 'claude'
     )
     this.cost = {
       agentId: tabId,
@@ -291,6 +317,24 @@ export class ClaudeStreamParser {
     if (this.interruptedTurn) this.interruptedTurn = 'superseded'
   }
 
+  messageSent(text: string): void {
+    this.awaiting = text.trimStart().startsWith('/') ? 'command' : 'reply'
+  }
+
+  /** Whether the last message sent has yet to have its own turn end. */
+  isAwaitingReply(): boolean {
+    return this.awaiting !== null
+  }
+
+  /** Ends the rows of the tasks still running, for a session that can't report on them any more. */
+  closeTasks(): void {
+    this.emitEvents(this.tasks.closeAll())
+  }
+
+  beginTurn(): void {
+    this.userTurns++
+  }
+
   private extractMeaningfulError(): string {
     const clean = stripAnsi(this.stderrBuffer).trim()
     const lines = clean.split('\n').filter((l) => l.trim())
@@ -300,7 +344,7 @@ export class ClaudeStreamParser {
 
   finalize(
     exitCode?: number,
-    diedMidTurn?: string,
+    diedMidTurn?: MidTurnDeath,
     errorOverride?: {
       message: string
       errorCode?: StreamEvent['errorCode']
@@ -317,8 +361,13 @@ export class ClaudeStreamParser {
 
       this.interruptedTurn = null
 
-      this.emitEvents(this.tasks.closeUnregisteredRows())
+      this.closeTasks()
       const costPayload = this.buildCostPayload()
+      const died =
+        !!diedMidTurn &&
+        !this.apiErrorShown &&
+        diedUnexpectedly({ code: exitCode ?? null, stderr: hasStderr, ...diedMidTurn })
+      const cause = died ? { errorCode: 'process-died' as const } : {}
       const hasCost = this.cost.inputTokens > 0 || this.cost.outputTokens > 0
       if (hasCost) {
         this.emitEvents([
@@ -335,10 +384,13 @@ export class ClaudeStreamParser {
           })
         ])
       } else if (isErrorExit && hasStderr) {
-        this.emitEvents([this.makeEvent('agent:error', this.extractMeaningfulError(), costPayload)])
+        this.emitEvents([
+          this.makeEvent('agent:error', this.extractMeaningfulError(), { ...costPayload, ...cause })
+        ])
       } else if (diedMidTurn) {
-        const why = hasStderr ? `${diedMidTurn} ${this.extractMeaningfulError()}` : diedMidTurn
-        this.emitEvents([this.makeEvent('agent:error', why, costPayload)])
+        const { message } = diedMidTurn
+        const why = hasStderr ? `${message} ${this.extractMeaningfulError()}` : message
+        this.emitEvents([this.makeEvent('agent:error', why, { ...costPayload, ...cause })])
       } else {
         this.emitEvents([this.makeEvent('agent:complete', 'Agent session ended', costPayload)])
       }
@@ -600,6 +652,7 @@ export class ClaudeStreamParser {
     for (const event of events) {
       if (event.type === 'turn:start') this.turnOpen = true
       else if (TURN_CLOSERS.has(event.type)) this.turnOpen = false
+      if (TURN_OUTPUT_EVENTS.has(event.type)) this.turnHadOutput = true
       if (this.dropsInterrupted(event.type)) continue
       this.remember(event)
       this.emitFn(event)
@@ -672,6 +725,7 @@ export class ClaudeStreamParser {
     if (!body) return
     const type: StreamEventType = block.kind === 'text' ? 'agent:reasoning' : 'agent:thinking'
     block.emitted = true
+    this.turnHadOutput = true
     const before = block.sent.length
     block.sent += body
     if (block.ringEvent) {
@@ -721,6 +775,12 @@ export class ClaudeStreamParser {
       return []
     }
 
+    // The turn's results are entries too, and an interrupted turn can end on one.
+    if ((eventType === 'assistant' || eventType === 'user') && !obj.parent_tool_use_id) {
+      if (typeof obj.uuid === 'string' && typeof obj.session_id === 'string')
+        this.sessionEntry = { sessionId: obj.session_id, entryId: obj.uuid }
+    }
+
     const handler = eventType ? this.handlers.get(eventType) : undefined
     if (handler) return handler(obj)
     if (eventType && STREAM_DEBUG) {
@@ -747,6 +807,7 @@ export class ClaudeStreamParser {
       case 'task_updated':
         return this.tasks.onTaskUpdated(obj)
       case 'task_notification':
+        this.taskNotified = true
         return this.tasks.onTaskNotification(obj)
       case 'status':
         return this.onStatus(obj)
@@ -759,11 +820,14 @@ export class ClaudeStreamParser {
 
   private onStatus(obj: Record<string, unknown>): StreamEvent[] {
     if (obj.status === 'compacting') {
+      if (this.compactionStarted) return []
+      this.compactionStarted = true
       return [
         this.makeEvent('agent:compaction', 'Compacting context…', { compactionPhase: 'started' })
       ]
     }
     const result = obj.compact_result
+    if (typeof result === 'string' || obj.status === null) this.compactionStarted = false
     if (typeof result !== 'string' || result === 'success') return []
     const error =
       typeof obj.compact_error === 'string' && obj.compact_error ? obj.compact_error : result
@@ -776,6 +840,9 @@ export class ClaudeStreamParser {
   }
 
   private onCompactBoundary(obj: Record<string, unknown>): StreamEvent[] {
+    this.compactionStarted = false
+    // A fork that ends before the boundary would lose the summary.
+    this.sessionEntry = undefined
     const meta = (obj.compact_metadata ?? {}) as Record<string, unknown>
     const trigger = meta.trigger === 'manual' ? 'manual' : 'auto'
     const preTokens = this.numberField(meta, ['pre_tokens'])
@@ -797,8 +864,13 @@ export class ClaudeStreamParser {
     const auth = typeof obj.apiKeySource === 'string' ? { apiKeySource: obj.apiKeySource } : {}
     this.model = model
     this.turn = emptyTurn()
+    this.startedByNotification = this.taskNotified
+    this.taskNotified = false
+    this.turnHadOutput = false
+    this.sessionEntry = undefined
     this.apiErrorShown = false
     this.emittedTextThisTurn = false
+    this.compactionStarted = false
     this.messageUsage.clear()
     this.streamedMessages.clear()
     this.cacheMissReason = undefined
@@ -1136,6 +1208,26 @@ export class ClaudeStreamParser {
     return events
   }
 
+  /**
+   * The CLI runs a finished background task's notification as a turn of its own, ahead of a message
+   * sent meanwhile. Anything unclear counts as an answer, or that message's reply would stay open.
+   */
+  private answeredNothing(result: Record<string, unknown>): boolean {
+    const origin = result.origin as { kind?: string } | undefined
+    const byNotification = origin?.kind
+      ? origin.kind === 'task-notification'
+      : this.startedByNotification
+    return (
+      byNotification &&
+      !this.turnHadOutput &&
+      !this.interruptedTurn &&
+      this.awaiting !== 'command' &&
+      this.turn.outputTokens === 0 &&
+      result.is_error !== true &&
+      typeof result.local_command !== 'string'
+    )
+  }
+
   private onResult(obj: Record<string, unknown>): StreamEvent[] {
     this.streamedMessages.clear()
     const cost = obj.total_cost_usd as number | undefined
@@ -1180,6 +1272,9 @@ export class ClaudeStreamParser {
 
     if (this.contextUsedTokens != null) events.push(this.makeUsageEvent())
 
+    const answeredNothing = this.answeredNothing(obj)
+    if (!answeredNothing) this.awaiting = null
+    const ending = answeredNothing && { answeredNothing }
     const costPayload = this.buildCostPayload()
     events.push(
       this.makeEvent('agent:cost-update', `Cost: $${this.cost.costUsd.toFixed(4)}`, costPayload)
@@ -1230,6 +1325,7 @@ export class ClaudeStreamParser {
       // A turn can end while background tasks still run; the CLI auto-resumes when they finish. It is
       // parked, not finished, so emit `turn:waiting`.
       const pendingTasks = this.tasks.pending()
+      const entry = this.sessionEntry && { sessionEntry: this.sessionEntry }
       if (pendingTasks.length > 0) {
         const label =
           pendingTasks.length === 1
@@ -1238,6 +1334,8 @@ export class ClaudeStreamParser {
         events.push(
           this.makeEvent('turn:waiting', label, {
             ...costPayload,
+            ...ending,
+            ...entry,
             pendingTasks
           })
         )
@@ -1245,7 +1343,13 @@ export class ClaudeStreamParser {
         const parts: string[] = ['Turn finished']
         if (duration != null) parts.push(`${(duration / 1000).toFixed(1)}s`)
         if (cost != null) parts.push(`$${cost.toFixed(4)}`)
-        events.push(this.makeEvent('turn:end', parts.join(' \u2014 '), costPayload))
+        events.push(
+          this.makeEvent('turn:end', parts.join(' \u2014 '), {
+            ...costPayload,
+            ...ending,
+            ...entry
+          })
+        )
       }
 
       const handoff = this.extractHandoff()
@@ -1469,7 +1573,7 @@ export class ClaudeStreamParser {
       ...(this.sevenDayPercentUsed != null && { sevenDayPercentUsed: this.sevenDayPercentUsed }),
       isUsingOverage: this.isUsingOverage,
       ...(this.model && { model: this.model }),
-      turnCount: this.initCount,
+      turnCount: this.userTurns,
       ...(this.sessionStartedAt != null && { sessionStartedAt: this.sessionStartedAt }),
       ...(this.rateLimitStatus && { rateLimitStatus: this.rateLimitStatus }),
       ...(this.cacheMissReason && { cacheMissReason: this.cacheMissReason })

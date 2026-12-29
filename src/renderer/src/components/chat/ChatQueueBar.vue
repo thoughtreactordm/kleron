@@ -28,7 +28,7 @@
         color="primary"
         variant="soft"
         size="xs"
-        :label="hold === 'manual' ? 'Send next' : 'Resume'"
+        :label="RESUME_LABELS[hold]"
         @click="emit('resume')"
       />
       <UTooltip text="Discard all queued messages">
@@ -89,10 +89,10 @@ const props = defineProps<{
   messages: QueuedChatMessage[]
   /**
    * Why the queue isn't draining on its own: `stopped` after a manual Stop,
-   * `manual` when auto-send is switched off in settings, `none` when it will
-   * drain by itself.
+   * `manual` when auto-send is switched off in settings, `parked` while the
+   * agent waits on background work, `none` when it will drain by itself.
    */
-  hold: 'none' | 'stopped' | 'manual'
+  hold: 'none' | 'stopped' | 'manual' | 'parked'
   /** A turn is in flight, so pushing means interrupting it. */
   streaming: boolean
 }>()
@@ -103,6 +103,13 @@ const emit = defineEmits<{
   resume: []
   clear: []
 }>()
+
+const RESUME_LABELS = {
+  none: '',
+  stopped: 'Resume',
+  manual: 'Send next',
+  parked: 'Send now'
+} as const
 
 const collapsed = ref(false)
 
@@ -115,6 +122,7 @@ const held = computed(() => props.hold !== 'none')
 const subhead = computed(() => {
   if (props.hold === 'stopped') return 'paused — you stopped the turn'
   if (props.hold === 'manual') return 'auto-send is off — send these by hand'
+  if (props.hold === 'parked') return 'waits for the background work to finish'
   return props.streaming ? 'sends when this turn finishes' : 'sending...'
 })
 

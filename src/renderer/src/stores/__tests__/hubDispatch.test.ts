@@ -93,7 +93,8 @@ describe('Hub dispatch in the window', () => {
     expect(h.api.claudeStreamSendUser).toHaveBeenCalledWith(
       chatId,
       'Fix the flaky test\nIt fails on CI.',
-      undefined
+      undefined,
+      chat.getMessagesFor(chatId)[0].id
     )
   })
 

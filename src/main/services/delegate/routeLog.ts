@@ -65,6 +65,19 @@ function outcomeOf(record: DelegateJobRecord): RouteOutcome {
   return TIMEOUT_ERROR.test(record.result.error ?? '') ? 'timeout' : 'failed'
 }
 
+/** The model asked for beside the ones that ran, for the diagnostics log. No prompt or error text. */
+export function finishedJobData(record: DelegateJobRecord): Record<string, unknown> {
+  return {
+    jobId: record.jobId,
+    conversationId: record.conversationId,
+    source: record.params.route?.source ?? record.params.source ?? 'explicit',
+    requested: record.params.model,
+    ran: record.runs.map((run) => run.model),
+    outcome: outcomeOf(record),
+    ms: record.result.durationMs
+  }
+}
+
 export interface RouteRowEnv {
   id: string
   projectId: string | null

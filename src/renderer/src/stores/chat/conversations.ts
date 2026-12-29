@@ -84,7 +84,11 @@ export function createConversations(c: ConversationsContext) {
         id,
         title,
         agentIcon,
-        composerSelection: { agentId: draft.agentId, effort: draft.effort },
+        composerSelection: {
+          agentId: draft.agentId,
+          effort: draft.effort,
+          ...(draft.autoContinue !== null && { autoContinue: draft.autoContinue })
+        },
         cwd: pinnedCwd
       },
       scope

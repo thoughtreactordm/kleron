@@ -1,7 +1,7 @@
 <template>
   <!-- Responsive by container width, not viewport, since the chat column can be narrow on a wide
-       screen. Detail drops into the info popover widest-first (replay, cache, cost, tokens, turns)
-       as it thins; below @md only labels and percentages remain. -->
+       screen. Detail drops into the info popover widest-first (cache, cost, tokens, turns) as it
+       thins; below @md only labels and percentages remain. -->
   <div
     v-if="hasContent"
     class="@container flex min-w-0 items-center justify-between gap-3 whitespace-nowrap px-2 pb-1.5 text-xs text-muted tabular-nums"
@@ -256,17 +256,6 @@
         </div>
       </UTooltip>
 
-      <div
-        v-if="replaySummary"
-        class="hidden items-center gap-1.5 text-dimmed @5xl:flex"
-      >
-        <UIcon
-          name="i-tabler-history"
-          class="size-3"
-        />
-        <span>context reconstruction: {{ replaySummary }}</span>
-      </div>
-
       <!-- Session details the row has no room for at this width -->
       <UPopover
         v-if="infoButtonClass"
@@ -305,6 +294,7 @@
 import IconButton from '@renderer/components/shared/IconButton.vue'
 import { computed, ref, watch } from 'vue'
 import { useSpaceGrid, useUnveiledInterval } from '@renderer/composables/spaceGrids'
+import { useAgentRunsStore } from '@renderer/stores/agentRuns'
 import { useUsageStore } from '@renderer/stores/usage'
 import { useChatStore } from '@renderer/stores/chat'
 import { useSettingsStore } from '@renderer/stores/settings'
@@ -340,6 +330,7 @@ const props = defineProps<{
 }>()
 
 const usageStore = useUsageStore()
+const agentRunsStore = useAgentRunsStore()
 const chatStore = useChatStore()
 const settingsStore = useSettingsStore()
 
@@ -358,8 +349,6 @@ const conversationId = computed(() => props.conversationId ?? null)
 const effectiveTerminalId = computed(() => chatStore.usageTerminalIdFor(conversationId.value))
 
 const snapshot = computed(() => usageStore.get(effectiveTerminalId.value))
-
-const replayCost = computed(() => usageStore.getReplayCost(conversationId.value))
 
 const contextPct = computed<number | null>(() => {
   const s = snapshot.value
@@ -402,12 +391,8 @@ const cacheSummary = computed<string | null>(() => {
 })
 
 const costSummary = computed<string | null>(() => {
-  const rawCost = positive(snapshot.value?.costUsd)
-  if (rawCost == null) return null
-  // Subtract replay cost so context reconstruction dollars are not shown twice.
-  const replay = replayCost.value?.costUsd ?? 0
-  const cost = Math.max(0, rawCost - replay)
-  if (cost <= 0) return null
+  const cost = positive(snapshot.value?.costUsd)
+  if (cost == null) return null
   return `$${cost < 1 ? cost.toFixed(4) : cost.toFixed(2)}`
 })
 
@@ -549,14 +534,11 @@ const contextButtonLabel = computed(() => {
   return parts.join(', ')
 })
 
-const turnCount = computed(() => {
-  const total = snapshot.value?.turnCount
-  if (total == null) return null
-  // Exclude replayed turns so retry reconstruction does not inflate the turn count.
-  const replayTurns = replayCost.value?.turnCount ?? 0
-  const net = total - replayTurns
-  return net > 0 ? net : null
-})
+const turnCount = computed(() =>
+  positive(
+    snapshot.value && conversationId.value ? agentRunsStore.turnsFor(conversationId.value) : 0
+  )
+)
 
 const sessionLifetime = computed<string | null>(() => {
   const s = snapshot.value
@@ -731,12 +713,6 @@ const rateLimitPill = computed<{ label: string; class: string } | null>(() => {
 
 const cacheMissed = computed(() => snapshot.value?.cacheMissReason === 'tools_changed')
 
-const replaySummary = computed<string | null>(() => {
-  const r = replayCost.value
-  if (!r || (r.costUsd <= 0 && r.turnCount <= 0)) return null
-  return `$${r.costUsd.toFixed(4)} (${r.turnCount} ${r.turnCount === 1 ? 'turn' : 'turns'})`
-})
-
 /** Everything the info popover lists; the inline row drops these as it narrows. */
 const detailRows = computed(() => {
   const s = snapshot.value
@@ -750,8 +726,6 @@ const detailRows = computed(() => {
   if (cacheCreate != null) rows.push({ label: 'Cache write', value: formatTokens(cacheCreate) })
   if (costSummary.value) rows.push({ label: 'Cost', value: costSummary.value })
   if (creditSummary.value) rows.push({ label: 'Credits', value: creditSummary.value.label })
-  if (replaySummary.value)
-    rows.push({ label: 'Context reconstruction', value: replaySummary.value })
   if (cacheMissed.value)
     rows.push({ label: 'Cache miss', value: 'tools changed', class: 'text-warning' })
   return rows
@@ -763,7 +737,6 @@ const detailRows = computed(() => {
  * Literal class names, so Tailwind keeps them.
  */
 const infoButtonClass = computed<string | null>(() => {
-  if (replaySummary.value) return '@5xl:hidden'
   if (cacheSummary.value) return '@4xl:hidden'
   if (costSummary.value || creditSummary.value) return '@3xl:hidden'
   if (tokenSummary.value) return '@2xl:hidden'
@@ -773,7 +746,6 @@ const infoButtonClass = computed<string | null>(() => {
 
 const hasContent = computed(
   () =>
-    !!replaySummary.value ||
     compactionCount.value > 0 ||
     !!sessionChip.value ||
     !!usageNotice.value ||

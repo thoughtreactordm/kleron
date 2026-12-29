@@ -193,6 +193,7 @@
           'chat.allowMultipleChats',
           'chat.showGroupIconOnTabs',
           'chat.showSpinOffActions',
+          'chat.showRewindAction',
           'chat.maxConversations',
           'chat.messageWindowSize'
         )
@@ -230,6 +231,16 @@
             <SettingTierBadge setting-key="chat.showSpinOffActions" />
           </template>
           <USwitch v-model="chatShowSpinOffActions" />
+        </UFormField>
+        <UFormField
+          v-show="vis('chat.showRewindAction')"
+          :label="label('chat.showRewindAction')"
+          :description="desc('chat.showRewindAction')"
+        >
+          <template #hint>
+            <SettingTierBadge setting-key="chat.showRewindAction" />
+          </template>
+          <USwitch v-model="chatShowRewindAction" />
         </UFormField>
         <UFormField
           v-show="vis('chat.maxConversations')"
@@ -443,7 +454,13 @@
 
     <div
       v-show="
-        anyVis('chat.queue.autoSend', 'contextCards.maxPinned', 'contextCards.autoDismissOnSend')
+        anyVis(
+          'chat.queue.autoSend',
+          'chat.autoContinue.enabled',
+          'chat.retry.keepAnswers',
+          'contextCards.maxPinned',
+          'contextCards.autoDismissOnSend'
+        )
       "
       class="mt-8"
     >
@@ -455,6 +472,23 @@
           :description="desc('chat.queue.autoSend')"
         >
           <USwitch v-model="chatQueueAutoSend" />
+        </UFormField>
+        <UFormField
+          v-show="vis('chat.autoContinue.enabled')"
+          :label="label('chat.autoContinue.enabled')"
+          :description="desc('chat.autoContinue.enabled')"
+        >
+          <template #hint>
+            <SettingTierBadge setting-key="chat.autoContinue.enabled" />
+          </template>
+          <USwitch v-model="chatAutoContinue" />
+        </UFormField>
+        <UFormField
+          v-show="vis('chat.retry.keepAnswers')"
+          :label="label('chat.retry.keepAnswers')"
+          :description="desc('chat.retry.keepAnswers')"
+        >
+          <USwitch v-model="keepAnswers" />
         </UFormField>
         <UFormField
           v-show="vis('contextCards.maxPinned')"
@@ -505,6 +539,7 @@ const settingsStore = useSettingsStore()
 const chatAllowMultipleChats = settingModel('chat.allowMultipleChats')
 const chatShowGroupIconOnTabs = settingModel('chat.showGroupIconOnTabs')
 const chatShowSpinOffActions = settingModel('chat.showSpinOffActions')
+const chatShowRewindAction = settingModel('chat.showRewindAction')
 const chatAllowFafo = settingModel('chat.allowFafo')
 const chatAllowAutoPermission = settingModel('chat.allowAutoPermission')
 const chatShowEffortPicker = settingModel('chat.showEffortPicker')
@@ -631,6 +666,8 @@ const verbosityModeDescription = computed(
 )
 
 const chatQueueAutoSend = settingModel('chat.queue.autoSend')
+const chatAutoContinue = settingModel('chat.autoContinue.enabled')
+const keepAnswers = settingModel('chat.retry.keepAnswers')
 const chatSubagentsExpandByDefault = settingModel('chat.subagents.expandByDefault')
 
 const TOOL_EXPAND_MODE_ITEMS = [

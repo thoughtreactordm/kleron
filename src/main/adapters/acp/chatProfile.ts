@@ -30,7 +30,7 @@ import type {
 import type { ClaudePermissionMode, PermissionHandler, ToolGate } from '../../../shared/permissions'
 import type { StreamEvent } from '../../../shared/streamEvents'
 import type { AcpExit, AcpProcess } from './acpProcess'
-import type { AcpEvent, AcpMcpFallbackResult } from './events'
+import type { AcpEvent, AcpMcpFallbackResult, AcpOwnToolRun } from './events'
 import type { AcpDecide, AcpPermissionDialect } from './permissions'
 
 /** Kleron's composer modes, as they apply to an ACP agent. */
@@ -274,6 +274,8 @@ export interface AcpSessionDeps<P extends AcpProcess = AcpProcess> {
     toolName: string,
     input: Record<string, unknown>
   ): AcpMcpFallbackResult | null
+  /** The Kleron tool run in this conversation that returned exactly `content`. */
+  matchOwnToolRun?(conversationId: string, content: string): AcpOwnToolRun | null
   log?(event: string, conversationId: string, meta?: Record<string, unknown>): void
   /** Test overrides. */
   watchdogTickMs?: number

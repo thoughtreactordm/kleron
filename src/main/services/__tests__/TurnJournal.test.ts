@@ -182,6 +182,26 @@ describe('TurnJournal', () => {
     expect(journal.isTruncated(id)).toBe(false)
   })
 
+  it('counts the events lost to the cap by their own type', () => {
+    vi.useFakeTimers()
+    const id = 'stream:conv-overflow'
+    journal.record([makeEvent('turn:start', id)])
+    const lost = ['agent:tool-use', 'agent:tool-use', 'agent:compaction', 'agent:tool-use']
+    for (const type of lost) journal.record([makeEvent(type, id)])
+    for (let i = lost.length; i < 999; i++) journal.record([makeEvent('agent:tool-result', id)])
+    diag.records.length = 0
+    for (let i = 0; i < 3; i++) journal.record([makeEvent('agent:file-edit', id)])
+    vi.advanceTimersByTime(61_000)
+    journal.record([makeEvent('agent:file-edit', id)])
+    vi.useRealTimers()
+
+    expect(diag.records.map((r) => [r.data?.type, r.data?.repeats])).toEqual([
+      ['agent:tool-use', undefined],
+      ['agent:compaction', undefined],
+      ['agent:tool-use', 1]
+    ])
+  })
+
   it('records pre-turn drops once per cause at debug level', () => {
     diag.records.length = 0
     journal.record([makeEvent('agent:text', 'stream:record-test-drop')])

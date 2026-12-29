@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { useSettingsStore } from '../settings'
 import { notifyError } from '@renderer/utils/notifyError'
+import { toPlain } from '@renderer/utils/plainCopy'
+import { newRoutingProfile } from '@shared/delegate/route'
 
 vi.mock('@renderer/utils/notifyError', () => ({ notifyError: vi.fn() }))
 
@@ -45,6 +47,23 @@ describe('settings store — set()', () => {
     const store = useSettingsStore()
     await store.set('editor.wordWrap', 'on', { errorTitle: "Couldn't toggle word wrap" })
     expect(vi.mocked(notifyError).mock.calls[0][0].title).toBe("Couldn't toggle word wrap")
+  })
+
+  it('writes routing profiles as they are, and a copied profile shares nothing', async () => {
+    settingsSet.mockResolvedValue(undefined)
+    const store = useSettingsStore()
+    const key = 'agents.delegator.router.profiles'
+    const first = { ...newRoutingProfile('Default'), confidenceThreshold: 0.6 }
+    first.ladder.cheap = ['claude:haiku']
+    await store.set(key, { default: first })
+
+    const held = store.get(key).default!
+    const copy = { ...toPlain(held), name: 'Default copy' }
+    await store.set(key, { default: held, second: copy })
+    const [, sent] = structuredClone(settingsSet.mock.lastCall!)
+    expect(sent).toStrictEqual(JSON.parse(JSON.stringify({ default: held, second: copy })))
+    expect(toPlain(held.ladder)).toStrictEqual(JSON.parse(JSON.stringify(held.ladder)))
+    expect(copy.ladder.cheap).not.toBe(held.ladder.cheap)
   })
 
   it('reports a failed debounced burst once and resolves every waiter false', async () => {

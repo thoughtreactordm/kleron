@@ -1,6 +1,7 @@
 // The chat store's internal context: every module's API, merged by the facade. Modules take it
 // instead of importing each other, which keeps stores/chat/* cycle-free.
 
+import type { RewindPoint } from '@shared/streamEvents'
 import type { ChatMessage, ChatMessagePart } from '../../types'
 import type { AgentBrand } from '@shared/adapters/types'
 import type { Conversation } from '@shared/chatDb'
@@ -52,6 +53,7 @@ export interface LateBound {
     fromPart: number
   ): Promise<boolean>
   trackPersist<T>(id: string, p: Promise<T>): Promise<T>
+  persistRewindPoint(convId: string, messageId: string, point: RewindPoint): Promise<unknown>
   setClaudeSessionId(sessionId: string, terminalId?: string): void
   advanceSyncWatermark(
     convId: string,

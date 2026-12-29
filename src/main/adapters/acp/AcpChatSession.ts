@@ -42,6 +42,7 @@ import {
 } from './events'
 import { acpAllowedRoots } from './executionPolicy'
 import { recordAgentOom } from '../../platform/agentContainment'
+import { diedUnexpectedly } from '../../platform/agentExit'
 import { formatAgentOomMessage } from '../../../shared/agentMemory'
 import { SessionRegistry, type IdleTimer, type SessionEntryBase } from '../sessionLifecycle'
 import type {
@@ -1071,7 +1072,7 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     const knownCall = lateCallId ? entry.events.tools.get(lateCallId) : undefined
     const lateBackground = !!knownCall && isLiveBackgroundCall(knownCall)
     if (entry.turn || lateBackground || !TRANSCRIPT_UPDATES.has(update.sessionUpdate)) {
-      const resolveMcpResult = this.deps.resolveMcpResult
+      const { resolveMcpResult, matchOwnToolRun } = this.deps
       const mcpServers = this.attachedMcpServerNames(entry.link?.mcp ?? null)
       const ctx = {
         cwd: entry.cwd,
@@ -1083,6 +1084,11 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
             toolName: string,
             input: Record<string, unknown>
           ) => resolveMcpResult(entry.conversationId, serverName, toolName, input)
+        }),
+        ...(matchOwnToolRun && {
+          matchOwnToolRun: (content: string) => matchOwnToolRun(entry.conversationId, content),
+          onUnclearCall: (shape: string, matchedTool?: string) =>
+            this.log('tool-name-parse-failed', entry.conversationId, { shape, matchedTool })
         })
       }
       const emitted = normalizeAcpUpdate(update, entry.events, ctx)
@@ -1221,9 +1227,13 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     }
     this.finishTurn(entry, turn)
     entry.dead = true
+    const stderr = link.proc.stderrTail()
+    const died =
+      !!exit && diedUnexpectedly({ oomRuledOut: false, ...exit, stderr: stderr.length > 0 })
     this.emit(entry, {
       type: 'agent:error',
-      message: this.profile.describeExit(exit, link.proc.stderrTail(), link.proc)
+      message: this.profile.describeExit(exit, stderr, link.proc),
+      ...(died && { errorCode: 'process-died' })
     })
   }
 

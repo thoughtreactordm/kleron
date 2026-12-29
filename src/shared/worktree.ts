@@ -31,14 +31,18 @@ export interface WorktreeKept {
 }
 
 /**
- * Applies a chat worktree to the checkout index. On success the changes are staged, uncommitted,
- * and the worktree and branch are removed unless `kept` says why not. A refusal leaves both
- * untouched: `conflict` clashes with HEAD; `dirty-overlap` means uncommitted checkout changes touch
- * the same paths.
+ * On success the changes are staged, not committed. A refusal touches nothing: `dirty-overlap` is
+ * uncommitted checkout changes to the same paths, and `unfinished` is git stopped partway in the
+ * worktree (a rebase, say) or unmerged paths there, so its `files` may be empty.
  */
 export type WorktreeApplyResult =
   | { ok: true; files: AppliedFile[]; kept?: WorktreeKept }
-  | { ok: false; reason: 'conflict' | 'dirty-overlap'; files: string[]; error: string }
+  | {
+      ok: false
+      reason: 'conflict' | 'dirty-overlap' | 'unfinished'
+      files: string[]
+      error: string
+    }
 
 /** Outcome of merging a worktree's branch into the checkout, clean-up included. */
 export interface WorktreeMergeResult {

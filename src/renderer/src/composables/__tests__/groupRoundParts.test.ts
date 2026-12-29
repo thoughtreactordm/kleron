@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { groupRoundParts, type RoundInnerPart } from '../useMessageSegments'
 
 describe('groupRoundParts', () => {
-  it('pairs tool-use with matching callId result and preceding thinking', () => {
+  it('pairs a tool-use with its result by callId, and gives a thought its own row', () => {
     const parts: RoundInnerPart[] = [
       { type: 'thinking', text: 'hmm' },
       { type: 'tool-use', toolName: 'Read', summary: 'Read a.ts', callId: '1', count: 1 },
@@ -11,18 +11,37 @@ describe('groupRoundParts', () => {
       { type: 'tool-result', callId: '2', content: 'files', isError: false }
     ]
     const groups = groupRoundParts(parts)
-    expect(groups).toHaveLength(2)
-    expect(groups[0]).toMatchObject({
-      kind: 'tool-card',
-      toolUse: { callId: '1' },
-      result: { content: 'ok' },
-      thinking: [{ text: 'hmm' }]
-    })
+    expect(groups).toHaveLength(3)
+    expect(groups[0]).toEqual({ kind: 'thinking', parts: [parts[0]] })
     expect(groups[1]).toMatchObject({
       kind: 'tool-card',
-      toolUse: { callId: '2' },
-      thinking: []
+      toolUse: { callId: '1' },
+      result: { content: 'ok' }
     })
+    expect(groups[2]).toMatchObject({ kind: 'tool-card', toolUse: { callId: '2' } })
+  })
+
+  it('puts thoughts that follow each other in one row, and others where they happened', () => {
+    const thought = (text: string): RoundInnerPart => ({ type: 'thinking', text })
+    const read: RoundInnerPart = {
+      type: 'tool-use',
+      toolName: 'Read',
+      summary: 'Read',
+      callId: '1'
+    }
+    const parts = [
+      thought('a'),
+      thought('b'),
+      read,
+      thought('while it ran'),
+      { type: 'tool-result', callId: '1', content: 'ok' } as RoundInnerPart,
+      thought('last')
+    ]
+    expect(
+      groupRoundParts(parts).map((g) =>
+        g.kind === 'thinking' ? g.parts.map((p) => p.text).join('+') : g.kind
+      )
+    ).toEqual(['a+b', 'tool-card', 'while it ran+last'])
   })
 
   it('leaves orphan thinking and unmatched results as standalone groups', () => {
@@ -31,7 +50,7 @@ describe('groupRoundParts', () => {
       { type: 'tool-result', content: 'stray', callId: 'x' }
     ]
     expect(groupRoundParts(parts)).toEqual([
-      { kind: 'thinking', part: parts[0] },
+      { kind: 'thinking', parts: [parts[0]] },
       { kind: 'tool-result', part: parts[1] }
     ])
   })

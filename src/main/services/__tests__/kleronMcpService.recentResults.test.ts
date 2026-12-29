@@ -107,4 +107,21 @@ describe('KleronMcpService recent MCP tool result buffer', () => {
       canonicalMcpArgs({ b: 2, a: { y: 1, x: undefined, z: 3 }, toolSummary: 'ignored' })
     ).toBe('{"a":{"y":1,"z":3},"b":2}')
   })
+
+  it('finds the run that returned a result, unless two different tools returned it', () => {
+    const svc = new KleronMcpService()
+    const args = { taskId: 'A', column: 'done' }
+    svc.recordRecentToolResult('conv-1', 'kleron_kanban_move_card', args, { content: '{"id":"A"}' })
+    expect(svc.findRecentToolRun('conv-1', '{"id":"A"}')).toEqual({
+      serverName: 'kleron',
+      toolName: 'kleron_kanban_move_card',
+      args
+    })
+    expect(svc.findRecentToolRun('conv-1', '')).toBeNull()
+    expect(svc.findRecentToolRun('conv-1', '{"id":"B"}')).toBeNull()
+    expect(svc.findRecentToolRun('conv-2', '{"id":"A"}')).toBeNull()
+
+    svc.recordRecentToolResult('conv-1', 'kleron_kanban_get_card', {}, { content: '{"id":"A"}' })
+    expect(svc.findRecentToolRun('conv-1', '{"id":"A"}')).toBeNull()
+  })
 })

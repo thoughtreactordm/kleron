@@ -131,6 +131,8 @@ function summarizePartText(part: ChatMessagePart): string | null {
       return `[verify stuck]`
     case 'cut-off':
       return `[turn cut off: ${part.reason}]`
+    case 'auto-continue':
+      return '[sent by Kleron]'
     case 'squad-job-line':
       return `[squad job: ${part.line.title}]`
     case 'squad-route':

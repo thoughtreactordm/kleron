@@ -41,6 +41,7 @@ function setup(
   scope: EffectScope
   ids: () => string[]
   ensureMounted: (id: string) => void
+  mountTo: (id: string) => Promise<void>
 } {
   const rows = ref<Row[]>(initial)
   const idle = idleQueue()
@@ -55,7 +56,7 @@ function setup(
     })
   )!
   const ids = (): string[] => api.visible.value.map((r) => r.id)
-  return { rows, idle, scope, ids, ensureMounted: api.ensureMounted }
+  return { rows, idle, scope, ids, ensureMounted: api.ensureMounted, mountTo: api.mountTo }
 }
 
 describe('useTranscriptBackfill', () => {
@@ -71,6 +72,34 @@ describe('useTranscriptBackfill', () => {
     expect(t.ids()).toEqual(rowsOf(0, 8).map((r) => r.id))
     expect(t.idle.size()).toBe(0)
     expect(onChunk).toHaveBeenCalledTimes(3)
+  })
+
+  it('mounts up to a row a chunk at a time, then goes on in idle time', async () => {
+    const seen: number[] = []
+    const t = setup(rowsOf(0, 12), { onChunk: () => seen.push(t.ids().length) })
+    const done = t.mountTo('m4')
+    await done
+    expect(t.ids()[0]).toBe('m3')
+    expect(seen).toEqual([5, 7, 9])
+    await t.idle.run()
+    expect(t.ids()[0]).toBe('m1')
+  })
+
+  it('stops mounting up to a row once its chat is gone', async () => {
+    const t = setup(rowsOf(0, 40))
+    const done = t.mountTo('m0')
+    t.scope.stop()
+    await done
+    expect(t.idle.size()).toBe(0)
+  })
+
+  it('never falls back to the tail for a list that grows from nothing', async () => {
+    const t = setup([])
+    for (let n = 1; n <= 9; n++) {
+      t.rows.value = rowsOf(0, n)
+      await nextTick()
+      expect(t.ids()).toHaveLength(n)
+    }
   })
 
   it('mounts a short thread whole, with nothing scheduled', () => {
