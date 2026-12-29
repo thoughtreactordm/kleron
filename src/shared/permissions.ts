@@ -30,6 +30,9 @@ export interface PermissionDecision {
   optionId?: string
 }
 
+/** Marks a request that main's interaction broker raised, not the agent CLI itself. */
+export const KLERON_MCP_REQUEST_PREFIX = 'kleron-mcp:'
+
 /**
  * How a decision landed: in-band, too late (`resume`: the agent's tool call had
  * already returned, so the decision must be replayed as a user turn), or not at

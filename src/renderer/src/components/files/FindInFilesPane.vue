@@ -323,6 +323,7 @@ import { useDebounceFn } from '@vueuse/core'
 import {
   clearFind,
   clearReplaceSnapshot,
+  currentReplaceOptions,
   findCaseSensitive,
   findError,
   findExclude,
@@ -430,12 +431,12 @@ function openMatch(absPath: string, match: SearchMatch, preview: boolean): void 
   void openFile(absPath, { preview, reveal: { line: match.line, column: match.column } })
 }
 function diffSegments(match: SearchMatch): DiffPreviewSegment[] {
-  return buildLineDiffPreview(match.preview, match.ranges, replaceText.value, {
-    query: findQuery.value,
-    isRegex: findIsRegex.value,
-    caseSensitive: findCaseSensitive.value,
-    wholeWord: findWholeWord.value
-  })
+  return buildLineDiffPreview(
+    match.preview,
+    match.ranges,
+    replaceText.value,
+    currentReplaceOptions()
+  )
 }
 function openReplaceAllPreview(): void {
   confirmAllOpen.value = true

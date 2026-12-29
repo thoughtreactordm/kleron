@@ -257,12 +257,11 @@ export const useCustomThemesStore = defineStore('customThemes', () => {
       await settingsStore.set(POLISH_KEYS.depth, theme.polish.depth)
       await settingsStore.set(POLISH_KEYS.sheen, theme.polish.sheen)
       await settingsStore.set(POLISH_KEYS.glass, theme.polish.glass)
-      if (theme.polish.glassCanvas !== undefined) {
-        await settingsStore.set(POLISH_GLASS_KEYS.canvas, theme.polish.glassCanvas)
-      }
-      if (theme.polish.glassCanvasOpacity !== undefined) {
-        await settingsStore.set(POLISH_GLASS_KEYS.canvasOpacity, theme.polish.glassCanvasOpacity)
-      }
+      await settingsStore.set(POLISH_GLASS_KEYS.canvas, theme.polish.glassCanvas ?? true)
+      await settingsStore.set(
+        POLISH_GLASS_KEYS.canvasOpacity,
+        theme.polish.glassCanvasOpacity ?? DEFAULT_GLASS_CANVAS_OPACITY
+      )
       const glassWindow = window.api?.glassWindowState
       const desiredBacking =
         theme.polish.glass &&

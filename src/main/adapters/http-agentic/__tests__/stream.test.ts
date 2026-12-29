@@ -41,6 +41,18 @@ describe('parseOpenAiCompatChunk', () => {
     )
     expect(delta.textDelta).toBe('x')
   })
+
+  it('reports an error sent inside the stream', () => {
+    const parse = (line: string): string | undefined =>
+      parseOpenAiCompatChunk(`data: ${line}\n`, createStreamState()).error
+    expect(
+      parse(
+        '{"error":{"code":502,"message":"Provider disconnected"},"choices":[{"delta":{"content":""},"finish_reason":"error"}]}'
+      )
+    ).toBe('Provider disconnected')
+    expect(parse('{"choices":[{"delta":{},"finish_reason":"error"}]}')).toBeTruthy()
+    expect(parse('{"error":null,"choices":[{"delta":{"content":"x"}}]}')).toBeUndefined()
+  })
 })
 
 describe('parseOpenAiCompatChunk — tool_calls', () => {
@@ -84,6 +96,11 @@ describe('parseOpenAiCompatChunk — tool_calls', () => {
 })
 
 describe('parseOllamaNdjsonChunk (native fallback)', () => {
+  it('reports an error sent inside the stream', () => {
+    const delta = parseOllamaNdjsonChunk('{"error":"model runner stopped"}\n', createStreamState())
+    expect(delta.error).toBe('model runner stopped')
+  })
+
   it('normalizes native object-valued tool_calls to the OpenAI string shape', () => {
     const state = createStreamState()
     const delta = parseOllamaNdjsonChunk(

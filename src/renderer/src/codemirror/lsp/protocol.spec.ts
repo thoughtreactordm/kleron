@@ -1,4 +1,5 @@
-import { Text } from '@codemirror/state'
+import { EditorState, Text, type TransactionSpec } from '@codemirror/state'
+import type { EditorView } from '@codemirror/view'
 import { describe, expect, it } from 'vitest'
 import type { LspDiagnostic, LspSymbolInformation } from '@shared/lsp'
 import {
@@ -20,6 +21,7 @@ import {
   symbolKindIcon,
   symbolKindName,
   toCmDiagnostics,
+  toCompletion,
   uriToPath
 } from './protocol'
 
@@ -165,6 +167,33 @@ describe('completion mapping', () => {
     expect(rankBoost(98)).toBe(1)
     expect(rankBoost(99)).toBe(0)
     expect(rankBoost(5000)).toBe(0)
+  })
+})
+
+describe('accepting a completion', () => {
+  it('leaves the caret after the inserted text when an import is added above it', () => {
+    let state = EditorState.create({ doc: 'use a;\n\nfoo' })
+    const view = {
+      get state() {
+        return state
+      },
+      dispatch: (spec: TransactionSpec) => (state = state.update(spec).state)
+    } as unknown as EditorView
+    const start = { line: 1, character: 0 }
+    const completion = toCompletion(
+      {
+        label: 'fooBar',
+        insertText: 'foo(\r\n)',
+        additionalTextEdits: [{ range: { start, end: start }, newText: 'use b;\n' }]
+      },
+      0
+    )
+
+    if (typeof completion.apply !== 'function') throw new Error('no apply')
+    completion.apply(view, completion, 8, 11)
+
+    expect(state.doc.toString()).toBe('use a;\nuse b;\n\nfoo(\n)')
+    expect(state.selection.main.head).toBe(state.doc.length)
   })
 })
 

@@ -294,6 +294,12 @@ describe('WikiService', () => {
     })
   })
 
+  it('resolves a doc in a subfolder by its path and by its name', async () => {
+    await svc.create({ name: 'guides/setup', title: 'Setup' })
+    for (const link of ['guides/setup', 'setup'])
+      expect((await svc.resolveLink(link)).target?.name).toBe('guides/setup')
+  })
+
   describe('link resolution — collisions', () => {
     it('prefers a wiki doc over a board card (wiki > board)', async () => {
       await kanban.createCard({ title: 'Glossary' })

@@ -349,6 +349,21 @@ describe('WS51-5 Fluid Grouped List View', () => {
     expect(kanban.selectedCardIds.size).toBe(0)
   })
 
+  it('leaves Enter and Space to the buttons inside a row', async () => {
+    const { kanban } = await mountList({ listGroupBy: 'status' })
+    const pr = rowEl('c1').querySelector<HTMLElement>('button[data-list-row-pr]')!
+
+    for (const key of ['Enter', ' ']) {
+      const e = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })
+      pr.dispatchEvent(e)
+      // A prevented keydown is what stops the browser from pressing the button.
+      expect(e.defaultPrevented).toBe(false)
+    }
+    await settle()
+    expect(wrapper.findComponent(KanbanListView).emitted('edit')).toBeUndefined()
+    expect(kanban.selectedCardIds.size).toBe(0)
+  })
+
   it('handles kanban.focusedStream jump by switching to workstream grouping and expanding the target stream', async () => {
     const { kanban, settings } = await mountList({ listGroupBy: 'status' })
     const inner = wrapper.findComponent(KanbanListView)
@@ -427,6 +442,7 @@ describe('WS51-5 Fluid Grouped List View', () => {
     await settle()
 
     expect(api.kanbanMoveCard).toHaveBeenCalledWith('c1', 'in-progress', 0)
+    expect(api.kanbanMoveCard).toHaveBeenCalledWith('c3', 'in-progress', 1)
 
     // 2. By Workstream: drag an unassigned card onto WS2 header
     wrapper.unmount()

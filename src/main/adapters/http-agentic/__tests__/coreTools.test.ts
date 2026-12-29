@@ -1,5 +1,5 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { promises as fs } from 'fs'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { promises as fs, writeFileSync } from 'fs'
 import { mkdtemp, rm } from 'fs/promises'
 import { tmpdir } from 'os'
 import { join } from 'path'
@@ -117,6 +117,51 @@ describe('core tools', () => {
     expect(out).toContain('exit code 0')
   })
 
+  it('bash keeps the exit code when the output is truncated', async () => {
+    await fs.writeFile(
+      join(dir, 'fail.js'),
+      "process.stdout.write('x'.repeat(200_000), () => process.exit(1))"
+    )
+    const out = await tool('bash').execute({ command: 'node fail.js' }, ctx(dir))
+    expect(out).toMatch(/x\n…\(truncated; 200000 chars total\)\n\[exit code 1\]$/)
+  })
+
+  describe.skipIf(process.platform === 'win32')('bash with a child holding the pipes', () => {
+    const childPid = async (): Promise<number> =>
+      vi.waitFor(async () => {
+        const pid = Number(await fs.readFile(join(dir, 'pid'), 'utf8'))
+        expect(pid).toBeGreaterThan(0)
+        return pid
+      })
+    const expectGone = (pid: number): Promise<void> =>
+      vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow(), 5_000)
+    const command = 'sleep 10 & echo $! > pid; wait'
+
+    it('ends the call and the child on timeout', async () => {
+      const startedAt = Date.now()
+      const out = await tool('bash').execute({ command, timeout_ms: 300 }, ctx(dir))
+      expect(out).toContain('signal SIGTERM')
+      expect(Date.now() - startedAt).toBeLessThan(5_000)
+      await expectGone(await childPid())
+    })
+
+    it('ends the child on abort', async () => {
+      const abort = new AbortController()
+      const run = tool('bash').execute({ command }, { cwd: dir, signal: abort.signal })
+      const pid = await childPid()
+      abort.abort()
+      expect(await run).toContain('[command aborted]')
+      await expectGone(pid)
+    })
+
+    it('returns when the command exits and leaves a process in the background', async () => {
+      const startedAt = Date.now()
+      const out = await tool('bash').execute({ command: 'sleep 10 & echo up' }, ctx(dir))
+      expect(out).toBe('up\n[exit code 0]')
+      expect(Date.now() - startedAt).toBeLessThan(5_000)
+    })
+  })
+
   it('grep finds matching lines with path:line prefixes', async () => {
     await fs.mkdir(join(dir, 'src'))
     await fs.writeFile(join(dir, 'src/a.ts'), 'const foo = 1\nconst bar = 2\n')
@@ -151,6 +196,27 @@ describe('core tools', () => {
       /escapes the project directory/
     )
   })
+
+  it('grep says when it stopped at the match limit between files', async () => {
+    const lines = Array.from({ length: 100 }, () => 'needle').join('\n')
+    await fs.writeFile(join(dir, 'a.txt'), lines)
+    await fs.writeFile(join(dir, 'b.txt'), lines)
+    const out = await tool('grep').execute({ pattern: 'needle' }, ctx(dir))
+    expect(out).toMatch(/^\(showing first 100 matches\)\n/)
+  })
+
+  it('grep does not claim a cut when it found exactly the limit', async () => {
+    await fs.writeFile(join(dir, 'a.txt'), Array.from({ length: 100 }, () => 'needle').join('\n'))
+    await fs.writeFile(join(dir, 'b.txt'), 'nothing here')
+    const out = await tool('grep').execute({ pattern: 'needle' }, ctx(dir))
+    expect(out.split('\n')).toHaveLength(100)
+  })
+
+  it('grep says when it stopped at the file limit', async () => {
+    for (let i = 0; i <= 5_000; i++) writeFileSync(join(dir, `${i}.txt`), 'x')
+    const out = await tool('grep').execute({ pattern: 'needle' }, ctx(dir))
+    expect(out).toContain('only the first 5000 files were searched')
+  }, 30_000)
 
   it('grep rejects an invalid regex', async () => {
     await expect(tool('grep').execute({ pattern: '[unclosed' }, ctx(dir))).rejects.toThrow(

@@ -661,6 +661,7 @@ export interface IpcInvokeMap {
 
   'familiar:connectorUnpair': () => void
   'familiar:connectorTest': () => void
+  'familiar:connectorRetry': () => void
   'delegator:ladderStatus': (ladder: TierLadder) => LadderStatus
 
   'delegator:suggestLadder': () => TierLadder

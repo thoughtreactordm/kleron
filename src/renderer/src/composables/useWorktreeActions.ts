@@ -140,7 +140,7 @@ export function useWorktreeActions(): WorktreeActions {
       if (result.success) {
         // Main cleans up without forcing, so a worktree that gained work since is still there.
         if (result.kept) void worktreesStore.refreshChanges(wt)
-        else worktreesStore.remove(wt.id)
+        else worktreesStore.forget(wt)
         if (result.merged) gitStore.refresh()
         if (result.kept) {
           notifyWorktreeKept(
@@ -211,7 +211,7 @@ export function useWorktreeActions(): WorktreeActions {
     void (async () => {
       try {
         await window.api.worktreeDiscard(wt.path, wt.branch)
-        worktreesStore.remove(wt.id)
+        worktreesStore.forget(wt)
         gitStore.refresh()
         toast.add({ title: 'Worktree discarded', color: 'neutral', icon: 'i-tabler-trash' })
       } catch (err) {

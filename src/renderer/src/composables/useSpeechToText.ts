@@ -64,6 +64,9 @@ type RecognitionCtor = new () => MinimalRecognition
 // Active job state (module-scoped so stop/cancel reach it).
 const recorder = useAudioRecorder()
 let activeId: string | null = null
+// The status stays idle while the mic opens (an OS prompt can hold it), so a second start needs this.
+let starting = false
+let cancelled = false
 let ensurePromise: Promise<void> | null = null
 let systemRecognition: MinimalRecognition | null = null
 
@@ -145,6 +148,10 @@ export function useSpeechToText(): UseSpeechToText {
     ensureProgressSubscription()
     state.error = null
     await recorder.start()
+    if (cancelled) {
+      recorder.cancel()
+      return
+    }
     state.status = 'recording'
     activeId = nextId()
     // Kick the model download in the background so it overlaps with speaking;
@@ -229,13 +236,17 @@ export function useSpeechToText(): UseSpeechToText {
   }
 
   async function start(): Promise<void> {
-    if (!isEnabled() || isActive()) return
+    if (!isEnabled() || isActive() || starting) return
+    starting = true
+    cancelled = false
     try {
       if (provider() === 'system') startSystem()
       else await startWhisper()
     } catch (err) {
       if (err instanceof MicUnavailableError) fail('Microphone unavailable — check OS permissions')
       else fail(err instanceof Error ? err.message : String(err))
+    } finally {
+      starting = false
     }
   }
 
@@ -254,6 +265,7 @@ export function useSpeechToText(): UseSpeechToText {
   }
 
   function cancel(): void {
+    cancelled = true
     if (provider() === 'system') systemRecognition?.abort()
     else {
       recorder.cancel()

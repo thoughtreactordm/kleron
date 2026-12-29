@@ -98,6 +98,20 @@ describe('useMessageSegments — structural sharing across recomputes', () => {
     expect(next.type === 'tool-use' && next.summary).toBe('c.ts')
   })
 
+  it('marks a live diff slice rejected when its denial arrives', async () => {
+    const msg = msgRef([edit('1')])
+    const { segments } = useMessageSegments(msg)
+    expect(segments.value[0]).not.toHaveProperty('rejected')
+
+    const denial = 'The user declined this action.'
+    msg.value.parts!.push(p({ type: 'tool-result', callId: '1', content: denial, isError: true }))
+    await nextTick()
+
+    expect(segments.value).toMatchObject([
+      { kind: 'diff-slice', rejected: true, rejectionReason: denial }
+    ])
+  })
+
   it('returns the previous array when a recompute changes nothing', async () => {
     const parts = [p({ type: 'text', text: 'hi' }), edit('1')]
     const msg = msgRef(parts)

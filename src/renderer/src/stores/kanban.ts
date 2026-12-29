@@ -580,8 +580,8 @@ export const useKanbanStore = defineStore('kanban', () => {
   }
 
   /**
-   * Optimistically move a card to `status` at insertion index `order` (the index
-   * doubles as the persisted order — the service stores it directly). Rolls back
+   * Optimistically move a card to `status` with `order` as its stored order (the end of the
+   * column without one). To place it between other cards, use {@link moveCards}. Rolls back
    * on IPC failure and rethrows so callers can surface a toast.
    */
   async function moveCard(taskId: string, status: string, order?: number): Promise<void> {
@@ -621,20 +621,35 @@ export const useKanbanStore = defineStore('kanban', () => {
   }
 
   /**
-   * Move several cards into `status` starting at insertion index `startIndex`,
-   * preserving their relative order. Used by multi-select drag. A status change
-   * records a `move` exit intent inside {@link moveCard}.
+   * Move cards into `status` ahead of the card `beforeId` (at the end without one), preserving
+   * their relative order. A status change records a `move` exit intent inside {@link moveCard}.
    */
-  async function moveCards(taskIds: string[], status: string, startIndex: number): Promise<void> {
+  async function moveCards(taskIds: string[], status: string, beforeId?: string): Promise<void> {
     const ordered = [...taskIds].sort((a, b) => {
       const ca = cardByTaskId.value(a)
       const cb = cardByTaskId.value(b)
       return (ca?.order ?? 0) - (cb?.order ?? 0)
     })
-    let index = startIndex
-    for (const id of ordered) {
-      await moveCard(id, status, index++)
+    const column = (cardsByColumn.value[status] ?? []).map((c) => c.taskId)
+    const from = beforeId === undefined ? -1 : column.indexOf(beforeId)
+    if (from === -1) {
+      for (const id of ordered) await moveCard(id, status)
+      return
     }
+    // Renumber the whole column: orders can tie or have gaps, so an index alone isn't a position.
+    const stays = (id: string): boolean => !ordered.includes(id)
+    const next = [
+      ...column.slice(0, from).filter(stays),
+      ...ordered,
+      ...column.slice(from).filter(stays)
+    ]
+    const before = next.flatMap((id) => cardByTaskId.value(id) ?? [])
+    const moves = await Promise.allSettled(next.map((id, order) => moveCard(id, status, order)))
+    const failed = moves.find((m) => m.status === 'rejected')
+    if (!failed) return
+    // Put the cards that did move back, so no half-renumbered column is left behind.
+    await Promise.allSettled(before.map((c) => moveCard(c.taskId, c.status, c.order)))
+    throw failed.reason
   }
 
   function pruneHiddenSelection(): void {
@@ -1433,6 +1448,7 @@ export const useKanbanStore = defineStore('kanban', () => {
     setUpChecks,
     moveCard,
     moveCards,
+    nextOrderInColumn,
     createCard,
     updateCard,
     deleteCard,

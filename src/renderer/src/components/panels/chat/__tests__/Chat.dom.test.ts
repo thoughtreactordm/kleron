@@ -2,7 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
 import type { VueWrapper } from '@vue/test-utils'
 import Chat from '@renderer/components/panels/chat/Chat.vue'
+import ChatPermissionPrompt from '@renderer/components/chat/ChatPermissionPrompt.vue'
+import ChatQueueBar from '@renderer/components/chat/ChatQueueBar.vue'
 import { useChatStore } from '@renderer/stores/chat'
+import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { mountInApp, press, settle, stubWindowApi } from '@renderer/__tests__/mount'
 
 // Whether this chat's agent can compact on request: reactive, so the
@@ -43,9 +46,9 @@ describe('Chat', () => {
     document.body.innerHTML = ''
   })
 
-  async function mountChat(): Promise<HTMLTextAreaElement> {
+  async function mountChat(conversationId: string | null = CONV): Promise<HTMLTextAreaElement> {
     ;({ wrapper } = mountInApp(Chat, {
-      props: { conversationId: CONV },
+      props: { conversationId },
       global: {
         stubs: {
           ChatSidebar: true,
@@ -91,6 +94,111 @@ describe('Chat', () => {
     expect(send().disabled).toBe(true)
     await type(composer, 'hello')
     expect(send().disabled).toBe(false)
+  })
+
+  it('locks the composer only while its own history is replayed', async () => {
+    const composer = await mountChat()
+    const chat = useChatStore()
+
+    chat.beginReplay('stream:conv-2')
+    await settle()
+    expect(composer.disabled).toBe(false)
+    expect(document.body.textContent).not.toContain('Reconstructing conversation history')
+
+    chat.beginReplay(`stream:${CONV}`)
+    await settle()
+    expect(composer.disabled).toBe(true)
+    expect(document.body.textContent).toContain('Reconstructing conversation history')
+  })
+
+  it('releases the queue of the chat a message was pushed in, not of the chat shown since', async () => {
+    let release = (): void => {}
+    window.api.gitHeadSha = vi.fn(() => new Promise<string>((r) => (release = () => r('abc'))))
+    await mountChat(null)
+    const chat = useChatStore()
+    chat.currentConversationId = CONV
+    chat.enqueueMessage(CONV, {
+      id: 'q1',
+      text: 'next',
+      agentPrompt: 'next',
+      displayContent: 'next',
+      queuedAt: '2026-12-28T00:00:00Z'
+    })
+    await settle()
+    wrapper.findComponent(ChatQueueBar).vm.$emit('push', 'q1')
+    await settle()
+
+    chat.currentConversationId = 'conv-2'
+    await settle()
+    release()
+    await settle(5)
+
+    expect(chat.beginQueueDispatch(CONV)).toBe(true)
+  })
+
+  it('sends a card answer without touching the half-typed draft', async () => {
+    const composer = await mountChat()
+    const chat = useChatStore()
+    await type(composer, 'half a mess')
+
+    wrapper.findComponent(ChatPermissionPrompt).vm.$emit('resume', 'Answers to your questions')
+    await settle(5)
+
+    const sent = chat.getMessagesFor(CONV).filter((m) => m.role === 'user')
+    expect(sent.map((m) => m.content)).toEqual(['Answers to your questions'])
+    expect(composer.value).toBe('half a mess')
+  })
+
+  it('leaves the pinned cards with the draft when a card is answered', async () => {
+    const composer = await mountChat()
+    await type(composer, 'half a mess')
+    const pins = useContextCardsStore()
+    pins.add(
+      {
+        id: 'p1',
+        type: 'pasted-text',
+        title: 'Pin',
+        summary: '',
+        content: 'pinned text',
+        source: { panelId: 'chat', metadata: {} },
+        pinned: true,
+        createdAt: 0
+      },
+      CONV
+    )
+
+    wrapper.findComponent(ChatPermissionPrompt).vm.$emit('resume', 'Answers to your questions')
+    await settle(5)
+
+    expect(pins.serialize(undefined, CONV)).toContain('pinned text')
+  })
+
+  it('keeps the draft when a button runs a local command', async () => {
+    const composer = await mountChat()
+    await type(composer, 'half a mess')
+    wrapper.findComponent(ChatPermissionPrompt).vm.$emit('resume', '/rename New name')
+    await settle(5)
+    expect(composer.value).toBe('half a mess')
+  })
+
+  it('adds a card answer that cannot be sent yet to the draft', async () => {
+    const composer = await mountChat()
+    const chat = useChatStore()
+    await type(composer, 'half a mess')
+    chat.beginReplay(`stream:${CONV}`)
+
+    wrapper.findComponent(ChatPermissionPrompt).vm.$emit('resume', 'Answers to your questions')
+    await settle()
+
+    expect(chat.getMessagesFor(CONV)).toEqual([])
+    expect(composer.value).toBe('half a mess\n\nAnswers to your questions')
+  })
+
+  it('keeps a card answer that reached no session in the composer', async () => {
+    const composer = await mountChat()
+    wrapper.findComponent(ChatPermissionPrompt).vm.$emit('lost', 'Answers to your questions')
+    await settle()
+    expect(composer.value).toBe('Answers to your questions')
   })
 
   it('announces turn starts and ends in a polite status region', async () => {

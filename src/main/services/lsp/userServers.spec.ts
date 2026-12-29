@@ -49,6 +49,23 @@ describe('extensionToLanguageId', () => {
     expect(extensionToLanguageId('.Py')).toBe('python')
   })
 
+  // The editor's half of this contract is in `docRegistry.spec.ts`.
+  it('gives the id the editor opens the file with', () => {
+    expect(
+      extensionsToLanguageIds(['.hs', '.ex', '.erl', '.ml', '.clj', '.less', '.gd', '.ps1', '.pl'])
+    ).toEqual([
+      'haskell',
+      'elixir',
+      'erlang',
+      'ocaml',
+      'clojure',
+      'css',
+      'gdscript',
+      'powershell',
+      'perl'
+    ])
+  })
+
   it('passes unknown extensions through without the dot', () => {
     expect(extensionToLanguageId('.awk')).toBe('awk')
     expect(extensionToLanguageId('awk')).toBe('awk')
@@ -130,6 +147,11 @@ describe('loadLspJson', () => {
     const result = loadLspJson(filePath)
     expect(result.configs).toEqual([])
     expect(result.errors[0].message).toContain('"args"')
+  })
+
+  it('accepts a bare extension as a language id', () => {
+    const filePath = writeLspJson(root, [{ id: 'hls', command: 'hls', languageIds: ['hs'] }])
+    expect(loadLspJson(filePath).configs[0].languageIds).toEqual(['haskell'])
   })
 
   it('accepts a valid entry with extensions', () => {

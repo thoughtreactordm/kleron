@@ -1011,16 +1011,13 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
       link.replayDropped++
       return
     }
-    if (
-      link.loading &&
-      (TRANSCRIPT_UPDATES.has(update.sessionUpdate) ||
-        update.sessionUpdate === 'available_commands_update')
-    ) {
-      // A replayed command list must not resurrect a stale menu; the agent re-advertises live after
-      // load.
+    if (link.loading && TRANSCRIPT_UPDATES.has(update.sessionUpdate)) {
       link.replayDropped++
       return
     }
+    // A replayed command list must not resurrect a stale menu; the agent re-advertises live after
+    // load. Not counted as replay: a session with no history gets one too.
+    if (link.loading && update.sessionUpdate === 'available_commands_update') return
     bump(link.updateKinds, update.sessionUpdate)
     if (update.sessionUpdate === 'config_option_update') {
       const hadModels = entry.config.choices.has('model')
@@ -1407,7 +1404,7 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
     const tickMs = this.deps.watchdogTickMs ?? Math.min(5000, Math.max(50, timeoutMs / 4))
     turn.watchdog = setInterval(() => {
       if (turn.settled || turn.cancelRequested) return
-      const suspendOnTools = this.deps.suspendTimeoutDuringTools?.() === true
+      const suspendOnTools = this.deps.suspendTimeoutDuringTools?.() !== false
       const activeTools = suspendOnTools ? this.activeToolCount(entry) : 0
       const externalActive =
         suspendOnTools &&

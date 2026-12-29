@@ -522,6 +522,8 @@ export class PreviewSessionManager extends EventEmitter {
       if (outgoing.view && !outgoing.view.webContents.isDestroyed()) {
         await this.view.captureTabScrollY(outgoing)
         if (record.tabSwitchSeq !== seq) return toBrowserTabSnapshot(nextTab)
+        // Closed during the capture: mounting it now would leave a view no tab owns.
+        if (!record.tabs.includes(nextTab)) return toBrowserTabSnapshot(nextTab)
         this.view.snapshotTabMetadata(outgoing)
         this.view.disarmTabDebugger(record, outgoing)
         this.view.hideTab(outgoing)

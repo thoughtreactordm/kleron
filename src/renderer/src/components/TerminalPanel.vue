@@ -228,6 +228,8 @@ function onTabF2(e: KeyboardEvent): void {
 }
 
 function onTabDeleteKey(e: KeyboardEvent): void {
+  // Vue's `.delete` also matches Backspace.
+  if (e.key !== 'Delete') return
   const id = focusedTabId(e)
   if (!id) return
   e.preventDefault()

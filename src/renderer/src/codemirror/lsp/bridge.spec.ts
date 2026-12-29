@@ -4,6 +4,7 @@ import {
   _resetLspBridge,
   currentVersion,
   forgetReleasedSessions,
+  isLspCapableLanguage,
   nextVersion,
   registerDiagnosticsSink,
   serverStatuses,
@@ -48,6 +49,28 @@ function startWithFakeApi(): {
 afterEach(() => {
   _resetLspBridge()
   vi.unstubAllGlobals()
+})
+
+describe('languages with a server', () => {
+  it('re-reads the list when the registry changes', async () => {
+    let languages = ['go', 'vue']
+    let registryChanged: () => void = () => {}
+    vi.stubGlobal('window', {
+      api: {
+        onLspDiagnostics: () => {},
+        lspLanguages: async () => languages,
+        onLspRegistryChanged: (cb: () => void) => (registryChanged = cb)
+      }
+    })
+    startLspBridge()
+    await vi.waitFor(() => expect(isLspCapableLanguage('go')).toBe(true))
+    expect(isLspCapableLanguage('zig')).toBe(false)
+
+    languages = ['vue', 'zig']
+    registryChanged()
+    await vi.waitFor(() => expect(isLspCapableLanguage('zig')).toBe(true))
+    expect(isLspCapableLanguage('go')).toBe(false)
+  })
 })
 
 describe('forgetReleasedSessions (WS35-14)', () => {

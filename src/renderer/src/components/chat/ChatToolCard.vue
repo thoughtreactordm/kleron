@@ -38,7 +38,7 @@
           :title="displaySummaryTitle"
           :role="opensFile ? 'button' : undefined"
           :tabindex="opensFile ? 0 : undefined"
-          @click.stop="toolUse.filePath && openFile(toolUse.filePath)"
+          @click="onSummaryClick"
           @keydown.enter.stop.prevent="opensFile && openFile(toolUse.filePath!)"
           @keydown.space.stop.prevent="opensFile && openFile(toolUse.filePath!)"
         >
@@ -577,6 +577,12 @@ const hasTrailing = computed(
 
 function openFile(filePath: string): void {
   void openChatFile(filePath, { roots: fileRoots() })
+}
+
+function onSummaryClick(event: MouseEvent): void {
+  if (!opensFile.value) return
+  event.stopPropagation()
+  openFile(props.toolUse.filePath!)
 }
 
 function openCard(taskId: string): void {

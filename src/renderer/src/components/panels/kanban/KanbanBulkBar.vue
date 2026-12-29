@@ -199,8 +199,7 @@ async function moveSelectedTo(status: string): Promise<void> {
   if (!ids.length || busy.value) return
   busy.value = true
   try {
-    const appendIndex = kanban.cardsByColumn[status]?.length ?? 0
-    await kanban.moveCards(ids, status, appendIndex)
+    await kanban.moveCards(ids, status)
   } catch (error) {
     notifyError({ title: `Couldn't move ${ids.length} cards`, error })
   } finally {

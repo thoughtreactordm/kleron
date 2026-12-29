@@ -62,6 +62,7 @@ import { useLayoutStore } from '@renderer/stores/layout'
 import { useKanbanCardActions } from '@renderer/composables/useKanbanCardActions'
 import { KANBAN_CARD_MENU, useKanbanCardMenu } from '@renderer/composables/useKanbanCardMenu'
 import { notifyError } from '@renderer/utils/notifyError'
+import { openFileExternally } from '@renderer/utils/openFileExternally'
 import DockviewProviders from '../DockviewProviders.vue'
 import KanbanCardInspector from './KanbanCardInspector.vue'
 import KanbanCardActionDialogs from './KanbanCardActionDialogs.vue'
@@ -144,7 +145,7 @@ async function openFile(target: KanbanCard): Promise<void> {
   try {
     const path = await window.api.kanbanGetCardPath(target.taskId)
     if (path) {
-      await window.api.editorOpenExternal(path)
+      await openFileExternally(path, 'Could not open card file')
     }
   } catch (error) {
     notifyError({ title: 'Could not open card file', error })

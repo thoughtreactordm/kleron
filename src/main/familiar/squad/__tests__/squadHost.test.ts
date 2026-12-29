@@ -1660,6 +1660,22 @@ describe("Orin's cross-space brief: one Hub job (WS37-26)", () => {
     expect(job(j.id).brief).toContain('## What the squad saw')
   })
 
+  it('lists a card job that ended without a PR as in review, not as a PR', async () => {
+    const card = await h.host.startJob({ familiar: 'pip', spaceId: SPACE.id, cardId: 'card-1' })
+    await h.host.pump()
+    h.chats.set(
+      job(card.id).chatId!,
+      running({ report: { status: 'done', reply: 'Committed on my branch.' } })
+    )
+    await h.host.pump()
+    expect(job(card.id).state).toBe('in-review')
+    await brief()
+    await h.host.pump()
+    const { prompt } = h.hubDispatched[0]
+    expect(prompt).toContain(`- In Review, no PR: ${card.title} (Kleron · card card-1)`)
+    expect(prompt).not.toContain('PR opened: ')
+  })
+
   it('keeps the whole reply as the brief, done, never read as a PR of its own', async () => {
     const j = await brief()
     await h.host.pump()

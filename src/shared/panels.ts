@@ -301,13 +301,22 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
     multiInstance: true,
     internal: true,
     minWidth: 280
+  },
+  // The same for custom wellbeing timers docked as panels (`timer-<timerId>`).
+  dynamicTimer: {
+    id: 'dynamicTimer',
+    minTier: 'lite',
+    title: 'Timer',
+    icon: 'i-tabler-stopwatch',
+    defaultSlot: 'right',
+    multiInstance: true,
+    internal: true
   }
 }
 
 /**
  * Whether a panel may be opened given the resolved settings. Resolves the base kind from
- * `<kind>-<n>` / `<kind>:<subid>` ids. Ids with no metadata (dynamic timer panels) are not gated
- * here.
+ * `<kind>-<n>` / `<kind>:<subid>` ids.
  */
 export function isPanelAvailable(
   panelId: string,

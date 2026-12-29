@@ -152,6 +152,7 @@ export class CodexAppServerSession extends CodexExecSession {
       const terminal = await super.start(opts)
       const entry: Entry | undefined = this.sessions.get(id)
       if (!entry) throw new Error('Codex session closed')
+      let resuming = false
       try {
         if (start.signal.aborted) throw new Error('Codex connection cancelled')
         const token = entry.mcpEnv?.KLERON_MCP_TOKEN
@@ -257,6 +258,7 @@ export class CodexAppServerSession extends CodexExecSession {
             .some((other) => other !== id && this.sessions.get(other)?.resumeId === thread)
         let previousStatus: unknown
         if (threadId !== undefined) {
+          resuming = true
           if (!threadId.trim() || ownedElsewhere(threadId))
             throw new Error('Invalid or busy thread')
           const history = record(
@@ -292,6 +294,7 @@ export class CodexAppServerSession extends CodexExecSession {
             entry.effort = undefined
         }
         entry.resumeId = acknowledged
+        resuming = false
         entry.ready = true
         entry.rpc.onApproval = (rpcId, method, params) => {
           const turn = entry.turn
@@ -332,8 +335,14 @@ export class CodexAppServerSession extends CodexExecSession {
         return terminal
       } catch (error) {
         if (this.sessions.get(id) === entry) this.stop(id, 'error-reap')
-        if (opts.resumeSessionId !== undefined) {
+        if (resuming) {
           this.missing.add(id)
+          recordDiagnostic({
+            level: 'warn',
+            tag: 'session:start',
+            msg: 'Codex thread could not be resumed',
+            data: { conversationId: id, error: serializeError(error) }
+          })
           throw new Error(
             'Cannot verify Codex history. Check the thread before retrying or start a new chat.'
           )

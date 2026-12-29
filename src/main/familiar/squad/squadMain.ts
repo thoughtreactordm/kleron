@@ -822,6 +822,7 @@ function installChatAppIpc(): void {
   handleIpc(FAMILIAR_IPC.connectorPair, () => chatHub().pair())
   handleIpc(FAMILIAR_IPC.connectorUnpair, () => chatHub().unpair())
   handleIpc(FAMILIAR_IPC.connectorTest, () => chatHub().sendTest())
+  handleIpc(FAMILIAR_IPC.connectorRetry, () => chatHub().restart())
 }
 
 /**

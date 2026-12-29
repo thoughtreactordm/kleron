@@ -68,7 +68,7 @@ describe('option-list permission requests', () => {
     useSettingsStore().set('chat.permissionMode', 'default')
     emit({ options: OPTIONS })
 
-    expect(await chat.choosePermissionOption(convId, 'p1', 'made-up')).toBe(false)
+    expect(await chat.choosePermissionOption(convId, 'p1', 'made-up')).toBe('lost')
     expect(h.api.claudeStreamRespondToPermission).not.toHaveBeenCalled()
     expect(chat.focusedPermissions).toHaveLength(1)
   })

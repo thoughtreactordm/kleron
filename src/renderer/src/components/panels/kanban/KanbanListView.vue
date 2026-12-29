@@ -642,10 +642,9 @@ function onHeaderDrop(e: DragEvent, group: ListGroup): void {
   if (!payload) return
   if (effectiveGroupBy.value === 'status') {
     e.preventDefault()
-    const targetIndex = isOpen(group.key) ? 0 : group.cards.length
     listDropTarget.value = null
     activeDrag.value = payload
-    void onDrop(group.key, targetIndex)
+    void onDrop(group.key, isOpen(group.key) ? group.cards[0]?.taskId : undefined)
     return
   }
   if (group.workstream && hasUnassignedCardsInDrag(payload)) {
@@ -692,7 +691,7 @@ function onRowDrop(e: DragEvent, groupKey: string, cardIndex: number): void {
           : cardIndex
     listDropTarget.value = null
     activeDrag.value = payload
-    void onDrop(groupKey, targetIndex)
+    void onDrop(groupKey, groups.value.find((g) => g.key === groupKey)?.cards[targetIndex]?.taskId)
     return
   }
   if (groupKey !== UNASSIGNED_WORKSTREAM && hasUnassignedCardsInDrag(payload)) {
@@ -725,7 +724,7 @@ function onEmptyDrop(e: DragEvent, group: ListGroup): void {
     e.preventDefault()
     listDropTarget.value = null
     activeDrag.value = payload
-    void onDrop(group.key, 0)
+    void onDrop(group.key)
     return
   }
   if (group.workstream && hasUnassignedCardsInDrag(payload)) {
@@ -882,20 +881,6 @@ function onKeydown(e: KeyboardEvent): void {
     }
 
     const plain = !e.altKey && !e.ctrlKey && !e.metaKey
-    if (e.key === 'Enter' && plain && !e.shiftKey) {
-      e.preventDefault()
-      kanban.selectCard(card.taskId, 'replace', orderedCardIds.value)
-      emit('edit', card)
-      return
-    }
-
-    if (e.key === ' ' && !e.altKey) {
-      e.preventDefault()
-      const mode = e.metaKey || e.ctrlKey ? 'toggle' : e.shiftKey ? 'range' : 'replace'
-      kanban.selectCard(card.taskId, mode, orderedCardIds.value)
-      return
-    }
-
     if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && plain && !e.shiftKey) {
       const ids = orderedCardIds.value
       const idx = ids.indexOf(card.taskId)

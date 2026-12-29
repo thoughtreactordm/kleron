@@ -34,6 +34,7 @@ export {
   hasDocForPath,
   pathForDoc,
   syncDoc,
+  docToFileText,
   registeredPaths,
   type DocEntry
 } from './docRegistry'

@@ -39,6 +39,8 @@ import { serializeError } from '@shared/diagnostics'
 const lspDrop = createDropRecorder('lsp:probe')
 
 const MAX_RESTARTS = 5
+/** Running this long earns a fresh restart budget; just initializing does not. */
+const STABLE_RUN_MS = 30_000
 
 const IDLE_SHUTDOWN_MS = 5 * 60_000
 const DEFAULT_INITIALIZE_TIMEOUT_MS = 30_000
@@ -73,6 +75,7 @@ export class LanguageServerSession {
   private message: string | undefined
   private capabilities: LspServerCapabilities | undefined
   private restarts = 0
+  private runningSince: number | null = null
   private starting: Promise<void> | null = null
   private restartTimer: ReturnType<typeof setTimeout> | null = null
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null
@@ -143,11 +146,16 @@ export class LanguageServerSession {
     if (this.state === 'waiting') {
       return Promise.reject(new Error(`${this.config.id} is waiting for ${this.tcpTarget()}`))
     }
+    if (this.state === 'failed' && this.restarts >= MAX_RESTARTS) {
+      return Promise.reject(new Error(`${this.config.id} ${this.message}`))
+    }
     return this.beginStart()
   }
 
   private beginStart(): Promise<void> {
     if (this.starting) return this.starting
+    if (this.restartTimer) clearTimeout(this.restartTimer)
+    this.restartTimer = null
     this.starting = this.start().finally(() => {
       this.starting = null
     })
@@ -224,19 +232,21 @@ export class LanguageServerSession {
 
       this.capabilities = readCapabilities(result)
       this.notify('initialized', {})
-      this.restarts = 0
+      this.runningSince = Date.now()
       this.setState('running')
 
       this.resyncDocuments()
     } catch (err) {
-      // A TCP peer that accepted the socket but never answered `initialize` fires no `onClose`, so
-      // tear it down here and let the reconnect retry. If the peer closed it, `onClose` already ran;
-      // the guard avoids a double reconnect.
-      if (!this.ownsServer && this.transport === transport && !this.disposed) {
+      // A server that accepted the connection but never answered `initialize` fires no `onClose`, so
+      // tear it down here and let the retry replace it. If it closed, `onClose` already ran; the
+      // guard avoids a double retry.
+      if (this.transport === transport && !this.disposed) {
         transport.close()
         this.transport = null
         this.stream = null
-        this.scheduleReconnect(err instanceof Error ? err.message : String(err))
+        const reason = err instanceof Error ? err.message : String(err)
+        if (this.ownsServer) this.scheduleRestart(reason)
+        else this.scheduleReconnect(reason)
       }
       throw err
     }
@@ -282,8 +292,15 @@ export class LanguageServerSession {
       return
     }
 
+    if (this.runningSince !== null && Date.now() - this.runningSince >= STABLE_RUN_MS) {
+      this.restarts = 0
+    }
+    this.runningSince = null
+
     if (this.restarts >= MAX_RESTARTS) {
-      this.fail(`${reason}; gave up after ${MAX_RESTARTS} restarts`)
+      this.fail(
+        `${reason}; gave up after ${MAX_RESTARTS} restarts. Close and reopen its files to try again`
+      )
       return
     }
 
@@ -338,7 +355,9 @@ export class LanguageServerSession {
   }
 
   private stopWaiting(): void {
+    if (this.restartTimer) clearTimeout(this.restartTimer)
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer)
+    this.restartTimer = null
     this.reconnectTimer = null
     this.setState('stopped')
   }
@@ -422,9 +441,9 @@ export class LanguageServerSession {
 
     if (this.documents.size > 0) return
     if (this.transport) this.armIdleTimer()
-    // Nothing left to serve, so stop the retry loop. The `stopped` this emits drops the session, and
-    // a later document gets a fresh one that connects from scratch.
-    else if (this.state === 'waiting') this.stopWaiting()
+    // Nothing left to serve, so stop retrying or forget the failure. The `stopped` this emits drops
+    // the session, and a later document gets a fresh one that connects from scratch.
+    else if (['waiting', 'restarting', 'failed'].includes(this.state)) this.stopWaiting()
   }
 
   private resyncDocuments(): void {

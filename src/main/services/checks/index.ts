@@ -31,7 +31,26 @@ const SHELL_BUILTINS = new Set([
   '[',
   'true',
   'false',
-  'echo'
+  'echo',
+  '.',
+  ':',
+  '!',
+  '[[',
+  'if',
+  'for',
+  'while',
+  'until',
+  'case',
+  'time',
+  'eval',
+  'source',
+  'command',
+  'unset',
+  'read',
+  'trap',
+  'umask',
+  'ulimit',
+  'wait'
 ])
 
 /** The check environment: login-shell PATH, colour off (the parsers read plain text). */

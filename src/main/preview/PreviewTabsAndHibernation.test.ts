@@ -294,6 +294,38 @@ describe('PreviewSessionManager multi-tab & hibernation (WS66-2 / BR3)', () => {
     expect(manager.get(session.id)?.activeTabId).toBeNull()
   })
 
+  it('stops annotate mode in the page of the tab being left', async () => {
+    const session = await startManualSession(manager, 'http://localhost:5173/1')
+    await manager.createTab(session.id, { url: 'http://localhost:5173/2', activate: true })
+    expect(createdViews[0].webContents.executedScripts.at(-1)).toContain('setTextMode(false)')
+    expect(createdViews[1].webContents.executedScripts.join()).not.toContain('setTextMode(false)')
+  })
+
+  it('does not mount a tab that was closed while the switch to it was still starting', async () => {
+    const session = await startManualSession(manager, 'http://localhost:5173/1')
+    const t1 = manager.get(session.id)!.tabs[0]
+    const t2 = await manager.createTab(session.id, {
+      url: 'http://localhost:5173/2',
+      activate: false
+    })
+    const v1 = createdViews[0]
+    const viewCount = createdViews.length
+
+    let finishCapture!: () => void
+    v1.webContents.executeJavaScript.mockImplementationOnce(
+      () => new Promise((resolve) => (finishCapture = () => resolve(0)))
+    )
+    const switching = manager.switchTab(session.id, t2.id)
+    await manager.closeTab(session.id, t2.id)
+    finishCapture()
+    await switching
+
+    expect(createdViews).toHaveLength(viewCount)
+    expect(manager.get(session.id)?.tabs.map((t) => t.id)).toEqual([t1.id])
+    expect(manager.get(session.id)?.activeTabId).toBe(t1.id)
+    expect(v1.webContents.isDestroyed()).toBe(false)
+  })
+
   it('intercepts setWindowOpenHandler, blocks popups, opens http(s) in tabs, and dedupes double fires', async () => {
     const session = await startManualSession(manager, 'http://localhost:5173/')
     const view1 = createdViews[0]

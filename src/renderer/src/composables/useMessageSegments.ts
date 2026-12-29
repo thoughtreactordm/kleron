@@ -113,7 +113,7 @@ const settledCache = new WeakMap<TextPart, { theme: string; text: string; html: 
 const FENCE_OPEN = /^( {0,3})(`{3,}|~{3,})(.*)$/
 const FENCE_CLOSE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/
 /** A whole-message ```markdown wrapper, which `renderMarkdown` unwraps. */
-const WHOLE_FENCE_OPEN = /^```(?:markdown|md)?\s*\n/i
+const WHOLE_FENCE_OPEN = /^```(?:markdown|md)\s*\n/i
 /** Link reference definitions are the one construct markdown resolves across blocks. */
 const REFERENCE_DEF = /^ {0,3}\[[^\]\n]+\]:/m
 
@@ -355,7 +355,12 @@ function shareSegment(prev: Segment, next: Segment): Segment {
   }
   if (next.kind === 'diff-slice') {
     const prevSlice = prev as DiffSliceSegment
-    return prevSlice.files === next.files && prevSlice.toolName === next.toolName ? prev : next
+    return prevSlice.files === next.files &&
+      prevSlice.toolName === next.toolName &&
+      prevSlice.rejected === next.rejected &&
+      prevSlice.rejectionReason === next.rejectionReason
+      ? prev
+      : next
   }
   return (prev as { part: unknown }).part === next.part ? prev : next
 }

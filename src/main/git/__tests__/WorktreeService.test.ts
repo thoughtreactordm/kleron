@@ -583,6 +583,16 @@ describe('discardWorktreeChanges', () => {
     expect(status()).toBe('')
   })
 
+  it('fails with the folder and the reason when git leaves the folder behind', async () => {
+    const wt = await newWorktree()
+    git(repo, 'worktree', 'lock', wt.path)
+
+    const discard = discardWorktreeChanges(wt.id, { folderPath: repo })
+    await expect(discard).rejects.toThrow(wt.path)
+    await expect(discard).rejects.toThrow('locked')
+    expect(fs.existsSync(wt.path)).toBe(true)
+  })
+
   it('is a no-op when the worktree was already removed', async () => {
     await expect(discardWorktreeChanges('wt-already-gone', { folderPath: repo })).resolves.toBe(
       undefined

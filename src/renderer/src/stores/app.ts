@@ -36,8 +36,8 @@ export const useAppStore = defineStore('app', () => {
   const openSpaces = shallowReactive(new Map<SpaceId, OpenSpace>())
   const liveSpaceIds = computed(() => [...openSpaces.keys()])
   /**
-   * Live spaces a relaunch brought back that haven't been shown yet. Their stores open on first
-   * show, since a space opens as the shown one.
+   * Live spaces whose stores haven't opened yet: a relaunch brought them back, or a newer switch
+   * overtook their open. They open on the next show, since a space opens as the shown one.
    */
   const unopened = new Set<SpaceId>()
   /** The spaces `restoreLiveSpaces` brought back at boot, for the Hub chat's greeting. */
@@ -111,10 +111,10 @@ export const useAppStore = defineStore('app', () => {
           // main is re-synced above and no leave/show transition is needed.
           return { status: 'shown', prev, project: project() }
         }
+        // Past this point a newer switch waits: `prev` is already frozen and cleared, and only a
+        // finished transition lets it be shown again.
         if (prev) await lifecycle.emitLeave(prev)
-        if (seq !== presentSeq) return { status: 'superseded' }
         await useWorkspaceStore().refresh(id)
-        if (seq !== presentSeq) return { status: 'superseded' }
         const shown = project()
         slots.for(id).project = shown
         shownSpaceId.value = id
@@ -184,7 +184,10 @@ export const useAppStore = defineStore('app', () => {
   async function adopt(id: SpaceId, open: OpenSpace, project: () => Project | null): Promise<void> {
     openSpaces.set(id, open)
     const result = await present(id, project)
-    if (result.status === 'superseded') return
+    if (result.status === 'superseded') {
+      unopened.add(id)
+      return
+    }
     // Only a space closed in main between its open and its show lands here.
     if (result.status === 'unknown') {
       openSpaces.delete(id)

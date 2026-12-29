@@ -725,6 +725,8 @@ export const FAMILIAR_IPC = {
   connectorUnpair: 'familiar:connectorUnpair',
   /** invoke() → void: post a test message with no-op Approve and Deny; throws why it can't. */
   connectorTest: 'familiar:connectorTest',
+  /** invoke() → void: drop the last failure and connect again. */
+  connectorRetry: 'familiar:connectorRetry',
   /** main → renderer push of one FamiliarChange. */
   changed: 'familiar:changed'
 } as const

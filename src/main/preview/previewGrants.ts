@@ -10,9 +10,31 @@ export const PREVIEW_GRANT_IDLE_MS = 2 * 60_000
 interface PreviewGrant {
   tiers: Set<PreviewTier>
   lastUsedAt: number
+  expiryTimer?: NodeJS.Timeout
 }
 
 const grants = new Map<string, PreviewGrant>()
+
+let expiredListener: ((conversationId: string) => void) | null = null
+
+/** Called when a grant lapses unused, so the "agent is driving" indicator can clear. */
+export function onPreviewGrantExpired(listener: (conversationId: string) => void): void {
+  expiredListener = listener
+}
+
+function armExpiry(conversationId: string, g: PreviewGrant): void {
+  clearTimeout(g.expiryTimer)
+  g.expiryTimer = setTimeout(() => {
+    if (grants.get(conversationId) === g) grants.delete(conversationId)
+    expiredListener?.(conversationId)
+  }, PREVIEW_GRANT_IDLE_MS)
+  g.expiryTimer.unref()
+}
+
+function dropGrant(conversationId: string): void {
+  clearTimeout(grants.get(conversationId)?.expiryTimer)
+  grants.delete(conversationId)
+}
 
 function liveGrant(conversationId: string, now: number): PreviewGrant | null {
   const g = grants.get(conversationId)
@@ -41,12 +63,15 @@ export function recordPreviewGrant(
   g.tiers.add(tier)
   g.lastUsedAt = now
   grants.set(conversationId, g)
+  armExpiry(conversationId, g)
 }
 
 /** Slide the idle window forward — call on every allowed preview action. */
 export function touchPreviewGrant(conversationId: string, now: number = Date.now()): void {
   const g = grants.get(conversationId)
-  if (g) g.lastUsedAt = now
+  if (!g) return
+  g.lastUsedAt = now
+  armExpiry(conversationId, g)
 }
 
 export function hasAnyPreviewGrant(conversationId: string, now: number = Date.now()): boolean {
@@ -60,10 +85,10 @@ export function grantedTiers(conversationId: string, now: number = Date.now()): 
 }
 
 export function revokePreviewGrant(conversationId: string): void {
-  grants.delete(conversationId)
+  dropGrant(conversationId)
 }
 
 /** Hard clear on session end — hooked into clearKleronToolConversation. */
 export function clearPreviewGrants(conversationId: string): void {
-  grants.delete(conversationId)
+  dropGrant(conversationId)
 }

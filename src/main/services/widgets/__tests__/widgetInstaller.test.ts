@@ -1,9 +1,14 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 import * as zlib from 'zlib'
 import { extractZipSafe, installWidget, validateWidgetGitUrl } from '../widgetInstaller'
+
+vi.mock('fs', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('fs')>()
+  return { ...actual, rmSync: vi.fn(actual.rmSync) }
+})
 
 interface ZipEntrySpec {
   name: string
@@ -351,6 +356,38 @@ describe('widgetInstaller (WS55-5)', () => {
       fs.readFileSync(path.join(targetRoot, 'notes-widget', 'data', 'user.json'), 'utf-8')
     ).toBe('{"saved":true}')
     expect(fs.readdirSync(targetRoot)).toEqual(['notes-widget'])
+  })
+
+  it('keeps the new version and its data/ when the old version cannot be removed', async () => {
+    const v1 = path.join(tmpRoot, 'v1')
+    writeWidgetSourceDir(v1, 'notes-widget', { name: 'Notes v1' })
+    await installWidget({ source: 'folder', pathOrUrl: v1 }, { targetRoot })
+    const dataFile = path.join(targetRoot, 'notes-widget', 'data', 'user.json')
+    fs.mkdirSync(path.dirname(dataFile), { recursive: true })
+    fs.writeFileSync(dataFile, '{"saved":true}')
+
+    const v2 = path.join(tmpRoot, 'v2')
+    writeWidgetSourceDir(v2, 'notes-widget', { name: 'Notes v2' })
+    fs.writeFileSync(path.join(v2, 'index.html'), '<h1>v2</h1>')
+
+    const { rmSync } = await vi.importActual<typeof import('fs')>('fs')
+    vi.mocked(fs.rmSync).mockImplementation((target, options) => {
+      if (String(target).includes('.kleron-backup-')) throw new Error('EBUSY')
+      rmSync(target, options)
+    })
+    try {
+      const updated = await installWidget(
+        { source: 'folder', pathOrUrl: v2, overwrite: true },
+        { targetRoot }
+      )
+      expect(updated.ok).toBe(true)
+    } finally {
+      vi.mocked(fs.rmSync).mockImplementation(rmSync)
+    }
+    expect(fs.readFileSync(dataFile, 'utf-8')).toBe('{"saved":true}')
+    expect(fs.readFileSync(path.join(targetRoot, 'notes-widget', 'index.html'), 'utf-8')).toBe(
+      '<h1>v2</h1>'
+    )
   })
 
   it('validates git URLs strictly and strips .git metadata on clone install', async () => {

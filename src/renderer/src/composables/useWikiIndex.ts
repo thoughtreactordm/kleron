@@ -42,8 +42,11 @@ function rebuildLookups(list: WikiIndexEntry[]): void {
     // precedence in entryFor. Same-tier collisions share a kind, so the choice
     // is styling-irrelevant.
     if (e.kind === 'wiki') {
-      const key = normalizeWikiKey(wikiBaseName(e.name))
-      if (!wikiByKey.has(key)) wikiByKey.set(key, e)
+      // `guides/setup` answers to `[[setup]]` and `[[guides/setup]]`.
+      for (const name of [wikiBaseName(e.name), e.name]) {
+        const key = normalizeWikiKey(name)
+        if (!wikiByKey.has(key)) wikiByKey.set(key, e)
+      }
     } else {
       cards.push(e)
       const nameKey = normalizeWikiKey(e.name)

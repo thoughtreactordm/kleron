@@ -50,6 +50,25 @@ describe('insightsFeed — applyBatch', () => {
   })
 })
 
+describe('insightsFeed — clearActiveTab', () => {
+  it.each([
+    ['console', ['net']],
+    ['network', ['log', 'err']],
+    ['storage', ['log', 'err', 'net']]
+  ] as const)('on %s keeps what the other tabs show', (tab, kept) => {
+    setActivePinia(createPinia())
+    const store = useInsightsFeedStore()
+    store.applyBatch([
+      eventItem({ ...request('log', 1), category: 'console' }),
+      eventItem({ ...request('err', 2), category: 'error' }),
+      eventItem(request('net', 3))
+    ])
+    store.setActiveTab(tab)
+    store.clearActiveTab()
+    expect(store.events.map((e) => e.id)).toEqual(kept)
+  })
+})
+
 describe('insightsFeed — host mode & preserved state (BR2)', () => {
   let store: ReturnType<typeof useInsightsFeedStore>
 
@@ -253,7 +272,7 @@ describe('insightsFeed — accessibility audit tab (BR5)', () => {
     expect(store.a11yFilteredFindings).toHaveLength(0)
 
     store.setActiveTab('a11y')
-    store.clearAll()
+    store.clearActiveTab()
     expect(store.a11yFindingCount).toBe(0)
   })
 })

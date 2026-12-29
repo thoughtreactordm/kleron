@@ -177,23 +177,25 @@ export function useSpeech(): UseSpeech {
       if (state.speakingId !== id) return
       await playBytes(res.result.audio, id)
     } catch (err) {
+      // Stop, or Speak on another message, aborted this one.
+      if (state.speakingId !== id) return
       // Engine couldn't resolve its binary/data — fall back to the system voice
       // so the action is never dead, rather than surfacing a hard failure.
       if (
         err instanceof SpeechCallError &&
         (err.type === 'BINARY_NOT_FOUND' || err.type === 'ESPEAK_DATA_MISSING')
       ) {
-        if (state.speakingId === id) speakViaSystem(trimmed, id)
+        speakViaSystem(trimmed, id)
         return
       }
-      if (state.speakingId === id) clear()
+      clear()
       notifyError({
         title: "Couldn't read the message aloud",
         error: err,
         description: `${errorMessage(err)}. Check the voice in Settings → Voice, or switch to the system voice.`
       })
     } finally {
-      state.busy = false
+      if (activeIpcId === id) state.busy = false
     }
   }
 

@@ -103,6 +103,14 @@ export function syncDoc(filepath: string, doc: Text): void {
   docPaths.set(doc, path)
 }
 
+/**
+ * `doc` as text for disk, or for comparing with it. The editor holds lines without their endings
+ * and `toString()` joins with LF, so CRLF comes back only if `like`, the file's text, uses it.
+ */
+export function docToFileText(doc: Text, like: string): string {
+  return doc.sliceString(0, doc.length, like.includes('\r\n') ? '\r\n' : '\n')
+}
+
 /** Every currently registered path. Debug/inspection aid. */
 export function registeredPaths(): string[] {
   return [...entries.keys()]

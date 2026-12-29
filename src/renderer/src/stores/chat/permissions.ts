@@ -372,8 +372,8 @@ export function createPermissions(c: PermissionsContext) {
   }
 
   /**
-   * `respondToPermission`, reporting how the decision landed. The card only needs `resume`; the
-   * Hub's inbox answers away from the thread, so it also reports `lost`.
+   * `respondToPermission`, reporting how the decision landed, for the callers that tell the user
+   * when it was `lost`.
    */
   async function deliverPermission(
     convKey: string,
@@ -444,29 +444,33 @@ export function createPermissions(c: PermissionsContext) {
     convKey: string,
     requestId: string,
     updatedInput?: Record<string, unknown>
-  ): Promise<boolean> {
+  ): Promise<PermissionDelivery> {
     const req = pendingPermissions.get(convKey)?.find((r) => r.requestId === requestId)
-    return respondToPermission(convKey, {
+    return deliverPermission(convKey, {
       requestId,
       behavior: 'allow',
       updatedInput: updatedInput ?? req?.toolInput ?? {}
     })
   }
 
-  function denyPermission(convKey: string, requestId: string, message?: string): Promise<boolean> {
-    return respondToPermission(convKey, { requestId, behavior: 'deny', message })
+  function denyPermission(
+    convKey: string,
+    requestId: string,
+    message?: string
+  ): Promise<PermissionDelivery> {
+    return deliverPermission(convKey, { requestId, behavior: 'deny', message })
   }
 
   function choosePermissionOption(
     convKey: string,
     requestId: string,
     optionId: string
-  ): Promise<boolean> {
+  ): Promise<PermissionDelivery> {
     const req = pendingPermissions.get(convKey)?.find((r) => r.requestId === requestId)
     const option = req?.options?.find((o) => o.optionId === optionId)
-    if (!req || !option) return Promise.resolve(false)
+    if (!req || !option) return Promise.resolve('lost')
     const behavior = optionBehavior(option.kind)
-    return respondToPermission(convKey, {
+    return deliverPermission(convKey, {
       requestId,
       behavior,
       optionId,
@@ -484,9 +488,9 @@ export function createPermissions(c: PermissionsContext) {
     requestId: string,
     answers: Record<string, string>,
     annotations?: Record<string, { notes?: string }>
-  ): Promise<boolean> {
+  ): Promise<PermissionDelivery> {
     const req = pendingPermissions.get(convKey)?.find((r) => r.requestId === requestId)
-    if (!req) return Promise.resolve(false)
+    if (!req) return Promise.resolve('lost')
     return allowPermission(convKey, requestId, {
       ...req.toolInput,
       answers,
@@ -496,8 +500,8 @@ export function createPermissions(c: PermissionsContext) {
 
   /**
    * Records a mid-turn plan or question decision: freezes the streaming bubble (a plan locks when
-   * `planDecision` is set), echoes the decision, opens a fresh bubble below it. Must run before the
-   * permission resolves, while ExitPlanMode is still pending.
+   * `planDecision` is set), echoes the decision, opens a fresh bubble below it. Call it as soon as the
+   * decision is delivered, before the agent streams again.
    */
   function recordPermissionDecision(
     convKey: string,

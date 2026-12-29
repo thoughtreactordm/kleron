@@ -29,8 +29,8 @@ export interface KanbanMoveInput {
 
 /**
  * Reorders step past the neighbour the board shows, so a filtered-out card doesn't eat the
- * keypress. The whole column is renumbered, because drag drops write insertion indexes as orders:
- * ties are common and swapping two orders isn't enough.
+ * keypress. The whole column is renumbered, because stored orders can tie or have gaps, so swapping
+ * two of them isn't enough.
  */
 export function planKanbanMove(input: KanbanMoveInput): KanbanMovePlan {
   const { card, direction, columns } = input

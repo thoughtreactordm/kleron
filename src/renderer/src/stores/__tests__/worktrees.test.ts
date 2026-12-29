@@ -370,6 +370,26 @@ describe('worktrees store — WS31-1 persistence', () => {
     expect(folderWrites).toEqual([])
   })
 
+  it('keeps chat bindings when the space is left before git has listed its worktrees', async () => {
+    const path = '/proj/.claude/worktrees/wt-a'
+    const key = worktreeStoreKey('/proj')
+    const record = { path, status: 'running', agentLabel: 'Claude', conversationId: 'conv-1' }
+    const data = fakeStore({ [key]: [record] })
+    let listed!: (live: unknown[]) => void
+    ;(chat.api.worktreeList as ReturnType<typeof vi.fn>).mockReturnValue(
+      new Promise((resolve) => (listed = resolve))
+    )
+
+    const hydrating = store.hydrate()
+    await vi.waitFor(() => expect(chat.api.worktreeList).toHaveBeenCalled())
+    store.stashFor('space:/proj')
+    await new Promise((r) => setTimeout(r))
+    listed([{ id: 'wt-a', branch: 'wt/a', path }])
+    await hydrating
+
+    expect(data.get(key)).toEqual([record])
+  })
+
   it('recovers from an over-cap legacy value instead of failing forever', async () => {
     // Realistic path lengths (this repo's shape) put 255 full records over cap.
     const many = Array.from({ length: 255 }, (_, i) =>

@@ -2,12 +2,17 @@
 // `formatter:resolveConfig` (the project's Biome config), `formatter:biome-format` (Biome worker
 // thread) and `rust:format` (one-shot rustfmt, no language server).
 
-import fs from 'fs'
 import path from 'path'
 import { getCurrentProjectPath } from '../services/projectState'
 import { formatRust } from '../services/RustFormatService'
 import { formatWithProjectPrettier } from './prettierProject'
-import { isBiomeInitialized, initBiome, formatWithBiome, biomeExtMap } from './biomeWorker'
+import {
+  isBiomeInitialized,
+  initBiome,
+  formatWithBiome,
+  readBiomeConfig,
+  biomeExtMap
+} from './biomeWorker'
 import { handleIpc } from '../ipc/typedIpc'
 
 export function registerFormatterHandlers(): void {
@@ -19,24 +24,7 @@ export function registerFormatterHandlers(): void {
 
   handleIpc('formatter:resolveConfig', async () => {
     const currentProjectPath = getCurrentProjectPath()
-    if (!currentProjectPath) return { biome: null }
-
-    const result: { biome: Record<string, unknown> | null } = { biome: null }
-
-    const biomeNames = ['biome.json', 'biome.jsonc']
-    for (const name of biomeNames) {
-      const configPath = path.join(currentProjectPath, name)
-      try {
-        const raw = fs.readFileSync(configPath, 'utf-8')
-        const cleaned = raw.replace(/\/\/.*$/gm, '')
-        result.biome = JSON.parse(cleaned)
-        break
-      } catch {
-        // File doesn't exist or parse error — try next
-      }
-    }
-
-    return result
+    return { biome: currentProjectPath ? readBiomeConfig(currentProjectPath) : null }
   })
 
   handleIpc(
@@ -49,8 +37,9 @@ export function registerFormatterHandlers(): void {
         filePath: originalPath
       }: { source: string; languageId: string; filePath?: string }
     ): Promise<{ ok: true; code: string } | { ok: false; error: string }> => {
-      if (!isBiomeInitialized()) {
-        const initResult = await initBiome(getCurrentProjectPath() || '.')
+      const projectPath = getCurrentProjectPath() || '.'
+      if (!isBiomeInitialized(projectPath)) {
+        const initResult = await initBiome(projectPath)
         if (!initResult.ok) {
           return { ok: false, error: initResult.error ?? 'Biome init failed' }
         }

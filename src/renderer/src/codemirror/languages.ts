@@ -189,6 +189,24 @@ const LSP_FILENAME_OVERRIDES: Record<string, string> = {
 }
 
 /**
+ * LSP ids for extensions with no grammar here. Keep in sync with `EXTENSION_TO_LANGUAGE` in
+ * `src/main/services/lsp/userServers.ts`.
+ */
+const LSP_EXTENSION_LANGUAGES: Record<string, string> = {
+  ex: 'elixir',
+  exs: 'elixir',
+  erl: 'erlang',
+  hrl: 'erlang',
+  hs: 'haskell',
+  lhs: 'haskell',
+  ml: 'ocaml',
+  mli: 'ocaml',
+  clj: 'clojure',
+  cljs: 'clojure',
+  cljc: 'clojure'
+}
+
+/**
  * Returns any string the LSP spec might use, not the closed `LanguageId` set. Unknown extensions
  * return the extension itself, so a user server declaring `languageIds: ['nim']` matches a `.nim`
  * file even without a grammar.
@@ -206,7 +224,7 @@ export function lspLanguageIdFromPath(filepath: string): string {
   if (dot <= 0) return 'plaintext'
 
   const ext = name.slice(dot + 1)
-  return EXTENSION_LANGUAGES[ext] ?? ext
+  return EXTENSION_LANGUAGES[ext] ?? LSP_EXTENSION_LANGUAGES[ext] ?? ext
 }
 
 type Loader = () => Promise<Extension>

@@ -1126,7 +1126,9 @@ function resetReviewTrayWidth(): void {
 
 function onReviewTraySplitKeydown(event: KeyboardEvent): void {
   if (event.key === 'ArrowUp' || event.key === 'ArrowDown') return
-  const next = separatorKeyValue(event, reviewTrayWidth.value, {
+  // Mirrored so Left widens the right-docked tray and Right narrows it.
+  const mirror = REVIEW_TRAY_WIDTH_MIN + REVIEW_TRAY_WIDTH_MAX
+  const next = separatorKeyValue(event, mirror - reviewTrayWidth.value, {
     min: REVIEW_TRAY_WIDTH_MIN,
     max: REVIEW_TRAY_WIDTH_MAX,
     step: 16
@@ -1134,9 +1136,7 @@ function onReviewTraySplitKeydown(event: KeyboardEvent): void {
   if (next === null) return
   event.preventDefault()
   const containerWidth = reviewSplitRef.value?.getBoundingClientRect().width
-  // Invert left/right so Left widens the right-docked tray and Right narrows it.
-  const delta = next - reviewTrayWidth.value
-  reviewTrayWidth.value = clampReviewTrayWidth(reviewTrayWidth.value - delta, containerWidth)
+  reviewTrayWidth.value = clampReviewTrayWidth(mirror - next, containerWidth)
   writeReviewTrayWidth(reviewTrayWidth.value)
   void nextTick(() => scheduleSync())
 }

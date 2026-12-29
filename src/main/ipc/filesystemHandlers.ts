@@ -103,10 +103,10 @@ async function listProjectFiles(rootDir: string): Promise<string[]> {
     const execFileAsync = promisify(execFile)
     const { stdout } = await execFileAsync(
       'git',
-      ['ls-files', '--cached', '--others', '--exclude-standard'],
+      ['ls-files', '-z', '--cached', '--others', '--exclude-standard'],
       { cwd: rootDir, maxBuffer: 10 * 1024 * 1024 }
     )
-    const files = stdout.split('\n').filter(Boolean)
+    const files = stdout.split('\0').filter(Boolean)
     if (files.length > 0) return files
   } catch (err) {
     recordIpcRefusal('fs', 'fs:listAllFiles', err, { rootDir }, 'debug')

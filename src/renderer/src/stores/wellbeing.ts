@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref, computed, watch } from 'vue'
 import { useSettingsStore } from './settings'
+import { isPopoutWindow } from '@renderer/utils/popout'
 import {
   EMPTY_STATS,
   PRESET_TIMERS,
@@ -255,7 +256,9 @@ export const useWellbeingStore = defineStore('wellbeing', () => {
     delete activeTimerTicks.value[id]
   }
 
+  // A pop-out runs the timers only to show its countdowns: the main window alerts and saves.
   function fireAlert(id: string): void {
+    if (isPopoutWindow()) return
     const settings = useSettingsStore()
     const toast = useToast()
 
@@ -401,6 +404,7 @@ export const useWellbeingStore = defineStore('wellbeing', () => {
   }
 
   function schedulePersist(): void {
+    if (isPopoutWindow()) return
     if (persistTimer) clearTimeout(persistTimer)
     persistTimer = setTimeout(() => {
       persistTimer = null
@@ -417,6 +421,7 @@ export const useWellbeingStore = defineStore('wellbeing', () => {
   }
 
   function flushPersist(): void {
+    if (isPopoutWindow()) return
     if (persistTimer) {
       clearTimeout(persistTimer)
       persistTimer = null

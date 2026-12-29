@@ -1,8 +1,8 @@
 /**
  * Parses Dockview panel ids: `chat:<conversationId>`, `widget:<widgetId>`,
- * `widget:<widgetId>:<n>`, `kanbanCard:<taskId>`, `<kind>-<n>` and bare `<kind>`. Widget ids never
- * contain a colon. Don't strip a numeric suffix with a regex: a conversation id may itself end in
- * -digits.
+ * `widget:<widgetId>:<n>`, `kanbanCard:<taskId>`, `timer-<timerId>`, `<kind>-<n>` and bare
+ * `<kind>`. Widget ids never contain a colon. Don't strip a numeric suffix with a regex: a
+ * conversation id may itself end in -digits.
  */
 
 /** A panel-kind metadata key (a key of `PANEL_METADATA`). */
@@ -28,6 +28,8 @@ export interface ParsedPanelId {
    * every non-card panel.
    */
   taskId?: string
+  /** The wellbeing timer id, for `timer-<timerId>` ids only. */
+  timerId?: string
 }
 
 export function parsePanelId(id: string): ParsedPanelId {
@@ -43,6 +45,9 @@ export function parsePanelId(id: string): ParsedPanelId {
     if (prefix === 'kanbanCard') {
       return { kind: 'kanbanCard', instanceId: id, taskId: id.slice(colon + 1) }
     }
+  }
+  if (id.startsWith('timer-')) {
+    return { kind: 'dynamicTimer', instanceId: id, timerId: id.slice('timer-'.length) }
   }
   return { kind: id.replace(/-\d+$/, ''), instanceId: id }
 }

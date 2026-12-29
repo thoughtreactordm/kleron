@@ -535,10 +535,10 @@ describe('stdoutParser → chat ingestion (single foreground stream)', () => {
       needsResume: true
     })
 
-    const needsResume = await chat.answerQuestions(convId, 'kleron-mcp:1-abc', {
+    const delivery = await chat.answerQuestions(convId, 'kleron-mcp:1-abc', {
       'Stack?': 'Vue 3'
     })
-    expect(needsResume).toBe(true)
+    expect(delivery).toBe('resume')
     expect(chat.focusedPermissions).toEqual([])
   })
 
@@ -558,10 +558,10 @@ describe('stdoutParser → chat ingestion (single foreground stream)', () => {
       })
     )
 
-    const needsResume = await chat.answerQuestions(convId, 'kleron-mcp:2-abc', {
+    const delivery = await chat.answerQuestions(convId, 'kleron-mcp:2-abc', {
       'Stack?': 'Vue 3'
     })
-    expect(needsResume).toBe(false)
+    expect(delivery).toBe('delivered')
   })
 
   it('appends a late tool result into the completed launching message (WS31-13)', async () => {

@@ -4,6 +4,7 @@
 
 import { promises as fs } from 'fs'
 import { spawn } from '../../../platform/process'
+import { killProcessGroup } from '../../../platform/processTree'
 import { join, relative, resolve, sep } from 'path'
 import {
   isReadableWithinRoot,
@@ -12,6 +13,7 @@ import {
 } from '../../../util/pathConfinement'
 import { recordAgentOom, wrapAgentSpawn } from '../../../platform/agentContainment'
 import { formatMemoryLimit } from '../../../../shared/agentMemory'
+import { isWindows } from '../../../../shared/platform'
 
 export type { ToolResult, ToolResultImage } from '../../../kleron-tools/toolResult'
 
@@ -44,10 +46,13 @@ const MAX_READ_BYTES = 100_000
 const MAX_OUTPUT_BYTES = 30_000
 /** Hard ceiling on a bash command's wall-clock time. */
 const DEFAULT_BASH_TIMEOUT_MS = 120_000
+const BASH_KILL_GRACE_MS = 2_000
+/** After `exit`, how long to wait for the pipes to drain before reporting it. */
+const BASH_CLOSE_AFTER_EXIT_MS = 100
 
-function truncate(text: string, max: number): string {
-  if (text.length <= max) return text
-  return `${text.slice(0, max)}\n…(truncated; ${text.length} chars total)`
+function truncate(text: string, max: number, total = text.length): string {
+  if (total <= max) return text
+  return `${text.slice(0, max)}\n…(truncated; ${total} chars total)`
 }
 
 function requireString(input: Record<string, unknown>, key: string): string {
@@ -281,7 +286,6 @@ const grep: CoreTool = {
 
     const searchFile = async (abs: string): Promise<void> => {
       if (nameFilter && !nameFilter.test(abs.slice(abs.lastIndexOf(sep) + 1))) return
-      if (filesScanned >= GREP_MAX_FILES) return
       let stat: Awaited<ReturnType<typeof fs.stat>>
       try {
         stat = await fs.stat(abs)
@@ -290,6 +294,10 @@ const grep: CoreTool = {
         return
       }
       if (!stat.isFile() || stat.size > GREP_MAX_FILE_BYTES) return
+      if (filesScanned >= GREP_MAX_FILES) {
+        truncated = true
+        return
+      }
       filesScanned++
       let content: string
       try {
@@ -306,16 +314,16 @@ const grep: CoreTool = {
       const rel = shown.replace(/\\/g, '/')
       const lines = content.split('\n')
       for (let i = 0; i < lines.length; i++) {
+        if (!re.test(lines[i])) continue
         if (matches.length >= GREP_MAX_MATCHES) {
           truncated = true
           return
         }
-        if (re.test(lines[i])) matches.push(`${rel}:${i + 1}: ${lines[i].trim().slice(0, 300)}`)
+        matches.push(`${rel}:${i + 1}: ${lines[i].trim().slice(0, 300)}`)
       }
     }
 
     const walk = async (dir: string): Promise<void> => {
-      if (matches.length >= GREP_MAX_MATCHES || filesScanned >= GREP_MAX_FILES) return
       let entries: import('fs').Dirent[]
       try {
         entries = await fs.readdir(dir, { withFileTypes: true })
@@ -324,7 +332,7 @@ const grep: CoreTool = {
         return
       }
       for (const entry of entries) {
-        if (matches.length >= GREP_MAX_MATCHES) return
+        if (truncated) return
         const abs = join(dir, entry.name)
         if (entry.isDirectory()) {
           if (GREP_SKIP_DIRS.has(entry.name) || entry.name.startsWith('.git')) continue
@@ -340,9 +348,12 @@ const grep: CoreTool = {
     if (rootStat.isFile()) await searchFile(root)
     else await walk(root)
 
-    if (matches.length === 0) return '(no matches)'
-    const header = truncated ? `(showing first ${GREP_MAX_MATCHES} matches)\n` : ''
-    return header + matches.join('\n')
+    const fileLimit = `only the first ${GREP_MAX_FILES} files were searched; narrow path or glob`
+    if (matches.length === 0) return truncated ? `(no matches; ${fileLimit})` : '(no matches)'
+    if (!truncated) return matches.join('\n')
+    const limit =
+      matches.length >= GREP_MAX_MATCHES ? `showing first ${GREP_MAX_MATCHES} matches` : fileLimit
+    return `(${limit})\n${matches.join('\n')}`
   }
 }
 
@@ -385,31 +396,47 @@ const bash: CoreTool = {
             cwd: ctx.cwd,
             ...(ctx.env && { env: { ...process.env, ...ctx.env } }),
             signal: ctx.signal,
-            timeout: timeoutMs
+            detached: true
           })
         : spawn(command, {
             cwd: ctx.cwd,
             shell: true,
             ...(ctx.env && { env: { ...process.env, ...ctx.env } }),
             signal: ctx.signal,
-            timeout: timeoutMs
+            detached: !isWindows()
           })
+      const kill = (): void => {
+        killProcessGroup(child, 'SIGTERM')
+        setTimeout(() => killProcessGroup(child, 'SIGKILL'), BASH_KILL_GRACE_MS).unref()
+      }
+      const timer = setTimeout(kill, timeoutMs)
       let output = ''
+      let outputChars = 0
       const collect = (chunk: Buffer): void => {
-        if (output.length < MAX_OUTPUT_BYTES) output += chunk.toString('utf8')
+        const text = chunk.toString('utf8')
+        outputChars += text.length
+        if (output.length < MAX_OUTPUT_BYTES) output += text
       }
       child.stdout?.on('data', collect)
       child.stderr?.on('data', collect)
+      let settled = false
       child.on('error', (err: NodeJS.ErrnoException) => {
-        // spawn signalled abort (SIGTERM) or timeout — surface as a result, not
-        // a thrown rejection, so the model sees what happened.
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        if (err.code === 'ABORT_ERR') kill()
+        // Surface the abort or spawn failure as a result, not a thrown rejection,
+        // so the model sees what happened.
         const reason = err.code === 'ABORT_ERR' ? 'aborted' : err.message
-        resolvePromise(truncate(`${output}\n[command ${reason}]`.trim(), MAX_OUTPUT_BYTES))
+        const body = truncate(output, MAX_OUTPUT_BYTES, outputChars)
+        resolvePromise(`${body}\n[command ${reason}]`.trim())
       })
-      child.on('close', (code, sig) => {
-        const body = output.trim() || '(no output)'
+      const settle = (code: number | null, sig: NodeJS.Signals | null): void => {
+        if (settled) return
+        settled = true
+        const body = truncate(output, MAX_OUTPUT_BYTES, outputChars).trim() || '(no output)'
         const finish = (status: string): void => {
-          resolvePromise(truncate(`${body}\n[${status}]`, MAX_OUTPUT_BYTES))
+          resolvePromise(`${body}\n[${status}]`)
         }
         if (wrapped?.scope && (sig || (code ?? 0) !== 0)) {
           void wrapped.scope
@@ -436,6 +463,13 @@ const bash: CoreTool = {
           return
         }
         finish(sig ? `signal ${sig}` : `exit code ${code ?? 0}`)
+      }
+      // `close` waits for every holder of the pipes, so a process the command
+      // left in the background must not delay the result.
+      child.once('exit', (code, sig) => {
+        clearTimeout(timer)
+        child.once('close', () => settle(code, sig))
+        setTimeout(() => settle(code, sig), BASH_CLOSE_AFTER_EXIT_MS).unref()
       })
     })
   }

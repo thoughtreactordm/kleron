@@ -688,9 +688,8 @@ async function openAllInGroup(groupId: string): Promise<void> {
 
 async function createChatInGroup(groupId: string): Promise<void> {
   try {
-    const convId = await chatStore.createConversation()
+    const convId = await chatStore.createConversation(undefined, { hub: embedded, groupId })
     if (!convId) return
-    await chatStore.setConversationGroup(convId, groupId)
     if (!embedded && layoutStore.multipleChatsAllowed) {
       await layoutStore.openConversationInGroup(convId, groupId)
     } else {
