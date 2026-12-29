@@ -54,3 +54,6 @@ electron.vite.config.*.mjs
 
 # Built design mocks (npm run mock)
 scripts/mocks/dist/
+
+# Agent worktrees
+.claude/worktrees/
