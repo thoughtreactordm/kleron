@@ -1,15 +1,17 @@
 ---
 title: Kleron Cloud — Local-first project coordination
 created: '2026-12-23T04:20:52.937Z'
-updated: '2026-12-23T17:00:00.000Z'
+updated: '2026-12-29T02:06:42.558Z'
 ---
 # Kleron Cloud — Local-first project coordination
 
-**Consolidated proposal · 22 December 2026 · Revised after cross-review & design interview (23 December 2026)**
+**Consolidated proposal · 22 December 2026 · Design interview on 23 December · Runtime and Sync direction revised 28 December**
 
-**Recommendation.** Make live project coordination part of Kleron Desktop. Offer Kleron Cloud as an optional service that extends the same workflows across devices, people and workers. Start by proving the value on one machine with two independent agents.
+**Start with one developer on one machine.** A developer working alongside several agents needs a shared view of the project even if they never create an account. Decisions, activity, ownership and review evidence should work across local sessions and worktrees with all connectivity features off.
 
-The first experiment uses two worktrees on one desktop with sync disabled. Section 3 covers the boundaries between Cloud, Remote and Familiar Squads. Section 9 records the design decisions locked in the design interview and the empirical tests that remain before expanding. This charter sets a direction. A storage migration, a hosted launch and any change to Golden Rule 3 each need a separate decision.
+The first runtime milestone is always-on work on that same machine. Desktop bundles the CLI and runtime. A standalone installation can run the same work without a graphical session. Sync extends project knowledge and coordination across machines. Remote and Detached Spaces provide live access to an authorized host. Each is optional.
+
+This is a product direction. Section 3 distinguishes the working Remote prototype from proposed runtime behaviour. Section 8 sets out the experiments. A storage migration, a hosted launch and any change to Golden Rule 3 each need a separate decision.
 
 ## 1. The problem we want to solve
 
@@ -40,6 +42,14 @@ A person can manage a project offline, by hand, without an account, subscription
 | Coordination | Claim a card, route a question, record a decision and review the result | Answer elsewhere, coordinate exclusive starts and transfer work |
 | Project memory | Search decisions, evidence and previous attempts | Share selected records while keeping private context local |
 
+### One installation, one owner of running work
+
+Desktop includes the runtime and CLI. Adding the CLI to `PATH` is a convenience. From a terminal, a developer can check jobs, read the board and answer a waiting question against the same local state the Hub shows. Opening Desktop while work is running attaches to that work. Only one runtime owns the sessions, process trees, queue and schedules for a given Space.
+
+By default, quitting the application ends its runtime and parks resumable work. With background operation enabled, the developer can quit Desktop, let a job finish checks and reopen Desktop to see the result. Starting at login, staying awake, accepting connections and joining Sync are separate choices. Background operation alone opens no network access for other devices. The machine must remain awake to execute work.
+
+A laptop with Desktop installed can host selected Spaces for another machine. A home server can run the same runtime and CLI without Electron. Both use the host’s checkout, agent logins, tools, sandbox and spending limits. Hosting is opt-in. A developer who never enables it gets the same local coordination features.
+
 ### Awareness, coordination and conversation
 
 **Awareness is automatic within the chosen sharing scope.** Use facts Kleron already observes. A changed file is evidence of an edit. An agent’s declared scope is an intention. Neither establishes that a task is complete. Show the difference, warn about relevant overlaps and let stale activity expire. Collecting these signals requires no model call.
@@ -50,25 +60,36 @@ A person can manage a project offline, by hand, without an account, subscription
 
 **Model context has a budget.** Combine repeated events into one notice per relevant change. Give each session a token and notification budget, with details available on demand. If that budget runs out, keep unresolved decisions visible on the card and in the UI. Never mark a withheld notice as delivered. Measure added tokens, extra turns and interruptions per task.
 
-The initial scope excludes multiplayer code editing, a general chat replacement, automatic transcript sharing and a new unattended remote runner.
+The coordination pilot excludes multiplayer code editing, a general chat replacement and automatic transcript sharing. The runtime experiment uses the existing agent and Squad execution paths.
 
-## 3. Where Cloud, Remote and Familiar Squads meet
-
-A developer might see the same card on a desktop, a phone and a teammate’s laptop. All three should agree on who owns the work and whether a question has been answered. Each device still has its own permissions.
+## 3. How the runtime, Sync and live access fit together
 
 | Component | Responsibility | Boundary |
 | --- | --- | --- |
-| Kleron Desktop | Own the local project copy, show decisions, run sessions and enforce local permissions. | Works with sync disabled. The Hub remains the home surface and a Space remains a local workspace. |
-| Kleron Cloud | Deliver selected project state across time and devices. Confirm shared claims, resolutions and transfers. | Project membership alone grants no control over a desktop, its private chats or its tools. |
-| Kleron Remote | The early prototype explores a phone paired with one running desktop. A paired user could inspect or control that desktop within the granted scope. | Pairing alone grants no shared project role. Keep direct access possible without Cloud. A sleeping host cannot act on a phone command. |
-| Familiar Squads | On the executing desktop, route eligible work to a Familiar, enforce pauses, allowances and job limits, and return results or requests to the owner. | A synced card is visible work. Automatic pickup requires local opt-in, eligibility and a confirmed claim. A teammate’s edits cannot enable a squad or raise its allowance. |
+| Desktop and CLI | Operate the same local Spaces, conversations, jobs and inbox. Desktop also presents the Hub. | Local use requires no account, background service or pairing. |
+| Runtime and Familiar Squads | Own sessions, local project state, worktrees, schedules, checks, permissions and recovery. Route eligible work under the owner’s policy. | A shared request requires local opt-in, eligibility and a confirmed claim before automatic pickup. Only the owner can enable a runner or raise its allowance. |
+| Sync | Carry selected project knowledge, decisions, questions, claims, handoffs, activity and check summaries across devices and time. Use the same protocol for self-hosting and managed Kleron Cloud. | A request records intent. The executing host decides whether it can run. Project membership grants no machine access. |
+| Kleron Remote | Let a paired phone inspect a live host, interact with chats and answer permitted prompts. | Read and Control scopes apply on the paired host. Pairing grants no project membership. |
+| Detached Spaces | Let another Desktop work directly in a Space on a reachable host, including its files, Git, terminals, language servers and Preview. | The owner explicitly grants development access to selected Spaces. Phone Control alone is insufficient. |
+
+**What travels where.** Sync can report that a job is editing a file, waiting for a decision or ready for review. It can carry a selected review bundle (§6). Live filesystem operations, terminal traffic, chat streams, port forwarding, Preview and machine approvals stay on the host connection. A user can enable Sync without granting live access, or use a paired host directly with Sync disabled.
+
+**Example.** A laptop records a work request and closes after Sync confirms receipt. An opted-in home server picks it up later, checks the claim and local policy, then starts the job. The laptop can catch up on progress and answer a project question without opening the server’s checkout. To investigate a failing build interactively, the developer opens the Detached Space. Disconnecting the laptop leaves the server’s job running.
+
+**Disconnects.** A client losing its connection leaves runtime-owned work alone. Show the last confirmed activity and mark stale status **Unknown**. Preserve unsaved buffers locally and reconcile before writing on reconnect. An explicit stop, a host shutdown or a runtime crash requires job recovery (§8). This revises the disconnect assumption in [[spec-hub]] H13 and H43 for persistent hosts. The SSH spike (WS35-27) should distinguish a connection helper’s children from jobs the runtime owns.
+
+### What the Remote prototype already supports
+
+The Remote prototype (commit `071a55cb`) reuses the preload API and registered handlers through a gateway with an allowlist. A device can address a Space independently of desktop focus. Main saves streamed reply text and can raise notifications without a renderer. The gateway stops on application quit. The renderer still supplies richer tool and diff records, and Squad dispatch asks a window to start a chat. Test those paths first without a window.
+
+Reuse the existing handler and event contracts where they fit. Keep the mobile allowlist narrow. Give a local CLI access to runtime operations independently of phone pairing. The first target for Remote remains one paired desktop. Later, test the same gateway against a standalone runtime. Per-Space development grants and execution after application quit are proposed work.
 
 ### One request, several ways to see it
 
 Suppose a Familiar working on the board needs to know whether informational links block a start. It files a request in **Needs you** and continues other work. The owner may see the request through the Hub, an existing connector or, eventually, Remote. They can deliberately share the project question with a teammate. The private job transcript stays on the host.
 
 - **Answering a project question** records an attributed resolution against that question and revision. An authorized teammate can supply it. The owner can see it from the original request.
-- **Approving a local action** requires the executing desktop to validate the operator, device scope and still-open request. Answering a requirement never approves a shell command, a purchase or a post as the owner.
+- **Approving a local action** requires the executing runtime to validate the operator, device scope and still-open request. Answering a requirement never approves a shell command, a purchase or a post as the owner.
 - **Resuming a session** depends on its actual state. A Squad request can leave the job running. Closing the request must never launch another copy of the job.
 
 Give each request a stable ID across views. If the phone and desktop answer the same request, show the accepted outcome on both and retain the other reply as an alternative. If the phone displays an old prompt after a transfer, show the new owner and require a fresh decision. Never replay an old approval against a new job.
@@ -80,7 +101,7 @@ Give each request a stable ID across views. If the phone and desktop answer the 
 - **Several channels notify one person.** Reuse the existing Squad request and connector actions. Group repeated notices, let the owner choose where to receive them and reflect completion everywhere. Review what content may cross each channel separately.
 - **A phone needs to work while the desktop sleeps.** Explore a limited Cloud view for project questions only. It would need its own device enrollment, keys and permissions. Keep desktop control unavailable until the paired host is reachable. Do not make the phone prototype a dependency of desktop sync.
 
-The current reference points are [[spec-kleron-remote]], [[spec-familiar-squad]], [[spec-squad-hardening]], [[spec-familiar-connectors]] and [[spec-settings-squad]]. The phone workflow above is a proposal. The first experiment needs neither a phone client nor a new Squad scheduler.
+The current reference points are [[spec-kleron-remote]], [[spec-familiar-squad]], [[spec-squad-hardening]], [[spec-familiar-connectors]] and [[spec-settings-squad]]. Standalone phone enrollment in Sync remains a proposal. The local experiment needs neither a phone client nor a new Squad scheduler.
 
 ## 4. Shared identity, ownership and recovery
 
@@ -93,7 +114,7 @@ For shared file references, pair the repository ID with a relative path using fo
 | Card fields, comments and checks | Save locally. Combine independent edits. Preserve attributed entries and surface incompatible workflow changes. A delayed check belongs to the revision it tested. |
 | Wiki and card text | Save edits offline. Preserve the author’s starting revision with every merge strategy. Keep history and flag competing requirements for review. |
 | Live activity | Send temporary updates that expire. A silent machine’s status becomes **Unknown**. Silence never releases ownership or starts replacement work. |
-| Exclusive claims, accepted resolutions and handoffs | The standalone desktop confirms local actions. Connected projects use one shared coordinator. Record a request ID and outcome so retries cannot start work twice. |
+| Exclusive claims, accepted resolutions and handoffs | The local runtime confirms actions for a standalone project. Connected projects use one shared coordinator. Record a request ID and outcome so retries cannot start work twice. |
 
 ### When an owner disappears
 
@@ -156,7 +177,7 @@ Keep bulk imports, backup, compaction and expensive indexing off the interactive
 
 Extend the existing project services behind the desktop UI and MCP tools. Version the synchronization protocol separately. Add fields compatibly where safe, detect unsupported operations and test older clients against newer peers. A client that cannot safely apply a change must preserve its local copy and explain what needs updating.
 
-### Cloud stores encrypted changes and confirms a small set of actions
+### Sync stores encrypted changes and confirms a small set of actions
 
 A laptop uploads an edit and goes to sleep. The desktop starts tomorrow. It needs a retained copy of that change. A relay that only forwards live traffic cannot deliver it once the laptop is offline.
 
@@ -164,7 +185,7 @@ Use the same server software and protocol for self-hosted and managed deployment
 
 | Responsibility | Who handles it |
 | --- | --- |
-| Edit, merge, search, index and export project content | Authorized desktop clients |
+| Edit, merge, search, index and export project content | Authorized clients on the participating machines |
 | Retain encrypted snapshots and changes, route temporary activity and deliver pending updates | Sync service |
 | Admit or remove members | Project administrators authorize changes. The service enforces access and clients verify membership. |
 | Confirm an exclusive claim or resolution | The service checks access and orders requests against the current revision using opaque IDs. Clients independently verify the actor, authority and decision before acting. |
@@ -190,27 +211,37 @@ Use reviewed implementations. Protocol selection, first-device trust, administra
 
 Keep search and indexing local. Batch edits, limit artifact retention and let authorized clients consolidate encrypted history into snapshots. Keep backups independent of sync. Measure monthly cost per active project under idle, typical and heavy use, including connections, requests, storage, transfer, backups and support. Track agent token costs separately.
 
-Compare a small custom server with existing frameworks under the same load, recovery and self-hosting requirements. Agree on a cost ceiling before committing to hosted pricing. The self-hostable sync server ships first (Docker, Tailscale or VPS). Managed Cloud infrastructure sizing and pricing are deferred until real self-host telemetry is gathered.
+Compare a small custom server with existing frameworks under the same load, recovery and self-hosting requirements. Agree on a cost ceiling before committing to hosted pricing. The self-hostable Sync server ships first (Docker, Tailscale or VPS). A home server can host both Sync and the runtime, with separate permissions and lifecycles. Either can run alone. Managed Cloud infrastructure sizing and pricing are deferred until real self-host telemetry is gathered.
 
 ## 8. Delivery and acceptance
+
+### First milestone — one machine, no account
+
+Keep Remote moving against its existing gateway. In parallel, prove that one card can run to review with no graphical client connected. Run the local coordination trial below on the same machine with Sync disabled. Neither experiment depends on a cloud deployment or a board migration.
+
+1. **Start once.** With background operation enabled, start a card from the bundled CLI. Attach Desktop to the same job and verify one worktree, one session and one queue. Quit Desktop mid-turn. The agent and checks continue. Repeat with a standalone runtime and no Electron process.
+2. **Wait and reconnect.** Exercise a project question and a machine permission separately. Reopen Desktop and verify the transcript, tool results, check evidence and pending requests. Answer once from an authorized client. A competing reply or reconnect must never repeat the action. Expired permissions require a fresh request.
+3. **Stop and recover.** Test a deliberate stop, a crash and an update with work in flight. Reconcile interrupted work before retrying. Verify no duplicate runner, orphaned process tree or repeated scheduled start. Repeat with background operation disabled and confirm the normal quit behaviour.
+
+### Coordination trials
 
 | Stage | Evidence needed to proceed |
 | --- | --- |
 | 1. One desktop | Repeat the opening scenario in two worktrees with two providers and sync disabled. Test a session that makes no MCP call. Compare missed decisions, repeated explanations, interruptions, tokens and time to acknowledgement with today’s workflow. No automatic conversations or background inference for awareness. |
 | 2. Local storage | Import and restore a copy. Preserve IDs, links, claims, evidence and edits across renames and restart. Test stale writes, external Markdown changes and chat cleanup. Measure responsiveness during import and backup. |
-| 3. Two personal machines | Upload a change and close the laptop before the desktop connects. Race two claims, reclaim one and reconnect the old owner. Retry an answer after restart. Show pending edits, recover after a long disconnect and prevent duplicate starts. |
+| 3. Two personal machines | Test direct hosting with Sync off and Sync with live access off. Verify a paired phone cannot open a terminal. Upload a change and close the laptop before the desktop connects. Race two claims, reclaim one and reconnect the old owner. Retry an answer after restart. Show pending edits, recover after a long disconnect and prevent duplicate starts. |
 | 4. Teammates | Test cross-platform repository mappings, conflicting answers, departure and device revocation. Confirm what the service sees. Verify that answering a project question cannot approve an owner-only action. |
-| 5. Worker handoff | Interrupt a transfer and retry it. Show one confirmed owner, a recoverable patch and checks tied to the tested revision. Test two squads observing one card and a paused host receiving a remote request. Assess unattended execution separately. |
+| 5. Worker handoff | Interrupt a transfer and retry it. Show one confirmed owner, a recoverable patch and checks tied to the tested revision. Test two squads observing one card. Check that a paused host keeps a request pending and that disconnecting a client leaves accepted work running. |
 
 For connected desktops, trial a target of 95% of small board changes visible to the other desktop within one second on a healthy connection. Measure agent acknowledgement separately. If the local trial fails to reduce repeated explanation or missed changes, revise the workflow before investing in hosting.
 
 ## 9. Governance and further exploration
 
-Golden Rule 3 remains in effect. Keep the experiment optional and isolated. Before moving local coordination into the core, review this proposed replacement alongside [[spec-kanban-v2]]. Both the Golden Rule 3 replacement and permanent Experience Mode tiers are ratified alongside [[spec-kanban-v2]] only after Stage 1 passes.
+Golden Rule 3 remains in effect. Keep the pilot optional and isolated. Before adopting local coordination in core, Stage 1 must pass and the proposed wording below and permanent Experience Mode tiers must be ratified alongside [[spec-kanban-v2]].
 
 > Kleron works independently on one machine. People and agents coordinate through the same local project tools whether connected or offline. Network services are optional, isolated and replaceable. Losing a service leaves local work accessible and makes pending shared actions visible.
 
-**Experience modes.** `sync.enabled` starts off-by-default in **Advanced** for the Stage 1–2 pilot. Lite and Nimble are out of pilot scope. Tentative target tiers, to ratify after Stage 1: Lite (personal sync and basic sharing), Nimble (live activity and coordination), and Advanced (Familiar Squad runners, self-hosting and server administration). Local coordination is evaluated independently of sync.
+**Experience modes.** The local trial runs with Sync disabled. Only **Advanced** exposes `sync.enabled` during the pilot. It defaults to off. Tentative target tiers, to ratify after Stage 1: Lite (personal sync and basic sharing), Nimble (live activity and coordination), and Advanced (Familiar Squad runners, self-hosting and server administration).
 
 ### Locked design decisions (23 December 2026)
 
@@ -240,4 +271,4 @@ Golden Rule 3 remains in effect. Keep the experiment optional and isolated. Befo
 
 **Source drafts** · [[charter-kleron-cloud-codex]] and [[charter-kleron-cloud-live-sync]]. This revision incorporates the eight points from Gemini’s review. The proposed mechanisms above remain subject to the stated tests.
 
-**Related work** · [[spec-hub]], [[spec-workspaces]], [[delegator-design]] and [[spec-familiar-polish-2]]
+**Related work** · [[spec-hub]], [[explore-scriptc-detached-spaces-and-cli]], [[spec-workspaces]], [[delegator-design]] and [[spec-familiar-polish-2]]
