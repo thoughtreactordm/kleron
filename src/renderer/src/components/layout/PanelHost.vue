@@ -269,7 +269,10 @@ function onReady(event: DockviewReadyEvent): void {
   layout.attachGrid(grid, event.api, hostEl.value)
 
   event.api.onWillDragPanel((e) => {
-    if (!panelCapabilitiesFor(event.api, e.panel.id).movable) e.nativeEvent.preventDefault()
+    if (!panelCapabilitiesFor(event.api, e.panel.id).movable) {
+      e.nativeEvent.preventDefault()
+      return
+    }
     beginDrag(e.panel.id, e.nativeEvent)
   })
 
