@@ -508,11 +508,9 @@ describe('getWorktreeDiff', () => {
     git(wt.path, 'add', 'b.txt')
     write(wt.path, 'src/new file.ts', 'new\n')
 
-    const { files, patches } = await getWorktreeDiff(wt.branch, wt.path)
+    const { files } = await getWorktreeDiff(wt.branch, wt.path)
 
     expect(files).toEqual(['a.txt', 'b.txt', 'committed.txt', 'src/new file.ts'])
-    expect(patches['a.txt']).toContain('+edited')
-    expect(patches['src/new file.ts']).toContain('+new')
     expect(git(wt.path, 'status', '--porcelain', '-uall')).toBe(
       ' M a.txt\nM  b.txt\n?? "src/new file.ts"\n'
     )
@@ -528,7 +526,7 @@ describe('getWorktreeDiff', () => {
 
   it('is empty for an untouched worktree', async () => {
     const wt = await newWorktree()
-    expect(await getWorktreeDiff(wt.branch, wt.path)).toEqual({ files: [], patches: {} })
+    expect(await getWorktreeDiff(wt.branch, wt.path)).toEqual({ files: [] })
   })
 })
 
@@ -581,6 +579,16 @@ describe('discardWorktreeChanges', () => {
     expect(await worktreeExists(wt.id)).toBe(false)
     expect(git(repo, 'branch', '--list', wt.branch).trim()).toBe('')
     expect(status()).toBe('')
+  })
+
+  it('fails with the folder and the reason when git leaves the folder behind', async () => {
+    const wt = await newWorktree()
+    git(repo, 'worktree', 'lock', wt.path)
+
+    const discard = discardWorktreeChanges(wt.id, { folderPath: repo })
+    await expect(discard).rejects.toThrow(wt.path)
+    await expect(discard).rejects.toThrow('locked')
+    expect(fs.existsSync(wt.path)).toBe(true)
   })
 
   it('is a no-op when the worktree was already removed', async () => {

@@ -6,22 +6,18 @@ import type { AsyncPaletteMode, PaletteContext, PaletteGroup } from './types'
 
 /** `?` — wiki docs, full-text searched in the main process. */
 export function useWikiMode(ctx: PaletteContext): AsyncPaletteMode {
-  const { openWiki } = useWikiPanel()
+  const { openDoc } = useWikiPanel()
   const wikiIndex = useWikiIndex()
 
   function open(name: string): void {
     pushRecent(ctx.projectPath(), 'wiki', name)
     ctx.close({ handOffFocus: true })
-    // wikiSearch/recents carry the vault-relative name; resolve it to the
-    // absolute on-disk path the wiki panel opens (same as WikiSearchPopover).
-    const entry = wikiIndex.entryFor(name)
-    const path = entry ? wikiIndex.pathForEntry(entry) : null
-    if (!path) return
     if (ctx.isPopout) {
+      const path = wikiIndex.pathForEntry({ name, title: name, kind: 'wiki' })
       ctx.dispatchToMain({ kind: 'wiki', path })
       return
     }
-    openWiki(path)
+    openDoc(name)
   }
 
   async function search(query: string): Promise<PaletteGroup[]> {

@@ -13,9 +13,6 @@ export interface KiroModelInfo {
   id: string
   name: string
   description?: string
-  /** Credit cost relative to Auto (`_meta.kiro.rateMultiplier`). */
-  rateMultiplier?: number
-  rateUnit?: string
   /** The effort values Kiro advertises for this model, in its own tokens. Empty: no effort. */
   effortLevels: string[]
 }

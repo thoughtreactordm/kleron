@@ -79,36 +79,9 @@ export function findTypescriptLib(startDir: string): string | null {
 }
 
 /**
- * Candidate absolute paths for `name`, searching `extraDirs` before `PATH`.
- *
- * On Windows a bare name is not executable on its own, so each directory is
- * crossed with `PATHEXT`; elsewhere the name is used as-is.
- */
-export function executableCandidates(
-  name: string,
-  extraDirs: readonly string[] = [],
-  env: NodeJS.ProcessEnv = process.env,
-  platform: NodeJS.Platform = process.platform
-): string[] {
-  const extensions =
-    platform === 'win32' ? (env.PATHEXT ?? '.EXE;.CMD;.BAT').split(';').filter(Boolean) : ['']
-  // The delimiter and separator follow the *target* platform, not the host's:
-  // `C:\bin` split on a colon is two directories that do not exist.
-  const target = platform === 'win32' ? path.win32 : path.posix
-  const dirs = [...extraDirs, ...(env.PATH ?? '').split(target.delimiter)]
-
-  const candidates: string[] = []
-  for (const dir of dirs) {
-    if (!dir) continue
-    for (const extension of extensions) candidates.push(target.join(dir, name + extension))
-  }
-  return candidates
-}
-
-/**
  * Finds `name` in `extraDirs`, then `PATH`, via the platform resolvers: PATHEXT on win32, the
  * execute bit on POSIX. PATH is split with the host's rules because the resolvers serve the
- * running app; `executableCandidates` handles other platforms.
+ * running app.
  */
 export function findExecutable(
   name: string,

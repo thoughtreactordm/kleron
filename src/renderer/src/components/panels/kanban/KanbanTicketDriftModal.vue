@@ -307,7 +307,6 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   close: []
-  reviewed: [tag: string]
 }>()
 
 const kanban = useKanbanStore()
@@ -371,7 +370,6 @@ async function handleMarkReviewed(): Promise<void> {
       icon: 'i-tabler-check',
       color: 'success'
     })
-    emit('reviewed', tag)
     emit('close')
   } catch (error) {
     notifyError({

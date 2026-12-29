@@ -83,9 +83,10 @@ export function usePanelCommands(): void {
   registerAction('insights:show-network', () => showInsightsTab('network'))
   registerAction('insights:show-storage', () => showInsightsTab('storage'))
   registerAction('insights:show-a11y', () => showInsightsTab('a11y'))
-  registerAction('insights:clear-tab', () => feedStore.clearAll())
+  registerAction('insights:clear-tab', () => feedStore.clearActiveTab())
   registerAction('insights:refresh-storage', () => {
     showInsightsTab('storage')
+    feedStore.storageRefreshes++
   })
 
   registerAction('settings:open-mcp', () => {

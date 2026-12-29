@@ -31,6 +31,7 @@ export interface A11yTabState {
 }
 
 const DEFAULT_TAB_KEY = '__default__'
+const RETENTION_CAP = 1000
 
 function tabStateKey(tabId?: string | null): string {
   return tabId || DEFAULT_TAB_KEY
@@ -55,8 +56,6 @@ function getSearchableDetailText(event: InsightEvent): string {
       return `${d.method} ${d.url}`
     case 'console':
       return d.args.join(' ')
-    case 'a11y':
-      return `${d.ruleId} ${d.help} ${d.targetSelector}`
   }
 }
 
@@ -80,7 +79,6 @@ export const useInsightsFeedStore = defineStore('insightsFeed', () => {
   const activeTab = ref<InsightsTab>('console')
   let defaultTabApplied = false
   const searchQuery = ref('')
-  const retentionCap = ref(1000)
   const selectedEventId = slots.field('selectedEventId')
   const hostMode = slots.field('hostMode')
   const dockEdgeOverride = slots.field('dockEdgeOverride')
@@ -88,6 +86,8 @@ export const useInsightsFeedStore = defineStore('insightsFeed', () => {
   const networkStatusFilter = ref<NetworkStatusFilter>('all')
   const storageType = ref<StorageType>('localStorage')
   const storageSearch = ref('')
+  /** Bumped to have an open Storage tab read its entries again. */
+  const storageRefreshes = ref(0)
   const a11yHiddenImpacts = ref<Set<A11yImpact>>(new Set())
   const a11yCategoryFilter = ref<A11yCategory | 'all'>('all')
   const a11ySearch = ref('')
@@ -205,7 +205,7 @@ export const useInsightsFeedStore = defineStore('insightsFeed', () => {
   }
 
   function evictOverflow(): void {
-    const overflow = events.value.length - retentionCap.value
+    const overflow = events.value.length - RETENTION_CAP
     if (overflow > 0) events.value.splice(0, overflow)
   }
 
@@ -410,14 +410,6 @@ export const useInsightsFeedStore = defineStore('insightsFeed', () => {
     a11yAutoAudit.value = enabled
   }
 
-  function resetForSession(sessionId: string): void {
-    slots.shown.lastSessionId = sessionId
-    events.value = []
-    selectedEventId.value = null
-    slots.shown.a11yByTab = {}
-    a11yRunSeqs.delete(slots.shown)
-  }
-
   function setActiveTab(tab: InsightsTab): void {
     activeTab.value = tab
     selectedEventId.value = null
@@ -431,17 +423,16 @@ export const useInsightsFeedStore = defineStore('insightsFeed', () => {
     selectedEventId.value = selectedEventId.value === id ? null : id
   }
 
-  function setRetentionCap(n: number): void {
-    retentionCap.value = n
-    evictOverflow()
-  }
-
-  function clearAll(): void {
-    if (activeTab.value === 'a11y') {
+  /** Storage is left alone: its entries are the site's own data, and its tab confirms a clear. */
+  function clearActiveTab(): void {
+    const tab = activeTab.value
+    if (tab === 'storage') return
+    if (tab === 'a11y') {
       clearA11yResults()
       return
     }
-    events.value = []
+    const cleared = tab === 'console' ? ['console', 'error'] : ['network']
+    events.value = events.value.filter((e) => !cleared.includes(e.category))
     selectedEventId.value = null
   }
 
@@ -453,7 +444,6 @@ export const useInsightsFeedStore = defineStore('insightsFeed', () => {
     events,
     activeTab,
     searchQuery,
-    retentionCap,
     selectedEventId,
     hostMode,
     dockEdgeOverride,
@@ -461,6 +451,7 @@ export const useInsightsFeedStore = defineStore('insightsFeed', () => {
     networkStatusFilter,
     storageType,
     storageSearch,
+    storageRefreshes,
     a11yHiddenImpacts,
     a11yCategoryFilter,
     a11ySearch,
@@ -502,12 +493,10 @@ export const useInsightsFeedStore = defineStore('insightsFeed', () => {
     ingest,
     applyBatch,
     update,
-    resetForSession,
     setActiveTab,
     setSearchQuery,
     select,
-    setRetentionCap,
-    clearAll,
+    clearActiveTab,
     dropSpace
   }
 })

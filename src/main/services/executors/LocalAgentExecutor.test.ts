@@ -285,17 +285,7 @@ describe('LocalAgentExecutor', () => {
 
   it('cancel interrupts an in-flight turn', async () => {
     const bus = streamBus()
-    let resolveSend!: () => void
-    const sendGate = new Promise<void>((r) => {
-      resolveSend = r
-    })
-
-    const session = makeSession({
-      onSend() {
-        // Hold the turn open until cancel fires.
-        void sendGate
-      }
-    })
+    const session = makeSession()
 
     const executor = new LocalAgentExecutor({
       sessions: session,
@@ -316,7 +306,6 @@ describe('LocalAgentExecutor', () => {
 
     const handleId = `${EXECUTOR_IDS.LOCAL_AGENT}:run-2:fixed`
     await executor.cancel({ id: handleId, executorId: EXECUTOR_IDS.LOCAL_AGENT })
-    resolveSend()
 
     const handle = await dispatchPromise
     expect(session.interrupted.length).toBeGreaterThanOrEqual(1)

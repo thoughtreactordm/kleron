@@ -288,7 +288,7 @@ describe('the subscription gate', () => {
     const res = await run({ tier: { name: 'Google AI Pro', id: 'g1-pro-tier' }, noConfig: true })
     expect(res.success).toBe(false)
     expect(res.error).toMatch(/Google subscription \(Google AI Pro\)/)
-    expect(res.error).toMatch(/terms don't allow delegates on a subscription/)
+    expect(res.error).toMatch(/not the Gemini API key or Vertex sign-in you chose/)
     expect(sent('session/prompt')).toEqual([])
     expect(sent('session/set_config_option')).toEqual([])
     expect(sent('session/new')).toHaveLength(1)

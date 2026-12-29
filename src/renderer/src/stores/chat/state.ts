@@ -55,7 +55,7 @@ export function createChatState() {
    */
   function reportPersistFailure(context: string): (err: unknown) => void {
     return (err: unknown): void => {
-      const { message } = reportCritical(`chat-persist: ${context}`, err)
+      const message = reportCritical(`chat-persist: ${context}`, err)
       notifyError({
         title: 'Failed to save chat',
         description: `${context} could not be persisted — your data may be lost. ${message}`,
@@ -403,24 +403,6 @@ export function createChatState() {
       readState(_currentConvId.value).chatSession = v
     }
   })
-  const activeTerminalId = computed<string | null>({
-    get: () => readState(_currentConvId.value).activeTerminalId,
-    set: (v) => {
-      readState(_currentConvId.value).activeTerminalId = v
-    }
-  })
-  const streamingTurnTerminalId = computed<string | null>({
-    get: () => readState(_currentConvId.value).streamingTurnTerminalId,
-    set: (v) => {
-      readState(_currentConvId.value).streamingTurnTerminalId = v
-    }
-  })
-  const lastSubmittedPrompt = computed<string>({
-    get: () => readState(_currentConvId.value).lastSubmittedPrompt,
-    set: (v) => {
-      readState(_currentConvId.value).lastSubmittedPrompt = v
-    }
-  })
 
   /**
    * Bumped whenever message content changes in a way that affects scroll height. The Chat view
@@ -454,8 +436,6 @@ export function createChatState() {
   const replaying = ref(false)
   /** Terminal ID of the session being replayed — its content and usage events are suppressed. */
   const replayTerminal = ref<string | null>(null)
-  /** True while replaying prior user turns into a fresh CLI session during retry. */
-  const isReplayingHistory = computed(() => replaying.value)
 
   function beginReplay(terminalId: string): void {
     replaying.value = true
@@ -467,6 +447,10 @@ export function createChatState() {
   }
   function isReplayTerminal(terminalId: string): boolean {
     return replaying.value && terminalId === replayTerminal.value
+  }
+  /** True while a retry replays this conversation's prior user turns into a fresh CLI session. */
+  function isReplayingFor(convId: string | null): boolean {
+    return convId !== null && isReplayTerminal(`${STREAM_PREFIX}${convId}`)
   }
 
   // Claude stream sessions run with `--permission-prompt-tool stdio`, so the CLI blocks each gated
@@ -483,28 +467,11 @@ export function createChatState() {
   // results are not emitted as events. In-memory: lost on reattach.
   const conversationTasks = reactive(new Map<string, AgentTask[]>())
 
-  const focusedTasks = computed<AgentTask[]>(
-    () => conversationTasks.get(keyFor(_currentConvId.value)) ?? []
-  )
-
   // These bypass the focus pointer so each Chat panel reads and mutates its bound conversation's
   // state independently.
 
   function getMessagesFor(convId: string | null): ChatMessage[] {
     return readState(convId).messages
-  }
-
-  /**
-   * Id of the last agent message, found by a backward scan that exits at the tail. Each mounted
-   * AgentMessage compares this id in O(1) instead of filtering the whole list. Re-runs only on
-   * add, remove or hydrate, never on streamed deltas.
-   */
-  function lastAgentMessageIdFor(convId: string | null): string | null {
-    const msgs = readState(convId).messages
-    for (let i = msgs.length - 1; i >= 0; i--) {
-      if (msgs[i].role === 'agent') return msgs[i].id
-    }
-    return null
   }
 
   /**
@@ -734,7 +701,6 @@ export function createChatState() {
     ensureModelsForAgent,
     settingsStore,
     reportPersistFailure,
-    spaceEpoch,
     spaceEpochNow,
     bumpSpaceEpoch,
     droppedConvIds,
@@ -782,14 +748,11 @@ export function createChatState() {
     setCurrentConversation,
     messages,
     chatSession,
-    activeTerminalId,
-    streamingTurnTerminalId,
-    lastSubmittedPrompt,
     scrollGeneration,
     notifyScroll,
     isStreaming,
     persistentStreamConvIds,
-    isReplayingHistory,
+    isReplayingFor,
     hasPersistentStream,
     markPersistentStream,
     clearPersistentStream,
@@ -799,9 +762,7 @@ export function createChatState() {
     pendingPermissions,
     focusedPermissions,
     conversationTasks,
-    focusedTasks,
     getMessagesFor,
-    lastAgentMessageIdFor,
     retryTargetIdFor,
     isPlanPartLive,
     stopCountFor,
@@ -821,10 +782,8 @@ export function createChatState() {
     slashCommands,
     loadSlashCommands,
     skillSuggestionsByConv,
-    _preserveSkillSuggestions,
     getSkillSuggestionsFor,
     updateSkillSuggestions,
-    clearSkillSuggestions,
     setPreserveSkillSuggestions,
     sidebarOpen,
     conversations,

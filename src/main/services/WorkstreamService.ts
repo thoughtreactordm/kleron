@@ -101,7 +101,10 @@ export class WorkstreamService {
     let raw: string
     try {
       raw = fs.readFileSync(this.storeFilePath(), 'utf8')
-    } catch {
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
+        throw new Error(`Couldn't read .kleron/workstreams.json: ${(err as Error).message}`)
+      }
       // workstreams.json missing: restore immediately from the git-immune mirror if present.
       const mirrored = readMirroredWorkstreamsSync(this.root())
       if (mirrored !== null) {
@@ -297,10 +300,6 @@ export class WorkstreamService {
    * The effective config: global defaults overlaid with any fields set in the
    * project's partial `config` when `allowProjectOverride` is true.
    */
-  resolveConfig(): WorkstreamConfig {
-    return this.resolveConfigFor(this.readStore())
-  }
-
   private resolveConfigFor(store: WorkstreamStore): WorkstreamConfig {
     const { allowProjectOverride, ...globalConfig } = this.resolveEffectiveGlobalConfig()
     if (allowProjectOverride && hasProjectWorkstreamOverride(store.config)) {
@@ -520,10 +519,10 @@ export class WorkstreamService {
    * `tag` from remaining workstreams' `dependsOn[]`. Refuses if any board card still references
    * `tag`, so callers can never silently orphan cards.
    */
-  removeWorkstream(tag: string): { removed: boolean; scrubbedWorkstreams: number } {
+  removeWorkstream(tag: string): { removed: boolean } {
     const store = this.readStore()
     if (!store.workstreams.some((w) => w.tag === tag)) {
-      return { removed: false, scrubbedWorkstreams: 0 }
+      return { removed: false }
     }
 
     const boardTagCounts = this.collectBoardCardWorkstreamTags()
@@ -541,12 +540,10 @@ export class WorkstreamService {
       store.nextOrdinal
     )
 
-    let scrubbedWorkstreams = 0
     store.workstreams = store.workstreams
       .filter((w) => w.tag !== tag)
       .map((w) => {
         if (!w.dependsOn?.includes(tag)) return w
-        scrubbedWorkstreams += 1
         const nextDeps = w.dependsOn.filter((d) => d !== tag)
         const updated: Workstream = { ...w }
         if (nextDeps.length > 0) updated.dependsOn = nextDeps
@@ -555,16 +552,7 @@ export class WorkstreamService {
       })
 
     this.writeStore(store)
-    return { removed: true, scrubbedWorkstreams }
-  }
-
-  /**
-   * Delete an empty workstream. Returns false if no such workstream exists.
-   * Throws when board cards are still assigned to `tag`; callers with attached
-   * cards must go through `WorkstreamLifecycleService.deleteWorkstream`.
-   */
-  deleteWorkstream(tag: string): boolean {
-    return this.removeWorkstream(tag).removed
+    return { removed: true }
   }
 
   /**

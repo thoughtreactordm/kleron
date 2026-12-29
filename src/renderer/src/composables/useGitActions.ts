@@ -3,7 +3,6 @@ import { useOllama, OllamaCallError } from '@renderer/composables/useOllama'
 import { useAppStore } from '@renderer/stores/app'
 import { useGitStore } from '@renderer/stores/git'
 import { useReviewStore } from '@renderer/stores/reviewStore'
-import { languageFromExt } from '@renderer/utils/languageFromExt'
 import { basename, join } from 'path-browserify'
 import { notifyError } from '@renderer/utils/notifyError'
 import {
@@ -13,6 +12,7 @@ import {
   readWorkingTreeSide
 } from '@renderer/utils/readWorkingTreeSide'
 import { notifyGitSyncFailure } from '@renderer/composables/gitSyncFailure'
+import { errorMessage } from '@shared/errorStrategy'
 import { FOLDER_NOT_FILE_REASON } from '@shared/fileOps'
 
 // HEAD content of each changed file, valid for one HEAD commit; a new HEAD sha starts a fresh map.
@@ -30,7 +30,7 @@ let reviewSettled: Promise<void> = Promise.resolve()
 
 /**
  * Owns the git panel's action state (commit message, per-action loading and error maps, GitHub
- * remote base, draft loading, merge and rebase targets) and every git operation handler. Each
+ * remote base, draft loading) and every git operation handler. Each
  * handler calls the `window.api` git bridge and the git store directly.
  */
 export interface UseGitActions {
@@ -39,9 +39,6 @@ export interface UseGitActions {
   refreshing: Ref<boolean>
   loading: Ref<Record<string, boolean>>
   errors: Ref<Record<string, string>>
-  githubBase: Ref<string | null>
-  mergeTarget: Ref<string | undefined>
-  rebaseTarget: Ref<string | undefined>
 
   commitUrl: (fullHash: string) => string | null
 
@@ -71,8 +68,8 @@ export interface UseGitActions {
   fetch: () => Promise<void>
   primaryAction: () => Promise<void>
 
-  merge: (branch?: string) => Promise<void>
-  rebase: (branch?: string) => Promise<void>
+  merge: (branch: string) => Promise<void>
+  rebase: (branch: string) => Promise<void>
 
   stash: () => Promise<void>
   stashPop: () => Promise<void>
@@ -91,9 +88,6 @@ export function useGitActions(): UseGitActions {
   const commitMessage = ref('')
   const draftLoading = ref(false)
   const refreshing = ref(false)
-
-  const mergeTarget = ref<string | undefined>(undefined)
-  const rebaseTarget = ref<string | undefined>(undefined)
 
   const loading = ref<Record<string, boolean>>({
     commit: false,
@@ -116,10 +110,6 @@ export function useGitActions(): UseGitActions {
     const next = { ...errors.value }
     delete next[action]
     errors.value = next
-  }
-
-  function errorMessage(e: unknown): string {
-    return e instanceof Error ? e.message : String(e)
   }
 
   function parseGithubBase(remoteUrl: string): string | null {
@@ -214,7 +204,6 @@ export function useGitActions(): UseGitActions {
           reviewStore.openDiff({
             filepath: abs,
             title: basename(entry.path),
-            language: languageFromExt(entry.path),
             originalContent,
             modifiedContent
           })
@@ -258,7 +247,7 @@ export function useGitActions(): UseGitActions {
     let modifiedContent: string
     try {
       ;[originalContent, modifiedContent] = await Promise.all([
-        window.api.gitGetFileAtRef('HEAD', relativePath).catch(() => ''),
+        window.api.gitGetFileAtRef('HEAD', relativePath),
         readWorkingTreeSide(absolutePath)
       ])
     } catch (err) {
@@ -275,7 +264,6 @@ export function useGitActions(): UseGitActions {
     const id = reviewStore.openDiff({
       filepath: absolutePath,
       title: basename(relativePath),
-      language: languageFromExt(relativePath),
       originalContent,
       modifiedContent
     })
@@ -433,12 +421,11 @@ export function useGitActions(): UseGitActions {
     }
   }
 
-  async function merge(branch?: string): Promise<void> {
-    const target = branch ?? mergeTarget.value
-    if (!target) return
+  async function merge(branch: string): Promise<void> {
+    if (!branch) return
     loading.value.merge = true
     try {
-      await window.api.gitMerge(target)
+      await window.api.gitMerge(branch)
       clearError('merge')
       await gitStore.refreshPanel()
     } catch (e) {
@@ -448,12 +435,11 @@ export function useGitActions(): UseGitActions {
     }
   }
 
-  async function rebase(branch?: string): Promise<void> {
-    const target = branch ?? rebaseTarget.value
-    if (!target) return
+  async function rebase(branch: string): Promise<void> {
+    if (!branch) return
     loading.value.rebase = true
     try {
-      await window.api.gitRebase(target)
+      await window.api.gitRebase(branch)
       clearError('rebase')
       await gitStore.refreshPanel()
     } catch (e) {
@@ -516,9 +502,6 @@ export function useGitActions(): UseGitActions {
     refreshing,
     loading,
     errors,
-    githubBase,
-    mergeTarget,
-    rebaseTarget,
     commitUrl,
     clearError,
     queueAllForReview,

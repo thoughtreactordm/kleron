@@ -8,12 +8,7 @@ import {
   type LiveToolEventLike
 } from '../chat/liveActivity'
 
-export type {
-  DescribeLiveToolOptions,
-  LiveActivityVoice,
-  LiveToolActivity,
-  LiveToolEventLike
-} from '../chat/liveActivity'
+export type { LiveToolActivity, LiveToolEventLike } from '../chat/liveActivity'
 
 /**
  * Translate a live tool-use / shell / file-edit stream event into a loose,

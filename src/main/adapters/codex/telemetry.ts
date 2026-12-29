@@ -62,8 +62,7 @@ export function accountSnapshot(
             balance: record(limits.credits).balance
           }
         }
-      : null,
-    Date.now()
+      : null
   )
   return makeUsageSnapshot('openai', {
     ...parsed,
@@ -118,7 +117,7 @@ export class CodexUsage {
     this.previous = total
     this.context = last.totalTokens
     const base = this.baseline
-    const delta = (key: 'inputTokens' | 'outputTokens' | 'cacheReadTokens'): number | undefined =>
+    const delta = (key: 'inputTokens' | 'outputTokens'): number | undefined =>
       base ? Math.max(0, total[key] - base[key]) : this.resumed ? undefined : total[key]
     return {
       usageSource: 'codex',
@@ -127,7 +126,6 @@ export class CodexUsage {
       cacheReadTokens: total.cacheReadTokens,
       turnInputTokens: delta('inputTokens'),
       turnOutputTokens: delta('outputTokens'),
-      turnCacheReadTokens: delta('cacheReadTokens'),
       contextUsedTokens: last.totalTokens,
       contextLimit:
         typeof usage.modelContextWindow === 'number' ? usage.modelContextWindow : undefined

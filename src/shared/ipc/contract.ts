@@ -27,7 +27,6 @@ import type {
   DiagnosisDraftPrInput,
   DiagnosisDraftPrResult,
   DiagnosisEnvInspectInput,
-  DiagnosisGhAuthStatus,
   DiagnosisRepoDetection,
   DiagnosisWorkspaceHandle,
   DiagnosisWorkspacePrepareInput,
@@ -76,16 +75,13 @@ import type { LadderStatus, TierLadder } from '../delegate/route'
 import type { DiffPatchResult } from '../diffCard'
 import type { ConnectorPairCode, FamiliarConnectorStatus } from '../familiar/connectors'
 import type {
-  FamiliarLibraryClaimInput,
   FamiliarLibraryItem,
   FamiliarLibraryListFilter,
   FamiliarLibraryPinInput,
   FamiliarLibraryPromoteInput,
   FamiliarLibraryReadResult,
   FamiliarLibraryRemoveInput,
-  FamiliarLibraryRemoveResult,
-  FamiliarLibrarySaveInput,
-  FamiliarLibrarySaveResult
+  FamiliarLibraryRemoveResult
 } from '../familiar/library'
 import type {
   FamiliarChange,
@@ -337,7 +333,6 @@ export interface IpcInvokeMap {
   'diag:logPath': () => string
   'diag:captureBugReport': (input?: BugReportCaptureInput) => BugReportBundle
   'bugReport:inspectEnv': (input?: DiagnosisEnvInspectInput) => DiagnosisRepoDetection
-  'bugReport:checkGhAuth': () => DiagnosisGhAuthStatus
   'bugReport:prepareWorkspace': (input: DiagnosisWorkspacePrepareInput) => DiagnosisWorkspaceHandle
   'bugReport:getDiff': (workspacePath: string) => DiagnosisDiffSummary
   'bugReport:createDraftPr': (input: DiagnosisDraftPrInput) => DiagnosisDraftPrResult
@@ -354,7 +349,6 @@ export interface IpcInvokeMap {
   'fs:readFileCapped': (filePath: string) => CappedRead
   'fs:readFileBytes': (filePath: string) => Uint8Array | null
   'fs:writeFile': (filePath: string, content: string) => void
-  'fs:ensureDir': (dirPath: string) => void
   'fs:exists': (filePath: string) => FsExistsResult
   'fs:createFile': (payload: { dirPath: string; name: string }) => string
   'fs:createDir': (payload: { dirPath: string; name: string }) => string
@@ -418,7 +412,6 @@ export interface IpcInvokeMap {
   'git:branches': () => GitBranchList
   'git:createBranch': (payload: { name: string; checkout?: boolean; folderPath?: string }) => void
   'git:checkoutBranch': (payload: { name: string }) => void
-  'git:fileStatuses': () => { filepath: string; status: string }[]
   'git:statusesForRoots': (
     roots: string[]
   ) => Record<string, { filepath: string; status: string }[]>
@@ -499,7 +492,6 @@ export interface IpcInvokeMap {
   }) => void
   'worktree:getDiff': (payload: { branchName: string; worktreePath: string | undefined }) => {
     files: string[]
-    patches: Record<string, string>
   }
   'task:bindWorktree': (input: TaskWorktreeBindInput) => TaskWorktreeBinding
 
@@ -564,7 +556,6 @@ export interface IpcInvokeMap {
 
   'space:close': (id: string) => SpaceLifecycleResult
 
-  'project:getClaimedByOthers': () => string[]
   'project:gitState': (dir: string) => { isRepo: boolean | null }
   'project:initGit': (dir: string) => void
   'project:claimHolder': (projectPath: string) => ClaimHolder | null
@@ -640,8 +631,6 @@ export interface IpcInvokeMap {
   'squad:about-you-file': () => string
   'squad:library-list': (filter: FamiliarLibraryListFilter) => FamiliarLibraryItem[]
   'squad:library-read': (id: string) => FamiliarLibraryReadResult | null
-  'squad:library-save': (input: FamiliarLibrarySaveInput) => FamiliarLibrarySaveResult
-  'squad:library-claim': (input: FamiliarLibraryClaimInput) => FamiliarLibraryItem
   'squad:library-pin': (input: FamiliarLibraryPinInput) => FamiliarLibraryItem
   'squad:library-promote': (input: FamiliarLibraryPromoteInput) => FamiliarLibraryItem
   'squad:library-remove': (input: FamiliarLibraryRemoveInput) => FamiliarLibraryRemoveResult
@@ -662,6 +651,7 @@ export interface IpcInvokeMap {
 
   'familiar:connectorUnpair': () => void
   'familiar:connectorTest': () => void
+  'familiar:connectorRetry': () => void
   'delegator:ladderStatus': (ladder: TierLadder) => LadderStatus
 
   'delegator:suggestLadder': () => TierLadder
@@ -677,23 +667,6 @@ export interface IpcInvokeMap {
     images?: string[]
   }) =>
     | { ok: true; result: string }
-    | { ok: false; error: { type: string; message: string; model?: string } }
-
-  'ollama:chat': (payload: {
-    messages: { role: string; content: string }[]
-    model: string
-    format: 'json' | undefined
-  }) =>
-    | { ok: true; result: string }
-    | { ok: false; error: { type: string; message: string; model?: string } }
-
-  'ollama:chatStream': (payload: {
-    sessionId: string
-    messages: { role: string; content: string }[]
-    model: string
-    numCtx: number | undefined
-  }) =>
-    | { ok: true; aborted?: boolean }
     | { ok: false; error: { type: string; message: string; model?: string } }
 
   'ollama:listModels': () =>
@@ -733,7 +706,6 @@ export interface IpcInvokeMap {
 
   'antigravity:isInstalled': () => boolean
   'muse:listModels': (payload: boolean) => MuseModelList
-  'muse:isInstalled': () => boolean
   'kiro:listModels': (payload: boolean) => KiroCatalogResult
 
   'kleronMcp:issueSession': (opts: {
@@ -753,7 +725,6 @@ export interface IpcInvokeMap {
   }
   'kleronMcp:bindTerminal': (sessionToken: string, terminalId: string) => void
   'kleronMcp:revokeByConversation': (conversationId: string) => void
-  'kleronMcp:isInteractionDetached': (requestId: string) => boolean
   'kleronMcp:status': () => {
     running: boolean
     port?: number
@@ -765,10 +736,6 @@ export interface IpcInvokeMap {
   'kanban:isInitialized': () => boolean
   'kanban:init': (options?: KanbanInitOptions) => KanbanBoard
   'kanban:getBoard': (root?: string) => KanbanBoardSnapshot | null
-
-  'kanban:listCards': (filter?: { status?: string }) => KanbanCard[]
-
-  'kanban:getCard': (taskId: string) => KanbanCard | null
 
   'kanban:createCard': (input: KanbanCardCreate) => KanbanCard
 
@@ -806,11 +773,6 @@ export interface IpcInvokeMap {
   /** Returns the output so far; later chunks are pushed to this window. */
   'checks:subscribe-log': (pmRoot: string, runId: string, checkName?: string) => CheckLogSnapshot
   'workstream:getSnapshot': () => WorkstreamSnapshot
-
-  'workstream:list': () => Workstream[]
-  'workstream:get': (tag: string) => Workstream | null
-
-  'workstream:resolveConfig': () => WorkstreamConfig
 
   'workstream:create': (input: WorkstreamCreate) => Workstream
 
@@ -994,9 +956,6 @@ export interface IpcInvokeMap {
     opts: EnsureSttOptions
   }) => { ok: true } | { ok: false; error: { type: string; message: string } }
 
-  'formatter:resolveConfig': () => {
-    biome: Record<string, unknown> | null
-  }
   'formatter:prettier-format': (payload: {
     source: string
     filePath: string
@@ -1038,7 +997,6 @@ export interface IpcInvokeMap {
   'preview:start': (sessionId: string) => PreviewSession
 
   'preview:stop': (sessionId: string) => void
-  'preview:sleep': (sessionId: string) => void
   'preview:wake': (sessionId: string) => PreviewSession
 
   'preview:restart': (sessionId: string) => PreviewSession
@@ -1088,7 +1046,6 @@ export interface IpcInvokeMap {
   // Dev-mode-only live widget links (watched dist/ folder or Vite HMR).
   'widgets:linkDev': (req: WidgetDevLinkRequest) => WidgetDevLink
   'widgets:unlinkDev': (id: string) => boolean
-  'widgets:listDevLinks': () => WidgetDevLink[]
   // One-click staged widget install (local folder, .zip, or git URL).
   'widgets:install': (req: WidgetInstallRequest) => WidgetInstallResult
   'widgets:pickZip': () => string | null
@@ -1102,7 +1059,6 @@ export interface IpcInvokeMap {
   'wiki:read': (name: string) => WikiDoc | null
   'wiki:create': (input: WikiDocCreate) => WikiDoc
   'wiki:update': (name: string, patch: WikiDocUpdate) => WikiDoc
-  'wiki:delete': (name: string) => boolean
   'wiki:search': (query: string) => WikiSearchResult[]
 
   'wiki:resolveLink': (target: string) => WikiResolveResult
@@ -1209,7 +1165,6 @@ export interface IpcSendMap {
   'menu:set-spaces': (model: SpacesMenuModel) => void
   'notifications:notify': (req: NotifyRequest) => void
   'diag:report': (report: DiagReport) => void
-  'ollama:chatAbort': (payload: { sessionId: string }) => void
   'ollama:pullAbort': (payload: { model: string }) => void
   'speech:synthesizeAbort': (payload: { id: string; provider: SpeechTtsProvider }) => void
   'speech:transcribeAbort': (payload: { id: string; provider: SpeechSttProvider }) => void
@@ -1249,8 +1204,6 @@ export interface IpcEventMap {
   'hub:dispatch-hub': (request: HubJobDispatchRequest) => void
   'spaces:changed': () => void
   'space:live-changed': (spaces: LiveSpace[]) => void
-  'project:claims-changed': () => void
-  'project:reopen': (path: string) => void
   'workspace:changed': () => void
   'squad:changed': () => void
   'squad:thread-line': (line: SquadJobLine) => void
@@ -1276,7 +1229,6 @@ export interface IpcEventMap {
   'parser:handoff': (data: HandoffData) => void
   'stream:idle-end': (payload: { conversationId: string; terminalId: string }) => void
   'chat:groups-changed': () => void
-  'ollama:chatToken': (payload: { sessionId: string; token: string; done?: boolean }) => void
   'ollama:pullProgress': (payload: OllamaPullProgress) => void
   'usage:update': (snapshot: ProviderUsageSnapshot) => void
   'kiro:catalogChanged': (result: KiroCatalogResult) => void

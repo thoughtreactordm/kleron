@@ -14,7 +14,6 @@ export const previewPanelApi = {
   previewCreate: (opts: CreatePreviewSessionOptions) => invokeIpc('preview:create', opts),
   previewStart: (sessionId: string) => invokeIpc('preview:start', sessionId),
   previewStop: (sessionId: string) => invokeIpc('preview:stop', sessionId),
-  previewSleep: (sessionId: string) => invokeIpc('preview:sleep', sessionId),
   previewWake: (sessionId: string) => invokeIpc('preview:wake', sessionId),
   previewRestart: (sessionId: string) => invokeIpc('preview:restart', sessionId),
   previewList: () => invokeIpc('preview:list'),
@@ -62,8 +61,7 @@ export const previewPanelApi = {
     invokeIpc('preview:tab:reorder', { sessionId, tabId, toIndex }),
   /**
    * Subscribe to lifecycle events pushed from the manager. Discriminate on
-   * `payload.type` — see PreviewSessionEvents in @shared/preview/preview for
-   * the per-event payload shape.
+   * `payload.type`.
    */
   onPreviewEvent: (callback: (event: { type: string; payload: unknown }) => void): (() => void) =>
     onIpc('preview:event', callback),

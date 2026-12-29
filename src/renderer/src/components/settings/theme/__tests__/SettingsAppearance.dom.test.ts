@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
+import { useToast } from '@nuxt/ui/composables'
 import { BUILT_IN_THEMES, TOKEN_GROUPS, type KleronThemeFile } from '@shared/theme'
 import SettingsAppearance from '@renderer/components/settings/SettingsAppearance.vue'
 import { useCustomThemesStore } from '@renderer/stores/customThemes'
@@ -358,5 +359,38 @@ describe('SettingsAppearance — gallery overview and drill-in Theme Studio', ()
     await settle()
     expect(settings.get('theme.customCss')).toBe('')
     expect(textarea.element.value).toBe('')
+  })
+
+  it('keeps Custom CSS, and does not say it was cleared, when Reset CSS could not save', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    useSettingsStore()._applyChanged({ 'theme.customCss': 'a { color: red }' })
+    wrapper = mountInApp(SettingsAppearance, { pinia }).wrapper
+    useToast().clear()
+    api.settingsSet = vi.fn(() => Promise.reject(new Error('disk full')))
+
+    await wrapper.find('[data-reset-custom-css]').trigger('click')
+    await settle()
+    const css = wrapper.find<HTMLTextAreaElement>('textarea[aria-label="Custom CSS"]')
+    expect(css.element.value).toBe('a { color: red }')
+    expect(useToast().toasts.value.map((t) => t.title)).toEqual(["Couldn't clear Custom CSS"])
+  })
+
+  it('does not say tweaks were reverted when the revert could not save', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    useSettingsStore()._applyChanged({ 'theme.overrides': { 'shape.radius': '1rem' } })
+    wrapper = mountInApp(SettingsAppearance, { pinia }).wrapper
+    await settle()
+    useSettingsNavigationStore().requestItem({ section: 'appearance', item: 'theme-editor' })
+    await settle()
+    useToast().clear()
+    api.settingsSet = vi.fn(() => Promise.reject(new Error('disk full')))
+
+    const buttons = wrapper.find('[data-theme-bar]').findAll('button')
+    await buttons.find((btn) => btn.text().trim() === 'Revert')!.trigger('click')
+    await settle()
+    expect(useToast().toasts.value).toHaveLength(1)
+    expect(useToast().toasts.value[0].title).toMatch(/^Couldn't save/)
   })
 })

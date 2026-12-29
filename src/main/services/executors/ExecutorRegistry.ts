@@ -16,35 +16,10 @@ export class ExecutorRegistry {
     this.byId.set(id, executor)
   }
 
-  resolve(id: string): Executor {
-    const executor = this.tryResolve(id)
-    if (!executor) throw new Error(`Unknown executor: ${id}`)
-    return executor
-  }
-
   tryResolve(id: string): Executor | null {
     const key = id?.trim()
     if (!key) return null
     return this.byId.get(key) ?? null
-  }
-
-  has(id: string): boolean {
-    return this.tryResolve(id) !== null
-  }
-
-  /** Registered executor ids (insertion order). */
-  ids(): string[] {
-    return [...this.byId.keys()]
-  }
-
-  unregister(id: string): boolean {
-    const key = id?.trim()
-    if (!key) return false
-    return this.byId.delete(key)
-  }
-
-  clear(): void {
-    this.byId.clear()
   }
 }
 

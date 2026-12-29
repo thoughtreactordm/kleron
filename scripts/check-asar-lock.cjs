@@ -20,18 +20,19 @@ const REAL_ASAR = path.join(
 )
 
 /** Load the real `util/projectIgnore` — the check must not test a copy of it. */
-function loadProjectIgnore() {
-  const { buildSync } = require('esbuild')
-  const built = buildSync({
-    entryPoints: [path.join(REPO, 'src', 'main', 'util', 'projectIgnore.ts')],
-    bundle: true,
-    platform: 'node',
-    format: 'cjs',
-    write: false,
-    logLevel: 'silent'
+async function loadProjectIgnore() {
+  const { build } = await import('vite')
+  const built = await build({
+    configFile: false,
+    logLevel: 'silent',
+    build: {
+      ssr: path.join(REPO, 'src', 'main', 'util', 'projectIgnore.ts'),
+      write: false,
+      rollupOptions: { output: { format: 'cjs' } }
+    }
   })
   const module = { exports: {} }
-  new Function('module', 'exports', 'require', built.outputFiles[0].text)(
+  new Function('module', 'exports', 'require', built.output[0].code)(
     module,
     module.exports,
     require
@@ -39,8 +40,11 @@ function loadProjectIgnore() {
   return module.exports
 }
 
+const projects = []
+
 function makeProject() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'kleron-asar-check-'))
+  projects.push(root)
   fs.writeFileSync(path.join(root, '.gitignore'), 'release/\n')
   fs.mkdirSync(path.join(root, 'src'), { recursive: true })
   fs.writeFileSync(path.join(root, 'src', 'index.ts'), 'export {}\n')
@@ -74,6 +78,17 @@ function isPinned(asar) {
   }
 }
 
+function removeProjects() {
+  process.noAsar = true
+  for (const root of projects) {
+    try {
+      fs.rmSync(root, { recursive: true, force: true })
+    } catch {
+      // The archive the first check pins stays locked until this process exits.
+    }
+  }
+}
+
 const failures = []
 const check = (ok, label, detail) => {
   console.log(`${ok ? 'ok  ' : 'FAIL'}  ${label}${!ok && detail ? ` — ${detail}` : ''}`)
@@ -93,7 +108,7 @@ async function main() {
   }
 
   {
-    const { createProjectIgnore } = loadProjectIgnore()
+    const { createProjectIgnore } = await loadProjectIgnore()
     const { root, asar } = makeProject()
     const projectIgnore = createProjectIgnore(root)
     const { watch } = await import('chokidar')
@@ -119,6 +134,10 @@ async function main() {
 }
 
 app.whenReady().then(async () => {
+  if (process.platform !== 'win32') {
+    console.log('asar-lock check skipped: only Windows locks an open archive')
+    return app.exit(0)
+  }
   let code = 0
   try {
     await main()
@@ -126,6 +145,8 @@ app.whenReady().then(async () => {
   } catch (error) {
     console.error(error)
     code = 1
+  } finally {
+    removeProjects()
   }
   console.log(failures.length === 0 ? '\nasar-lock check passed' : `\nFAILED: ${failures.length}`)
   app.exit(code)

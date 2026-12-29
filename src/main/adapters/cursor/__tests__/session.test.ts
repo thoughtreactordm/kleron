@@ -14,7 +14,7 @@ interface FakeProc extends EventEmitter {
   env: Record<string, string | undefined>
   stdout: EventEmitter
   stderr: EventEmitter
-  stdin: { write: (chunk: string) => boolean; end: () => void }
+  stdin: EventEmitter & { write: (chunk: string) => boolean; end: () => void }
   stdinText: string
   kill: () => boolean
   exit(): void
@@ -31,13 +31,13 @@ vi.mock('child_process', async (importOriginal) => ({
       env: opts?.env ?? {},
       stdout: new EventEmitter(),
       stderr: new EventEmitter(),
-      stdin: {
+      stdin: Object.assign(new EventEmitter(), {
         write: (chunk: string) => {
           chunks.push(chunk)
           return true
         },
         end: () => {}
-      },
+      }),
       kill: () => true,
       exit: () => proc.emit('close', 0, null)
     })
@@ -123,6 +123,7 @@ vi.mock('../../../services/checks/checksFile', () => ({
 }))
 
 const { CursorExecSession } = await import('../session')
+const { streamParserService } = await import('../../../services/StreamParserService')
 const { addFolder } = await import('../../../services/projectState')
 const { closeAllSpaces, showOnlyFolder } = await import('../../../services/__tests__/spaceFixtures')
 
@@ -200,6 +201,32 @@ describe('CursorExecSession (WS31-82)', () => {
     expect(procs[1].args.slice(0, 2)).toEqual(['--resume', 'chat-1'])
     expect(procs[1].args).not.toContain('Also run the tests.')
     expect(procs[1].stdinText).toBe('Also run the tests.')
+  })
+
+  it('survives a CLI that exits before reading its prompt', async () => {
+    const session = newSession()
+    await session.start({ conversationId: 'epipe', cwd: mkdtempSync(join(tmpdir(), 'cursor-wt-')) })
+    session.sendUser('epipe', 'hi')
+    expect(() => procs[0].stdin.emit('error', new Error('write EPIPE'))).not.toThrow()
+  })
+
+  it('keeps characters that are split across two stdout or stderr chunks', async () => {
+    const feeds = [
+      vi.spyOn(streamParserService, 'feed'),
+      vi.spyOn(streamParserService, 'feedStderr')
+    ]
+    const session = newSession()
+    await session.start({ conversationId: 'utf', cwd: mkdtempSync(join(tmpdir(), 'cursor-wt-')) })
+    session.sendUser('utf', 'hi')
+    const bytes = Buffer.from('日本')
+    for (const stream of [procs[0].stdout, procs[0].stderr]) {
+      stream.emit('data', bytes.subarray(0, 4))
+      stream.emit('data', bytes.subarray(4))
+    }
+    for (const feed of feeds) {
+      expect(feed.mock.calls.map(([, data]) => data).join('')).toBe('日本')
+      feed.mockRestore()
+    }
   })
 
   it('enforces native Plan mode (--plan without --force) and switches back cleanly', async () => {

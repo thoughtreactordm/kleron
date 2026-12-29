@@ -227,7 +227,7 @@ describe('kleron_squad_ask', () => {
       ctx('chat-1')
     )
     expect(res.isError).toBe(false)
-    expect(res.content).toMatch(/Filed 3 delete asks/)
+    expect(res.content).toMatch(/Filed 2 delete asks/)
     expect(host.asks()).toHaveLength(2)
   })
 })

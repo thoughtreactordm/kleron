@@ -16,11 +16,7 @@ import { broadcast, queueBroadcast } from '../../services/windowBroadcast'
 import { wellKnownExecutableDirs } from '../../platform/executable'
 import { MUSE_MCP_UNAVAILABLE_STEER, MuseAcpSession, resolveMuseCwd } from './museChat'
 
-function spawnMuseProcess(
-  cwd: string,
-  onStderrLine: (line: string) => void,
-  conversationId?: string
-): AcpProcess {
+function spawnMuseProcess(cwd: string, onStderrLine: (line: string) => void): AcpProcess {
   return spawnAcpProcess({
     command: 'muse',
     args: ['acp'],
@@ -29,10 +25,7 @@ function spawnMuseProcess(
     // The installer adds Muse to the user PATH, which a long-running shell
     // (Explorer) may not have picked up; probe its install dirs too.
     extraDirs: wellKnownExecutableDirs('muse'),
-    containment: {
-      role: 'acp-muse',
-      ...(conversationId !== undefined && { sessionKey: conversationId })
-    }
+    containment: { role: 'acp-muse' }
   })
 }
 

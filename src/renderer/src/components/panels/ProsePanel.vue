@@ -52,7 +52,7 @@
               :tabs="docTabs"
               :active-tab-id="proseStore.activeTabId"
               new-label="New document"
-              @select="onTabSelect"
+              @select="proseStore.setActive"
               @close="onCloseTab"
               @new="proseStore.newDoc()"
             >
@@ -942,11 +942,14 @@ const docTabs = computed<DocTab[]>(() =>
   }))
 )
 
-function onTabSelect(id: string): void {
-  proseStore.setActive(id)
-  hasSelection.value = false
-  selectedText.value = ''
-}
+// The navigator and the palette switch docs too, not only the tab strip.
+watch(
+  () => proseStore.activeTabId,
+  () => {
+    hasSelection.value = false
+    selectedText.value = ''
+  }
+)
 
 async function onCloseTab(id: string): Promise<void> {
   // Autosave writes pending edits first; only what it couldn't save asks.

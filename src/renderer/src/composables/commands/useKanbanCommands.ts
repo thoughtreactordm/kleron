@@ -1,7 +1,7 @@
 import { notifyError } from '@renderer/utils/notifyError'
 import { useCommandRegistry } from '../useCommandRegistry'
 import { useAppStore } from '@renderer/stores/app'
-import { useLayoutStore, dockviewApi } from '@renderer/stores/layout'
+import { useLayoutStore } from '@renderer/stores/layout'
 import { useKanbanStore } from '@renderer/stores/kanban'
 import { useChecksStore } from '@renderer/stores/checks'
 import { useSettingsStore } from '@renderer/stores/settings'
@@ -47,13 +47,7 @@ export function useKanbanCommands(): void {
 
   registerAction('kanban:open-board', () => {
     if (noProject()) return
-    const api = dockviewApi.value
-    if (!api) return
-    if (!api.getPanel('kanban')) {
-      layoutStore.togglePanel('kanban')
-    } else {
-      api.getPanel('kanban')?.focus()
-    }
+    layoutStore.ensurePanel('kanban')
   })
 
   // `runAndReport` reports its own failures.
@@ -152,10 +146,7 @@ export function useKanbanCommands(): void {
 
   /** Focus or open the Kanban panel so panel-local actions are visible. */
   function focusKanbanPanel(): void {
-    const api = dockviewApi.value
-    if (!api) return
-    if (!api.getPanel('kanban')) layoutStore.togglePanel('kanban')
-    else api.getPanel('kanban')?.focus()
+    layoutStore.ensurePanel('kanban')
   }
 
   // Open the Scope Deck (G) — focuses the Kanban panel first when triggered from elsewhere.
@@ -378,11 +369,7 @@ export function useKanbanCommands(): void {
       })
       return
     }
-    const api = dockviewApi.value
-    if (api) {
-      if (!api.getPanel('kanban')) layoutStore.togglePanel('kanban')
-      else api.getPanel('kanban')?.focus()
-    }
+    focusKanbanPanel()
     kanbanStore.requestImportTicketModal()
   })
 
@@ -467,11 +454,7 @@ export function useKanbanCommands(): void {
         })
         return
       }
-      const api = dockviewApi.value
-      if (api) {
-        if (!api.getPanel('kanban')) layoutStore.togglePanel('kanban')
-        else api.getPanel('kanban')?.focus()
-      }
+      focusKanbanPanel()
       kanbanStore.requestLocalBoardModal()
     } catch (e) {
       notifyError({ title: 'Could not check board git status', error: e })

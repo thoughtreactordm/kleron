@@ -1,3 +1,4 @@
+import { onUnmounted } from 'vue'
 import { Image } from '@tiptap/extension-image'
 import { Plugin } from '@tiptap/pm/state'
 import type { EditorView as CodeMirrorView } from '@codemirror/view'
@@ -10,6 +11,7 @@ import {
 } from '@shared/prose'
 import { useProseStore } from '@renderer/stores/prose'
 import { notifyError } from '@renderer/utils/notifyError'
+import { useIpcListener } from './useIpcListener'
 import { useProsePins } from './useProsePins'
 
 /** An image carried by a paste or drop: a file, or a dragged web image's address. */
@@ -78,6 +80,20 @@ export function useProseImages(): {
   const proseStore = useProseStore()
   const toast = useToast()
   const { inPin, refFor } = useProsePins()
+
+  // The watcher reports changed folders; their images are read again the next time they render.
+  useIpcListener(window.api.onFsChanged, ({ dirs }) => {
+    const changed = new Set(dirs.map((dir) => dir.replace(/\\/g, '/')))
+    for (const path of blobUrls.keys()) {
+      if (changed.has(path.slice(0, path.lastIndexOf('/')))) blobUrls.delete(path)
+    }
+  })
+
+  // Changes made while the panel is closed go unheard, so it starts afresh.
+  onUnmounted(() => {
+    for (const url of blobUrls.values()) void url.then((blob) => blob && URL.revokeObjectURL(blob))
+    blobUrls.clear()
+  })
 
   /** Store each image beside the tab's doc; returns the links of those that saved. */
   async function storeImages(tabId: string, items: ImageItem[]): Promise<string[]> {

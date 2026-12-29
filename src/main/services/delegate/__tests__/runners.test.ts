@@ -12,13 +12,13 @@ import {
   capToolInput,
   composeDelegateMessage,
   delegateSystemPrompt,
-  formatPreload,
   preloadBudgetBytes,
   requireAnswer,
   resolveIdleTimeoutMs,
   resolveTimeoutMs,
   runKraDelegate
 } from '../runners'
+import { layoutPreload } from '../promptBuilder'
 
 /** A fetch that returns each queued SSE body once, in order. */
 function stubFetchSequence(bodies: string[]): void {
@@ -102,6 +102,40 @@ describe('runKraDelegate', () => {
     expect(result.success).toBe(false)
     expect(result.error).toMatch(/timed out/)
     expect(result.text).toBe('')
+  })
+
+  it('stops a running tool when the run is out of time', async () => {
+    stubFetchSequence([
+      'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","type":"function","function":{"name":"bash","arguments":"{}"}}]}}]}\n' +
+        'data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}]}\n'
+    ])
+    // The stub ignores the abort signal; the real fetch rejects on it.
+    const stubbed = fetch
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+      init.signal?.throwIfAborted()
+      return stubbed(url, init)
+    })
+    let stopped = false
+    const result = await runKraDelegate({
+      provider,
+      model: 'm',
+      prompt: 'run the suite',
+      tools: [],
+      runTool: (_call, signal) =>
+        new Promise((resolve) => {
+          const done = setTimeout(() => resolve({ content: 'done', isError: false }), 2_000)
+          signal?.addEventListener('abort', () => {
+            clearTimeout(done)
+            stopped = true
+            resolve({ content: '[command aborted]', isError: false })
+          })
+        }),
+      timeoutMs: 50
+    })
+
+    expect(stopped).toBe(true)
+    expect(result.success).toBe(false)
+    expect(result.error).toMatch(/timed out/)
   })
 
   it('fails at the iteration cap instead of returning the limit marker as an answer', async () => {
@@ -308,14 +342,14 @@ describe('delegateSystemPrompt', () => {
   })
 })
 
-describe('formatPreload', () => {
+describe('layoutPreload', () => {
   it('returns empty string for no docs', () => {
-    expect(formatPreload(undefined)).toBe('')
-    expect(formatPreload([])).toBe('')
+    expect(layoutPreload(undefined, 100).text).toBe('')
+    expect(layoutPreload([], 100).text).toBe('')
   })
 
   it('labels each doc and wraps them in a reference block', () => {
-    const out = formatPreload([{ label: 'a.ts', content: 'const x = 1' }])
+    const out = layoutPreload([{ label: 'a.ts', content: 'const x = 1' }], 1000).text
     expect(out).toContain('--- a.ts ---')
     expect(out).toContain('const x = 1')
     expect(out.startsWith('Reference material')).toBe(true)
@@ -323,19 +357,19 @@ describe('formatPreload', () => {
   })
 
   it('truncates once the byte budget is exhausted', () => {
-    const out = formatPreload([{ label: 'big', content: 'x'.repeat(1000) }], 100)
+    const out = layoutPreload([{ label: 'big', content: 'x'.repeat(1000) }], 100).text
     expect(out).toContain('…(truncated)')
     expect(out.length).toBeLessThan(300)
   })
 
   it('drops later docs when the budget is already spent', () => {
-    const out = formatPreload(
+    const out = layoutPreload(
       [
         { label: 'first', content: 'x'.repeat(90) },
         { label: 'second', content: 'y'.repeat(90) }
       ],
       100
-    )
+    ).text
     expect(out).toContain('--- first ---')
     expect(out).not.toContain('--- second ---')
     expect(out).not.toContain('y'.repeat(10))
@@ -344,7 +378,7 @@ describe('formatPreload', () => {
   })
 
   it('names every doc when none fit at all', () => {
-    const out = formatPreload([{ label: 'a.ts', content: 'x' }], 0)
+    const out = layoutPreload([{ label: 'a.ts', content: 'x' }], 0).text
     expect(out).not.toContain('Reference material')
     expect(out).toMatch(/Not preloaded .*: a\.ts\)/)
   })

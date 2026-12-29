@@ -1,3 +1,4 @@
+import { ref, type Ref } from 'vue'
 import { useWikiStore } from '@renderer/stores/wiki'
 import { useLayoutStore } from '@renderer/stores/layout'
 import { notifyError } from '@renderer/utils/notifyError'
@@ -34,10 +35,14 @@ export function openWikiInNewPanel(
   return true
 }
 
+/** A Back or Forward for the active panel, which asks about unsaved edits first and clears it. */
+const historyRequest = ref<'back' | 'forward' | null>(null)
+
 export function useWikiPanel(): {
   openWiki: (filePath: string, opts?: WikiOpenOptions) => void
   ensureVisible: () => void
   openDoc: (name: string, opts?: WikiOpenOptions) => void
+  historyRequest: Ref<'back' | 'forward' | null>
 } {
   const wikiStore = useWikiStore()
   const layout = useLayoutStore()
@@ -71,5 +76,5 @@ export function useWikiPanel(): {
     openWiki(wikiIndex.pathForEntry({ name, title: name, kind: 'wiki' }), opts)
   }
 
-  return { openWiki, ensureVisible, openDoc }
+  return { openWiki, ensureVisible, openDoc, historyRequest }
 }

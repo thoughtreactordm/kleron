@@ -85,8 +85,11 @@ export interface KraDelegateParams {
    * upstream rejects tools mid-flight also drops to this path.
    */
   useMarkers?: boolean
-  /** Executes one tool call — dispatches core read/write tools + wiki tools (caller-owned). */
-  runTool(call: ToolCall): Promise<ToolResult>
+  /**
+   * Executes one tool call — dispatches core read/write tools + wiki tools (caller-owned).
+   * `signal` aborts when the run is cancelled or out of time.
+   */
+  runTool(call: ToolCall, signal: AbortSignal): Promise<ToolResult>
   preload?: PreloadDoc[]
   /** Shell access granted (`agents.delegator.allowBash`) — reflected in the system prompt. */
   allowBash?: boolean
@@ -270,7 +273,7 @@ export async function runKraDelegate(params: KraDelegateParams): Promise<Delegat
       callId: call.id,
       ...(toolInput !== undefined && { toolInput })
     })
-    const result = await deadline.hold(params.runTool(call))
+    const result = await deadline.hold(params.runTool(call, deadline.signal))
     if (result.isError) toolErrors++
     // A command can change files too, and its targets are not tracked.
     if (!result.isError && call.function.name === BASH_TOOL) ranCommand = true

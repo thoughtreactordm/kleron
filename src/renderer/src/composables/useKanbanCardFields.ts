@@ -9,8 +9,8 @@ import { useWorkspaceStore } from '@renderer/stores/workspace'
 import { useAgentConfig, ensureLazyCatalogsLoaded } from '@renderer/composables/useAgentConfig'
 import {
   kanbanPriorityColor,
-  kanbanStatusMeta,
-  resolveWorkspaceRepoLabel
+  kanbanPriorityIcon,
+  kanbanStatusMeta
 } from '@renderer/utils/kanbanMeta'
 
 /**
@@ -63,11 +63,6 @@ export interface EffortFieldItem {
   value: ReasoningEffort | typeof NO_EFFORT
 }
 
-export interface LabelFieldItem {
-  label: string
-  value: string
-}
-
 export interface RepoFieldItem {
   label: string
   description?: string
@@ -77,10 +72,18 @@ export interface RepoFieldItem {
 
 const PRIORITY_META: Record<KanbanPriority, { label: string; icon: string; color: string }> = {
   none: { label: 'None', icon: 'i-tabler-minus', color: kanbanPriorityColor('none') },
-  low: { label: 'Low', icon: 'i-tabler-chevrons-down', color: kanbanPriorityColor('low') },
-  medium: { label: 'Medium', icon: 'i-tabler-equal', color: kanbanPriorityColor('medium') },
-  high: { label: 'High', icon: 'i-tabler-chevrons-up', color: kanbanPriorityColor('high') },
-  urgent: { label: 'Urgent', icon: 'i-tabler-flame', color: kanbanPriorityColor('urgent') }
+  low: { label: 'Low', icon: kanbanPriorityIcon('low'), color: kanbanPriorityColor('low') },
+  medium: {
+    label: 'Medium',
+    icon: kanbanPriorityIcon('medium'),
+    color: kanbanPriorityColor('medium')
+  },
+  high: { label: 'High', icon: kanbanPriorityIcon('high'), color: kanbanPriorityColor('high') },
+  urgent: {
+    label: 'Urgent',
+    icon: kanbanPriorityIcon('urgent'),
+    color: kanbanPriorityColor('urgent')
+  }
 }
 
 export function priorityMeta(priority: string): { label: string; icon: string; color: string } {
@@ -274,25 +277,7 @@ export function useKanbanCardFields(source: KanbanCardFieldSource) {
   // An unset agent still shows the field — kickoff picks the agent later.
   const effortEnabled = computed(() => selectedAgent.value?.supportsEffort !== false)
 
-  const labelItems = computed<LabelFieldItem[]>(() => {
-    const labels = new Set<string>()
-    for (const card of kanban.allCards) {
-      for (const label of card.labels) {
-        const trimmed = label.trim()
-        if (trimmed) labels.add(trimmed)
-      }
-    }
-    return [...labels]
-      .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }))
-      .map((label) => ({ label, value: label }))
-  })
-
   const isMultiRoot = computed(() => workspaceStore.isMultiRoot)
-
-  /** Resolve a stored `card.repo` (folder name or legacy folder id) to its display name. */
-  function resolveRepoLabel(value: string | undefined): string {
-    return resolveWorkspaceRepoLabel(value, workspaceStore.folders)
-  }
 
   /**
    * Workspace folders for the Repo selector. Keeps any already-stored repo value that is not in
@@ -336,20 +321,16 @@ export function useKanbanCardFields(source: KanbanCardFieldSource) {
     priorityMeta,
     workstreamsEnabled,
     workstreamConfig,
-    forceAssignment,
     pluralTypeName,
     workstreamItems,
     dependsOnItems,
     cardDependsOnItems,
     agentItems,
-    selectedAgent,
     agentLeadingIcon,
     effortItems,
     effortEnabled,
-    labelItems,
     isMultiRoot,
     repoItems,
-    resolveRepoLabel,
     acceptsStoredEffort
   }
 }

@@ -59,7 +59,7 @@ const m = vi.hoisted(() => ({
 vi.mock('../../projectModel/registry', () => ({
   projectModelFor: (spaceId?: string) => {
     m.spaces.push(spaceId)
-    return { service: m.service, spaceId: spaceId ?? 's1', root: '/project' }
+    return { service: m.service, spaceId: spaceId ?? 's1' }
   }
 }))
 vi.mock('../../secretsHost', () => ({
@@ -490,7 +490,6 @@ describe('v3 usage.read & chat.draft capabilities (WS55-2)', () => {
 
       fs.writeFileSync(path.join(tmp, 'index.html'), '<h1>tampered</h1>')
       const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 2000)
-      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
       try {
         expect(await call('proj-v3--deadbeef', 'usage.get', { brand: 'claude' })).toEqual({
           ok: false,
@@ -508,7 +507,6 @@ describe('v3 usage.read & chat.draft capabilities (WS55-2)', () => {
         expect(m.usage.getAll).not.toHaveBeenCalled()
       } finally {
         nowSpy.mockRestore()
-        warn.mockRestore()
       }
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true })
@@ -519,7 +517,6 @@ describe('v3 usage.read & chat.draft capabilities (WS55-2)', () => {
 interface DeferredRun {
   opts: Record<string, unknown>
   resolve: (text?: string) => void
-  reject: (error: string) => void
 }
 
 function makeDeferredRunner(): {
@@ -538,15 +535,8 @@ function makeDeferredRunner(): {
     fn: (opts) =>
       new Promise((resolve) => {
         const signal = opts.signal as AbortSignal | undefined
-        const finish = (res: {
-          success: boolean
-          text: string
-          model: string
-          durationMs: number
-          error?: string
-        }): void => resolve(res)
         signal?.addEventListener('abort', () =>
-          finish({
+          resolve({
             success: false,
             text: '',
             model: String(opts.id),
@@ -557,9 +547,7 @@ function makeDeferredRunner(): {
         pending.push({
           opts,
           resolve: (text = 'summary') =>
-            finish({ success: true, text, model: String(opts.id), durationMs: 12 }),
-          reject: (error) =>
-            finish({ success: false, text: '', model: String(opts.id), durationMs: 12, error })
+            resolve({ success: true, text, model: String(opts.id), durationMs: 12 })
         })
       })
   }
@@ -765,66 +753,61 @@ describe('v3 delegate.run capability (WS55-3)', () => {
   it('enforces per-widget concurrency cap and sliding-window rate cap', async () => {
     const deferred = makeDeferredRunner()
     m.delegateRunner.mockImplementation(deferred.fn)
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    try {
-      const jobs: string[] = []
-      for (let i = 0; i < WIDGET_DELEGATE_MAX_CONCURRENT; i++) {
-        const r = await call('del-std', 'delegate.run', { prompt: `job ${i}` })
-        expect(r.ok).toBe(true)
-        jobs.push((r as { ok: true; data: { jobId: string } }).data.jobId)
-      }
+    const jobs: string[] = []
+    for (let i = 0; i < WIDGET_DELEGATE_MAX_CONCURRENT; i++) {
+      const r = await call('del-std', 'delegate.run', { prompt: `job ${i}` })
+      expect(r.ok).toBe(true)
+      jobs.push((r as { ok: true; data: { jobId: string } }).data.jobId)
+    }
 
-      const overflow = await call('del-std', 'delegate.run', { prompt: 'overflow' })
-      expect(overflow).toEqual({ ok: false, error: 'concurrency_limit' })
-      expect(diag.records).toContainEqual(
-        expect.objectContaining({
-          level: 'warn',
-          tag: 'widgets',
-          msg: 'delegate job denied by quota',
-          data: expect.objectContaining({ widgetId: 'del-std', reason: 'concurrency_limit' })
-        })
-      )
-
-      for (const p of deferred.pending) p.resolve('done')
-      for (const jobId of jobs) await call('del-std', 'delegate.await', { jobId })
-
-      m.delegateRunner.mockResolvedValue({
-        success: true,
-        text: 'fast',
-        model: 'openrouter:cheap/model',
-        durationMs: 1
+    const overflow = await call('del-std', 'delegate.run', { prompt: 'overflow' })
+    expect(overflow).toEqual({ ok: false, error: 'concurrency_limit' })
+    expect(diag.records).toContainEqual(
+      expect.objectContaining({
+        level: 'warn',
+        tag: 'widgets',
+        msg: 'delegate job denied by quota',
+        data: expect.objectContaining({ widgetId: 'del-std', reason: 'concurrency_limit' })
       })
-      const remaining = WIDGET_DELEGATE_RATE_LIMIT - WIDGET_DELEGATE_MAX_CONCURRENT
-      for (let i = 0; i < remaining; i++) {
-        const r = await call('del-std', 'delegate.run', { prompt: `rate ${i}` })
-        expect(r.ok).toBe(true)
-        await call('del-std', 'delegate.await', {
-          jobId: (r as { ok: true; data: { jobId: string } }).data.jobId
-        })
-      }
+    )
 
-      const rateLimited = await call('del-std', 'delegate.run', { prompt: 'too fast' })
-      expect(rateLimited).toEqual({ ok: false, error: 'rate_limited' })
-      expect(diag.records).toContainEqual(
-        expect.objectContaining({
-          level: 'warn',
-          tag: 'widgets',
-          msg: 'delegate job denied by quota',
-          data: expect.objectContaining({ widgetId: 'del-std', reason: 'rate_limited' })
-        })
-      )
+    for (const p of deferred.pending) p.resolve('done')
+    for (const jobId of jobs) await call('del-std', 'delegate.await', { jobId })
 
-      const nowSpy = vi
-        .spyOn(Date, 'now')
-        .mockReturnValue(Date.now() + WIDGET_DELEGATE_RATE_WINDOW_MS + 1000)
-      try {
-        const afterWindow = await call('del-std', 'delegate.run', { prompt: 'fresh window' })
-        expect(afterWindow.ok).toBe(true)
-      } finally {
-        nowSpy.mockRestore()
-      }
+    m.delegateRunner.mockResolvedValue({
+      success: true,
+      text: 'fast',
+      model: 'openrouter:cheap/model',
+      durationMs: 1
+    })
+    const remaining = WIDGET_DELEGATE_RATE_LIMIT - WIDGET_DELEGATE_MAX_CONCURRENT
+    for (let i = 0; i < remaining; i++) {
+      const r = await call('del-std', 'delegate.run', { prompt: `rate ${i}` })
+      expect(r.ok).toBe(true)
+      await call('del-std', 'delegate.await', {
+        jobId: (r as { ok: true; data: { jobId: string } }).data.jobId
+      })
+    }
+
+    const rateLimited = await call('del-std', 'delegate.run', { prompt: 'too fast' })
+    expect(rateLimited).toEqual({ ok: false, error: 'rate_limited' })
+    expect(diag.records).toContainEqual(
+      expect.objectContaining({
+        level: 'warn',
+        tag: 'widgets',
+        msg: 'delegate job denied by quota',
+        data: expect.objectContaining({ widgetId: 'del-std', reason: 'rate_limited' })
+      })
+    )
+
+    const nowSpy = vi
+      .spyOn(Date, 'now')
+      .mockReturnValue(Date.now() + WIDGET_DELEGATE_RATE_WINDOW_MS + 1000)
+    try {
+      const afterWindow = await call('del-std', 'delegate.run', { prompt: 'fresh window' })
+      expect(afterWindow.ok).toBe(true)
     } finally {
-      warn.mockRestore()
+      nowSpy.mockRestore()
     }
   })
 
@@ -879,7 +862,6 @@ describe('v3 delegate.run capability (WS55-3)', () => {
 
       fs.writeFileSync(path.join(tmp, 'index.html'), '<h1>tampered</h1>')
       const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 2000)
-      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
       try {
         expect(await call(projId, 'delegate.status')).toEqual({ ok: false, error: 'denied' })
 
@@ -887,7 +869,6 @@ describe('v3 delegate.run capability (WS55-3)', () => {
         expect(res).toMatchObject({ success: false, error: 'Delegate was cancelled.' })
       } finally {
         nowSpy.mockRestore()
-        warn.mockRestore()
       }
     } finally {
       cancelWidgetDelegateJobs('proj-del--deadbeef', 'revoked')

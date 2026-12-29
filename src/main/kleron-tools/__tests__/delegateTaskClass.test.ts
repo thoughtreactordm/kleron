@@ -21,8 +21,6 @@ const h = vi.hoisted(() => ({
 vi.mock('../../services/delegate', () => ({
   delegateJobService: { start: h.start, takeEarlierJobs: () => [] },
   resolveDelegateModel: h.resolve,
-  resolveRoutingProfile: () => undefined,
-  routerEnabled: () => true,
   knownDelegateIds: () => [],
   describeDelegateIds: () => ''
 }))

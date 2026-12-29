@@ -4,6 +4,8 @@
  * `complex` and read-only, and comments or anchors lock the whole block.
  */
 
+import { localDay } from '@shared/familiar/wallClock'
+
 /** How a value is edited. `complex` values are display-only. */
 export type FrontmatterKind = 'text' | 'number' | 'boolean' | 'date' | 'list' | 'complex'
 
@@ -279,13 +281,7 @@ export function newFrontmatterEntry(
   let key = kind === 'list' ? 'tags' : 'property'
   for (let n = 2; taken.includes(key); n++) key = `${kind === 'list' ? 'tags' : 'property'}-${n}`
   const value =
-    kind === 'number'
-      ? '0'
-      : kind === 'boolean'
-        ? 'false'
-        : kind === 'date'
-          ? new Date().toISOString().slice(0, 10)
-          : ''
+    kind === 'number' ? '0' : kind === 'boolean' ? 'false' : kind === 'date' ? localDay() : ''
   return kind === 'list' ? { key, value: '', kind, items: [] } : { key, value, kind }
 }
 

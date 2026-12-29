@@ -40,7 +40,7 @@ export default defineConfig(async () => {
           test: {
             name: 'unit',
             environment: 'node',
-            // Workspace package tests run here too, so CI covers them.
+            // Workspace package tests run only here.
             include: [
               'src/**/*.{test,spec}.ts',
               // Build-time helpers the Vite configs import (scripts/*.ts).

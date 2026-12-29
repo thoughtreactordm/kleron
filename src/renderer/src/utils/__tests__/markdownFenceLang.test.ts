@@ -30,6 +30,18 @@ describe('markdown fence lang attr', () => {
       expect(html).toContain('<pre data-lang="md">')
     })
 
+    it('keeps a message that is, or starts and ends with, an unlabelled fence as code', () => {
+      expect(renderMarkdown('```\nnpm i\n```')).toContain('<pre')
+
+      const html = renderMarkdown('```\nnpm i\n```\nThen run\n```\nnpm test\n```')
+      expect(html.match(/<pre/g)).toHaveLength(2)
+      expect(html).toContain('<p>Then run</p>')
+    })
+
+    it('unwraps a message wrapped whole in a markdown fence', () => {
+      expect(renderMarkdown('```markdown\n# title\n```')).toContain('<h1>title</h1>')
+    })
+
     it('emits data-lang="ts" and data-lang="bash" (not markdown/md) for fenced ts and bash blocks', () => {
       const html = renderMarkdown(
         [

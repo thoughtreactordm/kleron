@@ -43,10 +43,6 @@ export function registerPreviewSessionHandlers(getMainWindow: () => BrowserWindo
     return manager.restart(sessionId)
   })
 
-  handleIpc('preview:sleep', async (_event, sessionId: string) => {
-    await manager.sleep(sessionId)
-  })
-
   handleIpc('preview:wake', async (_event, sessionId: string) => {
     return manager.wake(sessionId)
   })

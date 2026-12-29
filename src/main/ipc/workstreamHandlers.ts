@@ -43,12 +43,6 @@ const workstreamLifecycle = new WorkstreamLifecycleService({
 export function registerWorkstreamHandlers(): void {
   handleIpc('workstream:getSnapshot', () => workstreamService.getSnapshot())
 
-  handleIpc('workstream:list', () => workstreamService.listWorkstreams())
-
-  handleIpc('workstream:get', (_event, tag: string) => workstreamService.getWorkstream(tag))
-
-  handleIpc('workstream:resolveConfig', () => workstreamService.resolveConfig())
-
   handleIpc('workstream:create', (_event, input: WorkstreamCreate) =>
     workstreamService.createWorkstream(input)
   )

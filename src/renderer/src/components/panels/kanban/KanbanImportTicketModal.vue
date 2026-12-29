@@ -357,8 +357,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
-import type { Workstream } from '@shared/kanban'
-import type { NormalizedTicket, TicketSnapshotView, TrackerParsedUrl } from '@shared/trackers'
+import type { NormalizedTicket, TrackerParsedUrl } from '@shared/trackers'
 import { useKanbanStore } from '@renderer/stores/kanban'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { openSettingsAt } from '@renderer/composables/openSettingsAt'
@@ -392,7 +391,6 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   close: []
-  bound: [payload: { workstream: Workstream; snapshot: TicketSnapshotView }]
 }>()
 
 const kanban = useKanbanStore()
@@ -469,7 +467,9 @@ const providerSelectItems = computed(() =>
 const canSubmit = computed(() => {
   if (submitting.value) return false
   const hasTicket =
-    activeTab.value === 'url' ? parsedUrl.value !== null : selectedIssue.value !== null
+    activeTab.value === 'url'
+      ? !parsingUrl.value && parsedUrl.value !== null
+      : selectedIssue.value !== null
   if (!hasTicket) return false
   if (targetMode.value === 'bind' && !selectedWorkstreamTag.value) return false
   return true
@@ -607,10 +607,10 @@ async function detectConfiguredProviders(): Promise<void> {
     configuredProviders.value = found
     checkingProviders.value = false
     if (found.length > 0) {
-      if (!found.includes(searchProvider.value)) {
-        searchProvider.value = found[0]
-      }
-      void runSearch()
+      const changed = !found.includes(searchProvider.value)
+      if (changed) searchProvider.value = found[0]
+      // The searchProvider watcher already searches after a change, but only on the Search tab.
+      if (!changed || activeTab.value !== 'search') void runSearch()
     }
   }
 }
@@ -693,7 +693,6 @@ async function submit(): Promise<void> {
       icon: 'i-tabler-ticket',
       color: 'success'
     })
-    emit('bound', result)
     emit('close')
   } catch (error) {
     notifyError({

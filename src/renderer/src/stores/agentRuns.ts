@@ -684,10 +684,6 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
       .catch((err) => console.error('[agentRuns] persist failed:', err))
   }
 
-  function flushPersist(): void {
-    for (const run of runs.value) persistRun(run)
-  }
-
   /** Runs changed since the last debounced write, latest snapshot per key. */
   const dirtyRuns = new Map<string, AgentRun>()
 
@@ -715,7 +711,11 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
       const rows = await window.api.chatListAgentRuns()
       for (const row of rows) {
         const now = new Date().toISOString()
-        metrics.set(runKey(row.conversationId, row.model), {
+        const key = runKey(row.conversationId, row.model)
+        // A space can open with a turn already running in it; its live entry is ahead of the row.
+        const live = metrics.get(key)
+        if (live?.turnOpen || live?.waitingSinceMs != null) continue
+        metrics.set(key, {
           model: row.model,
           agentLabel: row.agentLabel,
           agentIcon: row.agentIcon || undefined,
@@ -833,17 +833,6 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
     }
   }
 
-  function clear(): void {
-    if (persistTimer) {
-      clearTimeout(persistTimer)
-      persistTimer = null
-    }
-    clearChurnTimers()
-    metrics.clear()
-    toolTallies.clear()
-    openWaits.clear()
-  }
-
   return {
     runs,
     byConversationId,
@@ -856,14 +845,9 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
     deleteConversationRuns,
     clearHistory,
     dropConversation,
-    ingestEvent,
-    ingestCost,
-    ingestHandoff,
     loadPersisted,
-    flushPersist,
     init,
     destroy,
-    clear,
     clearSpace
   }
 })

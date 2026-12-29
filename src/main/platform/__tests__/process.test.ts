@@ -1,24 +1,21 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { spawnMock, spawnSyncMock, execFileMock, execFileSyncMock } = vi.hoisted(() => ({
+const { spawnMock, execFileMock, execFileSyncMock } = vi.hoisted(() => ({
   spawnMock: vi.fn(),
-  spawnSyncMock: vi.fn(),
   execFileMock: vi.fn(),
   execFileSyncMock: vi.fn()
 }))
 
 vi.mock('child_process', (): Record<string, unknown> => ({
   spawn: spawnMock,
-  spawnSync: spawnSyncMock,
   execFile: execFileMock,
   execFileSync: execFileSyncMock
 }))
 
-import { spawn, spawnSync, execFile, execFileSync } from '../process'
+import { spawn, execFile, execFileSync } from '../process'
 
 beforeEach((): void => {
   spawnMock.mockReset()
-  spawnSyncMock.mockReset()
   execFileMock.mockReset()
   execFileSyncMock.mockReset()
 })
@@ -68,25 +65,7 @@ describe('platform/process — windowsHide defaults', (): void => {
     expect(opts).toBeUndefined()
   })
 
-  it('spawnSync and execFileSync inject windowsHide for both forms', (): void => {
-    spawnSync('git', ['status'])
-    expect(spawnSyncMock).toHaveBeenCalledOnce()
-    const [, , o1] = spawnSyncMock.mock.calls[0] as [
-      string,
-      readonly string[],
-      Record<string, unknown>
-    ]
-    expect(o1).toMatchObject({ windowsHide: true })
-
-    spawnSyncMock.mockReset()
-    spawnSync('git', ['status'], { cwd: '/tmp' } as Record<string, unknown>)
-    const [, , o2] = spawnSyncMock.mock.calls[0] as [
-      string,
-      readonly string[],
-      Record<string, unknown>
-    ]
-    expect(o2).toMatchObject({ windowsHide: true, cwd: '/tmp' })
-
+  it('execFileSync injects windowsHide for both forms', (): void => {
     execFileSync('git', ['status'])
     expect(execFileSyncMock).toHaveBeenCalledOnce()
     const [, , e1] = execFileSyncMock.mock.calls[0] as [

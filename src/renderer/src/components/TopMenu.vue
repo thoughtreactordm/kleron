@@ -70,6 +70,7 @@
                 :class="openMenu === menu.label ? menuTriggerClass : ''"
                 :ui="{ label: 'font-light text-xs' }"
               >
+                <!-- Inverted neutral reads under any theme or token set -->
                 <template
                   v-if="menu.count"
                   #trailing
@@ -107,8 +108,8 @@
               </template>
             </UPopover>
             <UDropdownMenu
-              v-else-if="menu.items"
-              :items="menu.items"
+              v-else
+              :items="menu.items ?? []"
               size="sm"
               :modal="false"
               :open="openMenu === menu.label"
@@ -124,21 +125,7 @@
                 size="sm"
                 :class="openMenu === menu.label ? menuTriggerClass : ''"
                 :ui="{ label: 'font-light text-xs' }"
-              >
-                <!-- Inverted neutral reads under any theme or token set -->
-                <template
-                  v-if="menu.count"
-                  #trailing
-                >
-                  <UBadge
-                    :label="String(menu.count)"
-                    color="neutral"
-                    variant="solid"
-                    size="sm"
-                    class="min-w-4 justify-center rounded-full px-1 py-0 leading-4"
-                  />
-                </template>
-              </UButton>
+              />
               <template #content-top="{ sub }">
                 <TabJoinSeam
                   v-if="!sub"
@@ -146,14 +133,6 @@
                 />
               </template>
             </UDropdownMenu>
-            <UButton
-              v-else
-              :label="menu.label"
-              variant="ghost"
-              color="neutral"
-              size="sm"
-              :ui="{ label: 'font-light text-xs' }"
-            />
           </template>
         </div>
       </div>
@@ -464,12 +443,12 @@ import { useCodeStore } from '@renderer/stores/code'
 import { useCommandPaletteStore } from '@renderer/stores/commandPalette'
 import { useLayoutStore, presetsForMode, BUILT_IN_PRESETS } from '@renderer/stores/layout'
 import { storeToRefs } from 'pinia'
-import { useOnboardingStore } from '@renderer/stores/onboarding'
 import type { LayoutPresetName } from '@renderer/stores/layout'
 import { useSettingsNavigationStore } from '@renderer/stores/settingsNavigation'
 import { useSettingsStore } from '@renderer/stores/settings'
 import type { ColorModePreference } from '@shared/settings/schema'
 import { stepUiScale } from '@shared/settings/defaults'
+import { toggleSettings } from '@renderer/composables/openSettingsAt'
 import { useDialog } from '@renderer/composables/useDialog'
 import { useProseFiles } from '@renderer/composables/useProseFiles'
 import { pathBasename } from '@shared/platform'
@@ -512,7 +491,6 @@ const commandPalette = useCommandPaletteStore()
 const { commands, registerAction } = useCommandRegistry()
 const layoutStore = useLayoutStore()
 const { workspaceMode } = storeToRefs(layoutStore)
-const onboardingStore = useOnboardingStore()
 const settingsNavigation = useSettingsNavigationStore()
 const settingsStore = useSettingsStore()
 const minimalTopMenu = computed(() => settingsStore.get('general.minimalTopMenu'))
@@ -696,15 +674,6 @@ function toggleDockviewPanel(panelId: string): void {
 
 function isPanelOpen(panelId: string): boolean {
   return layoutStore.isPanelOpen(panelId)
-}
-
-function toggleSettings(): void {
-  if (inSpace.value) {
-    if (!isPanelOpen('settings') && !onboardingStore.requireMode()) return
-    toggleDockviewPanel('settings')
-  } else {
-    settingsNavigation.toggle()
-  }
 }
 
 function isSettingsOpen(): boolean {
@@ -1006,21 +975,10 @@ function onSpacesPaletteSelect(item: unknown): void {
 }
 
 const spacesMenu = computed<MenuBarItem>(() => {
-  const { count, sections } = spacesStrip.menu.value
+  const { count } = spacesStrip.menu.value
   return {
     label: 'Spaces',
-    count: count || undefined,
-    items: sections.map((section) => [
-      ...(section.label ? [{ label: section.label, type: 'label' as const }] : []),
-      ...section.items.map((item): DropdownMenuItem => ({
-        label: item.label,
-        icon: SPACES_ITEM_ICONS[item.kind],
-        color: item.kind === 'needs-you' ? 'warning' : undefined,
-        suffix: item.suffix,
-        kbds: item.shortcut ? bindingToKbds(item.shortcut) : undefined,
-        onSelect: () => spacesStrip.runMenuAction(item.action)
-      }))
-    ])
+    count: count || undefined
   }
 })
 

@@ -343,6 +343,8 @@ function initXterm(): void {
   settingsWatcherStop = watchEffect(() => {
     localTerm.options.fontFamily = settingsStore.get('terminal.fontFamily')
     localTerm.options.fontSize = settingsStore.get('terminal.fontSize')
+    // A new cell size changes how many columns and rows fit.
+    nextTick(() => fitWhenReady())
     localTerm.options.cursorBlink = settingsStore.get('terminal.cursorBlink')
     localTerm.options.cursorStyle = settingsStore.get('terminal.cursorStyle')
     localTerm.options.scrollback = settingsStore.get('terminal.scrollback')
@@ -532,7 +534,8 @@ function onTerminalContextMenu(event: MouseEvent): void {
 
 async function pasteFromClipboard(): Promise<void> {
   const text = await readFromClipboard()
-  if (text) window.api.terminalInput({ id: props.tabId, data: text })
+  // Through xterm, which brackets the text so the shell doesn't run each line as it arrives.
+  if (text) term?.paste(text)
 }
 
 const terminalContextItems = computed<ContextMenuItem[][]>(() => {

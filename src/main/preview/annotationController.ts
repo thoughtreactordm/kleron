@@ -20,6 +20,10 @@ import type { PreviewSessionManager } from './PreviewSessionManager'
 import type { PickerController } from './picker'
 import { parseAndNormalizeSourceBinding } from './source-binding'
 
+/** Run in the page of a tab being left: its debugger is detached, so CDP can't reach it. */
+export const STOP_ANNOTATING_SCRIPT =
+  'window.__kleronAnnotations && (window.__kleronAnnotations.setTextMode(false), window.__kleronAnnotations.setHover(null))'
+
 const ANNOTATE_OWNER = 'browser-annotations'
 const TEXT_BINDING_NAME = '__kleronAnnotationEmit'
 const MAX_QUOTE_LEN = 4000
@@ -821,7 +825,6 @@ const IN_PAGE_HELPER_SCRIPT = `(() => {
     renderPins,
     setHover,
     scrollToTarget,
-    captureSelection,
     setTextMode
   };
   return true;
@@ -888,9 +891,10 @@ export class BrowserAnnotationController {
     if (prev === 'text') {
       await this.disableTextMode(sessionId)
     }
+    // Now, not after the next mode starts: if that throws, the torn-down mode must not look active.
+    this.modes.delete(sessionId)
 
     if (mode === 'off') {
-      this.modes.delete(sessionId)
       this.sink.onModeChanged({ sessionId, mode: 'off' })
       return
     }
@@ -1101,29 +1105,6 @@ export class BrowserAnnotationController {
     }
   }
 
-  async captureCurrentTextSelection(sessionId: string): Promise<CapturedTextHighlight | null> {
-    const session = this.manager.get(sessionId)
-    if (!session || session.status !== 'ready' || !session.debuggerAttached) {
-      return null
-    }
-    await this.manager.enableDomain(sessionId, 'Runtime', ANNOTATE_OWNER)
-    await this.ensureHelperInstalled(sessionId)
-    const evalRes = await this.manager.sendCommand<RuntimeEvaluateResult<RawTextCapture | null>>(
-      sessionId,
-      'Runtime.evaluate',
-      {
-        expression: 'window.__kleronAnnotations.captureSelection()',
-        returnByValue: true
-      }
-    )
-    if (evalRes.exceptionDetails) {
-      throw new Error(evalRes.exceptionDetails.text ?? 'captureSelection failed')
-    }
-    const raw = evalRes.result?.value
-    if (!raw) return null
-    return normalizeTextCapture(raw, session.projectRoot)
-  }
-
   async syncPins(
     sessionId: string,
     pins: AnnotationOverlayPin[],
@@ -1168,6 +1149,10 @@ export class BrowserAnnotationController {
   }
 
   handleNavigated(sessionId: string): void {
+    // An in-page navigation keeps the document, so the page has to be told the mode ended.
+    const mode = this.getMode(sessionId)
+    if (mode === 'text') void this.disableTextMode(sessionId)
+    if (mode === 'dom') void this.clearHover(sessionId)
     this.forget(sessionId)
   }
 

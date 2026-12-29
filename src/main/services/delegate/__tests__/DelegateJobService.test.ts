@@ -628,6 +628,26 @@ describe('DelegateJobService — escalation', () => {
     expect(done?.backgroundTask?.route?.hops).toHaveLength(2)
   })
 
+  it('frees the local server when it moves to a model that does not use it', async () => {
+    const runner = vi.fn(async (o: { id: string; prompt: string }) =>
+      o.prompt === 'summarize' && o.id.startsWith('ollama:')
+        ? fail('boom')
+        : new Promise<DelegateRunResult>(() => {})
+    )
+    const svc = new DelegateJobService(runner, undefined, (model) =>
+      model.startsWith('ollama:') ? 'ollama-local:11434' : undefined
+    )
+    svc.start(routed())
+    svc.start({ conversationId: 'c2', emit: noopEmit, model: 'ollama:m', prompt: 'waiting' })
+
+    await vi.waitFor(() => expect(runner).toHaveBeenCalledTimes(3))
+    expect(runner.mock.calls.map(([o]) => o.id).sort()).toEqual([
+      'claude:haiku',
+      'ollama:m',
+      'ollama:qwen3:8b'
+    ])
+  })
+
   it('escalation disabled (no target): a failure is returned as-is', async () => {
     const ids: string[] = []
     const svc = new DelegateJobService(async (o) => {

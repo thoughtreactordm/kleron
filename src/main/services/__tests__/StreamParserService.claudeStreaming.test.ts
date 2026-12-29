@@ -7,20 +7,18 @@ const { ClaudeStreamParser: AgentParser } = await import('../ClaudeStreamParser'
 
 interface Harness {
   events: StreamEvent[]
-  decisions: string[][]
   parser: InstanceType<typeof AgentParser>
   feed: (...frames: object[]) => void
 }
 
 function harness(streamReplies?: () => boolean): Harness {
   const events: StreamEvent[] = []
-  const decisions: string[][] = []
   const parser = new AgentParser(
     'stream:conv1',
     'Claude',
     (e: StreamEvent) => events.push(e),
     () => {},
-    (handoff: { decisions: string[] }) => decisions.push(handoff.decisions),
+    () => {},
     'stream-session',
     undefined,
     'claude',
@@ -28,7 +26,6 @@ function harness(streamReplies?: () => boolean): Harness {
   )
   return {
     events,
-    decisions,
     parser,
     feed: (...frames) => parser.feed(frames.map((f) => JSON.stringify(f)).join('\n') + '\n')
   }
@@ -300,19 +297,13 @@ describe('Claude token streaming (stream-session)', () => {
     expect(ring()).toHaveLength(1)
     expect(ring()[0].content).toBe(text)
     expect(ring()[0].message).toBe(text)
-
-    h.feed(result)
-    // Handoff extraction reads that event, exactly as it does the whole-block one.
-    const whole = harness()
-    whole.feed(init, assistant({ type: 'text', text }), result)
-    expect(h.decisions).toEqual(whole.decisions)
-    expect(h.decisions[0]).toEqual([text])
   })
 
-  it('hands off the head of a reply that was cut off mid-stream', () => {
+  it('keeps the head of a reply that was cut off mid-stream', () => {
     const h = harness()
     h.feed(init, start(0, 'text'), textDelta(0, 'I decided to '), textDelta(0, 'stop here'), result)
-    expect(h.decisions[0]).toEqual(['I decided to stop here'])
+    const ring = (h.parser as unknown as { ringBuffer: StreamEvent[] }).ringBuffer
+    expect(ring.find((e) => e.type === 'agent:reasoning')!.message).toBe('I decided to stop here')
   })
 
   it('counts streamed blocks per message id and resets on the next turn', () => {
@@ -377,7 +368,6 @@ describe('Claude token streaming switch (streamReplies)', () => {
     expect(ring(h).map((e) => [e.type, e.message, e.content])).toEqual(
       ring(plain).map((e) => [e.type, e.message, e.content])
     )
-    expect(h.decisions).toEqual(plain.decisions)
   })
 
   it('on to off between blocks: thinking streams, text arrives whole', () => {

@@ -6,8 +6,6 @@ export function registerBugReportHandlers(): void {
     diagnosisWorkspaceService.inspectEnvironment(input)
   )
 
-  handleIpc('bugReport:checkGhAuth', () => diagnosisWorkspaceService.checkGhAuth())
-
   handleIpc('bugReport:prepareWorkspace', (_event, input) =>
     diagnosisWorkspaceService.prepareWorkspace(input)
   )

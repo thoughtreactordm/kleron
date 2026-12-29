@@ -7,6 +7,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const h = vi.hoisted(() => ({
   handlers: new Map<string, (...args: unknown[]) => unknown>(),
   openPath: vi.fn(async () => ''),
+  spawn: vi.fn(() => ({ unref: () => {}, once: () => {} })),
+  command: '',
+  args: '{file}',
   diagLogPath: ''
 }))
 
@@ -17,9 +20,14 @@ vi.mock('electron', () => ({
   shell: { openPath: h.openPath }
 }))
 
+vi.mock('../../platform/process', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../platform/process')>()),
+  spawn: h.spawn
+}))
+
 vi.mock('../../services/SettingsService', () => ({
   settingsService: {
-    get: (key: string) => (key === 'editor.externalCommand' ? '' : '{file}')
+    get: (key: string) => (key === 'editor.externalCommand' ? h.command : h.args)
   }
 }))
 
@@ -101,5 +109,27 @@ describe('editor:openExternal containment', () => {
     })
     expect(await invoke(h.diagLogPath)).toEqual({ ok: true })
     expect(h.openPath).toHaveBeenCalledWith(h.diagLogPath)
+  })
+})
+
+describe('editor:openExternal arguments', () => {
+  afterEach(() => {
+    h.command = ''
+    h.args = '{file}'
+  })
+
+  it('drops the line flag with its value when no line is given', async () => {
+    const file = path.join(root, 'a.ts')
+    h.command = 'ed'
+    h.args = '--wait --line {line} {file}'
+
+    await invoke(file)
+    expect(h.spawn).toHaveBeenLastCalledWith('ed', ['--wait', file], expect.anything())
+    await invoke(file, 7)
+    expect(h.spawn).toHaveBeenLastCalledWith(
+      'ed',
+      ['--wait', '--line', '7', file],
+      expect.anything()
+    )
   })
 })

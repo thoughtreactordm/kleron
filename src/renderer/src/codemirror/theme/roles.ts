@@ -242,11 +242,6 @@ export function resolveRoleSwatches(
   return swatches
 }
 
-/** The family each role belongs to, exposed for tests. */
-export function familyForRole(role: SyntaxRole): keyof PaletteDefinition['families'] {
-  return ROLE_SHADES[role].family
-}
-
 export function resolveRoleColors(
   paletteId: string,
   variant: ThemeVariant

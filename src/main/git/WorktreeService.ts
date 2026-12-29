@@ -429,9 +429,11 @@ export async function removeWorktree(
   if (nested) throw new Error(nested)
   await opts.beforeRemove?.()
 
+  let failure: unknown
   try {
     await git.raw(['worktree', 'remove', '--force', wtPath])
   } catch (err) {
+    failure = err
     recordDiagnostic({
       level: 'error',
       tag: 'worktree',
@@ -441,6 +443,9 @@ export async function removeWorktree(
   }
 
   await deleteOwnedBranch(git, wtPath, branchName)
+  if (failure && fs.existsSync(wtPath)) {
+    throw new Error(`Its folder is still at ${wtPath}. ${errorMessage(failure).trim()}`)
+  }
 }
 
 /** With `landed`, a branch holding commits outside that commit is kept too. */
@@ -536,28 +541,17 @@ async function whyKept(
 export async function getWorktreeDiff(
   branchName: string,
   worktreePath?: string
-): Promise<{ files: string[]; patches: Record<string, string> }> {
+): Promise<{ files: string[] }> {
   if (worktreePath && fs.existsSync(worktreePath)) {
     const checkout = await owningCheckout(worktreePath)
     const changes = await fileChanges({ wt: { path: worktreePath }, checkout })
-    return {
-      files: changes.map((f) => f.path),
-      patches: Object.fromEntries(changes.map((f) => [f.path, f.patch]))
-    }
+    return { files: changes.map((f) => f.path) }
   }
 
   const git = getGit()
   const range = `HEAD...${branchName}`
   const files = (await git.raw(['diff', '--name-only', range])).trim().split('\n').filter(Boolean)
-  const patches: Record<string, string> = {}
-  for (const file of files) {
-    try {
-      patches[file] = await git.raw(['diff', range, '--', file])
-    } catch {
-      patches[file] = ''
-    }
-  }
-  return { files, patches }
+  return { files }
 }
 
 interface GitRun {

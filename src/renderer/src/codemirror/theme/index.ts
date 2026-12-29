@@ -15,7 +15,6 @@ export {
   buildEditorTheme,
   currentEditorTheme,
   registerEditorView,
-  registeredViewCount,
   setEditorTheme,
   unregisterEditorView
 } from './registry'

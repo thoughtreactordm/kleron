@@ -42,11 +42,11 @@ export interface LocalAgentSession {
 export type StreamEventListener = (events: StreamEvent[]) => void
 
 export interface LocalAgentExecutorDeps {
-  sessions?: LocalAgentSession
-  /** Project cwd for the spawned session. Defaults to the active project path. */
-  resolveCwd?: () => string
-  /** Subscribe to StreamEvent batches. Defaults to tapping `parser:event` broadcasts. */
-  onStreamEvents?: (listener: StreamEventListener) => () => void
+  sessions: LocalAgentSession
+  /** Project cwd for the spawned session. */
+  resolveCwd: () => string
+  /** Subscribe to StreamEvent batches. */
+  onStreamEvents: (listener: StreamEventListener) => () => void
   mintId?: () => string
   /**
    * Permission mode applied after start so executor turns do not hang on
@@ -74,33 +74,6 @@ interface JobState {
 
 function isAgentBrand(v: string): v is AgentBrand {
   return Object.hasOwn(ADAPTERS, v)
-}
-
-/** Lazy so vitest can import this module without loading electron. */
-function defaultSessions(): LocalAgentSession {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  return require('../AgentSessionService').agentSessionService as LocalAgentSession
-}
-
-function defaultResolveCwd(): string {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { getCurrentProjectPath } = require('../projectState') as {
-    getCurrentProjectPath: () => string | null
-  }
-  return getCurrentProjectPath() ?? ''
-}
-
-function defaultOnStreamEvents(listener: StreamEventListener): () => void {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { onBroadcast } = require('../windowBroadcast') as {
-    onBroadcast: (listener: (channel: string, args: unknown[]) => void) => () => void
-  }
-  return onBroadcast((channel, args) => {
-    if (channel !== 'parser:event') return
-    const batch = args[0]
-    if (!Array.isArray(batch)) return
-    listener(batch as StreamEvent[])
-  })
 }
 
 export interface FallbackBrandInput {
@@ -554,10 +527,10 @@ export class LocalAgentExecutor implements Executor {
 
   private readonly jobs = new Map<string, JobState>()
 
-  constructor(deps: LocalAgentExecutorDeps = {}) {
-    this.sessions = deps.sessions ?? defaultSessions()
-    this.resolveCwd = deps.resolveCwd ?? defaultResolveCwd
-    this.onStreamEvents = deps.onStreamEvents ?? defaultOnStreamEvents
+  constructor(deps: LocalAgentExecutorDeps) {
+    this.sessions = deps.sessions
+    this.resolveCwd = deps.resolveCwd
+    this.onStreamEvents = deps.onStreamEvents
     this.mintId = deps.mintId ?? (() => ulid())
     this.permissionMode = deps.permissionMode ?? 'bypassPermissions'
   }

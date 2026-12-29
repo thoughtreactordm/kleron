@@ -62,6 +62,40 @@ describe('SettingControl — declarative bounded settings controls (WS64-3)', ()
     expect(input.element.value).toBe('32')
   })
 
+  it('saves nothing when a slider box is focused and left unedited', async () => {
+    wrapper = mountInApp(SettingControl, { props: { settingKey: 'editor.fontSize' } }).wrapper
+    const input = wrapper.find('input[data-setting-readout]')
+    await input.trigger('focus')
+    await input.trigger('blur')
+    await settle()
+    expect(window.api.settingsSet).not.toHaveBeenCalled()
+  })
+
+  it('puts the old value back on Escape in a slider box', async () => {
+    wrapper = mountInApp(SettingControl, { props: { settingKey: 'editor.fontSize' } }).wrapper
+    const input = wrapper.find<HTMLInputElement>('input[data-setting-readout]')
+    await input.trigger('focus')
+    await input.setValue('18')
+    await input.trigger('keydown', { key: 'Enter' })
+    await input.setValue('20')
+    await input.trigger('keydown', { key: 'Escape' })
+    await settle()
+    expect(useSettingsStore().get('editor.fontSize')).toBe(18)
+    expect(input.element.value).toBe('18')
+  })
+
+  it('shows the word a formatter gives a value, such as Off for 0', async () => {
+    const settingKey = 'agents.delegator.idleTimeoutSeconds'
+    const formatValue = (v: number): string => (v === 0 ? 'Off' : `${v}s`)
+    wrapper = mountInApp(SettingControl, { props: { settingKey, formatValue } }).wrapper
+    void useSettingsStore().set(settingKey, 0)
+    await settle()
+    expect(wrapper.find('[data-setting-unit]').text()).toBe('Off')
+    void useSettingsStore().set(settingKey, 60)
+    await settle()
+    expect(wrapper.find('[data-setting-unit]').text()).toBe('s')
+  })
+
   it('renders a segmented toggle group with ARIA radio semantics and keyboard navigation for concise enums', async () => {
     const mounted = mountInApp(SettingControl, {
       props: {

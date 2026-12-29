@@ -48,8 +48,7 @@ vi.mock('../../services/ProjectClaimRegistry', () => ({
   claimProject: (p: string) => !h.claimedElsewhere.has(p),
   releaseProject: vi.fn(),
   claimHolder: (p: string) => (h.claimedElsewhere.has(p) ? { pid: 4321, build: 'dev' } : null),
-  isClaimedByOther: vi.fn(),
-  listClaimedByOthers: vi.fn()
+  isClaimedByOther: vi.fn()
 }))
 vi.mock('../../services/workspacePersistence', () => ({
   persistCurrentWorkspace: vi.fn(),

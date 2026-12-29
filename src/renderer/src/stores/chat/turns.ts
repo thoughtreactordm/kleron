@@ -5,6 +5,7 @@ import { useUsageStore } from '@renderer/stores/usage'
 import type { AgentBrand } from '@shared/adapters/types'
 import type { HandoffDividerPart } from '@shared/chat'
 import { isExecutorSessionId } from '@shared/executors'
+import { KLERON_MCP_REQUEST_PREFIX } from '@shared/permissions'
 import { placementChangeText, samePlace, type ChatPlacement } from '@shared/chatPlacement'
 import { STOP_MARKER_TOKEN, type StopMarkKind } from '@shared/chatStopMarker'
 import type { SessionStopReason } from '@shared/sessionStop'
@@ -27,6 +28,7 @@ export function createTurns(c: TurnsContext) {
     completeAgentMessage,
     convStates,
     conversationTasks,
+    dropPermission,
     endSession,
     ensureConvState,
     findStreamingMessage,
@@ -35,6 +37,7 @@ export function createTurns(c: TurnsContext) {
     keyFor,
     notifyScroll,
     ownerKeyOf,
+    pendingPermissions,
     persistAfter,
     persistMessage,
     readState,
@@ -346,6 +349,12 @@ export function createTurns(c: TurnsContext) {
       const streamConvId = state.streamingTurnTerminalId.slice(STREAM_PREFIX.length)
       window.api.claudeStreamInterrupt(streamConvId, { endCommands: opts?.endCommands !== false })
       completeAgentMessage(state.streamingTurnTerminalId, false)
+      // The interrupt ends Claude's own requests unanswered; main cancels the ones it brokers.
+      for (const { requestId, policyDenied } of pendingPermissions.get(key) ?? []) {
+        if (!policyDenied && !requestId.startsWith(KLERON_MCP_REQUEST_PREFIX)) {
+          dropPermission(key, requestId)
+        }
+      }
     } else if (state.activeTerminalId) {
       const termId = state.activeTerminalId
       window.api.terminalInterrupt({ id: termId })
@@ -401,7 +410,6 @@ export function createTurns(c: TurnsContext) {
 
   return {
     bindChatWorktree,
-    unbindChatWorktree,
     recordPlacement,
     markTurnAccepted,
     advanceSyncWatermark,

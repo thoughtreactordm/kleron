@@ -16,15 +16,15 @@
         />
       </div>
       <template #actions>
-        <UTooltip text="Clear all">
+        <UTooltip text="Clear network">
           <UButton
             icon="i-tabler-trash"
             size="xs"
             variant="ghost"
             color="neutral"
-            aria-label="Clear all"
-            :disabled="feedStore.events.length === 0"
-            @click="feedStore.clearAll()"
+            aria-label="Clear network"
+            :disabled="feedStore.networkEventCount === 0"
+            @click="feedStore.clearActiveTab()"
           />
         </UTooltip>
       </template>

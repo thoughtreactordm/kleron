@@ -214,16 +214,6 @@ export function formatPreviewZoom(factor: number): string {
   return `${Math.round(factor * 100)}%`
 }
 
-/**
- * HMR signal from Vite's websocket tap, normalized into this contract and forwarded via
- * PreviewSessionManager.onHmrSignal(). It reads the websocket, not logs: no log scraping.
- */
-export type HmrSignal =
-  | { kind: 'hmr-start'; updatedFiles: string[] }
-  | { kind: 'hmr-success'; durationMs: number; updatedFiles: string[] }
-  | { kind: 'hmr-error'; message: string }
-  | { kind: 'compile-error'; message: string; file: string; line?: number; column?: number }
-
 export type BrowserTabState = 'active' | 'warm' | 'hibernated'
 
 export type ViewportPresetId =
@@ -423,24 +413,4 @@ export interface BrowserTab {
 export interface CreateBrowserTabOptions {
   url?: string
   activate?: boolean
-}
-
-export interface BrowserTabSwitchedEvent {
-  sessionId: string
-  previousTabId: string | null
-  activeTabId: string
-}
-
-/**
- * Event payloads emitted by PreviewSessionManager. Intentionally serializable
- * so they can ride the IPC bus to the renderer without transformation.
- */
-export interface PreviewSessionEvents {
-  'session:changed': PreviewSession
-  'session:url-detected': { session: PreviewSession; url: string }
-  'session:crashed': { session: PreviewSession; reason: string }
-  'session:failed': { session: PreviewSession; failure: PreviewFailure }
-  'session:tab-switched': BrowserTabSwitchedEvent
-  /** Emitted by Vite's HMR websocket tap; consumed by the hmrWatcher. */
-  'session:hmr-signal': { sessionId: string; signal: HmrSignal }
 }

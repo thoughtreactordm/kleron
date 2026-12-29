@@ -1,11 +1,6 @@
 export type GitFileStatusValue =
   'new' | 'modified' | 'staged' | 'staged_modified' | 'ignored' | 'untracked'
 
-export interface GitFileStatus {
-  filepath: string // relative to project root, forward-slash separated
-  status: GitFileStatusValue
-}
-
 /** One line of the per-root status feed (`git:statusesForRoots`), as it comes off the wire. */
 export interface FileStatusEntry {
   filepath: string // root-relative, forward-slash separated; trailing slash ⇒ collapsed ignored dir

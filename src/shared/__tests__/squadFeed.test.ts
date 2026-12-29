@@ -343,6 +343,25 @@ describe('matchingOpenAsksForLine', () => {
     ).toEqual([])
   })
 
+  it("matches a job's proposed edit, whose ask names no job, by its note", () => {
+    const ask: SquadAskView['ask'] = {
+      kind: 'doc-edit',
+      target: 'playbook',
+      op: 'append',
+      summary: 'Add a rule',
+      content: '- Rule',
+      after: '- Rule'
+    }
+    const edit = askView('e1', ask)
+    const asks = [
+      edit,
+      askView('e2', { ...ask, summary: 'Add another rule' }),
+      askView('e3', ask, 'nora')
+    ]
+    const note = 'Wants to update its playbook: Add a rule'
+    expect(matchingOpenAsksForLine({ ...baseLine, note }, asks)).toEqual([edit])
+  })
+
   it('falls back to open job asks when note is omitted', () => {
     const spendAsk = askView('s1', { kind: 'spend', jobId: 'job-1', why: 'Run extra check' })
     expect(matchingOpenAsksForLine(baseLine, [spendAsk])).toEqual([spendAsk])

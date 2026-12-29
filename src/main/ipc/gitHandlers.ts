@@ -32,7 +32,6 @@ export function registerGitHandlers(): void {
   handleIpc('git:graphLog', (_e, opts) => git.graphLog(opts))
   handleIpc('git:log', (_e, { maxCount }: { maxCount?: number } = {}) => git.recentLog(maxCount))
   handleIpc('git:remoteUrl', () => git.remoteUrl())
-  handleIpc('git:fileStatuses', () => git.fileStatuses())
   handleIpc('git:statusesForRoots', (_e, roots: string[]) => git.statusesForRoots(roots))
   handleIpc('git:branchesForRoots', (_e, roots: string[]) => git.branchesForRoots(roots))
   handleIpc('git:branches', () => git.listBranches())

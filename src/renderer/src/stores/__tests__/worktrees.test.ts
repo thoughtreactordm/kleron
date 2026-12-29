@@ -53,6 +53,18 @@ describe('worktrees store — conversation binding', () => {
     expect(store.byConversationId('conv-missing')).toEqual([])
   })
 
+  it('removes a worktree of a space that was hidden while its folder was deleted', () => {
+    store.add(wt({ id: 'wt-a' }))
+    store.add(wt({ id: 'wt-b', path: '/proj/.claude/worktrees/wt-b' }))
+    store.updateStatus('wt-a', 'discarding')
+    store.stashFor('space:/proj')
+
+    store.remove('wt-a')
+
+    store.restoreFor('space:/proj')
+    expect(store.worktrees.map((w) => w.id)).toEqual(['wt-b'])
+  })
+
   it('persists worktrees to electron-store on add, under the folder’s own key (WS31-1)', async () => {
     store.add(wt({ id: 'wt-a', path: '/proj/.claude/worktrees/wt-a', conversationId: 'conv-1' }))
     // persist() is fire-and-forget; let it settle.
@@ -368,6 +380,26 @@ describe('worktrees store — WS31-1 persistence', () => {
       (c) => c[0] === worktreeStoreKey('/proj')
     )
     expect(folderWrites).toEqual([])
+  })
+
+  it('keeps chat bindings when the space is left before git has listed its worktrees', async () => {
+    const path = '/proj/.claude/worktrees/wt-a'
+    const key = worktreeStoreKey('/proj')
+    const record = { path, status: 'running', agentLabel: 'Claude', conversationId: 'conv-1' }
+    const data = fakeStore({ [key]: [record] })
+    let listed!: (live: unknown[]) => void
+    ;(chat.api.worktreeList as ReturnType<typeof vi.fn>).mockReturnValue(
+      new Promise((resolve) => (listed = resolve))
+    )
+
+    const hydrating = store.hydrate()
+    await vi.waitFor(() => expect(chat.api.worktreeList).toHaveBeenCalled())
+    store.stashFor('space:/proj')
+    await new Promise((r) => setTimeout(r))
+    listed([{ id: 'wt-a', branch: 'wt/a', path }])
+    await hydrating
+
+    expect(data.get(key)).toEqual([record])
   })
 
   it('recovers from an over-cap legacy value instead of failing forever', async () => {

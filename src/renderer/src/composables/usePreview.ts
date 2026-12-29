@@ -1,36 +1,19 @@
 // Wires `preview:session:*` and `preview:picker:*` push events into `usePreviewStore`. Each event
 // is checked against the store's current session epoch first, so stale events from before a
-// navigation, HMR or crash are dropped.
+// navigation or crash are dropped.
 
-import {
-  computed,
-  onScopeDispose,
-  watch,
-  type ComputedRef,
-  type MaybeRefOrGetter,
-  toValue
-} from 'vue'
-import { storeToRefs } from 'pinia'
+import { onScopeDispose, watch, type MaybeRefOrGetter, toValue } from 'vue'
 
-import {
-  usePreviewStore,
-  setJumpToSourceHandler,
-  type PreviewStoreBridge,
-  type PreviewStorePickerError
-} from '@renderer/stores/preview'
+import { usePreviewStore, type PreviewStoreBridge } from '@renderer/stores/preview'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { usePreviewSessionsStore } from '@renderer/stores/previewSessions'
-import { useFileOpen } from '@renderer/composables/useFileOpen'
 import { useSpaceGrid } from '@renderer/composables/spaceGrids'
 import { enrichSelectedElement, initPreviewAdapters } from '@renderer/services/preview-adapters'
 import type {
-  PreviewSelection,
   PickerHoverEvent,
   PickerPickEvent,
   SessionCrashedEvent,
-  SessionHmrEvent,
   SessionNavigatedEvent,
-  SessionSwappedEvent,
   SelectedElement
 } from '@shared/preview/types'
 
@@ -58,9 +41,7 @@ interface PreviewBridgeRaw {
   onPickerHover(callback: (event: PickerHoverEvent) => void): () => void
   onPickerPick(callback: (event: PickerPickEvent) => void): () => void
   onSessionNavigated(callback: (event: SessionNavigatedEvent) => void): () => void
-  onSessionHmr(callback: (event: SessionHmrEvent) => void): () => void
   onSessionCrashed(callback: (event: SessionCrashedEvent) => void): () => void
-  onSessionSwapped(callback: (event: SessionSwappedEvent) => void): () => void
 }
 
 function getPreviewBridge(): PreviewBridgeRaw {
@@ -110,30 +91,12 @@ function buildStoreBridge(raw: PreviewBridgeRaw): PreviewStoreBridge {
         enrichSelectedElement(editableRaw)
       ])
       return { pointed, editable }
-    },
-
-    async resolveBySource(sessionId, source) {
-      void sessionId
-      void source
-      // No main-side `resolveBySource` yet, so a selection cannot be re-resolved across navigation
-      // or HMR. Returning `not_found` clears it and sets `rebind_failed`, the correct user-visible
-      // behavior until the CDP wrappers card lands.
-      return { ok: false, reason: 'not_found' }
     }
   }
 }
 
 export interface UsePreviewReturn {
-  selection: ComputedRef<PreviewSelection | null>
-  hasSelection: ComputedRef<boolean>
-  pickerActive: ComputedRef<boolean>
-  divergedSelection: ComputedRef<boolean>
-  lastPickerError: ComputedRef<PreviewStorePickerError | null>
-  enterPicker: () => Promise<void>
-  exitPicker: () => Promise<void>
-  jumpToSource: (target?: 'editable' | 'pointed') => void
   captureScreenshot: (backendNodeId: number) => Promise<string | null>
-  dispose: () => void
 }
 
 /**
@@ -150,7 +113,7 @@ export interface UsePreviewOptions {
 }
 
 /**
- * Tracks which mounted `usePreview()` owns the shared store bridge and jump handler. Two warm
+ * Tracks which mounted `usePreview()` owns the shared store bridge. Two warm
  * spaces can mount a `PreviewPanel` at once, and evicting a hidden one must not wipe the active
  * space's bridge.
  */
@@ -159,7 +122,6 @@ let activeBridgeOwner: symbol | null = null
 export function usePreview(options: UsePreviewOptions = {}): UsePreviewReturn {
   const store = usePreviewStore()
   const previewSessionsStore = usePreviewSessionsStore()
-  const { openFile } = useFileOpen()
   const grid = useSpaceGrid()
   const owner = Symbol('usePreview')
   const isShownGrid = (): boolean => (grid ? grid.shown.value : true)
@@ -170,19 +132,10 @@ export function usePreview(options: UsePreviewOptions = {}): UsePreviewReturn {
 
   const raw = getPreviewBridge()
   const storeBridge = buildStoreBridge(raw)
-  const jumpHandler = (source: NonNullable<SelectedElement['source']>): void => {
-    void openFile(source.file, {
-      reveal: { line: source.line, column: source.column }
-    })
-  }
 
   function claimStoreOwnership(): void {
     activeBridgeOwner = owner
     store.setBridge(storeBridge)
-    // Source jump lands on the exact line and column from `data-kleron-source`. `useFileOpen`
-    // forces the CODE view open; the code store stashes the reveal on the tab if the editor isn't
-    // mounted yet and applies it on mount.
-    setJumpToSourceHandler(jumpHandler)
   }
 
   if (isShownGrid()) claimStoreOwnership()
@@ -214,21 +167,9 @@ export function usePreview(options: UsePreviewOptions = {}): UsePreviewReturn {
     store.handleNavigation(event.url)
   })
 
-  const unsubHmr = raw.onSessionHmr((event) => {
-    if (!isShownGrid() || !isFreshForSession(event.sessionId)) return
-    store.handleHmrUpdate(event.updatedFiles)
-  })
-
   const unsubCrashed = raw.onSessionCrashed((event) => {
     if (!isShownGrid() || !isFreshForSession(event.sessionId)) return
-    store.handleSessionCrash(event.reason)
-  })
-
-  const unsubSwapped = raw.onSessionSwapped((event) => {
-    if (!isShownGrid()) return
-    // Swap events intentionally skip the session-match check — the whole
-    // point of a swap is that `toSessionId` becomes the new active session.
-    store.handleSessionSwap(event.toSessionId)
+    store.handleSessionCrash()
   })
 
   // Shows a CDP highlight on the editable element while a selection is active, giving the user an
@@ -288,32 +229,18 @@ export function usePreview(options: UsePreviewOptions = {}): UsePreviewReturn {
     unsubHover()
     unsubPick()
     unsubNavigated()
-    unsubHmr()
     unsubCrashed()
-    unsubSwapped()
     stopHighlightWatch()
     stopSessionWatch?.()
     if (activeBridgeOwner === owner) {
       activeBridgeOwner = null
-      setJumpToSourceHandler(null)
       store.setBridge(null)
     }
   }
 
   onScopeDispose(dispose)
 
-  const { selection, pickerActive, lastPickerError } = storeToRefs(store)
-
   return {
-    selection: computed(() => selection.value),
-    hasSelection: computed(() => store.hasSelection),
-    pickerActive: computed(() => pickerActive.value),
-    divergedSelection: computed(() => store.divergedSelection),
-    lastPickerError: computed(() => lastPickerError.value),
-    enterPicker: () => store.enterPickerMode(),
-    exitPicker: () => store.exitPickerMode(),
-    jumpToSource: (target?: 'editable' | 'pointed') => store.jumpToSource(target),
-    captureScreenshot,
-    dispose
+    captureScreenshot
   }
 }

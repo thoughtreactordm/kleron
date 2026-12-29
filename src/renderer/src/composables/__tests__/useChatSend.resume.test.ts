@@ -163,7 +163,7 @@ describe('useChatSend: first send into a session that has to be restarted', () =
     h.api.claudeStreamLostResume = vi.fn(async () => true)
     // A cancelled turn: the prompt stays, the empty bubble goes, a marker is left.
     chat.addMessageTo(CONV, prior('u9', 'user', 'abandoned question'))
-    chat.lastSubmittedPrompt = 'abandoned question'
+    chat.setLastSubmittedPromptFor(chat.currentConversationId, 'abandoned question')
     chat.startAgentMessage(`stream:${CONV}`, 'Gemini')
     chat.stopCurrentTurn(CONV, { reason: 'user' })
     expect(chat.getMessagesFor(CONV).map((m) => m.role)).toEqual([

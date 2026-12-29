@@ -254,4 +254,24 @@ describe('useMessageSegments — renderedTextChunks hold & fade-in reveal', () =
       }
     ])
   })
+
+  it('re-renders whole at the turn end when a reference definition spans chunks', async () => {
+    const text = 'See [docs][d]\n```\nx\n```\n[d]: https://example.com\n'
+    const msg = streamingMsg(text)
+    const { renderedTextChunks } = useMessageSegments(msg)
+    void renderedTextChunks.value
+    vi.mocked(renderMarkdown).mockClear()
+
+    msg.value = markRaw({ ...toRaw(msg.value), streaming: false })
+    await nextTick()
+    expect([...renderedTextChunks.value.values()].flat().map((c) => c.html)).toEqual([`[${text}]`])
+    expect(vi.mocked(renderMarkdown).mock.calls).toEqual([[text]])
+  })
+
+  it('renders a whole-message markdown fence whole while streaming', () => {
+    const text = '```markdown\n# Title\n```\n'
+    const { renderedTextChunks } = useMessageSegments(streamingMsg(text))
+    void renderedTextChunks.value
+    expect(vi.mocked(renderMarkdown).mock.calls).toEqual([[text]])
+  })
 })

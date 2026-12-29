@@ -1,6 +1,6 @@
 // Lists the models `muse acp` offers, from a short session on Muse's own login (Kleron never sees
-// a token). `health` explains a short or empty list. Discovery is lazy: first paint reserves the
-// brand slot from a filesystem probe, not a `muse` spawn.
+// a token). `health` explains a short or empty list. Discovery is lazy: nothing spawns `muse` until a
+// picker or a restored Muse chat asks for the list.
 
 import { ref } from 'vue'
 import type { MuseCatalogHealth } from '@shared/museCatalog'
@@ -17,14 +17,6 @@ const models = ref<MuseModelInfo[]>([])
 const health = ref<MuseCatalogHealth>({ state: 'ok' })
 /** The session's `mode` values (Muse approval modes). */
 const modes = ref<string[]>([])
-/**
- * Whether Muse is installed, known before discovery ever runs, so a picker
- * can reserve its brand slot on first paint instead of snapping one in once
- * the (lazy) catalog lands.
- */
-const installed = ref(false)
-
-let installProbe: Promise<void> | null = null
 /** When the last discovery came back degraded (0: not since the last reset). */
 let failedAt = 0
 /**
@@ -33,20 +25,6 @@ let failedAt = 0
  * each try spawns `muse`.
  */
 const RETRY_GAP_MS = 30_000
-
-/** Boot-time install probe — a filesystem check in main, never a `muse` spawn. */
-function checkInstalled(): Promise<void> {
-  installProbe ??= (async () => {
-    try {
-      installed.value = await window.api.museIsInstalled()
-    } catch {
-      // If the probe fails, Muse counts as not installed: a failed probe must not block the app,
-      // only mark the agent unavailable.
-      installed.value = false
-    }
-  })()
-  return installProbe
-}
 
 /**
  * Whether the cached catalog can be trusted without re-fetching: any success, or a degraded result
@@ -75,7 +53,6 @@ const store = createModelCatalogStore({
     models.value = res.models
     health.value = res.health
     modes.value = res.modes ?? []
-    installed.value = res.health.reason !== 'not-installed'
     if (res.health.state === 'degraded') failedAt = Date.now()
   },
   fail: (detail) => {
@@ -109,19 +86,15 @@ export function useMuseModels(): {
   health: typeof health
   modes: typeof modes
   loading: typeof loading
-  installed: typeof installed
   listModels: typeof listModels
   ensureModelsLoaded: typeof ensureModelsLoaded
-  checkInstalled: typeof checkInstalled
 } {
   return {
     models,
     health,
     modes,
     loading,
-    installed,
     listModels,
-    ensureModelsLoaded,
-    checkInstalled
+    ensureModelsLoaded
   }
 }

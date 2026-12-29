@@ -357,6 +357,11 @@ describe('errorExcerpt', () => {
     expect(excerpt.at(-1)).toBe('ok 299')
   })
 
+  it('keeps every line of an output shorter than the last-lines window', () => {
+    expect(errorExcerpt('Error: boom\n')).toEqual(['Error: boom'])
+    expect(errorExcerpt('Error: boom\nsecond')).toEqual(['Error: boom', 'second'])
+  })
+
   it('falls back to the last lines when nothing looks like an error', () => {
     const log = Array.from({ length: 50 }, (_, i) => `line ${i}`).join('\n')
     expect(errorExcerpt(log)).toEqual(Array.from({ length: 20 }, (_, i) => `line ${i + 30}`))

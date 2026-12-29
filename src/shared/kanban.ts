@@ -647,8 +647,8 @@ export interface Workstream {
   /** Workstream tags this workstream depends on (many). */
   dependsOn?: string[]
   /**
-   * The local branch this workstream's card work lands on (e.g. `ws37/integration`).
-   * Squad jobs on its cards branch from it and fast-forward it when they finish.
+   * The local branch this workstream's card work starts from (e.g. `ws37/integration`).
+   * Squad jobs on its cards branch from it; nothing is merged into it automatically.
    */
   integrationBranch?: string
   /** The wiki doc name of this workstream's spec (e.g. `spec-spec-to-ship`). */
@@ -767,12 +767,6 @@ export interface WorkstreamRetireResult {
   reassignedTo?: string
   /** Whether the linked spec wiki doc was moved to `.kleron/wiki/.arch/`. */
   specArchived: boolean
-  /** Why the spec was not archived when `archiveSpec` was requested. */
-  specSkippedReason?: 'shared' | 'missing' | 'none'
-  /** Number of remaining workstreams whose `dependsOn` had `tag` scrubbed. */
-  scrubbedWorkstreams: number
-  /** Number of remaining board cards whose `workstreamDependsOn` had `tag` scrubbed. */
-  scrubbedCards: number
 }
 
 /** How to handle attached cards when deleting a non-empty workstream. */

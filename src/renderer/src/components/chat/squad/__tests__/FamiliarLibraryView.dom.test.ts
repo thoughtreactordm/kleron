@@ -299,6 +299,26 @@ describe('FamiliarLibraryView (WS60-6)', () => {
     expect(wrapper.find('[data-library-item="pw-1"]').exists()).toBe(true)
   })
 
+  it('stays on the list when an item finishes loading after going back', async () => {
+    const item = makeItem({ id: 'pw-1' })
+    let finishRead = (): void => {}
+    stubWindowApi({
+      squadLibraryList: vi.fn(async () => [item]),
+      squadLibraryRead: () =>
+        new Promise((resolve) => (finishRead = () => resolve({ item, body: '# Late' })))
+    })
+    wrapper = mountInApp(FamiliarLibraryView, { props: { familiar: FAMILIAR } }).wrapper
+    await settle()
+
+    await wrapper.find('[data-library-open="pw-1"]').trigger('click')
+    await wrapper.find('[data-library-preview-back]').trigger('click')
+    finishRead()
+    await settle()
+
+    expect(wrapper.find('[data-library-preview-back]').exists()).toBe(false)
+    expect(wrapper.find('[data-library-item="pw-1"]').exists()).toBe(true)
+  })
+
   it('supports menu actions (Pin, Ask Familiar to update) and missing-item one-click cleanup', async () => {
     const liveItem = makeItem({
       id: 'item-live',

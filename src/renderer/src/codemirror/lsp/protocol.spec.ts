@@ -1,4 +1,5 @@
-import { Text } from '@codemirror/state'
+import { EditorState, Text, type TransactionSpec } from '@codemirror/state'
+import type { EditorView } from '@codemirror/view'
 import { describe, expect, it } from 'vitest'
 import type { LspDiagnostic, LspSymbolInformation } from '@shared/lsp'
 import {
@@ -18,8 +19,8 @@ import {
   rangeToOffsets,
   rankBoost,
   symbolKindIcon,
-  symbolKindName,
   toCmDiagnostics,
+  toCompletion,
   uriToPath
 } from './protocol'
 
@@ -168,6 +169,33 @@ describe('completion mapping', () => {
   })
 })
 
+describe('accepting a completion', () => {
+  it('leaves the caret after the inserted text when an import is added above it', () => {
+    let state = EditorState.create({ doc: 'use a;\n\nfoo' })
+    const view = {
+      get state() {
+        return state
+      },
+      dispatch: (spec: TransactionSpec) => (state = state.update(spec).state)
+    } as unknown as EditorView
+    const start = { line: 1, character: 0 }
+    const completion = toCompletion(
+      {
+        label: 'fooBar',
+        insertText: 'foo(\r\n)',
+        additionalTextEdits: [{ range: { start, end: start }, newText: 'use b;\n' }]
+      },
+      0
+    )
+
+    if (typeof completion.apply !== 'function') throw new Error('no apply')
+    completion.apply(view, completion, 8, 11)
+
+    expect(state.doc.toString()).toBe('use a;\nuse b;\n\nfoo(\n)')
+    expect(state.selection.main.head).toBe(state.doc.length)
+  })
+})
+
 describe('lspSnippetToCm', () => {
   it('rewrites bare tab stops, which CodeMirror does not understand', () => {
     expect(lspSnippetToCm('println!($1)')).toBe('println!(${1})')
@@ -258,12 +286,10 @@ describe('diagnostics', () => {
 })
 
 describe('symbols', () => {
-  it('names and illustrates every kind', () => {
+  it('illustrates every kind', () => {
     for (let kind = 1; kind <= 26; kind++) {
-      expect(symbolKindName(kind)).not.toBe('Symbol')
       expect(symbolKindIcon(kind)).toMatch(/^i-tabler-/)
     }
-    expect(symbolKindName(99)).toBe('Symbol')
     expect(symbolKindIcon(99)).toBe('i-tabler-circle-dot')
   })
 
@@ -292,7 +318,7 @@ describe('symbols', () => {
     ])
 
     expect(flat).toHaveLength(1)
-    expect(flat[0]).toMatchObject({ container: 'crate', depth: 0, uri: 'file:///a.rs' })
+    expect(flat[0]).toMatchObject({ container: 'crate', depth: 0 })
     // With no `selectionRange`, the whole range stands in for the name.
     expect(flat[0].selectionRange).toEqual(range)
   })

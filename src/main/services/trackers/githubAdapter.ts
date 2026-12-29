@@ -302,8 +302,8 @@ function isGhUnavailableOrUnauth(err: unknown): boolean {
     const cause = (err as { cause?: unknown }).cause as
       (NodeJS.ErrnoException & { stderr?: string }) | undefined
     if (cause?.code === 'ENOENT') return true
+    // Not `cause.message`: it repeats the command line, so a search for "authentication" would match.
     if (typeof cause?.stderr === 'string') parts.push(cause.stderr)
-    if (typeof cause?.message === 'string') parts.push(cause.message)
   } else {
     parts.push(String(err))
   }
@@ -345,7 +345,7 @@ function classifyGhError(err: unknown, context: string): TrackerError {
       'github',
       'rate-limit',
       `GitHub rate limit reached (${context}). Wait a moment and try again.`,
-      { status: 429, retryable: true, cause: err }
+      { status: 429, cause: err }
     )
   }
   if (

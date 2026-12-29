@@ -1,8 +1,18 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ChildProcess } from 'child_process'
 import { killProcessGroup } from '../processTree'
 
 describe('killProcessGroup', () => {
+  // Unmocked, this would signal whatever real process group has the made-up pid.
+  beforeEach(() => {
+    vi.spyOn(process, 'kill').mockImplementation(() => {
+      throw new Error('ESRCH')
+    })
+  })
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
   it('is safe when proc.pid is undefined', () => {
     const child = { pid: undefined, kill: () => {} } as unknown as ChildProcess
     expect(() => killProcessGroup(child, 'SIGTERM')).not.toThrow()

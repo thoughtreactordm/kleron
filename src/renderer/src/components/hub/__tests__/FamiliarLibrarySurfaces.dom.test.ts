@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { defineComponent, h, ref, type Component } from 'vue'
+import { defineComponent, h, reactive, ref, type Component } from 'vue'
 import type { VueWrapper } from '@vue/test-utils'
 import type { FamiliarLibraryItem } from '@shared/familiar/library'
 import type { SquadRosterEntry } from '@shared/familiar/squadThread'
@@ -60,6 +60,28 @@ describe('Familiar Library surfaces (WS60-6)', () => {
     wrapper?.unmount()
     wrapper = null
     document.body.innerHTML = ''
+  })
+
+  it('lists two queued jobs with the same title in FamiliarPeek', async () => {
+    stubSquadApi()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const props = reactive({
+      familiar: FAMILIAR,
+      status: { nextUp: ['One', 'Two'] },
+      expression: 'idle',
+      done: false
+    })
+    ;({ wrapper } = mountInApp(FamiliarPeek, {
+      props,
+      global: { stubs: { FamiliarAvatar: true } }
+    }))
+    await settle()
+    props.status = { nextUp: ['Nightly', 'Nightly'] }
+    await settle()
+
+    expect(wrapper.text().match(/Next: Nightly/g)).toHaveLength(2)
+    expect(warn.mock.calls.filter(([message]) => /Duplicate keys/.test(message))).toEqual([])
+    warn.mockRestore()
   })
 
   it('shows compact "Library · N docs" pill in FamiliarPeek only when non-empty', async () => {

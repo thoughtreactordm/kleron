@@ -29,7 +29,7 @@ import { SECRET_ENC_PREFIX, SECRET_PLAIN_PREFIX } from '@shared/settings/secrets
  * Strip single-line (//) and block (/* *\/) comments from a JSON string, leaving string literals
  * alone: a URL value's `//` is not a comment.
  */
-function stripJsonComments(text: string): string {
+export function stripJsonComments(text: string): string {
   let out = ''
   let i = 0
   while (i < text.length) {
@@ -256,6 +256,9 @@ export class SettingsService extends EventEmitter {
       if (this.debounceTimer) clearTimeout(this.debounceTimer)
       this.debounceTimer = setTimeout(() => {
         this.debounceTimer = null
+        // A tool that saves by rename leaves the watcher on the old file, so watch the path anew.
+        this.stopWatching()
+        if (fs.existsSync(this.filePath)) this.watchFile()
         const raw = readJsonFile(this.filePath)
         if (!raw) return
 

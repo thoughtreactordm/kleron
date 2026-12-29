@@ -59,6 +59,9 @@ export function validateSettingValue(key: keyof SettingsSchema, value: unknown):
     }
     if (meta.min !== undefined && value < meta.min) return `${key}: must be >= ${meta.min}`
     if (meta.max !== undefined && value > meta.max) return `${key}: must be <= ${meta.max}`
+    if (meta.enum && !meta.enum.map(Number).includes(value)) {
+      return `${key}: must be one of ${meta.enum.join(', ')}`
+    }
   }
   if (meta.valueType === 'string') {
     if (typeof value !== 'string') return `${key}: expected string`

@@ -9,6 +9,7 @@ import type { WikiIndexEntry } from '@shared/wiki'
 const ENTRIES: WikiIndexEntry[] = [
   { name: 'kleron-overview', title: 'Kleron Overview', kind: 'wiki' },
   { name: 'project-management-layer', title: 'Project Management Layer', kind: 'wiki' },
+  { name: 'guides/setup', title: 'Setup', kind: 'wiki' },
   { name: '01HZ0WIRESEARCH00000000000-wire-search', title: 'Wire up search', kind: 'card' }
 ]
 
@@ -46,6 +47,8 @@ describe('useWikiIndex.resolveSync', () => {
     await mirror.refresh()
 
     expect(mirror.resolveSync('kleron-overview')).toBe('wiki')
+    expect(mirror.resolveSync('guides/setup')).toBe('wiki')
+    expect(mirror.resolveSync('setup')).toBe('wiki')
     expect(mirror.resolveSync('Wire up search')).toBe('card') // card title (tier 3)
     expect(mirror.resolveSync('Nonexistent Page')).toBe('broken')
   })

@@ -110,7 +110,6 @@ interface ManagedMcpBackend {
 }
 
 interface PendingRpc {
-  method: string
   resolve: (value: unknown) => void
   reject: (err: Error) => void
   timer: ReturnType<typeof setTimeout>
@@ -252,10 +251,6 @@ export class WidgetBackendManager {
   private readonly entries = new Map<string, ManagedBackend>()
   private readonly mcpEntries = new Map<string, ManagedMcpBackend>()
   private readonly revokedMcpWidgets = new Set<string>()
-  private readonly eventListeners = new Set<(payload: WidgetBackendEvent) => void>()
-  private readonly statusListeners = new Set<(payload: WidgetBackendStatusEvent) => void>()
-  private readonly mcpStatusListeners = new Set<(payload: WidgetMcpStatusEvent) => void>()
-  private readonly mcpRegistryListeners = new Set<() => void>()
 
   private readonly crashCollapser = createRepeatCollapser(60_000)
   private readonly warnBudget = createReportBudget(20, 60_000)
@@ -341,7 +336,6 @@ export class WidgetBackendManager {
           if (nextAllow) {
             for (const id of lastDisabled) {
               if (!nextDisabled.has(id) && widgetRegistry.backendFor(id)) {
-                this.notifyMcpRegistryChanged()
                 void this.start(id).catch((err) => {
                   this.warnDiagnostic(
                     'failed to start backend on enable',
@@ -356,26 +350,6 @@ export class WidgetBackendManager {
         })
       )
     }
-  }
-
-  onEvent(listener: (payload: WidgetBackendEvent) => void): () => void {
-    this.eventListeners.add(listener)
-    return () => this.eventListeners.delete(listener)
-  }
-
-  onStatus(listener: (payload: WidgetBackendStatusEvent) => void): () => void {
-    this.statusListeners.add(listener)
-    return () => this.statusListeners.delete(listener)
-  }
-
-  onMcpStatus(listener: (payload: WidgetMcpStatusEvent) => void): () => void {
-    this.mcpStatusListeners.add(listener)
-    return () => this.mcpStatusListeners.delete(listener)
-  }
-
-  onMcpRegistryChanged(listener: () => void): () => void {
-    this.mcpRegistryListeners.add(listener)
-    return () => this.mcpRegistryListeners.delete(listener)
   }
 
   private allowBackends(): boolean {
@@ -441,7 +415,10 @@ export class WidgetBackendManager {
             `config-restart:${id}`
           )
         })
-      } else if (existing.status.state === 'stopped' && !existing.restartTimer) {
+      } else if (
+        existing.stopPromise ||
+        (existing.status.state === 'stopped' && !existing.restartTimer)
+      ) {
         void this.start(id).catch((err) => {
           this.warnDiagnostic(
             'failed to start stopped backend',
@@ -472,7 +449,6 @@ export class WidgetBackendManager {
         void this.stopMcp(id, 'config-changed')
       }
     }
-    this.notifyMcpRegistryChanged()
   }
 
   status(widgetId: string): WidgetBackendStatus {
@@ -500,6 +476,11 @@ export class WidgetBackendManager {
     const sig = this.configSignature(widgetId, backend, entryPath)
 
     let entry = this.entries.get(widgetId)
+    if (entry?.stopPromise) {
+      // The old companion is still exiting. Validate again after it: trust may have changed.
+      await entry.stopPromise
+      return this.start(widgetId)
+    }
     if (entry) {
       if (entry.status.state === 'running' && entry.child && entry.configSignature === sig) {
         return { ...entry.status }
@@ -711,7 +692,6 @@ export class WidgetBackendManager {
           data: { widgetId, spaceId, reason }
         })
         this.emitMcpStatus({ widgetId, status: { state: 'revoked' } })
-        this.notifyMcpRegistryChanged()
       }
       return
     }
@@ -754,7 +734,6 @@ export class WidgetBackendManager {
         if (reason === 'revoked' || reason === 'unloaded' || reason === 'space-closed') {
           this.mcpEntries.delete(widgetId)
         }
-        this.notifyMcpRegistryChanged()
       } finally {
         entry.stopping = false
         entry.stopPromise = null
@@ -765,12 +744,6 @@ export class WidgetBackendManager {
     // transport to close, assigning `run` would leave a stale resolved promise behind.
     if (entry.stopping) entry.stopPromise = run
     return run
-  }
-
-  async stopAllMcp(reason = 'shutdown'): Promise<void> {
-    const ids = [...this.mcpEntries.keys()]
-    await Promise.all(ids.map((id) => this.stopMcp(id, reason)))
-    this.notifyMcpRegistryChanged()
   }
 
   async call<T = unknown>(
@@ -829,7 +802,6 @@ export class WidgetBackendManager {
       }, effectiveTimeout)
 
       entry!.pending.set(id, {
-        method,
         resolve: resolve as (v: unknown) => void,
         reject,
         timer
@@ -1320,7 +1292,6 @@ export class WidgetBackendManager {
         payload: parsed.params
       }
       this.emitEventFn(payload)
-      for (const listener of this.eventListeners) listener(payload)
       return
     }
 
@@ -1366,7 +1337,6 @@ export class WidgetBackendManager {
       status: { ...next }
     }
     this.emitStatusFn(event)
-    for (const listener of this.statusListeners) listener(event)
   }
 
   private terminateChild(child: ChildProcess, widgetId: string): Promise<void> {
@@ -1680,11 +1650,6 @@ export class WidgetBackendManager {
 
   private emitMcpStatus(event: WidgetMcpStatusEvent): void {
     this.emitMcpStatusFn(event)
-    for (const listener of this.mcpStatusListeners) listener(event)
-  }
-
-  private notifyMcpRegistryChanged(): void {
-    for (const listener of this.mcpRegistryListeners) listener()
   }
 }
 

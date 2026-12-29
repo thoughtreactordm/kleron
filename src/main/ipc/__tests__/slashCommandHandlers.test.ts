@@ -70,4 +70,31 @@ describe('collectSlashCommands', () => {
       brand: 'cursor'
     })
   })
+
+  it('lists a skill once, without the reference files in its folder', () => {
+    writeMd(path.join(homeDir, '.claude/skills/pdf/SKILL.md'), '---\nname: pdf\n---\n')
+    writeMd(path.join(homeDir, '.claude/skills/pdf/references/forms.md'), '# Forms\n')
+    writeMd(path.join(homeDir, '.claude/commands/git/sync.md'), 'Sync\n')
+
+    expect(collectSlashCommands(homeDir).map((e) => e.name)).toEqual(['git:sync', 'pdf'])
+  })
+
+  it('reads quoted and folded frontmatter, and hints that are not YAML strings', () => {
+    writeMd(
+      path.join(homeDir, '.claude/skills/deploy/SKILL.md'),
+      '---\nname: "deploy"\ndescription: >-\n  Ship it\n  safely\nargument-hint: [env]\n---\n'
+    )
+    writeMd(
+      path.join(homeDir, '.claude/commands/sync.md'),
+      '---\ndescription: Sync\nargument-hint: [from] [to]\n---\n'
+    )
+
+    const [deploy, sync] = collectSlashCommands(homeDir)
+    expect(deploy).toMatchObject({
+      name: 'deploy',
+      description: 'Ship it safely',
+      argumentHint: '[env]'
+    })
+    expect(sync).toMatchObject({ description: 'Sync', argumentHint: '[from] [to]' })
+  })
 })

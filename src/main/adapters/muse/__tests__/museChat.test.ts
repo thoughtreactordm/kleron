@@ -15,7 +15,6 @@ import {
   createAcpEventState,
   normalizeAcpUpdate,
   settleAcpTurn,
-  type AcpEvent,
   type AcpEventContext,
   type AcpToolCall,
   type AcpUpdate
@@ -724,21 +723,6 @@ describe('muse recorded updates (WS31-6)', () => {
     expect(events).toHaveLength(1)
     expect(events[0]?.type).toBe('agent:commands')
     expect(events[0]?.commands?.map((c) => c.name)).toEqual(names)
-    expect(state.availableCommands.map((c) => c.name)).toEqual(names)
-  })
-
-  it('keeps only the latest available_commands_update', () => {
-    const state = createAcpEventState()
-    const send = (availableCommands: Array<{ name: string; description: string }>): AcpEvent[] =>
-      normalizeAcpUpdate(
-        asUpdate({ sessionUpdate: 'available_commands_update', availableCommands }),
-        state,
-        ctx
-      )
-    send([{ name: 'compact', description: "Compact the conversation's context" }])
-    const latest = send([{ name: 'plan', description: 'Plan' }])
-    expect(state.availableCommands.map((c) => c.name)).toEqual(['plan'])
-    expect(latest[0]?.commands?.map((c) => c.name)).toEqual(['plan'])
   })
 
   it('counts Muse session_info_update as :branch, not :none', () => {

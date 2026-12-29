@@ -25,6 +25,7 @@ import {
   declined,
   gateOr,
   defineTool,
+  boundRoot,
   toolRoot,
   kanbanFor,
   workstreamsFor,
@@ -654,10 +655,10 @@ export const kanbanDeleteCard = defineTool({
 export const openCard = defineTool({
   name: 'kleron_open_card',
   description:
-    'Focus the Kanban panel and highlight a card in the UI. Until richer navigation lands, ' +
-    'this primarily brings the board forward. Requires user approval.',
+    "Open a card's document in the Wiki panel, for the user to read. It does not focus the " +
+    'Kanban board. Requires user approval.',
   inputSchema: {
-    taskId: z.string().describe('The ULID taskId of the card to surface in the UI')
+    taskId: z.string().describe('The ULID taskId of the card to open')
   },
   hubScope: 'refuse',
   gate: gateKanban,
@@ -680,14 +681,16 @@ export const openCard = defineTool({
     if ('error' in gate) return gate.error
     if (!gate.allowed) return declined('open the card', gate.message)
 
-    broadcast(KLERON_OPEN_CARD_CHANNEL, { taskId })
-    slog('open-card-broadcast', { conversationId: ctx.conversationId, taskId })
+    // The window resolves the card in the visible space, where a bound session's card isn't.
+    const highlightRequested = !boundRoot(ctx)
+    if (highlightRequested) broadcast(KLERON_OPEN_CARD_CHANNEL, { taskId })
+    slog('open-card-broadcast', { conversationId: ctx.conversationId, taskId, highlightRequested })
     return textResult(
       JSON.stringify({
         taskId,
         title: card.title,
         channel: KLERON_OPEN_CARD_CHANNEL,
-        highlightRequested: true
+        highlightRequested
       })
     )
   }
@@ -1173,7 +1176,7 @@ export const workstreamCreate = defineTool({
       .string()
       .optional()
       .describe(
-        'The local branch this workstream\'s cards land on (e.g. "ws37/integration"): squad jobs branch from it and fast-forward it when done. Empty clears it'
+        'The local branch this workstream\'s cards start from (e.g. "ws37/integration"): squad jobs branch from it and stop in In Review with their commits on their own branch; nothing is merged into it automatically. Empty clears it'
       ),
     spec: specField,
     ticketKey: ticketKeyField,
@@ -1246,7 +1249,7 @@ export const workstreamUpdate = defineTool({
       .string()
       .optional()
       .describe(
-        'The local branch this workstream\'s cards land on (e.g. "ws37/integration"): squad jobs branch from it and fast-forward it when done. Empty clears it'
+        'The local branch this workstream\'s cards start from (e.g. "ws37/integration"): squad jobs branch from it and stop in In Review with their commits on their own branch; nothing is merged into it automatically. Empty clears it'
       ),
     spec: specField.describe('Wiki doc name of this workstream\'s spec; "" clears it'),
     ticketKey: ticketKeyField.describe(

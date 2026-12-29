@@ -31,7 +31,6 @@ interface BrowserRecordingSlot {
   scope: MicroRecordingScope | null
   fps: MicroRecordingFps
   maxSeconds: number
-  startedAt: number | null
   cropRect: BrowserAnnotationRect | null
   frameCount: number
   elapsedMs: number
@@ -48,7 +47,6 @@ function emptySlot(): BrowserRecordingSlot {
     scope: null,
     fps: MICRO_RECORDING_DEFAULT_FPS,
     maxSeconds: MICRO_RECORDING_DEFAULT_SECONDS,
-    startedAt: null,
     cropRect: null,
     frameCount: 0,
     elapsedMs: 0,
@@ -63,7 +61,6 @@ function resetSlotState(slot: BrowserRecordingSlot): void {
   slot.sessionId = null
   slot.recordingId = null
   slot.scope = null
-  slot.startedAt = null
   slot.cropRect = null
   slot.frameCount = 0
   slot.elapsedMs = 0
@@ -81,17 +78,6 @@ export const useBrowserRecordingStore = defineStore('browserRecording', () => {
   const toast = useToast()
 
   const phase = slots.field('phase')
-  const sessionId = slots.field('sessionId')
-  const recordingId = slots.field('recordingId')
-  const scope = slots.field('scope')
-  const fps = slots.field('fps')
-  const maxSeconds = slots.field('maxSeconds')
-  const startedAt = slots.field('startedAt')
-  const cropRect = slots.field('cropRect')
-  const frameCount = slots.field('frameCount')
-  const elapsedMs = slots.field('elapsedMs')
-  const correlatedErrorCount = slots.field('correlatedErrorCount')
-  const pendingClip = slots.field('pendingClip')
 
   function slotFor(spaceId?: SlotKey): BrowserRecordingSlot {
     return spaceId == null ? slots.shown : slots.for(spaceId)
@@ -181,7 +167,6 @@ export const useBrowserRecordingStore = defineStore('browserRecording', () => {
       slot.scope = res.scope
       slot.fps = res.fps
       slot.maxSeconds = res.maxSeconds
-      slot.startedAt = res.startedAt
       slot.cropRect = res.cropRect ?? null
       slot.frameCount = 0
       slot.elapsedMs = 0
@@ -255,10 +240,6 @@ export const useBrowserRecordingStore = defineStore('browserRecording', () => {
         })
       }
     })
-  }
-
-  function phaseFor(spaceId?: SlotKey): MicroRecordingPhase {
-    return stateFor(spaceId).phase
   }
 
   function pendingClipFor(spaceId?: SlotKey): MicroRecordingClip | null {
@@ -449,20 +430,8 @@ export const useBrowserRecordingStore = defineStore('browserRecording', () => {
 
   return {
     phase,
-    sessionId,
-    recordingId,
-    scope,
-    fps,
-    maxSeconds,
-    startedAt,
-    cropRect,
-    frameCount,
-    elapsedMs,
-    correlatedErrorCount,
-    pendingClip,
     subscribeEvents,
     stateFor,
-    phaseFor,
     pendingClipFor,
     startViewportRecording,
     startRegionSelect,

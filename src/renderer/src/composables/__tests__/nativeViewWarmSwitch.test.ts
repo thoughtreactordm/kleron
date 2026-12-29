@@ -384,7 +384,7 @@ describe('warm-space native view & preview/artifact switch guards (WS53-3)', () 
     const container = mkNode('art')
     renderFake(h(Host), container)
     await nextTick()
-    expect(ctrl.mounting.value).toBe(true)
+    expect(hMock.api.artifactsOpenView).toHaveBeenCalled()
 
     // Unmount while artifactsOpenView is still in flight.
     renderFake(null, container)
@@ -396,7 +396,7 @@ describe('warm-space native view & preview/artifact switch guards (WS53-3)', () 
     await nextTick()
     await Promise.resolve()
 
-    expect(ctrl.session.value).toBeNull()
+    expect(ctrl.ready.value).toBe(false)
     expect(hMock.api.artifactsCloseView).toHaveBeenCalledWith('01aaaaaaaaaaaaaaaaaaaaaaaa-arta')
   })
 

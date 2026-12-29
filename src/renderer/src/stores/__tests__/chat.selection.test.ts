@@ -97,7 +97,7 @@ describe('per-conversation composer selection', () => {
     chat.currentConversationId = 'conv-A'
     expect(chat.selectedAgent?.id).toBe('codex-gpt-5.4')
     expect(chat.selectedEffort).toBe('high')
-    expect(chat.streamingTurnTerminalId).toBe(aTerm)
+    expect(chat.ensureViewState(chat.currentConversationId).streamingTurnTerminalId).toBe(aTerm)
   })
 
   it('FAFO is per-chat and a new chat starts with it off', async () => {

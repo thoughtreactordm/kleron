@@ -56,8 +56,4 @@ export class OpenAiCompatProvider implements HttpProvider {
   async listModels(): Promise<ModelInfo[]> {
     return []
   }
-
-  invalidateCatalog(): void {
-    // No catalog cache at the floor; caching providers override.
-  }
 }

@@ -57,9 +57,11 @@ export class ArtifactViewService {
       })
       .then(fn)
     this.pendingOps.set(artifactId, next)
-    void next.finally(() => {
+    const settled = (): void => {
       if (this.pendingOps.get(artifactId) === next) this.pendingOps.delete(artifactId)
-    })
+    }
+    // Not `finally`: its promise would reject too, with nobody to handle it.
+    void next.then(settled, settled)
     return next
   }
 

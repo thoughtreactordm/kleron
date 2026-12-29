@@ -26,8 +26,7 @@ vi.mock('../../projectModel/registry', () => ({
     m.spaces.push(spaceId)
     return {
       service: { state: vi.fn(async () => ({ declared: true, types: [] })) },
-      spaceId: spaceId ?? 'visible',
-      root: '/x'
+      spaceId: spaceId ?? 'visible'
     }
   }
 }))

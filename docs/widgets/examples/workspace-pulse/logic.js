@@ -2,16 +2,28 @@
 
 const CARD_TYPE = 'kleron.card'
 
-/** Load kanban cards (up to 200), provider usage snapshots, and companion backend state. */
+/** Every card, a page (200) at a time. */
+async function loadCards() {
+  const cards = []
+  let cursor
+  do {
+    const page = await kleron.model.query({ typeId: CARD_TYPE, limit: 200, cursor })
+    cards.push(...page.records)
+    cursor = page.nextCursor
+  } while (cursor)
+  return cards
+}
+
+/** Load kanban cards, provider usage snapshots, and companion backend state. */
 export async function loadPulseSnapshot() {
-  const [cardsPage, allUsage, backendStatus] = await Promise.all([
-    kleron.model.query({ typeId: CARD_TYPE, limit: 200 }),
+  const [cards, allUsage, backendStatus] = await Promise.all([
+    loadCards(),
     kleron.usage.getAll(),
     kleron.backend.status()
   ])
 
   const byStatus = {}
-  for (const card of cardsPage.records) {
+  for (const card of cards) {
     const status = String(card.data.status || 'unknown')
     byStatus[status] = (byStatus[status] || 0) + 1
   }
@@ -45,14 +57,14 @@ export async function loadPulseSnapshot() {
   }
 
   kleron.setData({
-    cardCount: cardsPage.total,
+    cardCount: cards.length,
     noteCount: notes.length,
     backendState: backendStatus.state
   })
 
   return {
     space: kleron.space,
-    cardTotal: cardsPage.total,
+    cardTotal: cards.length,
     byStatus,
     providers,
     backendStatus,

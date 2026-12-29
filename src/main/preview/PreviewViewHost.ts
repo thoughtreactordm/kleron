@@ -9,6 +9,7 @@ import { BrowserWindow, WebContentsView } from 'electron'
 import { getDiagnosticsLog } from '../diagnostics/mainDiagnostics'
 import { currentWindowChrome } from '../window/windowTheme'
 import { clampPreviewZoom, isFixedViewport, stepPreviewZoom } from '@shared/preview/preview'
+import { STOP_ANNOTATING_SCRIPT } from './annotationController'
 import { captureRetentionScreenshot } from './previewRetention'
 import {
   CACHE_DOMAIN_OWNER,
@@ -272,6 +273,11 @@ export class PreviewViewHost {
       view.setVisible(false)
     } catch (err) {
       previewDrop('PreviewViewHost.ts:setVisible', err)
+    }
+    if (typeof view.webContents.executeJavaScript === 'function') {
+      view.webContents.executeJavaScript(STOP_ANNOTATING_SCRIPT).catch(() => {
+        // The page may be closing, and its annotate state goes with it.
+      })
     }
   }
 
@@ -1259,10 +1265,5 @@ export class PreviewViewHost {
       record.session.debuggerAttached = false
       this.events.emit('session:view-disposed', { sessionId: record.session.id })
     }
-  }
-
-  /** Compatibility alias: dispose all views owned by the session record. */
-  dispose(record: InternalPreviewSessionRecord): void {
-    this.disposeAll(record)
   }
 }

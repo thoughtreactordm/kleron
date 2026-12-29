@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { EventEmitter } from 'events'
 import type { BrowserWindow } from 'electron'
-import type { PreviewSession } from '@shared/preview/preview'
+import type { BrowserTab, PreviewSession } from '@shared/preview/preview'
 
 interface FakeDebugger extends EventEmitter {
   isAttached: Mock<() => boolean>
@@ -51,6 +51,8 @@ interface FakeView {
 
 const createdViews: FakeView[] = []
 let failNextLoadUrl: string | null = null
+/** Makes the next load of `url` wait for `gate`. */
+let holdNextLoad: { url: string; gate: Promise<void> } | null = null
 
 function makeFakeView(options: Record<string, unknown> = {}): FakeView {
   let destroyed = false
@@ -93,6 +95,12 @@ function makeFakeView(options: Record<string, unknown> = {}): FakeView {
     isLoading: vi.fn(() => false),
     loadURL: vi.fn(async (url: string) => {
       if (destroyed) throw new Error('Object has been destroyed')
+      if (holdNextLoad?.url === url) {
+        const { gate } = holdNextLoad
+        holdNextLoad = null
+        await gate
+        if (destroyed) throw new Error('webContents was destroyed during loadURL')
+      }
       if (failNextLoadUrl === url) {
         failNextLoadUrl = null
         throw new Error('ERR_CONNECTION_REFUSED')
@@ -252,6 +260,32 @@ describe('PreviewSessionManager multi-tab & hibernation (WS66-2 / BR3)', () => {
     expect(String(webPrefs.preload)).toContain('browserTab.js')
   })
 
+  it.each([
+    ['stop', 'stopped'],
+    ['restart', 'ready']
+  ] as const)('does not report a crash when %s lands while the page loads', async (action, end) => {
+    const url = 'http://localhost:5173/'
+    let release!: () => void
+    holdNextLoad = { url, gate: new Promise((resolve) => (release = resolve)) }
+    const failed = vi.fn()
+    manager.on('session:failed', failed)
+    const session = manager.create({
+      kind: 'dev-server',
+      projectRoot: '/proj',
+      worktreeId: '/proj',
+      staticUrl: url
+    })
+    const starting = manager.start(session.id)
+    await vi.waitFor(() => expect(holdNextLoad).toBeNull())
+
+    await manager[action](session.id)
+    release()
+    await starting
+
+    expect(failed).not.toHaveBeenCalled()
+    expect(manager.get(session.id)?.status).toBe(end)
+  })
+
   it('creates, switches, reorders, closes inactive/active tabs, and stops on closing the last tab', async () => {
     const session = await startManualSession(manager, 'http://localhost:5173/1')
     const t1 = session.tabs[0]
@@ -292,6 +326,92 @@ describe('PreviewSessionManager multi-tab & hibernation (WS66-2 / BR3)', () => {
     expect(manager.get(session.id)?.status).toBe('stopped')
     expect(manager.get(session.id)?.tabs).toEqual([])
     expect(manager.get(session.id)?.activeTabId).toBeNull()
+  })
+
+  it('stops annotate mode in the page of the tab being left', async () => {
+    const session = await startManualSession(manager, 'http://localhost:5173/1')
+    await manager.createTab(session.id, { url: 'http://localhost:5173/2', activate: true })
+    expect(createdViews[0].webContents.executedScripts.at(-1)).toContain('setTextMode(false)')
+    expect(createdViews[1].webContents.executedScripts.join()).not.toContain('setTextMode(false)')
+  })
+
+  it('keeps a new tab shown when the user leaves and returns while it loads', async () => {
+    const session = await startManualSession(manager, 'http://localhost:5173/1')
+    const t1 = session.tabs[0]
+    const url = 'http://localhost:5173/slow'
+    let release!: () => void
+    holdNextLoad = { url, gate: new Promise((resolve) => (release = resolve)) }
+    const creating = manager.createTab(session.id, { url, activate: true })
+    await vi.waitFor(() => expect(holdNextLoad).toBeNull())
+    const t2 = manager.get(session.id)!.tabs[1]
+
+    await manager.switchTab(session.id, t1.id)
+    await manager.switchTab(session.id, t2.id)
+    release()
+    await creating
+
+    expect(manager.get(session.id)?.tabs[1].state).toBe('active')
+    expect(createdViews[1].setVisible).toHaveBeenLastCalledWith(true)
+    expect(createdViews[1].webContents.debugger.isAttached()).toBe(true)
+  })
+
+  it('leaves a tab ready to reopen when the user moves on while it is still starting', async () => {
+    const session = await startManualSession(manager, 'http://localhost:5173/1')
+    const t1 = session.tabs[0]
+    const hold = (): (() => void) => {
+      let release!: () => void
+      holdNextLoad = {
+        url: 'about:blank',
+        gate: new Promise((resolve) => (release = resolve))
+      }
+      return release
+    }
+    const tab = (): BrowserTab => manager.get(session.id)!.tabs[1]
+
+    let release = hold()
+    const creating = manager.createTab(session.id, {
+      url: 'http://localhost:5173/2',
+      activate: true
+    })
+    await vi.waitFor(() => expect(holdNextLoad).toBeNull())
+    await manager.switchTab(session.id, t1.id)
+    release()
+    await creating
+    expect(tab()).toMatchObject({ state: 'hibernated', url: 'http://localhost:5173/2' })
+
+    release = hold()
+    const switching = manager.switchTab(session.id, tab().id)
+    await vi.waitFor(() => expect(holdNextLoad).toBeNull())
+    await manager.switchTab(session.id, t1.id)
+    release()
+    await switching
+    expect(tab()).toMatchObject({ state: 'hibernated', url: 'http://localhost:5173/2' })
+    expect(manager.get(session.id)?.activeTabId).toBe(t1.id)
+  })
+
+  it('does not mount a tab that was closed while the switch to it was still starting', async () => {
+    const session = await startManualSession(manager, 'http://localhost:5173/1')
+    const t1 = manager.get(session.id)!.tabs[0]
+    const t2 = await manager.createTab(session.id, {
+      url: 'http://localhost:5173/2',
+      activate: false
+    })
+    const v1 = createdViews[0]
+    const viewCount = createdViews.length
+
+    let finishCapture!: () => void
+    v1.webContents.executeJavaScript.mockImplementationOnce(
+      () => new Promise((resolve) => (finishCapture = () => resolve(0)))
+    )
+    const switching = manager.switchTab(session.id, t2.id)
+    await manager.closeTab(session.id, t2.id)
+    finishCapture()
+    await switching
+
+    expect(createdViews).toHaveLength(viewCount)
+    expect(manager.get(session.id)?.tabs.map((t) => t.id)).toEqual([t1.id])
+    expect(manager.get(session.id)?.activeTabId).toBe(t1.id)
+    expect(v1.webContents.isDestroyed()).toBe(false)
   })
 
   it('intercepts setWindowOpenHandler, blocks popups, opens http(s) in tabs, and dedupes double fires', async () => {

@@ -76,11 +76,14 @@ export async function capturePreviewSnapshot(
     const { node: describe } = await send<{ node: { backendNodeId: number } }>('DOM.describeNode', {
       nodeId
     })
-    const res = await send<{ nodes: AxNode[] }>('Accessibility.getPartialAXTree', {
+    // The partial tree stops at direct children and the full tree omits hidden elements, so take
+    // the element from one and its descendants from the other. Node ids match across the two.
+    const partial = await send<{ nodes: AxNode[] }>('Accessibility.getPartialAXTree', {
       backendNodeId: describe.backendNodeId,
-      fetchRelatives: true
+      fetchRelatives: false
     })
-    nodes = res.nodes ?? []
+    const full = await send<{ nodes: AxNode[] }>('Accessibility.getFullAXTree')
+    nodes = [...(partial.nodes ?? []), ...(full.nodes ?? [])]
     rootId = nodes.find((n) => n.backendDOMNodeId === describe.backendNodeId)?.nodeId
   } else {
     const res = await send<{ nodes: AxNode[] }>('Accessibility.getFullAXTree')
@@ -92,9 +95,10 @@ export async function capturePreviewSnapshot(
   }
 
   const byId = new Map(nodes.map((n) => [n.nodeId, n]))
+  const childIds = new Set(nodes.flatMap((n) => n.childIds ?? []))
   const roots = rootId
     ? [rootId]
-    : nodes.filter((n) => !nodes.some((p) => p.childIds?.includes(n.nodeId))).map((n) => n.nodeId)
+    : nodes.filter((n) => !childIds.has(n.nodeId)).map((n) => n.nodeId)
 
   const lines: string[] = []
   let truncated = false

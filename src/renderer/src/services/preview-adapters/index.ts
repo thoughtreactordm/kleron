@@ -51,22 +51,6 @@ export function registerPreviewAdapter(adapter: PreviewFrameworkAdapter): void {
 }
 
 /**
- * Clear the registry. Exposed for tests and HMR; production code should
- * never call this.
- */
-export function clearPreviewAdapters(): void {
-  adapters.length = 0
-}
-
-/**
- * Returns the registered adapters as a read-only type over the live array, not a copy. Useful for
- * diagnostics and the 'no adapter claimed this source' UI state.
- */
-export function listPreviewAdapters(): readonly PreviewFrameworkAdapter[] {
-  return adapters
-}
-
-/**
  * Resolves a component name: source.componentName wins if the plugin set it, then the first
  * adapter whose canHandle() is true and returns a non-null name. Returns null when none does, and
  * the UI falls back to the bare file path.

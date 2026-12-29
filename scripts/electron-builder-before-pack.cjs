@@ -41,7 +41,12 @@ function verifyBuildOutputFresh() {
     }
   }
 
-  const configFiles = ['electron.vite.config.ts', 'scripts/nuxtUiOptions.ts']
+  const configFiles = [
+    'electron.vite.config.ts',
+    'scripts/nuxtUiOptions.ts',
+    'scripts/viteIconSubset.ts',
+    'scripts/viteJsonSchemaMarkdownShim.ts'
+  ]
   for (const rel of configFiles) {
     const file = path.join(PROJECT_DIR, rel)
     if (fs.existsSync(file)) {

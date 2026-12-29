@@ -299,8 +299,15 @@ export class SearchService {
 
     // Exit 1 is "no matches". A kill we asked for is not a failure either.
     if (!search.cancelled && !search.truncated && code !== 0 && code !== 1) {
-      const detail = search.stderr.trim().split('\n')[0]?.slice(0, 300)
-      search.error ??= detail || `ripgrep exited with code ${code ?? 'unknown'}`
+      const detail =
+        search.stderr.trim().split('\n')[0]?.slice(0, 300) ||
+        `ripgrep exited with code ${code ?? 'unknown'}`
+      // Exit 2 after matches is a path rg could not read; the results from the rest still stand.
+      if (code === 2 && search.matchCount > 0) {
+        searchDrop('SearchService.ts:onChildDone', new Error(detail))
+      } else {
+        search.error ??= detail
+      }
     }
     search.remaining -= 1
     if (!search.spawning && search.remaining <= 0) this.finish(search)

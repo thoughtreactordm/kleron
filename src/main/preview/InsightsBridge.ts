@@ -302,7 +302,11 @@ export class InsightsBridge {
     const ex = params.exceptionDetails
     const errorType = ex.exception?.className
     const message = ex.exception?.description ?? ex.text
-    const summary = truncate(errorType ? `${errorType}: ${message}` : message, SUMMARY_MAX_LENGTH)
+    // For Error objects CDP's description already starts with the class name.
+    const summary = truncate(
+      errorType && !message.startsWith(errorType) ? `${errorType}: ${message}` : message,
+      SUMMARY_MAX_LENGTH
+    )
 
     const detail: ErrorDetail = {
       category: 'error',

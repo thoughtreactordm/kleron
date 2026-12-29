@@ -393,25 +393,3 @@ describe('detection via PATH', () => {
     expect(zls!.command).toBe(path.join(root, '.local', 'bin', 'zls'))
   })
 })
-
-describe('integration with composeLanguageServers', () => {
-  it('catalog entries appear in the composed registry', async () => {
-    const { composeLanguageServers } = await import('./serverRegistry')
-    const composed = composeLanguageServers({ appDir: process.cwd() })
-    const ids = composed.map((s) => s.id)
-
-    expect(ids).toContain('gopls')
-    expect(ids).toContain('clangd')
-    expect(ids).toContain('ruff')
-  })
-
-  it('catalog entries sit between builtins and user in compose order', async () => {
-    const { composeLanguageServers } = await import('./serverRegistry')
-    const composed = composeLanguageServers({ appDir: process.cwd() })
-
-    const rustIdx = composed.findIndex((s) => s.id === 'rust-analyzer')
-    const goplsIdx = composed.findIndex((s) => s.id === 'gopls')
-
-    expect(rustIdx).toBeLessThan(goplsIdx)
-  })
-})

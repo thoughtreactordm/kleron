@@ -14,9 +14,6 @@ import { errorMessage } from '@shared/errorStrategy'
  */
 
 export interface ArtifactViewController {
-  session: Ref<PreviewSession | null>
-  /** True from the moment the view is requested until it is torn down. */
-  mounting: Ref<boolean>
   error: Ref<string | null>
   /** Most recent request the egress policy cancelled, for the panel's warning. */
   lastBlocked: Ref<ArtifactBlockedRequest | null>
@@ -212,8 +209,6 @@ export function useArtifactView(options: {
   }
 
   return {
-    session,
-    mounting,
     error,
     lastBlocked,
     ready,

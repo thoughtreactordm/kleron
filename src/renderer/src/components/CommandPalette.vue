@@ -141,7 +141,6 @@
           :placeholder="placeholder"
           :loading="isLoadingFiles || asyncLoading || refreshing"
           :ui="paletteUi"
-          @update:model-value="onSelect"
         >
           <template #empty>
             <div class="flex flex-col items-center justify-center py-6 gap-2 text-muted">
@@ -441,9 +440,7 @@ const placeholder = computed(() => {
     return chatPhase.value === 'agent' ? 'Select model…' : 'Enter prompt…'
   }
   if (currentMode.value === 'wiki') return 'Search wiki docs…'
-  if (currentMode.value === 'kanban') {
-    return paletteStore.cardPick?.placeholder ?? 'Search kanban cards…'
-  }
+  if (currentMode.value === 'kanban') return 'Search kanban cards…'
   if (currentMode.value === 'artifact') return 'Search artifacts…'
   if (currentMode.value === 'terminal') return 'Run in terminal…'
   return currentMode.value === 'command' ? 'Search commands…' : 'Search files…'
@@ -550,6 +547,8 @@ watch(searchTerm, (val) => {
   // Already in a PM mode — its query may legitimately contain any prefix char,
   // so don't re-interpret it. Backspace on an empty box exits the mode instead.
   if (isWikiMode.value || isKanbanMode.value || isArtifactMode.value) return
+  // Same for a shell command (`~/bin/x`) or a chat prompt.
+  if (isTerminalMode.value || isChatMode.value) return
   if (!isCommandMode.value && !isTerminalMode.value && !isChatMode.value && val.startsWith('>')) {
     isCommandMode.value = true
     searchTerm.value = val.replace(/^>\s*/, '')
@@ -702,8 +701,4 @@ watch(
   },
   { immediate: true }
 )
-
-function onSelect(): void {
-  // Items handle their own onSelect; this is a fallback
-}
 </script>

@@ -492,13 +492,6 @@ export class CheckRunner {
     return this.start(req).done
   }
 
-  cancel(dir: string, reason: CheckRunCancelReason = 'user'): boolean {
-    const active = this.active.get(path.resolve(dir))
-    if (!active || active.cancelled) return false
-    this.cancelActive(active, reason)
-    return true
-  }
-
   cancelById(runId: string, reason: CheckRunCancelReason = 'user'): boolean {
     const active = this.activeById(runId)
     if (active) {

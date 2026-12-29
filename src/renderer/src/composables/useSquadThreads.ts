@@ -1,7 +1,7 @@
 // Each Familiar's one ongoing Hub thread: a Hub chat with origin { kind: 'squad', familiar }. Main
 // gives its turns the Familiar. The window owns its messages, so job lines land here as system
 // rows, and a message for a Familiar with a running job steers that job.
-import { computed, ref, watch, type ComputedRef, type Ref } from 'vue'
+import { computed, ref, watch, type Ref } from 'vue'
 import { brandEfforts, clampEffort } from '@shared/agents/chatBounds'
 import {
   HUB_JOB_SPACE,
@@ -148,7 +148,6 @@ export function forwardAddressedQueued(
 
 export interface SquadThreadsApi {
   roster: Ref<SquadRosterEntry[]>
-  threads: ComputedRef<Map<FamiliarId, string>>
   nameOf(familiar: FamiliarId): string
   entry(familiar: FamiliarId): SquadRosterEntry | undefined
   familiarOfThread(convId: string | null): FamiliarId | null
@@ -579,7 +578,6 @@ export function useSquadThreads(): SquadThreadsApi {
 
   return {
     roster,
-    threads,
     nameOf,
     entry,
     familiarOfThread,

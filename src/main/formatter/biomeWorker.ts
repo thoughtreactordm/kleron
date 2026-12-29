@@ -1,15 +1,20 @@
 // Runs the Biome WASM formatter in a worker thread so heavy formatting never blocks the Electron
-// main thread. The embedded comment-stripping regex in BIOME_WORKER_CODE must stay exactly as
-// written.
+// main thread.
 
+import fs from 'fs'
+import path from 'path'
 import { createRequire } from 'module'
+import { stripJsonComments } from '../services/SettingsService'
+import { recordDiagnostic } from '../diagnostics/record'
+import { serializeError } from '@shared/diagnostics'
 
 const nodeRequire = createRequire(__filename)
 
 const { Worker: NodeWorker } = nodeRequire('worker_threads') as typeof import('worker_threads')
 
 let biomeWorker: import('worker_threads').Worker | null = null
-let biomeInitialized = false
+/** The project and config the worker was initialised with (`initKey`). */
+let biomeInitializedKey: string | null = null
 let biomeRequestId = 0
 const biomePending = new Map<
   number,
@@ -21,8 +26,6 @@ const biomePending = new Map<
 
 const BIOME_WORKER_CODE = `
     const { parentPort, workerData } = require('worker_threads');
-    const path = require('path');
-    const fs = require('fs');
 
     let workspace = null;
     let projectKey = null;
@@ -32,6 +35,7 @@ const BIOME_WORKER_CODE = `
         try {
           const wasm = require(workerData.wasmModulePath);
           wasm.main();
+          if (workspace) workspace.free();
           workspace = new wasm.Workspace();
           const result = workspace.openProject({
             path: msg.projectPath || '.',
@@ -47,25 +51,21 @@ const BIOME_WORKER_CODE = `
             workspaceDirectory: msg.projectPath || './'
           });
 
-          const biomeNames = ['biome.json', 'biome.jsonc'];
-          for (const name of biomeNames) {
-            const configPath = path.join(msg.projectPath || '.', name);
+          let rejected;
+          if (msg.config) {
             try {
-              const raw = fs.readFileSync(configPath, 'utf-8');
-              const cleaned = raw.replace(/\\/\\/.*$/gm, '');
-              const config = JSON.parse(cleaned);
               workspace.updateSettings({
                 projectKey,
-                configuration: config,
+                configuration: msg.config,
                 workspaceDirectory: msg.projectPath || './'
               });
-              break;
-            } catch {
-              // this candidate config file is missing or not valid JSON: try the next name
+            } catch (err) {
+              // surfaced: logged by initBiome; the defaults above stay in place
+              rejected = err.message || String(err);
             }
           }
 
-          parentPort.postMessage({ id: msg.id, ok: true });
+          parentPort.postMessage({ id: msg.id, ok: true, error: rejected });
         } catch (err) {
           // surfaced: posted back to the caller as ok:false with the error text
           parentPort.postMessage({ id: msg.id, ok: false, error: err.message || String(err) });
@@ -96,6 +96,17 @@ const BIOME_WORKER_CODE = `
     });
   `
 
+/** Drop the worker and fail whatever waits on it; the next request starts a fresh one. */
+function resetBiomeWorker(error: string): void {
+  for (const p of biomePending.values()) {
+    clearTimeout(p.timer)
+    p.resolve({ ok: false, error })
+  }
+  biomePending.clear()
+  biomeWorker = null
+  biomeInitializedKey = null
+}
+
 function sendToBiomeWorker(
   msg: Record<string, unknown>,
   timeout = 10000
@@ -119,20 +130,14 @@ function sendToBiomeWorker(
       )
       biomeWorker.on('error', (err) => {
         console.error('[biome-worker] Worker error:', err)
-        for (const p of biomePending.values()) {
-          clearTimeout(p.timer)
-          p.resolve({ ok: false, error: `Worker crashed: ${err.message}` })
-        }
-        biomePending.clear()
-        biomeWorker = null
-        biomeInitialized = false
+        resetBiomeWorker(`Worker crashed: ${err.message}`)
       })
     }
 
     const id = ++biomeRequestId
     const timer = setTimeout(() => {
-      biomePending.delete(id)
-      resolve({ ok: false, error: 'Biome format timed out (10s)' })
+      void biomeWorker?.terminate()
+      resetBiomeWorker('Biome format timed out (10s)')
     }, timeout)
     biomePending.set(id, { resolve, timer })
     biomeWorker.postMessage({ ...msg, id })
@@ -149,19 +154,73 @@ const biomeExtMap: Record<string, string> = {
   vue: '.vue'
 }
 
-export function isBiomeInitialized(): boolean {
-  return biomeInitialized
+const BIOME_CONFIG_NAMES = ['biome.json', 'biome.jsonc']
+
+function modifiedAt(filePath: string): number | undefined {
+  try {
+    return fs.statSync(filePath).mtimeMs
+  } catch {
+    // no such file, or one readBiomeConfig reports as unreadable
+    return undefined
+  }
+}
+
+function initKey(projectPath: string): string {
+  const mtimes = BIOME_CONFIG_NAMES.map((name) => modifiedAt(path.join(projectPath, name)))
+  return JSON.stringify([projectPath, ...mtimes])
+}
+
+/** Biome allows a comma before a closing bracket; a comma inside a string stays. */
+function stripTrailingCommas(json: string): string {
+  return json.replace(/"(?:\\.|[^"\\])*"|,(?=\s*[}\]])/g, (match) => (match === ',' ? '' : match))
+}
+
+/** False again once the project changes or its config file is edited. */
+export function isBiomeInitialized(projectPath: string): boolean {
+  return biomeInitializedKey === initKey(projectPath)
+}
+
+/** The project's Biome config, or null when it has none that parses. */
+export function readBiomeConfig(projectPath: string): Record<string, unknown> | null {
+  for (const name of BIOME_CONFIG_NAMES) {
+    const configPath = path.join(projectPath, name)
+    try {
+      return JSON.parse(
+        stripTrailingCommas(stripJsonComments(fs.readFileSync(configPath, 'utf-8')))
+      )
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
+        recordDiagnostic({
+          level: 'warn',
+          tag: 'formatter:config',
+          msg: 'could not read the Biome config',
+          data: { configPath, error: serializeError(err) }
+        })
+      }
+    }
+  }
+  return null
 }
 
 export async function initBiome(
   projectPath: string
 ): Promise<{ ok: boolean; code?: string; error?: string }> {
+  const key = initKey(projectPath)
   const initResult = await sendToBiomeWorker({
     type: 'init',
-    projectPath
+    projectPath,
+    config: readBiomeConfig(projectPath)
   })
   if (initResult.ok) {
-    biomeInitialized = true
+    biomeInitializedKey = key
+  }
+  if (initResult.ok && initResult.error) {
+    recordDiagnostic({
+      level: 'warn',
+      tag: 'formatter:config',
+      msg: 'Biome rejected the project config; using defaults',
+      data: { projectPath, error: initResult.error }
+    })
   }
   return initResult
 }

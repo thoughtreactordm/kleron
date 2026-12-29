@@ -161,7 +161,6 @@ describe('KanbanTicketDriftModal', () => {
 
     expect(api.trackerMarkDriftReviewed).toHaveBeenCalledWith('WS50')
     const inner = wrapper.findComponent(KanbanTicketDriftModal)
-    expect(inner.emitted('reviewed')?.[0]).toEqual(['WS50'])
     expect(inner.emitted('close')).toHaveLength(1)
   })
 

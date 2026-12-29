@@ -4,19 +4,9 @@
  * false` tokens stay out of the editor and carry no stability promise.
  */
 
-import type { RampSteps } from './ramp'
-
 /** What kind of value a token holds, and therefore how it is edited. */
 export type TokenKind =
-  | 'ramp'
-  | 'color'
-  | 'length'
-  | 'duration'
-  | 'easing'
-  | 'fontFamily'
-  | 'fontWeight'
-  | 'fontStyle'
-  | 'number'
+  'ramp' | 'color' | 'length' | 'duration' | 'easing' | 'fontFamily' | 'fontWeight' | 'fontStyle'
 
 /**
  * Editor grouping. Ordered as declared — the editor renders groups in this
@@ -368,7 +358,7 @@ const STRUCTURAL: readonly TokenDescriptor[] = [
  * terminal keep their own `editor.fontFamily` and `terminal.fontFamily` settings, since a code
  * font is a per-tool choice, not a theme's.
  */
-export const FONT_ROLES = [
+const FONT_ROLES = [
   {
     id: 'heading',
     label: 'Headings',
@@ -388,8 +378,6 @@ export const FONT_ROLES = [
     order: 40
   }
 ] as const
-
-export type FontRoleId = (typeof FONT_ROLES)[number]['id']
 
 function fontDescriptors(): TokenDescriptor[] {
   return FONT_ROLES.flatMap((role) => [
@@ -545,9 +533,3 @@ export const FONT_STYLES = [
  * already expanded to their eleven steps.
  */
 export type ResolvedTokens = ReadonlyMap<string, string>
-
-/** What a theme declares. Ramps are specs; everything else is a literal value. */
-export interface ThemeTokenValues {
-  readonly ramps: Readonly<Record<string, RampSteps>>
-  readonly values: Readonly<Record<string, string>>
-}

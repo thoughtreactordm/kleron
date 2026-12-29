@@ -2,7 +2,6 @@ import type { AgentBrand } from '@shared/adapters/types'
 import type { ChatMessagePart, ChatMessageRole } from '@shared/chat'
 
 export type { ChatMessagePart, ChatMessageRole } from '@shared/chat'
-export type { DiffCardFile } from '@shared/diffCard'
 
 /**
  * One item from the agent's task-tracking tools (Claude `TaskCreate` / `TaskUpdate`, verified on

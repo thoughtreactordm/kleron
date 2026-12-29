@@ -70,6 +70,25 @@ describe('useFindInFiles.replace', () => {
     expect(lastReplaceSnapshot.value?.entries.length).toBe(1)
   })
 
+  it('replaceAllMatches replaces the listed matches when the query has a trailing space', async () => {
+    files['/repo/clean.ts'] = 'foo; foo bar\n'
+    findQuery.value = 'foo '
+    replaceText.value = 'baz'
+    findGroups.value = [
+      {
+        key: '/repo/clean.ts',
+        rootId: 'r1',
+        rootPath: '/repo',
+        file: 'clean.ts',
+        absPath: '/repo/clean.ts',
+        matches: []
+      }
+    ]
+
+    expect((await replaceAllMatches())?.totalMatches).toBe(2)
+    expect(files['/repo/clean.ts']).toBe('baz; baz bar\n')
+  })
+
   it('replaceSingleMatch updates dirty buffer without writing to disk', async () => {
     findQuery.value = 'foo'
     const tabId = codeStore.openFile('/repo/dirty.ts', 'const foo = 1\n', 'typescript')
@@ -151,6 +170,27 @@ describe('useFindInFiles.replace', () => {
       matches: []
     }
   }
+
+  it('leaves a file that could not be written out of the undo snapshot', async () => {
+    files['/repo/ok.ts'] = 'const foo = 1\n'
+    files['/repo/readonly.ts'] = 'const foo = 2\n'
+    vi.mocked(window.api.fsWriteFile).mockImplementation(async (path, content) => {
+      if (path === '/repo/readonly.ts') throw new Error('EACCES')
+      files[path] = content
+    })
+    findQuery.value = 'foo'
+    replaceText.value = 'bar'
+    findGroups.value = ['ok.ts', 'readonly.ts'].map(groupFor)
+
+    await replaceAllMatches()
+    expect(lastReplaceSnapshot.value).toMatchObject({ totalMatches: 1, fileCount: 1 })
+
+    const group = groupFor('readonly.ts')
+    const before = lastReplaceSnapshot.value
+    const match = { ...group, line: 1, column: 7, preview: 'const foo = 2', ranges: [] }
+    expect(await replaceSingleMatch(group, match)).toBe(false)
+    expect(lastReplaceSnapshot.value).toBe(before)
+  })
 
   it('undo skips a file deleted since the replace, and restores the rest', async () => {
     files['/repo/kept.ts'] = 'const foo = 1\n'

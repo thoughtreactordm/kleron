@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { checkFidelity, serializeProseBody } from './proseFidelity'
+import { checkFidelity } from './proseFidelity'
 import { splitFrontmatter } from './frontmatter'
+
+const serializeProseBody = (raw: string): string => checkFidelity(raw).serializedBody
 
 const IDENTICAL: Record<string, string> = {
   empty: '',

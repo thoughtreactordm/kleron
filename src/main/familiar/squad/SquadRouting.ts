@@ -392,9 +392,6 @@ export class SquadRouting {
     else if (job.state === 'in-review') {
       this.syncCardGit(job)
       this.toReview(job)
-    } else if (job.state === 'done' && job.landedOn) {
-      this.syncCardGit(job)
-      this.follow(job, DONE_STATUS)
     } else if (job.state === 'done' && from === 'running' && !job.prUrl) {
       this.syncCardGit(job)
       this.toReview(job)

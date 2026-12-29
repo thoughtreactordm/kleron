@@ -8,25 +8,6 @@ export type TtsProviderId = 'system' | 'piper'
 /** Speech-to-text provider id. `openai` reserved for a future cloud provider. */
 export type SttProviderId = 'system' | 'whisper'
 
-export interface TtsCapabilities {
-  /** Works without network. */
-  offline: boolean
-  /** Can enumerate selectable voices. */
-  voices: boolean
-  /** Honors a playback-rate setting. */
-  rateControl: boolean
-  /** Where the provider executes. */
-  runsIn: 'renderer' | 'main'
-}
-
-export interface SttCapabilities {
-  offline: boolean
-  /** Emits partial/interim transcripts (system=yes, whisper=batch-only for now). */
-  streaming: boolean
-  languageSelect: boolean
-  runsIn: 'renderer' | 'main'
-}
-
 export interface SpeechVoice {
   /** Provider-native voice id (e.g. a Piper model filename stem). */
   id: string
@@ -94,7 +75,6 @@ export type SpeechErrorType =
   | 'MODEL_NOT_FOUND'
   | 'WHISPER_NOT_INSTALLED'
   | 'MIC_UNAVAILABLE'
-  | 'UNSUPPORTED_FORMAT'
   | 'SPAWN_FAILED'
   | 'DOWNLOAD_FAILED'
   | 'CHECKSUM_MISMATCH'
@@ -111,7 +91,6 @@ export interface SpeechErrorPayload {
 
 export interface MainTtsProvider {
   readonly id: TtsProviderId
-  capabilities(): TtsCapabilities
   listVoices(): Promise<SpeechVoice[]>
   /** `id` ties the spawned process to an abort handle. */
   synthesize(id: string, opts: SynthesizeOptions): Promise<SynthesizeResult>
@@ -120,7 +99,6 @@ export interface MainTtsProvider {
 
 export interface MainSttProvider {
   readonly id: SttProviderId
-  capabilities(): SttCapabilities
   /**
    * Ensure binary + selected model are present (downloading the model if
    * needed). `onProgress` is a main-process callback the IPC handler wires to

@@ -47,7 +47,7 @@ describe('command palette: chat:stop-turn', () => {
       content: 'palette prompt',
       timestamp: '2026-11-12T00:00:00Z'
     })
-    chat.lastSubmittedPrompt = 'palette prompt'
+    chat.setLastSubmittedPromptFor(chat.currentConversationId, 'palette prompt')
     chat.startAgentMessage(streamTerminal('conv-palette'), 'Claude')
 
     useAgentCommands()

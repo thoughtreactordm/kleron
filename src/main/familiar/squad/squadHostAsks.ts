@@ -361,6 +361,7 @@ export class SquadAskFlow {
           {
             title: ask.title,
             body: ask.body,
+            ...(ask.labels ? { labels: ask.labels } : {}),
             ...(ask.workstream ? { workstream: ask.workstream } : {})
           },
           this.depthFrom(job!)
@@ -436,6 +437,7 @@ export class SquadAskFlow {
         jobId,
         title,
         body: card.body,
+        ...(card.labels ? { labels: card.labels } : {}),
         ...(workstream ? { workstream } : {}),
         from: await this.fromLabel(job)
       }

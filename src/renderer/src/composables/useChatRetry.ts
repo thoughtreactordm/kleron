@@ -149,6 +149,9 @@ export function useChatRetry(opts: ChatRetryOptions): ChatRetry {
             ['turn:end', 'agent:complete', 'agent:error'],
             120_000
           )
+          // Awaited below, but not if the send fails first: its timeout would then reject with
+          // nobody listening.
+          turnDone.catch(() => {})
           const sent = await window.api.claudeStreamSendUser(convId, msg.content, retryImages(msg))
           if (!sent) throw new Error('Session died before replay message could be sent')
           const result = await turnDone

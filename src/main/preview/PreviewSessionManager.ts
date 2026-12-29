@@ -6,7 +6,6 @@ import { randomUUID } from 'crypto'
 import type { BrowserWindow, WebContents, WebContentsView } from 'electron'
 import { getDiagnosticsLog } from '../diagnostics/mainDiagnostics'
 import { settingsService } from '../services/SettingsService'
-import { getShellSpawnConfig } from '../services/shells'
 import { detectSupport as detectSupportFn } from './previewSupportDetection'
 import { CdpDomainRefs } from './cdpDomains'
 import {
@@ -27,8 +26,7 @@ import type {
   PreviewSession,
   ProjectSupport,
   CreatePreviewSessionOptions,
-  PreviewFailure,
-  HmrSignal
+  PreviewFailure
 } from '@shared/preview/preview'
 import { isHttpUrl, PreviewViewHost } from './PreviewViewHost'
 import { PreviewServerLifecycle } from './PreviewServerLifecycle'
@@ -384,19 +382,25 @@ export class PreviewSessionManager extends EventEmitter {
           preserveViewportOverride: false
         })
       } catch (err) {
+        const superseded = record.tabSwitchSeq !== seq
         newTab.state = 'hibernated'
         newTab.view = null
+        // Leaving a tab during its about:blank priming load ends the mount: keep the page to open.
+        if (superseded) newTab.url = targetUrl
         syncRecordFromTabs(record)
         this.emitChanged(record.session)
+        if (superseded) return toBrowserTabSnapshot(newTab)
         throw err
       }
 
       if (record.tabSwitchSeq !== seq) {
-        this.view.disarmTabDebugger(record, newTab)
-        this.view.hideTab(newTab)
-        newTab.state = 'warm'
-        syncRecordFromTabs(record)
-        this.emitChanged(record.session)
+        if (record.activeTabId !== newTab.id) {
+          this.view.disarmTabDebugger(record, newTab)
+          this.view.hideTab(newTab)
+          newTab.state = 'warm'
+          syncRecordFromTabs(record)
+          this.emitChanged(record.session)
+        }
         return toBrowserTabSnapshot(newTab)
       }
 
@@ -522,6 +526,8 @@ export class PreviewSessionManager extends EventEmitter {
       if (outgoing.view && !outgoing.view.webContents.isDestroyed()) {
         await this.view.captureTabScrollY(outgoing)
         if (record.tabSwitchSeq !== seq) return toBrowserTabSnapshot(nextTab)
+        // Closed during the capture: mounting it now would leave a view no tab owns.
+        if (!record.tabs.includes(nextTab)) return toBrowserTabSnapshot(nextTab)
         this.view.snapshotTabMetadata(outgoing)
         this.view.disarmTabDebugger(record, outgoing)
         this.view.hideTab(outgoing)
@@ -547,17 +553,21 @@ export class PreviewSessionManager extends EventEmitter {
       if (record.tabSwitchSeq !== seq) return toBrowserTabSnapshot(nextTab)
       this.emitChanged(record.session)
 
+      const url = nextTab.url || 'about:blank'
       try {
-        await this.view.mountTab(record, nextTab, nextTab.url || 'about:blank', {
+        await this.view.mountTab(record, nextTab, url, {
           activate: true,
           restoreScrollY: nextTab.scrollY,
           preserveViewportOverride: true
         })
       } catch (err) {
+        const superseded = record.tabSwitchSeq !== seq
         nextTab.state = 'hibernated'
         nextTab.view = null
+        if (superseded) nextTab.url = url
         syncRecordFromTabs(record)
         this.emitChanged(record.session)
+        if (superseded) return toBrowserTabSnapshot(nextTab)
         safeRecordDiagnostic(
           'error',
           'browser:tab-restore-failed',
@@ -728,13 +738,6 @@ export class PreviewSessionManager extends EventEmitter {
 
   getRetainedScreenshot(sessionId: string): string | null {
     return this.records.get(sessionId)?.retainedScreenshotDataUri ?? null
-  }
-
-  getByWorktree(worktreeId: string): PreviewSession | null {
-    for (const record of this.records.values()) {
-      if (record.session.worktreeId === worktreeId) return record.session
-    }
-    return null
   }
 
   getLastFailure(sessionId: string): PreviewFailure | null {
@@ -1205,20 +1208,6 @@ export class PreviewSessionManager extends EventEmitter {
     }
   }
 
-  emitHmrSignal(sessionId: string, signal: HmrSignal): void {
-    this.emit('session:hmr-signal', { sessionId, signal })
-  }
-
-  onHmrSignal(sessionId: string, handler: (signal: HmrSignal) => void): () => void {
-    const listener = (payload: { sessionId: string; signal: HmrSignal }): void => {
-      if (payload.sessionId === sessionId) handler(payload.signal)
-    }
-    this.on('session:hmr-signal', listener)
-    return () => {
-      this.removeListener('session:hmr-signal', listener)
-    }
-  }
-
   setBounds(
     sessionId: string,
     bounds: { x: number; y: number; width: number; height: number }
@@ -1267,10 +1256,6 @@ export class PreviewSessionManager extends EventEmitter {
       }))
     })
   }
-}
-
-export function resolveShellForDevServer(): string {
-  return getShellSpawnConfig().shell.path
 }
 
 let _instance: PreviewSessionManager | null = null

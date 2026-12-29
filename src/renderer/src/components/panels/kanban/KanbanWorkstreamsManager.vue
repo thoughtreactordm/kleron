@@ -601,7 +601,12 @@ async function moveWorkstream(tag: string, dir: 'up' | 'down'): Promise<void> {
       })
     } else {
       await window.api.workstreamUpdate(current.tag, { order: neighbor.order })
-      await window.api.workstreamUpdate(neighbor.tag, { order: current.order })
+      try {
+        await window.api.workstreamUpdate(neighbor.tag, { order: current.order })
+      } catch (error) {
+        await window.api.workstreamUpdate(current.tag, { order: current.order })
+        throw error
+      }
     }
     await kanban.loadWorkstreams()
   } catch (error) {

@@ -9,7 +9,6 @@ import type { AcpPermissionMeta } from '../acp/permissions'
 export interface KiroAgentCapabilitiesMeta {
   /** True on V3: replayed `session/load` updates carry `_meta.kiro.replay`. */
   replayMarking?: boolean
-  extensionMethods?: string[]
 }
 
 /**

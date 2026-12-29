@@ -62,6 +62,26 @@ describe('runLoop', () => {
     expect(messages[3]).toMatchObject({ role: 'assistant', content: 'done' })
   })
 
+  it('fails the turn when the provider reports an error mid-stream', async () => {
+    stubFetchSequence([
+      'data: {"choices":[{"delta":{"content":"par"}}]}\n' +
+        'data: {"error":{"message":"Provider disconnected"},"choices":[{"delta":{},"finish_reason":"error"}]}\n'
+    ])
+    const text: string[] = []
+    await expect(
+      runLoop({
+        provider,
+        model: 'm',
+        messages: [{ role: 'user', content: 'hi' }],
+        tools: [],
+        signal: new AbortController().signal,
+        emit: { ...sink, text: (delta) => text.push(delta) },
+        runTool: async () => ({ content: '', isError: false })
+      })
+    ).rejects.toThrow('Provider disconnected')
+    expect(text).toEqual(['par'])
+  })
+
   it('gives calls a provider numbered per response ids no earlier call has', async () => {
     // No ids on the wire (Ollama): each response numbers its calls from call_0.
     const noIdTurn =

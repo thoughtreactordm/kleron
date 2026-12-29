@@ -404,6 +404,17 @@ describe('layout — presets keep their own state', () => {
     expect(layout.poppedOutPanels.size).toBe(0)
   })
 
+  it.each(['media-2', 'artifact-2', 'timer-3f2b'])(
+    'keeps %s docked: a pop-out cannot show it',
+    async (id) => {
+      await layout.setWorkspaceMode('editor')
+      dock.place(id)
+      await layout.popOutPanel(id)
+      expect(dock.ids()).toContain(id)
+      expect(h.api.popoutCreate).not.toHaveBeenCalled()
+    }
+  )
+
   it('keeps Chat and Editor Mode state apart', async () => {
     dock.place('wiki')
     await layout.applyPreset('Orchestration')
@@ -465,6 +476,13 @@ describe('layout — presets keep their own state', () => {
     expect(layout.activePreset).toBe('Minimal')
     await layout.applyPreset('Agentic')
     expect(dock.ids()).toEqual(agentic)
+  })
+
+  it('restores a layout that holds a wellbeing timer', async () => {
+    const saved = snapshotOf(['wiki', 'timer-3f2b-77'])
+    writeSnapshot('chat', saved, A)
+    await layout.hydrate()
+    expect(Object.keys(layout.savedState?.panels ?? {})).toEqual(['wiki', 'timer-3f2b-77'])
   })
 
   it('never stops or starts a session', async () => {

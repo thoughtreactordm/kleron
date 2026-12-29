@@ -4,7 +4,7 @@
  * `@renderer/utils/shiki.ts` so both engines agree on what a file is.
  */
 
-import { StreamLanguage, type LanguageSupport } from '@codemirror/language'
+import { StreamLanguage } from '@codemirror/language'
 import type { Extension } from '@codemirror/state'
 
 export const LANGUAGE_IDS = [
@@ -174,10 +174,6 @@ export function languageIdFromPath(filepath: string): LanguageId {
   return EXTENSION_LANGUAGES[name.slice(dot + 1)] ?? 'plaintext'
 }
 
-export function isLanguageId(id: string): id is LanguageId {
-  return (LANGUAGE_IDS as readonly string[]).includes(id)
-}
-
 /**
  * Filenames whose LSP language id differs from the highlighting id (or has
  * no highlighting id at all). Checked first by `lspLanguageIdFromPath`.
@@ -186,6 +182,24 @@ const LSP_FILENAME_OVERRIDES: Record<string, string> = {
   'go.mod': 'go.mod',
   'go.sum': 'go.sum',
   makefile: 'makefile'
+}
+
+/**
+ * LSP ids for extensions with no grammar here. Keep in sync with `EXTENSION_TO_LANGUAGE` in
+ * `src/main/services/lsp/userServers.ts`.
+ */
+const LSP_EXTENSION_LANGUAGES: Record<string, string> = {
+  ex: 'elixir',
+  exs: 'elixir',
+  erl: 'erlang',
+  hrl: 'erlang',
+  hs: 'haskell',
+  lhs: 'haskell',
+  ml: 'ocaml',
+  mli: 'ocaml',
+  clj: 'clojure',
+  cljs: 'clojure',
+  cljc: 'clojure'
 }
 
 /**
@@ -206,7 +220,7 @@ export function lspLanguageIdFromPath(filepath: string): string {
   if (dot <= 0) return 'plaintext'
 
   const ext = name.slice(dot + 1)
-  return EXTENSION_LANGUAGES[ext] ?? ext
+  return EXTENSION_LANGUAGES[ext] ?? LSP_EXTENSION_LANGUAGES[ext] ?? ext
 }
 
 type Loader = () => Promise<Extension>
@@ -296,9 +310,3 @@ export function loadLanguage(id: LanguageId): Promise<Extension> {
   }
   return pending
 }
-
-export function loadLanguageForPath(filepath: string): Promise<Extension> {
-  return loadLanguage(languageIdFromPath(filepath))
-}
-
-export type { LanguageSupport }

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { RouteHints, Tier } from '../../../../shared/delegate/route'
 import { HUB_JOB_SPACE, type Familiar, type Job } from '../../../../shared/familiar/squad'
 import type { DelegateResolution } from '../../../services/delegate/router/resolveDelegate'
+import { aboutYouSection, jobBrief, withSection } from '../jobBrief'
 import {
   effortForTier,
   routeSquadJobModel,
@@ -144,6 +145,32 @@ describe('taskClassForFamiliar & squadRouteInputs (WS52-4)', () => {
     expect(res.prompt).toContain('Update auth callback to preserve redirect query.')
     expect(res.prompt).not.toContain('Long playbook.')
     expect(res.prompt).not.toContain('Unattended.')
+  })
+
+  it('keeps a card body that has its own headings, and stops at the next brief section', () => {
+    const pip: Familiar = {
+      id: 'pip',
+      name: 'Pip',
+      avatar: { species: 'fox', color: 'amber' },
+      outcome: 'Keeps main green.',
+      on: true,
+      agent: null,
+      triggers: ['agent-todo'],
+      playbook: 'Work carefully.'
+    }
+    const brief = withSection(
+      jobBrief(pip, {
+        kind: 'card',
+        title: 'Dock tabs',
+        body: '## Goal\n\nMake the tabs dock.\n\n## Acceptance\n\nTabs snap to edges.',
+        origin: { by: 'Nora', from: 'a design pass', depth: 1 }
+      }),
+      aboutYouSection('Likes tea.')
+    )
+    const { prompt } = squadRouteInputs(makeJob({ title: 'Dock tabs', brief }), pip)
+    expect(prompt).toBe(
+      'Dock tabs\n\n## Goal\n\nMake the tabs dock.\n\n## Acceptance\n\nTabs snap to edges.'
+    )
   })
 
   it('extracts message body for thread message jobs', () => {

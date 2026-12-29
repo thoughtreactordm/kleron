@@ -14,7 +14,6 @@ import {
   getWorkspace,
   getWorkspaceRoots,
   getWorkspaceSteer,
-  isPmRootAvailable,
   loadWorkspaceFile,
   removeFolder,
   renameFolder,
@@ -356,11 +355,10 @@ describe('openWorkspaceFile — claims across N folders (WS19-9)', () => {
     expect(assertWithinWorkspace(path.join(a, 'x.ts'))).toBe(path.join(a, 'x.ts'))
   })
 
-  it('reports isPmRootAvailable false when the PM root itself is claimed', () => {
+  it('drops a claimed PM root from the workspace roots', () => {
     setup()
     write('a')
     openWorkspaceFile(file, (p) => path.resolve(p) !== path.resolve(a))
-    expect(isPmRootAvailable()).toBe(false)
     // b is available and PM root a is disabled.
     expect(getWorkspaceRoots()).toEqual([b])
   })
@@ -371,7 +369,6 @@ describe('openWorkspaceFile — claims across N folders (WS19-9)', () => {
     const result = openWorkspaceFile(file)
     expect(result.ok).toBe(true)
     expect(result.unavailable).toEqual([])
-    expect(isPmRootAvailable()).toBe(true)
     expect(getWorkspaceRoots()).toEqual([a, b])
   })
 })

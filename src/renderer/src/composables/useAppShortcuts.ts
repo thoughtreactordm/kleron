@@ -19,6 +19,7 @@ import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { useCodeStore } from '@renderer/stores/code'
 import { useWidgetStore } from '@renderer/stores/widgets'
 import { useChecksStore } from '@renderer/stores/checks'
+import { useCommandPaletteStore } from '@renderer/stores/commandPalette'
 import {
   isModifierOnlyEvent,
   isTextInputTarget,
@@ -36,7 +37,7 @@ import { useSpeechToText } from './useSpeechToText'
 import { useChatSend } from './useChatSend'
 import { useChatSpinOff } from './useChatSpinOff'
 import { resolvedColorMode } from './useThemeSync'
-import { openSettingsAt } from './openSettingsAt'
+import { openSettingsAt, toggleSettings } from './openSettingsAt'
 import { resolvePreviewRoot } from './usePreviewRoot'
 import { useSpacesStrip } from './useSpacesStrip'
 import { openFindInFiles, revealActiveInExplorer, runExplorerCommand } from './useExplorerState'
@@ -199,6 +200,7 @@ export function useAppShortcuts(): AppShortcuts {
   const chatSpinOff = useChatSpinOff()
   const codeStore = useCodeStore()
   const spacesStrip = useSpacesStrip()
+  const palette = useCommandPaletteStore()
   const speech = useSpeech()
   const dictation = useSpeechToText()
   const toast = useToast()
@@ -573,6 +575,16 @@ export function useAppShortcuts(): AppShortcuts {
     }
     if (action === 'explorer.findInFiles') {
       openFindInFiles()
+      return true
+    }
+    // The palette and Settings take single keys through their own listeners.
+    const paletteMode = COMMAND_PALETTE_MODES.find(([a]) => a === action)
+    if (paletteMode) {
+      palette.open(paletteMode[1])
+      return true
+    }
+    if (action === 'settings.toggle') {
+      toggleSettings()
       return true
     }
     if (COMMAND_FALLBACK_SHORTCUT_ACTIONS.includes(action)) {

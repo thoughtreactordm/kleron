@@ -408,7 +408,6 @@
 <script setup lang="ts">
 import IconButton from '@renderer/components/shared/IconButton.vue'
 import type {
-  BrowserAnnotateMode,
   BrowserAnnotationFrame,
   BrowserAnnotationItem,
   BrowserAnnotationMicroRecordingItem,
@@ -424,7 +423,6 @@ import {
 const props = withDefaults(
   defineProps<{
     items: readonly BrowserAnnotationItem[]
-    annotateMode: BrowserAnnotateMode
     targetItemId: string | null
     activeItemId: string | null
     activeTabId?: string | null

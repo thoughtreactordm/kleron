@@ -274,8 +274,6 @@
           @toggle-collapse="toggleGroupCollapse(entry.group.key)"
           @assign-over="onGroupAssignOver"
           @edit="emit('edit', $event)"
-          @pin-to-chat="emit('pin-to-chat', $event)"
-          @delete="emit('delete', $event)"
         />
         <div
           v-show="dropIndex === columnCards.length"
@@ -312,8 +310,6 @@
             :card-properties="cardProperties"
             :hide-workstream="singleWorkstreamScoped"
             @edit="emit('edit', $event)"
-            @pin-to-chat="emit('pin-to-chat', $event)"
-            @delete="emit('delete', $event)"
           />
         </div>
         <div
@@ -370,8 +366,6 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   edit: [card: KanbanCardType]
-  'pin-to-chat': [card: KanbanCardType]
-  delete: [card: KanbanCardType]
   create: [status: string, title: string, workstream?: string]
   hide: [columnId: string]
   'toggle-collapse': [columnId: string]

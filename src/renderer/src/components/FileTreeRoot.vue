@@ -215,6 +215,7 @@ import { isMac, isPrimaryModifier } from '@shared/platform'
 import { matchesNuxtShortcut } from '@renderer/utils/shortcutMatch'
 import { fileIcon, directoryIcon } from '@renderer/utils/fileIcon'
 import { notifyError } from '@renderer/utils/notifyError'
+import { openFileExternally } from '@renderer/utils/openFileExternally'
 import { pathContextCard } from '@renderer/utils/pathContextCard'
 import { useWorkspaceStore } from '@renderer/stores/workspace'
 import { useGitStore } from '@renderer/stores/git'
@@ -878,11 +879,7 @@ async function duplicate(item: FileNavItem): Promise<void> {
 
 async function openExternal(item: FileNavItem): Promise<void> {
   if (!item.path) return
-  try {
-    await window.api.editorOpenExternal(item.path)
-  } catch (err) {
-    notifyError({ title: `Couldn't open ${item.label} externally`, error: err })
-  }
+  await openFileExternally(item.path, `Couldn't open ${item.label} externally`)
 }
 
 function pathCards(paths: string[]): ContextCard[] {

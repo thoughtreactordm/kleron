@@ -12,9 +12,12 @@ export function stripDiffHeaders(patch: string): string {
 export function reconstructFromPatch(patch: string): { original: string; modified: string } {
   const original: string[] = []
   const modified: string[] = []
+  let inHunk = false
   for (const line of patch.split('\n')) {
-    if (line.startsWith('+++') || line.startsWith('---') || line.startsWith('@@')) continue
-    if (line.startsWith('+')) modified.push(line.slice(1))
+    if (line.startsWith('@@')) inHunk = true
+    else if (line.startsWith('diff --git ')) inHunk = false
+    else if (!inHunk) continue
+    else if (line.startsWith('+')) modified.push(line.slice(1))
     else if (line.startsWith('-')) original.push(line.slice(1))
     else if (line.startsWith(' ')) {
       const body = line.slice(1)

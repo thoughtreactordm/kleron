@@ -77,6 +77,24 @@ describe('agentRuns store — persistence (C2)', () => {
     expect(runs.historyGroups.map((g) => g.conversationId)).toContain('conv-hist')
   })
 
+  it('keeps the busy clock of a turn that is running when its space opens', async () => {
+    const chat = useChatStore()
+    const convId = await chat.ensureConversation('dispatched')
+    const term = streamTerminal(convId)
+    const runs = useAgentRunsStore()
+    runs.init()
+    mock.emitParserEvent(streamEvent('turn:start', term, { timestamp: 1_000 }))
+    const { model } = runs.byConversationId(convId)!
+    ;(mock.api.chatListAgentRuns as ReturnType<typeof vi.fn>).mockResolvedValue([
+      persistedRun({ conversationId: convId, model, status: 'running' })
+    ])
+
+    await runs.loadPersisted()
+    mock.emitParserEvent(streamEvent('turn:end', term, { timestamp: 5_000 }))
+
+    expect(runs.byConversationId(convId)!.busyMs).toBe(4_000)
+  })
+
   it('flags a chat whose run was saved as running, unless its session is still there', async () => {
     ;(mock.api.chatListAgentRuns as ReturnType<typeof vi.fn>).mockResolvedValue([
       persistedRun({ conversationId: 'conv-lost', status: 'running' }),

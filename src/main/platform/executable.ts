@@ -10,8 +10,6 @@ export interface ResolveExecutableOptions {
   pathEnv?: string
   /** Custom PATHEXT environment string override (Windows only) */
   pathExt?: string
-  /** If true, resolves symlinks via fs.realpathSync (e.g. bundle root discovery) */
-  realpath?: boolean
   noCache?: boolean
 }
 
@@ -75,16 +73,6 @@ export function isExecutableFile(filePath: string): boolean {
   }
 }
 
-function applyRealpath(filePath: string | null, realpath?: boolean): string | null {
-  if (!filePath || !realpath) return filePath
-  try {
-    return fs.realpathSync(filePath)
-  } catch {
-    // dangling link or unreadable path: keep the unresolved path
-    return filePath
-  }
-}
-
 function buildCacheKey(
   platform: string,
   command: string,
@@ -98,8 +86,7 @@ function buildCacheKey(
   // environment. Install or removal under an unchanged PATH needs clearExecutableCache().
   const pEnv = options?.pathEnv ?? process.env.PATH ?? ''
   const pExt = options?.pathExt ?? process.env.PATHEXT ?? ''
-  const real = options?.realpath ? '1' : '0'
-  return `${platform}:${command}:${extra}:${pEnv}:${pExt}:${real}`
+  return `${platform}:${command}:${extra}:${pEnv}:${pExt}`
 }
 
 /**
@@ -131,7 +118,7 @@ export function resolveWindowsExecutable(
   const hasPathExt = (file: string): boolean => pathExts.includes(path.extname(file).toLowerCase())
 
   const resolveAndCache = (result: string | null): string | null => {
-    const finalResult = applyRealpath(result ? path.normalize(result) : null, options?.realpath)
+    const finalResult = result ? path.normalize(result) : null
     if (cacheKey) {
       _executableCache.set(cacheKey, finalResult)
     }
@@ -222,7 +209,7 @@ export function resolvePosixExecutable(
   }
 
   const resolveAndCache = (result: string | null): string | null => {
-    const finalResult = applyRealpath(result ? path.normalize(result) : null, options?.realpath)
+    const finalResult = result ? path.normalize(result) : null
     if (cacheKey) {
       _executableCache.set(cacheKey, finalResult)
     }
@@ -269,17 +256,6 @@ export function resolveExecutable(
     return resolveWindowsExecutable(command, options)
   }
   return resolvePosixExecutable(command, options)
-}
-
-/**
- * Resolves an executable and canonicalizes its real filesystem path (following symlinks).
- * Useful for locating bundled resources relative to application roots.
- */
-export function resolveRealExecutable(
-  command: string,
-  options?: Omit<ResolveExecutableOptions, 'realpath'>
-): string | null {
-  return resolveExecutable(command, { ...options, realpath: true })
 }
 
 export interface SpawnTarget {

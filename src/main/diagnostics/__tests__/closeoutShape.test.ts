@@ -85,12 +85,11 @@ describe('C7 sink safety valve', () => {
   it('drops debug/info beyond the bucket but always passes warn/error', () => {
     const log = new DiagnosticsLog({ filePath: path.join(dir, 'd.jsonl'), enabled: false })
     for (let i = 0; i < 520; i++) log.record({ src: 'main', level: 'info', tag: 't', msg: `m${i}` })
-    expect(log.sinkDropped).toBeGreaterThan(0)
-    const dropped = log.sinkDropped
+    expect(log.dump().sinkDropped).toBeGreaterThan(0)
+    const dropped = log.dump().sinkDropped
     log.record({ src: 'main', level: 'warn', tag: 't', msg: 'kept' })
     expect(log.dump().entries.at(-1)).toMatchObject({ level: 'warn', msg: 'kept' })
-    expect(log.sinkDropped).toBe(dropped)
-    expect(log.dump().sinkDropped).toBe(log.sinkDropped)
+    expect(log.dump().sinkDropped).toBe(dropped)
   })
 })
 
@@ -179,8 +178,7 @@ describe('C2/C5 IPC recorder enrichment + flush', () => {
     const { createIpcFailureRecorder } = await import('../mainDiagnostics')
     const records: Array<{ data?: Record<string, unknown> }> = []
     const fake = { record: (r: { data?: Record<string, unknown> }) => records.push(r) }
-    let now = 1000
-    const rec = createIpcFailureRecorder(fake as never, () => now)
+    const rec = createIpcFailureRecorder(fake as never, () => 1000)
     rec.failed('ch:x', [1], new Error('bad'), { wc: 7, syncMs: 12.34 })
     rec.failed('ch:x', [1], new Error('bad'), { wc: 7, syncMs: 12.34 })
     expect(records).toHaveLength(1)
@@ -188,6 +186,5 @@ describe('C2/C5 IPC recorder enrichment + flush', () => {
     rec.flush()
     expect(records).toHaveLength(2)
     expect(records[1].data).toMatchObject({ repeats: 1 })
-    now += 1
   })
 })

@@ -61,27 +61,19 @@ describe('createProjectIgnore', () => {
 
   it('honours the project .gitignore, including negations', () => {
     write('.gitignore', 'generated/\n*.log\n!keep.log\n')
-    const { ignores, sources } = createProjectIgnore(root)
+    const { ignores } = createProjectIgnore(root)
 
     expect(ignores(abs('generated'))).toBe(true)
     expect(ignores(abs('generated/schema.ts'))).toBe(true)
     expect(ignores(abs('debug.log'))).toBe(true)
     expect(ignores(abs('keep.log'))).toBe(false)
-    expect(sources).toContain('.gitignore')
   })
 
   it('honours .git/info/exclude', () => {
     write('.git/info/exclude', 'scratch/\n')
-    const { ignores, sources } = createProjectIgnore(root)
+    const { ignores } = createProjectIgnore(root)
 
     expect(ignores(abs('scratch/notes.md'))).toBe(true)
-    expect(sources).toContain('.git/info/exclude')
-  })
-
-  it('reports only the rule sets it actually loaded', () => {
-    expect(createProjectIgnore(root).sources).toEqual(['built-in'])
-    write('.gitignore', 'x\n')
-    expect(createProjectIgnore(root).sources).toEqual(['built-in', '.gitignore'])
   })
 
   it('accepts the forward-slash paths chokidar hands it on Windows', () => {

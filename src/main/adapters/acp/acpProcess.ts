@@ -49,8 +49,8 @@ export interface AcpSpawnOptions {
   secrets?: string[]
   /** Extra install directories to resolve the command through (see `wellKnownExecutableDirs`). */
   extraDirs?: string[]
-  /** Optional containment metadata (role, sessionKey, gated) for Linux memory scopes. */
-  containment?: Pick<AgentContainmentRequest, 'role' | 'sessionKey' | 'gated'>
+  /** Optional containment metadata (role, gated) for Linux memory scopes. */
+  containment?: Pick<AgentContainmentRequest, 'role' | 'gated'>
   onStderrLine: (line: string) => void
 }
 
@@ -90,9 +90,6 @@ export function spawnAcpProcess(opts: AcpSpawnOptions): AcpProcess {
   )
   const wrapped = wrapAgentSpawn(target, {
     role: opts.containment?.role ?? `acp-${opts.command}`,
-    ...(opts.containment?.sessionKey !== undefined && {
-      sessionKey: opts.containment.sessionKey
-    }),
     ...(opts.containment?.gated !== undefined && { gated: opts.containment.gated })
   })
   const proc = spawn(wrapped.command, wrapped.args, {
@@ -113,18 +110,20 @@ export function spawnAcpProcess(opts: AcpSpawnOptions): AcpProcess {
 
   const tail: string[] = []
   let partial = ''
+  const keepLine = (raw: string): void => {
+    const line = redact(raw.trimEnd())
+    if (!line) return
+    tail.push(line)
+    if (tail.length > STDERR_TAIL_LINES) tail.shift()
+    opts.onStderrLine(line)
+  }
   proc.stderr?.setEncoding('utf8')
   proc.stderr?.on('data', (chunk: string) => {
     const lines = (partial + chunk).split('\n')
     partial = lines.pop() ?? ''
-    for (const raw of lines) {
-      const line = redact(raw.trimEnd())
-      if (!line) continue
-      tail.push(line)
-      if (tail.length > STDERR_TAIL_LINES) tail.shift()
-      opts.onStderrLine(line)
-    }
+    for (const raw of lines) keepLine(raw)
   })
+  proc.stderr?.on('end', () => keepLine(partial))
 
   let terminating: Promise<AcpExit> | null = null
   const exited = new Promise<AcpExit>((resolve) => {

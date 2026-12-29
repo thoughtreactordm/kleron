@@ -428,6 +428,7 @@ export type SquadAsk =
       jobId: string
       title: string
       body: string
+      labels?: string[]
       workstream?: string
       from: string
     }
@@ -455,7 +456,6 @@ export type SquadAsk =
 
 /** The asks a job hands back with `kleron_squad_ask`. */
 export const SQUAD_JOB_ASK_KINDS = ['post', 'delete', 'spend', 'stuck'] as const
-export type SquadJobAskKind = (typeof SQUAD_JOB_ASK_KINDS)[number]
 
 /** Where a `post` ask's draft goes, as the tool describes it. */
 export const SQUAD_POST_TARGETS =
@@ -725,6 +725,8 @@ export const FAMILIAR_IPC = {
   connectorUnpair: 'familiar:connectorUnpair',
   /** invoke() → void: post a test message with no-op Approve and Deny; throws why it can't. */
   connectorTest: 'familiar:connectorTest',
+  /** invoke() → void: drop the last failure and connect again. */
+  connectorRetry: 'familiar:connectorRetry',
   /** main → renderer push of one FamiliarChange. */
   changed: 'familiar:changed'
 } as const

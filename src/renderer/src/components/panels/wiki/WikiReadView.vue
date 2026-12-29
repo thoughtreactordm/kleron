@@ -50,6 +50,7 @@ import { WIKI_DIR } from '@shared/wiki'
 import type { WikilinkClickMeta, WikilinkResolver } from '@renderer/utils/markdownWikilink'
 import { useWikiPanel } from '@renderer/composables/useWikiPanel'
 import { parseFrontmatter, type FrontmatterEntry } from '@renderer/utils/frontmatter'
+import { notifyError } from '@renderer/utils/notifyError'
 import { getWikiScroll, saveWikiScroll } from '@renderer/utils/wikiScrollMemory'
 import MarkdownViewer from '@renderer/components/shared/markdown/MarkdownViewer.vue'
 import DocToc from '../_shared/DocToc.vue'
@@ -211,7 +212,8 @@ async function onWikilinkClick(target: string, meta: WikilinkClickMeta): Promise
   let result
   try {
     result = await window.api.wikiResolveLink(target)
-  } catch {
+  } catch (error) {
+    notifyError({ title: `Couldn't open "${target}"`, error })
     return
   }
 
@@ -230,8 +232,8 @@ async function onWikilinkClick(target: string, meta: WikilinkClickMeta): Promise
       /* keep derived path */
     }
     fire(path, created.title, meta)
-  } catch {
-    /* creation failed — leave the user in place */
+  } catch (error) {
+    notifyError({ title: `Couldn't create "${target}"`, error })
   }
 }
 

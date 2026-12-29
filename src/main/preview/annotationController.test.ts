@@ -140,6 +140,20 @@ describe('BrowserAnnotationController', () => {
     expect(h.sink.onModeChanged).toHaveBeenLastCalledWith({ sessionId: 's1', mode: 'off' })
   })
 
+  it('can turn text mode back on after a switch to dom mode failed', async () => {
+    const h = createHarness()
+    await h.controller.setMode('s1', 'text')
+    vi.mocked(h.picker.enterPicker).mockRejectedValueOnce(new Error('inspect mode failed'))
+    await expect(h.controller.setMode('s1', 'dom')).rejects.toThrow('inspect mode failed')
+    expect(h.controller.getMode('s1')).toBe('off')
+
+    h.sendCommand.mockClear()
+    await h.controller.setMode('s1', 'text')
+    expect(h.sendCommand).toHaveBeenCalledWith('s1', 'Runtime.addBinding', {
+      name: '__kleronAnnotationEmit'
+    })
+  })
+
   it('forwards theme RGB to picker, pushes theme with syncPins, and renders hover pill only in dom mode', async () => {
     const h = createHarness()
 
@@ -265,35 +279,8 @@ describe('BrowserAnnotationController', () => {
     expect(h.sink.onTextCaptured).not.toHaveBeenCalled()
   })
 
-  it('syncs pins, scrolls to targets, and captures current selection', async () => {
+  it('syncs pins and scrolls to targets', async () => {
     const h = createHarness()
-    h.sendCommand.mockImplementation(
-      async (_sid: string, method: string, params?: { expression?: string }) => {
-        if (method === 'Runtime.evaluate' && params?.expression?.includes('captureSelection')) {
-          return {
-            result: {
-              value: {
-                quote: 'Manual quote',
-                selector: 'h1',
-                rawSource: '1:/repo/src/Title.vue:3:1:Title',
-                pageUrl: 'http://localhost:5173/'
-              }
-            }
-          }
-        }
-        return { result: { value: true } }
-      }
-    )
-
-    const captured = await h.controller.captureCurrentTextSelection('s1')
-    expect(captured?.quote).toBe('Manual quote')
-    expect(captured?.sourceBinding).toEqual({
-      file: 'src/Title.vue',
-      line: 3,
-      column: 1,
-      componentName: 'Title'
-    })
-
     await h.controller.syncPins('s1', [
       {
         itemId: 'i1',
@@ -337,5 +324,21 @@ describe('BrowserAnnotationController', () => {
     expect(h.controller.getMode('s1')).toBe('off')
     expect(h.sink.onModeChanged).toHaveBeenLastCalledWith({ sessionId: 's1', mode: 'off' })
     warnSpy.mockRestore()
+  })
+
+  it('tells the page to stop annotating when it navigates', async () => {
+    const h = createHarness()
+    const evaluated = (): string[] =>
+      h.sendCommand.mock.calls
+        .filter(([, method]) => method === 'Runtime.evaluate')
+        .map(([, , params]) => (params as { expression: string }).expression)
+
+    await h.controller.setMode('s1', 'text')
+    h.controller.handleNavigated('s1')
+    expect(evaluated().at(-1)).toContain('setTextMode(false)')
+
+    await h.controller.setMode('s1', 'dom')
+    h.controller.handleNavigated('s1')
+    expect(evaluated().at(-1)).toContain('setHover(null)')
   })
 })

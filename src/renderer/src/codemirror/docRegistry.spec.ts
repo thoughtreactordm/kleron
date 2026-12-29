@@ -1,16 +1,7 @@
 import { Text } from '@codemirror/state'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { normalizePath } from '@renderer/utils/samePath'
-import {
-  _resetDocRegistry,
-  acquireDoc,
-  getDocForPath,
-  hasDocForPath,
-  pathForDoc,
-  registeredPaths,
-  releaseDoc,
-  syncDoc
-} from './docRegistry'
+import { _resetDocRegistry, acquireDoc, hasDocForPath, releaseDoc, syncDoc } from './docRegistry'
 import { languageIdFromPath, lspLanguageIdFromPath } from './languages'
 
 beforeEach(() => {
@@ -72,12 +63,12 @@ describe('acquire / release refcounting', () => {
     const again = acquireDoc('c:/src/a.ts', 'y')
 
     expect(again.refCount).toBe(2)
-    expect(registeredPaths()).toEqual(['c:/src/a.ts'])
+    expect(again.path).toBe('c:/src/a.ts')
   })
 
   it('is a no-op when releasing a path that was never acquired', () => {
     expect(() => releaseDoc('/nope.ts')).not.toThrow()
-    expect(registeredPaths()).toEqual([])
+    expect(hasDocForPath('/nope.ts')).toBe(false)
   })
 
   it('does not go negative when over-released', () => {
@@ -97,37 +88,7 @@ describe('acquire / release refcounting', () => {
   })
 })
 
-describe('lookup', () => {
-  it('returns null for an unopened path', () => {
-    expect(getDocForPath('/src/missing.ts')).toBeNull()
-  })
-
-  it('resolves a document back to its file', () => {
-    const entry = acquireDoc('/src/a.ts', 'x')
-
-    expect(pathForDoc(entry.doc)).toBe('/src/a.ts')
-  })
-
-  it('resolves a synced document back to its file', () => {
-    acquireDoc('/src/a.ts', 'x')
-    const edited = Text.of(['x2'])
-    syncDoc('/src/a.ts', edited)
-
-    expect(pathForDoc(edited)).toBe('/src/a.ts')
-    expect(getDocForPath('/src/a.ts')?.doc).toBe(edited)
-  })
-
-  it('does not resolve a stale document once the file is closed', () => {
-    const entry = acquireDoc('/src/a.ts', 'x')
-    releaseDoc('/src/a.ts')
-
-    expect(pathForDoc(entry.doc)).toBeNull()
-  })
-
-  it('returns null for a document it never registered', () => {
-    expect(pathForDoc(Text.of(['orphan']))).toBeNull()
-  })
-
+describe('syncDoc', () => {
   it('ignores a sync for an unregistered path', () => {
     expect(() => syncDoc('/src/gone.ts', Text.of(['x']))).not.toThrow()
     expect(hasDocForPath('/src/gone.ts')).toBe(false)
@@ -237,6 +198,25 @@ describe('lspLanguageIdFromPath', () => {
     expect(lspLanguageIdFromPath('/a/b.nim')).toBe('nim')
     expect(lspLanguageIdFromPath('/a/b.zig')).toBe('zig')
     expect(lspLanguageIdFromPath('/a/b.haskell')).toBe('haskell')
+  })
+
+  // Main's half of this contract is in `userServers.spec.ts`.
+  it('gives the id a user server declared by extension is matched on', () => {
+    expect(
+      ['hs', 'ex', 'erl', 'ml', 'clj', 'less', 'gd', 'ps1', 'pl'].map((ext) =>
+        lspLanguageIdFromPath(`/a/b.${ext}`)
+      )
+    ).toEqual([
+      'haskell',
+      'elixir',
+      'erlang',
+      'ocaml',
+      'clojure',
+      'css',
+      'gdscript',
+      'powershell',
+      'perl'
+    ])
   })
 
   it('returns proper LSP ids for special filenames', () => {

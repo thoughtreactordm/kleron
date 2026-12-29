@@ -38,20 +38,14 @@ export const useAppStore = defineStore('app', () => {
   const openSpaces = shallowReactive(new Map<SpaceId, OpenSpace>())
   const liveSpaceIds = computed(() => [...openSpaces.keys()])
   /**
-   * Live spaces a relaunch brought back that haven't been shown yet. Their stores open on first
-   * show, since a space opens as the shown one.
+   * Live spaces whose stores haven't opened yet: a relaunch brought them back, or a newer switch
+   * overtook their open. They open on the next show, since a space opens as the shown one.
    */
   const unopened = new Set<SpaceId>()
   /** The spaces `restoreLiveSpaces` brought back at boot, for the Hub chat's greeting. */
   const restoredSpaceIds = ref<SpaceId[]>([])
 
-  const isFileExplorerOpen = ref(false)
   const isTerminalPanelOpen = ref(false)
-  const isAgentsPanelOpen = ref(false)
-  const terminalFullscreen = ref(false)
-  const terminalPanelHeight = ref(280)
-  const fileExplorerWidth = ref(260)
-  const agentsPanelWidth = ref(320)
 
   // The open project is the PM root. When it moves to another folder of the workspace, follow it,
   // or everything reading `currentProject.path` (chat and terminal cwd, slash commands, window
@@ -131,14 +125,13 @@ export const useAppStore = defineStore('app', () => {
           // main is re-synced above and no leave/show transition is needed.
           return { status: 'shown', prev, project: project() }
         }
+        // Past this point a newer switch waits: `prev` is already frozen and cleared, and only a
+        // finished transition lets it be shown again.
         if (prev) await lifecycle.emitLeave(prev)
-        if (seq !== presentSeq) return { status: 'superseded' }
         await useWorkspaceStore().refresh(id)
-        if (seq !== presentSeq) return { status: 'superseded' }
         const shown = project()
         slots.for(id).project = shown
         shownSpaceId.value = id
-        isFileExplorerOpen.value = true
         await lifecycle.emitShow(id, prev)
         if (seq === presentSeq) {
           await window.api.storeSet('activeProject', shown?.path ?? null)
@@ -204,7 +197,10 @@ export const useAppStore = defineStore('app', () => {
   async function adopt(id: SpaceId, open: OpenSpace, project: () => Project | null): Promise<void> {
     openSpaces.set(id, open)
     const result = await present(id, project)
-    if (result.status === 'superseded') return
+    if (result.status === 'superseded') {
+      unopened.add(id)
+      return
+    }
     // Only a space closed in main between its open and its show lands here.
     if (result.status === 'unknown') {
       openSpaces.delete(id)
@@ -389,9 +385,7 @@ export const useAppStore = defineStore('app', () => {
       shownSpaceId.value = null
       await useWorkspaceStore().refresh()
       await window.api.storeSet('activeProject', null)
-      isFileExplorerOpen.value = false
       isTerminalPanelOpen.value = false
-      terminalFullscreen.value = false
       await lifecycle.emitShow(null, id)
     }
     await lifecycle.emitClose(id)
@@ -424,35 +418,8 @@ export const useAppStore = defineStore('app', () => {
     }
   }
 
-  function toggleFileExplorer(): void {
-    isFileExplorerOpen.value = !isFileExplorerOpen.value
-  }
-
   function toggleTerminalPanel(): void {
-    if (isTerminalPanelOpen.value) {
-      terminalFullscreen.value = false
-    }
     isTerminalPanelOpen.value = !isTerminalPanelOpen.value
-  }
-
-  function toggleAgentsPanel(): void {
-    isAgentsPanelOpen.value = !isAgentsPanelOpen.value
-  }
-
-  function toggleTerminalFullscreen(): void {
-    terminalFullscreen.value = !terminalFullscreen.value
-  }
-
-  function setTerminalPanelHeight(height: number, maxHeight = 500): void {
-    terminalPanelHeight.value = Math.max(120, Math.min(maxHeight, height))
-  }
-
-  function setFileExplorerWidth(width: number): void {
-    fileExplorerWidth.value = Math.max(180, Math.min(480, width))
-  }
-
-  function setAgentsPanelWidth(width: number): void {
-    agentsPanelWidth.value = Math.max(200, Math.min(600, width))
   }
 
   return {
@@ -467,22 +434,10 @@ export const useAppStore = defineStore('app', () => {
     adoptHidden,
     closeSpace,
     suspendSpace,
-    isFileExplorerOpen,
     isTerminalPanelOpen,
-    isAgentsPanelOpen,
-    terminalFullscreen,
-    terminalPanelHeight,
-    fileExplorerWidth,
-    agentsPanelWidth,
     openProject,
     openWorkspaceFile,
     closeProject,
-    toggleFileExplorer,
-    toggleTerminalPanel,
-    toggleAgentsPanel,
-    toggleTerminalFullscreen,
-    setTerminalPanelHeight,
-    setFileExplorerWidth,
-    setAgentsPanelWidth
+    toggleTerminalPanel
   }
 })

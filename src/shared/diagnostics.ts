@@ -16,8 +16,6 @@ export const DIAG_CHANNELS = {
   CAPTURE_BUG_REPORT: 'diag:captureBugReport'
 } as const
 
-export type DiagChannel = (typeof DIAG_CHANNELS)[keyof typeof DIAG_CHANNELS]
-
 export type DiagLevel = 'debug' | 'info' | 'warn' | 'error'
 
 /**
@@ -144,16 +142,6 @@ function serializeErrorDepth(err: unknown, depth: number): SerializedError {
 
 export function serializeError(err: unknown): SerializedError {
   return serializeErrorDepth(err, 0)
-}
-
-export function truncateWithFlag(
-  value: unknown,
-  max: number
-): { text: string; truncated: boolean } {
-  const text = safeString(value)
-  return text.length > max
-    ? { text: text.slice(0, max), truncated: true }
-    : { text, truncated: false }
 }
 
 export function truncateText(value: unknown, max: number = DIAG_MAX_MSG_CHARS): string {

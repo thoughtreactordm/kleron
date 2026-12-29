@@ -38,7 +38,7 @@
           :title="displaySummaryTitle"
           :role="opensFile ? 'button' : undefined"
           :tabindex="opensFile ? 0 : undefined"
-          @click.stop="toolUse.filePath && openFile(toolUse.filePath)"
+          @click="onSummaryClick"
           @keydown.enter.stop.prevent="opensFile && openFile(toolUse.filePath!)"
           @keydown.space.stop.prevent="opensFile && openFile(toolUse.filePath!)"
         >
@@ -273,7 +273,7 @@ import IconButton from '@renderer/components/shared/IconButton.vue'
 import { computed, ref, watch, nextTick } from 'vue'
 import type { ChatMessagePart } from '../../types'
 import { useFileOpen } from '@renderer/composables/useFileOpen'
-import { useChatFileRoots } from '@renderer/composables/chatFileRoots'
+import { chatFileRoots } from '@renderer/composables/chatFileRoots'
 import { useWikiPanel } from '@renderer/composables/useWikiPanel'
 import { useWikiIndex } from '@renderer/composables/useWikiIndex'
 import { useKanbanSidePanel } from '@renderer/composables/useKanbanSidePanel'
@@ -319,7 +319,6 @@ const props = defineProps<{
 }>()
 
 const { openChatFile } = useFileOpen()
-const fileRoots = useChatFileRoots()
 const wikiPanel = useWikiPanel()
 const wikiIndex = useWikiIndex()
 const kanbanSidePanel = useKanbanSidePanel()
@@ -521,6 +520,10 @@ watch(
       expanded.value = false
       return
     }
+    if (userManualState.value === 'collapsed') {
+      expanded.value = false
+      return
+    }
     if (keepExpanded || mode === 'always') {
       expanded.value = true
       return
@@ -529,7 +532,7 @@ watch(
       expanded.value = true
       return
     }
-    if (userManualState.value === 'collapsed' || mode === 'never') {
+    if (mode === 'never') {
       expanded.value = false
       return
     }
@@ -576,7 +579,13 @@ const hasTrailing = computed(
 )
 
 function openFile(filePath: string): void {
-  void openChatFile(filePath, { roots: fileRoots() })
+  void openChatFile(filePath, { roots: chatFileRoots() })
+}
+
+function onSummaryClick(event: MouseEvent): void {
+  if (!opensFile.value) return
+  event.stopPropagation()
+  openFile(props.toolUse.filePath!)
 }
 
 function openCard(taskId: string): void {

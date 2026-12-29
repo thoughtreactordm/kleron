@@ -3,16 +3,15 @@ import {
   DEFAULT_PALETTE_ID,
   PALETTES,
   SYNTAX_ROLES,
-  familyForRole,
   getPalette,
   resolveRoleSwatches,
   type SyntaxRole,
   type ThemeVariant
 } from './roles'
-import { ROLE_SCOPES_FOR_TEST } from './shikiTheme'
+import { ROLE_SCOPES } from './shikiTheme'
 
 const VARIANTS: ThemeVariant[] = ['light', 'dark', 'dim', 'oled']
-const INERT_ROLES = SYNTAX_ROLES.filter((role) => familyForRole(role) === 'inert')
+const INERT_ROLES: SyntaxRole[] = ['comment', 'punctuation', 'bracket', 'variable', 'quote']
 
 describe('palette definitions', () => {
   it('has a stable default', () => {
@@ -156,14 +155,14 @@ describe('variant shifting', () => {
 describe('shiki scope coverage', () => {
   it('maps every role to at least one TextMate scope', () => {
     for (const role of SYNTAX_ROLES) {
-      expect(ROLE_SCOPES_FOR_TEST[role as SyntaxRole]?.length, role).toBeGreaterThan(0)
+      expect(ROLE_SCOPES[role as SyntaxRole]?.length, role).toBeGreaterThan(0)
     }
   })
 
   it('does not assign one scope to two roles', () => {
     const seen = new Map<string, SyntaxRole>()
     for (const role of SYNTAX_ROLES) {
-      for (const scope of ROLE_SCOPES_FOR_TEST[role]) {
+      for (const scope of ROLE_SCOPES[role]) {
         expect(seen.has(scope), `${scope} claimed by ${seen.get(scope)} and ${role}`).toBe(false)
         seen.set(scope, role)
       }

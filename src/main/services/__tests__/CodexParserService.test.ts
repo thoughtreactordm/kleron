@@ -47,6 +47,30 @@ describe('CodexParser — stream-session lifecycle', () => {
     expect(turnStart?.sessionId).toBe('thr_1')
   })
 
+  it('lists the files of the last turn in the handoff, also in a chat past 1000 events', () => {
+    const handoffs: string[][] = []
+    const parser = new CodexParser(
+      'stream:conv1',
+      'Codex',
+      () => {},
+      () => {},
+      (h) => handoffs.push(h.filesChanged.map((f) => f.path)),
+      'stream-session'
+    )
+    const feed = (...lines: object[]): void =>
+      parser.feed(lines.map((l) => JSON.stringify(l)).join('\n') + '\n')
+    const message = { type: 'item.completed', item: { type: 'agent_message', text: 'hi' } }
+    const edit = {
+      type: 'item.completed',
+      item: { type: 'file_change', id: 'f1', changes: [{ path: '/repo/a.ts', kind: 'update' }] }
+    }
+    const end = { type: 'turn.completed', usage: { input_tokens: 1, output_tokens: 1 } }
+
+    feed({ type: 'turn.started' }, ...Array.from({ length: 1100 }, () => message), end)
+    feed({ type: 'turn.started' }, edit, end)
+    expect(handoffs.at(-1)).toEqual(['/repo/a.ts'])
+  })
+
   it('one-shot mode keeps the single agent:started, no turn events', () => {
     const { events } = run('one-shot', [
       { type: 'thread.started', thread_id: 'thr_1' },

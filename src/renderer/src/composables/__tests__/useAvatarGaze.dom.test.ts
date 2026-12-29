@@ -90,15 +90,12 @@ describe('useAvatarGaze', () => {
     flushFrames(20)
 
     const lx = Number(el.style.getPropertyValue('--lx'))
-    const near = Number(el.style.getPropertyValue('--near'))
     expect(lx).toBeGreaterThan(0.3)
-    expect(near).toBeGreaterThan(0.25)
     expect(el.querySelector('svg.fam')?.classList.contains('gazing')).toBe(true)
 
-    window.dispatchEvent(new PointerEvent('pointerleave'))
+    document.documentElement.dispatchEvent(new PointerEvent('pointerleave'))
     flushFrames(60)
     expect(Number(el.style.getPropertyValue('--lx'))).toBe(0)
-    expect(Number(el.style.getPropertyValue('--near'))).toBe(0)
     expect(el.querySelector('svg.fam')?.classList.contains('gazing')).toBe(false)
     expect(frames.length).toBe(0)
 
@@ -131,7 +128,6 @@ describe('useAvatarGaze', () => {
     flushFrames(10)
 
     expect(Number(el.style.getPropertyValue('--lx'))).toBe(0)
-    expect(Number(el.style.getPropertyValue('--near'))).toBe(0)
     expect(frames.length).toBe(0)
 
     wrapper.unmount()

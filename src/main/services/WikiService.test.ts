@@ -294,6 +294,12 @@ describe('WikiService', () => {
     })
   })
 
+  it('resolves a doc in a subfolder by its path and by its name', async () => {
+    await svc.create({ name: 'guides/setup', title: 'Setup' })
+    for (const link of ['guides/setup', 'setup'])
+      expect((await svc.resolveLink(link)).target?.name).toBe('guides/setup')
+  })
+
   describe('link resolution — collisions', () => {
     it('prefers a wiki doc over a board card (wiki > board)', async () => {
       await kanban.createCard({ title: 'Glossary' })
@@ -331,21 +337,6 @@ describe('WikiService', () => {
     it('returns no backlinks for an unlinked doc', async () => {
       await svc.create({ title: 'Island' })
       expect(await svc.getBacklinks('island')).toEqual([])
-    })
-  })
-
-  describe('buildLinkIndex', () => {
-    it('produces forward, reverse and broken maps', async () => {
-      const a = await svc.create({ title: 'A', body: 'go to [[b]] and [[ghost]]' })
-      const b = await svc.create({ title: 'B' })
-      svc.invalidate()
-      const index = await svc.buildLinkIndex()
-
-      const aId = `wiki:${a.name}`
-      const bId = `wiki:${b.name}`
-      expect(index.outlinks[aId]).toEqual([bId])
-      expect(index.backlinks[bId]).toEqual([aId])
-      expect(index.broken[aId]).toEqual(['ghost'])
     })
   })
 

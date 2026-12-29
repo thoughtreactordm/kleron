@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { FAMILIAR_SPECIES_IDS, parseFamiliarAvatar } from '@shared/familiar/avatar'
+import { FAMILIAR_SPECIES_IDS } from '@shared/familiar/avatar'
 import * as kit from '../avatar/kit'
 import {
   BADGE_MAX_SIZE,
@@ -31,16 +31,6 @@ describe('familiar avatar kit', () => {
       'otter'
     ])
     expect(Object.keys(kit.SPECIES)).toEqual([...FAMILIAR_SPECIES_IDS])
-    for (const id of FAMILIAR_SPECIES_IDS) {
-      expect(
-        parseFamiliarAvatar({ species: id, color: 'stone', eye: 'ink', tone: 'soft' })
-      ).toEqual({
-        species: id,
-        color: 'stone',
-        eye: 'ink',
-        tone: 'soft'
-      })
-    }
   })
 
   it('renders every species across every expression and app size with depth layers', () => {

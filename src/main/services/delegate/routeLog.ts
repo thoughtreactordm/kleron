@@ -269,8 +269,6 @@ export interface BudgetSettings {
 }
 
 export interface BudgetState {
-  sessionSpentUsd: number
-  dailySpentUsd: number
   /** Why auto-routing is clamped; absent = within budget. */
   overBudget?: string
 }
@@ -285,7 +283,7 @@ export function localMidnight(now: number): number {
 const usd = (n: number): string => `$${n.toFixed(2)}`
 
 /**
- * Spend so far and whether a budget is exhausted. Post-hoc: a budget counts as
+ * Whether a budget is exhausted. Post-hoc: a budget counts as
  * exhausted once spend reaches it, so the job that crosses it still runs.
  */
 export function getBudgetState(
@@ -306,9 +304,5 @@ export function getBudgetState(
       ? `daily budget ${usd(daily)} reached (${usd(dailySpentUsd)} spent today)`
       : null
   ].filter((r): r is string => r !== null)
-  return {
-    sessionSpentUsd,
-    dailySpentUsd,
-    ...(over.length && { overBudget: over.join('; ') })
-  }
+  return { ...(over.length && { overBudget: over.join('; ') }) }
 }

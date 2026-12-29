@@ -32,14 +32,14 @@ describe('contextCards — trays (SK10)', () => {
     store.add(makeCard('chat-pin'))
     store.add(makeCard('other-pin'), tray)
 
-    expect(store.pinnedCards.map((c) => c.id)).toEqual(['chat-pin'])
+    expect(store.cards.map((c) => c.id)).toEqual(['chat-pin'])
     expect(store.pinnedCardsFor(tray).map((c) => c.id)).toEqual(['other-pin'])
     expect(store.serialize(undefined, tray)).toContain('--- file: other-pin ---')
     expect(store.serialize(undefined, tray)).not.toContain('chat-pin')
 
     store.clearAll(tray)
-    expect(store.cardCountFor(tray)).toBe(0)
-    expect(store.cardCount).toBe(1)
+    expect(store.cardsFor(tray).length).toBe(0)
+    expect(store.cards.length).toBe(1)
   })
 
   it("chat's pinnedCardsFor reads the conversation's tray", () => {

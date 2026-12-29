@@ -1,10 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import {
-  errorMessage,
-  reportCritical,
-  swallowTransient,
-  type CriticalError
-} from '../errorStrategy'
+import { errorMessage, reportCritical, swallowTransient } from '../errorStrategy'
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -61,22 +56,18 @@ describe('swallowTransient', () => {
 })
 
 describe('reportCritical', () => {
-  it('logs at error level and returns a normalized CriticalError', () => {
+  it('logs at error level and returns the error message', () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
     const cause = new Error('db write failed')
-    const result: CriticalError = reportCritical('chat-persist: agent message', cause)
+    const message = reportCritical('chat-persist: agent message', cause)
 
-    expect(result.context).toBe('chat-persist: agent message')
-    expect(result.message).toBe('db write failed')
-    expect(result.cause).toBe(cause)
+    expect(message).toBe('db write failed')
     expect(error).toHaveBeenCalledOnce()
     expect(error.mock.calls[0][0]).toContain('chat-persist: agent message')
   })
 
   it('normalizes non-Error causes', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
-    const result = reportCritical('ctx', 'string failure')
-    expect(result.message).toBe('string failure')
-    expect(result.cause).toBe('string failure')
+    expect(reportCritical('ctx', 'string failure')).toBe('string failure')
   })
 })

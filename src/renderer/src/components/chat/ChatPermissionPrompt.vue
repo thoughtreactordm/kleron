@@ -322,6 +322,7 @@ import type { PermissionRequest } from '@shared/streamEvents'
 import { useChatStore } from '@renderer/stores/chat'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useProsePanel } from '@renderer/composables/useProsePanel'
+import { notifyError } from '@renderer/utils/notifyError'
 import ChatPlanCard from './ChatPlanCard.vue'
 import { planQuestionDismiss, DISMISS_RESUME_TEXT } from './questionDismiss'
 import { permissionCardActions, toolResumeText, type PermissionCardActions } from './permissionCard'
@@ -343,6 +344,8 @@ const emit = defineEmits<{
    * this text as a normal user turn so the agent picks the thread back up.
    */
   resume: [text: string]
+  /** The answer reached no session. The parent keeps this text in the composer. */
+  lost: [text: string]
 }>()
 
 const store = useChatStore()
@@ -380,33 +383,37 @@ const APPROVE_PLAN_TEXT = 'Approved — proceed with the plan.'
 const REJECT_PLAN_TEXT = 'Rejected — please revise the plan. Do not execute yet.'
 
 async function approvePlan(req: PermissionRequest): Promise<void> {
-  // Plan review outlasts the 60s MCP tool-call timeout more often than not, so
-  // ask first whether this decision can still land in-band. Echoing and then
-  // resuming would post the same line twice.
-  const detached = await store.isInteractionDetached(req.requestId)
-  // Split the turn BEFORE resolving: freeze the planning bubble (collapsing the plan into a locked
-  // Approved card), echo the decision, and open a fresh bubble so execution streams below the
-  // echo. Runs while the permission is still pending so the plan is treated as handled live.
-  if (!detached) store.recordPermissionDecision(convKey.value, APPROVE_PLAN_TEXT, 'approved')
   // Allowing ExitPlanMode releases the agent from plan mode; switching to Auto
   // (acceptEdits) keeps the toggle in sync and stops the execution that follows
   // from prompting on every edit.
-  const needsResume = await store.allowPermission(convKey.value, req.requestId)
+  const delivery = await store.allowPermission(convKey.value, req.requestId)
   store.setPermissionModeFor(props.conversationId, 'auto')
-  if (needsResume && detached) emit('resume', APPROVE_PLAN_TEXT)
+  if (delivery === 'resume') emit('resume', APPROVE_PLAN_TEXT)
+  else if (delivery === 'lost') reportLost(APPROVE_PLAN_TEXT)
+  else store.recordPermissionDecision(convKey.value, APPROVE_PLAN_TEXT, 'approved')
 }
 async function rejectPlan(req: PermissionRequest): Promise<void> {
-  const detached = await store.isInteractionDetached(req.requestId)
-  if (!detached) store.recordPermissionDecision(convKey.value, REJECT_PLAN_TEXT, 'rejected')
   // Deny keeps the session in plan mode so the agent revises and re-presents.
-  const needsResume = await store.denyPermission(
+  const delivery = await store.denyPermission(
     convKey.value,
     req.requestId,
     'The user rejected this plan. Revise it and present an updated plan — do not execute yet.'
   )
   store.setPermissionModeFor(props.conversationId, 'plan')
-  if (needsResume && detached) emit('resume', REJECT_PLAN_TEXT)
+  if (delivery === 'resume') emit('resume', REJECT_PLAN_TEXT)
+  else if (delivery === 'lost') reportLost(REJECT_PLAN_TEXT)
+  else store.recordPermissionDecision(convKey.value, REJECT_PLAN_TEXT, 'rejected')
 }
+
+function reportLost(text: string): void {
+  emit('lost', text)
+  notifyError({
+    title: "Your answer didn't reach the agent",
+    description:
+      "The agent's session has ended. Your answer is in the composer: send it to start the agent again."
+  })
+}
+
 function openPlanMarkdown(req: PermissionRequest): void {
   void useProsePanel().openPlan(planContent(req), planFilePath(req))
 }
@@ -501,17 +508,19 @@ async function submitAnswers(req: PermissionRequest): Promise<void> {
     // both the echo and the resume prompt are built from it.
     const summary = answerSummary(req)
     const resumeText = resumePrompt(req)
-    const needsResume = await store.answerQuestions(
+    const delivery = await store.answerQuestions(
       convKey.value,
       req.requestId,
       answers,
       Object.keys(annotations).length ? annotations : undefined
     )
-    if (needsResume) {
+    if (delivery === 'resume') {
       // The tool call is gone (MCP client 60s timeout), so the answers have to
       // travel as a user turn. That send writes its own transcript message —
       // echoing here too would duplicate it.
       emit('resume', resumeText)
+    } else if (delivery === 'lost') {
+      reportLost(resumeText)
     } else {
       // Delivered in-band: the agent is mid-turn and nothing else will render
       // the answer, so echo it or the submit appears to hang on the prior
@@ -532,18 +541,19 @@ async function dismissQuestion(req: PermissionRequest): Promise<void> {
     if (plan.kind === 'answer') {
       const summary = answerSummary(req)
       const resumeText = resumePrompt(req)
-      const needsResume = await store.answerQuestions(
+      const delivery = await store.answerQuestions(
         convKey.value,
         req.requestId,
         plan.answers,
         plan.annotations
       )
-      if (needsResume) emit('resume', resumeText)
+      if (delivery === 'resume') emit('resume', resumeText)
+      else if (delivery === 'lost') reportLost(resumeText)
       else store.recordPermissionDecision(convKey.value, summary)
     } else {
-      const needsResume = await store.denyPermission(convKey.value, req.requestId, plan.message)
-      if (needsResume) emit('resume', DISMISS_RESUME_TEXT)
-      else
+      const delivery = await store.denyPermission(convKey.value, req.requestId, plan.message)
+      if (delivery === 'resume') emit('resume', DISMISS_RESUME_TEXT)
+      else if (delivery !== 'lost')
         store.recordPermissionDecision(convKey.value, 'Dismissed the question without answering.')
     }
     delete selections[req.requestId]
@@ -664,12 +674,19 @@ async function decideTool(
   allow: boolean,
   optionId?: string
 ): Promise<void> {
-  const needsResume = optionId
+  const delivery = optionId
     ? await store.choosePermissionOption(convKey.value, req.requestId, optionId)
     : allow
       ? await store.allowPermission(convKey.value, req.requestId)
       : await store.denyPermission(convKey.value, req.requestId)
-  if (needsResume) emit('resume', toolResumeText(req.toolName, allow))
+  if (delivery === 'resume') emit('resume', toolResumeText(req.toolName, allow))
+  else if (delivery === 'lost' && !req.policyDenied) {
+    // A policy card's agent already has its answer, so dismissing one always reads as lost.
+    notifyError({
+      title: `Couldn't ${allow ? 'allow' : 'deny'} ${req.toolName}`,
+      description: "The agent's session has ended. Send a message to start it again."
+    })
+  }
 }
 
 async function allowAlways(req: PermissionRequest): Promise<void> {

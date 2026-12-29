@@ -54,7 +54,7 @@ vi.mock('chokidar', () => ({
   }
 }))
 
-import { linkDevWidget, unlinkDevWidget, listDevLinks, scanWidgets } from '../widgetHandlers'
+import { linkDevWidget, unlinkDevWidget, scanWidgets } from '../widgetHandlers'
 import { widgetRegistry } from '../../services/widgets/WidgetRegistryService'
 import { widgetDevWatchers } from '../../services/widgets/widgetDevWatchers'
 import {
@@ -113,14 +113,13 @@ describe('live dev widget loader (WS55-4)', () => {
     fs.rmSync(tmpRoot, { recursive: true, force: true })
   })
 
-  it('refuses linkDev, unlinkDev, and listDevLinks when widgets.devMode is off', () => {
+  it('refuses linkDev and unlinkDev when widgets.devMode is off', () => {
     const dist = path.join(tmpRoot, 'my-widget', 'dist')
     writeDevDist(dist, 'my-widget')
     h.devMode = false
 
     expect(() => linkDevWidget({ mode: 'folder', dir: dist })).toThrow(/dev mode is disabled/i)
     expect(() => unlinkDevWidget('my-widget')).toThrow(/dev mode is disabled/i)
-    expect(() => listDevLinks()).toThrow(/dev mode is disabled/i)
     expect(widgetRegistry.has('my-widget')).toBe(false)
     expect(widgetDevWatchers.watchedIds()).toEqual([])
   })
@@ -267,7 +266,6 @@ describe('live dev widget loader (WS55-4)', () => {
     expect(watcherSpy!.close).toHaveBeenCalledTimes(1)
     expect(widgetDevWatchers.watchedIds()).toEqual([])
     expect(widgetRegistry.has('watched')).toBe(false)
-    expect(listDevLinks()).toEqual([])
   })
 
   it('auto-deactivates dev links and disposes watchers when widgets.devMode turns off', () => {

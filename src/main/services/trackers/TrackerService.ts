@@ -128,18 +128,6 @@ export class TrackerService {
     return null
   }
 
-  async fetchUrl(url: string): Promise<NormalizedTicket> {
-    const parsed = this.parseUrl(url)
-    if (!parsed) {
-      throw new TrackerError(
-        'link',
-        'invalid-ref',
-        'Enter a valid Jira, GitHub, Linear, or http(s) ticket URL.'
-      )
-    }
-    return this.fetchRef(parsed.provider, { key: parsed.key, url: parsed.url })
-  }
-
   async fetchRef(provider: TrackerProvider, ref: TrackerRef): Promise<NormalizedTicket> {
     const adapter = this.requireAdapter(provider)
     try {

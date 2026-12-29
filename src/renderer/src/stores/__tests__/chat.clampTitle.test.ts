@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { clampTitle } from '../chat'
+import { clampTitle } from '../chat/shared'
 
 describe('clampTitle', () => {
   it('keeps a short title as is, minus wrapping quotes and extra lines', () => {

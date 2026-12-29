@@ -1,5 +1,6 @@
 // Sessions are keyed by conversationId, and stdin stays open for multi-turn NDJSON input.
 
+import { StringDecoder } from 'node:string_decoder'
 import { spawn, type ChildProcess } from '../platform/process'
 import { streamParserService } from './StreamParserService'
 import { STREAM_INPUT_FLAGS, resumeFlags } from './claudeStreamFlags'
@@ -172,8 +173,8 @@ export class ClaudeStreamSessionService {
 
     const existing = this.sessions.get(conversationId)
     if (existing) {
-      existing.dead = true
       this.stop(conversationId, 'superseded')
+      existing.dead = true
     }
 
     const terminalId = makeTerminalId(conversationId)
@@ -204,7 +205,6 @@ export class ClaudeStreamSessionService {
       { command: 'claude', args },
       {
         role: 'claude',
-        sessionKey: conversationId,
         gated: Boolean(toolGate || permissionGate)
       }
     )
@@ -392,9 +392,11 @@ export class ClaudeStreamSessionService {
   /** The process's stdout, stderr and lifecycle: how its end reaches the chat. */
   private watchProcess(entry: SessionEntry, handleStdout: (data: string) => void): void {
     const { conversationId, terminalId, proc } = entry
+    const stdoutDecoder = new StringDecoder('utf8')
+    const stderrDecoder = new StringDecoder('utf8')
     proc.stdout?.on('data', (chunk: Buffer) => {
       if (entry.dead) return
-      const data = chunk.toString('utf-8')
+      const data = stdoutDecoder.write(chunk)
       queueBroadcastText('terminal:data', terminalId, data)
       if (entry.heldStdout) entry.heldStdout.push(data)
       else handleStdout(data)
@@ -409,7 +411,7 @@ export class ClaudeStreamSessionService {
 
     proc.stderr?.on('data', (chunk: Buffer) => {
       if (entry.dead) return
-      const data = chunk.toString('utf-8')
+      const data = stderrDecoder.write(chunk)
       queueBroadcastText('terminal:data', terminalId, data)
       streamParserService.feedStderr(terminalId, data)
     })
@@ -794,11 +796,8 @@ export class ClaudeStreamSessionService {
       // Close stdin to signal EOF, then give the process time to drain stdout
       entry.proc.stdin?.end()
 
-      const killTimeout = setTimeout(() => {
-        if (!entry.dead) {
-          entry.proc.kill('SIGTERM')
-        }
-      }, 5000)
+      // Not gated on `dead`: a superseded entry is dead while its process may still run.
+      const killTimeout = setTimeout(() => entry.proc.kill('SIGTERM'), 5000)
 
       entry.proc.once('exit', () => {
         clearTimeout(killTimeout)
@@ -815,10 +814,6 @@ export class ClaudeStreamSessionService {
 
   isAlive(conversationId: string): boolean {
     return this.sessions.isAlive(conversationId)
-  }
-
-  getSessionId(conversationId: string): string | undefined {
-    return this.sessions.get(conversationId)?.sessionId
   }
 
   stopAll(): void {

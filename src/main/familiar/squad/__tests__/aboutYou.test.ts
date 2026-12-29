@@ -15,6 +15,12 @@ import {
   formatAboutYouForPrompt
 } from '../aboutYou'
 import { SquadRoster } from '../SquadRoster'
+import { atomicWriteFile } from '../../../util/atomicWrite'
+
+vi.mock('../../../util/atomicWrite', async (importOriginal) => {
+  const original = await importOriginal<typeof import('../../../util/atomicWrite')>()
+  return { ...original, atomicWriteFile: vi.fn(original.atomicWriteFile) }
+})
 
 const PIP_RAW = [
   '---',
@@ -115,6 +121,19 @@ describe('SquadAboutYou (you.md)', () => {
     await fs.writeFile(path.join(dir, ABOUT_YOU_FILENAME), '# About you\n\n- Custom edit\n')
     const second = new SquadAboutYou(dir)
     expect(await second.read()).toBe('# About you\n\n- Custom edit\n')
+  })
+
+  it('tries the migration again after its write failed, before an edit creates you.md', async () => {
+    const legacyDir = path.join(dir, 'memory', 'you')
+    await fs.mkdir(legacyDir, { recursive: true })
+    await fs.writeFile(path.join(legacyDir, '01-concise.md'), 'Keep replies concise\n')
+    const about = new SquadAboutYou(dir)
+    vi.mocked(atomicWriteFile).mockRejectedValueOnce(new Error('ENOSPC'))
+    await expect(about.read()).rejects.toThrow('ENOSPC')
+
+    const text = await about.applyEdit({ op: 'append', content: '- Use tabs' })
+    expect(text).toContain('- Keep replies concise')
+    expect(text).toContain('- Use tabs')
   })
 
   it('formats prompt injection: omits starter-only and truncates cleanly at ABOUT_YOU_MAX_CHARS', () => {

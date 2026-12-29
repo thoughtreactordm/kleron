@@ -169,6 +169,12 @@ describe('scanMarkers — streaming across chunks', () => {
     expect(directives[0].payload).toEqual({ message: 'x' })
   })
 
+  it('reassembles an ASCII directive split inside its `]]` closer', () => {
+    const { directives, cleaned } = run(['[[KLERON:progress {"message":"x"}]', ']'])
+    expect(directives).toHaveLength(1)
+    expect(cleaned).toBe('')
+  })
+
   it('does not emit a partial opener as display text prematurely', () => {
     const state = initialMarkerScanState()
     const first = scanMarkers('text ⟦KLER', state)

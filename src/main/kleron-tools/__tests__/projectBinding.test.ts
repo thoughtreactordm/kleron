@@ -89,6 +89,7 @@ import {
   kanbanCreateCard,
   kanbanGetCard,
   kanbanMoveCard,
+  openCard,
   taskInReview,
   taskStatus
 } from '../kanban'
@@ -179,6 +180,20 @@ describe('a chat pinned to its space (WS35-9)', () => {
     const card = await call(kanbanCreateCard, { title: 'Hidden chat card', status: 'todo' }, c)
     expect((await boardB().getCard(card.taskId))?.title).toBe('Hidden chat card')
     expect(await titles(kanbanService)).toEqual(before)
+  })
+
+  it('opens a card only while its space is on screen, and says so', async () => {
+    const opened = (): number => broadcasts.filter((b) => b.channel === 'kleron:open-card').length
+    const hidden = ctx({ spaceRoot: B })
+    const { taskId } = await call(kanbanCreateCard, { title: 'Hidden card' }, hidden)
+    expect((await call(openCard, { taskId }, hidden)).highlightRequested).toBe(false)
+    expect(opened()).toBe(0)
+
+    const visible = ctx({ spaceRoot: A })
+    const shown = await call(kanbanCreateCard, { title: 'Shown card' }, visible)
+    const res = await call(openCard, { taskId: shown.taskId }, visible)
+    expect(res.highlightRequested).toBe(true)
+    expect(opened()).toBe(1)
   })
 
   it("a run's projectRoot still wins over a space pin", () => {

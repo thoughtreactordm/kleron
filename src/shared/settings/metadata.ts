@@ -2696,7 +2696,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: false,
     description:
-      'Group cards into workstreams, like epics, with stable tags such as WA-12 and a Streams view.',
+      'Group cards into workstreams, like epics, with stable tags such as WA-12. The List view can group cards by them.',
     group: 'kanban',
     agentAccess: 'write-gated',
     tier: { min: 'lite' }

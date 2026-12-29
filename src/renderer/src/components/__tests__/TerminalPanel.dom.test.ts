@@ -85,6 +85,15 @@ describe('TerminalPanel strip', () => {
     expect(terminal.getGroup(GROUP)!.panes[0].tabs.map((t) => t.id)).not.toContain(second.id)
   })
 
+  it.each(['linux', 'darwin'])('keeps the focused tab on Backspace (%s)', async (platform) => {
+    stubWindowApi({ platform, terminalListShells: async () => [] })
+    const terminal = await mountStrip()
+    tabs()[1].focus()
+    press('Backspace')
+    await settle()
+    expect(terminal.getGroup(GROUP)!.panes[0].tabs).toHaveLength(2)
+  })
+
   it('renames the focused tab on F2', async () => {
     await mountStrip()
     tabs()[0].focus()

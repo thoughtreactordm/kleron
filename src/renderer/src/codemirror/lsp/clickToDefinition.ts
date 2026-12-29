@@ -70,7 +70,7 @@ class ClickToDefinition implements PluginValue {
    * compare against.
    */
   private probed: LinkRange | null = null
-  /** Bumped per probe so a late answer for a word left behind is discarded. */
+  /** Bumped per probe, clear and edit, so a late answer for a word left behind is discarded. */
   private probe = 0
 
   constructor(private readonly view: EditorView) {
@@ -83,7 +83,9 @@ class ClickToDefinition implements PluginValue {
     // The text under the pointer changed, so the memo is dropped. Only the memo: dispatching
     // during an update is forbidden, so the mark maps along and the next pointer or key event
     // settles it.
-    if (update.docChanged) this.probed = null
+    if (!update.docChanged) return
+    this.probed = null
+    this.probe++
   }
 
   destroy(): void {
@@ -148,8 +150,8 @@ class ClickToDefinition implements PluginValue {
     if (this.probed && this.probed.from === word.from && this.probed.to === word.to) return
 
     const range = { from: word.from, to: word.to }
-    const token = ++this.probe
     this.clear()
+    const token = this.probe
     this.probed = range
     void definitionsAt(this.view, pos).then((locations) => {
       if (!locations || token !== this.probe || !this.held) return
@@ -168,6 +170,7 @@ class ClickToDefinition implements PluginValue {
    */
   private clear(): void {
     this.probed = null
+    this.probe++
     if (!this.link) return
     this.link = null
     this.view.dispatch({ effects: setLink.of(null) })

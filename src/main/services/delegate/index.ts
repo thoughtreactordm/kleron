@@ -89,8 +89,6 @@ import {
 } from './runners'
 
 export type { DelegateRunResult } from './runners'
-export { DELEGATE_DEFAULTS } from './runners'
-export { parseDelegateId, DelegateIdError, DELEGATE_BRANDS } from './delegateId'
 export type { DelegateResolution, RoutePreview } from './router/resolveDelegate'
 export {
   cheapestDelegateModel,
@@ -802,9 +800,6 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
           opts.runtime
         )
       : undefined
-  const controller = new AbortController()
-  const onAbort = (): void => controller.abort()
-  opts.signal?.addEventListener('abort', onAbort, { once: true })
   const kraWidgetTools =
     widgetMcpEligible && opts.requestDecision
       ? await discoverKraWidgetTools(spaceId)
@@ -814,10 +809,11 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
         content: `Tool '${call.function.name}' is not available: this job has no tools.`,
         isError: true
       })
-    : makeRunTool(cwd, controller.signal, allowBash, target.brand, commandAllowlist, wiki, writable)
+    : (call: ToolCall, signal: AbortSignal): Promise<ToolResult> =>
+        makeRunTool(cwd, signal, allowBash, target.brand, commandAllowlist, wiki, writable)(call)
   const runTool =
     kraWidgetTools.tools.length > 0 && opts.requestDecision
-      ? async (call: ToolCall): Promise<ToolResult> => {
+      ? async (call: ToolCall, signal: AbortSignal): Promise<ToolResult> => {
           if (WIDGET_MCP_TOOL_RE.test(call.function.name)) {
             return invokeKraWidgetTool(
               call,
@@ -826,37 +822,33 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
               opts.requestDecision!
             )
           }
-          return baseRunTool(call)
+          return baseRunTool(call, signal)
         }
       : baseRunTool
-  try {
-    return await runKraDelegate({
-      provider,
-      model: target.model,
-      jobId: opts.jobId,
-      prompt: opts.prompt,
-      preload,
-      tools: toolless
-        ? []
-        : [...buildDelegateTools(allowBash, commandAllowlist, writable), ...kraWidgetTools.tools],
-      toolless,
-      useMarkers: capabilities.usesMarkerFallback,
-      maxIterations: delegateMaxIterations(),
-      runTool,
-      allowBash,
-      writable,
-      commandAllowlist,
+  return runKraDelegate({
+    provider,
+    model: target.model,
+    jobId: opts.jobId,
+    prompt: opts.prompt,
+    preload,
+    tools: toolless
+      ? []
+      : [...buildDelegateTools(allowBash, commandAllowlist, writable), ...kraWidgetTools.tools],
+    toolless,
+    useMarkers: capabilities.usesMarkerFallback,
+    maxIterations: delegateMaxIterations(),
+    runTool,
+    allowBash,
+    writable,
+    commandAllowlist,
 
-      numCtx: ollamaRuntime?.numCtx,
-      ollamaRuntime,
-      timeoutMs,
-      idleTimeoutMs,
-      signal: opts.signal,
-      onStep: opts.onStep
-    })
-  } finally {
-    opts.signal?.removeEventListener('abort', onAbort)
-  }
+    numCtx: ollamaRuntime?.numCtx,
+    ollamaRuntime,
+    timeoutMs,
+    idleTimeoutMs,
+    signal: opts.signal,
+    onStep: opts.onStep
+  })
 }
 
 function setting<K extends keyof SettingsSchema>(

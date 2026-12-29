@@ -229,11 +229,6 @@ export interface KleronAgentAdapter {
   capabilities: AdapterCapabilities
   mcpInjection: McpInjectionRecipe
   shellGate: ShellGateRecipe
-  /**
-   * Prompt block prepended to the outgoing user turn when the conversation is
-   * in plan mode and `capabilities.planFlow === 'emulated'`.
-   */
-  buildPlanPrompt?(ctx: { projectPath: string }): string
   /** Present iff `capabilities.usesMarkerFallback`. */
   markerGrammar?: MarkerGrammarSpec
 }

@@ -46,15 +46,6 @@ export interface ConnectorTables {
     kind: ConnectorRefKind,
     itemId: string
   ): ConnectorRef | null
-  listConnectorRefs(
-    provider: ConnectorProvider,
-    kind: ConnectorRefKind,
-    itemId: string
-  ): ConnectorRef[]
-  findConnectorRef(
-    provider: ConnectorProvider,
-    by: { threadId: string } | { messageId: string }
-  ): ConnectorRef | null
   getConnectorCursor(provider: ConnectorProvider, channelId: string): string | null
   clearConnectorCursors(provider: ConnectorProvider): void
   setConnectorCursor(
@@ -149,37 +140,6 @@ export function connectorTables(db: Db): ConnectorTables {
            ORDER BY created_at DESC, id DESC LIMIT 1`
         )
         .get(provider, kind, itemId) as Row | undefined
-      return r ? toConnectorRef(r) : null
-    },
-
-    listConnectorRefs(
-      provider: ConnectorProvider,
-      kind: ConnectorRefKind,
-      itemId: string
-    ): ConnectorRef[] {
-      const rows = db
-        .prepare(
-          `SELECT * FROM connector_refs WHERE provider = ? AND kind = ? AND item_id = ?
-           ORDER BY created_at, id`
-        )
-        .all(provider, kind, itemId) as Row[]
-      return rows.map(toConnectorRef)
-    },
-
-    findConnectorRef(
-      provider: ConnectorProvider,
-      by: { threadId: string } | { messageId: string }
-    ): ConnectorRef | null {
-      const [where, value] =
-        'threadId' in by
-          ? ["thread_id = ? AND kind = 'request'", by.threadId]
-          : ['message_id = ?', by.messageId]
-      const r = db
-        .prepare(
-          `SELECT * FROM connector_refs WHERE provider = ? AND ${where}
-           ORDER BY created_at DESC, id DESC LIMIT 1`
-        )
-        .get(provider, value) as Row | undefined
       return r ? toConnectorRef(r) : null
     },
 

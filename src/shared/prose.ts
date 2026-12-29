@@ -241,7 +241,7 @@ export function resolveProseImageSrc(docPath: string, src: string): string | nul
   }
   let rel: string
   try {
-    rel = decodeURI(src.split(/[?#]/)[0])
+    rel = decodeURIComponent(src.split(/[?#]/)[0])
   } catch {
     rel = src
   }
@@ -639,7 +639,7 @@ function parseRelativeDest(
   if (!pathPart) return null
   let decoded = pathPart
   try {
-    decoded = decodeURI(pathPart)
+    decoded = decodeURIComponent(pathPart)
   } catch {
     // Malformed escapes: treat the text literally.
   }
@@ -668,13 +668,14 @@ function rewriteDest(
   if (pathPart.startsWith('./') && !next.startsWith('../')) next = `./${next}`
   if (next === decoded) return dest
 
-  if (decoded !== pathPart) next = encodeURI(next)
+  if (decoded !== pathPart) next = next.split('/').map(encodeURIComponent).join('/')
   const out = next + suffix
   if (bracketed || (!html && /\s/.test(out))) return `<${out}>`
   return out
 }
 
-const INLINE_LINK_RE = /(\]\(\s*)(<[^>\n]*>|[^\s)]+)/g
+// An unbracketed destination may hold one level of balanced parentheses: `shot(1).png`.
+const INLINE_LINK_RE = /(\]\(\s*)(<[^>\n]*>|(?:[^\s()]|\([^\s()]*\))+)/g
 const REF_DEF_RE = /^(\s{0,3}\[[^\]\n]+\]:\s*)(<[^>\n]*>|\S+)/
 const HTML_ATTR_RE = /(\b(?:src|href)\s*=\s*)(["'])([^"'\n]*)\2/gi
 const CODE_SPAN_RE = /(`+)[\s\S]*?\1/g

@@ -64,7 +64,6 @@ function releaseAudio(): void {
 
 export interface UseSpeech {
   state: SpeechState
-  isEnabled: () => boolean
   isSpeaking: (id?: string) => boolean
   speak: (text: string, id: string) => Promise<void>
   stop: () => void
@@ -79,13 +78,6 @@ export function useSpeech(): UseSpeech {
   const ttsProvider = (): TtsProviderId => settings.get('chat.speech.tts.provider') as TtsProviderId
   const rate = (): number => settings.get('chat.speech.tts.rate') as number
   const voice = (): string => settings.get('chat.speech.tts.voice') as string
-
-  function isEnabled(): boolean {
-    return (
-      (settings.get('chat.speech.enabled') as boolean) &&
-      (settings.get('chat.speech.tts.enabled') as boolean)
-    )
-  }
 
   function isSpeaking(id?: string): boolean {
     return id ? state.speakingId === id : state.speakingId !== null
@@ -177,23 +169,25 @@ export function useSpeech(): UseSpeech {
       if (state.speakingId !== id) return
       await playBytes(res.result.audio, id)
     } catch (err) {
+      // Stop, or Speak on another message, aborted this one.
+      if (state.speakingId !== id) return
       // Engine couldn't resolve its binary/data — fall back to the system voice
       // so the action is never dead, rather than surfacing a hard failure.
       if (
         err instanceof SpeechCallError &&
         (err.type === 'BINARY_NOT_FOUND' || err.type === 'ESPEAK_DATA_MISSING')
       ) {
-        if (state.speakingId === id) speakViaSystem(trimmed, id)
+        speakViaSystem(trimmed, id)
         return
       }
-      if (state.speakingId === id) clear()
+      clear()
       notifyError({
         title: "Couldn't read the message aloud",
         error: err,
         description: `${errorMessage(err)}. Check the voice in Settings → Voice, or switch to the system voice.`
       })
     } finally {
-      state.busy = false
+      if (activeIpcId === id) state.busy = false
     }
   }
 
@@ -214,5 +208,5 @@ export function useSpeech(): UseSpeech {
     return res.result.map((v) => ({ ...v, localService: true }))
   }
 
-  return { state, isEnabled, isSpeaking, speak, stop, listVoices }
+  return { state, isSpeaking, speak, stop, listVoices }
 }

@@ -58,8 +58,7 @@ describe('AgentSessionService turn journal', () => {
       setPermissionMode: () => true,
       respondToPermission: () => false,
       stop: vi.fn(),
-      stopAll: vi.fn(),
-      getSessionId: () => undefined
+      stopAll: vi.fn()
     })
     await service.start({ conversationId: 'conv', cwd: '/tmp', brand: 'openai' })
     const start = event('turn:start')

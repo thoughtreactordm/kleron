@@ -1,7 +1,7 @@
 /**
  * Engine-agnostic formatter coordinator: string in, string out (`formatCode`), plus which
- * formatter is active. `activate()` hands Biome the project config up front; Prettier resolves per
- * file. Both backends are imported dynamically, so neither loads until something formats.
+ * formatter is active. Both backends are imported dynamically, so neither loads until something
+ * formats.
  */
 
 import { watch } from 'vue'
@@ -10,17 +10,8 @@ import { useSettingsStore } from '@renderer/stores/settings'
 
 let activeFormatter: 'prettier' | 'biome' = 'prettier'
 
-async function activate(formatter: 'prettier' | 'biome'): Promise<void> {
+function activate(formatter: 'prettier' | 'biome'): void {
   activeFormatter = formatter
-  // Prettier resolves its config per file, in main; Biome takes the project's up front.
-  if (formatter !== 'biome') return
-  try {
-    const config = await window.api.formatterResolveConfig()
-    const { applyProjectConfig } = await import('./biomeFormatter')
-    if (config.biome) applyProjectConfig(config.biome)
-  } catch (err) {
-    console.error('[formatting] Failed to activate Biome:', err)
-  }
 }
 
 /**

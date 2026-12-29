@@ -1,7 +1,7 @@
 /**
- * Merge/diff editor behind DiffTab.vue. A decided chunk stops being highlighted in both modes, so
- * "no chunks left" is what `isReviewed` reads. Split mode has no accept or reject, so both are
- * cross-pane copies. Panes never call acquireDoc, keeping half-reviewed text out of docRegistry.
+ * Merge/diff editor behind DiffTab.vue. A decided chunk stops being highlighted in both modes.
+ * Split mode has no accept or reject, so both are cross-pane copies. Panes never call acquireDoc,
+ * keeping half-reviewed text out of docRegistry.
  */
 
 import {
@@ -19,6 +19,7 @@ import {
 import { ChangeSet, type Extension } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import { createEditor, editorFoundation, type EditorHandle } from './createEditor'
+import { docToFileText } from './docRegistry'
 import { languageIdFromPath, type LanguageId } from './languages'
 
 export type DiffLayout = 'unified' | 'split'
@@ -53,11 +54,8 @@ export interface CreateMergeEditorOptions {
 }
 
 export interface MergeHandle {
-  readonly layout: DiffLayout
   /** The modified pane — the focus target and what registry commands run against. */
   readonly view: EditorView
-  /** The original pane. Split mode only; unified paints the original as widgets. */
-  readonly originalView: EditorView | null
   getModified(): string
   /** The original *as it currently stands* — accepting a chunk advances it. */
   getOriginal(): string
@@ -147,6 +145,8 @@ function createUnifiedMerge(
 ): MergeHandle {
   const readOnly = options.readOnly ?? false
   let handle: EditorHandle | null = null
+  // The modified text as last given, for its line endings.
+  let modifiedSource = options.modified
 
   const notify = (): void => {
     if (!handle || !options.onChunkState) return
@@ -180,7 +180,7 @@ function createUnifiedMerge(
       }),
       options.extensions ?? []
     ],
-    onChange: (doc) => options.onModifiedChange?.(doc.toString())
+    onChange: (doc) => options.onModifiedChange?.(docToFileText(doc, modifiedSource))
   })
 
   const view = handle.view
@@ -199,13 +199,12 @@ function createUnifiedMerge(
   }
 
   return {
-    layout: 'unified',
     view,
-    originalView: null,
-    getModified: () => view.state.doc.toString(),
+    getModified: () => docToFileText(view.state.doc, modifiedSource),
     getOriginal: () => getOriginalDoc(view.state).toString(),
     setModified(content: string): void {
-      if (view.state.doc.toString() === content) return
+      modifiedSource = content
+      if (docToFileText(view.state.doc, content) === content) return
       view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: content } })
     },
     setOriginal(content: string): void {
@@ -253,6 +252,8 @@ function createSplitMerge(options: CreateMergeEditorOptions, languageId: Languag
   const readOnly = options.readOnly ?? false
 
   let merge: MergeView | null = null
+  // The modified text as last given, for its line endings.
+  let modifiedSource = options.modified
   const notify = (): void => {
     if (merge && options.onChunkState) options.onChunkState(splitChunkState(merge))
   }
@@ -271,7 +272,9 @@ function createSplitMerge(options: CreateMergeEditorOptions, languageId: Languag
     fill: false,
     extensions: [
       EditorView.updateListener.of((update) => {
-        if (update.docChanged) options.onModifiedChange?.(update.state.doc.toString())
+        if (update.docChanged) {
+          options.onModifiedChange?.(docToFileText(update.state.doc, modifiedSource))
+        }
         if (update.docChanged || update.selectionSet || update.transactions.length) notify()
       }),
       options.extensions ?? []
@@ -316,17 +319,19 @@ function createSplitMerge(options: CreateMergeEditorOptions, languageId: Languag
   observer.observe(options.parent)
 
   /**
-   * Copies one chunk between panes from the cursor, matching MergeView's own revert quirks. The
-   * range stops one character short of to, since that newline belongs to the next line, and the
-   * line break is re-added only when the destination is not at document end.
+   * Copies one chunk between panes, matching MergeView's own revert quirks. It defaults to the one
+   * at the modified pane's cursor, which navigation and the counter follow too. The range stops
+   * one character short of to, since that newline belongs to the next line, and the line break is
+   * re-added only when the destination is not at document end.
    */
-  function copyChunk(direction: 'a-to-b' | 'b-to-a'): boolean {
-    if (!merge) return false
+  function copyChunk(
+    direction: 'a-to-b' | 'b-to-a',
+    chunk = merge && chunkNear(merge.chunks, merge.b.state.selection.main.head, 'b')
+  ): boolean {
+    if (!merge || !chunk) return false
     const toB = direction === 'a-to-b'
     const source = toB ? merge.a : merge.b
     const dest = toB ? merge.b : merge.a
-    const chunk = chunkNear(merge.chunks, dest.state.selection.main.head, toB ? 'b' : 'a')
-    if (!chunk) return false
 
     const [srcFrom, srcTo, destFrom, destTo] = toB
       ? [chunk.fromA, chunk.toA, chunk.fromB, chunk.toB]
@@ -349,35 +354,22 @@ function createSplitMerge(options: CreateMergeEditorOptions, languageId: Languag
       if (merge.chunks.length === 0) break
       // Aim at the first remaining chunk rather than the cursor, so the loop
       // walks the document instead of re-resolving whatever is under the caret.
-      const chunk = merge.chunks[0]
-      const dest = direction === 'a-to-b' ? merge.b : merge.a
-      dest.dispatch({
-        selection: {
-          anchor: Math.min(
-            direction === 'a-to-b' ? chunk.fromB : chunk.fromA,
-            dest.state.doc.length
-          )
-        }
-      })
-      if (!copyChunk(direction)) break
+      if (!copyChunk(direction, merge.chunks[0])) break
       acted = true
     }
     return acted
   }
 
   return {
-    layout: 'split',
     get view() {
       return merge!.b
     },
-    get originalView() {
-      return merge!.a
-    },
-    getModified: () => merge!.b.state.doc.toString(),
+    getModified: () => docToFileText(merge!.b.state.doc, modifiedSource),
     getOriginal: () => merge!.a.state.doc.toString(),
     setModified(content: string): void {
+      modifiedSource = content
       const view = merge!.b
-      if (view.state.doc.toString() === content) return
+      if (docToFileText(view.state.doc, content) === content) return
       view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: content } })
     },
     setOriginal(content: string): void {

@@ -24,12 +24,7 @@ import {
   workspacesEnabled,
   repointPersistedWorkspace
 } from '../services/workspacePersistence'
-import {
-  claimProject,
-  claimHolder,
-  isClaimedByOther,
-  listClaimedByOthers
-} from '../services/ProjectClaimRegistry'
+import { claimProject, claimHolder, isClaimedByOther } from '../services/ProjectClaimRegistry'
 import { getMainWindow } from '../window/WindowManager'
 import { WORKSPACE_FILE_NAME, type ActiveRepo } from '../../shared/workspace'
 import { type SpaceId, type SpaceOpenInput } from '../../shared/spaces'
@@ -66,8 +61,6 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
   handleIpc('project:getStartupProject', () => getCurrentProjectPath())
 
   handleIpc('project:spaceIcon', (_event, dir: string) => findSpaceIcon(dir))
-
-  handleIpc('project:getClaimedByOthers', () => listClaimedByOthers())
 
   handleIpc('project:claimHolder', (_event, projectPath: string) => claimHolder(projectPath))
 

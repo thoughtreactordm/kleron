@@ -27,16 +27,10 @@ const LOCK_STALE_MS = 5_000
 const LOCK_TIMEOUT_MS = 3_000
 
 let registryDir: string | null = null
-let onChange: (() => void) | null = null
 let thisBuild: ClaimHolder['build']
 
-export function initProjectClaimRegistry(
-  dir: string,
-  onChangeCb?: () => void,
-  build?: ClaimHolder['build']
-): void {
+export function initProjectClaimRegistry(dir: string, build?: ClaimHolder['build']): void {
   registryDir = dir
-  onChange = onChangeCb ?? null
   thisBuild = build
 
   // A dev build shares the packaged build's directory, which a machine that never ran the packaged
@@ -208,12 +202,11 @@ export function claimProject(projectPath: string): boolean {
     map[key] = { pid: process.pid, build: thisBuild, claimedAt: new Date().toISOString() }
     return { result: true, changed: true }
   })
-  if (ok) onChange?.()
   return ok
 }
 
 export function releaseProject(projectPath: string): void {
-  const released = mutate((map) => {
+  mutate((map) => {
     const key = findLocalPathKey(map, projectPath)
     if (key && map[key]?.pid === process.pid) {
       delete map[key]
@@ -221,11 +214,10 @@ export function releaseProject(projectPath: string): void {
     }
     return { result: false, changed: false }
   })
-  if (released) onChange?.()
 }
 
 export function releaseAllForThisProcess(): void {
-  const released = mutate((map) => {
+  mutate((map) => {
     let changed = false
     for (const [proj, entry] of Object.entries(map)) {
       if (entry.pid === process.pid) {
@@ -235,7 +227,6 @@ export function releaseAllForThisProcess(): void {
     }
     return { result: changed, changed }
   })
-  if (released) onChange?.()
 }
 
 export function claimHolder(projectPath: string): ClaimHolder | null {
@@ -248,10 +239,4 @@ export function claimHolder(projectPath: string): ClaimHolder | null {
 
 export function isClaimedByOther(projectPath: string): boolean {
   return claimHolder(projectPath) !== null
-}
-
-export function listClaimedByOthers(): string[] {
-  return Object.entries(pruned(readMap()).map)
-    .filter(([, e]) => e.pid !== process.pid)
-    .map(([proj]) => proj)
 }

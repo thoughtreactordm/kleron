@@ -170,17 +170,6 @@ function makeTerminalId(conversationId: string): string {
 
 /** Short one-line summary for a tool-use / permission card (e.g. "Edit: src/x.ts"). */
 function describeToolUse(toolName: string, input: Record<string, unknown>): string {
-  // Delegator tools read best with bespoke labels (they don't share
-  // formatKleronTool, which is the CLI/parser path only).
-  if (toolName === 'kleron_delegate') {
-    const prompt = typeof input.prompt === 'string' ? input.prompt : ''
-    const head = prompt.slice(0, 60)
-    return `Delegate: ${head || 'subtask'}${prompt.length > 60 ? '…' : ''}`
-  }
-  if (toolName === 'kleron_delegate_await') return 'Delegate await'
-  if (toolName === 'kleron_delegate_status') return 'Delegate status'
-  if (toolName === 'kleron_delegate_cancel') return 'Delegate cancel'
-  if (toolName === 'kleron_delegate_route') return 'Delegate route preview'
   const path = input.path ?? input.file_path
   if (typeof path === 'string') return `${toolName}: ${path}`
   if (typeof input.command === 'string') {
@@ -641,7 +630,7 @@ export class HttpAgenticSession {
     this.turnRuntime(entry)
       .then(async (ollamaRuntime) => {
         // A new message may push the window past the checkpoint threshold.
-        if (compactFirst) await this.autoCheckpoint(entry)
+        if (compactFirst) await this.autoCheckpoint(entry, controller.signal)
         return ollamaRuntime
       })
       .then((ollamaRuntime) =>
@@ -753,13 +742,13 @@ export class HttpAgenticSession {
   }
 
   /** Stage 2 at a turn's start, once the pruned history still passes the trigger ratio. */
-  private async autoCheckpoint(entry: HttpSessionEntry): Promise<void> {
+  private async autoCheckpoint(entry: HttpSessionEntry, signal: AbortSignal): Promise<void> {
     const settings = this.compactionSettings()
     const budget = this.budget(entry)
     if (!settings.enabled || !budget.contextLimit) return
     const view = replayView(entry.history, budget, settings.keepToolTurns)
     if (estimateHistoryTokens(view, budget) < budget.contextLimit * settings.triggerRatio) return
-    await this.checkpoint(entry, 'auto')
+    await this.checkpoint(entry, 'auto', signal)
   }
 
   /**
@@ -770,9 +759,14 @@ export class HttpAgenticSession {
   private async checkpoint(
     entry: HttpSessionEntry,
     trigger: CompactionTrigger,
+    signal: AbortSignal,
     focus?: string
   ): Promise<void> {
+    if (signal.aborted) return
     const { conversationId, brand } = entry
+    const stopped = new Promise<null>((resolve) =>
+      signal.addEventListener('abort', () => resolve(null), { once: true })
+    )
     let started = false
     try {
       const outcome = await runCheckpoint(
@@ -783,6 +777,7 @@ export class HttpAgenticSession {
           trigger,
           ...(focus && { focus }),
           minKeepTurns: trigger === 'manual' ? 1 : 2,
+          signal,
           onStart: () => {
             started = true
             this.emit(entry, {
@@ -801,7 +796,10 @@ export class HttpAgenticSession {
         },
         {
           summarize: (prompt) =>
-            summarizeCheckpoint(prompt, brand === 'ollama' ? `ollama:${entry.model}` : undefined),
+            Promise.race([
+              summarizeCheckpoint(prompt, brand === 'ollama' ? `ollama:${entry.model}` : undefined),
+              stopped
+            ]),
           persist: ({ tailTurn, ...rest }) => {
             const ref = entry.userTurns.get(tailTurn)
             return ref ? saveCheckpoint(conversationId, { tailTurn: ref, ...rest }) : null
@@ -882,7 +880,7 @@ export class HttpAgenticSession {
     entry.abort = controller
     this.emit(entry, { type: 'turn:start', message: '', model: entry.model })
     void this.turnRuntime(entry)
-      .then(() => this.checkpoint(entry, 'manual', focus?.trim() || undefined))
+      .then(() => this.checkpoint(entry, 'manual', controller.signal, focus?.trim() || undefined))
       .catch((err: unknown) => {
         // checkpoint() never throws; this is the runtime lookup, which only sizes the window
         console.warn('[http-agentic] compaction runtime lookup failed', err)
@@ -1244,14 +1242,6 @@ export class HttpAgenticSession {
 
   isAlive(conversationId: string): boolean {
     return this.sessions.isAlive(conversationId)
-  }
-
-  /**
-   * A gated run's session id (its kept history's key). Chats have none: the
-   * endpoints are stateless and multi-turn is replay.
-   */
-  getSessionId(conversationId: string): string | undefined {
-    return this.sessions.get(conversationId)?.sessionId
   }
 
   /** Asked to resume a history this process no longer has, so it started empty. */

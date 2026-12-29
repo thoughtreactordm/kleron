@@ -82,7 +82,7 @@ export function needsYouFacts(input: BriefFactsInput): string[] {
   )
 }
 
-/** What the squad's jobs did since `since`: PRs opened, cards done, jobs stuck. */
+/** What the squad's jobs did since `since`: PRs opened, cards in review or done, jobs stuck. */
 export function overnightFacts(input: BriefFactsInput): string[] {
   const out: string[] = []
   for (const j of input.jobs) {
@@ -90,11 +90,12 @@ export function overnightFacts(input: BriefFactsInput): string[] {
     if (!j.spaceId || j.endedAt === undefined || j.endedAt < input.since) continue
     const where = input.spaceName(j.spaceId)
     const card = j.cardId ? ` · card ${j.cardId}` : ''
-    const link = j.prUrl ? ` · ${j.prUrl}` : ''
-    if (j.state === 'in-review' || (j.prUrl && j.state === 'done')) {
+    if (j.prUrl && (j.state === 'in-review' || j.state === 'done')) {
       out.push(
-        `- PR ${j.state === 'done' ? 'merged' : 'opened'}: ${j.title} (${where}${card})${link}`
+        `- PR ${j.state === 'done' ? 'merged' : 'opened'}: ${j.title} (${where}${card}) · ${j.prUrl}`
       )
+    } else if (j.state === 'in-review') {
+      out.push(`- In Review, no PR: ${j.title} (${where}${card})`)
     } else if (j.state === 'done') {
       const landed = j.landedOn ? ` · landed on ${j.landedOn}` : ''
       out.push(`- Done: ${j.title} (${where}${card})${landed}`)

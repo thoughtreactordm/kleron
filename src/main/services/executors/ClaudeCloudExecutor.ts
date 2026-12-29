@@ -7,7 +7,7 @@ import { promises as fs } from 'fs'
 import path from 'path'
 import { promisify } from 'util'
 import type { ExecStatus, ExecStatusKind, ExecutionRequest } from '../../../shared/executors'
-import { EXECUTOR_IDS, remoteExecContract } from '../../../shared/executors'
+import { EXECUTOR_IDS } from '../../../shared/executors'
 import { stageAll } from '../../git/WorktreeService'
 import {
   CloudCliExecutor,
@@ -19,7 +19,15 @@ import {
 
 const execFileAsync = promisify(execFile)
 
-const CLAUDE_BG = remoteExecContract('claude', 'claude-local-bg')!
+const STATUS_MAP: Record<string, ExecStatusKind> = {
+  working: 'running',
+  busy: 'running',
+  blocked: 'running', // awaiting human — runtime should pause / checkpoint
+  done: 'done',
+  failed: 'failed',
+  stopped: 'cancelled',
+  idle: 'done'
+}
 
 /** Short id printed by `claude --bg` (`backgrounded · ebd0a8b9`). */
 const BG_ID_RE = /backgrounded\s*[·•.-]\s*([a-f0-9]{6,})\b/i
@@ -45,6 +53,7 @@ export interface ClaudeBgApplyResult {
 export type ClaudeBgApply = (opts: ClaudeBgApplyOpts) => Promise<ClaudeBgApplyResult>
 
 export interface ClaudeCloudExecutorDeps extends Partial<CloudCliExecutorDeps> {
+  resolveCwd: () => string
   apply?: ClaudeBgApply
   now?: () => Date
   /**
@@ -88,11 +97,10 @@ export function isClaudeQuotaExhaustion(message: string): boolean {
 
 export function mapClaudeAgentStatus(row: AgentRow | null | undefined): ExecStatusKind {
   if (!row) return 'pending'
-  const map = CLAUDE_BG.statusMap
   const state = row.state?.trim().toLowerCase()
-  if (state && map[state]) return map[state]
+  if (state && STATUS_MAP[state]) return STATUS_MAP[state]
   const status = row.status?.trim().toLowerCase()
-  if (status && map[status]) return map[status]
+  if (status && STATUS_MAP[status]) return STATUS_MAP[status]
   // Unknown but present → still in flight.
   return 'running'
 }
@@ -260,18 +268,33 @@ export async function applyClaudeBackgroundSession(
 
   if (filesChanged.length > 0) {
     // Auto-commit dirty worktree so merge can proceed.
-    await stageAll(worktreePath).catch(() => undefined) // staging failure resurfaces in the merge below
-    await execFileAsync(
-      'git',
-      [
-        '-C',
+    try {
+      await stageAll(worktreePath)
+      const staged = await gitLines(worktreePath, ['diff', '--cached', '--name-only', 'HEAD'])
+      if (staged.length > 0) {
+        await execFileAsync(
+          'git',
+          [
+            '-C',
+            worktreePath,
+            'commit',
+            '-m',
+            `chore(kleron): claude --bg ${opts.remoteId} session changes`
+          ],
+          { encoding: 'utf8', timeout: 30_000, windowsHide: true }
+        )
+      }
+    } catch (err) {
+      // surfaced: returned as the result's error and unmergedWork
+      return {
+        applied: false,
+        filesChanged,
         worktreePath,
-        'commit',
-        '-m',
-        `chore(kleron): claude --bg ${opts.remoteId} session changes`
-      ],
-      { encoding: 'utf8', timeout: 30_000, windowsHide: true }
-    ).catch(() => undefined) // nothing to commit is normal; merge reports real failures
+        summary: "Failed to commit the session worktree's changes",
+        error: err instanceof Error ? err.message : String(err),
+        unmergedWork: `Nothing merged: Git could not commit this session's changes. Its work is still in ${worktreePath}, so commit and merge it yourself.`
+      }
+    }
   }
 
   if (!branch) {
@@ -286,15 +309,25 @@ export async function applyClaudeBackgroundSession(
   }
 
   try {
+    const [before] = await gitLines(opts.cwd, ['rev-parse', 'HEAD'])
     await execFileAsync('git', ['-C', opts.cwd, 'merge', '--no-edit', branch], {
       encoding: 'utf8',
       timeout: 60_000,
       windowsHide: true
     })
+    const [after] = await gitLines(opts.cwd, ['rev-parse', 'HEAD'])
+    if (before === after) {
+      return {
+        applied: false,
+        filesChanged: [],
+        worktreePath,
+        summary: 'Session worktree had no changes to merge'
+      }
+    }
     const mergedFiles =
       filesChanged.length > 0
         ? filesChanged
-        : await gitLines(opts.cwd, ['diff', '--name-only', 'HEAD~1..HEAD'])
+        : await gitLines(opts.cwd, ['diff', '--name-only', `${before}..${after}`])
     return {
       applied: true,
       filesChanged: mergedFiles,
@@ -328,7 +361,7 @@ export class ClaudeCloudExecutor extends CloudCliExecutor<JobState> {
   private readonly now: () => Date
   private readonly permissionMode: string
 
-  constructor(deps: ClaudeCloudExecutorDeps = {}) {
+  constructor(deps: ClaudeCloudExecutorDeps) {
     super({ ...deps, cli: deps.cli ?? createCloudCliRunner('claude') })
     this.applyFn = deps.apply ?? applyClaudeBackgroundSession
     this.now = deps.now ?? (() => new Date())

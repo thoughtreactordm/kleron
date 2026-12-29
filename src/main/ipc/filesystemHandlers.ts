@@ -103,10 +103,10 @@ async function listProjectFiles(rootDir: string): Promise<string[]> {
     const execFileAsync = promisify(execFile)
     const { stdout } = await execFileAsync(
       'git',
-      ['ls-files', '--cached', '--others', '--exclude-standard'],
+      ['ls-files', '-z', '--cached', '--others', '--exclude-standard'],
       { cwd: rootDir, maxBuffer: 10 * 1024 * 1024 }
     )
-    const files = stdout.split('\n').filter(Boolean)
+    const files = stdout.split('\0').filter(Boolean)
     if (files.length > 0) return files
   } catch (err) {
     recordIpcRefusal('fs', 'fs:listAllFiles', err, { rootDir }, 'debug')
@@ -238,11 +238,6 @@ export function registerFilesystemHandlers(fileOps: FileOpsService): void {
     if (!match) throw new Error('Invalid image data URI')
     const ext = match[1].split('/')[1]?.split('+')[0] || 'png'
     return writeTempFile('kleron-attachments', ext, match[2])
-  })
-
-  handleIpc('fs:ensureDir', async (_event, dirPath: string) => {
-    const resolved = gate(dirPath, 'create')
-    await readable(resolved, () => fs.promises.mkdir(resolved, { recursive: true }))
   })
 
   handleIpc('fs:exists', async (_event, filePath: string): Promise<FsExistsResult> => {

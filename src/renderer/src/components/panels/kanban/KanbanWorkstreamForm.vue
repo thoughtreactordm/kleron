@@ -115,7 +115,7 @@
     </UFormField>
     <UFormField
       label="Integration branch"
-      description="Familiars branch this workstream's cards from it and fast-forward it when they finish."
+      description="Familiars branch this workstream's cards from it. Merging their finished work into it is up to you."
     >
       <UInput
         v-model="form.integrationBranch"

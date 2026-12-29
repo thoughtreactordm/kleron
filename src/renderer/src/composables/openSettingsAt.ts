@@ -34,3 +34,14 @@ export function openSettingsAt(target: {
   if (useAppStore().currentProject && !atHub.value) useLayoutStore().ensurePanel('settings')
   else settingsNavigation.open()
 }
+
+/** The Settings shortcut and button: the panel in a space, the slideover elsewhere. */
+export function toggleSettings(): void {
+  if (useAppStore().currentProject && !atHub.value) {
+    const layout = useLayoutStore()
+    if (!layout.isPanelOpen('settings') && !useOnboardingStore().requireMode()) return
+    layout.togglePanel('settings')
+  } else {
+    useSettingsNavigationStore().toggle()
+  }
+}

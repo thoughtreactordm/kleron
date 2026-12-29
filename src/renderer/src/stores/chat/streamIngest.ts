@@ -1376,9 +1376,9 @@ export function createStreamIngest(c: StreamIngestContext) {
       if (!msg.parts?.length) {
         msg.content = NO_OUTPUT_PLACEHOLDER
       } else {
-        const planHandledLive = (pendingPermissions.get(convKey) ?? []).some(
-          (r) => r.toolName === 'ExitPlanMode'
-        )
+        const planHandledLive =
+          !!planDecision ||
+          (pendingPermissions.get(convKey) ?? []).some((r) => r.toolName === 'ExitPlanMode')
         injectPlanPart(msg, planHandledLive, planDecision)
         // Text-heuristic interactivity (MCQ / binary choice) is for brands with
         // no structured question channel. HTTP-agentic brands have kleron_ask_user,
@@ -1513,30 +1513,20 @@ export function createStreamIngest(c: StreamIngestContext) {
     recordSessionEnd,
     clearSessionEndState,
     endSession,
-    isStreamTerminal,
     hasActiveTerminal,
-    ingestTaskCreate,
-    ingestTaskUpdate,
-    ingestChecklistSnapshot,
     findStreamingMessage,
     addMessage,
     startAgentMessage,
     markCommandBubble,
-    setBackgroundWaiting,
-    ensureResumeMessage,
-    relabelStreamingMessage,
     ingestAgentCommands,
     ingestStreamEvent,
     editCompactionSummary,
     replayActiveTurn,
     settleUnfinished,
     pendingParts,
-    flushRafId,
-    scheduleStreamingFlush,
     cancelIdleStreamingFlush,
     applyBufferedParts,
     appendPart,
-    freezeCompletedMessage,
     completeAgentMessage
   }
 }

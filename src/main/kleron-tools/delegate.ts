@@ -51,7 +51,7 @@ const DELEGATE_DESCRIPTION =
   'read/search, all confined to the project directory (paths outside it are rejected). ' +
   "Pass needs: ['write'] when the delegate should author files — that adds write file and " +
   'edit file, still confined to the project directory. Shell commands are refused unless the user enabled ' +
-  'Settings → Delegator → Allow Shell Commands, so do not rely on builds or tests running. ' +
+  'Settings → Delegation → Allow Shell Commands, so do not rely on builds or tests running. ' +
   'Give it a precise, self-contained brief — a cheap model will not infer intent — and, when ' +
   'it should author a file, say which file to write. Start several jobs and await each to run ' +
   'them in parallel. Preload files/wikiDocs to seed its context. When smart routing is on, ' +

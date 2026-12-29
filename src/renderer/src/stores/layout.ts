@@ -254,10 +254,12 @@ export function panelCapabilitiesFor(api: DockviewApi, panelId: string): PanelCa
 
 /**
  * A widget runs as one iframe in this window. A pop-out would need a second instance whose data
- * drifts from the first, so widget panels stay docked.
+ * drifts from the first, so widget panels stay docked. PopoutShell can't show the other kinds.
  */
+const DOCKED_ONLY_KINDS = ['widget', 'media', 'artifact', 'dynamicTimer']
+
 function withHostingLimits(caps: PanelCapabilities, panelId: string): PanelCapabilities {
-  if (panelKind(panelId) === 'widget') caps.poppable = false
+  if (DOCKED_ONLY_KINDS.includes(panelKind(panelId))) caps.poppable = false
   return caps
 }
 
@@ -846,12 +848,6 @@ export const useLayoutStore = defineStore('layout', () => {
 
   const activePanelIsChat = computed(() => panelKind(activePanelId.value ?? '') === 'chat')
 
-  const activeChatConversationId = computed(() =>
-    activePanelIsChat.value
-      ? (parsePanelId(activePanelId.value ?? '').conversationId ?? null)
-      : null
-  )
-
   // Flips true once the startup `hydrate()` has run. Until then, project-open events belong to the
   // initial launch (handled by hydrate + PanelHost's onReady restore), so the lifecycle hook must
   // not also re-apply the layout.
@@ -860,10 +856,6 @@ export const useLayoutStore = defineStore('layout', () => {
   let pendingLegacyCleanup: string[] | null = null
 
   let pendingMode: WorkspaceMode | null = null
-
-  const isBuiltInPreset = computed<boolean>(() =>
-    BUILT_IN_PRESETS.includes(activePreset.value as LayoutPresetName)
-  )
 
   const customPresetNames = computed<string[]>(() => {
     const settings = useSettingsStore()
@@ -2389,7 +2381,6 @@ export const useLayoutStore = defineStore('layout', () => {
     if (!guardPanel(id)) return ''
     const existing = api.getPanel(id)
     if (existing) {
-      if (title && existing.title !== title) existing.api.setTitle?.(title)
       existing.api.setActive()
       return id
     }
@@ -2993,11 +2984,9 @@ export const useLayoutStore = defineStore('layout', () => {
     chatZoneConvId,
     activePanelId,
     activePanelIsChat,
-    activeChatConversationId,
     setActivePanel,
     panelMru,
     forgetPanel,
-    isBuiltInPreset,
     customPresetNames,
     poppedOutPanels,
     hydrate,

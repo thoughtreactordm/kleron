@@ -513,19 +513,12 @@ export function createHydration(c: HydrationContext) {
   }
 
   return {
-    MAX_BACKGROUND_CONVERSATIONS,
-    focusOrder,
-    touchConversationFocus,
-    boundChatConversationIds,
-    evictStaleConversations,
     inflightPersist,
     trackPersist,
     persistMessage,
     persistAfter,
     persistUnfinished,
     persistMessageUpdate,
-    writeMessage,
-    messageWindowSize,
     settleWritesFor,
     reloadMessagesFor,
     hydrateConversation,

@@ -72,7 +72,7 @@ export async function endStreamSession(convId: string, reason: SessionStopReason
 /**
  * Pending handoff state owed to a conversation's session until a non-slash turn
  * carrying it is accepted (`sent === true`). Survives Stop-during-setup,
- * rejected sends, `/review`, and `/compact` (spec-mid-chat-agent-handoff §5).
+ * rejected sends, slash commands, and `/compact` (spec-mid-chat-agent-handoff §5).
  */
 interface OwedHandoff {
   /** Watermark message id for `A -> B -> A` delta catch-up; omitted for full handoff. */
@@ -252,7 +252,7 @@ export function useChatSend() {
     const effectiveBrand: AgentBrand = agent.brand ?? 'claude'
     const isHttp = isHttpAgenticBrand(agent.brand)
     const handoffEnabled = settingsStore.get('chat.handoff.enabled') !== false
-    const isReviewSlash = !compact && /^\/review(?:\s|$)/.test(prompt.trim())
+    const isSlashCommand = !compact && /^\/[^\s/]+(?:\s|$)/.test(prompt.trim())
 
     // A live session keeps the brand, model and isolation mode it started with. Main knows what it
     // runs, so ask it; a session on another agent or FAFO mode is ended, and the start below runs
@@ -432,6 +432,7 @@ export function useChatSend() {
         }
 
         // Resolve the §5 handoff dispatch matrix for this freshly started session.
+        const owed = pendingHandoff
         pendingHandoff = undefined
         if (hasHistory) {
           if (!resumed) {
@@ -472,6 +473,9 @@ export function useChatSend() {
               fromBrand: fromAttr.fromBrand,
               recordDivider: true
             }
+          } else if (owed && owed.fromAgentLabel !== agent.label) {
+            // A command sent right after the switch deferred it, and that session has ended.
+            pendingHandoff = owed
           }
         }
 
@@ -514,8 +518,8 @@ export function useChatSend() {
 
       let dividerToRecord: HandoffDividerPart | null = null
       if (pendingHandoff && !compact) {
-        if (isReviewSlash) {
-          // `/review` must stay first in its prompt; defer handoff until the next turn.
+        if (isSlashCommand) {
+          // A command must stay first in its prompt; defer handoff until the next turn.
           owedHandoff.set(convId, pendingHandoff)
         } else if (pendingHandoff.httpHydrate) {
           // HTTP brands hydrate natively from chat.db (AH6) — record divider only.
@@ -640,7 +644,7 @@ export function useChatSend() {
 
       const sent = await window.api.claudeStreamSendUser(convId, effectivePrompt, imageBlocks)
       if (sent) {
-        if (!isReviewSlash) owedHandoff.delete(convId)
+        if (!isSlashCommand) owedHandoff.delete(convId)
         if (moveNote) owedMoveNote.delete(convId)
         chatStore.markTurnAccepted(convId, effectiveBrand, userMsgId)
         if (dividerToRecord) {
@@ -775,7 +779,6 @@ export function useChatSend() {
     sendMessage,
     sendOrQueue,
     continueTurn,
-    streamSessionKickoff,
     drainQueue,
     compactConversation
   }

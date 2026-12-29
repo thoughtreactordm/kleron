@@ -565,16 +565,15 @@ export function isThemeDirty(theme: KleronThemeFile, live: ThemeLiveSnapshot): b
   if (theme.colorMode !== undefined && theme.colorMode !== live.colorMode) return true
   if (theme.darkSurface !== undefined && theme.darkSurface !== live.darkSurface) return true
   if (theme.polish !== undefined && live.polish !== undefined) {
+    // A saved theme leaves the glass canvas fields out at their defaults.
+    const { glassCanvas = true, glassCanvasOpacity = 70 } = theme.polish
     if (
       theme.polish.depth !== live.polish.depth ||
       theme.polish.sheen !== live.polish.sheen ||
       theme.polish.glass !== live.polish.glass ||
-      (theme.polish.glassCanvas !== undefined &&
-        live.polish.glassCanvas !== undefined &&
-        theme.polish.glassCanvas !== live.polish.glassCanvas) ||
-      (theme.polish.glassCanvasOpacity !== undefined &&
-        live.polish.glassCanvasOpacity !== undefined &&
-        theme.polish.glassCanvasOpacity !== live.polish.glassCanvasOpacity)
+      (live.polish.glassCanvas !== undefined && glassCanvas !== live.polish.glassCanvas) ||
+      (live.polish.glassCanvasOpacity !== undefined &&
+        glassCanvasOpacity !== live.polish.glassCanvasOpacity)
     ) {
       return true
     }
