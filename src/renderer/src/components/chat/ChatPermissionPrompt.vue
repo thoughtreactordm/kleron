@@ -369,25 +369,16 @@ const APPROVE_PLAN_TEXT = 'Approved — proceed with the plan.'
 const REJECT_PLAN_TEXT = 'Rejected — please revise the plan. Do not execute yet.'
 
 async function approvePlan(req: PermissionRequest): Promise<void> {
-  // Plan review outlasts the 60s MCP tool-call timeout more often than not, so
-  // ask first whether this decision can still land in-band. Echoing and then
-  // resuming would post the same line twice.
-  const detached = await store.isInteractionDetached(req.requestId)
-  // Split the turn BEFORE resolving: freeze the planning bubble (collapsing the plan into a locked
-  // Approved card), echo the decision, and open a fresh bubble so execution streams below the
-  // echo. Runs while the permission is still pending so the plan is treated as handled live.
-  if (!detached) store.recordPermissionDecision(convKey.value, APPROVE_PLAN_TEXT, 'approved')
   // Allowing ExitPlanMode releases the agent from plan mode; switching to Auto
   // (acceptEdits) keeps the toggle in sync and stops the execution that follows
   // from prompting on every edit.
   const delivery = await store.allowPermission(convKey.value, req.requestId)
   store.setPermissionModeFor(props.conversationId, 'auto')
-  if (delivery === 'resume' && detached) emit('resume', APPROVE_PLAN_TEXT)
+  if (delivery === 'resume') emit('resume', APPROVE_PLAN_TEXT)
   else if (delivery === 'lost') reportLost(APPROVE_PLAN_TEXT)
+  else store.recordPermissionDecision(convKey.value, APPROVE_PLAN_TEXT, 'approved')
 }
 async function rejectPlan(req: PermissionRequest): Promise<void> {
-  const detached = await store.isInteractionDetached(req.requestId)
-  if (!detached) store.recordPermissionDecision(convKey.value, REJECT_PLAN_TEXT, 'rejected')
   // Deny keeps the session in plan mode so the agent revises and re-presents.
   const delivery = await store.denyPermission(
     convKey.value,
@@ -395,8 +386,9 @@ async function rejectPlan(req: PermissionRequest): Promise<void> {
     'The user rejected this plan. Revise it and present an updated plan — do not execute yet.'
   )
   store.setPermissionModeFor(props.conversationId, 'plan')
-  if (delivery === 'resume' && detached) emit('resume', REJECT_PLAN_TEXT)
+  if (delivery === 'resume') emit('resume', REJECT_PLAN_TEXT)
   else if (delivery === 'lost') reportLost(REJECT_PLAN_TEXT)
+  else store.recordPermissionDecision(convKey.value, REJECT_PLAN_TEXT, 'rejected')
 }
 
 function reportLost(text: string): void {
@@ -547,7 +539,7 @@ async function dismissQuestion(req: PermissionRequest): Promise<void> {
     } else {
       const delivery = await store.denyPermission(convKey.value, req.requestId, plan.message)
       if (delivery === 'resume') emit('resume', DISMISS_RESUME_TEXT)
-      else
+      else if (delivery !== 'lost')
         store.recordPermissionDecision(convKey.value, 'Dismissed the question without answering.')
     }
     delete selections[req.requestId]

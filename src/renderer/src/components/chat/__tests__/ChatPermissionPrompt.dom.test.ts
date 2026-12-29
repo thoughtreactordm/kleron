@@ -182,6 +182,18 @@ describe('ChatPermissionPrompt', () => {
       expect(notifyError).toHaveBeenCalledTimes(1)
     })
 
+    it('hands back a plan decision without showing it as made', async () => {
+      const plan = { requestId: 'x1', toolName: 'ExitPlanMode', toolInput: { plan: 'Do X' } }
+      expect(await answer(plan, ['Approve'])).toEqual(['Approved — proceed with the plan.'])
+      expect(useChatStore().getMessagesFor(CONV)).toEqual([])
+    })
+
+    it('does not show a skipped question as dismissed', async () => {
+      const toolInput = { questions: [{ question: 'Which?', options: [{ label: 'A' }] }] }
+      await answer({ requestId: 'q2', toolName: 'AskUserQuestion', toolInput }, ['Skip'])
+      expect(useChatStore().getMessagesFor(CONV)).toEqual([])
+    })
+
     it('reports an allowed tool that never ran', async () => {
       await answer({ requestId: 't1', toolName: 'Bash', toolInput: { command: 'ls' } }, ['Allow'])
       expect(notifyError).toHaveBeenCalledWith(
@@ -193,6 +205,58 @@ describe('ChatPermissionPrompt', () => {
       const policyDenied = { reason: 'Blocked by policy' }
       await answer({ requestId: 'p1', toolName: 'Bash', toolInput: {}, policyDenied }, ['Dismiss'])
       expect(notifyError).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('a plan decision', () => {
+    const CONV = 'conv-1'
+    const term = `stream:${CONV}`
+
+    async function approve(result: {
+      delivered: boolean
+      needsResume: boolean
+    }): Promise<string[]> {
+      vi.useRealTimers()
+      const plan = { plan: 'Do X' }
+      const req = { requestId: 'x1', toolName: 'ExitPlanMode', toolInput: plan }
+      stubWindowApi({ claudeStreamRespondToPermission: async () => result })
+      const resumed: string[] = []
+      ;({ wrapper } = mountInApp(ChatPermissionPrompt, {
+        props: {
+          requests: [req],
+          conversationId: CONV,
+          onResume: (text: string) => resumed.push(text)
+        }
+      }))
+      const chat = useChatStore()
+      chat.startAgentMessage(term, 'Claude', 'i', 'claude-opus-5-5', 'claude')
+      chat.appendPart(term, {
+        type: 'tool-use',
+        callId: 'c1',
+        toolName: 'ExitPlanMode',
+        summary: 'Exit plan mode',
+        toolInput: plan
+      })
+      chat.ingestPermissionRequest(term, req)
+      await wrapper
+        .findAll('button')
+        .find((b) => b.text() === 'Approve')!
+        .trigger('click')
+      await settle()
+      return resumed
+    }
+
+    it('locks the plan as approved once it is delivered', async () => {
+      expect(await approve({ delivered: true, needsResume: false })).toEqual([])
+      const messages = useChatStore().getMessagesFor(CONV)
+      expect(messages.map((m) => m.role)).toEqual(['agent', 'user', 'agent'])
+      expect(messages[0].parts).toMatchObject([{ type: 'plan', status: 'approved' }])
+    })
+
+    it('travels as a message when the agent stopped waiting for it', async () => {
+      const resumed = await approve({ delivered: false, needsResume: true })
+      expect(resumed).toEqual(['Approved — proceed with the plan.'])
+      expect(useChatStore().getMessagesFor(CONV)).toHaveLength(1)
     })
   })
 })
