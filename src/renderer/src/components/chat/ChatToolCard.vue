@@ -23,6 +23,7 @@
           aria-hidden="true"
         >
           <UIcon
+            :key="String(running)"
             :name="toolIcon(toolUse.toolName)"
             class="size-3.5 text-(--tool-hue)"
             :class="{ 'motion-safe:animate-pulse': running }"

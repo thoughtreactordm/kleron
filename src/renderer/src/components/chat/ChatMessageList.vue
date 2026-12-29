@@ -40,9 +40,13 @@
 // Isolates the thread from the composer: a keystroke re-renders the parent Chat.vue but leaves
 // these props unchanged, so Vue skips this child, avoiding O(messages) work per keystroke. It
 // mounts newest-first, older rows in idle chunks, so opening a thread is never one long mount.
-import { computed } from 'vue'
+import { computed, nextTick } from 'vue'
 import { useChatConversation } from '@renderer/composables/useChatConversation'
-import { useTranscriptBackfill } from '@renderer/composables/useTranscriptBackfill'
+import {
+  provideTranscript,
+  useTranscriptBackfill,
+  type TranscriptContext
+} from '@renderer/composables/useTranscriptBackfill'
 import type {
   ChoicePart,
   BinaryChoicePart,
@@ -98,10 +102,20 @@ const answers = computed(() => {
 })
 
 const { conversationId } = useChatConversation()
-const { visible, ensureMounted } = useTranscriptBackfill(rows, (row) => row.msg.id, {
+const onChunk = (): void => emit('backfill')
+const { visible, ensureMounted: ensureMessage } = useTranscriptBackfill(rows, (row) => row.msg.id, {
   resetKey: () => conversationId.value,
-  onChunk: () => emit('backfill')
+  onChunk
 })
+const replies: TranscriptContext['replies'] = new Map()
+provideTranscript({ onChunk, replies })
+
+async function ensureMounted(messageId: string, seg?: number): Promise<void> {
+  ensureMessage(messageId)
+  if (seg === undefined) return
+  await nextTick()
+  await replies.get(messageId)?.(seg)
+}
 
 defineExpose({ ensureMounted })
 
@@ -112,7 +126,7 @@ const emit = defineEmits<{
   (e: 'rejectPlan', part: PlanPart): void
   (e: 'openPlanMarkdown', part: PlanPart): void
   (e: 'retry', confirmed?: boolean): void
-  /** Older rows were just mounted above the ones on screen. */
+  /** Older rows, or older segments of a reply, were just mounted above the ones on screen. */
   (e: 'backfill'): void
 }>()
 </script>

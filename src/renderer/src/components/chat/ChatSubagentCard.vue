@@ -19,6 +19,7 @@
             :aria-label="agentTooltip"
           >
             <UIcon
+              :key="String(isRunning)"
               :name="brandIcon"
               class="size-3.5 text-(--tool-hue)"
               :class="{ 'motion-safe:animate-pulse': isRunning }"

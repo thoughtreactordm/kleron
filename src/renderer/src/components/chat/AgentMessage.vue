@@ -99,6 +99,7 @@
               <MessageParts
                 v-if="showParts"
                 :segments="segments"
+                :spacing-class="contentSpacingClass"
                 :rendered-text-chunks="renderedTextChunks"
                 :is-round-collapsed="isRoundCollapsed"
                 :streaming="msg.streaming === true"
