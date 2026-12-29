@@ -55,3 +55,19 @@ it('opens the microphone once when it is toggled again before it is ready', asyn
   await again
   expect(dictation.state.status).toBe('recording')
 })
+
+it('stays idle when it is cancelled before the microphone opens', async () => {
+  const stop = vi.fn()
+  let open = (): void => {}
+  const getUserMedia = (): Promise<unknown> =>
+    new Promise((resolve) => (open = () => resolve({ getTracks: () => [{ stop }] })))
+  vi.stubGlobal('navigator', { mediaDevices: { getUserMedia } })
+
+  const dictation = useSpeechToText()
+  const toggled = dictation.toggle()
+  dictation.cancel()
+  open()
+  await toggled
+  expect(dictation.state.status).toBe('idle')
+  expect(stop).toHaveBeenCalled()
+})
