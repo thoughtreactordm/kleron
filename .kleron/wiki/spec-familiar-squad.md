@@ -1,7 +1,7 @@
 ---
 title: 'Spec: Familiar Squad'
 created: '2026-11-21T15:00:00.000Z'
-updated: '2026-11-21T15:00:00.000Z'
+updated: '2026-12-29T02:26:24.945Z'
 ---
 # Spec: Familiar Squad
 
@@ -55,7 +55,7 @@ The landscape is in [[explore-familiar-rethink]] §1.
 | R12 | In the Hub, `@name` talks to one Familiar. An unaddressed message is routed like a card, and the reply names the Familiar that answered. |
 | R13 | Jobs run **unattended in an isolated worktree**, with no prompts mid-job. Hooks enforce the hard lines. Everything else runs and is reported. |
 | R14 | Four things always wait for you: **merging any PR**, **posting as you**, **spending money** beyond subscriptions and the reserve, and **deleting** (remote branches, cards, docs, files outside the worktree). |
-| R15 | Closing the window keeps the squad working from the tray; quitting parks its jobs. Job state is **portable**, so a job can later be **handed to a Detached Space** (spec-hub P4/P5). |
+| R15 | **Current behaviour.** Closing to tray keeps jobs running. Quitting the app parks jobs. **Runtime target** ([[charter-kleron-cloud]] §2). With background operation on, quitting Desktop detaches the client. The runtime retains the jobs, queue, checks and schedules. A real runtime shutdown parks resumable work. Transferring ownership is a separate action. |
 | R16 | A **new, small core** on Hub dispatch. The reusable engines are ported. The old engine is deleted at parity. |
 | R17 | Branch `<familiar>/<ws>-<n>-<slug>` (e.g. `vivi/ws9-4-dock-tabs`); worktree folder `vivi-ws9-4-dock-tabs`. A Familiar may push only its own `<familiar>/*` branches. A collision takes a `-2` suffix. No UUIDs. |
 | R18 | Switched on by default: **Development** (Vivi) and **Project management** (Cid). App QA and design, and Docs and releases, ship switched off. |
@@ -233,7 +233,7 @@ first, when to hand back.
   - branch `<familiar>/<ws>-<n>-<slug>` for card jobs;
   - `<familiar>/<slug>` for event jobs (e.g. `vivi/fix-ci-lint-2026-11-21`);
   - the worktree folder mirrors the branch with `/` as `-`.
-- **State:** a `Job` record (§10) holds the Familiar, space, card, branch, worktree, chat id, state and a checkpoint. It is enough to resume after a quit, and to hand off to a Detached Space later (R15).
+- **State:** a `Job` record (§10) holds the Familiar, space, card, branch, worktree, chat id, state and a checkpoint. Keep local paths, worktree bindings and chat identifiers on this host. A future handoff needs an approved summary, base revision and evidence (§6 of [[charter-kleron-cloud]]).
 - **End:**
   - The job reads its outcome from the chat (the existing `dispatchOutcome`).
   - It posts one line to the Familiar's thread, linking the job chat and any PR.
@@ -245,7 +245,7 @@ first, when to hand back.
   - **After:** landed, the job is `done` with `landedOn`, its card goes to **Done**, and the thread line reads "Landed on <base>". Refused, it is stuck with the reason, and Give a hint and retry reruns it in the same worktree, so the Familiar can rebase and resolve the conflict itself.
 - **Steer and take over:** a job is an ordinary chat. You can open it, type into it, or stop it like any chat.
 - **Parked:**
-  - On quit: jobs park and resume on the next launch.
+  - When the runtime stops, park resumable jobs. Reconcile unfinished attempts and missed schedule slots before retrying. Reattaching a client must never trigger a second job or schedule occurrence (R15).
   - Over the quota reserve or the allowance: they wait, with the reason on the Familiar's tile.
 - **As built (WS37-18), schedule jobs:**
   - **Firing:** each switched-on Familiar's `schedule:` is a source on the ported scheduler (`scheduler.ts`), run by `squadSchedules.ts`. Its state is one `squad_schedules` row per Familiar and schedule in `squad.db`, the same shape as the old `schedule_state`, through the shared `scheduleStateTable`. Slots are compared with that row, not with timer time, so a slot fires once across restarts and sleep. The scheduler ticks on the pump's beat (15 s) and on the OS `resume` / `unlock-screen`. It reads slots with `nextWallSlot` in the system zone, the same math as the Squad box's "Next".
@@ -551,7 +551,7 @@ See [[explore-familiar-rethink]] §3 for the survey.
    - The event triggers (`ci-failed`, `pr-activity`, `issue-opened`, `release-tag`).
    - The off-by-default domains, and drafting a domain from a sentence (R11).
    - Delete the old engine and UI, and migrate or drop `familiar.db`.
-4. **P4: Hand-off.** Move a parked job to a Detached Space when the desktop quits (R15). This depends on spec-hub P4.
+4. **P4 — Explicit handoff.** Require the receiving host to confirm eligibility and accept a recoverable handoff before the coordinator transfers a shared claim. Retain the original work until receipt. Closing Desktop, losing connectivity or viewing a Detached Space never transfers ownership (R15).
 
 ## Open questions
 

@@ -1,11 +1,13 @@
 ---
 title: 'Explore: scriptc, Detached Spaces, and Headless Kleron CLI'
 created: '2026-12-11T16:54:32.987Z'
-updated: '2026-12-11T16:54:32.987Z'
+updated: '2026-12-29T02:27:12.689Z'
 ---
 # Explore: `scriptc`, Detached Spaces, and Headless Kleron CLI
 
 **Status:** exploration, 2026-12-11. Desk research on `vercel-labs/scriptc` paired with an audit of Kleron's Electron and native surface area. Not scheduled for implementation yet — captured to revive when we design Detached Spaces (see [[spec-hub]] and `docs/plans/hub-layouts/BRIEF.md`).
+
+**Research note · 28 December 2026.** Use [[charter-kleron-cloud]] §§2–3 and [[spec-hub]] H38–H48 for the current direction. Desktop bundles the CLI and runtime, with standalone execution also planned. The commands, compiler, native dependencies and distribution mechanisms below remain candidates. Test packaging against real workloads before choosing. A connection helper may exit while host jobs continue. Keep host credentials local and keep interactive traffic off Sync.
 
 **Related docs:** [[spec-hub]], [[spec-kleron-remote]], [[spec-familiar-squad]], [[spec-codebase-hardening]]
 
@@ -142,7 +144,7 @@ When we return to this for Detached Spaces, do these in order:
 2. **Extract an Electron-free core layer**
    Several services (`src/main/services/spaceRegistry.ts`, `SecretsService.ts`) are already Electron-free for Vitest. Consolidate pure domain services (`kanban`, `wiki`, `workstreams`, `checks`, `fileOps`, `delegate`, `mcp`, `adapters`, `familiar/scheduler`) behind injected paths/storage/secrets interfaces with zero `electron` imports.
 3. **Move chat stream aggregation & persistence out of the renderer**
-   As noted in [[spec-kleron-remote]] D6, today the renderer converts `parser:event` into `ChatMessage` rows and persists them (`stdoutParser.ts` + `chatStore.persistMessage`). True headless runs and Detached Spaces that outlive the desktop window require moving that aggregation/persistence state machine into main/core so transcripts persist without an open window.
+   Update from [[spec-kleron-remote]] R1-10. Main now saves reply and thinking text from the turn journal. Test richer tool and diff records, chat creation, queue draining and recovery without a renderer before treating the runtime as headless.
 4. **Migrate SQLite to `node:sqlite`**
    Replace `better-sqlite3` in `ChatDatabase.ts` and `routeLogDb.ts` with `node:sqlite` (`DatabaseSync`) once Node/Electron and target compiler parity are verified, removing one native addon from both desktop and CLI builds.
 5. **Define the Space Transport interface**

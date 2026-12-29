@@ -1,7 +1,7 @@
 ---
 title: Kleron Cloud — Local-first project coordination
 created: '2026-12-23T04:20:52.937Z'
-updated: '2026-12-29T02:06:42.558Z'
+updated: '2026-12-29T02:25:02.579Z'
 ---
 # Kleron Cloud — Local-first project coordination
 
@@ -12,6 +12,13 @@ updated: '2026-12-29T02:06:42.558Z'
 The first runtime milestone is always-on work on that same machine. Desktop bundles the CLI and runtime. A standalone installation can run the same work without a graphical session. Sync extends project knowledge and coordination across machines. Remote and Detached Spaces provide live access to an authorized host. Each is optional.
 
 This is a product direction. Section 3 distinguishes the working Remote prototype from proposed runtime behaviour. Section 8 sets out the experiments. A storage migration, a hosted launch and any change to Golden Rule 3 each need a separate decision.
+
+### Terms used across the specs
+
+- A **Project** is the durable identity for knowledge, decisions and coordination. A **Space** is a project or workspace opened by a particular runtime. Two Spaces can map different checkouts to the same project (§4).
+- A **host** is the machine running a **runtime**. The runtime owns execution and local state. A **client** attaches to it. Desktop and the command-line interface (**CLI**) are clients, and the Desktop installation can also act as a host.
+- **Kleron Remote** gives a paired phone live access (§3, [[spec-kleron-remote]]). A **Detached Space** gives another Desktop development access to an explicitly authorized Space ([[spec-hub]] H38–H48).
+- **Sync** coordinates selected project records and activity. **Kleron Cloud** is the managed offering. The same Sync protocol supports self-hosting.
 
 ## 1. The problem we want to solve
 
@@ -80,7 +87,7 @@ The coordination pilot excludes multiplayer code editing, a general chat replace
 
 ### What the Remote prototype already supports
 
-The Remote prototype (commit `071a55cb`) reuses the preload API and registered handlers through a gateway with an allowlist. A device can address a Space independently of desktop focus. Main saves streamed reply text and can raise notifications without a renderer. The gateway stops on application quit. The renderer still supplies richer tool and diff records, and Squad dispatch asks a window to start a chat. Test those paths first without a window.
+The Remote prototype (commit `8e809c14`) reuses the preload API and registered handlers through a gateway with an allowlist. A device can address a Space independently of desktop focus. Main saves streamed reply text and can raise notifications without a renderer. The gateway stops on application quit. The renderer still supplies richer tool and diff records, and Squad dispatch asks a window to start a chat. Test those paths first without a window.
 
 Reuse the existing handler and event contracts where they fit. Keep the mobile allowlist narrow. Give a local CLI access to runtime operations independently of phone pairing. The first target for Remote remains one paired desktop. Later, test the same gateway against a standalone runtime. Per-Space development grants and execution after application quit are proposed work.
 

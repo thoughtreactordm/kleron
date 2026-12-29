@@ -1,7 +1,7 @@
 ---
 title: 'Spec: Agent Sandboxing (native sandboxes and execution targets)'
 created: '2026-10-31T04:22:19.274Z'
-updated: '2026-11-29T22:00:00.000Z'
+updated: '2026-12-29T02:26:24.945Z'
 ---
 # Spec: Agent Sandboxing (native sandboxes and execution targets)
 
@@ -138,6 +138,12 @@ Since WS38-4 the bridge answers 403 to any request whose `Host` isn't `127.0.0.1
 ### 5.4 Gate hooks in a target (Familiar only)
 
 `shell-gate.cjs` needs a Node runtime and the gate URL. Options for Phase 3: write the hook dir under the mounted repo (`<repo>/.claude/worktrees/.gate/…`, gitignored) and run it with the target's `node`, and use `mcpUrlFor` for the callback. Until that ships, S6 keeps Familiar local.
+
+### Execution on a persistent host
+
+Under [[charter-kleron-cloud]] §3, the executing runtime resolves local roots, credentials, sandbox availability and effective gates for every entry point. A synced request or decision cannot grant machine permission. Keep the existing brand-specific refusal rules for unattended work. Exercise the same guard and cleanup paths without a renderer.
+
+The runtime owns containment for the process tree. Disconnecting a client releases connection resources only. On explicit stop or failure, reap the intended descendants and reconcile guards before reuse. Test these cases separately in WS35-27 and WS16-33.
 
 ### 5.5 Process lifecycle
 

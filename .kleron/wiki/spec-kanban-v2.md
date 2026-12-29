@@ -1,11 +1,13 @@
 ---
 title: 'Spec: Kanban v2 — Local-First Engineering Workbench'
 created: '2026-12-05T01:05:00.000Z'
-updated: '2026-12-05T01:05:00.000Z'
+updated: '2026-12-29T02:26:24.945Z'
 ---
 # Spec: Kanban v2 — Local-First Engineering Workbench
 
 **Status:** locked, 2026-12-05 — course correction after reviewing WS43 v1. **Supersedes [[spec-spec-to-ship]]** (and WS30 Part B). Target: **0.29.x** (Phase 0 Strip & Reset lands on `0-29-0/integration` before new v2 phases cut).
+
+**Local coordination pilot.** [[charter-kleron-cloud]] §§2, 6 and 8 propose decisions, revision receipts, local claims and observed activity across worktrees on one machine. Keep manual use available without an agent, account or Sync. The pilot leaves board and wiki Markdown authoritative and isolates coordination records in `project.db`. A project storage migration requires separate review. No network service enters the core workflow.
 
 ## 1. Premise
 

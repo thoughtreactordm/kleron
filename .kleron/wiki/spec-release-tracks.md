@@ -1,7 +1,7 @@
 ---
 title: 'Spec: Release tracks (nightly, beta, stable) and in-app updates'
 created: '2026-11-30T01:43:48.591Z'
-updated: '2026-11-30T01:43:48.591Z'
+updated: '2026-12-29T02:26:24.945Z'
 ---
 # Spec: Release tracks (nightly, beta, stable) and in-app updates
 
@@ -50,6 +50,10 @@ Kleron publishes builds on three tracks from this repo's GitHub Releases, and th
 - The gate is Oscine's: read `package.json`, reuse a leftover draft if a previous run died, skip if the version is already published, and refuse wrong-branch versions (R7). Prereleases are created with `--prerelease --latest=false`; stable releases with `--latest`.
 - Release notes come from `gh release create --generate-notes` (the house style is Conventional Commits). The stable release body adds the per-platform install notes (R16).
 - Permissions: `contents: write` on the gate, upload and publish jobs only; nothing else gets write.
+
+**Runtime packaging dependency.** [[charter-kleron-cloud]] §2 proposes a bundled CLI and runtime plus a standalone distribution. Keep the current artifact requirements until packaging is decided. Exercise signing and version compatibility for any bundled executable on all supported tracks. Desktop must locate it without PATH registration.
+
+Before installation, distinguish restarting a client from replacing the executing runtime. An active job needs a safe deferral or an explicit, recoverable stop. Verify upgrade and downgrade with work in flight, including a client reconnecting to an incompatible runtime. Never start a competing runtime to resolve a mismatch.
 
 ### 3.2 Updater (`src/main/update/`, `src/shared/update.ts`)
 
