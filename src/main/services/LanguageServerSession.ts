@@ -355,7 +355,9 @@ export class LanguageServerSession {
   }
 
   private stopWaiting(): void {
+    if (this.restartTimer) clearTimeout(this.restartTimer)
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer)
+    this.restartTimer = null
     this.reconnectTimer = null
     this.setState('stopped')
   }
@@ -441,7 +443,7 @@ export class LanguageServerSession {
     if (this.transport) this.armIdleTimer()
     // Nothing left to serve, so stop retrying or forget the failure. The `stopped` this emits drops
     // the session, and a later document gets a fresh one that connects from scratch.
-    else if (this.state === 'waiting' || this.state === 'failed') this.stopWaiting()
+    else if (['waiting', 'restarting', 'failed'].includes(this.state)) this.stopWaiting()
   }
 
   private resyncDocuments(): void {

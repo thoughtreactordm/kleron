@@ -525,6 +525,20 @@ describe('crash recovery', () => {
     expect(statuses.map((status) => status.state)).toEqual(['stopped', 'starting'])
   }, 20_000)
 
+  it('drops a crashed server when its last file closes before the restart', async () => {
+    const doc = document('alpha beta\n', 1)
+    manager.notify({ kind: 'didOpen', document: doc })
+    await running(manager)
+    const session = manager.sessionFor(filePath, 'stub-lang')!
+    statuses.length = 0
+    await expect(session.request('kleron/crash', {}, 3000)).rejects.toThrow()
+    await awaitStatus(manager, (status) => status.state === 'restarting')
+
+    manager.notify({ kind: 'didClose', uri: doc.uri, filePath, languageId: 'stub-lang' })
+    expect(statuses.at(-1)?.state).toBe('stopped')
+    expect(manager.sessionFor(filePath, 'stub-lang')).toBeNull()
+  }, 15_000)
+
   it('stays down when the crashed server had nothing open', async () => {
     const doc = document('alpha beta\n', 1)
     manager.notify({ kind: 'didOpen', document: doc })

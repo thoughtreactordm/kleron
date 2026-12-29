@@ -334,7 +334,7 @@ export function toCompletion(
         const changes = view.state.changes([{ from: range.from, to: range.to, insert }, ...extra])
         view.dispatch({
           changes,
-          selection: { anchor: changes.mapPos(range.from, -1) + insert.length },
+          selection: { anchor: changes.mapPos(range.from, -1) + view.state.toText(insert).length },
           userEvent: 'input.complete'
         })
         return

@@ -171,7 +171,7 @@ describe('completion mapping', () => {
 })
 
 describe('accepting a completion', () => {
-  it('leaves the caret after the word when an import is added above it', () => {
+  it('leaves the caret after the inserted text when an import is added above it', () => {
     let state = EditorState.create({ doc: 'use a;\n\nfoo' })
     const view = {
       get state() {
@@ -183,6 +183,7 @@ describe('accepting a completion', () => {
     const completion = toCompletion(
       {
         label: 'fooBar',
+        insertText: 'foo(\r\n)',
         additionalTextEdits: [{ range: { start, end: start }, newText: 'use b;\n' }]
       },
       0
@@ -191,7 +192,7 @@ describe('accepting a completion', () => {
     if (typeof completion.apply !== 'function') throw new Error('no apply')
     completion.apply(view, completion, 8, 11)
 
-    expect(state.doc.toString()).toBe('use a;\nuse b;\n\nfooBar')
+    expect(state.doc.toString()).toBe('use a;\nuse b;\n\nfoo(\n)')
     expect(state.selection.main.head).toBe(state.doc.length)
   })
 })
