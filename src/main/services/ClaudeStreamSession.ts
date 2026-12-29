@@ -102,6 +102,10 @@ interface SessionEntry extends SessionEntryBase {
    * error result never shows up in the chat.
    */
   heldStdout: string[] | null
+  /** `stopTask` requests waiting for the CLI's answer, by request id. */
+  taskStops: Map<string, (error?: Error) => void>
+  /** The unfinished last line of stdout, kept only while `taskStops` has entries. */
+  taskStopTail: string
   /** See `StreamSessionStartOpts.permissionHandler`; aborted when the process ends. */
   permissionGate: { handler: PermissionHandler; abort: AbortController } | undefined
   /** The tool gate's hook (see `StreamSessionStartOpts.toolGate`); closed when the process ends. */
@@ -121,6 +125,9 @@ interface SessionEntry extends SessionEntryBase {
  * is mid-way through; short enough that a stuck turn still dies promptly.
  */
 const INTERRUPT_FALLBACK_MS = 4000
+
+/** The CLI answers a `stop_task` at once; past this it isn't going to. */
+const STOP_TASK_TIMEOUT_MS = 10_000
 
 /**
  * How long a `--resume` spawn gets to answer the `initialize` handshake. A
@@ -230,6 +237,8 @@ export class ClaudeStreamSessionService {
       interruptFallback: null,
       endRequested: false,
       heldStdout: null,
+      taskStops: new Map(),
+      taskStopTail: '',
       permissionGate,
       gateHook
     }
@@ -353,6 +362,7 @@ export class ClaudeStreamSessionService {
     const { conversationId, terminalId } = entry
     return (data) => {
       streamParserService.feed(terminalId, data)
+      if (entry.taskStops.size) this.settleTaskStops(entry, data)
 
       // Extract session_id from system/init events in the raw stream. Best
       // effort: a partial line is the parser's to frame, not this probe's.
@@ -378,7 +388,7 @@ export class ClaudeStreamSessionService {
       // signal, so an in-flight interrupt landed in-band: disarm its SIGINT fallback and keep the
       // session alive.
       if (/"type"\s*:\s*"result"/.test(data)) {
-        if (entry.lastSendAt != null) {
+        if (entry.lastSendAt != null && !streamParserService.isAwaitingReply(terminalId)) {
           slog('result', conversationId, { sendToResultMs: Date.now() - entry.lastSendAt })
           entry.lastSendAt = undefined
         }
@@ -435,6 +445,9 @@ export class ClaudeStreamSessionService {
         this.sessions.delete(conversationId)
       }
     })
+
+    // The tasks end with the process, so a request still open got what it asked for.
+    proc.on('exit', () => entry.taskStops.forEach((settle) => settle()))
 
     // `exit` fires when the process ends but stdout may still have buffered
     // data (thinking, text response after tool calls). Mark dead + clear timer
@@ -595,6 +608,8 @@ export class ClaudeStreamSessionService {
     // the chat has opened this message's bubble, which that turn's closing
     // events would otherwise close.
     streamParserService.supersedeInterruptedTurn(entry.terminalId)
+    streamParserService.messageSent(entry.terminalId, text)
+    streamParserService.beginTurn(entry.terminalId)
 
     // Vision-capable models take the image(s) as inline content blocks alongside
     // the text; without images the content stays a bare string (unchanged wire
@@ -757,6 +772,59 @@ export class ClaudeStreamSessionService {
       slog('interrupt-fallback-sigint', conversationId, { requestId })
       entry.proc.kill('SIGINT')
     }, INTERRUPT_FALLBACK_MS)
+  }
+
+  /**
+   * Asks the CLI to stop one background task. Rejects when it refuses or doesn't answer; the row
+   * ends on the CLI's own `task_notification`, never on this answer.
+   */
+  stopTask(conversationId: string, taskId: string): Promise<void> {
+    const entry = this.sessions.get(conversationId)
+    if (!entry || entry.dead) {
+      return Promise.reject(new Error("The agent's session has ended."))
+    }
+    const requestId = `req_task_${++this.controlReqSeq}`
+    slog('stop-task', conversationId, { requestId, taskId })
+    return new Promise((resolve, reject) => {
+      const settle = (error?: Error): void => {
+        clearTimeout(timer)
+        entry.taskStops.delete(requestId)
+        if (!entry.taskStops.size) entry.taskStopTail = ''
+        if (error) {
+          slog('stop-task-failed', conversationId, { requestId, taskId, error: error.message })
+          reject(error)
+        } else resolve()
+      }
+      const timer = setTimeout(
+        () => settle(new Error("The agent didn't answer the request to stop it.")),
+        STOP_TASK_TIMEOUT_MS
+      )
+      entry.taskStops.set(requestId, settle)
+      entry.proc.stdin?.write(
+        JSON.stringify({
+          type: 'control_request',
+          request_id: requestId,
+          request: { subtype: 'stop_task', task_id: taskId }
+        }) + '\n',
+        'utf-8'
+      )
+    })
+  }
+
+  private settleTaskStops(entry: SessionEntry, data: string): void {
+    const lines = (entry.taskStopTail + data).split('\n')
+    entry.taskStopTail = lines.pop() ?? ''
+    for (const line of lines) {
+      if (!line.includes('"control_response"')) continue
+      const response = parseJsonLine<{
+        response?: { subtype?: string; request_id?: string; error?: string }
+      }>(line.trim())?.response
+      entry.taskStops.get(response?.request_id ?? '')?.(
+        response?.subtype === 'error'
+          ? new Error(response.error || 'The agent refused to stop it.')
+          : undefined
+      )
+    }
   }
 
   /**

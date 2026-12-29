@@ -249,6 +249,14 @@ export function useAgentCommands(): void {
     toast.add({ title: 'Turn stopped', icon: 'i-tabler-square' })
   })
 
+  registerAction('chat:stop-background-tasks', () => {
+    if (!requireActiveChat()) return
+    const convId = chatStore.currentConversationId
+    if (!convId || !chatStore.stopBackgroundTasks(convId)) {
+      toast.add({ title: 'No background tasks to stop', icon: 'i-tabler-info-circle' })
+    }
+  })
+
   registerAction('chat:stop-delegates', () => {
     if (!requireActiveChat()) return
     const convId = chatStore.currentConversationId

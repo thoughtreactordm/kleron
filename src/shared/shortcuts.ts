@@ -124,6 +124,7 @@ export type ShortcutAction =
   | 'chat.speech.dictate'
   | 'chat.queue.pushNext'
   | 'chat.stopTurn'
+  | 'chat.stopBackgroundTasks'
   | 'chat.stopDelegates'
   | 'chat.runDelegatesAgain'
   | 'chat.continueTurn'
@@ -424,6 +425,7 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, PlatformShortcutDefault> 
   // Scoped to the chat panel, and only consumed while a turn is actually
   // streaming — Escape keeps its normal meaning everywhere else.
   'chat.stopTurn': { default: 'escape' },
+  'chat.stopBackgroundTasks': { default: '' },
   'chat.stopDelegates': { default: '' },
   'chat.runDelegatesAgain': { default: '' },
   'chat.continueTurn': { default: '' },

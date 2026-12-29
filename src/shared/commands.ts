@@ -783,6 +783,12 @@ const CHAT_SEEDS: CommandSeed[] = [
     icon: 'i-tabler-square'
   },
   {
+    id: 'chat:stop-background-tasks',
+    label: 'Chat: Stop Background Tasks',
+    category: 'Chat',
+    icon: 'i-tabler-square'
+  },
+  {
     id: 'chat:stop-delegates',
     label: 'Chat: Stop Delegates',
     category: 'Chat',
@@ -1828,6 +1834,7 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   'chat:toggle-dictation': 'chat.speech.dictate',
   'chat:push-queued': 'chat.queue.pushNext',
   'chat:stop-turn': 'chat.stopTurn',
+  'chat:stop-background-tasks': 'chat.stopBackgroundTasks',
   'chat:stop-delegates': 'chat.stopDelegates',
   'chat:run-delegates-again': 'chat.runDelegatesAgain',
   'chat:continue-turn': 'chat.continueTurn',

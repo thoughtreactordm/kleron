@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { ref } from 'vue'
-import { useMessageSegments } from '../useMessageSegments'
+import { groupRoundParts, useMessageSegments } from '../useMessageSegments'
 import type { ChatMessage, ChatMessagePart } from '../../types'
 
 // Tool results paired with promoted edits, and the edit-progress counter. Once Claude results
@@ -54,6 +54,17 @@ describe('useMessageSegments — a compaction inside a reply', () => {
     expect(segments.value.map((s) => s.kind)).toEqual(['round', 'compaction', 'round'])
   })
 
+  it('pairs a call with its result on the far side', () => {
+    const { segments } = useMessageSegments(
+      ref(message([bash('a'), divider, result('a', 'Compacted.'), bash('b')]))
+    )
+    expect(segments.value.map((s) => s.kind)).toEqual(['round', 'compaction', 'round'])
+    expect(segments.value[0]).toMatchObject({
+      parts: [{ callId: 'a' }, { type: 'tool-result', content: 'Compacted.' }]
+    })
+    expect(segments.value[2]).toMatchObject({ parts: [{ callId: 'b' }] })
+  })
+
   it('still pairs an edit with a result on its far side', () => {
     const edit = { ...write('w1', 'a.ts'), callId: undefined } as ChatMessagePart
     const denied: ChatMessagePart = {
@@ -63,6 +74,46 @@ describe('useMessageSegments — a compaction inside a reply', () => {
     }
     const { segments } = useMessageSegments(ref(message([edit, divider, denied])))
     expect(segments.value[0]).toMatchObject({ kind: 'diff-slice', rejected: true })
+  })
+})
+
+describe('useMessageSegments — calls that run side by side', () => {
+  // A tool each: neighbouring calls of one tool fold into a single ×N row.
+  const call = (callId: string): ChatMessagePart => ({
+    type: 'tool-use',
+    toolName: `Tool ${callId}`,
+    summary: callId,
+    callId
+  })
+  const waiting = (parts: ChatMessagePart[]): string[] =>
+    useMessageSegments(ref(message(parts)))
+      .segments.value.flatMap((s) => (s.kind === 'round' ? groupRoundParts(s.parts) : []))
+      .flatMap((g) => (g.kind === 'tool-card' && !g.result ? [g.toolUse.callId ?? ''] : []))
+
+  it('keeps each waiting until its own result arrives', () => {
+    expect(waiting([call('a'), call('b')])).toEqual(['a', 'b'])
+    expect(waiting([call('a'), call('b'), result('b')])).toEqual(['a'])
+    expect(waiting([call('a'), call('b'), result('b'), result('a')])).toEqual([])
+  })
+
+  it('pairs a call with its result across an edit card', () => {
+    expect(waiting([call('a'), write('w', 'a.ts'), result('w'), result('a')])).toEqual([])
+  })
+
+  it('keeps the failed one of two edits visible', () => {
+    const { segments } = useMessageSegments(
+      ref(message([write('w1', 'a.ts'), write('w2', 'b.ts'), result('w1', 'EACCES', true)]))
+    )
+    expect(segments.value.map((s) => s.kind)).toEqual(['diff-slice', 'diff-slice', 'round'])
+  })
+
+  it('keeps a settled round the same object while the reply grows', () => {
+    const msg = ref(message([call('a'), write('w', 'a.ts'), result('a')]))
+    const { segments } = useMessageSegments(msg)
+    const before = segments.value[0]
+    msg.value.parts!.push({ type: 'text', text: 'Done.' })
+    expect(segments.value).toHaveLength(3)
+    expect(segments.value[0]).toBe(before)
   })
 })
 

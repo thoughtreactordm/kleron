@@ -257,6 +257,18 @@ describe('ClaudeStreamSession interrupt fallback', () => {
     expect(proc().kill).not.toHaveBeenCalled()
   })
 
+  it('SIGINTs a message still waiting behind a turn the CLI ran for a task notification', () => {
+    const usage = { input_tokens: 0, output_tokens: 0 }
+    emit({ type: 'system', subtype: 'task_notification', task_id: 't1', status: 'stopped' })
+    service.sendUser(CONV, 'go on')
+    emit(INIT)
+    emit({ ...RESULT, usage })
+    service.interrupt(CONV)
+    vi.advanceTimersByTime(4000)
+
+    expect(proc().kill).toHaveBeenCalledWith('SIGINT')
+  })
+
   it('keeps the fallback armed when a pushed message is sent before the result', () => {
     // The renderer's "push a queued message" flow: interrupt, then sendUser
     // straight away. An ignored interrupt must still be SIGINTed.
@@ -280,6 +292,92 @@ describe('ClaudeStreamSession start over a live session', () => {
     vi.advanceTimersByTime(5000)
     expect(proc().kill).toHaveBeenCalledWith('SIGTERM')
     expect(procs[1].kill).not.toHaveBeenCalled()
+  })
+})
+
+describe('ClaudeStreamSession background tasks', () => {
+  const TASK = {
+    type: 'system',
+    subtype: 'task_started',
+    task_id: 't1',
+    task_type: 'local_bash',
+    description: 'npm run dev',
+    tool_use_id: 'tu1'
+  }
+  const taskEvents = (type: string): StreamEvent['backgroundTask'][] =>
+    parserEvents()
+      .filter((e) => e.type === type)
+      .map((e) => e.backgroundTask)
+  const request = (): { request_id: string; request: object } =>
+    JSON.parse(proc().writes.find((w) => w.includes('stop_task'))!)
+  const answer = (response: object): boolean => emit({ type: 'control_response', response })
+
+  it('closes the rows of tasks still running when the process ends', () => {
+    emit(INIT)
+    emit(TASK)
+    emit(RESULT)
+    service.stop(CONV, 'model-switch')
+    proc().emit('exit', 0, null)
+    proc().emit('close')
+
+    expect(taskEvents('agent:task-done')).toMatchObject([{ id: 't1', status: 'abandoned' }])
+  })
+
+  it('closes the rows of a session that a new one replaces', async () => {
+    emit(INIT)
+    emit(TASK)
+    emit(RESULT)
+    vi.useRealTimers()
+    await service.start({ conversationId: CONV, cwd: '/tmp' })
+    vi.useFakeTimers()
+    proc().emit('exit', 0, null)
+    proc().emit('close')
+
+    expect(taskEvents('agent:task-done')).toMatchObject([{ id: 't1', status: 'abandoned' }])
+  })
+
+  it('asks the CLI to stop one task, and settles on its answer', async () => {
+    emit(INIT)
+    emit(TASK)
+    const stopped = service.stopTask(CONV, 't1')
+    expect(request()).toEqual({
+      type: 'control_request',
+      request_id: expect.any(String),
+      request: { subtype: 'stop_task', task_id: 't1' }
+    })
+    // Only the CLI's own notice may end the row.
+    expect(taskEvents('agent:task-done')).toEqual([])
+
+    const line = JSON.stringify({
+      type: 'control_response',
+      response: { subtype: 'success', request_id: request().request_id }
+    })
+    proc().stdout.emit('data', Buffer.from(line.slice(0, 40)))
+    proc().stdout.emit('data', Buffer.from(line.slice(40) + '\n'))
+    await expect(stopped).resolves.toBeUndefined()
+
+    emit({ type: 'system', subtype: 'task_notification', task_id: 't1', status: 'stopped' })
+    expect(taskEvents('agent:task-done')).toMatchObject([
+      { id: 't1', status: 'failed', cancelled: 'running' }
+    ])
+  })
+
+  it('rejects with the reason when the CLI refuses to stop a task', async () => {
+    emit(INIT)
+    emit(TASK)
+    const stopped = service.stopTask(CONV, 't1')
+    answer({ subtype: 'success', request_id: 'someone-else' })
+    answer({ subtype: 'error', request_id: request().request_id, error: 'No task found' })
+
+    await expect(stopped).rejects.toThrow('No task found')
+    expect(taskEvents('agent:task-done')).toEqual([])
+  })
+
+  it('rejects when the CLI never answers, or there is no session to ask', async () => {
+    const stopped = expect(service.stopTask(CONV, 't1')).rejects.toThrow("didn't answer")
+    await vi.advanceTimersByTimeAsync(10_000)
+    await stopped
+    await expect(service.stopTask('gone', 't1')).rejects.toThrow('session has ended')
   })
 })
 

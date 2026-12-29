@@ -85,6 +85,8 @@ interface AgentSessionImpl {
    * while the session is busy, a reason when it refuses for another one.
    */
   compact?(conversationId: string, focus?: string): boolean | string
+  /** Stop one background task; rejects when the agent refuses or doesn't answer. */
+  stopTask?(conversationId: string, taskId: string): Promise<void>
   stopAll(): void
 }
 
@@ -333,6 +335,12 @@ export class AgentSessionService {
 
   steer(conversationId: string, text: string, rejected?: () => void): boolean {
     return this.resolve(conversationId)?.steer?.(conversationId, text, rejected) ?? false
+  }
+
+  async stopTask(conversationId: string, taskId: string): Promise<void> {
+    const impl = this.resolve(conversationId)
+    if (!impl?.stopTask) throw new Error("This agent can't stop a single background task.")
+    await impl.stopTask(conversationId, taskId)
   }
 
   /**

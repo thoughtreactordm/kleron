@@ -905,6 +905,7 @@ export interface IpcInvokeMap {
   'claudeStream:end': (conversationId: string, reason: SessionStopReason) => void
   'claudeStream:stopDelegates': (conversationId: string) => number
   'claudeStream:stopDelegate': (conversationId: string, jobId: string) => boolean
+  'claudeStream:stopTask': (conversationId: string, taskId: string) => void
   'claudeStream:delegateTasks': (conversationId: string) => BackgroundTask[]
   'claudeStream:rerunDelegates': (conversationId: string, jobIds: string[]) => DelegateRerun[]
   'claudeStream:isAlive': (conversationId: string) => boolean

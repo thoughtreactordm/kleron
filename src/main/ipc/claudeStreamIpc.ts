@@ -90,6 +90,10 @@ export function registerClaudeStreamHandlers(): void {
     )
   })
 
+  handleIpc('claudeStream:stopTask', (_event, conversationId: string, taskId: string) =>
+    agentSessionService.stopTask(conversationId, taskId)
+  )
+
   handleIpc('claudeStream:delegateTasks', (_event, conversationId: string) => {
     return delegateJobService.tasks(conversationId)
   })

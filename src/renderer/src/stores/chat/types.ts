@@ -59,6 +59,13 @@ export interface ConversationState {
   activeTerminalId: string | null
   /** Terminal ID of the active turn within this conversation's stream-session. */
   streamingTurnTerminalId: string | null
+  /**
+   * Main started a turn here that hasn't ended or been stopped. Unlike an open reply, this can't be
+   * lost while the agent works, so it tells output of a running turn from a late event.
+   */
+  turnRunning: boolean
+  /** The dispatched bubble the queue waits on; its own completion releases the next queued message. */
+  awaitingPlaceholderId: string | null
   /** Terminal ID whose output should be discarded after a soft stop in this conversation. */
   softStopTerminal: string | null
   /**

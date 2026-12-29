@@ -32,6 +32,9 @@ interface StreamParserAdapter {
   hasOpenTurn?(): boolean
   markTurnInterrupted?(): void
   supersedeInterruptedTurn?(): void
+  messageSent?(text: string): void
+  isAwaitingReply?(): boolean
+  closeTasks?(): void
 }
 
 /** One `compaction` diagnostics record per compaction phase. */
@@ -94,6 +97,9 @@ export class StreamParserService {
     const emitHandoffFn = (handoff: HandoffData): void => {
       broadcast('parser:handoff', handoff)
     }
+
+    // A replaced session's process ends unheard, so its parser never gets finalized.
+    this.parsers.get(tabId)?.closeTasks?.()
 
     if (agentBrand === 'openai') {
       this.parsers.set(
@@ -168,6 +174,14 @@ export class StreamParserService {
   /** A newer message went out before the interrupted turn ended (see `AgentParser`). */
   supersedeInterruptedTurn(tabId: string): void {
     this.parsers.get(tabId)?.supersedeInterruptedTurn?.()
+  }
+
+  messageSent(tabId: string, text: string): void {
+    this.parsers.get(tabId)?.messageSent?.(text)
+  }
+
+  isAwaitingReply(tabId: string): boolean {
+    return this.parsers.get(tabId)?.isAwaitingReply?.() ?? false
   }
 }
 

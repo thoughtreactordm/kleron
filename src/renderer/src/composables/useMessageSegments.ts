@@ -67,6 +67,29 @@ export type Segment =
       awaitResults?: ReadonlyMap<string, DelegateAwaitResult>
     }
 
+/**
+ * Parts that draw as a segment of their own. Each one ends the round before it, so a call and its
+ * result on either side of one have to be paired across it.
+ */
+const SEGMENT_KINDS = {
+  text: 'text',
+  error: 'error',
+  'multiple-choice': 'choice',
+  'binary-choice': 'binary-choice',
+  plan: 'plan',
+  'diff-card': 'diff',
+  artifact: 'artifact',
+  // Agent screenshots. UserMessage.vue draws pasted images itself, not through segments.
+  image: 'image',
+  'compaction-divider': 'compaction'
+} as const satisfies Partial<Record<ChatMessagePart['type'], Segment['kind']>>
+
+type SegmentPart = Extract<ChatMessagePart, { type: keyof typeof SEGMENT_KINDS }>
+
+function isSegmentPart(part: ChatMessagePart): part is SegmentPart {
+  return part.type in SEGMENT_KINDS
+}
+
 export interface RenderedTextChunk {
   /** Stable key across flushes so Vue preserves settled DOM nodes. */
   key: string
@@ -252,10 +275,13 @@ function shallowEqual(a: object, b: object): boolean {
   return aKeys.every((k) => a[k as keyof typeof a] === b[k as keyof typeof b])
 }
 
-/** Tool-use parts are cloned per build (to carry `count`), so compare those by value. */
+/**
+ * Tool-use parts and results paired from a later round are cloned per build, so compare those by
+ * value.
+ */
 function shareRoundPart(prev: RoundInnerPart, next: RoundInnerPart): RoundInnerPart {
   if (prev === next) return prev
-  return prev.type === 'tool-use' && next.type === 'tool-use' && shallowEqual(prev, next)
+  return prev.type === next.type && next.type !== 'thinking' && shallowEqual(prev, next)
     ? prev
     : next
 }
@@ -438,16 +464,8 @@ function reconcileCrossRoundResults(
   for (let i = 0; i < parts.length; i++) {
     if (droppedIndices.has(i)) continue
     const part = parts[i]
-    if (
-      part.type === 'text' ||
-      part.type === 'error' ||
-      part.type === 'multiple-choice' ||
-      part.type === 'binary-choice' ||
-      part.type === 'plan' ||
-      part.type === 'diff-card' ||
-      part.type === 'artifact' ||
-      part.type === 'image'
-    ) {
+    // An edit draws as its own card and keeps its own result, so it only ends the round.
+    if (isSegmentPart(part) || (part.type === 'tool-use' && cachedSliceFiles(part))) {
       roundId++
       continue
     }
@@ -559,52 +577,9 @@ export function buildSegments(
   for (let i = 0; i < parts.length; i++) {
     if (droppedIndices.has(i) || skipIndices.has(i)) continue
     const part = parts[i]
-    if (part.type === 'text') {
+    if (isSegmentPart(part)) {
       flushRound()
-      out.push({ kind: 'text', part })
-      continue
-    }
-    if (part.type === 'error') {
-      flushRound()
-      out.push({ kind: 'error', part })
-      continue
-    }
-    if (part.type === 'multiple-choice') {
-      flushRound()
-      out.push({ kind: 'choice', part })
-      continue
-    }
-    if (part.type === 'binary-choice') {
-      flushRound()
-      out.push({ kind: 'binary-choice', part })
-      continue
-    }
-    if (part.type === 'plan') {
-      flushRound()
-      out.push({ kind: 'plan', part })
-      continue
-    }
-    if (part.type === 'diff-card') {
-      flushRound()
-      out.push({ kind: 'diff', part })
-      continue
-    }
-    if (part.type === 'artifact') {
-      flushRound()
-      out.push({ kind: 'artifact', part })
-      continue
-    }
-    // Agent preview screenshots render inline as their own segment. User-pasted images take a
-    // different path (UserMessage.vue renders those directly, not via segments), so this only
-    // lights up for agent messages.
-    if (part.type === 'image') {
-      flushRound()
-      out.push({ kind: 'image', part })
-      continue
-    }
-    if (part.type === 'compaction-divider') {
-      flushRound()
-      out.push({ kind: 'compaction', part })
+      out.push({ kind: SEGMENT_KINDS[part.type], part } as Segment)
       continue
     }
     // Pin previews are a user-only transcript part rendered by UserMessage.vue; squad rows (job

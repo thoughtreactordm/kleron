@@ -205,6 +205,8 @@ export function createChatState() {
       cwd: null,
       activeTerminalId: null,
       streamingTurnTerminalId: null,
+      turnRunning: false,
+      awaitingPlaceholderId: null,
       softStopTerminal: null,
       stopCount: 0,
       lastSubmittedPrompt: '',
@@ -515,7 +517,12 @@ export function createChatState() {
     const s = readState(convId)
     return s.activeTerminalId !== null || s.streamingTurnTerminalId !== null
   }
-  routing.setTurnCheck(isStreamingFor)
+  routing.setTurnCheck(
+    (convId) =>
+      isStreamingFor(convId) ||
+      readState(convId).backgroundWaitTasks.length > 0 ||
+      !!pendingPermissions.get(convId)?.length
+  )
 
   // Diagnostics context for long-task reports: sampled only when a report is
   // flushed, never per render.

@@ -678,6 +678,7 @@ export function useChatSend() {
     if (!opts?.force) {
       if (!settingsStore.get('chat.queue.autoSend')) return
       if (chatStore.isQueuePaused(convId)) return
+      if (chatStore.queueBlockedFor(convId)) return
     }
     if (!chatStore.beginQueueDispatch(convId)) return
     try {
@@ -696,7 +697,11 @@ export function useChatSend() {
    */
   async function sendOrQueue(convId: string, queued: QueuedChatMessage): Promise<void> {
     await chatStore.hydrateConversation(convId)
-    if (chatStore.isStreamingFor(convId) || !chatStore.beginQueueDispatch(convId)) {
+    if (
+      chatStore.isStreamingFor(convId) ||
+      chatStore.awaitingReplyFor(convId) ||
+      !chatStore.beginQueueDispatch(convId)
+    ) {
       chatStore.enqueueMessage(convId, queued)
       return
     }
@@ -746,7 +751,11 @@ export function useChatSend() {
       })
       return
     }
-    if (chatStore.isStreamingFor(convId) || !chatStore.beginQueueDispatch(convId)) {
+    if (
+      chatStore.isStreamingFor(convId) ||
+      chatStore.awaitingReplyFor(convId) ||
+      !chatStore.beginQueueDispatch(convId)
+    ) {
       notifyError({
         title: 'The agent is busy',
         description: 'Compact the context once this turn ends.'

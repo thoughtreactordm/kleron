@@ -110,6 +110,7 @@ export const DIRECT_GLOBAL_SHORTCUT_ACTIONS: ReadonlySet<ShortcutAction> = new S
   'chat.effort.decrease',
   'chat.fafo.toggle',
   'chat.queue.pushNext',
+  'chat.stopBackgroundTasks',
   'chat.stopDelegates',
   'chat.runDelegatesAgain',
   'chat.continueTurn',
@@ -384,6 +385,14 @@ export function useAppShortcuts(): AppShortcuts {
     ],
     // Push the next queued message past the running turn; free when nothing is queued.
     ['chat.queue.pushNext', () => chatStore.requestQueuePush()],
+    // Free when nothing the chat could stop runs in the background.
+    [
+      'chat.stopBackgroundTasks',
+      () => {
+        const convId = chatStore.currentConversationId
+        return !!convId && chatStore.stopBackgroundTasks(convId)
+      }
+    ],
     // Free when the chat has no delegates.
     [
       'chat.stopDelegates',

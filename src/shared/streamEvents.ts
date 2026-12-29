@@ -112,7 +112,9 @@ export interface BackgroundTask {
   route?: DelegateRouteInfo
   /** Delegates only: the folder the job works in. */
   cwd?: string
-  /** Delegates only: someone stopped it, so `failed` does not mean it went wrong. How far it was. */
+  /** Its session can stop this one task (`stopTask`). Delegates are stopped as jobs instead. */
+  stoppable?: true
+  /** Someone stopped it, so `failed` does not mean it went wrong. How far it was. */
   cancelled?: 'queued' | 'running'
   /** Delegates only: how far the job was when Kleron closed. `unknown` means it may have started. */
   lostWhile?: 'queued' | 'running' | 'unknown'
@@ -378,6 +380,11 @@ export interface StreamEvent {
   cacheMissReason?: string
   /** Permission request payload — present only on `agent:permission-request`. */
   permission?: PermissionRequest
+  /**
+   * On `turn:end` and `turn:waiting`: the agent ran this turn by itself because a background task
+   * ended, and said and did nothing in it. A message sent meanwhile still has its answer coming.
+   */
+  answeredNothing?: true
   /** In-flight background tasks parking the turn — present on `turn:waiting`. */
   pendingTasks?: BackgroundTask[]
   /** The task this event concerns — present on `agent:task-*` events. */

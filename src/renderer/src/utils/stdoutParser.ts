@@ -30,6 +30,7 @@ const CHAT_ROUTED_EVENTS = new Set([
   'agent:screenshot',
   'agent:background-complete',
   'agent:compaction',
+  'agent:task-done',
   'turn:start',
   'turn:end',
   'turn:waiting'
@@ -127,6 +128,8 @@ export function initStdoutParser(): void {
       event.type === 'agent:background-complete' ||
       // A compaction is the conversation's whether or not a turn is open on it.
       event.type === 'agent:compaction' ||
+      // A stopped task ends a wait, which only a chat with no open turn has.
+      event.type === 'agent:task-done' ||
       event.type === 'turn:end' ||
       event.type === 'turn:waiting' ||
       event.type === 'turn:start'

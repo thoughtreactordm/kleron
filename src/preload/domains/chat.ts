@@ -134,6 +134,8 @@ export const chatApi = {
     invokeIpc('claudeStream:stopDelegates', conversationId),
   claudeStreamStopDelegate: (conversationId: string, jobId: string) =>
     invokeIpc('claudeStream:stopDelegate', conversationId, jobId),
+  claudeStreamStopTask: (conversationId: string, taskId: string) =>
+    invokeIpc('claudeStream:stopTask', conversationId, taskId),
   claudeStreamDelegateTasks: (conversationId: string) =>
     invokeIpc('claudeStream:delegateTasks', conversationId),
   claudeStreamRerunDelegates: (conversationId: string, jobIds: string[]) =>

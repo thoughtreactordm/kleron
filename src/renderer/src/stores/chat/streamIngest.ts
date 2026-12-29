@@ -92,6 +92,9 @@ export function createStreamIngest(c: StreamIngestContext) {
    */
   const commandBubbles = new Set<string>()
 
+  /** Replies opened for a turn no message asked for. */
+  const unasked = new Set<string>()
+
   function markCommandBubble(messageId: string): void {
     commandBubbles.add(messageId)
   }
@@ -126,6 +129,10 @@ export function createStreamIngest(c: StreamIngestContext) {
    */
   function endSession(convId: string, reason: SessionStopReason): void {
     const state = convStates.get(convId)
+    if (state) {
+      state.awaitingPlaceholderId = null
+      state.turnRunning = false
+    }
     const hasLiveSession =
       persistentStreamConvIds.has(convId) || state?.streamingTurnTerminalId != null
     // Delegates can outlive the session, so a stop that may cancel them always reaches main.
@@ -402,6 +409,24 @@ export function createStreamIngest(c: StreamIngestContext) {
     // now stale (the CLI resumed, or the user sent a fresh prompt).
     if (state.backgroundWaitTasks.length) state.backgroundWaitTasks = []
     state.acceptedTurn = null
+    dropReported.delete(terminalId)
+
+    // Events only reach the first open bubble on a terminal, so an empty one left behind would show
+    // "Connecting…" for good. One with output, or still awaited, has its own closer coming.
+    const hasPendingOutput = (pendingParts.get(terminalId)?.length ?? 0) > 0
+    for (let i = state.messages.length - 1; i >= 0; i--) {
+      const prior = state.messages[i]
+      if (
+        prior?.streaming &&
+        prior.terminalId === terminalId &&
+        !prior.parts?.length &&
+        !hasPendingOutput &&
+        prior.id !== state.awaitingPlaceholderId
+      ) {
+        savedParts.delete(toRaw(prior))
+        state.messages.splice(i, 1)
+      }
+    }
 
     const id = crypto.randomUUID()
     const message: ChatMessage = {
@@ -418,6 +443,7 @@ export function createStreamIngest(c: StreamIngestContext) {
       streaming: true
     }
     state.messages.push(message)
+    state.awaitingPlaceholderId = message.id
     if (streamTerminal) {
       state.streamingTurnTerminalId = terminalId
       // A stream session reuses one terminal id, so a new turn clears any soft stop on it.
@@ -444,10 +470,18 @@ export function createStreamIngest(c: StreamIngestContext) {
     ensureConvState(key).backgroundWaitTasks = tasks
   }
 
+  /** The CLI starts no turn for a task the user stopped, so nothing else would end its wait. */
+  function dropStoppedWait(terminalId: string, task: BackgroundTask | undefined): void {
+    const key = ownerKeyOf(terminalId)
+    const state = key ? convStates.get(key) : undefined
+    if (!state?.backgroundWaitTasks.length || !task?.stoppable || !task.cancelled) return
+    state.backgroundWaitTasks = state.backgroundWaitTasks.filter((t) => t.id !== task.id)
+  }
+
   /**
-   * Opens a streaming bubble for a turn that began without a user send: an auto-resume after a
-   * background task, or a replay after a reload. Without it, the resumed content would hit
-   * appendPart with no streaming message and be dropped. No-op for user-initiated turns.
+   * Opens a streaming bubble for a running turn that has none: one that began without a user send
+   * (an auto-resume, or a replay after a reload), or one whose bubble was closed early. No-op while
+   * one is open.
    */
   function ensureResumeMessage(
     terminalId: string,
@@ -473,7 +507,7 @@ export function createStreamIngest(c: StreamIngestContext) {
     const label = reported
       ? (modelLabel(reported, brand) ?? eventLabel ?? shortModelLabel(reported) ?? 'Agent')
       : (activity?.agentLabel ?? eventLabel ?? 'Agent')
-    startAgentMessage(terminalId, label, activity?.agentIcon, model, brand)
+    unasked.add(startAgentMessage(terminalId, label, activity?.agentIcon, model, brand))
   }
 
   /**
@@ -691,6 +725,29 @@ export function createStreamIngest(c: StreamIngestContext) {
     if (key) setAgentCommands(key, commands ?? [])
   }
 
+  function setTurnRunning(terminalId: string, running: boolean): void {
+    if (!isStreamTerminal(terminalId)) return
+    // What arrived before the end belongs to the turn, open reply or not.
+    if (!running) applyBufferedParts(terminalId)
+    dropReported.delete(terminalId)
+    const key = ownerKeyOf(terminalId)
+    if (!key || key === DRAFT_KEY || isExecutorSessionId(key)) return
+    const state = running ? ensureConvState(key) : convStates.get(key)
+    if (state) state.turnRunning = running
+  }
+
+  /**
+   * Whether a turn that answered nothing (see `StreamEvent.answeredNothing`) must leave the open
+   * reply to the message still waiting for it. A reply of the turn's own is dropped as it closes.
+   */
+  function leavesReplyOpen(event: StreamEvent): boolean {
+    const reply = event.answeredNothing && findStreamingMessage(event.agentId)?.msg
+    if (!reply || reply.parts?.length) return false
+    if (!unasked.has(reply.id)) return true
+    commandBubbles.add(reply.id)
+    return false
+  }
+
   /**
    * Route an incoming StreamEvent to the chat store. Used for both live stream
    * events (via stdoutParser) and historical replay after page reloads.
@@ -720,6 +777,7 @@ export function createStreamIngest(c: StreamIngestContext) {
         // replayed turn after a reload. Recreate the bubble so the resumed content has somewhere
         // to render; user-initiated turns already have one, so this is a no-op for them.
         if (event.type === 'turn:start') {
+          setTurnRunning(terminalId, true)
           ensureResumeMessage(terminalId, { agentLabel: event.agentLabel, model: event.model })
           relabelStreamingMessage(terminalId, event.model)
         }
@@ -877,6 +935,7 @@ export function createStreamIngest(c: StreamIngestContext) {
       case 'agent:complete':
         // Notify before completing: completion is what clears the bubble that
         // tells a real finish from an agent:complete trailing a turn:end.
+        setTurnRunning(terminalId, false)
         if (!endedMidTurn.has(terminalId.slice(STREAM_PREFIX.length))) {
           notifyTurnComplete(terminalId)
         }
@@ -913,12 +972,19 @@ export function createStreamIngest(c: StreamIngestContext) {
         break
       case 'turn:end':
         useUsageStore().settleCompaction(ownerKeyOf(terminalId))
-        notifyTurnComplete(terminalId)
+        setTurnRunning(terminalId, false)
+        if (leavesReplyOpen(event)) break
+        if (!event.answeredNothing) notifyTurnComplete(terminalId)
         completeAgentMessage(terminalId, false)
         break
       case 'turn:waiting':
+        setTurnRunning(terminalId, false)
+        if (leavesReplyOpen(event)) break
         completeAgentMessage(terminalId, false)
         setBackgroundWaiting(terminalId, event.pendingTasks ?? [])
+        break
+      case 'agent:task-done':
+        dropStoppedWait(terminalId, event.backgroundTask)
         break
     }
   }
@@ -961,6 +1027,8 @@ export function createStreamIngest(c: StreamIngestContext) {
   // frame, so each frame costs one flush and one `notifyScroll`. `buildFlatContent` runs once at
   // turn completion, not per delta, since live rendering reads the reactive `parts`.
   const pendingParts = new Map<string, ChatMessagePart[]>()
+  /** Terminals whose current turn has already reported dropped output. */
+  const dropReported = new Set<string>()
   let flushRafId: number | null = null
 
   function scheduleStreamingFlush(): void {
@@ -1172,7 +1240,7 @@ export function createStreamIngest(c: StreamIngestContext) {
     pendingParts.delete(terminalId)
     if (!buffered || buffered.length === 0) return
 
-    const found = findStreamingMessage(terminalId)
+    let found = findStreamingMessage(terminalId)
     const dropped: string[] = []
     let appendedToStreaming = false
     for (const part of buffered) {
@@ -1181,6 +1249,10 @@ export function createStreamIngest(c: StreamIngestContext) {
       if (part.type === 'tool-result' && appendLateToolResult(terminalId, found, part)) {
         appendedToStreaming = true
         continue
+      }
+      if (!found && convStates.get(ownerKeyOf(terminalId) ?? '')?.turnRunning) {
+        ensureResumeMessage(terminalId)
+        found = findStreamingMessage(terminalId)
       }
       if (!found) {
         dropped.push(part.type)
@@ -1213,10 +1285,13 @@ export function createStreamIngest(c: StreamIngestContext) {
       msg.parts.push(part)
       appendedToStreaming = true
     }
-    if (dropped.length > 0) {
-      console.warn(
-        `[chat] appendPart dropped — no streaming message for terminal ${terminalId}`,
-        dropped.join(', ')
+    if (dropped.length > 0 && !dropReported.has(terminalId)) {
+      dropReported.add(terminalId)
+      diagEvent(
+        'chat:parts-dropped',
+        'output arrived for a turn that has ended or was stopped',
+        { conversationId: ownerKeyOf(terminalId), terminalId, types: dropped },
+        'warn'
       )
     }
     if (appendedToStreaming && found && found.convKey === keyFor(_currentConvId.value)) {
@@ -1333,8 +1408,10 @@ export function createStreamIngest(c: StreamIngestContext) {
     const found = findStreamingMessage(terminalId)
     if (found) savedParts.delete(toRaw(found.msg))
     const streamTerminal = isStreamTerminal(terminalId)
+    if (sessionEnd) setTurnRunning(terminalId, false)
     const cutOff = streamTerminal && sessionEnd ? takeCutOff(terminalId, endReason) : undefined
     const isCommand = !!found && commandBubbles.delete(found.msg.id)
+    if (found) unasked.delete(found.msg.id)
     const hasOutput = !!found?.msg.parts?.some((p) => p.type !== 'thinking' && p.type !== 'error')
     const acceptedTurn = found?.state.acceptedTurn ?? null
     if (found) found.state.acceptedTurn = null
@@ -1342,15 +1419,47 @@ export function createStreamIngest(c: StreamIngestContext) {
       !isCommand && endReason !== 'error' && !cutOff && (hasOutput || !!acceptedTurn)
     const watermarkBrand = found?.msg.brand ?? acceptedTurn?.brand ?? found?.state.chatSession.brand
 
+    // At a turn:end, another open bubble with output, or the awaited one, still has its own closer
+    // coming. At session end nothing more comes, so all of them are settled here.
+    const sweepExtras = (): void => {
+      if (!found) return
+      const { state, convKey } = found
+      for (let i = state.messages.length - 1; i >= 0; i--) {
+        const extra = state.messages[i]
+        if (!extra || extra === found.msg || !extra.streaming || extra.terminalId !== terminalId)
+          continue
+        if (!extra.parts?.length) {
+          if (!sessionEnd && state.awaitingPlaceholderId === extra.id) continue
+          savedParts.delete(toRaw(extra))
+          state.messages.splice(i, 1)
+          if (state.awaitingPlaceholderId === extra.id) state.awaitingPlaceholderId = null
+          continue
+        }
+        if (!sessionEnd) continue
+        extra.streaming = false
+        extra.content = buildFlatContent(extra.parts)
+        if (state.awaitingPlaceholderId === extra.id) state.awaitingPlaceholderId = null
+        freezeCompletedMessage(state, extra)
+        if (convKey !== DRAFT_KEY) {
+          const realConvId = convKey
+          void c.persistMessage(realConvId, extra).catch(reportPersistFailure('agent message'))
+        }
+      }
+    }
+
     // An error keeps its bubble: it holds the message and Retry.
     const dropEmpty = isCommand || (!!cutOff && cutOff !== 'error-reap')
     if (found && dropEmpty && !found.msg.parts?.length) {
       found.state.messages.splice(found.state.messages.indexOf(found.msg), 1)
+      if (found.state.awaitingPlaceholderId === found.msg.id)
+        found.state.awaitingPlaceholderId = null
+      sweepExtras()
     } else if (found) {
       const { state, msg, convKey } = found
       if (endReason === 'error' && msg.brand === 'openai' && state.messageQueue.length)
         state.queuePaused = true
       msg.streaming = false
+      if (state.awaitingPlaceholderId === msg.id) state.awaitingPlaceholderId = null
       // Live rendering ran off `parts`; build the flat content once now for
       // persistence, the no-parts fallback, copy, and diff/plan enhancement.
       if (msg.parts?.length) msg.content = buildFlatContent(msg.parts)
@@ -1432,6 +1541,7 @@ export function createStreamIngest(c: StreamIngestContext) {
       // The turn just spent plan quota: tell the usage poller, so the HUD picks
       // up figures that include it (the send-time fetch ran before it).
       if (msg.brand) useUsageStore().recordActivity(msg.brand)
+      sweepExtras()
     }
 
     // Terminal/turn cleanup — always on the OWNING conversation's state.
@@ -1454,7 +1564,11 @@ export function createStreamIngest(c: StreamIngestContext) {
       // Turn completed but stream session is still alive — only clear per-turn state.
       // A message sent while the CLI woke by itself has its own reply open already, which comes
       // next: with nothing marked as streaming, stdoutParser would drop everything but its tool results.
-      if (ownerState?.streamingTurnTerminalId === terminalId && !findStreamingMessage(terminalId))
+      if (
+        ownerState?.streamingTurnTerminalId === terminalId &&
+        !ownerState.turnRunning &&
+        !findStreamingMessage(terminalId)
+      )
         ownerState.streamingTurnTerminalId = null
       if (ownerState?.softStopTerminal === terminalId) ownerState.softStopTerminal = null
     } else {

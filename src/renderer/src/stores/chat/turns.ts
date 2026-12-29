@@ -1,6 +1,7 @@
 // Turn control for chat: session ids, clear, rewind/retry, and stop with stop markers.
 import { markRaw } from 'vue'
 import { forkMarkerKey, syncedMsgKey } from '@renderer/composables/useAgentConfig'
+import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
 import { useUsageStore } from '@renderer/stores/usage'
 import type { AgentBrand } from '@shared/adapters/types'
 import type { HandoffDividerPart } from '@shared/chat'
@@ -346,6 +347,7 @@ export function createTurns(c: TurnsContext) {
     if (state.streamingTurnTerminalId) {
       state.softStopTerminal = state.streamingTurnTerminalId
       state.stopCount++
+      state.turnRunning = false
       const streamConvId = state.streamingTurnTerminalId.slice(STREAM_PREFIX.length)
       window.api.claudeStreamInterrupt(streamConvId, { endCommands: opts?.endCommands !== false })
       completeAgentMessage(state.streamingTurnTerminalId, false)
@@ -408,6 +410,18 @@ export function createTurns(c: TurnsContext) {
     })
   }
 
+  /** The bar's Stop as a command: ends a parked wait, or only the tasks while a turn runs. */
+  function stopBackgroundTasks(convId: string): boolean {
+    if (readState(convId).backgroundWaitTasks.length) {
+      stopParkedTurn(convId)
+      return true
+    }
+    const tasks = useBackgroundTasksStore()
+    if (!tasks.tasksFor(convId).some(tasks.canStop)) return false
+    void tasks.stopAllTasks(convId)
+    return true
+  }
+
   return {
     bindChatWorktree,
     recordPlacement,
@@ -419,6 +433,7 @@ export function createTurns(c: TurnsContext) {
     removeLastTurn,
     stopCurrentTurn,
     cutOffFor,
-    stopParkedTurn
+    stopParkedTurn,
+    stopBackgroundTasks
   }
 }

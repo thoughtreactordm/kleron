@@ -13,6 +13,8 @@ import { SYNTHETIC_MODEL } from './contextWindow'
 
 const MAX_ENDED_TASKS = 100
 
+const STOPPED = { status: 'failed', cancelled: 'running' } satisfies Partial<BackgroundTask>
+
 type MakeEvent = (
   type: StreamEventType,
   message: string,
@@ -59,9 +61,14 @@ export class BackgroundTaskTracker {
    */
   private readonly unregisteredRows = new Map<string, BackgroundTask>()
 
+  /** Registered tasks on the CLI's last list of live background work, less any it paused. */
+  private readonly listed = new Set<string>()
+
   constructor(
     private readonly makeEvent: MakeEvent,
-    private readonly debug: boolean
+    private readonly debug: boolean,
+    /** Cursor shares this parser, and its session has no request that stops one task. */
+    private readonly stoppable: boolean
   ) {}
 
   hasPending(): boolean {
@@ -74,14 +81,30 @@ export class BackgroundTaskTracker {
   }
 
   /**
-   * `system/background_tasks_changed`: an empty list means nothing is running,
-   * so every unregistered row is stale.
+   * `system/background_tasks_changed`: the full list of live background tasks. A task that ends sends
+   * its own events before it leaves the list, so one that leaves without them died unannounced. An
+   * empty list also makes every unregistered row stale.
    */
   onTasksChanged(obj: Record<string, unknown>): StreamEvent[] {
-    if (Array.isArray(obj.tasks) && obj.tasks.length === 0) {
-      return this.closeUnregisteredRows()
+    if (!Array.isArray(obj.tasks)) return []
+    const live = new Set(obj.tasks.map((t: { task_id?: string } | null) => t?.task_id))
+    const events: StreamEvent[] = []
+    for (const id of this.listed) {
+      if (live.has(id)) continue
+      this.listed.delete(id)
+      const task = this.running.get(id)
+      if (!task) continue
+      this.running.delete(id)
+      this.subagentTaskIds.delete(id)
+      events.push(
+        this.makeEvent('agent:task-done', task.label, {
+          backgroundTask: { ...task, status: 'abandoned', finishedAt: Date.now() }
+        })
+      )
     }
-    return []
+    for (const id of live) if (id && this.running.has(id)) this.listed.add(id)
+    if (live.size === 0) events.push(...this.closeUnregisteredRows())
+    return events
   }
 
   /** `system/task_started`: register the task, a subagent under its first spawning call. */
@@ -108,6 +131,7 @@ export class BackgroundTaskTracker {
       label: (obj.description as string) || 'Background task',
       startedAt: Date.now(),
       status: 'running',
+      ...(this.stoppable && { stoppable: true }),
       ...(isSubagent && {
         subagent: {
           source: 'claude-native',
@@ -126,7 +150,8 @@ export class BackgroundTaskTracker {
     const taskId = obj.task_id as string | undefined
     if (!taskId) return []
     const status = (obj.patch as { status?: string } | undefined)?.status
-    const terminal = status === 'completed' || status === 'failed'
+    const stopped = status === 'killed'
+    const terminal = status === 'completed' || status === 'failed' || stopped
     const existing = this.running.get(taskId)
     const task: BackgroundTask = {
       ...(existing ?? {
@@ -138,6 +163,7 @@ export class BackgroundTaskTracker {
     }
     if (status === 'completed') task.status = 'done'
     else if (status === 'failed') task.status = 'failed'
+    else if (stopped) Object.assign(task, STOPPED)
     if (terminal) {
       task.finishedAt = Date.now()
       this.running.delete(taskId)
@@ -147,6 +173,7 @@ export class BackgroundTaskTracker {
       if (existing) setCapped(this.endedTasks, taskId, existing)
     } else if (existing) {
       this.running.set(taskId, task)
+      if (status === 'paused') this.listed.delete(taskId)
     }
     return [this.makeEvent('agent:task-updated', task.label, { backgroundTask: task })]
   }
@@ -169,7 +196,8 @@ export class BackgroundTaskTracker {
         status: 'running'
       })
     }
-    task.status = status === 'failed' ? 'failed' : 'done'
+    if (status === 'stopped') Object.assign(task, STOPPED)
+    else task.status = status === 'failed' ? 'failed' : 'done'
     task.finishedAt = Date.now()
     task.outputFile = obj.output_file as string | undefined
     // Consumers merge `subagent` fields across events rather than
@@ -263,6 +291,23 @@ export class BackgroundTaskTracker {
       )
     }
     return events
+  }
+
+  /**
+   * Closes every row once the session's process is gone or replaced: no more task lines will come.
+   * `abandoned`, because a command can outlive the CLI that started it.
+   */
+  closeAll(): StreamEvent[] {
+    const tasks = [...this.running.values()]
+    this.running.clear()
+    return [
+      ...tasks.map((task) =>
+        this.makeEvent('agent:task-done', task.label, {
+          backgroundTask: { ...task, status: 'abandoned', finishedAt: Date.now() }
+        })
+      ),
+      ...this.closeUnregisteredRows()
+    ]
   }
 
   /** Linear scan: the running map holds at most a handful of background tasks per terminal. */

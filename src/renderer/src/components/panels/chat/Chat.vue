@@ -983,9 +983,10 @@ const backgroundTasksStore = useBackgroundTasksStore()
 const convRunningTasks = computed(() => backgroundTasksStore.tasksFor(effectiveConvId.value))
 const convQueue = computed(() => chatStore.getQueueFor(effectiveConvId.value))
 const convSkillSuggestions = computed(() => chatStore.getSkillSuggestionsFor(effectiveConvId.value))
-const convQueueHold = computed<'none' | 'stopped' | 'manual'>(() => {
+const convQueueHold = computed<'none' | 'stopped' | 'manual' | 'parked'>(() => {
   if (chatStore.isQueuePaused(effectiveConvId.value)) return 'stopped'
-  return settingsStore.get('chat.queue.autoSend') ? 'none' : 'manual'
+  if (!settingsStore.get('chat.queue.autoSend')) return 'manual'
+  return convWaitingTasks.value.length ? 'parked' : 'none'
 })
 const convSessionStatus = computed(() =>
   effectiveConvId.value ? chatStore.getSessionStatus(effectiveConvId.value) : null
@@ -2058,7 +2059,11 @@ async function onSubmit(reply?: string): Promise<void> {
     await dispatchNow(convKey, queued)
     return
   }
-  if (chatStore.isStreamingFor(convKey) || !chatStore.beginQueueDispatch(convKey)) {
+  if (
+    chatStore.isStreamingFor(convKey) ||
+    chatStore.awaitingReplyFor(convKey) ||
+    !chatStore.beginQueueDispatch(convKey)
+  ) {
     chatStore.enqueueMessage(convKey, queued)
     return
   }

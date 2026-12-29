@@ -18,7 +18,7 @@ vi.mock('@renderer/composables/useAgentConfig', async (importOriginal) => ({
   usesStreamSession: () => true
 }))
 
-import { useQueueDrain } from '../useChatSend'
+import { useChatSend, useQueueDrain } from '../useChatSend'
 
 const AGENT = {
   id: 'claude-opus',
@@ -76,6 +76,28 @@ describe('useQueueDrain', () => {
     )
     expect(chat.getQueueFor('conv-hidden')).toEqual([])
     expect(chat.getMessagesFor('conv-hidden').some((m) => m.id === 'a')).toBe(true)
+  })
+
+  it('sends a typed message past background work, while the queue waits for it', async () => {
+    const TERM = streamTerminal('conv-hidden')
+    chat.startAgentMessage(TERM, 'Claude')
+    chat.enqueueMessage('conv-hidden', queued('a', 'queued earlier'))
+    chat.completeAgentMessage(TERM, false)
+    // A dev server never ends, so nothing typed may wait for it.
+    chat.ensureConvState('conv-hidden').backgroundWaitTasks = [
+      { id: 't1', taskType: 'local_bash', label: 'npm run dev', startedAt: 0, status: 'running' }
+    ]
+
+    useQueueDrain()
+    await settle()
+    expect(h.api.claudeStreamSendUser).not.toHaveBeenCalled()
+
+    await useChatSend().sendOrQueue('conv-hidden', queued('b', 'typed now'))
+    await settle()
+
+    expect(h.api.claudeStreamSendUser).toHaveBeenCalledTimes(1)
+    expect(h.api.claudeStreamSendUser).toHaveBeenCalledWith('conv-hidden', 'typed now', undefined)
+    expect(chat.getQueueFor('conv-hidden').map((m) => m.id)).toEqual(['a'])
   })
 
   it('leaves a queue paused by a Stop alone', async () => {
