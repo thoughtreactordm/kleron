@@ -907,7 +907,7 @@ export interface SettingsSchema {
   'familiar.closeToTray': boolean
   /** Start Kleron hidden at login while Familiar is on */
   'familiar.startAtLogin': boolean
-  /** Hold off idle sleep while plugged in, a run is active, or a schedule is due soon */
+  /** Hold off idle sleep while a chat turn or delegate runs (off on battery) */
   'familiar.keepAwake': boolean
   /** Talk to Familiar from a chat app: its notices go there, and you can answer back */
   'familiar.connector.enabled': boolean

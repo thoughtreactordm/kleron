@@ -9,6 +9,7 @@ import { join, resolve } from 'path'
 import { isReadableWithinRoot } from '../../util/pathConfinement'
 import { ulid } from 'ulid'
 import { settingsService } from '../SettingsService'
+import { keepAwakeGate } from '../keepAwakeGate'
 import { secretsReady } from '../secretsHost'
 import {
   getCurrentProjectPath,
@@ -1102,7 +1103,8 @@ export const delegateJobService = new DelegateJobService(
       })
     )
   },
-  localOllamaKey
+  localOllamaKey,
+  keepAwakeGate
 )
 
 export interface HostCompletionOptions {

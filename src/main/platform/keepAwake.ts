@@ -1,6 +1,6 @@
 /**
  * Blocks idle system sleep only: display sleep and user-requested sleep (lid close, Sleep menu,
- * power button) stay allowed. Linux uses a logind inhibitor, because Electron's
+ * power button) stay allowed. Linux runs an inhibitor command, because Electron's
  * prevent-app-suspension makes no D-Bus call there.
  */
 import { spawn, type ChildProcess } from './process'
@@ -10,7 +10,7 @@ export interface KeepAwakeDeps {
   /** macOS/Windows: wraps powerSaveBlocker.start('prevent-app-suspension'); returns blocker id. */
   startBlocker(): number
   stopBlocker(id: number): void
-  /** Linux: spawns the logind inhibitor child (see below). */
+  /** Linux: spawns the inhibitor child (see below). */
   spawnInhibitor(why: string): ChildProcess
   warn(message: string): void
 }
@@ -58,7 +58,7 @@ export function createKeepAwake(deps: KeepAwakeDeps): KeepAwake {
       inhibitor = deps.spawnInhibitor(why)
     } catch (err) {
       // surfaced: reported once through warnOnce
-      warnOnce(`logind inhibitor failed to start (${errorText(err)})`)
+      warnOnce(`sleep inhibitor failed to start (${errorText(err)})`)
       return
     }
     child = inhibitor
@@ -72,10 +72,10 @@ export function createKeepAwake(deps: KeepAwakeDeps): KeepAwake {
       warnOnce(detail)
     }
     inhibitor.on('error', (err: Error) => {
-      drop(`logind inhibitor failed (${err.message})`)
+      drop(`sleep inhibitor failed (${err.message})`)
     })
     inhibitor.on('exit', () => {
-      drop('logind inhibitor exited while idle sleep was still blocked')
+      drop('sleep inhibitor exited while idle sleep was still blocked')
     })
   }
 
@@ -133,24 +133,25 @@ export function createKeepAwake(deps: KeepAwakeDeps): KeepAwake {
 }
 
 /**
- * `tail --pid` exits with Kleron, so a crash cannot leave the inhibitor behind.
- * `--what` is idle sleep only: lid-switch and explicit Sleep stay available.
+ * Blocks automatic suspend and leaves Sleep by hand alone, so never logind's `sleep`. GNOME ignores
+ * a logind `idle` block and only asks its own session.
  */
-function spawnLogindInhibitor(why: string): ChildProcess {
-  return spawn(
-    'systemd-inhibit',
-    [
-      '--what=sleep:idle',
-      '--who=Kleron',
-      `--why=${why}`,
-      '--mode=block',
-      'tail',
-      `--pid=${process.pid}`,
-      '-f',
-      '/dev/null'
-    ],
-    { stdio: 'ignore' }
-  )
+export function linuxInhibitor(
+  why: string,
+  desktop: string | undefined
+): [command: string, args: string[]] {
+  return desktop?.toLowerCase().split(':').includes('gnome')
+    ? [
+        'gnome-session-inhibit',
+        ['--inhibit', 'suspend', '--app-id', 'Kleron', '--reason', why, 'cat']
+      ]
+    : ['systemd-inhibit', ['--what=idle', '--who=Kleron', `--why=${why}`, '--mode=block', 'cat']]
+}
+
+function spawnInhibitor(why: string): ChildProcess {
+  const [command, args] = linuxInhibitor(why, process.env.XDG_CURRENT_DESKTOP)
+  // `cat` ends when this pipe closes, so neither a release nor a crash leaves anything running.
+  return spawn(command, args, { stdio: ['pipe', 'ignore', 'ignore'] })
 }
 
 let defaultInstance: KeepAwake | null = null
@@ -168,7 +169,7 @@ function sharedKeepAwake(): KeepAwake {
     stopBlocker: (id) => {
       if (powerSaveBlocker.isStarted(id)) powerSaveBlocker.stop(id)
     },
-    spawnInhibitor: spawnLogindInhibitor,
+    spawnInhibitor,
     warn: (message) => console.warn(`[keepAwake] ${message}`)
   })
   return defaultInstance
@@ -176,6 +177,88 @@ function sharedKeepAwake(): KeepAwake {
 
 export function holdAwake(reason: string): () => void {
   return sharedKeepAwake().holdAwake(reason)
+}
+
+export interface AwakeHolder {
+  hold(reason: string): () => void
+}
+
+export interface KeepAwakeGateDeps extends AwakeHolder {
+  enabled(): boolean
+  onBattery(): boolean
+}
+
+export interface KeepAwakeGate extends AwakeHolder {
+  /** Check the setting and the battery again for work that is still running. */
+  refresh(): void
+}
+
+/** The user-facing policy over `holdAwake`: nothing is held while the setting is off or the machine is on battery. */
+export function createKeepAwakeGate(deps: KeepAwakeGateDeps): KeepAwakeGate {
+  const working = new Set<{ reason: string; release?: () => void }>()
+  const wanted = (): boolean => {
+    try {
+      return deps.enabled() && !deps.onBattery()
+    } catch {
+      // the setting can't be read: let the machine sleep as it normally would
+      return false
+    }
+  }
+  const refresh = (): void => {
+    const hold = wanted()
+    for (const work of working) {
+      if (hold) {
+        work.release ??= deps.hold(work.reason)
+      } else {
+        work.release?.()
+        work.release = undefined
+      }
+    }
+  }
+  return {
+    refresh,
+    hold(reason: string): () => void {
+      const work: { reason: string; release?: () => void } = { reason }
+      working.add(work)
+      if (wanted()) work.release = deps.hold(reason)
+      return () => {
+        working.delete(work)
+        work.release?.()
+        work.release = undefined
+      }
+    }
+  }
+}
+
+let batteryWarned = false
+
+/** Battery state where Electron reports it (macOS/Windows); false anywhere else. */
+export function isOnBattery(): boolean {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { powerMonitor } = require('electron') as typeof import('electron')
+    return powerMonitor.isOnBatteryPower()
+  } catch (err) {
+    if (!batteryWarned) {
+      batteryWarned = true
+      console.warn(
+        `[keep-awake] battery state unavailable (${errorText(err)}); treating as mains power`
+      )
+    }
+    return false
+  }
+}
+
+/** Calls `cb` when the computer is plugged in or unplugged (macOS and Windows). */
+export function onPowerSourceChange(cb: () => void): void {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { powerMonitor } = require('electron') as typeof import('electron')
+    powerMonitor.on('on-ac', cb)
+    powerMonitor.on('on-battery', cb)
+  } catch (err) {
+    console.warn(`[keep-awake] can't watch the power source (${errorText(err)})`)
+  }
 }
 
 function errorText(err: unknown): string {

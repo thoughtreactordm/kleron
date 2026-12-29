@@ -3889,16 +3889,14 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'familiar.keepAwake',
-    label: 'Keep Awake',
+    label: 'Keep Awake While Working',
     valueType: 'boolean',
     default: true,
     description:
-      'Keep the machine from idle sleep while plugged in, or while a run is active or a schedule is due.',
-    // Kept for the squad; nothing reads it until it's ported.
-    hidden: true,
-    group: 'squad',
+      'Keep the machine awake during chat turns and delegates. Off on battery; a turn waiting for you does not hold it.',
+    group: 'general',
     agentAccess: 'read',
-    tier: 'ungated' // sub-setting of familiar.enabled
+    tier: 'ungated' // app lifecycle setting
   },
   {
     key: 'familiar.connector.enabled',

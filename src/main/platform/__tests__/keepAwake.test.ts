@@ -10,7 +10,7 @@ vi.mock('electron', () => ({
   }
 }))
 
-import { createKeepAwake, type KeepAwake, type KeepAwakeDeps } from '../keepAwake'
+import { createKeepAwake, linuxInhibitor, type KeepAwake, type KeepAwakeDeps } from '../keepAwake'
 
 interface FakeInhibitor extends EventEmitter {
   kill: ReturnType<typeof vi.fn>
@@ -159,5 +159,21 @@ describe('platform/keepAwake', () => {
     expect(awake.heldReasons()).toEqual(['x', 'y'])
     expect(() => release()).not.toThrow()
     expect(awake.heldReasons()).toEqual(['y'])
+  })
+})
+
+describe('linuxInhibitor', () => {
+  it.each(['GNOME', 'ubuntu:GNOME'])('asks the GNOME session itself on %s', (desktop) => {
+    expect(linuxInhibitor('chat turn', desktop)).toEqual([
+      'gnome-session-inhibit',
+      ['--inhibit', 'suspend', '--app-id', 'Kleron', '--reason', 'chat turn', 'cat']
+    ])
+  })
+
+  it.each(['KDE', 'XFCE', 'Hyprland', undefined])('blocks only idle in logind on %s', (desktop) => {
+    expect(linuxInhibitor('chat turn', desktop)).toEqual([
+      'systemd-inhibit',
+      ['--what=idle', '--who=Kleron', '--why=chat turn', '--mode=block', 'cat']
+    ])
   })
 })
