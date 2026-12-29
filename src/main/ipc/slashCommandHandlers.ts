@@ -1,6 +1,7 @@
 import { app } from 'electron'
 import fs from 'fs'
 import path from 'path'
+import { parse } from '../util/frontmatter'
 import { handleIpc } from './typedIpc'
 
 export interface SlashCommandEntry {
@@ -27,11 +28,22 @@ function parseFrontmatter(content: string): {
   const match = content.match(/^---\s*\n([\s\S]*?)\n---/)
   if (!match) return {}
 
-  const yaml = match[1]
-  const name = yaml.match(/^name:\s*(.+)$/m)?.[1]?.trim()
-  const description = yaml.match(/^description:\s*(.+)$/m)?.[1]?.trim()
-  const argumentHint = yaml.match(/^argument-hint:\s*(.+)$/m)?.[1]?.trim()
-  const displayText = yaml.match(/^display-text:\s*(.+)$/m)?.[1]?.trim()
+  let data: Record<string, unknown> = {}
+  try {
+    data = parse(match[0]).data
+  } catch {
+    // Hand-written frontmatter is often not valid YAML: each field is read from its line below.
+  }
+  // Also by line when YAML gives no string: `argument-hint: [file]` parses as a list.
+  const field = (key: string): string | undefined => {
+    const value = data[key]
+    if (typeof value === 'string') return value.trim()
+    return match[1].match(new RegExp(`^${key}:\\s*(.+)$`, 'm'))?.[1]?.trim()
+  }
+  const name = field('name')
+  const description = field('description')
+  const argumentHint = field('argument-hint')
+  const displayText = field('display-text')
   return { name, description, argumentHint, displayText }
 }
 
@@ -42,6 +54,8 @@ export function scanCommandDirectory(
   prefix = ''
 ): SlashCommandEntry[] {
   const entries: SlashCommandEntry[] = []
+  // A skill's other .md files are references for the agent, not commands.
+  const entryFile = source.endsWith('-skill') ? /^SKILL\.md$/i : /\.md$/
 
   if (!fs.existsSync(dirPath)) return entries
 
@@ -59,7 +73,7 @@ export function scanCommandDirectory(
     if (item.isDirectory()) {
       const subPrefix = prefix ? `${prefix}${item.name}:` : `${item.name}:`
       entries.push(...scanCommandDirectory(fullPath, source, brand, subPrefix))
-    } else if (item.name.endsWith('.md')) {
+    } else if (entryFile.test(item.name)) {
       try {
         const content = fs.readFileSync(fullPath, 'utf-8')
         const fm = parseFrontmatter(content)

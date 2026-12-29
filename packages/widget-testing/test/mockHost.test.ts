@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { AGENT_BRANDS } from '../../../src/shared/adapters/types'
 import { createMockHost, type MockHost } from '../src/index'
 
 const CARD = 'kleron.card'
@@ -207,6 +208,11 @@ describe('createMockHost v3 capabilities', () => {
     await expect(v2.kleron.request('usage.get', { brand: 'claude' })).rejects.toThrow('denied')
     await expect(v2.kleron.request('chat.draft', { prompt: 'hi' })).rejects.toThrow('denied')
     await expect(v2.kleron.request('backend.status', {})).rejects.toThrow('denied')
+  })
+
+  it('takes every brand the app does', async () => {
+    const { kleron } = createMockHost({ permissions: { 'usage.read': true } })
+    for (const brand of AGENT_BRANDS) expect(await kleron.usage.get(brand)).toBeNull()
   })
 
   it('serves provider usage snapshots and supports live updates via setUsage', async () => {

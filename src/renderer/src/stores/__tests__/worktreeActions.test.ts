@@ -8,6 +8,7 @@ import { useSettingsStore } from '../settings'
 import { useAppStore } from '../app'
 import { useCodeStore } from '../code'
 import { useChatStore } from '../chat'
+import { useReviewStore } from '../reviewStore'
 import type { WorktreeInfo } from '../../types/worktree'
 
 // Worktree ops on run cards act on the correct worktree (Merge and Delete), Preview launches the
@@ -236,6 +237,9 @@ describe('useWorktreeActions — worktree ops for run cards (C4)', () => {
       gitGetFileAtRefCapped: vi.fn(async () => ({ status: 'ok', content: 'base' }))
     })
     const wt = worktree('conv-review', { path: 'C:\\wt\\feat' })
+    // Queued earlier, so it sits ahead of this worktree's file.
+    const old = { title: 'old.ts', language: 'typescript', originalContent: '' }
+    useReviewStore().openDiff({ ...old, filepath: 'C:/repo/old.ts', modifiedContent: 'x' })
 
     await useWorktreeActions().reviewWorktree(wt)
 

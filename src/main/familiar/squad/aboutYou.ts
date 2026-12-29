@@ -321,7 +321,11 @@ export class SquadAboutYou {
 
   private async migrateIfNeededUnlocked(): Promise<void> {
     if (this.migrationChecked) return
+    await this.migrateLegacyNotes()
     this.migrationChecked = true
+  }
+
+  private async migrateLegacyNotes(): Promise<void> {
     try {
       await fs.access(this.filePath)
       return

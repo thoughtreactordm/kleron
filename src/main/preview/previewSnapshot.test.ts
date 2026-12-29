@@ -49,4 +49,19 @@ describe('capturePreviewSnapshot', () => {
     ])
     expect(snapshot.truncated).toBe(false)
   })
+
+  it('finds the roots of a large page without rescanning it for every node', async () => {
+    let reads = 0
+    const nodes = Array.from({ length: 300 }, (_, i) => {
+      const childIds = i < 299 ? [String(i + 1)] : []
+      return Object.defineProperty(node(i, 'group', `g${i}`, []), 'childIds', {
+        get: () => (reads++, childIds)
+      })
+    })
+    sendCommand.mockImplementation(async () => ({ nodes }))
+
+    const snapshot = await capturePreviewSnapshot('s1')
+    expect(snapshot.tree.split('\n')[0]).toContain('g0')
+    expect(reads).toBeLessThan(nodes.length * 5)
+  })
 })

@@ -1,7 +1,7 @@
 <template>
   <UModal
     :open="open"
-    :prevent-close="true"
+    :dismissible="false"
     title="Discard worktree?"
     @update:open="$emit('update:open', $event)"
   >

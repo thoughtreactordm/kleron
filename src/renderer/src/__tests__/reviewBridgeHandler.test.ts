@@ -124,6 +124,34 @@ describe('handleAgentTerminalExit', () => {
     })
   })
 
+  it('activates a file from this run, not one that was already queued', async () => {
+    const review = useReviewStore()
+    const old = { title: 'old.ts', language: 'typescript', originalContent: '' }
+    const oldId = review.openDiff({ ...old, filepath: 'C:/repo/old.ts', modifiedContent: 'x' })
+    const setActive = vi.spyOn(review, 'setActive')
+
+    ;(h.api.gitDiffNames as Mock).mockResolvedValue(['engine.dll'])
+    await exitAgent()
+    expect(setActive).not.toHaveBeenCalled()
+
+    ;(h.api.gitDiffNames as Mock).mockResolvedValue(['a.ts', 'b.ts'])
+    await exitAgent()
+    expect(review.tabs[0].id).toBe(oldId)
+    expect(setActive.mock.calls).toEqual([[review.tabs[1].id]])
+  })
+
+  it('reuses the tab the git panel queued for the same Windows path', async () => {
+    useAppStore().currentProject = { name: 'repo', path: 'C:\\repo' } as never
+    const review = useReviewStore()
+    const queued = { title: 'a.ts', language: 'typescript', originalContent: '' }
+    review.openDiff({ ...queued, filepath: 'C:/repo/a.ts', modifiedContent: 'x' })
+    ;(h.api.gitDiffNames as Mock).mockResolvedValue(['a.ts'])
+
+    await exitAgent()
+
+    expect(review.tabs).toHaveLength(1)
+  })
+
   it('does not toast when nothing was left out', async () => {
     ;(h.api.gitDiffNames as Mock).mockResolvedValue(['a.ts', 'b.ts'])
 

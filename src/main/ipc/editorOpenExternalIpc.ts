@@ -9,24 +9,24 @@ import { realpathOrAncestor } from '../util/pathConfinement'
 import { handleIpc } from './typedIpc'
 
 /**
- * Replaces {file} with the file path and {line} with the line number. When line is undefined,
- * {line} becomes empty and any token left empty is dropped from the final arg list rather than
- * emitting a literal "undefined".
+ * Replaces {file} with the file path and {line} with the line number. When line is undefined, a
+ * bare {line} token is dropped along with the flag before it, since `--line <file>` would take the
+ * path as the line number.
  */
 function resolveArgs(template: string, filePath: string, line?: number): string[] {
   const tokens = template.trim().split(/\s+/).filter(Boolean)
 
   return tokens
+    .filter(
+      (token, i) =>
+        line !== undefined ||
+        !(token === '{line}' || (tokens[i + 1] === '{line}' && token.startsWith('-')))
+    )
     .map((token) => {
       const resolved = token
         .replace(/\{file\}/g, filePath)
         .replace(/\{line\}/g, line !== undefined ? String(line) : '')
       return resolved
-    })
-    .filter((token) => {
-      // Drop tokens left empty because {line} was omitted. Tokens that still have text, such as a
-      // trailing colon, are kept.
-      return token.length > 0
     })
 }
 

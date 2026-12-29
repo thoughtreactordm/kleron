@@ -229,6 +229,25 @@ describe('HttpAgenticSession compaction', () => {
     h.contextLength = 1_000
   })
 
+  it('stops a running checkpoint on interrupt and leaves the history as it was', async () => {
+    h.contextLength = 100_000
+    const session = await startSession('stop')
+    await turn(session, 'stop', 'first')
+    await turn(session, 'stop', 'second')
+    h.store.summarizeCheckpoint.mockReturnValueOnce(new Promise(() => {}))
+
+    expect(session.compact('stop')).toBe(true)
+    await vi.waitFor(() => expect(h.store.summarizeCheckpoint).toHaveBeenCalled())
+    session.interrupt('stop')
+    await vi.waitFor(() => expect(h.events.at(-1)?.type).toBe('turn:end'))
+    expect(compactionEvents().map((e) => e.compactionPhase)).toEqual(['started', 'failed'])
+    expect(h.store.saveCheckpoint).not.toHaveBeenCalled()
+
+    await turn(session, 'stop', 'third')
+    expect(h.requests.at(-1)!.some((m) => m.content === 'first')).toBe(true)
+    h.contextLength = 1_000
+  })
+
   it('swaps an edited summary into the live history when it is the latest checkpoint', async () => {
     h.store.loadForResume.mockReturnValue({
       stored: [

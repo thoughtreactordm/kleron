@@ -419,6 +419,7 @@ export function useChatSend() {
         }
 
         // Resolve the §5 handoff dispatch matrix for this freshly started session.
+        const owed = pendingHandoff
         pendingHandoff = undefined
         if (hasHistory) {
           if (!resumed) {
@@ -459,6 +460,9 @@ export function useChatSend() {
               fromBrand: fromAttr.fromBrand,
               recordDivider: true
             }
+          } else if (owed && owed.fromAgentLabel !== agent.label) {
+            // A command sent right after the switch deferred it, and that session has ended.
+            pendingHandoff = owed
           }
         }
 

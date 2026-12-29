@@ -1,6 +1,7 @@
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
+import { Worker } from 'worker_threads'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { readBiomeConfig } from '../biomeWorker'
 import { registerFormatterHandlers } from '../formatterHandlers'
@@ -24,6 +25,8 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.useRealTimers()
+  vi.restoreAllMocks()
   fs.rmSync(project, { recursive: true, force: true })
 })
 
@@ -90,5 +93,23 @@ describe('Biome project config', () => {
     } finally {
       vi.restoreAllMocks()
     }
+  })
+})
+
+describe('Biome worker timeout', () => {
+  it('replaces a worker that never answers, so the next format works', async () => {
+    expect(await format()).toMatchObject({ ok: true })
+
+    const terminate = vi.spyOn(Worker.prototype, 'terminate')
+    const post = vi.spyOn(Worker.prototype, 'postMessage').mockImplementation(() => {})
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const hung = format()
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(await hung).toMatchObject({ ok: false })
+    expect(terminate).toHaveBeenCalledTimes(1)
+
+    vi.useRealTimers()
+    post.mockRestore()
+    expect(await format()).toMatchObject({ ok: true })
   })
 })

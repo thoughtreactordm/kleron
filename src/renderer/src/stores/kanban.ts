@@ -1112,10 +1112,11 @@ export const useKanbanStore = defineStore('kanban', () => {
 
   async function loadTicketSnapshot(tag: string): Promise<TicketSnapshotView | null> {
     if (typeof window.api.trackerGetSnapshot !== 'function') return null
+    const epoch = spaceEpoch
     const view = await window.api
       .trackerGetSnapshot(tag)
       .catch(swallowTransient<TicketSnapshotView | null>(null, `tracker get snapshot (${tag})`))
-    setTicketSnapshot(tag, view)
+    if (epoch === spaceEpoch) setTicketSnapshot(tag, view)
     return view
   }
 
@@ -1139,6 +1140,7 @@ export const useKanbanStore = defineStore('kanban', () => {
     const passive = opts?.passive ?? false
     const minTtlMs = opts?.minTtlMs ?? (passive ? DEFAULT_TRACKER_REFRESH_TTL_MS : 0)
 
+    const epoch = spaceEpoch
     refreshingTicketTags.value = { ...refreshingTicketTags.value, [tag]: true }
     const task = (async (): Promise<TrackerRefreshResult | null> => {
       try {
@@ -1152,13 +1154,14 @@ export const useKanbanStore = defineStore('kanban', () => {
                 )
               )
           : await window.api.trackerRefreshWorkstream(tag, { minTtlMs })
-        if (res) {
+        if (res && epoch === spaceEpoch) {
           setTicketSnapshot(tag, res.snapshot)
         }
         return res
       } finally {
-        inFlightTicketRefreshes.delete(tag)
-        if (tag in refreshingTicketTags.value) {
+        // After a space switch the tag's entries belong to the space now shown.
+        if (epoch === spaceEpoch) inFlightTicketRefreshes.delete(tag)
+        if (epoch === spaceEpoch && tag in refreshingTicketTags.value) {
           const next = { ...refreshingTicketTags.value }
           delete next[tag]
           refreshingTicketTags.value = next
@@ -1374,10 +1377,10 @@ export const useKanbanStore = defineStore('kanban', () => {
     resetForProjectSwitch()
   })
   lifecycle.onSpaceShow((next) => {
-    // Only re-fetch when the panel is actively subscribed (init() ran). An
-    // un-instantiated board stays cold until something opens it, then loads B —
-    // matching cold-start laziness.
-    if (next && unsubscribe) {
+    // Only re-fetch when the panel is actively subscribed (init() ran) or a chat widget asked for
+    // the board, whose init() may still be loading. An un-instantiated board stays cold until
+    // something opens it, then loads B — matching cold-start laziness.
+    if (next && (unsubscribe || retained)) {
       loadRecentWorkstreams()
       void Promise.all([load(), loadWorkstreams(), loadTicketSnapshots()])
     }

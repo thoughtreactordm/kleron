@@ -428,6 +428,7 @@ export type SquadAsk =
       jobId: string
       title: string
       body: string
+      labels?: string[]
       workstream?: string
       from: string
     }

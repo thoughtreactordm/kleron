@@ -833,7 +833,11 @@ describe('hand-offs between Familiars (R32–R34)', () => {
     await h.host.fileHandoff(pip.id, { title: 'Criteria', body: 'Write them.' })
     const orin = await working('filed-1', { Orin: 0.9, Pip: 0.1 }, 'chat-2')
 
-    const out = await h.host.fileHandoff(orin.id, { title: 'Back to code', body: 'One more fix.' })
+    const out = await h.host.fileHandoff(orin.id, {
+      title: 'Back to code',
+      body: 'One more fix.',
+      labels: ['ui']
+    })
     expect('asked' in out && out.asked).toMatchObject({
       familiar: 'orin',
       state: 'open',
@@ -856,7 +860,10 @@ describe('hand-offs between Familiars (R32–R34)', () => {
       from: 'WS9-8',
       depth: 2
     })
-    expect(h.cards.find((c) => c.id === 'filed-2')?.status).toBe('agent-todo')
+    expect(h.cards.find((c) => c.id === 'filed-2')).toMatchObject({
+      status: 'agent-todo',
+      labels: ['ui']
+    })
   })
 
   it("a message job's hand-off names the job, and an untouched card shows no provenance", async () => {

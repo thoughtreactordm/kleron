@@ -437,6 +437,11 @@ watch([() => props.activeSessionId, () => props.activeTabId], () => {
   loadEntries()
 })
 
+watch(
+  () => feedStore.storageRefreshes,
+  () => loadEntries()
+)
+
 onMounted(() => {
   loadEntries()
 })

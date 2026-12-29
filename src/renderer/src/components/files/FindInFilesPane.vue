@@ -64,7 +64,7 @@
             variant="soft"
             color="primary"
             aria-label="Replace all"
-            :disabled="replaceBusy || !findQuery || findGroups.length === 0"
+            :disabled="!canReplaceAll"
             :loading="replaceBusy"
             @click="openReplaceAllPreview"
           />
@@ -438,7 +438,11 @@ function diffSegments(match: SearchMatch): DiffPreviewSegment[] {
     currentReplaceOptions()
   )
 }
+const canReplaceAll = computed(
+  () => !replaceBusy.value && !!findQuery.value && findGroups.value.length > 0
+)
 function openReplaceAllPreview(): void {
+  if (!canReplaceAll.value) return
   confirmAllOpen.value = true
 }
 async function confirmReplaceAll(): Promise<void> {

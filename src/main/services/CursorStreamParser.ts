@@ -168,7 +168,7 @@ export class CursorStreamParser extends ClaudeStreamParser {
         }
       }
       const result = cursorToolResult(tc)
-      const content = typeof result === 'string' ? result : JSON.stringify(result)
+      const content = typeof result === 'string' ? result : (JSON.stringify(result) ?? '')
       return [
         this.makeEvent(
           'agent:tool-result',

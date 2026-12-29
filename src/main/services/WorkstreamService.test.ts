@@ -50,6 +50,11 @@ describe('WorkstreamService', () => {
       expect(fs.existsSync(storeFile())).toBe(false)
     })
 
+    it('reports a file it cannot read instead of treating it as missing', () => {
+      fs.mkdirSync(storeFile(), { recursive: true })
+      expect(() => make().readStore()).toThrow("Couldn't read .kleron/workstreams.json")
+    })
+
     it('creates the file on the first mutation', () => {
       const svc = make()
       svc.createWorkstream({ name: 'Authentication' })

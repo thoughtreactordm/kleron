@@ -20,6 +20,9 @@ describe('escaping and clipping (§4)', () => {
     expect(formatText('@everyone <@123> <#456> <https://ok.example>')).toBe(
       '@\u200beveryone \\<@\u200b123> \\<#456> <https://ok.example>'
     )
+    expect(
+      formatText('https://npm.example/@nuxt/ui and [docs](https://npm.example/@nuxt/ui)')
+    ).toBe('https://npm.example/@nuxt/ui and docs (<https://npm.example/@nuxt/ui>)')
     expect(formatText('`Array<@x>` and ```\n[a](b) <@1>\n```')).toBe(
       '`Array<@x>` and ```\n[a](b) <@1>\n```'
     )

@@ -64,6 +64,7 @@ export function museWindowOf(update: unknown): number | undefined {
  */
 export function loadMuseCatalog(
   cwd: string,
+  clientVersion: string,
   spawn?: MuseSessionOptions['spawn']
 ): Promise<MuseCatalog> {
   const pending = inflight.get(CACHE_KEY)
@@ -76,7 +77,12 @@ export function loadMuseCatalog(
       window ??= museWindowOf(update)
       if (window !== undefined) sawWindow()
     }
-    const session: MuseApiSession = await openMuseSession({ cwd, spawn, onUpdate })
+    const session: MuseApiSession = await openMuseSession({
+      cwd,
+      clientVersion,
+      spawn,
+      onUpdate
+    })
     try {
       await Promise.race([windowSeen, new Promise((r) => setTimeout(r, WINDOW_WAIT_MS))])
       return recordMuseCatalog(session.session, window) ?? { models: [], modes: [] }

@@ -173,8 +173,8 @@ export class ClaudeStreamSessionService {
 
     const existing = this.sessions.get(conversationId)
     if (existing) {
-      existing.dead = true
       this.stop(conversationId, 'superseded')
+      existing.dead = true
     }
 
     const terminalId = makeTerminalId(conversationId)
@@ -797,11 +797,8 @@ export class ClaudeStreamSessionService {
       // Close stdin to signal EOF, then give the process time to drain stdout
       entry.proc.stdin?.end()
 
-      const killTimeout = setTimeout(() => {
-        if (!entry.dead) {
-          entry.proc.kill('SIGTERM')
-        }
-      }, 5000)
+      // Not gated on `dead`: a superseded entry is dead while its process may still run.
+      const killTimeout = setTimeout(() => entry.proc.kill('SIGTERM'), 5000)
 
       entry.proc.once('exit', () => {
         clearTimeout(killTimeout)

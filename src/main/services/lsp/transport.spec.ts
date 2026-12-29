@@ -1,7 +1,7 @@
 import path from 'path'
 import net from 'net'
 import { spawn, type ChildProcessWithoutNullStreams } from 'child_process'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { encodeMessage, MessageStream, type JsonRpcMessage } from './jsonRpc'
 import {
   StdioTransport,
@@ -141,6 +141,31 @@ describe('StdioTransport', () => {
     })
     expect(event.failedToStart).toBe(true)
     expect(event.reason).toBeTruthy()
+  })
+
+  it('force-kills a server that ignores the polite stop', async () => {
+    transport = new StdioTransport({
+      command: process.execPath,
+      args: [
+        '-e',
+        "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000); console.log(process.pid)"
+      ],
+      cwd: process.cwd(),
+      logTag: 'stubborn',
+      forceKillMs: 50
+    })
+    const pid = Number(await new Promise<Buffer>((resolve) => transport!.onData(resolve)))
+
+    transport.close()
+    try {
+      await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow(), 3000)
+    } finally {
+      try {
+        process.kill(pid, 'SIGKILL')
+      } catch {
+        // already gone, as expected
+      }
+    }
   })
 })
 

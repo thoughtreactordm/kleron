@@ -51,4 +51,39 @@ describe('wellbeing in a second window', () => {
     expect(api.storeSet).not.toHaveBeenCalled()
     expect(api.storeSetSync).not.toHaveBeenCalled()
   })
+
+  it('keeps the active timer count in step as timers start and stop', async () => {
+    const wellbeing = useWellbeingStore()
+    expect(wellbeing.activeTimerCount).toBe(0)
+    await wellbeing.hydrate()
+    const started = Object.keys(wellbeing.activeTimerTicks).length
+    expect(started).toBeGreaterThan(0)
+    expect(wellbeing.activeTimerCount).toBe(started)
+    wellbeing.stopTimer('hydration')
+    expect(wellbeing.activeTimerCount).toBe(started - 1)
+  })
+
+  it('starts a new day at midnight while the app stays open', async () => {
+    vi.setSystemTime(new Date(2026, 0, 1, 22, 30))
+    window.location = { search: '' } as Window['location'] & string
+    const settings = useSettingsStore()
+    settings._data['wellbeing.extremeUsage.enabled'] = true
+    settings._data['wellbeing.extremeUsage.brutalMode'] = false
+    settings._data['wellbeing.extremeUsage.maxHours'] = 1
+    const wellbeing = useWellbeingStore()
+    const alerts = (): number =>
+      toast.mock.calls.filter(([t]) => t.title === 'Extreme Usage').length
+
+    await wellbeing.hydrate()
+    wellbeing.incrementHydration()
+    await vi.advanceTimersByTimeAsync(1.25 * HOUR)
+    expect(alerts()).toBe(1)
+
+    await vi.advanceTimersByTimeAsync(0.5 * HOUR)
+    expect(wellbeing.stats.activeMinutesToday).toBeLessThan(20)
+    expect(wellbeing.stats.hydrationCount).toBe(0)
+
+    await vi.advanceTimersByTimeAsync(HOUR)
+    expect(alerts()).toBe(2)
+  })
 })

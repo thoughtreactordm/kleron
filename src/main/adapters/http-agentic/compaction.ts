@@ -338,6 +338,8 @@ export interface CheckpointRun {
   focus?: string
   /** User turns the tail keeps at least (2 for auto, 1 for a manual compact). */
   minKeepTurns: number
+  /** Aborted by Stop: nothing is stored or folded. */
+  signal?: AbortSignal
   /** Called once a fold is planned, before the model call (emit `started`). */
   onStart?(): void
 }
@@ -376,6 +378,7 @@ export async function runCheckpoint(
     console.warn('[http-agentic] checkpoint summary failed; using the plain digest', err)
     return null
   })
+  if (run.signal?.aborted) return { status: 'skipped', reason: 'Compaction was stopped.' }
   const summary = done?.text.trim() || plainDigest(fold, previousSummary)
 
   const tailStart = messages.indexOf(tailTurn)

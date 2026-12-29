@@ -135,14 +135,15 @@ function onPointerLeave(): void {
 function attachListeners(): void {
   if (listening || typeof window === 'undefined') return
   window.addEventListener('pointermove', onPointerMove, { passive: true })
-  window.addEventListener('pointerleave', onPointerLeave)
+  // `pointerleave` does not bubble, so a window listener never hears it.
+  document.documentElement.addEventListener('pointerleave', onPointerLeave)
   listening = true
 }
 
 function detachListeners(): void {
   if (!listening || typeof window === 'undefined') return
   window.removeEventListener('pointermove', onPointerMove)
-  window.removeEventListener('pointerleave', onPointerLeave)
+  document.documentElement.removeEventListener('pointerleave', onPointerLeave)
   listening = false
   if (rafId !== null) {
     window.cancelAnimationFrame(rafId)

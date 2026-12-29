@@ -9,6 +9,7 @@ import { useWorkspaceStore } from '@renderer/stores/workspace'
 import { useAgentConfig, ensureLazyCatalogsLoaded } from '@renderer/composables/useAgentConfig'
 import {
   kanbanPriorityColor,
+  kanbanPriorityIcon,
   kanbanStatusMeta,
   resolveWorkspaceRepoLabel
 } from '@renderer/utils/kanbanMeta'
@@ -77,10 +78,18 @@ export interface RepoFieldItem {
 
 const PRIORITY_META: Record<KanbanPriority, { label: string; icon: string; color: string }> = {
   none: { label: 'None', icon: 'i-tabler-minus', color: kanbanPriorityColor('none') },
-  low: { label: 'Low', icon: 'i-tabler-chevrons-down', color: kanbanPriorityColor('low') },
-  medium: { label: 'Medium', icon: 'i-tabler-equal', color: kanbanPriorityColor('medium') },
-  high: { label: 'High', icon: 'i-tabler-chevrons-up', color: kanbanPriorityColor('high') },
-  urgent: { label: 'Urgent', icon: 'i-tabler-flame', color: kanbanPriorityColor('urgent') }
+  low: { label: 'Low', icon: kanbanPriorityIcon('low'), color: kanbanPriorityColor('low') },
+  medium: {
+    label: 'Medium',
+    icon: kanbanPriorityIcon('medium'),
+    color: kanbanPriorityColor('medium')
+  },
+  high: { label: 'High', icon: kanbanPriorityIcon('high'), color: kanbanPriorityColor('high') },
+  urgent: {
+    label: 'Urgent',
+    icon: kanbanPriorityIcon('urgent'),
+    color: kanbanPriorityColor('urgent')
+  }
 }
 
 export function priorityMeta(priority: string): { label: string; icon: string; color: string } {

@@ -352,6 +352,24 @@ describe('GitHubAdapter automatic fallback to REST API with PAT', () => {
     })
   })
 
+  it('does not take the word "authentication" in the command line for a sign-in failure', async () => {
+    const runGhImpl = vi.fn<RunGhFn>(async () => {
+      throw new Error('gh issue view failed: API rate limit exceeded', {
+        cause: Object.assign(
+          new Error('Command failed: gh issue view 42 --repo acme/authentication'),
+          { stderr: 'API rate limit exceeded' }
+        )
+      })
+    })
+
+    await expect(
+      makeAdapter({ runGhImpl }).fetch({
+        key: 'acme/authentication#42',
+        url: 'https://github.com/acme/authentication/issues/42'
+      })
+    ).rejects.toMatchObject({ code: 'rate-limit' })
+  })
+
   it('propagates 404 from authenticated `gh` as not-found without masking', async () => {
     const runGhImpl = vi.fn<RunGhFn>(async () => {
       throw new Error('gh issue view failed: Could not resolve to an Issue with the number of 999.')

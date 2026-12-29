@@ -195,9 +195,9 @@ function onRevert(): void {
 }
 
 async function revertBuiltInTweaks(): Promise<void> {
-  await settingsStore.set('theme.overrides', {})
+  if (!(await settingsStore.set('theme.overrides', {}))) return
   if (settingsStore.get('theme.customCss').length > 0) {
-    await settingsStore.set('theme.customCss', '')
+    if (!(await settingsStore.set('theme.customCss', ''))) return
   }
   toast.add({
     title: 'Reverted unsaved tweaks',

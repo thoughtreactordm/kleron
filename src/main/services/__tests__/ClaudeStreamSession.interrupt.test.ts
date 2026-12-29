@@ -269,6 +269,20 @@ describe('ClaudeStreamSession interrupt fallback', () => {
   })
 })
 
+describe('ClaudeStreamSession start over a live session', () => {
+  it('ends the old process, and kills it when it stays, without showing its late output', async () => {
+    const old = proc() as unknown as { stdin: { end: ReturnType<typeof vi.fn> } }
+    await service.start({ conversationId: CONV, cwd: '/tmp' })
+    expect(old.stdin.end).toHaveBeenCalled()
+
+    emit(assistantText('late'))
+    expect(turnEvents()).toEqual([])
+    vi.advanceTimersByTime(5000)
+    expect(proc().kill).toHaveBeenCalledWith('SIGTERM')
+    expect(procs[1].kill).not.toHaveBeenCalled()
+  })
+})
+
 // The renderer closes the turn's bubble at Stop, so late start and content from the interrupted
 // turn must not reach it: a late turn:start opens a phantom bubble. Its closer passes (the Agents
 // panel needs it) unless it would close a newer message's bubble.

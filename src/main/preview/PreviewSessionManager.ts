@@ -384,19 +384,25 @@ export class PreviewSessionManager extends EventEmitter {
           preserveViewportOverride: false
         })
       } catch (err) {
+        const superseded = record.tabSwitchSeq !== seq
         newTab.state = 'hibernated'
         newTab.view = null
+        // Leaving a tab during its about:blank priming load ends the mount: keep the page to open.
+        if (superseded) newTab.url = targetUrl
         syncRecordFromTabs(record)
         this.emitChanged(record.session)
+        if (superseded) return toBrowserTabSnapshot(newTab)
         throw err
       }
 
       if (record.tabSwitchSeq !== seq) {
-        this.view.disarmTabDebugger(record, newTab)
-        this.view.hideTab(newTab)
-        newTab.state = 'warm'
-        syncRecordFromTabs(record)
-        this.emitChanged(record.session)
+        if (record.activeTabId !== newTab.id) {
+          this.view.disarmTabDebugger(record, newTab)
+          this.view.hideTab(newTab)
+          newTab.state = 'warm'
+          syncRecordFromTabs(record)
+          this.emitChanged(record.session)
+        }
         return toBrowserTabSnapshot(newTab)
       }
 
@@ -549,17 +555,21 @@ export class PreviewSessionManager extends EventEmitter {
       if (record.tabSwitchSeq !== seq) return toBrowserTabSnapshot(nextTab)
       this.emitChanged(record.session)
 
+      const url = nextTab.url || 'about:blank'
       try {
-        await this.view.mountTab(record, nextTab, nextTab.url || 'about:blank', {
+        await this.view.mountTab(record, nextTab, url, {
           activate: true,
           restoreScrollY: nextTab.scrollY,
           preserveViewportOverride: true
         })
       } catch (err) {
+        const superseded = record.tabSwitchSeq !== seq
         nextTab.state = 'hibernated'
         nextTab.view = null
+        if (superseded) nextTab.url = url
         syncRecordFromTabs(record)
         this.emitChanged(record.session)
+        if (superseded) return toBrowserTabSnapshot(nextTab)
         safeRecordDiagnostic(
           'error',
           'browser:tab-restore-failed',

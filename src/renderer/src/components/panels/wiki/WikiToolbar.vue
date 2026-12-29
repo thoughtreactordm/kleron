@@ -1,7 +1,7 @@
 <template>
   <PanelHeader>
     <div class="flex min-w-0 flex-1 items-center gap-1">
-      <UButtonGroup size="xs">
+      <UFieldGroup size="xs">
         <UTooltip text="Back">
           <UButton
             icon="i-tabler-arrow-left"
@@ -22,7 +22,7 @@
             @click="emit('forward')"
           />
         </UTooltip>
-      </UButtonGroup>
+      </UFieldGroup>
 
       <!-- Breadcrumb of the current doc path, relative to `.kleron/` -->
       <div class="flex items-center gap-1 min-w-0 flex-1 px-1 type-supporting text-dimmed">

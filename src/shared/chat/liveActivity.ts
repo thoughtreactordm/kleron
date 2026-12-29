@@ -211,8 +211,11 @@ export function describeLiveToolActivity(
     }
   }
   if (lower.includes('kleron_kanban')) {
-    if (!familiar && (lower.includes('get') || lower.includes('list'))) {
-      return { icon: 'i-tabler-layout-kanban', text: 'Checking Kanban board…' }
+    if (lower.includes('get') || lower.includes('list')) {
+      return {
+        icon: 'i-tabler-layout-kanban',
+        text: familiar ? 'Checking the kanban board…' : 'Checking Kanban board…'
+      }
     }
     return {
       icon: 'i-tabler-layout-kanban',
@@ -220,8 +223,11 @@ export function describeLiveToolActivity(
     }
   }
   if (lower.includes('kleron_wiki')) {
-    if (!familiar && (lower.includes('create') || lower.includes('update'))) {
-      return { icon: 'i-tabler-book', text: 'Updating wiki…' }
+    if (lower.includes('create') || lower.includes('update')) {
+      return {
+        icon: 'i-tabler-book',
+        text: familiar ? 'Updating the project wiki…' : 'Updating wiki…'
+      }
     }
     return {
       icon: 'i-tabler-book',

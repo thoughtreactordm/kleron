@@ -461,7 +461,7 @@ async function evaluate(): Promise<void> {
       detail: {
         category: 'console',
         level: 'log',
-        args: [JSON.stringify(value)]
+        args: [JSON.stringify(value) ?? String(value)]
       } satisfies ConsoleDetail
     })
   } catch (err) {

@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { defineComponent, h } from 'vue'
 import type { VueWrapper } from '@vue/test-utils'
+import { usePanelCommands } from '@renderer/composables/commands/usePanelCommands'
+import { useCommandRegistry } from '@renderer/composables/useCommandRegistry'
 import { mountInApp, settle, stubWindowApi } from '@renderer/__tests__/mount'
 import StorageTab from '../StorageTab.vue'
 
@@ -56,4 +59,21 @@ describe('StorageTab editor', () => {
       expression: 'localStorage.setItem("cart", "light")'
     })
   })
+})
+
+it('reads the entries again on Insights: Refresh Storage', async () => {
+  evaluate.mockResolvedValue({ result: '[]' })
+  const Host = defineComponent({
+    setup: () => {
+      usePanelCommands()
+      return () => h(StorageTab, { activeSessionId: 's1' })
+    }
+  })
+  ;({ wrapper } = mountInApp(Host))
+  await settle()
+  evaluate.mockClear()
+  const { commands } = useCommandRegistry()
+  commands.value.find((c) => c.id === 'insights:refresh-storage')!.action()
+  await settle()
+  expect(evaluate).toHaveBeenCalledTimes(1)
 })

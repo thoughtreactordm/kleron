@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   newFrontmatterEntry,
   parseFrontmatter,
@@ -126,5 +126,14 @@ describe('writeFrontmatter', () => {
 
   it('picks a free key for new properties', () => {
     expect(newFrontmatterEntry('text', ['property']).key).toBe('property-2')
+  })
+
+  it('starts a new date at the local day', () => {
+    vi.useFakeTimers()
+    vi.stubEnv('TZ', 'America/New_York')
+    vi.setSystemTime(new Date('2026-12-25T01:00:00Z'))
+    expect(newFrontmatterEntry('date', []).value).toBe('2026-12-24')
+    vi.unstubAllEnvs()
+    vi.useRealTimers()
   })
 })

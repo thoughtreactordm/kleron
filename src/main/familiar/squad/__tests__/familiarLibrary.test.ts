@@ -11,6 +11,7 @@ vi.mock('electron', () => ({
   }
 }))
 
+import { setDiagnosticsSink } from '../../../diagnostics/record'
 import { openSquadStore } from '../../__tests__/squadDbHarness'
 import { FamiliarLibraryService } from '../FamiliarLibraryService'
 import type { FamiliarDb } from '../SquadStore'
@@ -144,6 +145,19 @@ describe('FamiliarLibraryService & migration 017', () => {
     expect(res.status).toBe(200)
     expect(res.headers.get('content-type')).toContain('text/html')
     expect(await res.text()).toContain('<h1>Latency</h1>')
+  })
+
+  it('lists no personal stores, without a warning, before the first personal save', () => {
+    const sink = vi.fn(() => true)
+    setDiagnosticsSink(sink)
+    expect(service.personalArtifactStores()).toEqual([])
+    expect(sink).not.toHaveBeenCalled()
+
+    fs.mkdirSync(path.dirname(personalBaseDir), { recursive: true })
+    fs.writeFileSync(personalBaseDir, 'not a folder')
+    expect(service.personalArtifactStores()).toEqual([])
+    expect(sink).toHaveBeenCalledTimes(1)
+    setDiagnosticsSink(null)
   })
 
   it('updates wikis and artifacts in place when refKey matches', async () => {

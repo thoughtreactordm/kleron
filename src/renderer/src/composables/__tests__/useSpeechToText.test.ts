@@ -71,3 +71,19 @@ it('stays idle when it is cancelled before the microphone opens', async () => {
   expect(dictation.state.status).toBe('idle')
   expect(stop).toHaveBeenCalled()
 })
+
+it('stops listening and says why when Whisper cannot run', async () => {
+  const stop = vi.fn()
+  const getUserMedia = async (): Promise<unknown> => ({ getTracks: () => [{ stop }] })
+  vi.stubGlobal('navigator', { mediaDevices: { getUserMedia } })
+  h.api.speechEnsureWhisper = vi.fn(async () => ({
+    ok: false,
+    error: { type: 'missing', message: 'whisper-cli is missing' }
+  }))
+
+  const dictation = useSpeechToText()
+  await dictation.toggle()
+  await vi.waitFor(() => expect(dictation.state.status).toBe('error'))
+  expect(dictation.state.error).toBe('whisper-cli is missing')
+  expect(stop).toHaveBeenCalled()
+})

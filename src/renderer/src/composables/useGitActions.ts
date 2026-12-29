@@ -13,6 +13,7 @@ import {
   readWorkingTreeSide
 } from '@renderer/utils/readWorkingTreeSide'
 import { notifyGitSyncFailure } from '@renderer/composables/gitSyncFailure'
+import { errorMessage } from '@shared/errorStrategy'
 import { FOLDER_NOT_FILE_REASON } from '@shared/fileOps'
 
 // HEAD content of each changed file, valid for one HEAD commit; a new HEAD sha starts a fresh map.
@@ -116,10 +117,6 @@ export function useGitActions(): UseGitActions {
     const next = { ...errors.value }
     delete next[action]
     errors.value = next
-  }
-
-  function errorMessage(e: unknown): string {
-    return e instanceof Error ? e.message : String(e)
   }
 
   function parseGithubBase(remoteUrl: string): string | null {
@@ -258,7 +255,7 @@ export function useGitActions(): UseGitActions {
     let modifiedContent: string
     try {
       ;[originalContent, modifiedContent] = await Promise.all([
-        window.api.gitGetFileAtRef('HEAD', relativePath).catch(() => ''),
+        window.api.gitGetFileAtRef('HEAD', relativePath),
         readWorkingTreeSide(absolutePath)
       ])
     } catch (err) {

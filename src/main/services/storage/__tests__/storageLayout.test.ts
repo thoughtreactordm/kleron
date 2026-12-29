@@ -137,7 +137,7 @@ describe('measureUserData', () => {
     const row = (id: string): StorageCategoryUsage => usage.categories.find((c) => c.id === id)!
 
     expect(row('cache')).toMatchObject({ bytes: 1200, reclaimableBytes: 1200 })
-    expect(row('speech')).toMatchObject({ bytes: 550, reclaimableBytes: 550 })
+    expect(row('speech')).toMatchObject({ bytes: 550, reclaimableBytes: 500 })
     expect(row('delegate')).toMatchObject({ bytes: 310, reclaimableBytes: 300 })
     expect(row('chat')).toMatchObject({ bytes: 535, reclaimableBytes: 70 })
     expect(row('backups')).toMatchObject({ bytes: 600, reclaimableBytes: 600 })

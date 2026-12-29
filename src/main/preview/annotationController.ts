@@ -892,9 +892,10 @@ export class BrowserAnnotationController {
     if (prev === 'text') {
       await this.disableTextMode(sessionId)
     }
+    // Now, not after the next mode starts: if that throws, the torn-down mode must not look active.
+    this.modes.delete(sessionId)
 
     if (mode === 'off') {
-      this.modes.delete(sessionId)
       this.sink.onModeChanged({ sessionId, mode: 'off' })
       return
     }

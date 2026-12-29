@@ -171,6 +171,7 @@ declare namespace KleronWidget {
     | 'kimi'
     | 'antigravity'
     | 'kiro'
+    | 'muse'
 
   /** One rolling quota window (or per-model quota) on a provider account. */
   interface ProviderUsageWindow {

@@ -74,6 +74,11 @@ const LEVEL_RANK: Record<PreviewConsoleLevel, number> = {
   error: 3
 }
 
+/** `slice(-0)` would return the whole list. */
+function lastN<T>(items: T[], n: number): T[] {
+  return n > 0 ? items.slice(-n) : []
+}
+
 /**
  * One session's console and network rings. Ingestion goes through the methods prefixed `record`,
  * which take a caller-supplied `now` so tests are deterministic. Reads cap results but always keep
@@ -184,7 +189,7 @@ export class PreviewSessionBuffer {
     const problems = matched.filter((e) => e.level === 'error' || e.level === 'warn')
     const rest = matched.filter((e) => e.level !== 'error' && e.level !== 'warn')
     const budget = Math.max(0, CONSOLE_RESULT_CAP - problems.length)
-    const entries = [...problems, ...rest.slice(-budget)].sort((a, b) => a.at - b.at)
+    const entries = [...problems, ...lastN(rest, budget)].sort((a, b) => a.at - b.at)
     return {
       running: true,
       errorCount: matched.filter((e) => e.level === 'error').length,
@@ -202,7 +207,7 @@ export class PreviewSessionBuffer {
     const failures = pool.filter(isFailure)
     const ok = pool.filter((e) => !isFailure(e))
     const budget = Math.max(0, NETWORK_RESULT_CAP - failures.length)
-    const entries = [...failures, ...ok.slice(-budget)].sort((a, b) => a.at - b.at)
+    const entries = [...failures, ...lastN(ok, budget)].sort((a, b) => a.at - b.at)
     return {
       running: true,
       failedCount,

@@ -28,7 +28,7 @@
         :aria-label="toggleAriaLabel"
         data-chat-group-toggle
         :class="['shrink-0 p-0 hover:text-default', chevronClass]"
-        @click="emit('toggle')"
+        @click.stop="emit('toggle')"
       >
         <UIcon
           :name="isCollapsed ? 'i-tabler-chevron-right' : 'i-tabler-chevron-down'"

@@ -120,6 +120,7 @@ async function draftStandup() {
   try {
     await draftStandupInChat(currentSnapshot, lastDigest)
   } catch (err) {
+    digestOutputEl.textContent = err instanceof Error ? err.message : String(err)
     kleron.log('chat.draft failed', err)
   }
 }
@@ -133,7 +134,11 @@ noteFormEl.addEventListener('submit', (event) => {
   noteInputEl.value = ''
   void addCompanionNote(text)
     .then(() => refresh())
-    .catch((err) => kleron.log('addNote failed', err))
+    .catch((err) => {
+      if (!noteInputEl.value) noteInputEl.value = text
+      noteCountEl.textContent = err instanceof Error ? err.message : String(err)
+      kleron.log('addNote failed', err)
+    })
 })
 
 wirePulseCommands({

@@ -754,6 +754,8 @@ export class DelegateJobService {
       job.model = next.model
       job.route.model = next.model
       job.route.tier = next.tier
+      // Jobs waiting for the first model's server needn't wait for this run too.
+      if (this.exclusiveKey?.(next.model) !== this.heldKeys.get(job.jobId)) this.releaseKey(job)
       job.emit({
         type: 'agent:task-updated',
         message: `Delegate: ${job.promptHead}`,

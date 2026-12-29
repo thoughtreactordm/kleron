@@ -46,7 +46,7 @@ export const useReviewStore = defineStore('review', () => {
    * surfaces one.
    */
   function openDiff(params: Omit<ReviewTab, 'id' | 'isReviewed'>): string {
-    const existing = tabs.value.find((t) => t.filepath === params.filepath)
+    const existing = findTabByPath(params.filepath)
     if (existing) {
       existing.originalContent = params.originalContent
       existing.modifiedContent = params.modifiedContent

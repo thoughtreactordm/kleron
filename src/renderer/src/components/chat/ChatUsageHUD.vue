@@ -376,7 +376,8 @@ function positive(value: number | undefined): number | null {
 }
 
 function formatTokens(tokens: number): string {
-  if (tokens >= 1_000_000) return `${(tokens / 1_000_000).toFixed(1)}M`
+  // From 999,950 the K form would round to 1000.0K.
+  if (tokens >= 999_950) return `${(tokens / 1_000_000).toFixed(1)}M`
   if (tokens >= 1_000) return `${(tokens / 1_000).toFixed(1)}K`
   return String(tokens)
 }

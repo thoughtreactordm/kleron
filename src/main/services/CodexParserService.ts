@@ -217,7 +217,10 @@ export class CodexParser {
 
   private emit(event: StreamEvent): void {
     this.ringBuffer.push(event)
-    if (this.ringBuffer.length > MAX_RING_BUFFER) this.ringBuffer.shift()
+    if (this.ringBuffer.length > MAX_RING_BUFFER) {
+      this.ringBuffer.shift()
+      this.turnStartIndex = Math.max(0, this.turnStartIndex - 1)
+    }
     this.emitFn(event)
   }
 

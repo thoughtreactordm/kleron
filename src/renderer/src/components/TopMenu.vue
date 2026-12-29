@@ -464,12 +464,12 @@ import { useCodeStore } from '@renderer/stores/code'
 import { useCommandPaletteStore } from '@renderer/stores/commandPalette'
 import { useLayoutStore, presetsForMode, BUILT_IN_PRESETS } from '@renderer/stores/layout'
 import { storeToRefs } from 'pinia'
-import { useOnboardingStore } from '@renderer/stores/onboarding'
 import type { LayoutPresetName } from '@renderer/stores/layout'
 import { useSettingsNavigationStore } from '@renderer/stores/settingsNavigation'
 import { useSettingsStore } from '@renderer/stores/settings'
 import type { ColorModePreference } from '@shared/settings/schema'
 import { stepUiScale } from '@shared/settings/defaults'
+import { toggleSettings } from '@renderer/composables/openSettingsAt'
 import { useDialog } from '@renderer/composables/useDialog'
 import { useProseFiles } from '@renderer/composables/useProseFiles'
 import { pathBasename } from '@shared/platform'
@@ -512,7 +512,6 @@ const commandPalette = useCommandPaletteStore()
 const { commands, registerAction } = useCommandRegistry()
 const layoutStore = useLayoutStore()
 const { workspaceMode } = storeToRefs(layoutStore)
-const onboardingStore = useOnboardingStore()
 const settingsNavigation = useSettingsNavigationStore()
 const settingsStore = useSettingsStore()
 const minimalTopMenu = computed(() => settingsStore.get('general.minimalTopMenu'))
@@ -696,15 +695,6 @@ function toggleDockviewPanel(panelId: string): void {
 
 function isPanelOpen(panelId: string): boolean {
   return layoutStore.isPanelOpen(panelId)
-}
-
-function toggleSettings(): void {
-  if (inSpace.value) {
-    if (!isPanelOpen('settings') && !onboardingStore.requireMode()) return
-    toggleDockviewPanel('settings')
-  } else {
-    settingsNavigation.toggle()
-  }
 }
 
 function isSettingsOpen(): boolean {

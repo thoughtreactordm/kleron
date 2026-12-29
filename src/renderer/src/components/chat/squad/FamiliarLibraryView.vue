@@ -461,7 +461,11 @@ function resetFilters(): void {
   activeFilter.value = 'all'
 }
 
+/** Bumped per open and on close, so a slow read can't reopen or replace the preview. */
+let openSeq = 0
+
 function closePreview(): void {
+  openSeq++
   preview.value = null
   previewLoading.value = false
 }
@@ -502,10 +506,12 @@ async function openItem(item: FamiliarLibraryItem): Promise<void> {
     return
   }
 
+  const seq = ++openSeq
   previewLoading.value = true
   preview.value = { item, body: null }
   try {
     const loaded = await window.api.squadLibraryRead(item.id)
+    if (seq !== openSeq) return
     if (!loaded) {
       preview.value = { item: { ...item, missing: true }, body: null }
       await refresh()
@@ -514,10 +520,11 @@ async function openItem(item: FamiliarLibraryItem): Promise<void> {
     preview.value = loaded
     if (loaded.item.missing) await refresh()
   } catch (error) {
+    if (seq !== openSeq) return
     preview.value = null
     notifyError({ title: `Couldn't open "${item.title}"`, error })
   } finally {
-    previewLoading.value = false
+    if (seq === openSeq) previewLoading.value = false
   }
 }
 

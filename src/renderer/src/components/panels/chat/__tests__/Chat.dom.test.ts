@@ -16,6 +16,23 @@ vi.mock('@renderer/composables/useChatSend', async (importOriginal) => ({
   compactUnsupportedReason: () => (canCompact.value ? null : 'unsupported')
 }))
 
+// Stands in for the squad check a send waits on; null runs the real one.
+const squadIntercept = vi.hoisted(() => ({ run: null as (() => Promise<boolean>) | null }))
+vi.mock('@renderer/composables/useSquadThreads', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@renderer/composables/useSquadThreads')>()
+  return {
+    ...real,
+    useSquadThreads: () => {
+      const threads = real.useSquadThreads()
+      return {
+        ...threads,
+        intercept: (...args: Parameters<typeof threads.intercept>) =>
+          squadIntercept.run ? squadIntercept.run() : threads.intercept(...args)
+      }
+    }
+  }
+})
+
 // The chat panel's own a11y surface: a named composer, named buttons, a polite live region that
 // speaks turn boundaries, and a slash-command typeahead driven from the composer's keyboard. The
 // thread, sidebar and agent bar are stubbed: they have their own tests.
@@ -42,6 +59,7 @@ describe('Chat', () => {
   })
   afterEach(() => {
     canCompact.value = false
+    squadIntercept.run = null
     wrapper?.unmount()
     document.body.innerHTML = ''
   })
@@ -134,6 +152,37 @@ describe('Chat', () => {
     await settle(5)
 
     expect(chat.beginQueueDispatch(CONV)).toBe(true)
+  })
+
+  it('sends into the chat it was typed in when another is picked during the squad check', async () => {
+    let release = (): void => {}
+    squadIntercept.run = () => new Promise((resolve) => (release = () => resolve(false)))
+    const composer = await mountChat(null)
+    const chat = useChatStore()
+    chat.currentConversationId = CONV
+    await settle()
+    await type(composer, 'for the first chat')
+    document.querySelector<HTMLButtonElement>('button[aria-label="Send"]')!.click()
+    await settle(3)
+
+    chat.currentConversationId = 'conv-2'
+    await settle()
+    release()
+    await settle(5)
+
+    expect(chat.getMessagesFor('conv-2')).toEqual([])
+    expect(chat.getMessagesFor(CONV).map((m) => m.content)).toContain('for the first chat')
+  })
+
+  it('puts the text back in the composer when the squad hand-off fails', async () => {
+    squadIntercept.run = async () => {
+      throw new Error('no thread')
+    }
+    const composer = await mountChat()
+    await type(composer, '!orin check the build')
+    document.querySelector<HTMLButtonElement>('button[aria-label="Send"]')!.click()
+    await settle(5)
+    expect(composer.value).toBe('!orin check the build')
   })
 
   it('sends a card answer without touching the half-typed draft', async () => {

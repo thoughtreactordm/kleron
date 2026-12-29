@@ -37,13 +37,13 @@
       @keydown.escape.prevent="cancelSliderInput"
     >
       <template
-        v-if="resolvedUnit"
+        v-if="unitText"
         #trailing
       >
         <span
           class="select-none"
           data-setting-unit
-          >{{ resolvedUnit }}</span
+          >{{ unitText }}</span
         >
       </template>
     </UInput>
@@ -232,6 +232,11 @@ const formattedReadout = computed(() => {
   )
 })
 
+/** The unit, or the word a formatter gives a value in place of a number, such as Off for 0. */
+const unitText = computed(() =>
+  /\d/.test(formattedReadout.value) ? resolvedUnit.value : formattedReadout.value
+)
+
 const displayMin = computed(() =>
   resolvedMin.value !== undefined ? cleanScaledNumber(resolvedMin.value * scale.value) : undefined
 )
@@ -242,6 +247,8 @@ const displayStep = computed(() => cleanScaledNumber(resolvedStep.value * scale.
 
 const editingSliderInput = ref(false)
 const sliderDraft = ref('')
+/** What Escape puts back: typing already saves values within bounds. */
+let valueBeforeEdit = 0
 
 const sliderInputText = computed(() => {
   if (editingSliderInput.value) return sliderDraft.value
@@ -290,6 +297,7 @@ function clampNumber(value: number): number {
 
 function onSliderInputFocus(): void {
   editingSliderInput.value = true
+  valueBeforeEdit = numericValue.value
   sliderDraft.value = formatSettingNumber(
     numericValue.value * scale.value,
     undefined,
@@ -299,6 +307,8 @@ function onSliderInputFocus(): void {
 
 function onSliderInputTyping(raw: string | number): void {
   const text = String(raw)
+  // Enter ends an edit but keeps the focus.
+  if (!editingSliderInput.value) valueBeforeEdit = numericValue.value
   editingSliderInput.value = true
   sliderDraft.value = text
   if (text.trim() === '') return
@@ -318,13 +328,17 @@ function commitSliderInput(): void {
   if (!editingSliderInput.value) return
   const text = sliderDraft.value.trim()
   editingSliderInput.value = false
-  if (text === '') return
+  // Leaving the box unedited must not save the value as an override.
+  if (text === '' || text === sliderInputText.value) return
   const parsed = Number(text)
   if (!Number.isFinite(parsed)) return
   commitValue(clampNumber(parsed / scale.value))
 }
 
 function cancelSliderInput(event: KeyboardEvent): void {
+  if (editingSliderInput.value && numericValue.value !== valueBeforeEdit) {
+    commitValue(valueBeforeEdit)
+  }
   editingSliderInput.value = false
   ;(event.target as HTMLElement | null)?.blur()
 }

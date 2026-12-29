@@ -131,6 +131,7 @@ export async function replaceSingleMatch(
       currentReplaceOptions()
     )
     if (!replaced) return false
+    await writeFileOrDirtyBuffer(group.absPath, nextContent, wasDirty)
     lastReplaceSnapshot.value = {
       totalMatches: 1,
       fileCount: 1,
@@ -144,7 +145,6 @@ export async function replaceSingleMatch(
         }
       ]
     }
-    await writeFileOrDirtyBuffer(group.absPath, nextContent, wasDirty)
     void runFind()
     return true
   } catch (err) {
@@ -181,6 +181,7 @@ export async function replaceAllMatches(): Promise<ReplaceSnapshot | null> {
         currentReplaceOptions()
       )
       if (count === 0) continue
+      await writeFileOrDirtyBuffer(group.absPath, nextContent, wasDirty)
       entries.push({
         absPath: group.absPath,
         file: group.file,
@@ -189,7 +190,6 @@ export async function replaceAllMatches(): Promise<ReplaceSnapshot | null> {
         wasDirty
       })
       totalMatches += count
-      await writeFileOrDirtyBuffer(group.absPath, nextContent, wasDirty)
     }
     if (entries.length === 0) return null
     const snapshot: ReplaceSnapshot = {

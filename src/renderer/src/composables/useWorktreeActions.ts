@@ -100,6 +100,7 @@ export function useWorktreeActions(): WorktreeActions {
       // disk read failure rejects into the "Review failed" toast below.
       const wtRoot = wt.path.replace(/\\/g, '/')
       let leftOut = 0
+      let firstTabId: string | null = null
       for (const filepath of diff.files) {
         const absPath = wtRoot + '/' + filepath
         const sides = await loadReviewSides({
@@ -112,19 +113,18 @@ export function useWorktreeActions(): WorktreeActions {
           leftOut++
           continue
         }
-        reviewStore.openDiff({
+        const tabId = reviewStore.openDiff({
           // Apply writes here, and a relative path would resolve to the main checkout.
           filepath: absPath,
           title: filepath.split(/[/\\]/).pop()!,
           language: languageFromExt(filepath),
           ...sides
         })
+        firstTabId ??= tabId
       }
       notifyLeftOutOfReview(leftOut)
 
-      if (reviewStore.tabs.length > 0) {
-        reviewStore.setActive(reviewStore.tabs[0].id)
-      }
+      if (firstTabId) reviewStore.setActive(firstTabId)
     } catch (err) {
       notifyError({
         title: 'Review failed',

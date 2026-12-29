@@ -230,6 +230,9 @@ describe('images (WS27-13)', () => {
     expect(resolveProseImageSrc(doc, './assets/a%20b.png')).toBe(
       '/home/me/notes/ch1/assets/a b.png'
     )
+    expect(resolveProseImageSrc(doc, 'assets/shot%231.png')).toBe(
+      '/home/me/notes/ch1/assets/shot#1.png'
+    )
     expect(resolveProseImageSrc(doc, '../shared/x.png?v=2')).toBe('/home/me/notes/shared/x.png')
     expect(resolveProseImageSrc('C:\\notes\\draft.md', 'assets/x.png')).toBe(
       'C:/notes/assets/x.png'

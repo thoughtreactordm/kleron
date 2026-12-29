@@ -170,6 +170,18 @@ describe('describeLiveToolActivity (neutral chat voice)', () => {
     })
   })
 
+  it('tells board reads and wiki writes apart in the Familiar voice too', () => {
+    const say = (tool: string): string | undefined =>
+      describeLiveToolActivity(
+        { type: 'agent:tool-use', toolName: `mcp__kleron__${tool}` },
+        { voice: 'familiar' }
+      )?.text
+    expect(say('kleron_kanban_get_board')).toBe('Checking the kanban board…')
+    expect(say('kleron_kanban_move_card')).toBe('Updating the kanban board…')
+    expect(say('kleron_wiki_read')).toBe('Reading the project wiki…')
+    expect(say('kleron_wiki_update')).toBe('Updating the project wiki…')
+  })
+
   it('adapts message tool-use parts via toolPartToLiveEvent', () => {
     const event = toolPartToLiveEvent({
       toolName: 'Edit',

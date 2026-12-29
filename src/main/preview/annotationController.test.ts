@@ -140,6 +140,20 @@ describe('BrowserAnnotationController', () => {
     expect(h.sink.onModeChanged).toHaveBeenLastCalledWith({ sessionId: 's1', mode: 'off' })
   })
 
+  it('can turn text mode back on after a switch to dom mode failed', async () => {
+    const h = createHarness()
+    await h.controller.setMode('s1', 'text')
+    vi.mocked(h.picker.enterPicker).mockRejectedValueOnce(new Error('inspect mode failed'))
+    await expect(h.controller.setMode('s1', 'dom')).rejects.toThrow('inspect mode failed')
+    expect(h.controller.getMode('s1')).toBe('off')
+
+    h.sendCommand.mockClear()
+    await h.controller.setMode('s1', 'text')
+    expect(h.sendCommand).toHaveBeenCalledWith('s1', 'Runtime.addBinding', {
+      name: '__kleronAnnotationEmit'
+    })
+  })
+
   it('forwards theme RGB to picker, pushes theme with syncPins, and renders hover pill only in dom mode', async () => {
     const h = createHarness()
 

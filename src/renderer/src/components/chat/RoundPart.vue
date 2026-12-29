@@ -22,6 +22,7 @@
     :tabindex="part.filePath ? 0 : undefined"
     @click="part.filePath && openFile(part.filePath)"
     @keydown.enter="part.filePath && openFile(part.filePath)"
+    @keydown.space.self.prevent="part.filePath && openFile(part.filePath)"
   >
     <UIcon
       :name="toolIcon(part.toolName)"

@@ -371,6 +371,22 @@ describe('WS51-3 Scope Deck, Filter Strip, Triage Queue & Workstreams Manager', 
     expect(wrapper.find('[data-kanban-workstream-inline-form]').exists()).toBe(true)
   })
 
+  it('puts the first workstream back when the second half of a reorder fails', async () => {
+    const orders: Record<string, number> = { WS1: 0, WS2: 1 }
+    window.api.workstreamUpdate = vi.fn(async (tag: string, patch: { order?: number }) => {
+      if (tag === 'WS1') throw new Error('disk full')
+      orders[tag] = patch.order!
+    }) as never
+    wrapper = mountInApp(KanbanWorkstreamsManager).wrapper
+    seedStore([])
+    await settle()
+
+    await wrapper.find('button[aria-label="Move Billing up"]').trigger('click')
+    await settle()
+
+    expect(orders).toEqual({ WS1: 0, WS2: 1 })
+  })
+
   it('KanbanWorkstreamContextStrip expands Brief & Ticket drawer with KanbanWorkstreamTicketSection', async () => {
     const mounted = mountInApp(KanbanWorkstreamContextStrip, {
       props: { workstream: WORKSTREAMS[0] }

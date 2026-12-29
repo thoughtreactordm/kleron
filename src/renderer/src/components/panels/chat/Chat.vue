@@ -1910,12 +1910,12 @@ function retryReported(): void {
 }
 
 /**
- * Send a message typed in this composer right now, into this panel's current
- * conversation. A queued message never comes through here — it belongs to the
- * thread it was typed in (see `useChatSend().drainQueue`).
+ * Send a message typed in this composer right now, into the conversation it was
+ * typed in. A queued message never comes through here (see
+ * `useChatSend().drainQueue`).
  */
-async function dispatchNow(queued: QueuedChatMessage): Promise<void> {
-  await sendMessage(effectiveConvId.value, queued, { onRetry: retryReported })
+async function dispatchNow(convId: string | null, queued: QueuedChatMessage): Promise<void> {
+  await sendMessage(convId, queued, { onRetry: retryReported })
 }
 
 function addToDraft(text: string): void {
@@ -2046,6 +2046,7 @@ async function onSubmit(reply?: string): Promise<void> {
   try {
     if (await squadThreads.intercept(convKey, queued)) return
   } catch (err) {
+    addToDraft(text)
     notifyError({ title: "Couldn't send it to the squad", error: err })
     return
   }
@@ -2054,15 +2055,15 @@ async function onSubmit(reply?: string): Promise<void> {
   // stops an immediate send racing the drain. The welcome draft never claims: it has no queue, and
   // its state, claim included, moves into the conversation `ensureConversation` creates.
   if (!convKey) {
-    await dispatchNow(queued)
+    await dispatchNow(convKey, queued)
     return
   }
-  if (convIsStreaming.value || !chatStore.beginQueueDispatch(convKey)) {
+  if (chatStore.isStreamingFor(convKey) || !chatStore.beginQueueDispatch(convKey)) {
     chatStore.enqueueMessage(convKey, queued)
     return
   }
   try {
-    await dispatchNow(queued)
+    await dispatchNow(convKey, queued)
   } finally {
     chatStore.endQueueDispatch(convKey)
   }

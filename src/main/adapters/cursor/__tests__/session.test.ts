@@ -14,7 +14,7 @@ interface FakeProc extends EventEmitter {
   env: Record<string, string | undefined>
   stdout: EventEmitter
   stderr: EventEmitter
-  stdin: { write: (chunk: string) => boolean; end: () => void }
+  stdin: EventEmitter & { write: (chunk: string) => boolean; end: () => void }
   stdinText: string
   kill: () => boolean
   exit(): void
@@ -31,13 +31,13 @@ vi.mock('child_process', async (importOriginal) => ({
       env: opts?.env ?? {},
       stdout: new EventEmitter(),
       stderr: new EventEmitter(),
-      stdin: {
+      stdin: Object.assign(new EventEmitter(), {
         write: (chunk: string) => {
           chunks.push(chunk)
           return true
         },
         end: () => {}
-      },
+      }),
       kill: () => true,
       exit: () => proc.emit('close', 0, null)
     })
@@ -201,6 +201,13 @@ describe('CursorExecSession (WS31-82)', () => {
     expect(procs[1].args.slice(0, 2)).toEqual(['--resume', 'chat-1'])
     expect(procs[1].args).not.toContain('Also run the tests.')
     expect(procs[1].stdinText).toBe('Also run the tests.')
+  })
+
+  it('survives a CLI that exits before reading its prompt', async () => {
+    const session = newSession()
+    await session.start({ conversationId: 'epipe', cwd: mkdtempSync(join(tmpdir(), 'cursor-wt-')) })
+    session.sendUser('epipe', 'hi')
+    expect(() => procs[0].stdin.emit('error', new Error('write EPIPE'))).not.toThrow()
   })
 
   it('keeps characters that are split across two stdout or stderr chunks', async () => {

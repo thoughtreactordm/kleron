@@ -95,7 +95,7 @@ describe('useAvatarGaze', () => {
     expect(near).toBeGreaterThan(0.25)
     expect(el.querySelector('svg.fam')?.classList.contains('gazing')).toBe(true)
 
-    window.dispatchEvent(new PointerEvent('pointerleave'))
+    document.documentElement.dispatchEvent(new PointerEvent('pointerleave'))
     flushFrames(60)
     expect(Number(el.style.getPropertyValue('--lx'))).toBe(0)
     expect(Number(el.style.getPropertyValue('--near'))).toBe(0)
