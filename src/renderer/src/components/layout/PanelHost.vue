@@ -96,14 +96,11 @@ import {
   cleanupEmptyEdgeGroups,
   EDGE_COLLAPSED_SIZE,
   chatZoneGroup,
-  chatZoneOccupant,
-  pinChatZone,
-  lockChatZone,
   panelCapabilitiesFor
 } from '@renderer/stores/layout'
 import { storeToRefs } from 'pinia'
 import { PANEL_METADATA } from '@shared/panels'
-import { panelKind, parsePanelId, chatPanelId } from '@shared/panelId'
+import { panelKind, parsePanelId } from '@shared/panelId'
 import { useChatStore } from '@renderer/stores/chat'
 import { useTerminalStore, PRIMARY_TERMINAL_GROUP_ID } from '@renderer/stores/terminal'
 import { useInsightsFeedStore } from '@renderer/stores/insightsFeed'
@@ -124,7 +121,7 @@ const props = defineProps<{
 }>()
 
 const layout = useLayoutStore()
-const { workspaceMode, layoutFlipInProgress, autoHideEdges } = storeToRefs(layout)
+const { layoutFlipInProgress, autoHideEdges } = storeToRefs(layout)
 
 // The layout store flips `shown`; the panels inject this for their veil and
 // to tell a teardown from a close.
@@ -375,7 +372,6 @@ function onReady(event: DockviewReadyEvent): void {
       useInsightsFeedStore().onStandalonePanelClosed(grid.spaceId)
     }
     const isChatPanel = !isDockRebuilding() && panelKind(removed.id) === 'chat'
-    const removedConv = isChatPanel ? parsePanelId(removed.id).conversationId : undefined
     if (isChatPanel) {
       traceChatZone({
         event: 'onDidRemovePanel',
@@ -385,85 +381,9 @@ function onReady(event: DockviewReadyEvent): void {
         data: { removed: removed.id, zoneGone: !chatZoneGroup(event.api) }
       })
     }
-    // The chat-zone safety net below puts a chat back when a removal leaves the
-    // zone without one in Chat Mode: inside the zone group while it still
-    // exists, so the role stays where it was.
-    const zone =
-      isChatPanel && workspaceMode.value === 'chat' ? chatZoneGroup(event.api) : undefined
-    const zoneNeedsChat =
-      isChatPanel && workspaceMode.value === 'chat' && !(zone && chatZoneOccupant(zone))
-    if (zoneNeedsChat) {
-      const chat = useChatStore()
-      const stillExists = !!removedConv && chat.conversations.some((c) => c.id === removedConv)
-      // Never a conversation that is open elsewhere: its panel would be taken over.
-      const convId = stillExists ? removedConv : (layout.unmountedConversationId() ?? undefined)
-      // Inside the zone group when it survived the removal. Otherwise through
-      // the ladder (a bare add goes to Dockview's active group, which can be an
-      // edge rail), and the group it lands in becomes the pinned zone.
-      if (convId) {
-        const activeGroupBefore = event.api.activeGroup?.api.id ?? null
-        const reAddedId = chatPanelId(convId)
-        event.api.addPanel({
-          id: reAddedId,
-          component: 'chatPanel',
-          title: 'Chat',
-          tabComponent: 'panelTab',
-          params: { conversationId: convId },
-          position: zone
-            ? { referenceGroup: zone, direction: 'within' }
-            : resolvePosition(event.api, 'center')
-        })
-        if (!zone) pinChatZone(event.api, event.api.getPanel(reAddedId)?.group.api.id)
-        lockChatZone(event.api)
-        traceChatZone({
-          event: 'safety-net:re-add',
-          api: event.api,
-          zoneGroup: chatZoneGroup(event.api)?.api.id ?? null,
-          zoneConv: layout.chatZoneConvId,
-          data: {
-            removed: removed.id,
-            removedConvStillExists: stillExists,
-            conv: convId,
-            activeGroupBefore,
-            landedGroup: event.api.getPanel(reAddedId)?.group.api.id ?? null
-          }
-        })
-      } else {
-        void chat.createConversation().then((id) => {
-          // Dockview drops the emptied zone group while the conversation is
-          // being created. A search would then hand the role to another
-          // group's chat, so only the group captured above counts here.
-          const current = zone
-            ? event.api.groups.includes(zone)
-              ? zone
-              : undefined
-            : chatZoneGroup(event.api)
-          if (current && chatZoneOccupant(current)) return
-          event.api.addPanel({
-            id: chatPanelId(id),
-            component: 'chatPanel',
-            title: 'Chat',
-            tabComponent: 'panelTab',
-            params: { conversationId: id },
-            position: current
-              ? { referenceGroup: current, direction: 'within' }
-              : resolvePosition(event.api, 'center')
-          })
-          if (!current) pinChatZone(event.api, event.api.getPanel(chatPanelId(id))?.group.api.id)
-          lockChatZone(event.api)
-          traceChatZone({
-            event: 'safety-net:re-add-new',
-            api: event.api,
-            zoneGroup: chatZoneGroup(event.api)?.api.id ?? null,
-            zoneConv: layout.chatZoneConvId,
-            data: {
-              removed: removed.id,
-              conv: id,
-              landedGroup: event.api.getPanel(chatPanelId(id))?.group.api.id ?? null
-            }
-          })
-        })
-      }
+    // Deferred because Dockview is still removing the panel here, and throws if one is added.
+    if (isChatPanel) {
+      layout.deferEnsureChatZoneAfterRemoval(event.api, removed.id, isShownGrid)
     }
     // Clean up spawned (non-primary) multi-instance panels by base type
     const baseId = panelKind(removed.id)
