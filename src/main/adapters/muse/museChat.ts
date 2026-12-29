@@ -9,18 +9,11 @@ import type { ToolCallUpdate } from '@agentclientprotocol/sdk'
 import { resolveAgentCwd } from '../../util/resolveCwd'
 import { AcpChatSession } from '../acp/AcpChatSession'
 import type { AcpExit, AcpProcess } from '../acp/acpProcess'
-import type {
-  AcpChatProfile,
-  AcpConfig,
-  AcpSessionDeps,
-  AcpStartOpts,
-  AcpWanted
-} from '../acp/chatProfile'
+import type { AcpChatProfile, AcpConfig, AcpSessionDeps, AcpWanted } from '../acp/chatProfile'
 import { asRecord, nonEmptyString, type AcpEventDialect, type AcpToolCall } from '../acp/events'
 import type { AcpPermissionDialect, AcpPermissionMeta } from '../acp/permissions'
 
 export type MuseSessionDeps = AcpSessionDeps<AcpProcess>
-export type MuseStartOpts = AcpStartOpts
 
 /** Muse's own tool names → Kleron's canonical tool names (matches toolPartUi.ts). */
 const MUSE_CANONICAL_TOOLS: Record<string, string> = {

@@ -163,9 +163,7 @@ export function createAutoTitle(c: AutoTitleContext) {
   }
 
   return {
-    titledConversations,
     maybeAutoTitle,
-    setAutoTitle,
     applyAgentTitle,
     titleFromReply
   }

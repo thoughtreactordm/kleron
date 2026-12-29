@@ -12,7 +12,6 @@ export interface UsageFetchContext {
   now: number
   env: NodeJS.ProcessEnv
   homeDir: string
-  platform: NodeJS.Platform
   fetch: typeof globalThis.fetch
   /** Read an API key from SecretsService; '' when unset. */
   getSecret(key: SecretSettingKey): string
@@ -39,20 +38,13 @@ export interface ProviderUsageFetcher {
    */
   backgroundMinGapMs?: number
   fetch(ctx: UsageFetchContext): Promise<ProviderUsageSnapshot>
-  /**
-   * Cheap local sign-in check (a credential file read) run at startup before the first turn.
-   * Returns the signed-out snapshot when credentials are definitely absent; null never means
-   * signed in. Omit if it would spawn a process or hit the network.
-   */
-  checkSignedOut?(ctx: UsageFetchContext): Promise<ProviderUsageSnapshot | null>
 }
 
 /** Thrown by {@link fetchJson} for HTTP statuses the caller marked fatal (no retry). */
 export class UsageHttpError extends Error {
   constructor(
     readonly status: number,
-    message: string,
-    readonly bodyExcerpt?: string
+    message: string
   ) {
     super(message)
     this.name = 'UsageHttpError'
@@ -68,16 +60,14 @@ export interface FetchJsonOptions {
   timeoutMs?: number
 }
 
-const BODY_EXCERPT_MAX_CHARS = 600
-
 export function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
 /**
  * GET/POST JSON with network retries and a timeout. Non-2xx responses throw a
- * {@link UsageHttpError} carrying the status and a bounded body excerpt so the
- * caller can map 401/403/429 to a user-facing message without retrying.
+ * {@link UsageHttpError} carrying the status so the caller can map 401/403/429
+ * to a user-facing message without retrying.
  */
 export async function fetchJson<T = unknown>(
   ctx: Pick<UsageFetchContext, 'fetch' | 'log'>,
@@ -97,20 +87,12 @@ export async function fetchJson<T = unknown>(
       const res = await ctx.fetch(url, { ...init, signal: controller.signal })
       const text = await res.text()
       if (!res.ok) {
-        throw new UsageHttpError(
-          res.status,
-          `HTTP ${res.status} from ${new URL(url).host}`,
-          text.slice(0, BODY_EXCERPT_MAX_CHARS)
-        )
+        throw new UsageHttpError(res.status, `HTTP ${res.status} from ${new URL(url).host}`)
       }
       try {
         return JSON.parse(text) as T
       } catch {
-        throw new UsageHttpError(
-          res.status,
-          `Non-JSON response from ${new URL(url).host}`,
-          text.slice(0, BODY_EXCERPT_MAX_CHARS)
-        )
+        throw new UsageHttpError(res.status, `Non-JSON response from ${new URL(url).host}`)
       }
     } catch (err) {
       if (err instanceof UsageHttpError) throw err

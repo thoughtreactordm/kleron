@@ -397,8 +397,7 @@ const lspSurfaceTheme = EditorView.theme({
   '.cm-lspSignature + .cm-lspProse': {
     marginTop: '0.5em',
     paddingTop: '0.5em',
-    borderTop: '1px solid var(--kleron-lsp-rule, currentColor)',
-    borderTopColor: 'color-mix(in srgb, currentColor 12%, transparent)'
+    borderTop: '1px solid color-mix(in srgb, currentColor 12%, transparent)'
   },
 
   // Provenance, not documentation — "Defined in res://…" is the longest line in

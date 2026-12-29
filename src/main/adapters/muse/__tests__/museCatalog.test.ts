@@ -8,7 +8,6 @@ import { museModelsOf, museOptionValues } from '../museAcp'
 import {
   cachedMuseCatalog,
   loadMuseCatalog,
-  museWindowOf,
   recordMuseCatalog,
   resetMuseCatalogCache
 } from '../museCatalog'
@@ -147,7 +146,7 @@ describe('museModelsOf', () => {
 })
 
 describe('muse catalog', () => {
-  it('reads models, modes and window from one session, closes it, and shares concurrent reads', async () => {
+  it('reads models and modes from one session, closes it, and shares concurrent reads', async () => {
     const spawn = spawnFor(session())
     const [a, b] = await Promise.all([
       loadMuseCatalog('/tmp', '0.0.0-test', spawn),
@@ -157,7 +156,6 @@ describe('muse catalog', () => {
     expect(spawns).toBe(1)
     expect(a.models.map((m) => m.id)).toEqual(['muse-ember-1.1', 'muse-spark-1.3'])
     expect(a.modes).toEqual(['onRequest', 'allowAll'])
-    expect(a.contextLength).toBe(262_144)
     expect(terminated).toBe(1)
     expect(cachedMuseCatalog()).toBe(a)
   })
@@ -165,12 +163,5 @@ describe('muse catalog', () => {
   it('recordMuseCatalog returns null and caches nothing when a session lists no models', () => {
     expect(recordMuseCatalog({ configOptions: [] })).toBeNull()
     expect(cachedMuseCatalog()).toBeNull()
-  })
-
-  it('museWindowOf reads only a positive usage_update size', () => {
-    expect(museWindowOf({ sessionUpdate: 'usage_update', size: 100 })).toBe(100)
-    expect(museWindowOf({ sessionUpdate: 'usage_update', size: 0 })).toBeUndefined()
-    expect(museWindowOf({ sessionUpdate: 'agent_message_chunk' })).toBeUndefined()
-    expect(museWindowOf(null)).toBeUndefined()
   })
 })

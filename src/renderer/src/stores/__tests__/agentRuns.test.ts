@@ -29,8 +29,6 @@ function handoff(convId: string, files: string[], costUsd: number): HandoffData 
     agentLabel: 'Claude',
     completedAt: 2_000,
     filesChanged: files.map((path) => ({ path, action: 'modified' as const })),
-    decisions: [],
-    warnings: [],
     cost: cost(streamTerminal(convId), costUsd)
   }
 }
@@ -258,16 +256,6 @@ describe('agentRuns store — metric attribution', () => {
       streamEvent('turn:end', streamTerminal('c'), { agentLabel: 'Claude', turnCount: 7 })
     )
     expect(runs.byConversationId('c')!.turnCount).toBe(7)
-  })
-
-  it('clear() drops all run metrics', () => {
-    const runs = useAgentRunsStore()
-    mock.emitParserEvent(
-      streamEvent('agent:started', streamTerminal('a'), { agentLabel: 'Claude' })
-    )
-    expect(runs.runs).toHaveLength(1)
-    runs.clear()
-    expect(runs.runs).toHaveLength(0)
   })
 })
 

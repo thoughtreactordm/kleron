@@ -848,12 +848,6 @@ export const useLayoutStore = defineStore('layout', () => {
 
   const activePanelIsChat = computed(() => panelKind(activePanelId.value ?? '') === 'chat')
 
-  const activeChatConversationId = computed(() =>
-    activePanelIsChat.value
-      ? (parsePanelId(activePanelId.value ?? '').conversationId ?? null)
-      : null
-  )
-
   // Flips true once the startup `hydrate()` has run. Until then, project-open events belong to the
   // initial launch (handled by hydrate + PanelHost's onReady restore), so the lifecycle hook must
   // not also re-apply the layout.
@@ -862,10 +856,6 @@ export const useLayoutStore = defineStore('layout', () => {
   let pendingLegacyCleanup: string[] | null = null
 
   let pendingMode: WorkspaceMode | null = null
-
-  const isBuiltInPreset = computed<boolean>(() =>
-    BUILT_IN_PRESETS.includes(activePreset.value as LayoutPresetName)
-  )
 
   const customPresetNames = computed<string[]>(() => {
     const settings = useSettingsStore()
@@ -2994,11 +2984,9 @@ export const useLayoutStore = defineStore('layout', () => {
     chatZoneConvId,
     activePanelId,
     activePanelIsChat,
-    activeChatConversationId,
     setActivePanel,
     panelMru,
     forgetPanel,
-    isBuiltInPreset,
     customPresetNames,
     poppedOutPanels,
     hydrate,

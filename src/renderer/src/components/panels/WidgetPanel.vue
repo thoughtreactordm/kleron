@@ -53,7 +53,6 @@ const props = defineProps<{
       setRenderer?: (renderer: DockviewPanelRenderer) => void
     }
     params?: { widgetId?: string; widgetParams?: WidgetPanelParams }
-    containerApi?: unknown
   }
 }>()
 

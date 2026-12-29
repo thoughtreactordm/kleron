@@ -36,8 +36,6 @@ export interface NormalizedDelta {
   toolCalls?: ToolCall[]
   /** Usage totals, present on the terminal chunk. */
   usage?: TurnUsage
-  /** True once the provider signalled end-of-stream (`[DONE]` / `done:true`). */
-  done?: boolean
   /** The provider failed after its 200 headers and said so in the stream. */
   error?: string
 }
@@ -147,7 +145,6 @@ function append(merged: NormalizedDelta, part: NormalizedDelta): void {
   }
   if (part.usage) merged.usage = { ...merged.usage, ...part.usage }
   if (part.toolCalls) merged.toolCalls = [...(merged.toolCalls ?? []), ...part.toolCalls]
-  if (part.done) merged.done = true
 }
 
 /** The text of an in-stream `error` field, which is a string or `{ message }`. */
@@ -196,7 +193,6 @@ export function parseOpenAiCompatChunk(raw: string, state: StreamState): Normali
       // A `[DONE]` after tool_call fragments with no `finish_reason` chunk
       // (some shims) — assemble whatever accumulated so it isn't dropped.
       if (state.toolCallParts.size > 0) append(merged, { toolCalls: drainToolCalls(state) })
-      merged.done = true
       continue
     }
     let obj: OpenAiSseChunk
@@ -296,7 +292,6 @@ export function parseOllamaNdjsonChunk(raw: string, state: StreamState): Normali
         totalMs: nsToMs(obj.total_duration)
       }
       append(merged, {
-        done: true,
         usage: {
           inputTokens: obj.prompt_eval_count,
           outputTokens: obj.eval_count,

@@ -120,11 +120,9 @@ describe('kiroCatalogFrom', () => {
 
     expect(catalog.defaultModel).toBe('auto')
     expect(catalog.models.map((m) => m.id)).toContain('claude-sonnet-4.5')
-    expect(catalog.models[0]).toMatchObject({ id: 'auto', name: 'Auto', rateMultiplier: 1 })
+    expect(catalog.models[0]).toMatchObject({ id: 'auto', name: 'Auto' })
     expect(catalog.models.find((m) => m.id === 'claude-haiku-4.5')).toMatchObject({
       name: 'Claude Haiku 4.5',
-      rateMultiplier: 0.4,
-      rateUnit: 'Credit',
       effortLevels: []
     })
     expect(catalog.defaultMode).toBe('vibe')

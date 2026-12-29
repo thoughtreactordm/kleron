@@ -160,15 +160,6 @@ export interface WikiResolveResult {
   ambiguous?: WikiIndexNode[]
 }
 
-export interface WikiLinkIndex {
-  /** node id → resolved outbound target ids (deduped). */
-  outlinks: Record<string, string[]>
-  /** node id → inbound source ids (backlinks). */
-  backlinks: Record<string, string[]>
-  /** node id → unresolved link targets it contains. */
-  broken: Record<string, string[]>
-}
-
 export interface WikiBacklink {
   source: WikiIndexNode
   links: WikiLink[]

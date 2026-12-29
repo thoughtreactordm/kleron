@@ -15,9 +15,6 @@ import {
 import { parseJsonLine } from '../../util/ndjson'
 import type { DelegateRunResult } from './runnerCore'
 
-/** Params for the Claude runner. `allowBash` adds `Bash` to the allowlist. */
-export type ClaudeDelegateParams = OneShotDelegateParams
-
 /** The subset of `claude -p --output-format json` output we consume. */
 interface ClaudeJsonResult {
   result?: string
@@ -126,7 +123,7 @@ export function claudeToolResults(line: string): CliToolResult[] {
  * the closing result event. Reads and write/edit are pre-approved because default headless
  * permissions decline every write. Bash is denied unless allowBash.
  */
-export function runClaudeDelegate(params: ClaudeDelegateParams): Promise<DelegateRunResult> {
+export function runClaudeDelegate(params: OneShotDelegateParams): Promise<DelegateRunResult> {
   return runOneShotCli({
     ...oneShotDiagnostics('claude', params),
     toolCalls: claudeToolCalls,

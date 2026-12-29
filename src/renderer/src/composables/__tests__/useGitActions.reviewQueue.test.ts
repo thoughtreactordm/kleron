@@ -184,7 +184,6 @@ describe('queueAllForReview', () => {
     useReviewStore().openDiff({
       filepath: 'C:/repo/a.ts',
       title: 'a.ts',
-      language: 'typescript',
       originalContent: '',
       modifiedContent: 'old'
     })

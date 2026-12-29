@@ -58,11 +58,11 @@ describe('buildShikiTheme', () => {
   })
 
   it('carries font styles across to the TextMate side', async () => {
-    const { buildShikiTheme, ROLE_SCOPES_FOR_TEST } = await import('./shikiTheme')
+    const { buildShikiTheme, ROLE_SCOPES } = await import('./shikiTheme')
     const theme = buildShikiTheme('ember', 'dark')
 
     const ruleFor = (role: SyntaxRole): (typeof theme.settings)[number] | undefined =>
-      theme.settings.find((rule) => rule.scope === ROLE_SCOPES_FOR_TEST[role])
+      theme.settings.find((rule) => rule.scope === ROLE_SCOPES[role])
 
     expect(ruleFor('comment')?.settings.fontStyle).toBe('italic')
     expect(ruleFor('heading')?.settings.fontStyle).toBe('bold')

@@ -170,17 +170,6 @@ function makeTerminalId(conversationId: string): string {
 
 /** Short one-line summary for a tool-use / permission card (e.g. "Edit: src/x.ts"). */
 function describeToolUse(toolName: string, input: Record<string, unknown>): string {
-  // Delegator tools read best with bespoke labels (they don't share
-  // formatKleronTool, which is the CLI/parser path only).
-  if (toolName === 'kleron_delegate') {
-    const prompt = typeof input.prompt === 'string' ? input.prompt : ''
-    const head = prompt.slice(0, 60)
-    return `Delegate: ${head || 'subtask'}${prompt.length > 60 ? '…' : ''}`
-  }
-  if (toolName === 'kleron_delegate_await') return 'Delegate await'
-  if (toolName === 'kleron_delegate_status') return 'Delegate status'
-  if (toolName === 'kleron_delegate_cancel') return 'Delegate cancel'
-  if (toolName === 'kleron_delegate_route') return 'Delegate route preview'
   const path = input.path ?? input.file_path
   if (typeof path === 'string') return `${toolName}: ${path}`
   if (typeof input.command === 'string') {
@@ -1253,14 +1242,6 @@ export class HttpAgenticSession {
 
   isAlive(conversationId: string): boolean {
     return this.sessions.isAlive(conversationId)
-  }
-
-  /**
-   * A gated run's session id (its kept history's key). Chats have none: the
-   * endpoints are stateless and multi-turn is replay.
-   */
-  getSessionId(conversationId: string): string | undefined {
-    return this.sessions.get(conversationId)?.sessionId
   }
 
   /** Asked to resume a history this process no longer has, so it started empty. */

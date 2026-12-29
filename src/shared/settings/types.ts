@@ -26,38 +26,6 @@ import type { HandoffModeSetting } from '../chatHandoff'
 
 export type { HandoffModeSetting }
 
-/** Tailwind 4.2 color names available for the primary/secondary accent. */
-export type TailwindColor =
-  | 'red'
-  | 'orange'
-  | 'amber'
-  | 'yellow'
-  | 'lime'
-  | 'green'
-  | 'emerald'
-  | 'teal'
-  | 'cyan'
-  | 'sky'
-  | 'blue'
-  | 'indigo'
-  | 'violet'
-  | 'purple'
-  | 'fuchsia'
-  | 'pink'
-  | 'rose'
-  | 'slate'
-  | 'gray'
-  | 'zinc'
-  | 'neutral'
-  | 'stone'
-  | 'mist'
-  | 'mauve'
-  | 'taupe'
-  | 'olive'
-
-/** Tailwind 4.2 color names available for the neutral base. */
-export type TailwindNeutral = TailwindColor
-
 /** Light, dark, or follow the operating system. Dim and OLED refine dark only. */
 export type ColorModePreference = 'system' | 'light' | 'dark'
 

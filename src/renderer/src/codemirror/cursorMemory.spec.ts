@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import {
   _resetCursorMemory,
-  forgetCursor,
   recallCursor,
   rememberCursor,
   type CursorPosition
@@ -50,18 +49,6 @@ describe('rememberCursor / recallCursor', () => {
   it('treats paths the same way the document registry does', () => {
     rememberCursor('C:\\src\\a.ts', at(3))
     expect(recallCursor('c:/src/a.ts')).toEqual(at(3))
-  })
-})
-
-describe('forgetCursor', () => {
-  it('drops the entry', () => {
-    rememberCursor('/home/m/a.ts', at(5))
-    forgetCursor('/home/m/a.ts')
-    expect(recallCursor('/home/m/a.ts')).toBeNull()
-  })
-
-  it('is a no-op for an unknown path', () => {
-    expect(() => forgetCursor('/home/m/nope.ts')).not.toThrow()
   })
 })
 

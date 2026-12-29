@@ -107,8 +107,6 @@ export interface UpdateConversationInput {
   composerSelection?: PersistedComposerSelection | null
   /** Retarget the conversation's pinned working directory (composer override). */
   cwd?: string | null
-  /** Update or clear spin-off provenance metadata. */
-  spinOffSource?: ChatSpinOffSource | null
   /** Record where a session just started. */
   placement?: ChatPlacement
 }

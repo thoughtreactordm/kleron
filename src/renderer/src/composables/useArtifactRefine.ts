@@ -22,10 +22,6 @@ function subscribe(): void {
   })
 }
 
-export function artifactRefineRun(artifactId: string): ArtifactRefineRun | undefined {
-  return runs.get(artifactId)
-}
-
 /**
  * Adopt a run already in flight — a panel closed and re-opened mid-refinement
  * would otherwise show no sign of it until the next transition.

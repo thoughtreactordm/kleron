@@ -37,10 +37,7 @@ export interface BoardMirrorMeta {
 }
 
 export interface BoardHealResult {
-  healed: boolean
-  restoredBoard: boolean
   restoredWorkstreams: boolean
-  restoredCards: number
 }
 
 let mirrorBaseDirResolver: () => string | null = () => null
@@ -385,10 +382,7 @@ export function readMirroredWorkstreamsSync(pmRoot: string): string | null {
  */
 export async function detectAndHealGitWipe(pmRoot: string): Promise<BoardHealResult> {
   const noop: BoardHealResult = {
-    healed: false,
-    restoredBoard: false,
-    restoredWorkstreams: false,
-    restoredCards: 0
+    restoredWorkstreams: false
   }
   const mirrorDir = mirrorDirFor(pmRoot)
   if (!mirrorDir) return noop
@@ -490,10 +484,7 @@ export async function detectAndHealGitWipe(pmRoot: string): Promise<BoardHealRes
     })
 
     return {
-      healed: restoredBoard || restoredWorkstreams || restoredCards > 0,
-      restoredBoard,
-      restoredWorkstreams,
-      restoredCards
+      restoredWorkstreams
     }
   })
 }

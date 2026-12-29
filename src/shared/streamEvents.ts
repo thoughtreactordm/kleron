@@ -331,10 +331,6 @@ export interface StreamEvent {
   turnInputTokens?: number
   /** Per-turn output tokens. */
   turnOutputTokens?: number
-  /** Per-turn cache creation tokens. */
-  turnCacheCreateTokens?: number
-  /** Per-turn cache read tokens. */
-  turnCacheReadTokens?: number
   /** Per-turn cost in USD. */
   turnCostUsd?: number
   /** Metered usage (session-wide) for brands billed in credits, not USD (Kiro). */
@@ -382,8 +378,6 @@ export interface StreamEvent {
   cacheMissReason?: string
   /** Permission request payload — present only on `agent:permission-request`. */
   permission?: PermissionRequest
-  /** Number of background tasks still in flight — present on `turn:waiting`. */
-  pendingTaskCount?: number
   /** In-flight background tasks parking the turn — present on `turn:waiting`. */
   pendingTasks?: BackgroundTask[]
   /** The task this event concerns — present on `agent:task-*` events. */
@@ -465,8 +459,6 @@ export interface AgentCostData {
   cacheReadTokens: number
   turnInputTokens?: number
   turnOutputTokens?: number
-  turnCacheCreateTokens?: number
-  turnCacheReadTokens?: number
   turnCostUsd?: number
 }
 
@@ -476,7 +468,5 @@ export interface HandoffData {
   agentLabel: string
   completedAt: number
   filesChanged: { path: string; action: 'created' | 'modified' | 'deleted' }[]
-  decisions: string[]
-  warnings: string[]
   cost: AgentCostData
 }

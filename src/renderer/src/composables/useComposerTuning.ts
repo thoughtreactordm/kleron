@@ -175,7 +175,6 @@ export function useComposerTuning(convId: Ref<string | null>) {
   const hasTuning = computed(() => showEffort.value || showContext.value || showMode.value)
 
   return {
-    agent,
     showEffort,
     sentEffort,
     effortOptions,

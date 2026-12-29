@@ -70,6 +70,7 @@
                 :class="openMenu === menu.label ? menuTriggerClass : ''"
                 :ui="{ label: 'font-light text-xs' }"
               >
+                <!-- Inverted neutral reads under any theme or token set -->
                 <template
                   v-if="menu.count"
                   #trailing
@@ -107,8 +108,8 @@
               </template>
             </UPopover>
             <UDropdownMenu
-              v-else-if="menu.items"
-              :items="menu.items"
+              v-else
+              :items="menu.items ?? []"
               size="sm"
               :modal="false"
               :open="openMenu === menu.label"
@@ -124,21 +125,7 @@
                 size="sm"
                 :class="openMenu === menu.label ? menuTriggerClass : ''"
                 :ui="{ label: 'font-light text-xs' }"
-              >
-                <!-- Inverted neutral reads under any theme or token set -->
-                <template
-                  v-if="menu.count"
-                  #trailing
-                >
-                  <UBadge
-                    :label="String(menu.count)"
-                    color="neutral"
-                    variant="solid"
-                    size="sm"
-                    class="min-w-4 justify-center rounded-full px-1 py-0 leading-4"
-                  />
-                </template>
-              </UButton>
+              />
               <template #content-top="{ sub }">
                 <TabJoinSeam
                   v-if="!sub"
@@ -146,14 +133,6 @@
                 />
               </template>
             </UDropdownMenu>
-            <UButton
-              v-else
-              :label="menu.label"
-              variant="ghost"
-              color="neutral"
-              size="sm"
-              :ui="{ label: 'font-light text-xs' }"
-            />
           </template>
         </div>
       </div>
@@ -996,21 +975,10 @@ function onSpacesPaletteSelect(item: unknown): void {
 }
 
 const spacesMenu = computed<MenuBarItem>(() => {
-  const { count, sections } = spacesStrip.menu.value
+  const { count } = spacesStrip.menu.value
   return {
     label: 'Spaces',
-    count: count || undefined,
-    items: sections.map((section) => [
-      ...(section.label ? [{ label: section.label, type: 'label' as const }] : []),
-      ...section.items.map((item): DropdownMenuItem => ({
-        label: item.label,
-        icon: SPACES_ITEM_ICONS[item.kind],
-        color: item.kind === 'needs-you' ? 'warning' : undefined,
-        suffix: item.suffix,
-        kbds: item.shortcut ? bindingToKbds(item.shortcut) : undefined,
-        onSelect: () => spacesStrip.runMenuAction(item.action)
-      }))
-    ])
+    count: count || undefined
   }
 })
 

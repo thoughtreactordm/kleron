@@ -3,7 +3,6 @@ import { EXECUTOR_IDS } from '../../../shared/executors'
 import type { ExecutionRequest } from '../../../shared/executors'
 import {
   CodexCloudExecutor,
-  defaultResolveEnvId,
   isCodexQuotaExhaustion,
   mapCodexCloudStatus,
   parseCodexCloudTaskId,
@@ -181,6 +180,7 @@ describe('CodexCloudExecutor', () => {
       cli,
       apply,
       resolveCwd: () => '/proj',
+      resolveEnvId: () => null,
       mintId: () => 'fixed'
     })
 
@@ -217,6 +217,7 @@ describe('CodexCloudExecutor', () => {
     const executor = new CodexCloudExecutor({
       cli,
       resolveCwd: () => '/proj',
+      resolveEnvId: () => null,
       mintId: () => 'fixed'
     })
 
@@ -231,7 +232,11 @@ describe('CodexCloudExecutor', () => {
     const cli = makeCli({
       onList: () => ({ stdout: '', stderr: 'Error: usage limit reached', exitCode: 1 })
     })
-    const executor = new CodexCloudExecutor({ cli, resolveCwd: () => '/proj' })
+    const executor = new CodexCloudExecutor({
+      cli,
+      resolveCwd: () => '/proj',
+      resolveEnvId: () => null
+    })
     const handle = await executor.dispatch(execution())
 
     const status = await executor.poll(handle)
@@ -252,7 +257,11 @@ describe('CodexCloudExecutor', () => {
         exitCode: 0
       })
     })
-    const executor = new CodexCloudExecutor({ cli, resolveCwd: () => '/proj' })
+    const executor = new CodexCloudExecutor({
+      cli,
+      resolveCwd: () => '/proj',
+      resolveEnvId: () => null
+    })
     const handle = await executor.dispatch(execution())
 
     expect(await executor.poll(handle)).toMatchObject({
@@ -287,6 +296,7 @@ describe('CodexCloudExecutor', () => {
       cli,
       apply: async () => ({ applied: false, filesChanged: [] }),
       resolveCwd: () => '/proj',
+      resolveEnvId: () => null,
       mintId: () => 'fixed'
     })
 
@@ -303,6 +313,7 @@ describe('CodexCloudExecutor', () => {
     const executor = new CodexCloudExecutor({
       cli,
       resolveCwd: () => '/proj',
+      resolveEnvId: () => null,
       mintId: () => 'fixed'
     })
 
@@ -350,6 +361,7 @@ describe('CodexCloudExecutor', () => {
       cli,
       apply,
       resolveCwd: () => '/proj',
+      resolveEnvId: () => null,
       mintId: () => 'fixed'
     })
 
@@ -357,14 +369,5 @@ describe('CodexCloudExecutor', () => {
     const status = await executor.poll(handle)
     expect(status.status).toBe('done')
     expect(apply).not.toHaveBeenCalled()
-  })
-
-  it('reads artifacts.codexCloudEnvId (not stale ouro.codexCloudEnvId) in defaultResolveEnvId', () => {
-    const getSetting = vi.fn((key: string) =>
-      key === 'artifacts.codexCloudEnvId' ? 'env_from_settings' : ''
-    )
-    expect(defaultResolveEnvId(getSetting)).toBe('env_from_settings')
-    expect(getSetting).toHaveBeenCalledWith('artifacts.codexCloudEnvId')
-    expect(getSetting).not.toHaveBeenCalledWith('ouro.codexCloudEnvId')
   })
 })

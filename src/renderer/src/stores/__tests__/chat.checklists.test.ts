@@ -53,7 +53,7 @@ describe('Unified provider checklists → conversationTasks (WS64-5 Q11)', () =>
 
     await flushFrame()
 
-    expect(chat.focusedTasks).toEqual([
+    expect(chat.getTasksFor(chat.currentConversationId)).toEqual([
       {
         id: 'snapshot:1',
         subject: 'Audit stream ingest',
@@ -86,7 +86,7 @@ describe('Unified provider checklists → conversationTasks (WS64-5 Q11)', () =>
 
     await flushFrame()
 
-    expect(chat.focusedTasks).toEqual([
+    expect(chat.getTasksFor(chat.currentConversationId)).toEqual([
       {
         id: 'snapshot:1',
         subject: 'Audit stream ingest',
@@ -129,7 +129,7 @@ describe('Unified provider checklists → conversationTasks (WS64-5 Q11)', () =>
 
     await flushFrame()
 
-    expect(chat.focusedTasks).toEqual([
+    expect(chat.getTasksFor(chat.currentConversationId)).toEqual([
       { id: 'snapshot:1', subject: 'Read spec Q11', status: 'completed' },
       { id: 'snapshot:2', subject: 'Unify checklist reducer', status: 'in_progress' },
       { id: 'snapshot:3', subject: 'Optional cleanup', status: 'completed' },
@@ -148,7 +148,7 @@ describe('Unified provider checklists → conversationTasks (WS64-5 Q11)', () =>
     h.emitParserEvent(streamEvent('agent:tool-result', term, { callId: 'agy-2', content: 'OK' }))
 
     await flushFrame()
-    expect(chat.focusedTasks).toEqual([])
+    expect(chat.getTasksFor(chat.currentConversationId)).toEqual([])
     expect(chat.messages.find((m) => m.id === msgId)!.parts).toEqual([])
   })
 
@@ -176,7 +176,7 @@ describe('Unified provider checklists → conversationTasks (WS64-5 Q11)', () =>
 
     await flushFrame()
 
-    expect(chat.focusedTasks).toEqual([
+    expect(chat.getTasksFor(chat.currentConversationId)).toEqual([
       { id: 'snapshot:1', subject: 'Inspect parser', status: 'completed' },
       { id: 'snapshot:2', subject: 'Normalize update_plan', status: 'in_progress' },
       { id: 'snapshot:3', subject: 'Run vitest', status: 'pending' }
@@ -207,7 +207,9 @@ describe('Unified provider checklists → conversationTasks (WS64-5 Q11)', () =>
       streamEvent('agent:tool-result', term, { callId: 'mcp-1', content: '{"taskId":"1"}' })
     )
 
-    expect(chat.focusedTasks).toEqual([{ id: '1', subject: 'Audit adapters', status: 'pending' }])
+    expect(chat.getTasksFor(chat.currentConversationId)).toEqual([
+      { id: '1', subject: 'Audit adapters', status: 'pending' }
+    ])
 
     // 2. Agent then sends a native update_steps snapshot including the same task + a new one.
     h.emitParserEvent(
@@ -228,7 +230,7 @@ describe('Unified provider checklists → conversationTasks (WS64-5 Q11)', () =>
     )
 
     // Existing id '1' is preserved so subsequent kleron_task_update(taskId: '1') keeps working.
-    expect(chat.focusedTasks).toEqual([
+    expect(chat.getTasksFor(chat.currentConversationId)).toEqual([
       { id: '1', subject: 'Audit adapters', status: 'in_progress' },
       { id: 'snapshot:1', subject: 'Write unit tests', status: 'pending' }
     ])
@@ -250,7 +252,7 @@ describe('Unified provider checklists → conversationTasks (WS64-5 Q11)', () =>
       })
     )
 
-    expect(chat.focusedTasks).toEqual([
+    expect(chat.getTasksFor(chat.currentConversationId)).toEqual([
       { id: '1', subject: 'Audit adapters', status: 'in_progress' },
       {
         id: '2',
@@ -283,7 +285,7 @@ describe('Unified provider checklists → conversationTasks (WS64-5 Q11)', () =>
 
     await flushFrame()
 
-    expect(chat.focusedTasks[0]).toEqual({
+    expect(chat.getTasksFor(chat.currentConversationId)[0]).toEqual({
       id: '1',
       subject: 'Audit adapters',
       status: 'completed'
@@ -327,6 +329,6 @@ describe('Unified provider checklists → conversationTasks (WS64-5 Q11)', () =>
       'Task',
       'mcp__kleron__kleron_task_in_review'
     ])
-    expect(chat.focusedTasks).toEqual([])
+    expect(chat.getTasksFor(chat.currentConversationId)).toEqual([])
   })
 })

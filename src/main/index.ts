@@ -352,25 +352,7 @@ app.whenReady().then(() => {
   registerLspHandlers(() => getMainWindow())
   registerPopoutHandlers()
 
-  initProjectClaimRegistry(
-    claimRegistryDir,
-    () => {
-      const win = getMainWindow()
-      if (win && !win.isDestroyed()) {
-        try {
-          win.webContents.send('project:claims-changed')
-        } catch (err) {
-          recordDiagnostic({
-            level: 'debug',
-            tag: 'startup:quit',
-            msg: 'notifying windows of claim changes failed',
-            data: { error: err instanceof Error ? err.message : String(err) }
-          })
-        }
-      }
-    },
-    is.dev ? 'dev' : 'packaged'
-  )
+  initProjectClaimRegistry(claimRegistryDir, is.dev ? 'dev' : 'packaged')
 
   setupApplicationMenu()
 

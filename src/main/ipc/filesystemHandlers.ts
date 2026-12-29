@@ -240,11 +240,6 @@ export function registerFilesystemHandlers(fileOps: FileOpsService): void {
     return writeTempFile('kleron-attachments', ext, match[2])
   })
 
-  handleIpc('fs:ensureDir', async (_event, dirPath: string) => {
-    const resolved = gate(dirPath, 'create')
-    await readable(resolved, () => fs.promises.mkdir(resolved, { recursive: true }))
-  })
-
   handleIpc('fs:exists', async (_event, filePath: string): Promise<FsExistsResult> => {
     const check = checkWithinWorkspace(filePath)
     if (!check.ok) {

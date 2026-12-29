@@ -141,7 +141,6 @@
           :placeholder="placeholder"
           :loading="isLoadingFiles || asyncLoading || refreshing"
           :ui="paletteUi"
-          @update:model-value="onSelect"
         >
           <template #empty>
             <div class="flex flex-col items-center justify-center py-6 gap-2 text-muted">
@@ -441,9 +440,7 @@ const placeholder = computed(() => {
     return chatPhase.value === 'agent' ? 'Select model…' : 'Enter prompt…'
   }
   if (currentMode.value === 'wiki') return 'Search wiki docs…'
-  if (currentMode.value === 'kanban') {
-    return paletteStore.cardPick?.placeholder ?? 'Search kanban cards…'
-  }
+  if (currentMode.value === 'kanban') return 'Search kanban cards…'
   if (currentMode.value === 'artifact') return 'Search artifacts…'
   if (currentMode.value === 'terminal') return 'Run in terminal…'
   return currentMode.value === 'command' ? 'Search commands…' : 'Search files…'
@@ -704,8 +701,4 @@ watch(
   },
   { immediate: true }
 )
-
-function onSelect(): void {
-  // Items handle their own onSelect; this is a fallback
-}
 </script>

@@ -236,10 +236,6 @@ export class DiagnosisWorkspaceService {
   async inspectEnvironment(input?: DiagnosisEnvInspectInput): Promise<DiagnosisRepoDetection> {
     const upstreamRepo = normalizeBugReportRepo(input?.repo || this.deps.getConfiguredRepo())
     const issueNumber = input?.issueNumber
-    const plannedBranch =
-      issueNumber && Number.isInteger(issueNumber) && issueNumber > 0
-        ? diagnosisBranchName(issueNumber)
-        : 'fix/issue-<N>'
 
     let localRepoPath: string | null = null
     let source: 'setting' | 'current-space' | 'none' = 'none'
@@ -268,7 +264,6 @@ export class DiagnosisWorkspaceService {
         ? this.plannedLocalWorktreePath(localRepoPath, issueNumber)
         : null,
       plannedForkClonePath: this.plannedForkClonePath(issueNumber),
-      plannedBranch,
       ghAuth
     }
   }
@@ -405,10 +400,9 @@ export class DiagnosisWorkspaceService {
       aheadCommits = 0
     }
 
-    const [numstatRaw, nameStatusRaw, statRaw, diffRaw] = await Promise.all([
+    const [numstatRaw, nameStatusRaw, diffRaw] = await Promise.all([
       this.deps.gitRaw(resolved, ['diff', '--numstat', baseRef]).catch(() => ''),
       this.deps.gitRaw(resolved, ['diff', '--name-status', baseRef]).catch(() => ''),
-      this.deps.gitRaw(resolved, ['diff', '--stat', baseRef]).catch(() => ''),
       this.deps.gitRaw(resolved, ['diff', baseRef]).catch(() => '')
     ])
 
@@ -470,7 +464,6 @@ export class DiagnosisWorkspaceService {
       files,
       totalAdditions,
       totalDeletions,
-      statText: statRaw.trim(),
       diffPreview,
       truncated
     }

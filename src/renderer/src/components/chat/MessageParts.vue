@@ -248,7 +248,6 @@
                 v-for="(rp, rIdx) in seg.parts"
                 :key="rIdx"
                 :part="rp"
-                :streaming="false"
               />
             </div>
           </template>
@@ -272,7 +271,6 @@
               v-for="(rp, rIdx) in seg.parts"
               :key="rIdx"
               :part="rp"
-              :streaming="streaming"
             />
           </template>
         </div>

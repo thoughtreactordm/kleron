@@ -1567,9 +1567,7 @@ export class AcpChatSession<P extends AcpProcess = AcpProcess> {
       message: 'usage snapshot',
       usageSource: this.profile.dialect.usageSource,
       turnInputTokens: usage.inputTokens,
-      turnOutputTokens: usage.outputTokens,
-      ...(usage.cachedReadTokens != null && { turnCacheReadTokens: usage.cachedReadTokens }),
-      ...(usage.cachedWriteTokens != null && { turnCacheCreateTokens: usage.cachedWriteTokens })
+      turnOutputTokens: usage.outputTokens
     })
   }
 

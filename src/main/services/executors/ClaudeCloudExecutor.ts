@@ -7,7 +7,7 @@ import { promises as fs } from 'fs'
 import path from 'path'
 import { promisify } from 'util'
 import type { ExecStatus, ExecStatusKind, ExecutionRequest } from '../../../shared/executors'
-import { EXECUTOR_IDS, remoteExecContract } from '../../../shared/executors'
+import { EXECUTOR_IDS } from '../../../shared/executors'
 import { stageAll } from '../../git/WorktreeService'
 import {
   CloudCliExecutor,
@@ -19,7 +19,15 @@ import {
 
 const execFileAsync = promisify(execFile)
 
-const CLAUDE_BG = remoteExecContract('claude', 'claude-local-bg')!
+const STATUS_MAP: Record<string, ExecStatusKind> = {
+  working: 'running',
+  busy: 'running',
+  blocked: 'running', // awaiting human — runtime should pause / checkpoint
+  done: 'done',
+  failed: 'failed',
+  stopped: 'cancelled',
+  idle: 'done'
+}
 
 /** Short id printed by `claude --bg` (`backgrounded · ebd0a8b9`). */
 const BG_ID_RE = /backgrounded\s*[·•.-]\s*([a-f0-9]{6,})\b/i
@@ -45,6 +53,7 @@ export interface ClaudeBgApplyResult {
 export type ClaudeBgApply = (opts: ClaudeBgApplyOpts) => Promise<ClaudeBgApplyResult>
 
 export interface ClaudeCloudExecutorDeps extends Partial<CloudCliExecutorDeps> {
+  resolveCwd: () => string
   apply?: ClaudeBgApply
   now?: () => Date
   /**
@@ -88,11 +97,10 @@ export function isClaudeQuotaExhaustion(message: string): boolean {
 
 export function mapClaudeAgentStatus(row: AgentRow | null | undefined): ExecStatusKind {
   if (!row) return 'pending'
-  const map = CLAUDE_BG.statusMap
   const state = row.state?.trim().toLowerCase()
-  if (state && map[state]) return map[state]
+  if (state && STATUS_MAP[state]) return STATUS_MAP[state]
   const status = row.status?.trim().toLowerCase()
-  if (status && map[status]) return map[status]
+  if (status && STATUS_MAP[status]) return STATUS_MAP[status]
   // Unknown but present → still in flight.
   return 'running'
 }
@@ -353,7 +361,7 @@ export class ClaudeCloudExecutor extends CloudCliExecutor<JobState> {
   private readonly now: () => Date
   private readonly permissionMode: string
 
-  constructor(deps: ClaudeCloudExecutorDeps = {}) {
+  constructor(deps: ClaudeCloudExecutorDeps) {
     super({ ...deps, cli: deps.cli ?? createCloudCliRunner('claude') })
     this.applyFn = deps.apply ?? applyClaudeBackgroundSession
     this.now = deps.now ?? (() => new Date())

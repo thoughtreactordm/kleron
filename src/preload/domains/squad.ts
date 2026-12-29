@@ -2,12 +2,10 @@ import { invokeIpc, sendIpc, onIpc } from '../ipc'
 import type { CreateMessageInput } from '@shared/chatDb'
 import type { ReasoningEffort } from '@shared/modelCapabilities'
 import type {
-  FamiliarLibraryClaimInput,
   FamiliarLibraryListFilter,
   FamiliarLibraryPinInput,
   FamiliarLibraryPromoteInput,
-  FamiliarLibraryRemoveInput,
-  FamiliarLibrarySaveInput
+  FamiliarLibraryRemoveInput
 } from '@shared/familiar/library'
 import type {
   FamiliarChange,
@@ -82,8 +80,6 @@ export const squadApi = {
   squadAboutYouFile: () => invokeIpc('squad:about-you-file'),
   squadLibraryList: (filter: FamiliarLibraryListFilter) => invokeIpc('squad:library-list', filter),
   squadLibraryRead: (id: string) => invokeIpc('squad:library-read', id),
-  squadLibrarySave: (input: FamiliarLibrarySaveInput) => invokeIpc('squad:library-save', input),
-  squadLibraryClaim: (input: FamiliarLibraryClaimInput) => invokeIpc('squad:library-claim', input),
   squadLibraryPin: (input: FamiliarLibraryPinInput) => invokeIpc('squad:library-pin', input),
   squadLibraryPromote: (input: FamiliarLibraryPromoteInput) =>
     invokeIpc('squad:library-promote', input),

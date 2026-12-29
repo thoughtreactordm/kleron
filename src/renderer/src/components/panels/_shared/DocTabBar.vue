@@ -38,11 +38,7 @@
             :name="tabOf(item.value)?.icon ?? defaultIcon"
             class="size-3.5 shrink-0 opacity-70"
           />
-          <span
-            class="truncate"
-            :class="{ italic: tabOf(item.value)?.loose }"
-            >{{ titleOf(item.value) }}</span
-          >
+          <span class="truncate">{{ titleOf(item.value) }}</span>
         </span>
       </template>
 
@@ -86,8 +82,6 @@ export interface DocTab {
   title: string
   dirty?: boolean
   icon?: string
-  /** A transient tab not tied to a pinned location — rendered in italics. */
-  loose?: boolean
 }
 
 const props = withDefaults(

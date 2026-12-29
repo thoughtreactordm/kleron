@@ -44,7 +44,7 @@ function open(builtins: BuiltinReaders): {
   emitted: { changes: ModelChange[] }[]
 } {
   const emitted: { changes: ModelChange[] }[] = []
-  const service = new ProjectModelService('/project', { builtins, emit: (e) => emitted.push(e) })
+  const service = new ProjectModelService({ builtins, emit: (e) => emitted.push(e) })
   return { service, emitted }
 }
 

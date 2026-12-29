@@ -98,16 +98,6 @@ export function insightToContextCard(event: InsightEvent): ContextCard {
     ]
       .filter(Boolean)
       .join('\n')
-  } else if (d.category === 'a11y') {
-    title = `[${d.impact}] ${d.ruleId}: ${clip(d.help, 60)}`
-    preview = [
-      `Rule: ${d.ruleId} (${d.impact})`,
-      d.help,
-      `Selector: ${d.targetSelector}`,
-      d.helpUrl ? `Help: ${d.helpUrl}` : ''
-    ]
-      .filter(Boolean)
-      .join('\n')
   }
 
   return {

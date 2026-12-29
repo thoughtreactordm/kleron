@@ -17,10 +17,6 @@
     "src",
     "kleron-widget.d.ts"
   ],
-  "scripts": {
-    "test": "vitest run",
-    "typecheck": "tsc --noEmit -p tsconfig.json"
-  },
   "devDependencies": {
     "vitest": "^4.1.12"
   },

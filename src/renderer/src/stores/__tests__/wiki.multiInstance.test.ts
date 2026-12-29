@@ -148,62 +148,9 @@ describe('wiki multi-instance — backward-compatible sugar', () => {
     wiki.ensureInstance('wiki-2')
   })
 
-  it('sugar properties delegate to the active instance', () => {
-    wiki.openTab({ path: '/a.md' }, PRIMARY_WIKI_INSTANCE_ID)
-    wiki.openTab({ path: '/b.md' }, 'wiki-2')
-
-    wiki.setActiveInstance(PRIMARY_WIKI_INSTANCE_ID)
-    expect(wiki.tabs).toHaveLength(1)
-    expect(wiki.currentPath(wiki.tabs[0])).toBe('/a.md')
-
-    wiki.setActiveInstance('wiki-2')
-    expect(wiki.tabs).toHaveLength(1)
-    expect(wiki.currentPath(wiki.tabs[0])).toBe('/b.md')
-  })
-
   it('activeTabId is null when instance has no tabs', () => {
     wiki.setActiveInstance('wiki-2')
     expect(wiki.activeTabId).toBeNull()
-    expect(wiki.activeTab).toBeNull()
-  })
-})
-
-describe('wiki multi-instance — tab movement', () => {
-  let wiki: ReturnType<typeof useWikiStore>
-
-  beforeEach(() => {
-    setupHarness()
-    wiki = useWikiStore()
-    wiki.ensureInstance(PRIMARY_WIKI_INSTANCE_ID)
-    wiki.ensureInstance('wiki-2')
-  })
-
-  it('moveTabToInstance moves a wiki tab between instances', () => {
-    const tabId = wiki.openTab({ path: '/move-me.md' }, PRIMARY_WIKI_INSTANCE_ID)
-    wiki.moveTabToInstance(tabId, 'wiki-2')
-
-    expect(wiki.getInstance(PRIMARY_WIKI_INSTANCE_ID)!.tabs).toHaveLength(0)
-    expect(wiki.getInstance('wiki-2')!.tabs).toHaveLength(1)
-    expect(wiki.currentPath(wiki.getInstance('wiki-2')!.tabs[0])).toBe('/move-me.md')
-    expect(wiki.getInstance('wiki-2')!.activeTabId).toBe(tabId)
-  })
-
-  it('moveTabToInstance is a no-op when source and target are the same', () => {
-    wiki.openTab({ path: '/stay.md' }, PRIMARY_WIKI_INSTANCE_ID)
-    const tabId = wiki.getInstance(PRIMARY_WIKI_INSTANCE_ID)!.tabs[0].id
-    wiki.moveTabToInstance(tabId, PRIMARY_WIKI_INSTANCE_ID)
-    expect(wiki.getInstance(PRIMARY_WIKI_INSTANCE_ID)!.tabs).toHaveLength(1)
-  })
-
-  it('moveTabToInstance updates source activeTabId when moving active tab', () => {
-    wiki.openTab({ path: '/first.md' }, PRIMARY_WIKI_INSTANCE_ID)
-    const secondId = wiki.openTab({ path: '/second.md' }, PRIMARY_WIKI_INSTANCE_ID)
-
-    wiki.moveTabToInstance(secondId, 'wiki-2')
-
-    const primary = wiki.getInstance(PRIMARY_WIKI_INSTANCE_ID)!
-    expect(primary.tabs).toHaveLength(1)
-    expect(primary.activeTabId).toBe(primary.tabs[0].id)
   })
 })
 
@@ -223,29 +170,6 @@ describe('wiki multi-instance — active instance tracking', () => {
 
     wiki.setActive(tabId)
     expect(wiki.activeInstanceId).toBe('wiki-2')
-  })
-})
-
-describe('wiki multi-instance — clearAll', () => {
-  let wiki: ReturnType<typeof useWikiStore>
-
-  beforeEach(() => {
-    setupHarness()
-    wiki = useWikiStore()
-  })
-
-  it('clearAll removes all instances and resets activeInstanceId', () => {
-    wiki.ensureInstance(PRIMARY_WIKI_INSTANCE_ID)
-    wiki.ensureInstance('wiki-2')
-    wiki.openTab({ path: '/a.md' }, PRIMARY_WIKI_INSTANCE_ID)
-    wiki.openTab({ path: '/b.md' }, 'wiki-2')
-    wiki.setActiveInstance('wiki-2')
-
-    wiki.clearAll()
-
-    expect(wiki.instances).toHaveLength(0)
-    expect(wiki.activeInstanceId).toBe(PRIMARY_WIKI_INSTANCE_ID)
-    expect(wiki.tabs).toHaveLength(0)
   })
 })
 

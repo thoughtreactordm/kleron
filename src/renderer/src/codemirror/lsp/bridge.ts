@@ -4,7 +4,7 @@
  * `.vue` file do not overwrite each other.
  */
 
-import { reactive, readonly, type DeepReadonly } from 'vue'
+import { reactive } from 'vue'
 import type {
   LspDiagnostic,
   LspLanguageId,
@@ -116,8 +116,6 @@ const statuses = reactive(new Map<string, LspServerStatus>())
 
 const statusKey = (status: Pick<LspServerStatus, 'serverId' | 'root'>): string =>
   `${status.serverId} ${status.root}`
-
-export const serverStatuses: DeepReadonly<Map<string, LspServerStatus>> = readonly(statuses)
 
 /** Every server that claims `languageId`, in the order they were announced. */
 export function statusesForLanguage(languageId: LspLanguageId): LspServerStatus[] {

@@ -68,8 +68,7 @@ import {
   widgetMcpAttribution,
   widgetMcpServerName,
   type WidgetBackendConfig,
-  type WidgetManifest,
-  type WidgetMcpStatusEvent
+  type WidgetManifest
 } from '../../../../shared/widgets'
 import { AGY_DIALECT } from '../../../adapters/antigravity/agyChat'
 import { KIRO_PERMISSION_DIALECT } from '../../../adapters/kiro/dialect'
@@ -403,9 +402,6 @@ describe('Widget companion MCP bridge (WS55-7)', () => {
     clearWidgetLogs('live-mcp')
     widgetRegistry.setManifests([manifest])
 
-    const statusHistory: WidgetMcpStatusEvent[] = []
-    manager.onMcpStatus((ev) => statusHistory.push(ev))
-
     const tools = await manager.listMcpTools('live-mcp')
     expect(tools.map((t) => t.name)).toEqual(['inspect_env'])
     expect(manager.mcpStatus('live-mcp').state).toBe('running')
@@ -459,7 +455,10 @@ describe('Widget companion MCP bridge (WS55-7)', () => {
     await new Promise((r) => setTimeout(r, 150))
     expect(manager.listMcpLaunchSpecs()).toEqual([])
     expect(manager.mcpStatus('live-mcp').state).toBe('stopped')
-    expect(statusHistory.some((e) => e.status.state === 'running')).toBe(true)
+    expect(h.broadcast).toHaveBeenCalledWith('widgets:mcpStatus', {
+      widgetId: 'live-mcp',
+      status: { state: 'running' }
+    })
   })
 
   it('immediately kills and marks revoked when a project-local widget hash changes', async () => {

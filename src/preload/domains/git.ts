@@ -43,7 +43,6 @@ export const gitApi = {
   gitCreateBranch: (name: string, checkout?: boolean, folderPath?: string) =>
     invokeIpc('git:createBranch', { name, checkout, folderPath }),
   gitCheckoutBranch: (name: string) => invokeIpc('git:checkoutBranch', { name }),
-  gitFileStatuses: () => invokeIpc('git:fileStatuses'),
   gitStatusesForRoots: (roots: string[]) => invokeIpc('git:statusesForRoots', roots),
   gitBranchesForRoots: (roots: string[]) => invokeIpc('git:branchesForRoots', roots),
   gitPanelStatus: () => invokeIpc('git:panelStatus'),

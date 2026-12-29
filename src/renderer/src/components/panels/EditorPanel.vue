@@ -129,7 +129,6 @@ const props = defineProps<{
       onDidActiveChange?: (cb: (e: { isActive: boolean }) => void) => { dispose: () => void }
     }
     params?: { instanceId?: string }
-    containerApi?: unknown
   }
 }>()
 
@@ -183,7 +182,6 @@ onUnmounted(() => {
 
 const closeConfirmOpen = ref(false)
 const tabToClose = ref<string | null>(null)
-const tabToCloseKind = ref<'editor' | 'diff'>('editor')
 
 const allTabs = computed(() => {
   const inst = instance.value
@@ -199,7 +197,6 @@ const tabItems = computed<TabsItem[]>(() => {
     label: tab.title + (tab.isDirty ? ' ●' : ''),
     // Same file-type glyph the explorer tree uses, as the tab's leading icon.
     icon: fileIcon(tab.filepath),
-    slot: tab.id,
     // Avoid `italic` on preview tabs: clicking pins the tab and removing italic
     // alters glyph advance width, shifting neighboring tabs horizontally.
     ui: tab.preview ? ({ label: 'opacity-65' } as TabsItem['ui']) : undefined
@@ -209,8 +206,7 @@ const tabItems = computed<TabsItem[]>(() => {
     const item = {
       value: tab.id,
       label: `⟷ ${tab.title}`,
-      icon: fileIcon(tab.filepath),
-      slot: tab.id
+      icon: fileIcon(tab.filepath)
     }
     // A review diff stands in for an editor tab, so it sits in that tab's slot.
     if (tab.review) items.splice(Math.min(tab.review.slot, items.length), 0, item)
@@ -260,7 +256,6 @@ function onCloseTab(id: string): void {
   if (!tab) return
   if (tab.isDirty) {
     tabToClose.value = id
-    tabToCloseKind.value = 'editor'
     closeConfirmOpen.value = true
     return
   }
@@ -274,11 +269,7 @@ function cancelClose(): void {
 
 function confirmClose(): void {
   if (tabToClose.value) {
-    if (tabToCloseKind.value === 'diff') {
-      codeStore.closeDiffTab(tabToClose.value, instanceId.value)
-    } else {
-      codeStore.closeTab(tabToClose.value, instanceId.value)
-    }
+    codeStore.closeTab(tabToClose.value, instanceId.value)
     tabToClose.value = null
   }
   closeConfirmOpen.value = false

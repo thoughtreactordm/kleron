@@ -55,7 +55,6 @@ function applyZero(entry: GazeEntry): void {
   entry.near = 0
   entry.el.style.setProperty('--lx', '0')
   entry.el.style.setProperty('--ly', '0')
-  entry.el.style.setProperty('--near', '0')
   entry.el.querySelector('svg.fam')?.classList.remove('gazing')
 }
 
@@ -111,7 +110,6 @@ function step(): void {
 
     entry.el.style.setProperty('--lx', entry.lx.toFixed(3))
     entry.el.style.setProperty('--ly', entry.ly.toFixed(3))
-    entry.el.style.setProperty('--near', entry.near.toFixed(3))
     entry.el.querySelector('svg.fam')?.classList.toggle('gazing', entry.near > 0.25)
   }
 

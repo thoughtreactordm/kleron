@@ -114,9 +114,6 @@ export interface McpSessionBinding {
   widgetDecision?: KleronToolContext['requestDecision']
 
   cwd?: string
-
-  boundTaskId?: string
-  createdAt: number
 }
 
 export interface KleronMcpStatus {
@@ -275,8 +272,7 @@ export class KleronMcpService {
       ...scope,
       spaceId,
       cwd: opts.cwd,
-      buffer: [],
-      createdAt: Date.now()
+      buffer: []
     }
     this.bindings.set(sessionToken, binding)
 
@@ -363,8 +359,7 @@ export class KleronMcpService {
       spaceId: opts.spaceId,
       widgetOnly: true,
       widgetDecision: opts.requestDecision,
-      buffer: [],
-      createdAt: Date.now()
+      buffer: []
     }
     this.bindings.set(sessionToken, binding)
 

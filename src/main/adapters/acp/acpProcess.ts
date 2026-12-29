@@ -49,8 +49,8 @@ export interface AcpSpawnOptions {
   secrets?: string[]
   /** Extra install directories to resolve the command through (see `wellKnownExecutableDirs`). */
   extraDirs?: string[]
-  /** Optional containment metadata (role, sessionKey, gated) for Linux memory scopes. */
-  containment?: Pick<AgentContainmentRequest, 'role' | 'sessionKey' | 'gated'>
+  /** Optional containment metadata (role, gated) for Linux memory scopes. */
+  containment?: Pick<AgentContainmentRequest, 'role' | 'gated'>
   onStderrLine: (line: string) => void
 }
 
@@ -90,9 +90,6 @@ export function spawnAcpProcess(opts: AcpSpawnOptions): AcpProcess {
   )
   const wrapped = wrapAgentSpawn(target, {
     role: opts.containment?.role ?? `acp-${opts.command}`,
-    ...(opts.containment?.sessionKey !== undefined && {
-      sessionKey: opts.containment.sessionKey
-    }),
     ...(opts.containment?.gated !== undefined && { gated: opts.containment.gated })
   })
   const proc = spawn(wrapped.command, wrapped.args, {

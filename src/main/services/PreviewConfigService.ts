@@ -111,15 +111,6 @@ class PreviewConfigService extends EventEmitter {
     const current = this.get(projectPath)
     this.set(projectPath, { ...current, activeId: id })
   }
-
-  delete(projectPath: string): void {
-    const filePath = configPathForProject(projectPath)
-    try {
-      fs.unlinkSync(filePath)
-    } catch {
-      // file didn't exist
-    }
-  }
 }
 
 export const previewConfigService = new PreviewConfigService()

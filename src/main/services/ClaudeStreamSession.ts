@@ -205,7 +205,6 @@ export class ClaudeStreamSessionService {
       { command: 'claude', args },
       {
         role: 'claude',
-        sessionKey: conversationId,
         gated: Boolean(toolGate || permissionGate)
       }
     )
@@ -815,10 +814,6 @@ export class ClaudeStreamSessionService {
 
   isAlive(conversationId: string): boolean {
     return this.sessions.isAlive(conversationId)
-  }
-
-  getSessionId(conversationId: string): string | undefined {
-    return this.sessions.get(conversationId)?.sessionId
   }
 
   stopAll(): void {

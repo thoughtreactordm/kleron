@@ -104,10 +104,6 @@ export const useWorktreesStore = defineStore('worktrees', {
       return state.worktrees
     },
 
-    count(state): number {
-      return state.worktrees.length
-    },
-
     byId(state): (id: string) => WorktreeInfo | undefined {
       return (id: string) => state.worktrees.find((w) => w.id === id)
     },

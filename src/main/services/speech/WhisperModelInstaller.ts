@@ -25,17 +25,6 @@ export class WhisperModelInstaller {
   /** In-flight downloads keyed by model id, so concurrent callers coalesce. */
   private inflight = new Map<string, Promise<string>>()
 
-  /** True when the model file already exists and matches its SHA256 pin. */
-  async isInstalled(id: string, modelPath?: string): Promise<boolean> {
-    const spec = getWhisperModel(id)
-    if (!spec) return false
-    const target = resolveModelPath(spec.file, modelPath)
-    if (!fs.existsSync(target)) return false
-    // A user-provided modelPath is trusted as-is (not our managed download).
-    if (modelPath?.trim()) return true
-    return (await sha256File(target)) === spec.sha256
-  }
-
   /**
    * Ensure the model is present and valid, returning its absolute path.
    * Downloads (with progress) only when missing or checksum-invalid.

@@ -1,7 +1,6 @@
 export * from './agent'
 export * from './git'
 export * from './chat'
-export * from './fs'
 export * from './project'
 export * from './spec'
 export * from './terminal'

@@ -1,8 +1,7 @@
-// Backed by `useBrowserReviewTrayStore` when no custom handler is registered, so Accessibility
-// findings get live deduplication, In Tray badges and structured dispatch. An externally
-// registered handler (e.g. unit tests) keeps the legacy queue and drain path.
+// Backed by `useBrowserReviewTrayStore`, so Accessibility findings get live deduplication, In Tray
+// badges and structured dispatch.
 
-import { computed, ref, toValue, type ComputedRef, type MaybeRefOrGetter } from 'vue'
+import { computed, toValue, type ComputedRef, type MaybeRefOrGetter } from 'vue'
 import type { A11yFinding, A11yImpact, A11ySourceBinding } from '@shared/preview/insights'
 import type {
   BrowserAnnotationDomNode,
@@ -26,22 +25,6 @@ export interface BrowserReviewTrayDraft {
     helpUrl?: string
   }
   createdAt: number
-}
-
-export type BrowserReviewTrayHandler = (draft: BrowserReviewTrayDraft) => void
-
-const queuedItems = ref<BrowserReviewTrayDraft[]>([])
-let externalHandler: BrowserReviewTrayHandler | null = null
-
-export function registerBrowserReviewTrayHandler(handler: BrowserReviewTrayHandler | null): void {
-  externalHandler = handler
-  if (handler && queuedItems.value.length > 0) {
-    const toDrain = [...queuedItems.value]
-    queuedItems.value = []
-    for (const draft of toDrain) {
-      handler(draft)
-    }
-  }
 }
 
 export function a11yDraftId(finding: Pick<A11yFinding, 'ruleId' | 'selector'>): string {
@@ -130,7 +113,6 @@ export function useBrowserReviewTrayHook(spaceId?: MaybeRefOrGetter<string | nul
   items: ComputedRef<readonly BrowserReviewTrayDraft[]>
   addItem: (draft: BrowserReviewTrayDraft) => boolean
   hasItem: (id: string) => boolean
-  removeItem: (id: string) => void
   clearItems: () => void
   a11yFindingToReviewDraft: typeof a11yFindingToReviewDraft
 } {
@@ -138,7 +120,6 @@ export function useBrowserReviewTrayHook(spaceId?: MaybeRefOrGetter<string | nul
     spaceId === undefined ? undefined : toValue(spaceId)
 
   const items = computed<readonly BrowserReviewTrayDraft[]>(() => {
-    if (externalHandler) return queuedItems.value
     const store = useBrowserReviewTrayStore()
     return store
       .itemsFor(resolveSpaceId())
@@ -147,10 +128,6 @@ export function useBrowserReviewTrayHook(spaceId?: MaybeRefOrGetter<string | nul
   })
 
   function addItem(draft: BrowserReviewTrayDraft): boolean {
-    if (externalHandler) {
-      externalHandler(draft)
-      return true
-    }
     const store = useBrowserReviewTrayStore()
     const res = store.addDomNode(draftToDomNode(draft), {
       id: draft.id,
@@ -164,23 +141,10 @@ export function useBrowserReviewTrayHook(spaceId?: MaybeRefOrGetter<string | nul
   }
 
   function hasItem(id: string): boolean {
-    if (externalHandler) return queuedItems.value.some((i) => i.id === id)
     return useBrowserReviewTrayStore().hasItem(id, resolveSpaceId())
   }
 
-  function removeItem(id: string): void {
-    if (externalHandler) {
-      queuedItems.value = queuedItems.value.filter((i) => i.id !== id)
-      return
-    }
-    useBrowserReviewTrayStore().removeItem(id, resolveSpaceId())
-  }
-
   function clearItems(): void {
-    if (externalHandler) {
-      queuedItems.value = []
-      return
-    }
     useBrowserReviewTrayStore().clear(resolveSpaceId())
   }
 
@@ -188,7 +152,6 @@ export function useBrowserReviewTrayHook(spaceId?: MaybeRefOrGetter<string | nul
     items,
     addItem,
     hasItem,
-    removeItem,
     clearItems,
     a11yFindingToReviewDraft
   }

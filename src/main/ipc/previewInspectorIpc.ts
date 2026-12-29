@@ -27,7 +27,6 @@ import {
 } from '@shared/preview/types'
 import {
   ANNOTATION_CHANNELS,
-  type CaptureTextSelectionResponse,
   type ScrollToAnnotationRequest,
   type SetAnnotateModeRequest,
   type SyncAnnotationPinsRequest
@@ -346,19 +345,6 @@ export function registerPreviewInspectorHandlers(getMainWindow: () => BrowserWin
         envelope,
         async (sessionId, req) => {
           await annotations.setMode(sessionId, req.mode, req.theme)
-        }
-      )
-  )
-
-  ipcMain.handle(
-    ANNOTATION_CHANNELS.CAPTURE_TEXT_SELECTION,
-    (_event, envelope: PreviewIpcEnvelope<EmptyPayload>) =>
-      runEnvelope<EmptyPayload, CaptureTextSelectionResponse>(
-        ANNOTATION_CHANNELS.CAPTURE_TEXT_SELECTION,
-        envelope,
-        async (sessionId) => {
-          const capture = await annotations.captureCurrentTextSelection(sessionId)
-          return { capture }
         }
       )
   )

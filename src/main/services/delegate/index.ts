@@ -89,8 +89,6 @@ import {
 } from './runners'
 
 export type { DelegateRunResult } from './runners'
-export { DELEGATE_DEFAULTS } from './runners'
-export { parseDelegateId, DelegateIdError, DELEGATE_BRANDS } from './delegateId'
 export type { DelegateResolution, RoutePreview } from './router/resolveDelegate'
 export {
   cheapestDelegateModel,

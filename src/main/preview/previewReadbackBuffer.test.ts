@@ -12,7 +12,7 @@ import {
 } from './previewReadbackBuffer'
 
 function consoleEvent(type: string, text: string): CdpConsoleApiCalled {
-  return { type, args: [{ type: 'string', value: text }], timestamp: 0 }
+  return { type, args: [{ type: 'string', value: text }] }
 }
 
 describe('PreviewSessionBuffer — console', () => {
@@ -33,7 +33,6 @@ describe('PreviewSessionBuffer — console', () => {
     const b = new PreviewSessionBuffer()
     b.recordException(
       {
-        timestamp: 0,
         exceptionDetails: {
           text: 'Uncaught',
           exception: { className: 'TypeError', description: 'TypeError: x is not a function' },
@@ -58,7 +57,7 @@ describe('PreviewSessionBuffer — console', () => {
       {
         ...consoleEvent('error', 'first line'),
         stackTrace: {
-          callFrames: [{ url: 'http://localhost/a.js', lineNumber: 0, functionName: '' }]
+          callFrames: [{ url: 'http://localhost/a.js', lineNumber: 0 }]
         }
       },
       1
@@ -122,7 +121,7 @@ describe('PreviewSessionBuffer — console', () => {
 
 describe('PreviewSessionBuffer — network', () => {
   function request(id: string, url: string, method = 'GET'): CdpRequestWillBeSent {
-    return { requestId: id, timestamp: 0, request: { url, method }, type: 'Fetch' }
+    return { requestId: id, request: { url, method }, type: 'Fetch' }
   }
 
   it('correlates request → response and defaults to failures only', () => {
@@ -164,10 +163,7 @@ describe('PreviewSessionBuffer — network', () => {
   it('marks connection failures and captures the failure text', () => {
     const b = new PreviewSessionBuffer()
     b.recordRequest(request('1', 'http://localhost/api'), 1)
-    b.recordLoadingFailed(
-      { requestId: '1', timestamp: 0, errorText: 'net::ERR_CONNECTION_REFUSED' },
-      5
-    )
+    b.recordLoadingFailed({ requestId: '1', errorText: 'net::ERR_CONNECTION_REFUSED' }, 5)
     const res = b.readNetwork()
     expect(res.entries[0].failed).toBe(true)
     expect(res.entries[0].failureText).toBe('net::ERR_CONNECTION_REFUSED')
@@ -179,7 +175,6 @@ describe('PreviewSessionBuffer — network', () => {
     b.recordRequest(
       {
         requestId: '1',
-        timestamp: 0,
         type: 'Fetch',
         request: {
           url: 'http://localhost/api',
@@ -193,7 +188,7 @@ describe('PreviewSessionBuffer — network', () => {
       },
       1
     )
-    b.recordLoadingFailed({ requestId: '1', timestamp: 0, errorText: 'boom' }, 2)
+    b.recordLoadingFailed({ requestId: '1', errorText: 'boom' }, 2)
     const [entry] = b.readNetwork().entries
     expect(entry.requestHeaders?.Authorization).toBe('[redacted]')
     expect(entry.requestHeaders?.Cookie).toBe('[redacted]')
@@ -216,7 +211,7 @@ describe('PreviewSessionBuffer — network', () => {
       requestId: 'r',
       response: { url: 'http://localhost/new', status: 200, mimeType: 'text/html' }
     })
-    b.recordLoadingFinished({ requestId: 'r', timestamp: 0, encodedDataLength: 1 }, 40)
+    b.recordLoadingFinished({ requestId: 'r' }, 40)
 
     const entries = b.readNetwork({ failedOnly: false }).entries
     expect(entries.map((e) => [e.url, e.status, e.durationMs])).toEqual([
@@ -252,7 +247,7 @@ describe('PreviewSessionBuffer — network', () => {
     const n = MAX_NETWORK_ENTRIES + 20
     for (let i = 0; i < n; i++) {
       b.recordRequest(request(`r${i}`, `http://localhost/${i}`), i + 1)
-      b.recordLoadingFailed({ requestId: `r${i}`, timestamp: 0, errorText: 'x' }, i + 2)
+      b.recordLoadingFailed({ requestId: `r${i}`, errorText: 'x' }, i + 2)
     }
     const res = b.readNetwork()
     expect(res.droppedCount).toBe(20)
@@ -289,7 +284,6 @@ describe('PreviewSessionBuffer — network activity (WS18-13 settle)', () => {
   function req(id: string, type?: string): CdpRequestWillBeSent {
     return {
       requestId: id,
-      timestamp: 0,
       type,
       request: { url: `http://localhost/${id}`, method: 'GET' }
     }
@@ -300,8 +294,8 @@ describe('PreviewSessionBuffer — network activity (WS18-13 settle)', () => {
     b.recordRequest(req('1', 'Script'), 100)
     b.recordRequest(req('2', 'Fetch'), 110)
     expect(b.networkActivity(120)).toEqual({ inFlight: 2, quietForMs: 10 })
-    b.recordLoadingFinished({ requestId: '1', timestamp: 0, encodedDataLength: 0 }, 150)
-    b.recordLoadingFailed({ requestId: '2', timestamp: 0, errorText: 'x' }, 200)
+    b.recordLoadingFinished({ requestId: '1' }, 150)
+    b.recordLoadingFailed({ requestId: '2', errorText: 'x' }, 200)
     expect(b.networkActivity(700)).toEqual({ inFlight: 0, quietForMs: 500 })
   })
 

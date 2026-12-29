@@ -120,16 +120,12 @@ describe('AgentParser - session totals and frame deduplication', () => {
     expect(turnEnds[0]).toMatchObject({
       turnInputTokens: 18,
       turnOutputTokens: 259,
-      turnCacheCreateTokens: 27024,
-      turnCacheReadTokens: 25654,
       turnCostUsd: 0.0799044
     })
 
     expect(turnEnds[1]).toMatchObject({
       turnInputTokens: 10,
-      turnOutputTokens: 52,
-      turnCacheCreateTokens: 521,
-      turnCacheReadTokens: 27024
+      turnOutputTokens: 52
     })
     expect(turnEnds[1].turnCostUsd).toBeCloseTo(0.0839188 - 0.0799044, 6)
 

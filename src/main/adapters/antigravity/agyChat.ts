@@ -488,7 +488,7 @@ export class AgyAcpChat extends AcpChatSession<AgyProcess> {
               ...base,
               // The hook script reads its gate URL from agy's env.
               env: { ...base.env, ...hook?.env },
-              containment: { role: 'acp-agy', sessionKey: conversationId, gated },
+              containment: { role: 'acp-agy', gated },
               onStderrLine
             })
           } catch (err) {

@@ -64,7 +64,7 @@ function notifyCrossRoot(): void {
 }
 
 /** The workspace root that contains `path` — the longest matching `displayRoots` entry. */
-export function rootOf(path: string): WorkspaceFolder | undefined {
+function rootOf(path: string): WorkspaceFolder | undefined {
   const target = toPosix(path)
   let best: WorkspaceFolder | undefined
   let bestLen = -1
@@ -81,7 +81,7 @@ export function rootOf(path: string): WorkspaceFolder | undefined {
 }
 
 /** Every path lives in the same workspace root as `targetDir`. */
-export function sameRoot(paths: string[], targetDir: string): boolean {
+function sameRoot(paths: string[], targetDir: string): boolean {
   const target = rootOf(targetDir)
   if (!target) return false
   return paths.every((p) => rootOf(p)?.id === target.id)
@@ -92,7 +92,7 @@ export function sameRoot(paths: string[], targetDir: string): boolean {
  * callers pass deepest paths first when pairs overlap. Known gap: `docRegistry` and the LSP client
  * keep the old path until the tab closes; diff tabs are not retargeted.
  */
-export function rebaseOpenTabs(from: string, to: string): void {
+function rebaseOpenTabs(from: string, to: string): void {
   const source = toPosix(from)
   const dest = toPosix(to)
   if (!source || source === dest) return
@@ -112,7 +112,7 @@ export function rebaseOpenTabs(from: string, to: string): void {
 }
 
 /** Close clean code tabs at or under `paths`. Dirty tabs stay open so they can still be saved. */
-export function closeTabsUnder(paths: string[]): void {
+function closeTabsUnder(paths: string[]): void {
   const roots = paths.map(toPosix).filter(Boolean)
   if (roots.length === 0) return
   const code = useCodeStore()
@@ -439,34 +439,4 @@ export async function copyPaths(paths: string[], relative: boolean): Promise<voi
     color: 'success',
     duration: 1500
   })
-}
-
-export function useExplorerFileOps(): {
-  rootOf: typeof rootOf
-  sameRoot: typeof sameRoot
-  transfer: typeof transfer
-  rebaseOpenTabs: typeof rebaseOpenTabs
-  closeTabsUnder: typeof closeTabsUnder
-  stagedDelete: typeof stagedDelete
-  copyFiles: typeof copyFiles
-  cutFiles: typeof cutFiles
-  pasteInto: typeof pasteInto
-  isCut: typeof isCut
-  copyPaths: typeof copyPaths
-  fileClipboard: typeof fileClipboard
-} {
-  return {
-    rootOf,
-    sameRoot,
-    transfer,
-    rebaseOpenTabs,
-    closeTabsUnder,
-    stagedDelete,
-    copyFiles,
-    cutFiles,
-    pasteInto,
-    isCut,
-    copyPaths,
-    fileClipboard
-  }
 }

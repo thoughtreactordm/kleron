@@ -71,15 +71,6 @@ let cancelled = false
 let ensurePromise: Promise<void> | null = null
 let systemRecognition: MinimalRecognition | null = null
 
-export class SpeechToTextError extends Error {
-  type: string
-  constructor(error: { type: string; message: string }) {
-    super(error.message)
-    this.name = 'SpeechToTextError'
-    this.type = error.type
-  }
-}
-
 export interface UseSpeechToText {
   state: SpeechToTextState
   isEnabled: () => boolean
@@ -164,7 +155,7 @@ export function useSpeechToText(): UseSpeechToText {
         binaryPath: optPath('binaryPath')
       })
       .then((res) => {
-        if (!res.ok) throw new SpeechToTextError(res.error)
+        if (!res.ok) throw new Error(res.error.message)
       })
     ensurePromise = ensured
     // Dictation can't work, so stop listening. After the recording, stopWhisper reports it.
@@ -204,7 +195,7 @@ export function useSpeechToText(): UseSpeechToText {
         binaryPath: optPath('binaryPath'),
         modelPath: optPath('modelPath')
       })
-      if (!res.ok) throw new SpeechToTextError(res.error)
+      if (!res.ok) throw new Error(res.error.message)
       emit(res.result.text)
       reset()
     } catch (err) {
@@ -295,7 +286,7 @@ export function useSpeechToText(): UseSpeechToText {
         modelPath: optPath('modelPath'),
         binaryPath: optPath('binaryPath')
       })
-      if (!res.ok) throw new SpeechToTextError(res.error)
+      if (!res.ok) throw new Error(res.error.message)
       reset()
     } catch (err) {
       fail(err instanceof Error ? err.message : String(err))

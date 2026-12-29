@@ -65,7 +65,6 @@ export interface MicroRecordingEventSink {
 export interface MicroRecordingControllerManager {
   sendCommand<T = unknown>(sessionId: string, method: string, params?: object): Promise<T>
   enableDomain(sessionId: string, domain: string, owner: string): Promise<void>
-  disableDomain?(sessionId: string, domain: string, owner: string): Promise<void>
   onCdpEvent(sessionId: string, listener: (method: string, params: unknown) => void): () => void
   getActiveViewMetrics(sessionId: string): {
     bounds: Rectangle

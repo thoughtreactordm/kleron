@@ -613,8 +613,6 @@ export class CodexParser {
 
   private extractHandoff(): HandoffData {
     const filesChanged = new Map<string, 'created' | 'modified' | 'deleted'>()
-    const decisions: string[] = []
-    const warnings: string[] = []
 
     const events =
       this.transportMode === 'stream-session'
@@ -629,32 +627,6 @@ export class CodexParser {
           filesChanged.set(filePath, 'modified')
         }
       }
-
-      if (event.type === 'agent:reasoning' && event.message) {
-        const msg = event.message.toLowerCase()
-        if (
-          msg.includes('decided to') ||
-          msg.includes('choosing') ||
-          msg.includes('will use') ||
-          msg.includes('going with') ||
-          msg.includes('approach:')
-        ) {
-          decisions.push(event.message.slice(0, 200))
-        }
-        if (
-          msg.includes('warning') ||
-          msg.includes('caution') ||
-          msg.includes('careful') ||
-          msg.includes('risk') ||
-          msg.includes('note:')
-        ) {
-          warnings.push(event.message.slice(0, 200))
-        }
-      }
-
-      if (event.type === 'agent:tool-result' && event.isError && event.content) {
-        warnings.push(event.content.slice(0, 200))
-      }
     }
 
     return {
@@ -662,8 +634,6 @@ export class CodexParser {
       agentLabel: this.agentLabel,
       completedAt: Date.now(),
       filesChanged: [...filesChanged.entries()].map(([path, action]) => ({ path, action })),
-      decisions: decisions.slice(0, 20),
-      warnings: warnings.slice(0, 20),
       cost: { ...this.cost }
     }
   }

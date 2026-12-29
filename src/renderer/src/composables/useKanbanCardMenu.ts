@@ -3,8 +3,6 @@ import { computed, ref, type ComputedRef, type InjectionKey, type Ref } from 'vu
 import type { ContextMenuItem } from '@nuxt/ui'
 import type { KanbanCard, KanbanColumn, KanbanPriority } from '@shared/kanban'
 import { DEFAULT_KANBAN_COLUMNS, TRIAGE_STATUS } from '@shared/kanban'
-import { BRAND_CAPABILITY } from '@shared/capabilities'
-import { agentBrandLabel } from '@shared/agentBrands'
 import type { AgentConfig, EffortLevel } from '@renderer/types'
 import type { WorktreeInfo } from '@renderer/types/worktree'
 import { useAgentConfig, ensureLazyCatalogsLoaded } from '@renderer/composables/useAgentConfig'
@@ -12,7 +10,6 @@ import { useKickoff } from '@renderer/composables/useKickoff'
 import { useWorktreeActions } from '@renderer/composables/useWorktreeActions'
 import { cardWorktreeSnapshot } from '@renderer/composables/useCardWorktree'
 import { useChatStore } from '@renderer/stores/chat'
-import { useCapabilitiesStore } from '@renderer/stores/capabilities'
 import { usePreviewSessionsStore } from '@renderer/stores/previewSessions'
 import { resolvePreviewRoot } from '@renderer/composables/usePreviewRoot'
 import { useKanbanStore } from '@renderer/stores/kanban'
@@ -47,11 +44,6 @@ export interface KanbanCardMenu {
   statusMenuItems: (card: KanbanCard, after?: () => void) => ContextMenuItem[][]
   priorityMenuItems: (card: KanbanCard, after?: () => void) => ContextMenuItem[][]
   gitMenuItems: (card: KanbanCard, after?: () => void) => ContextMenuItem[][]
-  agentMenuItems: (card: KanbanCard, after?: () => void) => ContextMenuItem[][]
-  agentPickerItems: (
-    onSelect: (agent: AgentConfig) => void,
-    selectedId: string | null
-  ) => ContextMenuItem[][]
   effortPickerItems: (
     agent: AgentConfig | undefined,
     selected: EffortLevel | null,
@@ -61,7 +53,6 @@ export interface KanbanCardMenu {
     agent: AgentConfig | undefined
   ) => { value: EffortLevel | null; label: string }[]
   effortLabelFor: (value: EffortLevel | null) => string
-  workstreamMenuItems: (card: KanbanCard, after?: () => void) => ContextMenuItem[][]
   pickerState: Ref<{ mode: 'workstream' | 'agent' | 'kickoff'; card: KanbanCard } | null>
   openCardPicker: (mode: 'workstream' | 'agent' | 'kickoff', card: KanbanCard) => void
   closeCardPicker: () => void
@@ -124,12 +115,11 @@ const PRIORITY_LABEL: Record<KanbanPriority, string> = {
 
 export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardMenu {
   const chatStore = useChatStore()
-  const capStore = useCapabilitiesStore()
   const previewSessions = usePreviewSessionsStore()
   const kanban = useKanbanStore()
   const bindings = useTaskBindingsStore()
   const settingsStore = useSettingsStore()
-  const { agents, availableAgents } = useAgentConfig()
+  const { availableAgents } = useAgentConfig()
   const { kickoffCard } = useKickoff()
   const { openWiki } = useWikiPanel()
   const { createCardBranch, copyCardBranchName, copyCardPrMeta } = useKanbanCardActions()
@@ -187,34 +177,6 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
     if (!agent?.supportsEffort) return null
     if (agent.brand !== 'claude' && (preferred === 'max' || preferred === 'ultracode')) return null
     return preferred
-  }
-
-  function groupedAgents(leaf: (agent: AgentConfig) => ContextMenuItem): ContextMenuItem[] {
-    const groups = new Map<string, AgentConfig[]>()
-    for (const agent of agents.value) {
-      const key = agent.brand ?? 'other'
-      const list = groups.get(key) ?? []
-      list.push(agent)
-      groups.set(key, list)
-    }
-    return Array.from(groups.entries()).map(([brand, brandAgents]) => {
-      const cap = BRAND_CAPABILITY[brand as keyof typeof BRAND_CAPABILITY]
-      const label = agentBrandLabel(brand)
-      const icon = brandAgents[0]?.icon
-      if (cap && !capStore.isAvailable(cap)) {
-        return {
-          label: `${label} · not installed`,
-          icon,
-          description: capStore.hintFor(cap),
-          disabled: true
-        }
-      }
-      return {
-        label,
-        icon,
-        children: brandAgents.map(leaf)
-      }
-    })
   }
 
   /** A card edit from a menu: the menu has closed, so a failure is a toast. */
@@ -290,35 +252,6 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
     ]
   }
 
-  function agentMenuItems(card: KanbanCard, after?: () => void): ContextMenuItem[][] {
-    return [
-      groupedAgents((agent) => ({
-        label: agent.label,
-        icon: card.agent === agent.id ? 'i-tabler-check' : undefined,
-        onSelect: () => {
-          reportCardEdit(
-            kanban.updateCard(card.taskId, { agent: agent.id }),
-            `set the agent of ${card.title}`
-          )
-          after?.()
-        }
-      }))
-    ]
-  }
-
-  function agentPickerItems(
-    onSelect: (agent: AgentConfig) => void,
-    selectedId: string | null
-  ): ContextMenuItem[][] {
-    return [
-      groupedAgents((agent) => ({
-        label: agent.label,
-        icon: selectedId === agent.id ? 'i-tabler-check' : undefined,
-        onSelect: () => onSelect(agent)
-      }))
-    ]
-  }
-
   function effortPickerItems(
     agent: AgentConfig | undefined,
     selected: EffortLevel | null,
@@ -331,32 +264,6 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
         onSelect: () => onSelect(option.value)
       }))
     ]
-  }
-
-  function workstreamMenuItems(card: KanbanCard, after?: () => void): ContextMenuItem[][] {
-    const streamItems: ContextMenuItem[] = kanban.workstreams.map((workstream) => ({
-      label: workstream.name,
-      icon: card.workstream === workstream.tag ? 'i-tabler-check' : 'i-tabler-stack-2',
-      onSelect: () => {
-        reportCardEdit(
-          kanban.updateCard(card.taskId, { workstream: workstream.tag }),
-          `set the workstream of ${card.title}`
-        )
-        after?.()
-      }
-    }))
-    const clearItem: ContextMenuItem = {
-      label: 'Clear',
-      icon: 'i-tabler-x',
-      onSelect: () => {
-        reportCardEdit(
-          kanban.updateCard(card.taskId, { workstream: '' }),
-          `clear the workstream of ${card.title}`
-        )
-        after?.()
-      }
-    }
-    return [streamItems, [clearItem]]
   }
 
   function edit(card: KanbanCard): void {
@@ -723,12 +630,9 @@ export function useKanbanCardMenu(handlers: KanbanCardMenuHandlers): KanbanCardM
     statusMenuItems,
     priorityMenuItems,
     gitMenuItems,
-    agentMenuItems,
-    agentPickerItems,
     effortPickerItems,
     effortOptionsFor,
     effortLabelFor,
-    workstreamMenuItems,
     pickerState,
     openCardPicker,
     closeCardPicker,

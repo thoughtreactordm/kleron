@@ -72,9 +72,7 @@ describe('WorkstreamLifecycleService (WS53-16)', () => {
         tag: 'WS1',
         archivedDoneCards: 2,
         handledOpenCards: 0,
-        specArchived: false,
-        scrubbedWorkstreams: 1,
-        scrubbedCards: 1
+        specArchived: false
       })
 
       expect(await kanban.getCard(doneA.taskId)).toBeNull()
@@ -195,7 +193,6 @@ describe('WorkstreamLifecycleService (WS53-16)', () => {
 
       const sharedRes = await lifecycle.retireWorkstream('WS2', { archiveSpec: true })
       expect(sharedRes.specArchived).toBe(false)
-      expect(sharedRes.specSkippedReason).toBe('shared')
       expect(await wiki.read('spec-shared')).not.toBeNull()
       expect(fs.readdirSync(wikiArchDir())).not.toContain('spec-shared.md')
     })

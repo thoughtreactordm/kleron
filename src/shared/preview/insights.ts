@@ -1,7 +1,7 @@
-// All four insight categories are normalized into InsightEvent at the main-process bridge
+// All three insight categories are normalized into InsightEvent at the main-process bridge
 // (`InsightsBridge`), so the renderer receives one chronologically sorted feed.
 
-export type InsightCategory = 'error' | 'network' | 'console' | 'a11y'
+export type InsightCategory = 'error' | 'network' | 'console'
 
 export type InsightSeverity = 'info' | 'warn' | 'error'
 
@@ -61,21 +61,7 @@ export interface NetworkDetail {
   failureText?: string
 }
 
-export interface A11yDetail {
-  category: 'a11y'
-  /** axe-core rule id, e.g. 'color-contrast'. */
-  ruleId: string
-  impact: 'minor' | 'moderate' | 'serious' | 'critical'
-  /** Short description from axe. */
-  help: string
-  helpUrl?: string
-  /** CSS selector of the offending node. */
-  targetSelector: string
-  /** Backend node id so the strip can highlight the element via CDP overlay. */
-  backendNodeId?: number
-}
-
-export type InsightDetail = ConsoleDetail | ErrorDetail | NetworkDetail | A11yDetail
+export type InsightDetail = ConsoleDetail | ErrorDetail | NetworkDetail
 
 export interface InsightEvent {
   /** Monotonic, bridge-assigned id. Stable across the session. */
@@ -108,15 +94,6 @@ export const A11Y_IMPACTS: readonly A11yImpact[] = [
 
 export type A11yCategory = 'contrast' | 'aria' | 'landmarks' | 'headings' | 'keyboard' | 'other'
 
-export const A11Y_CATEGORIES: readonly A11yCategory[] = [
-  'contrast',
-  'aria',
-  'landmarks',
-  'headings',
-  'keyboard',
-  'other'
-] as const
-
 export interface A11ySourceBinding {
   file: string
   line: number
@@ -145,7 +122,6 @@ export interface A11yAuditResult {
   sessionId: string
   tabId: string | null
   url: string
-  auditedAt: number
   durationMs: number
   engine: 'axe+cdp' | 'cdp-fallback'
   findings: A11yFinding[]

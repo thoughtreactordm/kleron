@@ -1,18 +1,12 @@
 // Formatter IPC: `formatter:prettier-format` (the file's own project Prettier),
-// `formatter:resolveConfig` (the project's Biome config), `formatter:biome-format` (Biome worker
-// thread) and `rust:format` (one-shot rustfmt, no language server).
+// `formatter:biome-format` (Biome worker thread) and `rust:format` (one-shot rustfmt, no language
+// server).
 
 import path from 'path'
 import { getCurrentProjectPath } from '../services/projectState'
 import { formatRust } from '../services/RustFormatService'
 import { formatWithProjectPrettier } from './prettierProject'
-import {
-  isBiomeInitialized,
-  initBiome,
-  formatWithBiome,
-  readBiomeConfig,
-  biomeExtMap
-} from './biomeWorker'
+import { isBiomeInitialized, initBiome, formatWithBiome, biomeExtMap } from './biomeWorker'
 import { handleIpc } from '../ipc/typedIpc'
 
 export function registerFormatterHandlers(): void {
@@ -21,11 +15,6 @@ export function registerFormatterHandlers(): void {
     (_event, { source, filePath }: { source: string; filePath: string }) =>
       formatWithProjectPrettier(source, filePath)
   )
-
-  handleIpc('formatter:resolveConfig', async () => {
-    const currentProjectPath = getCurrentProjectPath()
-    return { biome: currentProjectPath ? readBiomeConfig(currentProjectPath) : null }
-  })
 
   handleIpc(
     'formatter:biome-format',

@@ -187,7 +187,6 @@ describe('ChatGroupHeader', () => {
     await settle()
 
     const headerComp = wrapper.findComponent(ChatGroupHeader)
-    expect(headerComp.emitted('edit-icon')).toHaveLength(1)
 
     const popover = document.body.querySelector('[data-chat-group-icon-popover]')
     expect(popover).not.toBeNull()

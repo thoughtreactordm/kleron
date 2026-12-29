@@ -5,11 +5,6 @@ import { MuseStartError } from '../adapters/muse/museAcp'
 import { cachedMuseCatalog, loadMuseCatalog, museInstalled } from '../adapters/muse/museCatalog'
 import { handleIpc } from './typedIpc'
 
-export interface MuseModelInfo {
-  key: string
-  displayName: string
-}
-
 /**
  * The chat models `muse acp` offers, from a short session (no prompt, so
  * nothing is billed) or the cache a live chat or delegate keeps. Degraded
@@ -58,10 +53,6 @@ async function listMuseModels(force: boolean): Promise<MuseModelList> {
 }
 
 export function registerMuseHandlers(): void {
-  // Filesystem-only probe (`muse` resolvable, never spawned) so pickers can
-  // reserve the Muse slot at boot while discovery itself stays lazy.
-  handleIpc('muse:isInstalled', (): boolean => museInstalled())
-
   handleIpc('muse:listModels', async (_event, force?: unknown): Promise<MuseModelList> =>
     listMuseModels(force === true)
   )

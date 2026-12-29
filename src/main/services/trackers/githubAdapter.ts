@@ -345,7 +345,7 @@ function classifyGhError(err: unknown, context: string): TrackerError {
       'github',
       'rate-limit',
       `GitHub rate limit reached (${context}). Wait a moment and try again.`,
-      { status: 429, retryable: true, cause: err }
+      { status: 429, cause: err }
     )
   }
   if (

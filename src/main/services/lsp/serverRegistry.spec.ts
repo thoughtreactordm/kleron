@@ -4,7 +4,6 @@ import path from 'path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   builtinLanguageServers,
-  composeLanguageServers,
   configsForLanguage,
   filterDisabledServers,
   findNearestMarker,
@@ -274,18 +273,21 @@ describe('filterDisabledServers', () => {
   })
 })
 
-describe('composeLanguageServers', () => {
+describe('the composed registry', () => {
+  afterEach(() => _resetLanguageServers())
+
   it('includes builtins and catalog entries', () => {
-    const composed = composeLanguageServers({ appDir: process.cwd() }).map((config) => config.id)
+    const composed = rebuildLanguageServers().map((config) => config.id)
     expect(composed).toContain(TYPESCRIPT_SERVER_ID)
     expect(composed).toContain(VUE_SERVER_ID)
     expect(composed).toContain(RUST_SERVER_ID)
     expect(composed).toContain('gopls')
     expect(composed).toContain('clangd')
+    expect(composed).toContain('ruff')
   })
 
   it('puts builtins before catalog entries', () => {
-    const composed = composeLanguageServers({ appDir: process.cwd() }).map((config) => config.id)
+    const composed = rebuildLanguageServers().map((config) => config.id)
     const rustIdx = composed.indexOf(RUST_SERVER_ID)
     const goplsIdx = composed.indexOf('gopls')
     expect(rustIdx).toBeLessThan(goplsIdx)

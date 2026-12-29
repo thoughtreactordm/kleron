@@ -126,9 +126,9 @@ describe('useMessageSegments — structural sharing across recomputes', () => {
 
   it('reuses the diff slice and the markdown across the turn-end freeze', async () => {
     const msg = msgRef([p({ type: 'text', text: 'done' }), edit('1')])
-    const { segments, renderedTextHtml } = useMessageSegments(msg)
+    const { segments, renderedTextChunks } = useMessageSegments(msg)
     const slice = segments.value[1] as { files: unknown }
-    expect(renderedTextHtml.value.size).toBe(1)
+    expect(renderedTextChunks.value.size).toBe(1)
     vi.mocked(renderMarkdown).mockClear()
 
     // What freezeCompletedMessage does: swap in the raw, non-reactive message.
@@ -136,7 +136,9 @@ describe('useMessageSegments — structural sharing across recomputes', () => {
     await nextTick()
 
     expect((segments.value[1] as { files: unknown }).files).toBe(slice.files)
-    expect([...renderedTextHtml.value.values()]).toEqual(['<p>done</p>'])
+    expect([...renderedTextChunks.value.values()].flat().map((c) => c.html)).toEqual([
+      '<p>done</p>'
+    ])
     expect(renderMarkdown).not.toHaveBeenCalled()
   })
 

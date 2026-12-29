@@ -6,7 +6,6 @@ import { randomUUID } from 'crypto'
 import type { BrowserWindow, WebContents, WebContentsView } from 'electron'
 import { getDiagnosticsLog } from '../diagnostics/mainDiagnostics'
 import { settingsService } from '../services/SettingsService'
-import { getShellSpawnConfig } from '../services/shells'
 import { detectSupport as detectSupportFn } from './previewSupportDetection'
 import { CdpDomainRefs } from './cdpDomains'
 import {
@@ -27,8 +26,7 @@ import type {
   PreviewSession,
   ProjectSupport,
   CreatePreviewSessionOptions,
-  PreviewFailure,
-  HmrSignal
+  PreviewFailure
 } from '@shared/preview/preview'
 import { isHttpUrl, PreviewViewHost } from './PreviewViewHost'
 import { PreviewServerLifecycle } from './PreviewServerLifecycle'
@@ -742,13 +740,6 @@ export class PreviewSessionManager extends EventEmitter {
     return this.records.get(sessionId)?.retainedScreenshotDataUri ?? null
   }
 
-  getByWorktree(worktreeId: string): PreviewSession | null {
-    for (const record of this.records.values()) {
-      if (record.session.worktreeId === worktreeId) return record.session
-    }
-    return null
-  }
-
   getLastFailure(sessionId: string): PreviewFailure | null {
     return this.records.get(sessionId)?.lastFailure ?? null
   }
@@ -1217,20 +1208,6 @@ export class PreviewSessionManager extends EventEmitter {
     }
   }
 
-  emitHmrSignal(sessionId: string, signal: HmrSignal): void {
-    this.emit('session:hmr-signal', { sessionId, signal })
-  }
-
-  onHmrSignal(sessionId: string, handler: (signal: HmrSignal) => void): () => void {
-    const listener = (payload: { sessionId: string; signal: HmrSignal }): void => {
-      if (payload.sessionId === sessionId) handler(payload.signal)
-    }
-    this.on('session:hmr-signal', listener)
-    return () => {
-      this.removeListener('session:hmr-signal', listener)
-    }
-  }
-
   setBounds(
     sessionId: string,
     bounds: { x: number; y: number; width: number; height: number }
@@ -1279,10 +1256,6 @@ export class PreviewSessionManager extends EventEmitter {
       }))
     })
   }
-}
-
-export function resolveShellForDevServer(): string {
-  return getShellSpawnConfig().shell.path
 }
 
 let _instance: PreviewSessionManager | null = null

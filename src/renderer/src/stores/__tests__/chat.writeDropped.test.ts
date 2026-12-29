@@ -274,7 +274,6 @@ describe('chat store — dropped DB writes and project switch', () => {
     })
     h.emitParserEvent(streamEvent('agent:complete', streamTerminal('space-1')))
     h.emitStreamIdleEnd({ conversationId: 'space-1', terminalId: streamTerminal('space-1') })
-    agentRuns.flushPersist()
     await new Promise((r) => setTimeout(r, 0))
 
     expect(chat.getMessagesFor('space-1')).toEqual([])

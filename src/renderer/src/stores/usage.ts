@@ -14,12 +14,7 @@ export interface AgentUsageSnapshot {
   outputTokens?: number
   cacheCreateTokens?: number
   cacheReadTokens?: number
-  turnInputTokens?: number
-  turnOutputTokens?: number
-  turnCacheCreateTokens?: number
-  turnCacheReadTokens?: number
   costUsd?: number
-  turnCostUsd?: number
   creditsUsed?: number
   turnCreditsUsed?: number
   creditUnit?: string
@@ -141,10 +136,6 @@ export const useUsageStore = defineStore('usage', () => {
     }
     if (event.usageSource === 'codex' && event.contextUsedTokens != null) {
       delete prev.costUsd
-      delete prev.turnCostUsd
-      delete prev.turnInputTokens
-      delete prev.turnOutputTokens
-      delete prev.turnCacheReadTokens
       delete prev.contextPercentUsed
       delete prev.contextLimit
     }
@@ -154,12 +145,7 @@ export const useUsageStore = defineStore('usage', () => {
       outputTokens: event.outputTokens ?? prev.outputTokens,
       cacheCreateTokens: event.cacheCreateTokens ?? prev.cacheCreateTokens,
       cacheReadTokens: event.cacheReadTokens ?? prev.cacheReadTokens,
-      turnInputTokens: event.turnInputTokens ?? prev.turnInputTokens,
-      turnOutputTokens: event.turnOutputTokens ?? prev.turnOutputTokens,
-      turnCacheCreateTokens: event.turnCacheCreateTokens ?? prev.turnCacheCreateTokens,
-      turnCacheReadTokens: event.turnCacheReadTokens ?? prev.turnCacheReadTokens,
       costUsd: event.costUsd ?? prev.costUsd,
-      turnCostUsd: event.turnCostUsd ?? prev.turnCostUsd,
       creditsUsed: event.creditsUsed ?? prev.creditsUsed,
       turnCreditsUsed: event.turnCreditsUsed ?? prev.turnCreditsUsed,
       creditUnit: event.creditUnit ?? prev.creditUnit,
@@ -280,12 +266,6 @@ export const useUsageStore = defineStore('usage', () => {
     delete replayCosts.value[convId]
     delete compactionByConv.value[convId]
     nativeCompactionSeen.delete(`stream:${convId}`)
-  }
-
-  function clear(terminalId: string | null): void {
-    if (!terminalId) return
-    delete byTerminalId.value[terminalId]
-    nativeCompactionSeen.delete(terminalId)
   }
 
   /**
@@ -449,7 +429,6 @@ export const useUsageStore = defineStore('usage', () => {
     seedCompaction,
     compactionFor,
     isCompactingTerminal,
-    clear,
     clearForConversation,
     endSessionTimer,
     ingestReplayCost,

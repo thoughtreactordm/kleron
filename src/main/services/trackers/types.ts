@@ -25,7 +25,6 @@ export type TrackerErrorCode =
 
 export interface TrackerErrorOptions {
   status?: number
-  retryable?: boolean
   cause?: unknown
 }
 
@@ -49,7 +48,6 @@ export class TrackerError extends Error {
   readonly provider: TrackerProvider
   readonly code: TrackerErrorCode
   readonly status?: number
-  readonly retryable: boolean
 
   constructor(
     provider: TrackerProvider,
@@ -62,17 +60,11 @@ export class TrackerError extends Error {
     this.provider = provider
     this.code = code
     this.status = options?.status
-    this.retryable = options?.retryable ?? (code === 'network' || code === 'rate-limit')
   }
 }
 
 export function isTrackerError(err: unknown): err is TrackerError {
   return err instanceof TrackerError
-}
-
-/** True when the failure is missing configuration or rejected credentials (401/403). */
-export function isTrackerAuthError(err: unknown): boolean {
-  return isTrackerError(err) && (err.code === 'auth' || err.code === 'not-configured')
 }
 
 export function trackerNotConfiguredError(provider: TrackerProvider, detail: string): TrackerError {
@@ -125,14 +117,14 @@ export function trackerHttpError(
       provider,
       'rate-limit',
       `${name} rate limit reached (429)${suffix}. Wait a moment and try again.`,
-      { status, retryable: true }
+      { status }
     )
   }
   return new TrackerError(
     provider,
     'api',
     `${name} API request failed (HTTP ${status})${suffix}.`,
-    { status, retryable: status >= 500 }
+    { status }
   )
 }
 
@@ -158,7 +150,6 @@ export function trackerNetworkError(provider: TrackerProvider, err: unknown): Tr
   const name = trackerProviderLabel(provider)
   const detail = formatNetworkErrorDetail(err)
   return new TrackerError(provider, 'network', `Could not reach ${name}: ${detail}`, {
-    retryable: true,
     cause: err
   })
 }

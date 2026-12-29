@@ -47,7 +47,7 @@ export function registerTaskBindingHandlers(
   })
 
   // A read with no project has a well-defined answer (no bindings), like
-  // `wiki:list` / `kanban:listCards`: boot calls it on /welcome. Writes throw.
+  // `wiki:list`: boot calls it on /welcome. Writes throw.
   handleIpc('task:listBindings', () => {
     const projectPath = getProjectPath()
     return projectPath ? listTaskBindings(projectPath) : []

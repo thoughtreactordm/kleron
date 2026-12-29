@@ -126,7 +126,7 @@ describe('handleAgentTerminalExit', () => {
 
   it('activates a file from this run, not one that was already queued', async () => {
     const review = useReviewStore()
-    const old = { title: 'old.ts', language: 'typescript', originalContent: '' }
+    const old = { title: 'old.ts', originalContent: '' }
     const oldId = review.openDiff({ ...old, filepath: 'C:/repo/old.ts', modifiedContent: 'x' })
     const setActive = vi.spyOn(review, 'setActive')
 
@@ -143,7 +143,7 @@ describe('handleAgentTerminalExit', () => {
   it('reuses the tab the git panel queued for the same Windows path', async () => {
     useAppStore().currentProject = { name: 'repo', path: 'C:\\repo' } as never
     const review = useReviewStore()
-    const queued = { title: 'a.ts', language: 'typescript', originalContent: '' }
+    const queued = { title: 'a.ts', originalContent: '' }
     review.openDiff({ ...queued, filepath: 'C:/repo/a.ts', modifiedContent: 'x' })
     ;(h.api.gitDiffNames as Mock).mockResolvedValue(['a.ts'])
 

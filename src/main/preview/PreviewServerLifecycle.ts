@@ -109,7 +109,6 @@ export class PreviewServerLifecycle {
 
     const runId = ++record.runId
     const run: DevServerRun<IPty> = new DevServerRun<IPty>({
-      runId,
       ptyId: `preview:${session.id}`,
       term,
       registry: ptyRegistry,

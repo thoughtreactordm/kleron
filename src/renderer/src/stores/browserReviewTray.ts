@@ -3,7 +3,6 @@
 // its own tray.
 
 import { defineStore } from 'pinia'
-import { computed } from 'vue'
 import type {
   BrowserAnnotateMode,
   BrowserAnnotationA11yMeta,
@@ -42,32 +41,14 @@ function reindexItems(items: BrowserAnnotationItem[]): void {
   }
 }
 
-type MicroRecordingCleanupFn = (recordingId: string) => void | Promise<void>
-
-let microRecordingCleanupHandler: MicroRecordingCleanupFn | null = null
-
-export function setMicroRecordingCleanupHandler(handler: MicroRecordingCleanupFn | null): void {
-  microRecordingCleanupHandler = handler
-}
-
 function cleanupMicroRecordings(items: readonly (BrowserAnnotationItem | undefined)[]): void {
   for (const item of items) {
     if (!item || item.kind !== 'micro-recording') continue
     const recId = item.recordingId ?? item.id
     if (!recId) continue
-    try {
-      const fn =
-        microRecordingCleanupHandler ??
-        ((id: string) => window.kleron?.preview?.cleanupMicroRecording?.(id))
-      const res = fn(recId)
-      if (res && typeof (res as Promise<void>).catch === 'function') {
-        void (res as Promise<void>).catch((err) => {
-          console.warn('[browserReviewTray] micro-recording cleanup failed:', err)
-        })
-      }
-    } catch (err) {
-      console.warn('[browserReviewTray] micro-recording cleanup threw:', err)
-    }
+    void window.kleron?.preview?.cleanupMicroRecording?.(recId)?.catch((err) => {
+      console.warn('[browserReviewTray] micro-recording cleanup failed:', err)
+    })
   }
 }
 
@@ -101,10 +82,6 @@ export const useBrowserReviewTrayStore = defineStore('browserReviewTray', () => 
   const items = slots.field('items')
   const trayOpen = slots.field('trayOpen')
   const annotateMode = slots.field('annotateMode')
-  const targetItemId = slots.field('targetItemId')
-  const hoveredItemId = slots.field('hoveredItemId')
-  const activeItemId = slots.field('activeItemId')
-  const count = computed(() => items.value.length)
 
   function slotFor(spaceId?: SlotKey): BrowserReviewTraySlot {
     return spaceId === undefined ? slots.shown : slots.for(spaceId)
@@ -112,10 +89,6 @@ export const useBrowserReviewTrayStore = defineStore('browserReviewTray', () => 
 
   function itemsFor(spaceId?: SlotKey): readonly BrowserAnnotationItem[] {
     return slotFor(spaceId).items
-  }
-
-  function countFor(spaceId?: SlotKey): number {
-    return slotFor(spaceId).items.length
   }
 
   function isTrayOpen(spaceId?: SlotKey): boolean {
@@ -319,12 +292,7 @@ export const useBrowserReviewTrayStore = defineStore('browserReviewTray', () => 
     items,
     trayOpen,
     annotateMode,
-    targetItemId,
-    hoveredItemId,
-    activeItemId,
-    count,
     itemsFor,
-    countFor,
     isTrayOpen,
     setTrayOpen,
     toggleTray,

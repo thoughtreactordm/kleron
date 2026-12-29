@@ -61,11 +61,6 @@ export function chatPanelId(conversationId: string): string {
   return `chat:${conversationId}`
 }
 
-/** True when `id` names a chat panel (canonical `chat:<id>` or legacy bare `chat`). */
-export function isChatPanelId(id: string): boolean {
-  return panelKind(id) === 'chat'
-}
-
 export function widgetPanelId(widgetId: string): string {
   return `widget:${widgetId}`
 }
@@ -80,16 +75,8 @@ export function isWidgetInstancePanelId(id: string): boolean {
   return /^widget:[^:]+:\d+$/.test(id)
 }
 
-export function isWidgetPanelId(id: string): boolean {
-  return parsePanelId(id).kind === 'widget'
-}
-
 export function kanbanCardPanelId(taskId: string): string {
   return `kanbanCard:${taskId}`
-}
-
-export function isKanbanCardPanelId(id: string): boolean {
-  return parsePanelId(id).kind === 'kanbanCard'
 }
 
 /**

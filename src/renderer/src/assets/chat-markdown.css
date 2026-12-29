@@ -417,41 +417,6 @@
   border-left: 1px solid var(--ui-border-muted);
 }
 
-.chat-markdown th[align='center'],
-.chat-markdown td[align='center'] {
-  text-align: center;
-}
-.chat-markdown th[align='right'],
-.chat-markdown td[align='right'] {
-  text-align: right;
-}
-.chat-markdown th[align='left'],
-.chat-markdown td[align='left'] {
-  text-align: left;
-}
-
-.chat-markdown caption {
-  caption-side: bottom;
-  padding-top: 0.5em;
-  font-size: 0.85em;
-  color: var(--ui-text-muted);
-  text-align: left;
-}
-
-.chat-markdown dl {
-  margin: 1em 0;
-}
-
-.chat-markdown dt {
-  font-weight: 700;
-  color: var(--ui-text-highlighted);
-  margin-top: 0.75em;
-}
-
-.chat-markdown dd {
-  margin: 0.25em 0 0 1.25em;
-}
-
 .chat-markdown details {
   margin: 1em 0;
   padding: 0.5em 0.85em;
@@ -473,29 +438,6 @@
 
 .chat-markdown details > :last-child {
   margin-bottom: 0;
-}
-
-/* Footnote styles apply only when the marked-footnote extension is enabled. */
-.chat-markdown sup.footnote-ref a,
-.chat-markdown a.footnote-ref {
-  text-decoration: none;
-  font-weight: 600;
-}
-
-.chat-markdown .footnotes {
-  margin-top: 2em;
-  padding-top: 1em;
-  border-top: 1px solid var(--ui-border-muted);
-  font-size: 0.9rem;
-}
-
-.chat-markdown .footnotes ol {
-  padding-left: 1.5em;
-}
-
-.chat-markdown .footnote-backref {
-  text-decoration: none;
-  margin-left: 0.35em;
 }
 
 .chat-markdown .code-block-wrapper {
@@ -593,7 +535,6 @@
     background 0.12s,
     border-color 0.12s;
   vertical-align: middle;
-  background-image: none;
 }
 
 .chat-markdown .chat-file-ref:not(.familiar-ref):hover {

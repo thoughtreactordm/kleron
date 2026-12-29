@@ -279,35 +279,8 @@ describe('BrowserAnnotationController', () => {
     expect(h.sink.onTextCaptured).not.toHaveBeenCalled()
   })
 
-  it('syncs pins, scrolls to targets, and captures current selection', async () => {
+  it('syncs pins and scrolls to targets', async () => {
     const h = createHarness()
-    h.sendCommand.mockImplementation(
-      async (_sid: string, method: string, params?: { expression?: string }) => {
-        if (method === 'Runtime.evaluate' && params?.expression?.includes('captureSelection')) {
-          return {
-            result: {
-              value: {
-                quote: 'Manual quote',
-                selector: 'h1',
-                rawSource: '1:/repo/src/Title.vue:3:1:Title',
-                pageUrl: 'http://localhost:5173/'
-              }
-            }
-          }
-        }
-        return { result: { value: true } }
-      }
-    )
-
-    const captured = await h.controller.captureCurrentTextSelection('s1')
-    expect(captured?.quote).toBe('Manual quote')
-    expect(captured?.sourceBinding).toEqual({
-      file: 'src/Title.vue',
-      line: 3,
-      column: 1,
-      componentName: 'Title'
-    })
-
     await h.controller.syncPins('s1', [
       {
         itemId: 'i1',

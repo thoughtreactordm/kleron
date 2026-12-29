@@ -17,14 +17,6 @@ function userMsg(id: string, content: string): ChatMessage {
 }
 
 describe('chat-lock — primary panel metadata', () => {
-  it('primary chat is not closeable', () => {
-    expect(PANEL_METADATA.chat.closeable).toBe(false)
-  })
-
-  it('primary chat is a singleton (base panel cannot be duplicated)', () => {
-    expect(PANEL_METADATA.chat.singleton).toBe(true)
-  })
-
   it('primary chat allows multi-instance spawning', () => {
     expect(PANEL_METADATA.chat.multiInstance).toBe(true)
   })
@@ -206,6 +198,6 @@ describe('chat-lock — per-conversation HUD and composer chrome', () => {
     h.emitParserEvent(streamEvent('agent:complete', term))
 
     expect(chat.stopCurrentTurn(CLAUDE)).toBe('')
-    expect(chat.lastSubmittedPrompt).toBe('gpt prompt')
+    expect(chat.ensureViewState(chat.currentConversationId).lastSubmittedPrompt).toBe('gpt prompt')
   })
 })

@@ -1,8 +1,6 @@
 node_modules
 dist
 build
-# Allow the BUILD view component subtree (Phase X — Builder Mode shell)
-!src/renderer/src/components/build/
 out
 out-*
 src/renderer/out
@@ -42,7 +40,6 @@ docs/plans/*
 docs/logs/*
 !docs/logs/.gitkeep
 docs/media/*
-!docs/media/.gitkeep
 
 # Fetched Piper binaries + voices (populated by scripts/fetch-piper.cjs at build)
 resources/piper/
@@ -51,8 +48,6 @@ resources/voices/
 resources/whisper/
 
 /test-media/*
-# Agent worktrees
-.claude/worktrees/
 
 # electron-vite temp bundle of electron.vite.config.ts, left behind if a dev start is interrupted
 electron.vite.config.*.mjs

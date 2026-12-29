@@ -61,7 +61,7 @@ describe('stdoutParser → chat ingestion (single foreground stream)', () => {
     chat.currentConversationId = convId
     // Chat.vue kicks off a turn by creating the streaming agent message.
     const msgId = chat.startAgentMessage(term, 'Claude', 'simple-icons:claude')
-    expect(chat.streamingTurnTerminalId).toBe(term)
+    expect(chat.ensureViewState(chat.currentConversationId).streamingTurnTerminalId).toBe(term)
     expect(chat.isStreaming).toBe(true)
 
     // turn:start carries the CLI session id.
@@ -87,7 +87,7 @@ describe('stdoutParser → chat ingestion (single foreground stream)', () => {
     // agent:complete finalizes the message and ends the session.
     h.emitParserEvent(streamEvent('agent:complete', term))
     expect(msg.streaming).toBe(false)
-    expect(chat.streamingTurnTerminalId).toBeNull()
+    expect(chat.ensureViewState(chat.currentConversationId).streamingTurnTerminalId).toBeNull()
     expect(chat.isStreaming).toBe(false)
     expect(chat.getSessionStatus(convId)).toBe('closed')
 
@@ -136,7 +136,7 @@ describe('stdoutParser → chat ingestion (single foreground stream)', () => {
 
     const msg = chat.messages.find((m) => m.id === msgId)!
     expect(msg.streaming).toBe(false)
-    expect(chat.streamingTurnTerminalId).toBeNull()
+    expect(chat.ensureViewState(chat.currentConversationId).streamingTurnTerminalId).toBeNull()
     // turn:end does NOT record a session-end reason — the process stays alive.
     expect(chat.hasPersistentStream(convId)).toBe(true)
     expect(chat.getSessionStatus(convId)).toBe('idle')

@@ -11,7 +11,6 @@ describe('parseOpenAiCompatChunk', () => {
       state
     )
     expect(delta.textDelta).toBe('Hello')
-    expect(delta.done).toBeUndefined()
   })
 
   it('buffers a partial line across chunks until newline-terminated', () => {
@@ -30,7 +29,6 @@ describe('parseOpenAiCompatChunk', () => {
       state
     )
     expect(delta.usage).toEqual({ inputTokens: 12, outputTokens: 5 })
-    expect(delta.done).toBe(true)
   })
 
   it('ignores blank lines and non-data SSE comments', () => {
@@ -91,7 +89,6 @@ describe('parseOpenAiCompatChunk — tool_calls', () => {
     expect(delta.toolCalls).toEqual([
       { id: 'c', type: 'function', function: { name: 'bash', arguments: '{}' } }
     ])
-    expect(delta.done).toBe(true)
   })
 })
 
@@ -124,7 +121,6 @@ describe('parseOllamaNdjsonChunk (native fallback)', () => {
       '{"message":{"content":""},"done":true,"prompt_eval_count":7,"eval_count":3}\n',
       state
     )
-    expect(b.done).toBe(true)
     expect(b.usage).toEqual({ inputTokens: 7, outputTokens: 3 })
   })
 

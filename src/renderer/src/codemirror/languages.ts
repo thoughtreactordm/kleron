@@ -4,7 +4,7 @@
  * `@renderer/utils/shiki.ts` so both engines agree on what a file is.
  */
 
-import { StreamLanguage, type LanguageSupport } from '@codemirror/language'
+import { StreamLanguage } from '@codemirror/language'
 import type { Extension } from '@codemirror/state'
 
 export const LANGUAGE_IDS = [
@@ -174,10 +174,6 @@ export function languageIdFromPath(filepath: string): LanguageId {
   return EXTENSION_LANGUAGES[name.slice(dot + 1)] ?? 'plaintext'
 }
 
-export function isLanguageId(id: string): id is LanguageId {
-  return (LANGUAGE_IDS as readonly string[]).includes(id)
-}
-
 /**
  * Filenames whose LSP language id differs from the highlighting id (or has
  * no highlighting id at all). Checked first by `lspLanguageIdFromPath`.
@@ -314,9 +310,3 @@ export function loadLanguage(id: LanguageId): Promise<Extension> {
   }
   return pending
 }
-
-export function loadLanguageForPath(filepath: string): Promise<Extension> {
-  return loadLanguage(languageIdFromPath(filepath))
-}
-
-export type { LanguageSupport }

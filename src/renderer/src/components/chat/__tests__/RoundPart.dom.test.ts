@@ -20,8 +20,7 @@ describe('RoundPart', () => {
     stubWindowApi()
     ;({ wrapper } = mountInApp(RoundPart, {
       props: {
-        part: { type: 'tool-use', toolName: 'Read', summary: 'a.ts', filePath: 'src/a.ts' },
-        streaming: false
+        part: { type: 'tool-use', toolName: 'Read', summary: 'a.ts', filePath: 'src/a.ts' }
       }
     }))
     press(key, {}, wrapper.find('[role="button"]').element)

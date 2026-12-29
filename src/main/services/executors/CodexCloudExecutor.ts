@@ -3,7 +3,7 @@
 // cancel only marks the local handle cancelled. Codex flags only.
 
 import type { ExecStatus, ExecStatusKind, ExecutionRequest } from '../../../shared/executors'
-import { EXECUTOR_IDS, remoteExecContract } from '../../../shared/executors'
+import { EXECUTOR_IDS } from '../../../shared/executors'
 import {
   CloudCliExecutor,
   createCloudCliRunner,
@@ -12,8 +12,6 @@ import {
   type CloudCliRunner,
   type CloudJob
 } from './CloudCliExecutor'
-
-const CODEX_CLOUD = remoteExecContract('codex', 'codex-cloud')!
 
 /** Vendor status strings from Codex CLI (`PENDING|READY|APPLIED|ERROR`). */
 const DEFAULT_STATUS_MAP: Record<string, ExecStatusKind> = {
@@ -50,8 +48,9 @@ export interface CodexCloudApplyResult {
 export type CodexCloudApply = (opts: CodexCloudApplyOpts) => Promise<CodexCloudApplyResult>
 
 export interface CodexCloudExecutorDeps extends Partial<CloudCliExecutorDeps> {
+  resolveCwd: () => string
   apply?: CodexCloudApply
-  resolveEnvId?: () => string | null
+  resolveEnvId: () => string | null
 }
 
 interface CloudTaskRow {
@@ -142,8 +141,6 @@ function stripTaskIdToken(raw: string): string {
 export function mapCodexCloudStatus(status: string | null | undefined): ExecStatusKind {
   if (!status) return 'pending'
   const key = status.trim().toLowerCase()
-  const fromContract = CODEX_CLOUD.statusMap[key] ?? CODEX_CLOUD.statusMap[status.trim()]
-  if (fromContract) return fromContract
   if (DEFAULT_STATUS_MAP[key]) return DEFAULT_STATUS_MAP[key]
   // Unknown but present → still in flight.
   return 'running'
@@ -203,25 +200,6 @@ function parseStatusCommand(stdout: string, remoteId: string): CloudTaskRow | nu
   return null
 }
 
-export function defaultResolveEnvId(getSetting?: (key: string) => unknown): string | null {
-  try {
-    let v: unknown
-    if (getSetting) {
-      v = getSetting('artifacts.codexCloudEnvId')
-    } else {
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
-      const { settingsService } = require('../SettingsService') as {
-        settingsService: { get: (key: string) => unknown }
-      }
-      v = settingsService.get('artifacts.codexCloudEnvId')
-    }
-    return typeof v === 'string' && v.trim() ? v.trim() : null
-  } catch {
-    // settings service unavailable (e.g. in tests): no env id configured
-    return null
-  }
-}
-
 function parseApplyFilesChanged(output: string): string[] {
   const files = new Set<string>()
   for (const line of output.split(/\r?\n/)) {
@@ -240,7 +218,7 @@ function parseApplyFilesChanged(output: string): string[] {
 
 /**
  * Production apply: `codex cloud apply <TASK_ID>` (git-apply locally).
- * No cancel verb exists — see RemoteExecContract constraints.
+ * No cancel verb exists.
  */
 export async function applyCodexCloudTask(
   opts: CodexCloudApplyOpts,
@@ -287,10 +265,10 @@ export class CodexCloudExecutor extends CloudCliExecutor<JobState> {
   private readonly applyFn: CodexCloudApply
   private readonly resolveEnvId: () => string | null
 
-  constructor(deps: CodexCloudExecutorDeps = {}) {
+  constructor(deps: CodexCloudExecutorDeps) {
     super({ ...deps, cli: deps.cli ?? createCloudCliRunner('codex') })
     this.applyFn = deps.apply ?? ((opts) => applyCodexCloudTask(opts, this.cli))
-    this.resolveEnvId = deps.resolveEnvId ?? defaultResolveEnvId
+    this.resolveEnvId = deps.resolveEnvId
   }
 
   protected createJob(base: CloudJob, execution: ExecutionRequest): JobState {

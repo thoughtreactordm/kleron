@@ -1,22 +1,12 @@
 // Selection is bound to (activeSessionId, sessionEpoch); navigation bumps the epoch, and a crash
-// or swap clears it. backendNodeId is session-local and must never cross a lifecycle event: the
+// clears it. backendNodeId is session-local and must never cross a lifecycle event: the
 // durable identity is editable.source file:line:column.
 
 import { notifyError } from '@renderer/utils/notifyError'
 import { defineStore } from 'pinia'
-import { ref, computed } from 'vue'
+import { ref } from 'vue'
 import type { PreviewSelection, SelectedElement } from '@shared/preview/types'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
-
-/**
- * Local error shape for picker and selection failures. Kept apart from PreviewError because some
- * codes (`ambiguous_rebind`, `rebind_failed`, `session_crashed`) originate in the store and are
- * not part of the IPC-level PreviewErrorCode union.
- */
-export interface PreviewStorePickerError {
-  code: string
-  message: string
-}
 
 /**
  * Bridge surface the store calls into for picker mode + selection resolution.
@@ -30,18 +20,6 @@ export interface PreviewStoreBridge {
     sessionId: string,
     backendNodeId: number
   ): Promise<{ pointed: SelectedElement; editable: SelectedElement }>
-  /**
-   * Re-resolve a selection by its durable source key. Returns the fresh
-   * pointed + editable pair, or reports the rebind outcome so the store can
-   * surface `ambiguous_rebind` / `rebind_failed`.
-   */
-  resolveBySource(
-    sessionId: string,
-    source: NonNullable<SelectedElement['source']>
-  ): Promise<
-    | { ok: true; pointed: SelectedElement; editable: SelectedElement }
-    | { ok: false; reason: 'ambiguous' | 'not_found' }
-  >
 }
 
 // Module-scope bridge slot. Stays null until the composable wires one in;
@@ -59,19 +37,6 @@ export const usePreviewStore = defineStore('preview', () => {
   const selection = ref<PreviewSelection | null>(null)
   const activeSessionId = ref<string | null>(null)
   const sessionEpoch = ref(0)
-  const lastPickerError = ref<PreviewStorePickerError | null>(null)
-
-  const hasSelection = computed<boolean>(() => selection.value !== null)
-  const divergedSelection = computed<boolean>(
-    () => selection.value !== null && selection.value.converged === false
-  )
-  const editableSource = computed<SelectedElement['source']>(
-    () => selection.value?.editable.source ?? null
-  )
-  const pointedSource = computed<SelectedElement['source']>(
-    () => selection.value?.pointed.source ?? null
-  )
-  const canJumpToSource = computed<boolean>(() => selection.value?.editable.source != null)
 
   /**
    * Wire the bridge surface. Called once by `usePreview()` on mount. Safe to
@@ -104,34 +69,23 @@ export const usePreviewStore = defineStore('preview', () => {
 
   /**
    * Reachable from the palette and a shortcut with the Preview panel closed, so every failure is
-   * reported here rather than left in `lastPickerError` for a panel that may not exist.
+   * reported here.
    */
   async function enterPickerMode(): Promise<void> {
     // The bridge only exists while the Preview panel is mounted (usePreview).
     if (!activeSessionId.value || !bridge) {
-      lastPickerError.value = {
-        code: 'no_session',
-        message: 'Cannot enter picker mode without an active preview session.'
-      }
       notifyError({
         title: "Couldn't start the element picker",
         description: 'Open the Preview panel and start a preview first.'
       })
       return
     }
-    // Clear any stale error from a previous pick attempt so the UI reflects
-    // the fresh activation cleanly.
-    lastPickerError.value = null
     try {
       const b = _requireBridge()
       await b.enterPickerMode(activeSessionId.value)
       pickerActive.value = true
     } catch (err) {
       pickerActive.value = false
-      lastPickerError.value = {
-        code: 'picker_enter_failed',
-        message: (err as Error).message
-      }
       notifyError({ title: "Couldn't start the element picker", error: err })
     }
   }
@@ -146,30 +100,19 @@ export const usePreviewStore = defineStore('preview', () => {
       await b.exitPickerMode(sessionId)
     } catch (err) {
       console.error('[usePreviewStore] exitPickerMode failed:', err)
-      lastPickerError.value = {
-        code: 'picker_exit_failed',
-        message: (err as Error).message
-      }
     }
   }
 
   async function selectNode(backendNodeId: number): Promise<void> {
     const sessionId = activeSessionId.value
-    if (!sessionId) {
-      lastPickerError.value = {
-        code: 'no_session',
-        message: 'Cannot select a node without an active preview session.'
-      }
-      return
-    }
+    if (!sessionId) return
     // Main-side picker auto-exits on every pick, so mirror that here immediately. Otherwise a slow
-    // or failing inspect leaves the UI stuck in the picking state and hides the error readout
-    // behind the hover branch.
+    // or failing inspect leaves the UI stuck in the picking state.
     pickerActive.value = false
     pickerHoverNodeId.value = null
 
     // Capture the epoch BEFORE the async call so a stale response against a
-    // bumped epoch (nav/HMR/crash mid-flight) can be discarded.
+    // bumped epoch (nav/crash mid-flight) can be discarded.
     const epochAtDispatch = sessionEpoch.value
     try {
       const b = _requireBridge()
@@ -184,12 +127,7 @@ export const usePreviewStore = defineStore('preview', () => {
         selectionId: generateSelectionId(),
         sessionEpoch: sessionEpoch.value
       }
-      lastPickerError.value = null
     } catch (err) {
-      lastPickerError.value = {
-        code: 'inspect_failed',
-        message: (err as Error).message
-      }
       notifyError({
         title: "Couldn't inspect that element",
         description: 'It may have changed or left the page. Start the picker and click it again.',
@@ -203,115 +141,19 @@ export const usePreviewStore = defineStore('preview', () => {
     pickerHoverNodeId.value = null
   }
 
-  /**
-   * Re-resolve the selection from its durable source key, `editable.source.file:line:column`.
-   * backendNodeId is not usable across navigation or HMR because the CDP node map is invalidated,
-   * so the DOM is walked again from the source side to re-mint backendNodeIds.
-   */
-  async function refreshSelection(): Promise<void> {
-    const sessionId = activeSessionId.value
-    const current = selection.value
-    if (!sessionId || !current) return
-
-    const source = current.editable.source
-    if (!source) {
-      // Selection was unbindable to begin with — nothing to re-resolve to.
-      clearSelection()
-      lastPickerError.value = {
-        code: 'rebind_failed',
-        message: 'Previous selection had no source binding and cannot be re-resolved.'
-      }
-      return
-    }
-
-    const epochAtDispatch = sessionEpoch.value
-    try {
-      const b = _requireBridge()
-      const result = await b.resolveBySource(sessionId, source)
-      if (sessionEpoch.value !== epochAtDispatch || activeSessionId.value !== sessionId) {
-        return
-      }
-      if (!result.ok) {
-        clearSelection()
-        lastPickerError.value =
-          result.reason === 'ambiguous'
-            ? {
-                code: 'ambiguous_rebind',
-                message: `Multiple nodes match ${source.file}:${source.line}:${source.column}. Selection cleared.`
-              }
-            : {
-                code: 'rebind_failed',
-                message: `Could not re-resolve selection at ${source.file}:${source.line}:${source.column}.`
-              }
-        return
-      }
-      selection.value = {
-        pointed: result.pointed,
-        editable: result.editable,
-        converged: result.pointed.backendNodeId === result.editable.backendNodeId,
-        selectionId: generateSelectionId(),
-        sessionEpoch: sessionEpoch.value
-      }
-      lastPickerError.value = null
-    } catch (err) {
-      console.error('[usePreviewStore] refreshSelection failed:', err)
-      clearSelection()
-      lastPickerError.value = {
-        code: 'rebind_failed',
-        message: (err as Error).message
-      }
-    }
-  }
-
-  /**
-   * Fires whatever CODE-view open action the host wired in via
-   * `setJumpToSourceHandler`. Default is a no-op so the store can be used in
-   * isolation (tests, headless contexts) without a router.
-   */
-  function jumpToSource(target: 'editable' | 'pointed' = 'editable'): void {
-    const sel = selection.value
-    if (!sel) return
-    const source = target === 'editable' ? sel.editable.source : sel.pointed.source
-    if (!source) return
-    jumpToSourceHandler(source)
-  }
-
   function handleNavigation(url: string): void {
     // `url` is accepted for future use (URL-scoped heuristics / telemetry);
-    // today we only need the bump + refresh.
+    // today we only need the bump + clear.
     void url
     sessionEpoch.value += 1
     // Main exits picking on navigation (the new document has no inspect mode).
     pickerActive.value = false
-    pickerHoverNodeId.value = null
-    // Fire-and-forget; errors are captured into lastPickerError by the action.
-    void refreshSelection()
+    clearSelection()
   }
 
-  function handleHmrUpdate(updatedFiles: string[]): void {
-    const sel = selection.value
-    if (!sel) return
-    const file = sel.editable.source?.file
-    if (!file) return
-    if (!updatedFiles.includes(file)) return
-    void refreshSelection()
-  }
-
-  function handleSessionCrash(reason = 'Preview session crashed.'): void {
+  function handleSessionCrash(): void {
     clearSelection()
     pickerActive.value = false
-    lastPickerError.value = {
-      code: 'session_crashed',
-      message: reason
-    }
-  }
-
-  function handleSessionSwap(nextSessionId: string): void {
-    clearSelection()
-    pickerActive.value = false
-    activeSessionId.value = nextSessionId
-    sessionEpoch.value = 0
-    lastPickerError.value = null
   }
 
   return {
@@ -320,40 +162,17 @@ export const usePreviewStore = defineStore('preview', () => {
     selection,
     activeSessionId,
     sessionEpoch,
-    lastPickerError,
-    hasSelection,
-    divergedSelection,
-    editableSource,
-    pointedSource,
-    canJumpToSource,
     setBridge,
-    _requireBridge,
     setActiveSession,
     setPickerHover,
     enterPickerMode,
     exitPickerMode,
     selectNode,
     clearSelection,
-    refreshSelection,
-    jumpToSource,
     handleNavigation,
-    handleHmrUpdate,
-    handleSessionCrash,
-    handleSessionSwap
+    handleSessionCrash
   }
 })
-
-// The store cannot import useRouter directly, since Pinia stores may be instantiated outside a
-// component setup scope. usePreview() installs the handler during setup, wiring the existing
-// useFileOpen path; the default is a no-op so unit tests and router-less contexts do not break.
-
-type JumpToSourceHandler = (source: NonNullable<SelectedElement['source']>) => void
-
-let jumpToSourceHandler: JumpToSourceHandler = () => {}
-
-export function setJumpToSourceHandler(handler: JumpToSourceHandler | null): void {
-  jumpToSourceHandler = handler ?? (() => {})
-}
 
 // The picker and its selection belong to the shown space's preview document:
 // leaving the space drops them.
@@ -365,5 +184,4 @@ lifecycle.onSpaceLeave(() => {
   store.pickerHoverNodeId = null
   store.activeSessionId = null
   store.sessionEpoch = 0
-  store.lastPickerError = null
 })

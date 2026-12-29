@@ -28,10 +28,6 @@ export function getPopoutWindows(): Map<string, PopoutEntry> {
   return popoutWindows
 }
 
-export function getPopoutWindow(panelId: string): BrowserWindow | undefined {
-  return popoutWindows.get(panelId)?.win
-}
-
 function getSavedBounds(panelId: string): PopoutBounds | undefined {
   const all = settingsService.get('layout.popoutBounds') as Record<string, PopoutBounds> | undefined
   return all?.[panelId]

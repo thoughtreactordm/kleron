@@ -79,7 +79,7 @@ describe('registerGitHandlers review fixes', () => {
     }
   })
 
-  describe('git:fileStatuses', () => {
+  describe('git:statusesForRoots', () => {
     // Paths arrive unquoted and NUL-terminated, so spaces, quotes and
     // non-ASCII names need no decoding and a CRLF console adds nothing.
     it('asks for -z output and reads paths as they are', async () => {
@@ -87,7 +87,7 @@ describe('registerGitHandlers review fixes', () => {
         ' M src/my file.ts\0?? caf\u00e9.txt\0 M a"b.ts\0!! node_modules/\0R  new name.ts\0old name.ts\0A  added.ts\0'
       )
 
-      const statuses = await invoke('git:fileStatuses')
+      const statuses = await invoke<Record<string, unknown>>('git:statusesForRoots', ['/repo'])
 
       expect(h.git.raw).toHaveBeenCalledWith([
         'status',
@@ -96,7 +96,7 @@ describe('registerGitHandlers review fixes', () => {
         '--ignored=traditional'
       ])
       // The rename is skipped, and so is the original path that follows it.
-      expect(statuses).toEqual([
+      expect(statuses['/repo']).toEqual([
         { filepath: 'src/my file.ts', status: 'modified' },
         { filepath: 'caf\u00e9.txt', status: 'untracked' },
         { filepath: 'a"b.ts', status: 'modified' },

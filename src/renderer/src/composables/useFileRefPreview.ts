@@ -1,6 +1,6 @@
 import { computed, ref, onMounted, onUnmounted, type ComputedRef, type Ref } from 'vue'
 import { useFileOpen } from '@renderer/composables/useFileOpen'
-import { useChatFileRoots } from '@renderer/composables/chatFileRoots'
+import { chatFileRoots } from '@renderer/composables/chatFileRoots'
 import { copyToClipboard } from '@renderer/utils/clipboard'
 import { openExternal } from '@renderer/utils/openExternal'
 import { delegatedAuxOpen, type AuxOpenListeners } from '@renderer/utils/auxOpen'
@@ -37,7 +37,6 @@ export function useFileRefPreview(): UseFileRefPreviewReturn {
   const activeFileRef = ref<ActiveFileRef | null>(null)
   const { openChatFile } = useFileOpen()
   // Chat's roots unless a host (a Familiar run) says where its paths live.
-  const fileRoots = useChatFileRoots()
 
   const fileRefOverlayStyle = computed<Record<string, string>>(() => {
     if (!activeFileRef.value) return {} as Record<string, string>
@@ -95,7 +94,7 @@ export function useFileRefPreview(): UseFileRefPreviewReturn {
           const decodedPath = decodeURIComponent(url.pathname).replace(/^\/([a-zA-Z]:)/, '$1')
           const lineMatch = (url.hash || url.search).match(/L?(\d+)/i)
           const line = lineMatch ? parseInt(lineMatch[1], 10) : undefined
-          void openChatFile(decodedPath, { line, roots: fileRoots() })
+          void openChatFile(decodedPath, { line, roots: chatFileRoots() })
           return
         }
       } catch {
@@ -151,7 +150,7 @@ export function useFileRefPreview(): UseFileRefPreviewReturn {
         activeFileRef.value = { filePath, line, rect, panelRect }
       }
     } else {
-      void openChatFile(referencedPath, { line, roots: fileRoots() })
+      void openChatFile(referencedPath, { line, roots: chatFileRoots() })
       activeFileRef.value = null
     }
   }
@@ -165,7 +164,12 @@ export function useFileRefPreview(): UseFileRefPreviewReturn {
       if (!path) return
       const line = ref.dataset.line ? parseInt(ref.dataset.line, 10) : undefined
       activeFileRef.value = null
-      void openChatFile(path, { line, roots: fileRoots(), pin: true, newPanel: intent.newPanel })
+      void openChatFile(path, {
+        line,
+        roots: chatFileRoots(),
+        pin: true,
+        newPanel: intent.newPanel
+      })
     }
   )
 

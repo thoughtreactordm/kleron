@@ -426,20 +426,6 @@ export function createPermissions(c: PermissionsContext) {
     )
   }
 
-  /**
-   * True when a live card's tool call has already been released, so a decision
-   * on it will have to be replayed as a user turn. Always false for Claude's
-   * native control-protocol cards, which have no such timeout.
-   */
-  async function isInteractionDetached(requestId: string): Promise<boolean> {
-    try {
-      return await window.api.kleronMcpIsInteractionDetached(requestId)
-    } catch (err) {
-      console.warn('[chat:permissions] failed to check detached interaction', { requestId, err })
-      return false
-    }
-  }
-
   function allowPermission(
     convKey: string,
     requestId: string,
@@ -569,7 +555,6 @@ export function createPermissions(c: PermissionsContext) {
     respondToPermission,
     deliverPermission,
     decidePermission,
-    isInteractionDetached,
     allowPermission,
     denyPermission,
     choosePermissionOption,

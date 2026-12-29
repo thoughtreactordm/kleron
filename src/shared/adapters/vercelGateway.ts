@@ -3,7 +3,7 @@ import { KLERON_MARKER_GRAMMAR } from './markerGrammar'
 
 /**
  * HTTP-agentic brand run in-process, not a CLI spawn, so MCP attachment doesn't apply.
- * Tool-capable models gain the kleron tools when the probe in `resolveCapabilities` flips
+ * Tool-capable models gain the kleron tools when the probe in `resolveModelCapabilities` flips
  * planFlow, taskSource and markerFallback; tool-less models stay on the marker grammar.
  */
 export const VERCEL_GATEWAY_ADAPTER: KleronAgentAdapter = {

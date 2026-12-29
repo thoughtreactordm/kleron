@@ -187,8 +187,6 @@ export function createChatLifecycle(c: ChatLifecycleContext) {
   })
 
   return {
-    _initialized,
-    init,
-    lifecycle
+    init
   }
 }

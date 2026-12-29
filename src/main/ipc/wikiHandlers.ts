@@ -32,10 +32,6 @@ export function registerWikiHandlers(): void {
     wikiService.update(name, patch)
   )
 
-  handleIpc('wiki:delete', (_event, name: string) =>
-    wikiService.delete(name, { archive: settingsService.get('archive.wiki') })
-  )
-
   handleIpc('wiki:search', (_event, query: string) => wikiService.search(query))
 
   handleIpc('wiki:resolveLink', (_event, target: string) => wikiService.resolveLink(target))

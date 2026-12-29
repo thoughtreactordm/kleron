@@ -18,8 +18,6 @@
         :group-by="effectiveGroupBy"
         :single-workstream-scoped="singleWorkstreamScoped"
         @edit="emit('edit', $event)"
-        @pin-to-chat="emit('pin-to-chat', $event)"
-        @delete="emit('delete', $event)"
         @create="(status, title, workstream) => emit('create', status, title, workstream)"
         @hide="emit('hide-column', $event)"
         @toggle-collapse="toggleColumnCollapsed"
@@ -85,8 +83,6 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   edit: [card: KanbanCard]
-  'pin-to-chat': [card: KanbanCard]
-  delete: [card: KanbanCard]
   create: [status: string, title: string, workstream?: string]
   'hide-column': [columnId: string]
   'delete-selected': []

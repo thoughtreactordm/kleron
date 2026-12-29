@@ -33,7 +33,6 @@ export interface SettleOutcome {
   /** The main-frame load failed. */
   errored: boolean
   settledBy: SettledBy
-  settleMs: number
 }
 
 /** Default DOM-quiet window: long enough to cover a framework's batched re-render. */
@@ -52,11 +51,9 @@ const PAINT_FALLBACK_MS = 250
 export function settleOn(
   source: SettleSource,
   trigger: () => void,
-  opts: SettleOptions,
-  now: () => number = Date.now
+  opts: SettleOptions
 ): Promise<SettleOutcome> {
   return new Promise((resolve) => {
-    const startedAt = now()
     const quietMs = opts.quietMs ?? DEFAULT_QUIET_MS
     let done = false
     let navPending = !!opts.expectNavigation
@@ -74,8 +71,7 @@ export function settleOn(
       resolve({
         ready: settledBy === 'load' || settledBy === 'quiet',
         errored: settledBy === 'error',
-        settledBy,
-        settleMs: now() - startedAt
+        settledBy
       })
     }
 

@@ -87,13 +87,6 @@ export const WIDGET_DELEGATE_TASK_CLASSES = [
 ] as const
 export type WidgetDelegateTaskClass = (typeof WIDGET_DELEGATE_TASK_CLASSES)[number]
 
-export interface WidgetDelegateRunRequest {
-  prompt: string
-  taskClass?: WidgetDelegateTaskClass
-  maxTier?: WidgetDelegateMaxTier
-  timeoutSeconds?: number
-}
-
 export interface WidgetDelegateResult {
   jobId: string
   success: boolean

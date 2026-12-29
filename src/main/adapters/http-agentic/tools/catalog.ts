@@ -16,8 +16,6 @@ import {
 } from '../../../kleron-tools'
 import type { ToolDefinition } from '../request'
 
-export { CURATED_KLERON_TOOL_NAMES }
-
 /** Render a zod raw shape to the JSON Schema OpenAI-compat `function.parameters` expects. */
 function zodShapeToParameters(shape: z.ZodRawShape): Record<string, unknown> {
   const schema = z.toJSONSchema(z.object(shape)) as Record<string, unknown>

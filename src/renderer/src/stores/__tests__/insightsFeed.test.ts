@@ -27,10 +27,10 @@ describe('insightsFeed — applyBatch', () => {
   })
 
   it('trims a batch past the cap down to the newest events', () => {
-    store.setRetentionCap(3)
-    store.applyBatch([1, 2, 3, 4, 5].map((n) => eventItem(request(`r${n}`, n))))
-    expect(store.events.map((e) => e.id)).toEqual(['r3', 'r4', 'r5'])
-    expect(store.networkEventCount).toBe(3)
+    store.applyBatch(Array.from({ length: 1002 }, (_, n) => eventItem(request(`r${n}`, n))))
+    expect(store.events[0].id).toBe('r2')
+    expect(store.events.at(-1)?.id).toBe('r1001')
+    expect(store.networkEventCount).toBe(1000)
   })
 
   it('applies an update to an event earlier in the same batch', () => {
@@ -169,7 +169,6 @@ describe('insightsFeed — accessibility audit tab (BR5)', () => {
     sessionId: 's1',
     tabId,
     url,
-    auditedAt: 1000,
     durationMs: 42,
     engine: 'axe+cdp',
     passedRulesCount: 10,

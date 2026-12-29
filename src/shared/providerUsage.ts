@@ -224,17 +224,6 @@ export function headlineWindows(allWindows: readonly ProviderUsageWindow[]): {
 }
 
 /**
- * Convert snake_case or underscore-separated identifiers to Title Case words.
- * e.g. 'five_hour' -> 'Five Hour', 'PRO' -> 'Pro'
- */
-export function titleCaseWords(id: string): string {
-  return id
-    .replace(/_/g, ' ')
-    .toLowerCase()
-    .replace(/\b\w/g, (c) => c.toUpperCase())
-}
-
-/**
  * Compact countdown to a reset: `now`, `35m`, `4h 12m`, `2d 3h`. Null when the
  * provider gave no reset time.
  */

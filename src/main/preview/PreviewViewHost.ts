@@ -1266,9 +1266,4 @@ export class PreviewViewHost {
       this.events.emit('session:view-disposed', { sessionId: record.session.id })
     }
   }
-
-  /** Compatibility alias: dispose all views owned by the session record. */
-  dispose(record: InternalPreviewSessionRecord): void {
-    this.disposeAll(record)
-  }
 }

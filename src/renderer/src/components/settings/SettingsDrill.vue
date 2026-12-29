@@ -189,6 +189,4 @@ function open(id: string): Promise<void> {
 }
 
 useSettingsItemTarget(props.section, { filter: () => props.filter, open })
-
-defineExpose({ open, back })
 </script>

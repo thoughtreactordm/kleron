@@ -119,14 +119,14 @@ describe('WorkstreamService', () => {
       const ws2 = intSvc.createWorkstream({ name: 'Two' })
       expect(ws1.tag).toBe('WS1')
       expect(ws2.tag).toBe('WS2')
-      expect(intSvc.deleteWorkstream('WS2')).toBe(true)
+      expect(intSvc.removeWorkstream('WS2').removed).toBe(true)
       expect(intSvc.createWorkstream({ name: 'Three' }).tag).toBe('WS3')
 
       fs.rmSync(storeFile(), { force: true })
       const alphaSvc = make({ numberingModel: 'alpha', typeInitial: 'KLR' })
       expect(alphaSvc.createWorkstream({ name: 'A' }).tag).toBe('KLRA')
       expect(alphaSvc.createWorkstream({ name: 'B' }).tag).toBe('KLRB')
-      expect(alphaSvc.deleteWorkstream('KLRB')).toBe(true)
+      expect(alphaSvc.removeWorkstream('KLRB').removed).toBe(true)
       expect(alphaSvc.createWorkstream({ name: 'C' }).tag).toBe('KLRC')
 
       // Decimal numbering respects the major part of a manual minor, like KLR2.4.
@@ -180,12 +180,12 @@ describe('WorkstreamService', () => {
         '---\ntaskId: 01ATTACHED\ntitle: Attached\nstatus: todo\nworkstream: WS1\norder: 0\n---\n'
       )
 
-      expect(() => svc.deleteWorkstream('WS1')).toThrow(/still assigned/)
+      expect(() => svc.removeWorkstream('WS1')).toThrow(/still assigned/)
       expect(svc.hasWorkstream('WS1')).toBe(true)
 
       // Once cards are removed, delete succeeds, scrubs dependsOn, and preserves nextOrdinal.
       fs.unlinkSync(cardFile)
-      expect(svc.deleteWorkstream('WS1')).toBe(true)
+      expect(svc.removeWorkstream('WS1').removed).toBe(true)
       expect(svc.getWorkstream('WS2')?.dependsOn).toBeUndefined()
       expect(svc.createWorkstream({ name: 'Third' }).tag).toBe('WS3')
     })
@@ -231,14 +231,14 @@ describe('WorkstreamService', () => {
     it('project config wins when override is allowed and present', () => {
       const svc = make({ allowProjectOverride: true })
       svc.setProjectConfig(projectConfig)
-      expect(svc.resolveConfig()).toEqual(projectConfig)
+      expect(svc.getSnapshot().config).toEqual(projectConfig)
       expect(svc.getSnapshot().projectOverrideActive).toBe(true)
     })
 
     it('global defaults win when override is locked, even with a stored config', () => {
       const svc = make({ allowProjectOverride: false, typeInitial: 'W', numberingModel: 'alpha' })
       svc.setProjectConfig(projectConfig)
-      const cfg = svc.resolveConfig()
+      const cfg = svc.getSnapshot().config
       expect(cfg.typeInitial).toBe('W')
       expect(cfg.numberingModel).toBe('alpha')
       expect(Object.prototype.hasOwnProperty.call(cfg, 'allowProjectOverride')).toBe(false)
@@ -247,7 +247,7 @@ describe('WorkstreamService', () => {
 
     it('global defaults apply when no project config is stored', () => {
       const svc = make({ typeInitial: 'W', numberingModel: 'alpha' })
-      expect(svc.resolveConfig().typeInitial).toBe('W')
+      expect(svc.getSnapshot().config.typeInitial).toBe('W')
       expect(svc.getSnapshot().projectOverrideActive).toBe(false)
     })
 
@@ -256,7 +256,7 @@ describe('WorkstreamService', () => {
       svc.setProjectConfig(projectConfig)
       svc.setProjectConfig(null)
       expect(Object.prototype.hasOwnProperty.call(readRaw(), 'config')).toBe(false)
-      expect(svc.resolveConfig().typeInitial).toBe('W')
+      expect(svc.getSnapshot().config.typeInitial).toBe('W')
       expect(svc.getSnapshot().projectOverrideActive).toBe(false)
     })
 
@@ -275,7 +275,7 @@ describe('WorkstreamService', () => {
 
       svc.setProjectConfig({ typeInitial: 'WS', numberingModel: 'integer' })
       expect(readRaw().config).toEqual({ typeInitial: 'WS', numberingModel: 'integer' })
-      expect(svc.resolveConfig()).toEqual({
+      expect(svc.getSnapshot().config).toEqual({
         typeName: 'Workstream',
         typeInitial: 'WS',
         numberingModel: 'integer',
@@ -291,7 +291,7 @@ describe('WorkstreamService', () => {
       // Updating a non-overridden global field flows through immediately.
       global.typeName = 'Epic'
       global.forceAssignment = true
-      expect(svc.resolveConfig()).toEqual({
+      expect(svc.getSnapshot().config).toEqual({
         typeName: 'Epic',
         typeInitial: 'WS',
         numberingModel: 'integer',
@@ -417,7 +417,7 @@ describe('WorkstreamService', () => {
         }),
         () => 'North Star Core'
       )
-      expect(withSpaceName.resolveConfig().typeInitial).toBe('NSC')
+      expect(withSpaceName.getSnapshot().config.typeInitial).toBe('NSC')
       expect(withSpaceName.createWorkstream({ name: 'Init' }).tag).toBe('NSC1')
 
       // 2. Folder basename used when no space display name is registered.
@@ -431,15 +431,15 @@ describe('WorkstreamService', () => {
           allowProjectOverride: true
         })
       )
-      expect(fromFolder.resolveConfig().typeInitial).toBe('KS')
+      expect(fromFolder.getSnapshot().config.typeInitial).toBe('KS')
 
       // 3. Explicit project override still wins over auto-derived default.
       fromFolder.setProjectConfig({ typeInitial: 'SITE' })
-      expect(fromFolder.resolveConfig().typeInitial).toBe('SITE')
+      expect(fromFolder.getSnapshot().config.typeInitial).toBe('SITE')
       // Setting override equal to the derived default drops the override.
       fromFolder.setProjectConfig({ typeInitial: 'KS' })
       expect(fromFolder.getSnapshot().projectConfig).toBeUndefined()
-      expect(fromFolder.resolveConfig().typeInitial).toBe('KS')
+      expect(fromFolder.getSnapshot().config.typeInitial).toBe('KS')
 
       // 4. Symbol/numeric-only folder name falls back to 'W'.
       const numericDir = path.join(tmp, '12345')
@@ -454,7 +454,7 @@ describe('WorkstreamService', () => {
           allowProjectOverride: true
         })
       )
-      expect(fallbackSvc.resolveConfig().typeInitial).toBe('W')
+      expect(fallbackSvc.getSnapshot().config.typeInitial).toBe('W')
     })
   })
 
@@ -546,9 +546,9 @@ describe('WorkstreamService', () => {
     it('deletes a workstream and reports missing ones', () => {
       const svc = make({ numberingModel: 'integer' })
       const ws = svc.createWorkstream({ name: 'A' })
-      expect(svc.deleteWorkstream(ws.tag)).toBe(true)
+      expect(svc.removeWorkstream(ws.tag).removed).toBe(true)
       expect(svc.getWorkstream(ws.tag)).toBeNull()
-      expect(svc.deleteWorkstream('nope')).toBe(false)
+      expect(svc.removeWorkstream('nope').removed).toBe(false)
     })
 
     it('sorts workstreams by order on read', () => {

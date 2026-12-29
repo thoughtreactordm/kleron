@@ -142,17 +142,12 @@ export const useContextCardsStore = defineStore('contextCards', () => {
   }
 
   const cards = computed(() => list())
-  const pinnedCards = computed(() => list().filter((c) => c.pinned))
-  const cardCount = computed(() => pinnedCards.value.length)
 
   function cardsFor(tray: TrayKey): ContextCard[] {
     return list(tray)
   }
   function pinnedCardsFor(tray: TrayKey): ContextCard[] {
     return list(tray).filter((c) => c.pinned)
-  }
-  function cardCountFor(tray: TrayKey): number {
-    return pinnedCardsFor(tray).length
   }
 
   /**
@@ -239,15 +234,6 @@ export const useContextCardsStore = defineStore('contextCards', () => {
     const bucket = list(tray)
     const idx = bucket.findIndex((c) => c.id === id)
     if (idx !== -1) bucket.splice(idx, 1)
-  }
-
-  function reorder(ids: string[], tray?: TrayKey): void {
-    const bucket = list(tray)
-    const map = new Map(bucket.map((c) => [c.id, c]))
-    const reordered = ids.flatMap((id) => (map.has(id) ? [map.get(id)!] : []))
-    const mentioned = new Set(ids)
-    const rest = bucket.filter((c) => !mentioned.has(c.id))
-    bucket.splice(0, bucket.length, ...reordered, ...rest)
   }
 
   function setHint(id: string, hint: string, tray?: TrayKey): void {
@@ -379,15 +365,11 @@ export const useContextCardsStore = defineStore('contextCards', () => {
 
   return {
     cards,
-    pinnedCards,
-    cardCount,
     previewExpanded,
     cardsFor,
     pinnedCardsFor,
-    cardCountFor,
     add,
     remove,
-    reorder,
     setHint,
     patchMetadata,
     imagePathFor,

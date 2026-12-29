@@ -31,7 +31,6 @@ import type {
   HubJobDispatchInput
 } from '../../kleron-tools/hub'
 import type { BriefAttention } from './crossSpaceBrief'
-import type { LandResult } from './landJob'
 import type { FamiliarLibraryService } from './FamiliarLibraryService'
 import type { SquadAboutYou } from './aboutYou'
 import type { SquadRoster } from './SquadRoster'
@@ -179,11 +178,6 @@ export interface SquadHostDeps {
   endChat?(chatId: string): void
   /** Hand a job's worktree to you: its squad hooks come out (Take over). */
   releaseWorktree?(worktree: string): Promise<void>
-  /**
-   * Fast-forward a finished job's base to its branch (`landJob.ts`). Without
-   * it, a job with a base ends in review for you to merge.
-   */
-  land?(job: Job & { base: string; worktree: string }): Promise<LandResult>
   /** Subscription meters (`providerUsage`) for the quota reserve. */
   usage?: { get(brand: AgentBrand): Promise<ProviderUsageSnapshot | null> }
   /** What a click on an ask runs. Without it, Send and Delete fail with why. */

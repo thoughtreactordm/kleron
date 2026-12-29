@@ -1,11 +1,10 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
-import { setMicroRecordingCleanupHandler, useBrowserReviewTrayStore } from '../browserReviewTray'
+import { useBrowserReviewTrayStore } from '../browserReviewTray'
 import { shownSpaceId } from '@renderer/composables/spaceScope'
 import {
   a11yDraftId,
   a11yFindingToReviewDraft,
-  registerBrowserReviewTrayHandler,
   useBrowserReviewTrayHook
 } from '@renderer/composables/useBrowserReviewTrayHook'
 import type { A11yFinding } from '@shared/preview/insights'
@@ -14,10 +13,10 @@ import type { BrowserAnnotationMicroRecordingItem } from '@shared/preview/annota
 describe('useBrowserReviewTrayStore', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
-    registerBrowserReviewTrayHandler(null)
-    setMicroRecordingCleanupHandler(null)
     shownSpaceId.value = 'space-a'
   })
+
+  afterEach(() => vi.unstubAllGlobals())
 
   it('adds DOM pins, groups multi-node picks into target item, and dedupes within a group', () => {
     const store = useBrowserReviewTrayStore()
@@ -138,8 +137,9 @@ describe('useBrowserReviewTrayStore', () => {
 
   it('cleans up temporary micro-recording directories on removeItem, clear, and dropSpace', () => {
     const cleaned: string[] = []
-    setMicroRecordingCleanupHandler((id) => {
-      cleaned.push(id)
+    vi.stubGlobal('window', {
+      ...window,
+      kleron: { preview: { cleanupMicroRecording: async (id: string) => cleaned.push(id) } }
     })
     const store = useBrowserReviewTrayStore()
 

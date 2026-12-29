@@ -170,28 +170,6 @@ describe('TurnJournal', () => {
     expect(journal.activeTurn('stream:conv-1')).toBeNull()
   })
 
-  it('drops entry after turn:end so activeTurn is null and journal no longer holds id', () => {
-    const start = makeEvent('turn:start', 'stream:conv-1')
-    const text = makeEvent('agent:text', 'stream:conv-1', { content: 'working' })
-    const end = makeEvent('turn:end', 'stream:conv-1')
-
-    journal.record([start, text, end])
-
-    expect(journal.activeTurn('stream:conv-1')).toBeNull()
-    expect(journal.has('stream:conv-1')).toBe(false)
-  })
-
-  it('replays events for an in-flight turn without terminal event', () => {
-    const start = makeEvent('turn:start', 'stream:conv-1', { agentLabel: 'Claude' })
-    const thinking = makeEvent('agent:thinking', 'stream:conv-1', { content: 'thinking...' })
-    const text = makeEvent('agent:text', 'stream:conv-1', { content: 'hello' })
-
-    journal.record([start, thinking, text])
-
-    expect(journal.has('stream:conv-1')).toBe(true)
-    expect(journal.activeTurn('stream:conv-1')).toEqual([start, thinking, text])
-  })
-
   it('says when a running turn has lost events to the cap', () => {
     const id = 'stream:conv-long'
     journal.record([makeEvent('turn:start', id)])

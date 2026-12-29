@@ -413,11 +413,6 @@ export function loadUserServers(): { configs: LanguageServerConfig[]; errors: Us
   }
 }
 
-/** The current project root the loader is scoped to, if any. */
-export function getUserServersProjectRoot(): string | null {
-  return _projectRoot
-}
-
 // Every write round-trips through `validateEntry`, so the settings UI cannot write a file the
 // loader would reject. A file that doesn't already parse as a JSON array is left alone, since
 // clobbering a hand-edited config would be worse than failing.

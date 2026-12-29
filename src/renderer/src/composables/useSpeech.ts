@@ -64,7 +64,6 @@ function releaseAudio(): void {
 
 export interface UseSpeech {
   state: SpeechState
-  isEnabled: () => boolean
   isSpeaking: (id?: string) => boolean
   speak: (text: string, id: string) => Promise<void>
   stop: () => void
@@ -79,13 +78,6 @@ export function useSpeech(): UseSpeech {
   const ttsProvider = (): TtsProviderId => settings.get('chat.speech.tts.provider') as TtsProviderId
   const rate = (): number => settings.get('chat.speech.tts.rate') as number
   const voice = (): string => settings.get('chat.speech.tts.voice') as string
-
-  function isEnabled(): boolean {
-    return (
-      (settings.get('chat.speech.enabled') as boolean) &&
-      (settings.get('chat.speech.tts.enabled') as boolean)
-    )
-  }
 
   function isSpeaking(id?: string): boolean {
     return id ? state.speakingId === id : state.speakingId !== null
@@ -216,5 +208,5 @@ export function useSpeech(): UseSpeech {
     return res.result.map((v) => ({ ...v, localService: true }))
   }
 
-  return { state, isEnabled, isSpeaking, speak, stop, listVoices }
+  return { state, isSpeaking, speak, stop, listVoices }
 }

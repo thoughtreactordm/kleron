@@ -38,7 +38,6 @@ describe('chat store — parked waiting-bar state', () => {
     chat.startAgentMessage(term, 'Antigravity')
     h.emitParserEvent(
       streamEvent('turn:waiting', term, {
-        pendingTaskCount: 2,
         pendingTasks: [subagentTask('child-1'), subagentTask('child-2')]
       })
     )
@@ -54,7 +53,6 @@ describe('chat store — parked waiting-bar state', () => {
     chat.startAgentMessage(term, 'Antigravity')
     h.emitParserEvent(
       streamEvent('turn:waiting', term, {
-        pendingTaskCount: 1,
         pendingTasks: [subagentTask('child-1')]
       })
     )
@@ -74,7 +72,6 @@ describe('chat store — parked waiting-bar state', () => {
     chat.startAgentMessage(term, 'Antigravity')
     h.emitParserEvent(
       streamEvent('turn:waiting', term, {
-        pendingTaskCount: 1,
         pendingTasks: [subagentTask('child-1')]
       })
     )
@@ -91,13 +88,11 @@ describe('chat store — parked waiting-bar state', () => {
     chat.startAgentMessage(termB, 'Antigravity')
     h.emitParserEvent(
       streamEvent('turn:waiting', termA, {
-        pendingTaskCount: 1,
         pendingTasks: [subagentTask('child-a')]
       })
     )
     h.emitParserEvent(
       streamEvent('turn:waiting', termB, {
-        pendingTaskCount: 1,
         pendingTasks: [subagentTask('child-b')]
       })
     )
@@ -118,7 +113,6 @@ describe('chat store — parked waiting-bar state', () => {
 
     h.emitParserEvent(
       streamEvent('turn:waiting', term, {
-        pendingTaskCount: 1,
         pendingTasks: [subagentTask('child-1')]
       })
     )
@@ -141,7 +135,6 @@ describe('chat store — parked waiting-bar state', () => {
     chat.startAgentMessage(term, 'Claude')
     h.emitParserEvent(
       streamEvent('turn:waiting', term, {
-        pendingTaskCount: 1,
         pendingTasks: [subagentTask('sleep')]
       })
     )

@@ -22,7 +22,7 @@ describe('usage store & stdoutParser replay gating (F14)', () => {
 
   it('drops stale billing and context without clearing Codex thread totals', () => {
     const id = streamTerminal('codex')
-    usageStore.ingest(streamEvent('agent:usage', id, { costUsd: 1, turnInputTokens: 32 }))
+    usageStore.ingest(streamEvent('agent:usage', id, { costUsd: 1 }))
     usageStore.ingest(
       streamEvent('agent:usage', id, {
         usageSource: 'codex',
@@ -32,7 +32,6 @@ describe('usage store & stdoutParser replay gating (F14)', () => {
     )
     expect(usageStore.get(id)).toMatchObject({
       costUsd: undefined,
-      turnInputTokens: undefined,
       contextUsedTokens: 40
     })
     usageStore.ingest(

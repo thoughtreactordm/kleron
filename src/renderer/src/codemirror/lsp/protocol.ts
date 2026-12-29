@@ -394,35 +394,6 @@ export function toCmDiagnostics(doc: Text, diagnostics: LspDiagnostic[]): Diagno
   return result.sort((a, b) => a.from - b.from || a.to - b.to)
 }
 
-const SYMBOL_NAMES: Record<number, string> = {
-  1: 'File',
-  2: 'Module',
-  3: 'Namespace',
-  4: 'Package',
-  5: 'Class',
-  6: 'Method',
-  7: 'Property',
-  8: 'Field',
-  9: 'Constructor',
-  10: 'Enum',
-  11: 'Interface',
-  12: 'Function',
-  13: 'Variable',
-  14: 'Constant',
-  15: 'String',
-  16: 'Number',
-  17: 'Boolean',
-  18: 'Array',
-  19: 'Object',
-  20: 'Key',
-  21: 'Null',
-  22: 'Enum Member',
-  23: 'Struct',
-  24: 'Event',
-  25: 'Operator',
-  26: 'Type Parameter'
-}
-
 const SYMBOL_ICONS: Record<number, string> = {
   1: 'i-tabler-file',
   2: 'i-tabler-package',
@@ -452,10 +423,6 @@ const SYMBOL_ICONS: Record<number, string> = {
   26: 'i-tabler-typography'
 }
 
-export function symbolKindName(kind: number): string {
-  return SYMBOL_NAMES[kind] ?? 'Symbol'
-}
-
 export function symbolKindIcon(kind: number): string {
   return SYMBOL_ICONS[kind] ?? 'i-tabler-circle-dot'
 }
@@ -468,10 +435,8 @@ export interface FlatSymbol {
   container: string
   /** Nesting depth, so the picker can indent rather than lose the tree. */
   depth: number
-  range: LspRange
   /** The symbol's own name range when it has one, else its whole range. */
   selectionRange: LspRange
-  uri?: string
 }
 
 /**
@@ -496,9 +461,7 @@ export function flattenSymbols(
       detail: symbol.detail,
       container: container || symbol.containerName || '',
       depth,
-      range,
-      selectionRange: symbol.selectionRange ?? range,
-      uri: symbol.location?.uri
+      selectionRange: symbol.selectionRange ?? range
     })
 
     if (symbol.children?.length) {
