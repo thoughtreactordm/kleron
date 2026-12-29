@@ -21,4 +21,16 @@ describe('reconstructFromPatch', () => {
       modified: 'select 1;\n++i;\ndone'
     })
   })
+
+  it("reads no code from a patch without hunks, or from the next file's headers", () => {
+    const empty = 'diff --git a/e b/e\nnew file mode 100644\n--- /dev/null\n+++ b/e'
+    expect(reconstructFromPatch(empty)).toEqual({ original: '', modified: '' })
+
+    const file = (name: string): string =>
+      `diff --git a/${name} b/${name}\n--- a/${name}\n+++ b/${name}\n@@ -1 +1 @@\n-old ${name}\n+new ${name}`
+    expect(reconstructFromPatch(`${file('x')}\n${file('y')}`)).toEqual({
+      original: 'old x\nold y',
+      modified: 'new x\nnew y'
+    })
+  })
 })
