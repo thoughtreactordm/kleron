@@ -39,11 +39,13 @@ let handle: EditorHandle | null = null
 
 /** Text the document is compared against for the dirty flag. */
 let baseline = ''
+/** The text last loaded, whose line endings `currentText` gives back. */
+let loaded = ''
 /** Set while pushing `modelValue` in, so the echo is not emitted back out. */
 let suppressModelSync = false
 
 function currentText(): string {
-  return handle ? docToFileText(handle.view.state.doc, baseline) : ''
+  return handle ? docToFileText(handle.view.state.doc, loaded) : ''
 }
 
 function refreshDirty(): void {
@@ -56,6 +58,7 @@ defineExpose({
   getContent: currentText,
   resetBaseline(content?: string): void {
     baseline = content ?? currentText()
+    loaded = baseline
     refreshDirty()
   }
 })
@@ -65,6 +68,7 @@ onMounted(() => {
   if (!container) return
 
   baseline = props.modelValue
+  loaded = baseline
 
   handle = createEditor({
     parent: container,
@@ -108,6 +112,7 @@ watch(
   () => props.modelValue,
   (val) => {
     if (!handle || currentText() === val) return
+    loaded = val
     // `setDoc` dispatches synchronously, so the flag is still up when the
     // change listener runs.
     suppressModelSync = true

@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 
 import { createPinia, setActivePinia, type Pinia } from 'pinia'
+import { reactive } from 'vue'
 import { undo } from '@codemirror/commands'
 import type { EditorView } from '@codemirror/view'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -58,6 +59,23 @@ describe('editing a CRLF file', () => {
     useCodeStore().applyBufferEdit(PATH, 'x\r\n1\r\n2\r\n3\r\n4\r\n5\r\n')
     expect(view.state.selection.main.head).toBe(view.state.doc.length)
     expect(useCodeStore().getTab(id)?.isDirty).toBe(true)
+  })
+
+  it('takes them from a text the markdown editor is given later', async () => {
+    const updates: unknown[] = []
+    const props = reactive({
+      modelValue: '',
+      'onUpdate:modelValue': (value: string) => updates.push(value)
+    })
+    wrapper = mountInApp(MarkdownEditor, { pinia, props }).wrapper
+    await settle()
+    props.modelValue = CRLF
+    await settle()
+    const editor = wrapper.findComponent(MarkdownEditor).vm as unknown as {
+      getEditor: () => EditorView
+    }
+    editor.getEditor().dispatch({ changes: { from: 0, insert: 'x' } })
+    expect(updates).toEqual([`x${CRLF}`])
   })
 
   it('keeps them in the markdown editor too', async () => {

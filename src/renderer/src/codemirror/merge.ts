@@ -209,7 +209,7 @@ function createUnifiedMerge(
     getOriginal: () => getOriginalDoc(view.state).toString(),
     setModified(content: string): void {
       modifiedSource = content
-      if (view.state.doc.toString() === content) return
+      if (docToFileText(view.state.doc, content) === content) return
       view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: content } })
     },
     setOriginal(content: string): void {
@@ -378,7 +378,7 @@ function createSplitMerge(options: CreateMergeEditorOptions, languageId: Languag
     setModified(content: string): void {
       modifiedSource = content
       const view = merge!.b
-      if (view.state.doc.toString() === content) return
+      if (docToFileText(view.state.doc, content) === content) return
       view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: content } })
     },
     setOriginal(content: string): void {

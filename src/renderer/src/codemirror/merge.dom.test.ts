@@ -42,6 +42,9 @@ describe('line endings', () => {
     expect(merge.getModified()).toBe('a\r\nc\r\n')
     merge.view.dispatch({ changes: { from: 0, insert: 'x' } })
     expect(changes).toEqual(['xa\r\nc\r\n'])
+    // The same text again is no change.
+    merge.setModified('xa\r\nc\r\n')
+    expect(changes).toHaveLength(1)
     merge.setModified('a\nd\n')
     expect(merge.getModified()).toBe('a\nd\n')
   })
