@@ -58,6 +58,8 @@ export interface AcpToolCall {
   /** Set on MCP calls by the dialect: the server, and the tool when the title doesn't name it. */
   serverName?: string
   mcpTool?: string
+  /** `serverName` was read from display text: it may label the row, never approve the call. */
+  serverGuessed?: boolean
   /** Raw tool name reported by the agent (e.g. `grep_search`, `mcp_kleron_kleron_wiki_read`). */
   rawName?: string
   /** Canonical tool name mapped by the dialect (e.g. `Grep`, `Glob`, `LS`, `Agent`). */
@@ -104,6 +106,15 @@ export interface AcpEventState {
    * outlive them).
    */
   backgroundTasks: Map<string, { id: string; label: string; startedAt: number }>
+  /** Shapes of calls the agent didn't clearly name, each reported once per session. */
+  unclearShapes: Set<string>
+}
+
+/** One of Kleron's own tools, as its MCP server ran it. */
+export interface AcpOwnToolRun {
+  serverName: string
+  toolName: string
+  args: Record<string, unknown>
 }
 
 /** Fallback MCP tool result when an ACP agent omits output on a completed MCP call. */
@@ -128,6 +139,10 @@ export interface AcpEventContext {
     toolName: string,
     input: Record<string, unknown>
   ) => AcpMcpFallbackResult | null
+  /** The Kleron tool run that returned exactly `content`, for a call the agent didn't clearly name. */
+  matchOwnToolRun?: (content: string) => AcpOwnToolRun | null
+  /** A finished call the agent didn't clearly name: its message format may have changed. */
+  onUnclearCall?: (shape: string, matchedTool?: string) => void
 }
 
 export function createAcpEventState(): AcpEventState {
@@ -136,7 +151,8 @@ export function createAcpEventState(): AcpEventState {
     ignored: new Map(),
     turnsCompleted: 0,
     creditsUsed: 0,
-    backgroundTasks: new Map()
+    backgroundTasks: new Map(),
+    unclearShapes: new Set()
   }
 }
 
@@ -273,11 +289,37 @@ function toolEvents(update: ToolUpdate, state: AcpEventState, ctx: AcpEventConte
     call.announced = true
   }
   if (call.announced && !call.settled && terminal) {
+    if (nameFromOwnRun(call, state, ctx)) {
+      out.push({ ...toolUseEvent(call, ctx), replacesCall: true })
+    }
     out.push(toolResultEvent(call, ctx, state.backgroundTasks.get(call.callId)))
     call.settled = true
   }
   out.push(...backgroundTaskEvents(state, call, terminal))
   return out
+}
+
+/**
+ * Kleron's own server knows which tool ran, whatever the agent's message looks like. A call that
+ * carries a command or a known built-in name keeps it, so a shell call can't pass for a Kleron one.
+ */
+function nameFromOwnRun(call: AcpToolCall, state: AcpEventState, ctx: AcpEventContext): boolean {
+  if (!ctx.matchOwnToolRun || call.canonicalName) return false
+  if (call.serverName && !call.serverGuessed) return false
+  const input = record(call.rawInput)
+  const run =
+    'CommandLine' in input || 'command' in input ? null : ctx.matchOwnToolRun(finalText(call, ctx))
+  const shape = `${call.rawName ?? 'unnamed'}/${call.kind ?? 'no kind'}(${Object.keys(input).sort().join(',')})`
+  if (!state.unclearShapes.has(shape)) {
+    state.unclearShapes.add(shape)
+    ctx.onUnclearCall?.(shape, run?.toolName)
+  }
+  if (!run) return false
+  call.serverName = run.serverName
+  call.mcpTool = run.toolName
+  call.serverGuessed = false
+  call.rawInput = run.args
+  return true
 }
 
 function backgroundTaskPayload(
@@ -529,8 +571,7 @@ function toolResultEvent(
 ): AcpEvent {
   const output = record(call.rawOutput)
   const code = output.exitCode ?? output.exit_code
-  const raw = resultText(call, output)
-  const cleaned = raw ? (ctx.dialect.resultText?.(raw, call) ?? raw) : raw
+  const cleaned = finalText(call, ctx)
   let exitCode: number | undefined = typeof code === 'number' ? code : undefined
   if (exitCode === undefined && cleaned) {
     const m =
@@ -574,6 +615,11 @@ function toolResultEvent(
     ...(sourceSummary && { sourceSummary }),
     ...(durationMs !== undefined && { durationMs })
   }
+}
+
+function finalText(call: AcpToolCall, ctx: AcpEventContext): string {
+  const raw = resultText(call, record(call.rawOutput))
+  return raw ? (ctx.dialect.resultText?.(raw, call) ?? raw) : raw
 }
 
 /** Shell output first (its content is only a terminal reference), then text content, then rawOutput. */

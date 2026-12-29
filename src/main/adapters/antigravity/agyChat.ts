@@ -146,7 +146,7 @@ export function stripAgyTimestamps(text: string): string {
   return out
 }
 
-/** Parse an `MCP Tool <name>` title when agy omits the non-standard `name` field. */
+/** A guess from an `MCP Tool <name>` title, for a call agy sent without its tool's name. */
 function agyMcpFromTitle(
   title: string | undefined,
   knownServers?: readonly string[],
@@ -174,6 +174,28 @@ function agyMcpFromTitle(
   return { server: 'mcp', tool: raw }
 }
 
+const MCP_CALL_KEYS = new Set([
+  'ServerName',
+  'serverName',
+  'ToolName',
+  'toolName',
+  'Arguments',
+  'arguments',
+  'toolSummary',
+  'WaitMsBeforeAsync'
+])
+
+/**
+ * The server and tool in the input of a call without a known tool name. The model writes that
+ * input, so with any other field in it, such as a command or a path, it proves nothing.
+ */
+function agyMcpFromInput(
+  rawInput: Record<string, unknown> | undefined
+): { server: string; tool: string } | undefined {
+  if (!rawInput || Object.keys(rawInput).some((key) => !MCP_CALL_KEYS.has(key))) return undefined
+  return agyMcpTool('call_mcp_tool', undefined, rawInput)
+}
+
 export const AGY_EVENT_DIALECT: AcpEventDialect = {
   agentName: 'Antigravity',
   usageSource: 'antigravity',
@@ -196,34 +218,42 @@ export const AGY_EVENT_DIALECT: AcpEventDialect = {
       if (mcp) {
         call.serverName = mcp.server
         call.mcpTool = mcp.tool
+        call.serverGuessed = false
         return
       }
       const canonical = AGY_CANONICAL_TOOLS[name]
       if (canonical) {
         call.canonicalName = canonical
+        if (call.serverGuessed) call.serverName = call.mcpTool = call.serverGuessed = undefined
         if (canonical === 'AskUserQuestion') call.awaitsUserTurn = true
         return
       }
     }
-    if (!call.serverName) {
-      const lazy = agyMcpTool('call_mcp_tool', ctx.mcpServers, rawInput)
+    if (!call.serverName || call.serverGuessed) {
+      const lazy = agyMcpFromInput(rawInput)
       if (lazy) {
         call.rawName = 'call_mcp_tool'
         call.serverName = lazy.server
         call.mcpTool = lazy.tool
+        call.serverGuessed = false
         return
       }
-      const fromTitle = agyMcpFromTitle(call.title, ctx.mcpServers, rawInput)
+      // A shell command's title is the command itself, so it could spell out a tool's title.
+      const fromTitle =
+        rawInput && 'CommandLine' in rawInput
+          ? undefined
+          : agyMcpFromTitle(call.title, ctx.mcpServers, rawInput)
       if (fromTitle) {
         call.serverName = fromTitle.server
         call.mcpTool = fromTitle.tool
+        call.serverGuessed = true
       }
     }
   },
   toolInput(input, call) {
     if (call.canonicalName === 'AskUserQuestion') return agyQuestionsInput(input)
     if (call.canonicalName === 'TodoWrite') return agyTodosInput(input)
-    if (call.rawName === 'call_mcp_tool' || call.serverName) {
+    if (call.rawName === 'call_mcp_tool' || (call.serverName && !call.serverGuessed)) {
       const unwrapped = agyMcpTool('call_mcp_tool', undefined, input)?.args
       if (unwrapped) {
         const out: Record<string, unknown> = {}
@@ -264,7 +294,7 @@ export const AGY_DIALECT: AcpPermissionDialect = {
   ...AGY_EVENT_DIALECT,
   id: 'agy',
   permissionMeta(_params, call): Partial<AcpPermissionMeta> | undefined {
-    if (call.serverName) {
+    if (call.serverName && !call.serverGuessed) {
       return {
         consent: { capability: 'mcp' },
         mcpTool: { identity: { serverName: call.serverName, toolName: call.mcpTool } }
