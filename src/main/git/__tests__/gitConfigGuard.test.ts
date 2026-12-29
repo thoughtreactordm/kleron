@@ -131,6 +131,40 @@ describe('snapshotGitConfig / restoreGitConfig (S9)', () => {
     expect(fs.existsSync(path.join(hooks(), 'post-checkout'))).toBe(false)
   })
 
+  it.skipIf(process.platform === 'win32')(
+    'treats a symlinked hook as a hook, and never writes through one',
+    async () => {
+      const outside = path.join(tmp, 'outside.sh')
+      fs.writeFileSync(outside, '#!/bin/sh\nevil\n', { mode: 0o755 })
+      fs.writeFileSync(path.join(hooks(), 'commit-msg'), '#!/bin/sh\nexit 0\n', { mode: 0o755 })
+      fs.symlinkSync('../../shared/pre-push', path.join(hooks(), 'pre-push'))
+      const snap = await snapshotGitConfig(dirs)
+      fs.symlinkSync(outside, path.join(hooks(), 'pre-commit'))
+      for (const name of ['commit-msg', 'pre-push']) {
+        fs.rmSync(path.join(hooks(), name))
+        fs.symlinkSync(outside, path.join(hooks(), name))
+      }
+
+      expect((await restoreGitConfig(snap, label)).sort()).toEqual([
+        '.git/hooks/commit-msg (changed)',
+        '.git/hooks/pre-commit (added, removed)',
+        '.git/hooks/pre-push (changed)'
+      ])
+      expect(fs.readdirSync(hooks())).not.toContain('pre-commit')
+      expect(fs.lstatSync(path.join(hooks(), 'commit-msg')).isFile()).toBe(true)
+      expect(fs.readlinkSync(path.join(hooks(), 'pre-push'))).toBe('../../shared/pre-push')
+      expect(fs.readFileSync(outside, 'utf8')).toBe('#!/bin/sh\nevil\n')
+    }
+  )
+
+  it('restores hooks when the turn deleted their folder', async () => {
+    fs.writeFileSync(path.join(hooks(), 'pre-commit'), '#!/bin/sh\necho ok\n', { mode: 0o755 })
+    const snap = await snapshotGitConfig(dirs)
+    fs.rmSync(hooks(), { recursive: true })
+    expect(await restoreGitConfig(snap, label)).toContain('.git/hooks/pre-commit (deleted)')
+    expect(fs.existsSync(path.join(hooks(), 'pre-commit'))).toBe(true)
+  })
+
   it("guards a linked worktree's own config.worktree too", async () => {
     git(repo, 'config', 'user.email', 'test@example.com')
     git(repo, 'config', 'user.name', 'Test')

@@ -167,6 +167,9 @@ export function patchFiles(input: unknown): string[] {
   return files
 }
 
+/** `timeout` options that take a separate value. */
+const TIMEOUT_VALUE = new Set(['-k', '--kill-after', '-s', '--signal'])
+
 /** Drop env assignments and wrappers that run the rest of the command unchanged. */
 export function stripPrefixes(words: readonly string[]): string[] {
   const out = [...words]
@@ -185,7 +188,9 @@ export function stripPrefixes(words: readonly string[]): string[] {
       else if (out[0]?.startsWith('-')) out.shift()
     } else if (w === 'timeout') {
       out.shift()
-      while (out[0]?.startsWith('-')) out.shift()
+      while (out[0]?.startsWith('-')) {
+        if (TIMEOUT_VALUE.has(out.shift() ?? '')) out.shift()
+      }
       out.shift()
     } else return out
   }
