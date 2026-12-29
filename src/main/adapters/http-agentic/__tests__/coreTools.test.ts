@@ -205,6 +205,13 @@ describe('core tools', () => {
     expect(out).toMatch(/^\(showing first 100 matches\)\n/)
   })
 
+  it('grep does not claim a cut when it found exactly the limit', async () => {
+    await fs.writeFile(join(dir, 'a.txt'), Array.from({ length: 100 }, () => 'needle').join('\n'))
+    await fs.writeFile(join(dir, 'b.txt'), 'nothing here')
+    const out = await tool('grep').execute({ pattern: 'needle' }, ctx(dir))
+    expect(out.split('\n')).toHaveLength(100)
+  })
+
   it('grep says when it stopped at the file limit', async () => {
     for (let i = 0; i <= 5_000; i++) writeFileSync(join(dir, `${i}.txt`), 'x')
     const out = await tool('grep').execute({ pattern: 'needle' }, ctx(dir))

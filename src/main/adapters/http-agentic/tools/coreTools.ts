@@ -286,10 +286,6 @@ const grep: CoreTool = {
 
     const searchFile = async (abs: string): Promise<void> => {
       if (nameFilter && !nameFilter.test(abs.slice(abs.lastIndexOf(sep) + 1))) return
-      if (filesScanned >= GREP_MAX_FILES) {
-        truncated = true
-        return
-      }
       let stat: Awaited<ReturnType<typeof fs.stat>>
       try {
         stat = await fs.stat(abs)
@@ -298,6 +294,10 @@ const grep: CoreTool = {
         return
       }
       if (!stat.isFile() || stat.size > GREP_MAX_FILE_BYTES) return
+      if (filesScanned >= GREP_MAX_FILES) {
+        truncated = true
+        return
+      }
       filesScanned++
       let content: string
       try {
@@ -314,19 +314,16 @@ const grep: CoreTool = {
       const rel = shown.replace(/\\/g, '/')
       const lines = content.split('\n')
       for (let i = 0; i < lines.length; i++) {
+        if (!re.test(lines[i])) continue
         if (matches.length >= GREP_MAX_MATCHES) {
           truncated = true
           return
         }
-        if (re.test(lines[i])) matches.push(`${rel}:${i + 1}: ${lines[i].trim().slice(0, 300)}`)
+        matches.push(`${rel}:${i + 1}: ${lines[i].trim().slice(0, 300)}`)
       }
     }
 
     const walk = async (dir: string): Promise<void> => {
-      if (matches.length >= GREP_MAX_MATCHES || filesScanned >= GREP_MAX_FILES) {
-        truncated = true
-        return
-      }
       let entries: import('fs').Dirent[]
       try {
         entries = await fs.readdir(dir, { withFileTypes: true })
@@ -335,10 +332,7 @@ const grep: CoreTool = {
         return
       }
       for (const entry of entries) {
-        if (matches.length >= GREP_MAX_MATCHES) {
-          truncated = true
-          return
-        }
+        if (truncated) return
         const abs = join(dir, entry.name)
         if (entry.isDirectory()) {
           if (GREP_SKIP_DIRS.has(entry.name) || entry.name.startsWith('.git')) continue
@@ -425,7 +419,10 @@ const bash: CoreTool = {
       }
       child.stdout?.on('data', collect)
       child.stderr?.on('data', collect)
+      let settled = false
       child.on('error', (err: NodeJS.ErrnoException) => {
+        if (settled) return
+        settled = true
         clearTimeout(timer)
         if (err.code === 'ABORT_ERR') kill()
         // Surface the abort or spawn failure as a result, not a thrown rejection,
@@ -434,7 +431,6 @@ const bash: CoreTool = {
         const body = truncate(output, MAX_OUTPUT_BYTES, outputChars)
         resolvePromise(`${body}\n[command ${reason}]`.trim())
       })
-      let settled = false
       const settle = (code: number | null, sig: NodeJS.Signals | null): void => {
         if (settled) return
         settled = true
@@ -473,7 +469,7 @@ const bash: CoreTool = {
       child.once('exit', (code, sig) => {
         clearTimeout(timer)
         child.once('close', () => settle(code, sig))
-        setTimeout(() => settle(code, sig), BASH_CLOSE_AFTER_EXIT_MS)
+        setTimeout(() => settle(code, sig), BASH_CLOSE_AFTER_EXIT_MS).unref()
       })
     })
   }
