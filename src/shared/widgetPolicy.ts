@@ -499,7 +499,7 @@ export function widgetPermissionRiskTier(grant: WidgetPermissionGrant): WidgetRi
   return 'read-ui'
 }
 
-/** Encode a companion backend's grant string so entry/runtime/mcp changes trigger re-approval. */
+/** Encode a companion backend's grant string so entry/runtime/env/mcp changes trigger re-approval. */
 export function formatBackendGrant(
   backend: WidgetBackendConfig | undefined
 ): WidgetPermissionGrant {
@@ -510,13 +510,15 @@ export function formatBackendGrant(
     mcpSuffix =
       typeof backend.mcp === 'object' && backend.mcp.entry ? `:mcp:${backend.mcp.entry}` : ':mcp'
   }
-  return `${BACKEND_PROCESS_PREFIX}${backend.entry}:${runtime}${mcpSuffix}`
+  const env = [...new Set(backend.env ?? [])].sort().join(',')
+  return `${BACKEND_PROCESS_PREFIX}${backend.entry}:${runtime}${env && `:env=${env}`}${mcpSuffix}`
 }
 
-/** Parse a `backend.process:<entry>:<runtime>[:mcp[:<mcpEntry>]]` grant. */
+/** Parse a `backend.process:<entry>:<runtime>[:env=<A,B>][:mcp[:<mcpEntry>]]` grant. */
 export function parseBackendGrant(grant: WidgetPermissionGrant): {
   entry: string
   runtime: string
+  env: string[]
   mcp: boolean
   mcpEntry?: string
 } | null {
@@ -524,10 +526,12 @@ export function parseBackendGrant(grant: WidgetPermissionGrant): {
   const rest = grant.slice(BACKEND_PROCESS_PREFIX.length)
   const parts = rest.split(':')
   if (parts.length < 2) return null
-  const [entry, runtime, mcpFlag, ...mcpEntryParts] = parts
+  const [entry, runtime] = parts
+  const env = parts[2]?.startsWith('env=') ? parts[2].slice('env='.length).split(',') : []
+  const [mcpFlag, ...mcpEntryParts] = parts.slice(env.length ? 3 : 2)
   const mcp = mcpFlag === 'mcp'
   const mcpEntry = mcp && mcpEntryParts.length > 0 ? mcpEntryParts.join(':') : undefined
-  return { entry, runtime, mcp, mcpEntry }
+  return { entry, runtime, env, mcp, mcpEntry }
 }
 
 /**
@@ -592,8 +596,9 @@ export function describeWidgetPermission(grant: WidgetPermissionGrant): {
     if (parsed) {
       const runtimeLabel = parsed.runtime === 'system-node' ? 'system Node' : 'built-in Node'
       const mcpText = parsed.mcp ? ', with MCP tools' : ''
+      const envText = parsed.env.length ? `, reads ${parsed.env.join(', ')}` : ''
       return {
-        label: `Runs local process ${parsed.entry} (${runtimeLabel}${mcpText})`,
+        label: `Runs local process ${parsed.entry} (${runtimeLabel}${mcpText}${envText})`,
         icon: 'i-tabler-terminal-2'
       }
     }

@@ -21,6 +21,16 @@ export interface ShellParse {
 
 const SUBSTITUTION = '$(…)'
 
+/** Every `)` in `text` closes a `(` before it. */
+function isBalanced(text: string): boolean {
+  let depth = 0
+  for (const c of text) {
+    if (c === '(') depth++
+    else if (c === ')' && --depth < 0) return false
+  }
+  return depth === 0
+}
+
 type Pending = 'redirect' | 'skip' | 'heredoc' | null
 
 class Lexer {
@@ -33,7 +43,8 @@ class Lexer {
   private words: string[] = []
   private redirects: string[] = []
   private pending: Pending = null
-  private heredocs: string[] = []
+  private heredocs: { delim: string; quoted: boolean }[] = []
+  private heredocStart = 0
   private segStart = 0
 
   constructor(
@@ -133,7 +144,9 @@ class Lexer {
     if (pending === 'redirect') {
       if (word !== '/dev/null') this.redirects.push(word)
     } else if (pending === 'heredoc') {
-      this.heredocs.push(word)
+      // Any quoting in the delimiter makes the body plain text.
+      const quoted = /['"\\]/.test(this.src.slice(this.heredocStart, this.i))
+      this.heredocs.push({ delim: word, quoted })
     } else if (pending !== 'skip') {
       this.words.push(word)
     }
@@ -206,24 +219,39 @@ class Lexer {
 
   /** At `$(`: lex a command substitution. Returns the text the word keeps. */
   private readDollarParen(): string {
-    // `$((` is arithmetic, which runs no command.
-    if (this.src[this.i + 2] === '(') {
-      const end = this.src.indexOf('))', this.i + 3)
-      if (end < 0) {
-        this.fail('unterminated arithmetic expansion')
-        return ''
-      }
-      const text = this.src.slice(this.i, end + 2)
-      this.i = end + 2
-      return text
-    }
+    const start = this.i
     this.i++
+    if (this.src[start + 2] === '(') {
+      const end = this.closingParen()
+      const body = this.src.slice(start + 3, end - 1)
+      // `$(( … ))` is arithmetic: only what is substituted into it runs. Without a matching `))`
+      // it is a command substitution that opens with a subshell.
+      if (end >= 0 && this.src[end - 1] === ')' && isBalanced(body)) {
+        this.readSubstitutions(body)
+        this.i = end + 1
+        return this.src.slice(start, end + 1)
+      }
+    }
     this.readParenBody()
     return SUBSTITUTION
   }
 
-  /** At `(`: lex up to the matching `)` as nested commands. */
-  private readParenBody(): void {
+  /** Lex the commands substituted into `text`, which is otherwise data. */
+  private readSubstitutions(text: string): void {
+    const inner = new Lexer(text, this.depth)
+    while (inner.i < text.length && !inner.opaque) {
+      const c = text[inner.i]
+      if (c === '\\') inner.i += 2
+      else if (c === '`') inner.readBackticks()
+      else if (c === '$' && text[inner.i + 1] === '(') inner.readDollarParen()
+      else inner.i++
+    }
+    if (inner.opaque) return this.fail(inner.opaque)
+    this.segments.push(...inner.segments)
+  }
+
+  /** At `(`: the index of the matching `)`, or -1. */
+  private closingParen(): number {
     const s = this.src
     let depth = 0
     let j = this.i
@@ -236,11 +264,17 @@ class Lexer {
       } else if (c === '\\') j++
       else if (c === "'" || c === '"' || c === '`') quote = c
       else if (c === '(') depth++
-      else if (c === ')' && --depth === 0) break
+      else if (c === ')' && --depth === 0) return j
     }
-    if (j >= s.length) return this.fail('unterminated substitution')
-    this.nested(s.slice(this.i + 1, j))
-    this.i = j + 1
+    return -1
+  }
+
+  /** At `(`: lex up to the matching `)` as nested commands. */
+  private readParenBody(): void {
+    const end = this.closingParen()
+    if (end < 0) return this.fail('unterminated substitution')
+    this.nested(this.src.slice(this.i + 1, end))
+    this.i = end + 1
   }
 
   private nested(body: string): void {
@@ -282,6 +316,7 @@ class Lexer {
       this.pending = 'skip'
     } else if (s.startsWith('<<', this.i)) {
       this.i += s[this.i + 2] === '-' ? 3 : 2
+      this.heredocStart = this.i
       this.pending = 'heredoc'
     } else {
       this.i += s[this.i + 1] === '&' ? 2 : 1
@@ -292,14 +327,18 @@ class Lexer {
   /** After a newline: step over the bodies of heredocs opened on that line. */
   private skipHeredocBodies(): void {
     const s = this.src
-    for (const delim of this.heredocs) {
+    for (const { delim, quoted } of this.heredocs) {
+      const body = this.i
       for (;;) {
         if (this.i >= s.length) return this.fail(`heredoc '${delim}' is never closed`)
         let end = s.indexOf('\n', this.i)
         if (end < 0) end = s.length
         const line = s.slice(this.i, end)
+        const at = this.i
         this.i = end + 1
-        if (line.replace(/^\t+/, '') === delim) break
+        if (line.replace(/^\t+/, '') !== delim) continue
+        if (!quoted) this.readSubstitutions(s.slice(body, at))
+        break
       }
     }
     this.heredocs = []

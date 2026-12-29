@@ -463,6 +463,25 @@ describe('the write guard', () => {
     expect(readFileSync(file, 'utf8')).toBe('original')
   })
 
+  it('reverts every write a read-only job makes, and names each', async () => {
+    const files = ['one.txt', 'two.txt'].map((name) => join(cwd, name))
+    for (const file of files) writeFileSync(file, 'delegate text')
+    const res = await run({
+      turn: [
+        ...files.flatMap((file) => [
+          edit(file, 'in_progress'),
+          edit(file, 'completed', { oldText: 'original', newText: 'delegate text' })
+        ]),
+        cancelled
+      ],
+      stopReason: 'cancelled'
+    })
+    for (const file of files) {
+      expect(readFileSync(file, 'utf8')).toBe('original')
+      expect(res.error).toContain(file)
+    }
+  })
+
   it('lets a writable job write inside the project and reports the file', async () => {
     const file = join(cwd, 'out.txt')
     const res = await run(

@@ -48,7 +48,9 @@ interface ConfigFileSnapshot {
 
 interface HookFile {
   mode: number
+  /** The script, or a symlink's target. */
   content: Buffer
+  symlink: boolean
 }
 
 export interface GitConfigSnapshot {
@@ -117,7 +119,12 @@ async function readHooks(dir: string): Promise<Map<string, HookFile>> {
   for (const name of names) {
     const file = path.join(dir, name)
     const stat = await fs.lstat(file)
-    if (stat.isFile()) hooks.set(name, { mode: stat.mode, content: await fs.readFile(file) })
+    if (stat.isSymbolicLink()) {
+      const content = Buffer.from(await fs.readlink(file))
+      hooks.set(name, { mode: stat.mode, content, symlink: true })
+    } else if (stat.isFile()) {
+      hooks.set(name, { mode: stat.mode, content: await fs.readFile(file), symlink: false })
+    }
   }
   return hooks
 }
@@ -173,8 +180,15 @@ export async function restoreGitConfig(
     const cur = now.get(name)
     if (cur && cur.mode === hook.mode && cur.content.equals(hook.content)) continue
     const file = path.join(snap.hooksDir, name)
-    await fs.writeFile(file, hook.content)
-    await fs.chmod(file, hook.mode & 0o7777)
+    await fs.mkdir(snap.hooksDir, { recursive: true })
+    // Removed first: writing through a planted symlink would change the file it points to.
+    await fs.rm(file, { recursive: true, force: true })
+    if (hook.symlink) {
+      await fs.symlink(hook.content.toString(), file)
+    } else {
+      await fs.writeFile(file, hook.content)
+      await fs.chmod(file, hook.mode & 0o7777)
+    }
     restored.push(`${fmt(file)} (${cur ? 'changed' : 'deleted'})`)
   }
   for (const name of now.keys()) {

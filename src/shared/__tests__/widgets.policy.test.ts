@@ -8,6 +8,7 @@ import {
   checkWidgetApproval,
   describeWidgetPermission,
   diffWidgetPermissions,
+  parseBackendGrant,
   deriveModelGrants,
   widgetPermissionList,
   widgetPermissionRiskTier
@@ -269,6 +270,22 @@ describe('v3 grants, approval escalation & risk tiers (WS55-1)', () => {
         { entry: 'server.js', mcp: { entry: 'mcp.js' } }
       )
     ).toEqual(['backend.process:server.js:node:mcp:mcp.js'])
+
+    // Variables are part of the approval, so naming a new one asks again. Order doesn't matter.
+    const withEnv = (env: string[]): string[] =>
+      widgetPermissionList(
+        { 'backend.process': true, contextCards: false },
+        { entry: 'server.js', env, mcp: true }
+      )
+    expect(withEnv(['B_KEY', 'A_KEY'])).toEqual([
+      'backend.process:server.js:node:env=A_KEY,B_KEY:mcp'
+    ])
+    expect(withEnv([])).toEqual(['backend.process:server.js:node:mcp'])
+    expect(parseBackendGrant(withEnv(['A_KEY'])[0])).toMatchObject({
+      entry: 'server.js',
+      env: ['A_KEY'],
+      mcp: true
+    })
   })
 
   it('triggers re-approval on delegate maxTier escalation or backend entry/runtime/mcp changes', () => {
