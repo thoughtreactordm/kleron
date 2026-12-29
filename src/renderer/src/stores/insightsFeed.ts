@@ -436,11 +436,6 @@ export const useInsightsFeedStore = defineStore('insightsFeed', () => {
     evictOverflow()
   }
 
-  function clearAll(): void {
-    events.value = []
-    selectedEventId.value = null
-  }
-
   /** Storage is left alone: its entries are the site's own data, and its tab confirms a clear. */
   function clearActiveTab(): void {
     const tab = activeTab.value
@@ -516,7 +511,6 @@ export const useInsightsFeedStore = defineStore('insightsFeed', () => {
     setSearchQuery,
     select,
     setRetentionCap,
-    clearAll,
     clearActiveTab,
     dropSpace
   }

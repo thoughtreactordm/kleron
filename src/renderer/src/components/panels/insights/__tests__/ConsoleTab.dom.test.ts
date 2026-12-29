@@ -67,4 +67,25 @@ describe('ConsoleTab feed', () => {
     await log(5)
     expect(feedEl().scrollTop).toBe(0)
   })
+
+  it('Clear leaves the network tab alone', async () => {
+    feed.applyBatch([
+      {
+        kind: 'event',
+        event: {
+          id: 'net',
+          timestamp: 1,
+          category: 'network',
+          severity: 'info',
+          sessionId: 's1',
+          summary: 'net',
+          detail: { category: 'network' }
+        } as unknown as InsightEvent
+      }
+    ])
+    await settle()
+    document.querySelector<HTMLButtonElement>('[aria-label="Clear console"]')!.click()
+    await settle()
+    expect(feed.events.map((e) => e.id)).toEqual(['net'])
+  })
 })
