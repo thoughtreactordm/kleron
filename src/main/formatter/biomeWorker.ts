@@ -5,6 +5,8 @@ import fs from 'fs'
 import path from 'path'
 import { createRequire } from 'module'
 import { stripJsonComments } from '../services/SettingsService'
+import { recordDiagnostic } from '../diagnostics/record'
+import { serializeError } from '@shared/diagnostics'
 
 const nodeRequire = createRequire(__filename)
 
@@ -149,11 +151,23 @@ const biomeExtMap: Record<string, string> = {
 
 const BIOME_CONFIG_NAMES = ['biome.json', 'biome.jsonc']
 
+function modifiedAt(filePath: string): number | undefined {
+  try {
+    return fs.statSync(filePath).mtimeMs
+  } catch {
+    // no such file, or one readBiomeConfig reports as unreadable
+    return undefined
+  }
+}
+
 function initKey(projectPath: string): string {
-  const mtimes = BIOME_CONFIG_NAMES.map(
-    (name) => fs.statSync(path.join(projectPath, name), { throwIfNoEntry: false })?.mtimeMs
-  )
+  const mtimes = BIOME_CONFIG_NAMES.map((name) => modifiedAt(path.join(projectPath, name)))
   return JSON.stringify([projectPath, ...mtimes])
+}
+
+/** Biome allows a comma before a closing bracket; a comma inside a string stays. */
+function stripTrailingCommas(json: string): string {
+  return json.replace(/"(?:\\.|[^"\\])*"|,(?=\s*[}\]])/g, (match) => (match === ',' ? '' : match))
 }
 
 /** False again once the project changes or its config file is edited. */
@@ -166,10 +180,17 @@ export function readBiomeConfig(projectPath: string): Record<string, unknown> | 
   for (const name of BIOME_CONFIG_NAMES) {
     const configPath = path.join(projectPath, name)
     try {
-      return JSON.parse(stripJsonComments(fs.readFileSync(configPath, 'utf-8')))
+      return JSON.parse(
+        stripTrailingCommas(stripJsonComments(fs.readFileSync(configPath, 'utf-8')))
+      )
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
-        console.warn(`[biome-worker] could not read ${configPath}:`, err)
+        recordDiagnostic({
+          level: 'warn',
+          tag: 'formatter:config',
+          msg: 'could not read the Biome config',
+          data: { configPath, error: serializeError(err) }
+        })
       }
     }
   }
@@ -189,7 +210,12 @@ export async function initBiome(
     biomeInitializedKey = key
   }
   if (initResult.ok && initResult.error) {
-    console.warn('[biome-worker] project config rejected, using defaults:', initResult.error)
+    recordDiagnostic({
+      level: 'warn',
+      tag: 'formatter:config',
+      msg: 'Biome rejected the project config; using defaults',
+      data: { projectPath, error: initResult.error }
+    })
   }
   return initResult
 }

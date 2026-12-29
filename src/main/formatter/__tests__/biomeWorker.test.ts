@@ -2,6 +2,7 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { readBiomeConfig } from '../biomeWorker'
 import { registerFormatterHandlers } from '../formatterHandlers'
 
 // Drives the real worker and the real Biome WASM build through the IPC handler.
@@ -68,6 +69,26 @@ describe('Biome project config', () => {
       expect(await format()).toMatchObject(indentedWith('  '))
     } finally {
       project = first
+    }
+  })
+
+  it('accepts trailing commas, and keeps a comma inside a string', async () => {
+    fs.writeFileSync(
+      path.join(project, 'biome.jsonc'),
+      '{ "$schema": "a,}", "files": { "includes": ["**", ], }, "formatter": { "indentStyle": "tab", }, }'
+    )
+    expect(readBiomeConfig(project)).toMatchObject({ $schema: 'a,}' })
+    expect(await format()).toMatchObject(indentedWith('\t'))
+  })
+
+  it('uses the defaults when the config cannot be checked', async () => {
+    vi.spyOn(fs, 'statSync').mockImplementation(() => {
+      throw Object.assign(new Error('denied'), { code: 'EACCES' })
+    })
+    try {
+      expect(await format()).toMatchObject(indentedWith('  '))
+    } finally {
+      vi.restoreAllMocks()
     }
   })
 })
