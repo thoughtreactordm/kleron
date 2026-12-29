@@ -43,6 +43,7 @@ export default defineConfig(async () => {
             // Workspace package tests run only here.
             include: [
               'src/**/*.{test,spec}.ts',
+              'scripts/__tests__/*.test.ts',
               'packages/widget-testing/test/**/*.test.ts',
               'packages/vite-plugin-source-map/test/**/*.test.ts',
               'docs/widgets/examples/*/test/**/*.test.ts'
