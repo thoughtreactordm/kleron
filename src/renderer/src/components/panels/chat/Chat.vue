@@ -1892,6 +1892,18 @@ async function composeQueued(typedText: string): Promise<QueuedChatMessage> {
   }
 }
 
+/** A card's or button's reply. The pins stay with the draft they were added to. */
+function replyMessage(text: string): QueuedChatMessage {
+  promptHistory.addEntry(text)
+  return {
+    id: crypto.randomUUID(),
+    agentPrompt: text,
+    text,
+    displayContent: resolveDisplayContent(text) ?? text,
+    queuedAt: new Date().toISOString()
+  }
+}
+
 /** Retry the last turn from a message's Retry or the error toast's, reporting a failed retry. */
 function retryReported(): void {
   retryLastMessage().catch((retryErr) => notifyError({ title: 'Retry failed', error: retryErr }))
@@ -1926,7 +1938,7 @@ async function onSubmit(reply?: string): Promise<void> {
 
   if (text === '/clear') {
     void clearChatThread()
-    input.value = ''
+    if (!reply) input.value = ''
     return
   }
 
@@ -1934,7 +1946,7 @@ async function onSubmit(reply?: string): Promise<void> {
   // has no session to compact.
   const compact = /^\/compact(?:\s+([\s\S]*))?$/.exec(text)
   if (compact && effectiveConvId.value) {
-    input.value = ''
+    if (!reply) input.value = ''
     compactConversation(effectiveConvId.value, compact[1]).catch((err) =>
       notifyError({ title: "Couldn't compact context", error: err })
     )
@@ -1943,7 +1955,7 @@ async function onSubmit(reply?: string): Promise<void> {
 
   // `/model` opens Kleron's model picker so the composer and CLI never disagree.
   if (/^\/model(?:\s+[\s\S]*)?$/.test(text)) {
-    input.value = ''
+    if (!reply) input.value = ''
     chatStore.requestAgentPicker(composerKey.value)
     return
   }
@@ -1951,7 +1963,7 @@ async function onSubmit(reply?: string): Promise<void> {
   // `/effort [level]` sets or cycles the composer's reasoning effort.
   const effortMatch = /^\/effort(?:\s+([\s\S]*))?$/.exec(text)
   if (effortMatch) {
-    input.value = ''
+    if (!reply) input.value = ''
     const options = composerEffortOptions.value
     if (options.length === 0) {
       notifyError({
@@ -2004,7 +2016,7 @@ async function onSubmit(reply?: string): Promise<void> {
       })
       return
     }
-    input.value = ''
+    if (!reply) input.value = ''
     void chatStore.renameConversation(effectiveConvId.value, title)
     return
   }
@@ -2013,7 +2025,7 @@ async function onSubmit(reply?: string): Promise<void> {
   composing = true
   let queued: QueuedChatMessage
   try {
-    queued = await composeQueued(text)
+    queued = reply ? replyMessage(text) : await composeQueued(text)
     if (!reply) input.value = ''
   } catch (err) {
     if (reply) addToDraft(reply)

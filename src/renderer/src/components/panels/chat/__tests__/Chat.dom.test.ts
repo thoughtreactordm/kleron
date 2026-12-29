@@ -5,6 +5,7 @@ import Chat from '@renderer/components/panels/chat/Chat.vue'
 import ChatPermissionPrompt from '@renderer/components/chat/ChatPermissionPrompt.vue'
 import ChatQueueBar from '@renderer/components/chat/ChatQueueBar.vue'
 import { useChatStore } from '@renderer/stores/chat'
+import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { mountInApp, press, settle, stubWindowApi } from '@renderer/__tests__/mount'
 
 // Whether this chat's agent can compact on request: reactive, so the
@@ -145,6 +146,38 @@ describe('Chat', () => {
 
     const sent = chat.getMessagesFor(CONV).filter((m) => m.role === 'user')
     expect(sent.map((m) => m.content)).toEqual(['Answers to your questions'])
+    expect(composer.value).toBe('half a mess')
+  })
+
+  it('leaves the pinned cards with the draft when a card is answered', async () => {
+    const composer = await mountChat()
+    await type(composer, 'half a mess')
+    const pins = useContextCardsStore()
+    pins.add(
+      {
+        id: 'p1',
+        type: 'pasted-text',
+        title: 'Pin',
+        summary: '',
+        content: 'pinned text',
+        source: { panelId: 'chat', metadata: {} },
+        pinned: true,
+        createdAt: 0
+      },
+      CONV
+    )
+
+    wrapper.findComponent(ChatPermissionPrompt).vm.$emit('resume', 'Answers to your questions')
+    await settle(5)
+
+    expect(pins.serialize(undefined, CONV)).toContain('pinned text')
+  })
+
+  it('keeps the draft when a button runs a local command', async () => {
+    const composer = await mountChat()
+    await type(composer, 'half a mess')
+    wrapper.findComponent(ChatPermissionPrompt).vm.$emit('resume', '/rename New name')
+    await settle(5)
     expect(composer.value).toBe('half a mess')
   })
 
