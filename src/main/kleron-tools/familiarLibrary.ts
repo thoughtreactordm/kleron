@@ -32,7 +32,7 @@ function callerOf(ctx: {
   conversationId?: string
 }): { caller: FamiliarLibraryCaller; backend: FamiliarLibraryBackend } | { error: string } {
   if (!backend) {
-    return { error: 'The squad is off, so your Familiar Library is unavailable right now.' }
+    return { error: 'Familiars are off, so your Familiar Library is unavailable right now.' }
   }
   const caller = backend.resolveCaller(ctx)
   if (!caller) {

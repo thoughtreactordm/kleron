@@ -65,7 +65,7 @@ const EXTRA_ENTRIES: SearchableEntry[] = [
     item: 'discord',
     label: 'Pairing',
     description:
-      'Press Pair, then run the command it shows in the channel the squad should use. Once paired, only you, in that channel, can answer: everyone and everywhere else is ignored.'
+      'Press Pair, then run the command it shows in the channel your Familiars should use. Once paired, only you, in that channel, can answer: everyone and everywhere else is ignored.'
   },
   // A Familiar's page: a match lists every Familiar.
   {
@@ -80,7 +80,7 @@ const EXTRA_ENTRIES: SearchableEntry[] = [
     section: 'squad',
     label: 'Model',
     description:
-      "Override the Squad default agent and reasoning effort for this Familiar's jobs and Hub thread."
+      "Override the Familiars default agent and reasoning effort for this Familiar's jobs and Hub thread."
   },
   {
     id: 'squad.familiar.domain',

@@ -3428,7 +3428,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Desktop: Familiar Notices',
     valueType: 'boolean',
     default: true,
-    description: "The squad's pings. Settings → Squad → Pings picks which events.",
+    description: "Your Familiars' pings. Settings → Familiars → Pings picks which events.",
     group: 'notifications',
     agentAccess: 'write-gated'
   },
@@ -3496,7 +3496,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     label: 'Phone: Familiar Notices',
     valueType: 'boolean',
     default: true,
-    description: "The squad's pings. Settings → Squad → Pings picks which events.",
+    description: "Your Familiars' pings. Settings → Familiars → Pings picks which events.",
     group: 'notifications',
     agentAccess: 'read'
   },
@@ -3601,7 +3601,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: false,
     description:
-      'Run the squad: Familiars that each own a domain and work its cards in their own worktrees.',
+      'Run Familiars: background agents that each own a domain and work its cards in their own worktrees.',
     group: 'squad',
     agentAccess: 'read'
   },
@@ -3624,7 +3624,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: 2,
     min: 1,
     step: 1,
-    description: 'The most jobs the squad works at once. Each Familiar works one job at a time.',
+    description: 'The most jobs Familiars work at once. Each Familiar works one job at a time.',
     group: 'squad',
     agentAccess: 'read'
   },
@@ -3635,7 +3635,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: 5,
     min: 0,
     step: 1,
-    description: 'What the squad may spend each week on API-billed brands. Resets on Monday.',
+    description: 'What your Familiars may spend each week on API-billed brands. Resets on Monday.',
     group: 'squad',
     agentAccess: 'read'
   },
@@ -3690,11 +3690,11 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'familiar.squad.queueWhilePaused',
-    label: 'Queue Squad jobs while paused',
+    label: 'Queue Familiar jobs while paused',
     valueType: 'boolean',
     default: false,
     description:
-      'Queue scheduled triggers and Agent To Do cards as parked jobs while the squad or a Familiar is paused.',
+      'Queue scheduled triggers and Agent To Do cards as parked jobs while Familiars or a specific Familiar is paused.',
     group: 'squad',
     agentAccess: 'write-gated'
   },
@@ -3714,7 +3714,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'string',
     default: 'claude-sonnet',
     description:
-      'Model Familiar Squad jobs and threads use when neither the card nor the Familiar overrides it.',
+      'Model Familiar jobs and threads use when neither the card nor the Familiar overrides it.',
     group: 'squad',
     agentAccess: 'write-gated'
   },
@@ -3724,7 +3724,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'string',
     default: 'medium',
     description:
-      'Reasoning effort Familiar Squad jobs and threads use when neither the card nor the Familiar overrides it.',
+      'Reasoning effort Familiar jobs and threads use when neither the card nor the Familiar overrides it.',
     group: 'squad',
     agentAccess: 'write-gated'
   },
@@ -3734,7 +3734,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: true,
     description:
-      'Use Smart Routing to choose a model sized to each Squad job when the card does not specify one.',
+      'Use Smart Routing to choose a model sized to each Familiar job when the card does not specify one.',
     group: 'squad',
     agentAccess: 'write-gated'
   },
@@ -3835,7 +3835,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: true,
     description:
-      "Let the chat app's buttons answer squad asks, posts and deletes included, with no second confirm.",
+      "Let the chat app's buttons answer Familiar asks, posts and deletes included, with no second confirm.",
     group: 'squad',
     agentAccess: 'read',
     item: 'discord'
@@ -3863,7 +3863,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     unit: 'days',
     uiControl: 'input',
     description:
-      'Days to keep finished delegate routes and squad jobs, asks and briefs. Pruned at startup; chats stay.',
+      'Days to keep finished delegate routes and Familiar jobs, asks and briefs. Pruned at startup; chats stay.',
     group: 'storage',
     agentAccess: 'read'
   }

@@ -3,6 +3,7 @@ import { reactive, ref } from 'vue'
 import type { VueWrapper } from '@vue/test-utils'
 import { mountInApp, settle, stubWindowApi } from '@renderer/__tests__/mount'
 import { useHubSideChat } from '@renderer/composables/useHubSideChat'
+import { useSquadStatusStore } from '@renderer/stores/squadStatus'
 import type {
   SquadFamiliarStatus,
   SquadRosterEntry,
@@ -378,5 +379,29 @@ describe('Familiars Left Strip consolidation (WS73-4)', () => {
     await wrapper.find('[data-sidechat-pause-toggle]').trigger('click')
     await settle(4)
     expect(squadPauseMock).toHaveBeenCalledWith({ familiar: 'orin', paused: true })
+  })
+
+  it('opens the Brief Ops Popover programmatically when squadStatus.requestOpenBrief() is called', async () => {
+    ;({ wrapper } = mountInApp(HubSpacesColumn, {
+      global: {
+        stubs: {
+          FamiliarAvatar: true,
+          UsageStrip: true,
+          SquadActivateModal: true
+        }
+      }
+    }))
+    await settle(4)
+
+    expect(document.body.querySelector('[data-familiars-ops-popover]')).toBeNull()
+
+    const squadStatus = useSquadStatusStore()
+    squadStatus.requestOpenBrief()
+    await settle(4)
+
+    const popover = document.body.querySelector('[data-familiars-ops-popover]')
+    expect(popover).not.toBeNull()
+    expect(popover!.textContent).toContain("Today's brief")
+    expect(squadStatus.briefOpenPending).toBe(false)
   })
 })

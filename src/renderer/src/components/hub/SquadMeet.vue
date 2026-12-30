@@ -75,7 +75,7 @@
       color="neutral"
       variant="subtle"
       icon="i-tabler-paw"
-      title="Your squad is empty"
+      title="No Familiars found"
       description="Every Familiar's domain file was removed. Restore the built-ins to meet them again."
       :actions="[
         {

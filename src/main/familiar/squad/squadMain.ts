@@ -700,46 +700,46 @@ export function installSquad(): void {
     'squad:assign',
     async (_e, input: { spaceId: string; cardIds: string[]; familiar: FamiliarId }) => {
       const routing = running?.routing
-      if (!routing) throw new Error('The squad is off: turn on Familiar first.')
+      if (!routing) throw new Error('Familiars are off: turn on Familiars first.')
       await routing.assign(input.spaceId, input.cardIds, input.familiar)
     }
   )
   handleIpc('squad:answer-route', async (_e, input: { askId: string; familiar: FamiliarId }) => {
     const routing = running?.routing
-    if (!routing) throw new Error('The squad is off: turn on Familiar first.')
+    if (!routing) throw new Error('Familiars are off: turn on Familiars first.')
     await routing.answer(input.askId, input.familiar)
   })
 
   handleIpc('squad:act-ask', (_e, input: { id: string; action: AskAction; draft?: string }) => {
     const host = running?.host
-    if (!host) throw new Error('The squad is off: turn on Familiar first.')
+    if (!host) throw new Error('Familiars are off: turn on Familiars first.')
     return host.actOnAsk(input.id, input.action, input.draft)
   })
   handleIpc('squad:act-asks', (_e, input: { ids: string[]; action: AskAction }) => {
     const host = running?.host
-    if (!host) throw new Error('The squad is off: turn on Familiar first.')
+    if (!host) throw new Error('Familiars are off: turn on Familiars first.')
     return host.actOnAsks(input.ids, input.action)
   })
   handleIpc('squad:retry-job', (_e, input: { jobId: string; hint: string }) => {
     const host = running?.host
-    if (!host) throw new Error('The squad is off: turn on Familiar first.')
+    if (!host) throw new Error('Familiars are off: turn on Familiars first.')
     host.retryJob(input.jobId, input.hint)
   })
   handleIpc('squad:stuck-to-todo', async (_e, input: { jobId: string }) => {
     const routing = running?.routing
-    if (!routing) throw new Error('The squad is off: turn on Familiar first.')
+    if (!routing) throw new Error('Familiars are off: turn on Familiars first.')
     await routing.moveStuckToTodo(input.jobId)
   })
 
   handleIpc('squad:job', (_e, jobId: string) => running?.host.job(jobId) ?? null)
   handleIpc('squad:stop-job', (_e, input: { jobId: string }) => {
     const host = running?.host
-    if (!host) throw new Error('The squad is off: turn on Familiar first.')
+    if (!host) throw new Error('Familiars are off: turn on Familiars first.')
     return host.stopJob(input.jobId)
   })
   handleIpc('squad:take-over', (_e, input: { jobId: string }) => {
     const host = running?.host
-    if (!host) throw new Error('The squad is off: turn on Familiar first.')
+    if (!host) throw new Error('Familiars are off: turn on Familiars first.')
     return host.takeOver(input.jobId)
   })
 
@@ -749,14 +749,14 @@ export function installSquad(): void {
   )
   handleIpc('squad:cancel-job', (_e, input: { jobId: string }) => {
     const host = running?.host
-    if (!host) throw new Error('The squad is off: turn on Familiar first.')
+    if (!host) throw new Error('Familiars are off: turn on Familiars first.')
     return host.cancelJob(input.jobId)
   })
   handleIpc(
     'squad:clear-parked',
     (_e, input?: { familiar?: FamiliarId; reasons?: JobParkedBy[] }) => {
       const host = running?.host
-      if (!host) throw new Error('The squad is off: turn on Familiar first.')
+      if (!host) throw new Error('Familiars are off: turn on Familiars first.')
       return host.clearParkedJobs(input)
     }
   )
@@ -767,17 +767,17 @@ export function installSquad(): void {
   handleIpc('squad:library-read', (_e, id: string) => (running ? running.library.read(id) : null))
   handleIpc('squad:library-pin', (_e, input: FamiliarLibraryPinInput) => {
     const library = running?.library
-    if (!library) throw new Error('The squad is off: turn on Familiar first.')
+    if (!library) throw new Error('Familiars are off: turn on Familiars first.')
     return library.pin(input.id, input.pinned)
   })
   handleIpc('squad:library-promote', (_e, input: FamiliarLibraryPromoteInput) => {
     const library = running?.library
-    if (!library) throw new Error('The squad is off: turn on Familiar first.')
+    if (!library) throw new Error('Familiars are off: turn on Familiars first.')
     return library.promoteToSpace(input)
   })
   handleIpc('squad:library-remove', (_e, input: FamiliarLibraryRemoveInput) => {
     const library = running?.library
-    if (!library) throw new Error('The squad is off: turn on Familiar first.')
+    if (!library) throw new Error('Familiars are off: turn on Familiars first.')
     return library.remove(input)
   })
 
@@ -793,7 +793,7 @@ export function installSquad(): void {
       'squad:dev-start-job',
       (_e, input: { familiar: string; space: string; cardId?: string; message?: string }) => {
         const host = running?.host
-        if (!host) throw new Error('The squad is off: turn on Familiar first.')
+        if (!host) throw new Error('Familiars are off: turn on Familiars first.')
         const resolved = resolveHubSpace(input.space, 'read')
         if ('error' in resolved) throw new Error(resolved.error)
         return host.startJob({
@@ -820,7 +820,7 @@ function installChatAppIpc(): void {
     const hub = running?.chatHub
     if (!hub) {
       throw new Error(
-        'Familiars are off. Activate Familiars in Settings → Squad to use the chat app.'
+        'Familiars are off. Activate Familiars in Settings → Familiars to use the chat app.'
       )
     }
     return hub

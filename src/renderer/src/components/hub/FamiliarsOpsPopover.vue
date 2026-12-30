@@ -213,7 +213,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { AGENT_BRAND_LABELS } from '@shared/agentBrands'
 import type { AgentBrand } from '@shared/adapters/types'
 import { HUB_JOB_SPACE } from '@shared/familiar/squad'
@@ -233,6 +233,19 @@ const threads = useSquadThreads()
 const strip = useSpacesStrip()
 
 const open = ref(false)
+
+watch(
+  () => squad.briefOpenPending,
+  (pending) => {
+    if (!pending) return
+    squad.consumeOpenBrief()
+    void nextTick(() => {
+      open.value = true
+    })
+  },
+  { immediate: true }
+)
+
 const summary = computed(() => squad.summary)
 const paused = computed(() => Boolean(summary.value?.paused))
 const parkedCount = computed(() => squad.parkedJobs.length)

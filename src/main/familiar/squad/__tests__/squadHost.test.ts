@@ -597,7 +597,7 @@ describe('park and resume', () => {
     expect(job(j.id)).toMatchObject({
       state: 'parked',
       parkedBy: 'pause',
-      waitReason: 'The squad is paused'
+      waitReason: 'Familiars are paused'
     })
     await h.host.pump()
     expect(h.dispatched).toHaveLength(1)
@@ -2227,7 +2227,7 @@ describe('Smart Model Routing & persisted job model metadata (WS52-4, SH5)', () 
     expect(store.getJob(squadJob.id)).toMatchObject({
       agentId: 'claude-sonnet',
       effort: 'medium',
-      routeReason: 'Squad default'
+      routeReason: 'Familiars default'
     })
   })
 
@@ -2285,7 +2285,7 @@ describe('Smart Model Routing & persisted job model metadata (WS52-4, SH5)', () 
         state: 'running',
         agentId: 'claude-sonnet',
         effort: 'medium',
-        routeReason: 'Squad default'
+        routeReason: 'Familiars default'
       })
     } finally {
       warn.mockRestore()

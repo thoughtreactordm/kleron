@@ -427,7 +427,7 @@ export const spaceDispatch = defineTool({
 export const missionDispatchFamiliar = defineTool({
   name: 'kleron_mission_dispatch_familiar',
   description:
-    'Hub Missions: dispatch a Familiar-targeted milestone to a Familiar in the squad, linking the ' +
+    'Hub Missions: dispatch a Familiar-targeted milestone to a Familiar, linking the ' +
     'resulting job and child chat back to the Mission milestone so completion, asks, and failures ' +
     'flow into Mission lifecycle callbacks.',
   inputSchema: {

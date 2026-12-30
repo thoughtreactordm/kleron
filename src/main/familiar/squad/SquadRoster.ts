@@ -136,7 +136,7 @@ export class SquadRoster {
       await fs.writeFile(this.fileFor(id), raw, { flag: 'wx' })
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code === 'EEXIST') {
-        throw new Error(`${id}.md is already in the squad`)
+        throw new Error(`${id}.md is already in your Familiars`)
       }
       throw err
     }
@@ -156,7 +156,7 @@ export class SquadRoster {
       await fs.writeFile(this.fileFor(id), file, { flag: 'wx' })
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code === 'EEXIST') {
-        throw new Error(`${id}.md is already in the squad`)
+        throw new Error(`${id}.md is already in your Familiars`)
       }
       throw err
     }
@@ -209,7 +209,7 @@ export class SquadRoster {
     try {
       raw = await fs.readFile(file, 'utf8')
     } catch (err) {
-      if (isMissing(err)) throw new Error(`${id}.md isn't in the squad`)
+      if (isMissing(err)) throw new Error(`${id}.md isn't in your Familiars`)
       throw err
     }
     const { head, body } = splitFamiliarFile(raw)
@@ -230,7 +230,7 @@ export class SquadRoster {
     try {
       raw = await fs.readFile(file, 'utf8')
     } catch (err) {
-      if (isMissing(err)) throw new Error(`${id}.md isn't in the squad`)
+      if (isMissing(err)) throw new Error(`${id}.md isn't in your Familiars`)
       throw err
     }
     return splitFamiliarFile(raw).body
@@ -262,7 +262,7 @@ export class SquadRoster {
     try {
       raw = await fs.readFile(file, 'utf8')
     } catch (err) {
-      if (isMissing(err)) throw new Error(`${id}.md isn't in the squad`)
+      if (isMissing(err)) throw new Error(`${id}.md isn't in your Familiars`)
       throw err
     }
     const next = edit(raw)

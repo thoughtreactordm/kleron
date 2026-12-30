@@ -619,12 +619,13 @@ const HELP_TOPICS: readonly HelpTopicSpec[] = [
   },
   {
     id: 'squad',
-    title: 'Familiars & Squad',
+    title: 'Familiars',
     summary:
       'Autonomous background domain agents, spend/concurrency caps, Hub threads, and Familiar Library.',
     aliases: ['familiars', 'familiar', 'background-agents'],
     keywords: [
       'familiar',
+      'familiars',
       'squad',
       'autonomous',
       'allowance',
@@ -638,7 +639,7 @@ const HELP_TOPICS: readonly HelpTopicSpec[] = [
       [
         '- **Familiars** (`familiar.enabled`, off by default, manual Settings toggle): Autonomous background agents that own specific domains and work within strict weekly spend allowances, concurrency limits, and hard-line safety rules.',
         '- **Hub Threads & Jobs**: Talk to a Familiar in its Hub thread (or address it with `!name`); code changes run as bounded jobs in Space worktrees, never directly in the thread.',
-        '- **Caps & Connectors**: Weekly USD allowance, max concurrent jobs, off-desk notifications, and Discord connector settings live in Settings → Squad (read-only for agents).'
+        '- **Caps & Connectors**: Weekly USD allowance, max concurrent jobs, off-desk notifications, and Discord connector settings live in Settings → Familiars (read-only for agents).'
       ].join('\n')
   },
   {
