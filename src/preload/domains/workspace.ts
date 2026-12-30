@@ -9,6 +9,7 @@ import type {
   SpaceUpsert
 } from '@shared/spaces'
 import type { ActiveRepo } from '@shared/workspace'
+import type { ProjectCreateInput, ProjectOpenConfirmedPayload } from '@shared/projectCreate'
 
 export const workspaceApi = {
   getStartupProject: () => invokeIpc('project:getStartupProject'),
@@ -48,6 +49,11 @@ export const workspaceApi = {
   projectInitGit: (dir: string) => invokeIpc('project:initGit', dir),
   /** The other live instance holding this project right now, or null. */
   projectClaimHolder: (projectPath: string) => invokeIpc('project:claimHolder', projectPath),
+  /** Create a new project from a Blueprint, initialize git + `.kleron/`, and open it. */
+  projectCreate: (input: ProjectCreateInput) => invokeIpc('project:create', input),
+  /** Confirm to main that a requested project mounted and switched into view. */
+  projectOpenConfirmed: (payload: ProjectOpenConfirmedPayload): void =>
+    sendIpc('project:open-confirmed', payload),
 
   // Workspace registry: the active workspace and multi-folder mutation.
   workspaceGet: () => invokeIpc('workspace:get'),

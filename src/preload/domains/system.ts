@@ -10,6 +10,7 @@ import type {
 import type { EditCommand, EditContextMenuParams } from '@shared/contextMenu'
 import type { DiagReport } from '@shared/diagnostics'
 import type { NotificationTarget, NotificationToast, NotifyRequest } from '@shared/notifications'
+import type { ProjectOpenRequestPayload } from '@shared/projectCreate'
 import type { SpacesMenuModel } from '@shared/spacesMenu'
 
 export const systemApi = {
@@ -97,7 +98,6 @@ export const systemApi = {
     onIpc('kleron:open-card', callback),
   onKleronOpenArtifact: (callback: (payload: ArtifactOpenPayload) => void): (() => void) =>
     onIpc('kleron:open-artifact', callback),
-  onKleronOpenProject: (
-    callback: (payload: { path: string; name: string }) => void
-  ): (() => void) => onIpc('kleron:open-project', callback)
+  onKleronOpenProject: (callback: (payload: ProjectOpenRequestPayload) => void): (() => void) =>
+    onIpc('kleron:open-project', callback)
 }

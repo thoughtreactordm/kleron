@@ -792,6 +792,7 @@ import { provideSquadJobChat } from '@renderer/composables/useSquadJobChat'
 import FamiliarAvatar from '@renderer/components/panels/familiar/avatar/FamiliarAvatar.vue'
 import type { FamiliarExpression } from '@renderer/components/panels/familiar/avatar/kit'
 import { atHub } from '@renderer/composables/hubState'
+import { useHubNewProject } from '@renderer/composables/useHubNewProject'
 import { useSpaceGrid } from '@renderer/composables/spaceGrids'
 import { canCyclePromptHistory, usePromptHistory } from '@renderer/composables/usePromptHistory'
 import { useChatTypeaheads } from '@renderer/composables/useChatTypeaheads'
@@ -1021,11 +1022,8 @@ function onStartMission(): void {
   applySuggestion("Start a mission: what should be true when it's done?")
 }
 
-// Conversational New Project starter hook (WS73-12 upgrades this to Blueprint creation).
 function onStartProject(): void {
-  applySuggestion(
-    "Help me start a new project. Ask what I'm building, recommend a blueprint, and create it with kleron_create_project."
-  )
+  useHubNewProject().open()
 }
 
 const scrollContainerRef = ref<HTMLDivElement | null>(null)

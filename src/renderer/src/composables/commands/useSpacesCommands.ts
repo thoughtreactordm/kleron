@@ -1,5 +1,6 @@
 import { watch } from 'vue'
 import { useCommandRegistry } from '../useCommandRegistry'
+import { useHubNewProject } from '../useHubNewProject'
 import { useSpacesStrip } from '../useSpacesStrip'
 import { saveCurrentSpaceAsBlueprint } from '../useSaveSpaceAsBlueprint'
 import {
@@ -29,6 +30,10 @@ export function useSpacesCommands(): void {
   const strip = useSpacesStrip()
 
   registerAction('space:save-as-blueprint', () => void saveCurrentSpaceAsBlueprint())
+  registerAction('hub:new-project', () => {
+    strip.goHub()
+    useHubNewProject().open()
+  })
 
   let registered = new Set<string>()
 

@@ -32,11 +32,18 @@ export function useShellLayout(): ShellLayout {
   const settingsStore = useSettingsStore()
   const spacesStrip = useSpacesStrip()
 
-  // The Hub follows the real project: none means home, one opened from outside
-  // the Hub (startup, File > Open) means its space.
+  // The Hub follows the real project: none means home, a newly opened or switched
+  // project path (even when another space was already mounted behind the Hub) switches
+  // into that space.
   watch(
-    () => !!store.currentProject,
-    (hasProject) => spacesStrip.syncToProject(hasProject),
+    () => store.currentProject?.path ?? null,
+    (projectPath, prevPath) => {
+      if (!projectPath) {
+        spacesStrip.syncToProject(false)
+      } else if (prevPath === undefined || projectPath !== prevPath) {
+        spacesStrip.syncToProject(true)
+      }
+    },
     { immediate: true }
   )
 
