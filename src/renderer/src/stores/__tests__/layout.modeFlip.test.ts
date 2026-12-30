@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import type { DockviewApi, SerializedDockview } from 'dockview-core'
@@ -47,7 +47,7 @@ interface FakePanel {
     panels: FakePanel[]
     api: { id: string; location: { type: 'grid' } }
   }
-  api: { setActive: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn> }
+  api: { setActive: Mock; close: Mock }
 }
 
 function snapshotOf(ids: string[]): SerializedDockview {

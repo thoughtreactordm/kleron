@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { setupHarness, type ApiMock } from './_harness'
 import { useKanbanStore } from '../kanban'
 import type { Workstream, WorkstreamSnapshot } from '@shared/kanban'
@@ -110,9 +110,7 @@ describe('kanban store ticket snapshots & passive refresh', () => {
     await kanban.loadTicketSnapshots()
     expect(kanban.ticketSnapshotFor('WS50')?.ticketKey).toBe('PROJ-123')
 
-    ;(mock.api.trackerListSnapshots as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
-      new Error('network offline')
-    )
+    ;(mock.api.trackerListSnapshots as Mock).mockRejectedValueOnce(new Error('network offline'))
     await expect(kanban.loadTicketSnapshots()).resolves.toBeUndefined()
   })
 
@@ -120,9 +118,7 @@ describe('kanban store ticket snapshots & passive refresh', () => {
     const kanban = useKanbanStore()
     await kanban.loadWorkstreams()
 
-    ;(mock.api.trackerRefreshWorkstream as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
-      new Error('ECONNREFUSED')
-    )
+    ;(mock.api.trackerRefreshWorkstream as Mock).mockRejectedValueOnce(new Error('ECONNREFUSED'))
 
     const result = await kanban.refreshWorkstreamTicket('WS50', { passive: true })
     expect(result).toBeNull()
@@ -136,7 +132,7 @@ describe('kanban store ticket snapshots & passive refresh', () => {
     const kanban = useKanbanStore()
     await kanban.loadWorkstreams()
 
-    ;(mock.api.trackerRefreshWorkstream as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
+    ;(mock.api.trackerRefreshWorkstream as Mock).mockRejectedValueOnce(
       new Error('401 Unauthorized')
     )
 
@@ -155,7 +151,7 @@ describe('kanban store ticket snapshots & passive refresh', () => {
     expect(mock.api.trackerRefreshWorkstream).not.toHaveBeenCalled()
 
     let resolveRefresh!: (val: TrackerRefreshResult) => void
-    ;(mock.api.trackerRefreshWorkstream as ReturnType<typeof vi.fn>).mockReturnValueOnce(
+    ;(mock.api.trackerRefreshWorkstream as Mock).mockReturnValueOnce(
       new Promise<TrackerRefreshResult>((resolve) => {
         resolveRefresh = resolve
       })

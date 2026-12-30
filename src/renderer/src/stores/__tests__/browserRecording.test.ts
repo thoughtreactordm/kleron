@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { reactive } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import { shownSpaceId } from '@renderer/composables/spaceScope'
@@ -64,9 +64,9 @@ const SAMPLE_THEME: AnnotationOverlayTheme = {
 describe('useBrowserRecordingStore structured-clone IPC safety', () => {
   let onRegionSelectedCb: ((event: RecordingRegionSelectedEvent) => void) | null = null
   let onStoppedCb: ((event: RecordingStoppedEvent) => void) | null = null
-  let startRegionSelectMock: ReturnType<typeof vi.fn>
-  let startMicroRecordingMock: ReturnType<typeof vi.fn>
-  let commitMicroRecordingMock: ReturnType<typeof vi.fn>
+  let startRegionSelectMock: Mock
+  let startMicroRecordingMock: Mock
+  let commitMicroRecordingMock: Mock
 
   beforeEach(() => {
     setActivePinia(createPinia())

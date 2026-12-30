@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi, type Mock } from 'vitest'
 
 const diag = vi.hoisted(() => ({
   records: [] as Array<{
@@ -90,7 +90,7 @@ function setup(over: Partial<ConnectorConfig> = {}): {
   store: ConnectorTables
   config: ConnectorConfig
   adapters: FakeConnector[]
-  inbound: ReturnType<typeof vi.fn>
+  inbound: Mock
 } {
   const store = freshStore()
   const config: ConnectorConfig = { enabled: true, provider: 'discord', ...over }

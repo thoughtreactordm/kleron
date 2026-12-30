@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi, type Mock } from 'vitest'
 import { EventEmitter } from 'events'
 import type { ChildProcess } from 'child_process'
 
@@ -13,7 +13,7 @@ vi.mock('electron', () => ({
 import { createKeepAwake, linuxInhibitor, type KeepAwake, type KeepAwakeDeps } from '../keepAwake'
 
 interface FakeInhibitor extends EventEmitter {
-  kill: ReturnType<typeof vi.fn>
+  kill: Mock
 }
 
 function fakeInhibitor(): FakeInhibitor {

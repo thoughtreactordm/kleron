@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import type { DockviewApi, EdgeGroupPosition } from 'dockview-core'
 import { setupHarness } from './_harness'
 import { dockviewApi, useLayoutStore } from '../layout'
@@ -8,7 +8,7 @@ interface FakePanel {
   group: FakeGroup
   api: {
     isActive: boolean
-    setActive: ReturnType<typeof vi.fn>
+    setActive: Mock
   }
 }
 
@@ -17,11 +17,11 @@ interface FakeGroup {
   api: {
     id: string
     location: { type: 'grid' | 'edge' | 'floating' | 'popout'; position?: EdgeGroupPosition }
-    setActive: ReturnType<typeof vi.fn>
-    setConstraints: ReturnType<typeof vi.fn>
+    setActive: Mock
+    setConstraints: Mock
   }
   model: {
-    openPanel: ReturnType<typeof vi.fn>
+    openPanel: Mock
   }
   panels: FakePanel[]
   activePanel: FakePanel | undefined

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import type { VueWrapper } from '@vue/test-utils'
 import { mountInApp, settle, stubWindowApi } from '@renderer/__tests__/mount'
 
@@ -12,7 +12,7 @@ import SettingsSquad from '../SettingsSquad.vue'
 
 describe('SettingsSquad About you card (WS60-8)', () => {
   let wrapper: VueWrapper
-  let aboutYouFileSpy: ReturnType<typeof vi.fn>
+  let aboutYouFileSpy: Mock
 
   beforeEach(() => {
     openSquadFileSpy.mockClear()

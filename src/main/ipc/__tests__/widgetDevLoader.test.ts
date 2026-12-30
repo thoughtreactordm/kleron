@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
@@ -8,10 +8,7 @@ const h = vi.hoisted(() => ({
   userData: '',
   devMode: false,
   settingsListeners: new Set<() => void>(),
-  watchers: new Map<
-    string,
-    { close: ReturnType<typeof vi.fn>; handlers: Record<string, () => void> }
-  >()
+  watchers: new Map<string, { close: Mock; handlers: Record<string, () => void> }>()
 }))
 
 vi.mock('electron', () => ({

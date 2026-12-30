@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { nextTick } from 'vue'
 import { setupHarness } from './_harness'
 import { useCodeStore, PRIMARY_EDITOR_INSTANCE_ID } from '../code'
@@ -166,7 +166,7 @@ describe('unsaved-editors gate', () => {
     const DOC = '/proj/notes/a.md'
 
     /** The file on disk, as Prose re-reads it before a write. */
-    function proseApi(disk: string): ReturnType<typeof vi.fn> {
+    function proseApi(disk: string): Mock {
       const fsWriteFile = vi.fn(async () => undefined)
       Object.assign(window.api, { fsWriteFile, fsReadFileIfExists: vi.fn(async () => disk) })
       return fsWriteFile

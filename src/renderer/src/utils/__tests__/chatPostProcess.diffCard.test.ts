@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, type Mock } from 'vitest'
 import { reactive } from 'vue'
 import { setupHarness } from '../../stores/__tests__/_harness'
 import { injectDiffCard } from '../chatPostProcess'
@@ -7,7 +7,7 @@ import type { ChatMessage } from '../../types'
 describe('injectDiffCard', () => {
   it('sends a plain untracked baseline over IPC, not the reactive proxy', async () => {
     const { api } = setupHarness() as unknown as {
-      api: { gitDiffPatch: ReturnType<typeof vi.fn> }
+      api: { gitDiffPatch: Mock }
     }
     // Mirror the IPC bridge: structured clone throws on a Proxy.
     api.gitDiffPatch.mockImplementation(async (...args: unknown[]) => {

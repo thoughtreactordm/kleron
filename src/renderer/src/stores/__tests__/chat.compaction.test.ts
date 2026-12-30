@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, type Mock } from 'vitest'
 import { setupHarness, streamEvent, streamTerminal, flushFrame, type ApiMock } from './_harness'
 import { useChatStore } from '../chat'
 import { useUsageStore } from '../usage'
@@ -23,7 +23,7 @@ describe('chat compaction', () => {
   let usage: ReturnType<typeof useUsageStore>
   const convId = 'conv-compact'
   const term = streamTerminal(convId)
-  const api = (name: string): ReturnType<typeof vi.fn> => h.api[name] as ReturnType<typeof vi.fn>
+  const api = (name: string): Mock => h.api[name] as Mock
 
   beforeEach(() => {
     h = setupHarness()

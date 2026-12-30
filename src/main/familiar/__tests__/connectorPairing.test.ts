@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { ConnectorHub } from '../connectors/hub'
 import {
   DISCORD_INVITE_PERMISSIONS,
@@ -79,8 +79,8 @@ interface Setup {
   adapter: FakeConnector
   platform: () => FakePlatform
   dropToken: () => void
-  inbound: ReturnType<typeof vi.fn>
-  changed: ReturnType<typeof vi.fn>
+  inbound: Mock
+  changed: Mock
 }
 
 function setup(over: Partial<ConnectorConfig> = {}): Setup {

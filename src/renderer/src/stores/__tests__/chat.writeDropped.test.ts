@@ -38,7 +38,7 @@ const msg = (id: string, content = 'hello'): ChatMessage => ({
 describe('chat store — dropped DB writes and project switch', () => {
   let h: ApiMock
   let chat: ReturnType<typeof useChatStore>
-  let toastAdd: ReturnType<typeof vi.fn>
+  let toastAdd: Mock
 
   beforeEach(() => {
     resetNotifyErrorDedupe()

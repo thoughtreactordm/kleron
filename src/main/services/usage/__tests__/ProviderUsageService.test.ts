@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import type { AgentBrand } from '@shared/adapters/types'
 import type { CliCommandOutcome } from '../cliCommand'
 import { makeUsageSnapshot, type ProviderUsageSnapshot } from '@shared/providerUsage'
@@ -36,7 +36,7 @@ describe('ProviderUsageService', () => {
   function build(fetchImpl: ProviderUsageFetcher['fetch']): {
     service: ProviderUsageService
     published: ProviderUsageSnapshot[]
-    fetch: ReturnType<typeof vi.fn>
+    fetch: Mock
   } {
     const fetch = vi.fn(fetchImpl)
     const published: ProviderUsageSnapshot[] = []
@@ -327,7 +327,7 @@ describe('ProviderUsageService with a usage.readLogin.* switch off', () => {
   function buildReal(initiallyOn: boolean): {
     service: ProviderUsageService
     published: ProviderUsageSnapshot[]
-    fetch: ReturnType<typeof vi.fn>
+    fetch: Mock
     /** CLI runs per brand: Claude runs two per fetch, Codex one. */
     runs: (brand: 'claude' | 'openai') => number
     reads: () => number

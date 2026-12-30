@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import type { EditorView } from '@codemirror/view'
 import { setupHarness } from './_harness'
 import { useCodeStore } from '../code'
@@ -6,7 +6,7 @@ import { useCodeStore } from '../code'
 // The store cannot focus an unmounted view, so focus intent is parked on the tab as `pendingFocus`
 // and consumed by CodeTab on mount. Node runs the hand-off, so the EditorView is stubbed.
 
-function stubView(): { view: EditorView; focus: ReturnType<typeof vi.fn> } {
+function stubView(): { view: EditorView; focus: Mock } {
   const focus = vi.fn()
   return { view: { focus } as unknown as EditorView, focus }
 }

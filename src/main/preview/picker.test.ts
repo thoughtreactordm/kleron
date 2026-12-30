@@ -1,13 +1,13 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi, type Mock } from 'vitest'
 import { PickerController, type PickerEventSink } from './picker'
 import type { PreviewSessionManager } from './PreviewSessionManager'
 
 interface FakeManager {
   manager: PreviewSessionManager
-  enableDomain: ReturnType<typeof vi.fn>
-  sendCommand: ReturnType<typeof vi.fn>
-  onCdpEvent: ReturnType<typeof vi.fn>
-  unsubscribe: ReturnType<typeof vi.fn>
+  enableDomain: Mock
+  sendCommand: Mock
+  onCdpEvent: Mock
+  unsubscribe: Mock
   emit: (method: string, params: unknown) => void
 }
 

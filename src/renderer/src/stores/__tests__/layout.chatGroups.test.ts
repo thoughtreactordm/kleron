@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import type { DockviewApi } from 'dockview-core'
 import { openSpace, setupHarness } from './_harness'
 import { useChatStore } from '../chat'
@@ -51,7 +51,7 @@ interface FakeGroup {
   api: {
     id: string
     location: { type: 'grid' | 'edge' | 'floating' | 'popout' }
-    setConstraints: ReturnType<typeof vi.fn>
+    setConstraints: Mock
   }
   header: { hidden: boolean }
 }
@@ -61,8 +61,8 @@ interface FakePanel {
   params: Record<string, unknown> | undefined
   group: FakeGroup
   api: {
-    setActive: ReturnType<typeof vi.fn>
-    close: ReturnType<typeof vi.fn>
+    setActive: Mock
+    close: Mock
     updateParameters: (p: Record<string, unknown>) => void
   }
 }

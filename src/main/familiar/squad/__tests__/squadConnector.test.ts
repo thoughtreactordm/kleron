@@ -3,7 +3,7 @@
 
 import { DatabaseSync } from 'node:sqlite'
 import type Database from 'better-sqlite3'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import type {
   Familiar,
   SquadAskRecord,
@@ -91,12 +91,12 @@ interface Setup {
   posts: OutboundMessage[]
   edits: { ref: ConnectorRef; msg: OutboundMessage }[]
   answer: {
-    act: ReturnType<typeof vi.fn>
-    route: ReturnType<typeof vi.fn>
-    toTodo: ReturnType<typeof vi.fn>
+    act: Mock
+    route: Mock
+    toTodo: Mock
   }
   settings: { events: SquadEventSwitches; answerAsks: boolean }
-  deliver: ReturnType<typeof vi.fn>
+  deliver: Mock
 }
 
 function setup(): Setup {

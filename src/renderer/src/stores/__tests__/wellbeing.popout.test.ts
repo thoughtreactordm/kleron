@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { setupHarness } from './_harness'
 import { useSettingsStore } from '../settings'
 import { useWellbeingStore } from '../wellbeing'
@@ -6,8 +6,8 @@ import { useWellbeingStore } from '../wellbeing'
 const HOUR = 60 * 60_000
 
 describe('wellbeing in a second window', () => {
-  let toast: ReturnType<typeof vi.fn>
-  let api: Record<string, ReturnType<typeof vi.fn>>
+  let toast: Mock
+  let api: Record<string, Mock>
 
   beforeEach(() => {
     vi.useFakeTimers()

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { nextTick } from 'vue'
 import type { DockviewApi } from 'dockview-core'
 import { setupHarness } from './_harness'
@@ -67,7 +67,7 @@ describe('filterTopology', () => {
 interface FakePanel {
   id: string
   group: { api: { location: { type: string }; setConstraints: () => void }; panels: FakePanel[] }
-  api: { setActive: ReturnType<typeof vi.fn> }
+  api: { setActive: Mock }
 }
 
 function fakeApi(ids: string[]): { api: DockviewApi; added: string[] } {
@@ -103,7 +103,7 @@ function fakeApi(ids: string[]): { api: DockviewApi; added: string[] } {
 describe('layout — panel availability', () => {
   let settings: ReturnType<typeof useSettingsStore>
   let layout: ReturnType<typeof useLayoutStore>
-  let toast: ReturnType<typeof vi.fn>
+  let toast: Mock
 
   beforeEach(() => {
     setupHarness()

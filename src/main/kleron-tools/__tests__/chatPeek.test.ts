@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { DatabaseSync } from 'node:sqlite'
-import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 
 const dir = mkdtempSync(join(tmpdir(), 'kleron-mcp-chat-peek-'))
 const broadcasted: string[] = []
@@ -95,7 +95,7 @@ const SPACE_B = '/projects/ws65-space-b'
 
 function makeCtx(overrides: Partial<KleronToolContext> = {}): {
   ctx: KleronToolContext
-  requestDecision: ReturnType<typeof vi.fn>
+  requestDecision: Mock
 } {
   const requestDecision = vi.fn(async () => ({
     requestId: 'req-1',

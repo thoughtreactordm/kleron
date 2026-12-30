@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, type Mock } from 'vitest'
 import { setupHarness, streamTerminal, type ApiMock } from './_harness'
 import { useChatStore, type QueuedChatMessage } from '../chat'
 
@@ -61,7 +61,7 @@ describe('chat queue invariants', () => {
     expect(chat.idleQueuedConversationIds()).not.toContain(CONV)
     expect(chat.queueBlockedFor(CONV)).toBe(true)
 
-    ;(h.api.claudeStreamInterrupt as ReturnType<typeof vi.fn>).mockResolvedValue(undefined)
+    ;(h.api.claudeStreamInterrupt as Mock).mockResolvedValue(undefined)
     chat.stopParkedTurn(CONV)
     expect(chat.queueBlockedFor(CONV)).toBe(false)
     chat.setQueuePaused(CONV, false)
@@ -76,7 +76,7 @@ describe('chat queue invariants', () => {
 
     expect(streamingIds()).toEqual([second])
     expect(chat.getMessagesFor(CONV).map((m) => m.id)).not.toContain(first)
-    const persisted = (h.api.chatAddMessage as ReturnType<typeof vi.fn>).mock.calls
+    const persisted = (h.api.chatAddMessage as Mock).mock.calls
     expect(persisted.some((call) => JSON.stringify(call).includes(first))).toBe(false)
   })
 

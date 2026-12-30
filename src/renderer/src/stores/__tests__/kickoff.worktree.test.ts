@@ -1,4 +1,4 @@
-import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, afterEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { setupHarness, type ApiMock } from './_harness'
 import { useKickoff } from '../../composables/useKickoff'
 import { useChatStore } from '../chat'
@@ -39,7 +39,7 @@ describe('useKickoff.resolvePlacement — stream-path worktrees (B3)', () => {
   })
 
   it('FAFO off + no prior binding → creates a worktree, binds it, runs in it', async () => {
-    ;(h.api.worktreeCreate as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+    ;(h.api.worktreeCreate as Mock).mockResolvedValueOnce({
       id: 'wt-c1',
       branch: 'wt/c1',
       path: '/proj/.claude/worktrees/wt-c1',
@@ -85,7 +85,7 @@ describe('useKickoff.resolvePlacement — stream-path worktrees (B3)', () => {
 
   it('FAFO requested but disallowed (Lite) → still creates and runs in a worktree', async () => {
     useSettingsStore().set('chat.allowFafo', false)
-    ;(h.api.worktreeCreate as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+    ;(h.api.worktreeCreate as Mock).mockResolvedValueOnce({
       id: 'wt-c1',
       branch: 'wt/c1',
       path: '/proj/.claude/worktrees/wt-c1',
@@ -128,9 +128,7 @@ describe('useKickoff.resolvePlacement — stream-path worktrees (B3)', () => {
   })
 
   it("refuses to run in the user's checkout when a worktree can't be made", async () => {
-    ;(h.api.worktreeCreate as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
-      new Error('git exploded')
-    )
+    ;(h.api.worktreeCreate as Mock).mockRejectedValueOnce(new Error('git exploded'))
     const { resolvePlacement } = useKickoff()
 
     await expect(
@@ -139,7 +137,7 @@ describe('useKickoff.resolvePlacement — stream-path worktrees (B3)', () => {
   })
 
   it('runs in the folder when it is not a git repository: there is nothing to isolate', async () => {
-    ;(h.api.worktreeCreate as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
+    ;(h.api.worktreeCreate as Mock).mockRejectedValueOnce(
       new Error('fatal: not a git repository (or any of the parent directories): .git')
     )
     const { resolvePlacement } = useKickoff()

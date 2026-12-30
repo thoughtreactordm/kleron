@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { computed, defineComponent, h } from 'vue'
 import type { VueWrapper } from '@vue/test-utils'
 import SquadAskQuickActions from '../SquadAskQuickActions.vue'
@@ -58,8 +58,8 @@ function makeDeleteAsk(id = 'ask-1'): SquadAskView {
 describe('SquadJobLine inline ask quick-reply chips (WS54-5)', () => {
   let wrapper: VueWrapper
   let openAsks: SquadAskView[]
-  let actAskSpy: ReturnType<typeof vi.fn>
-  let persistSpy: ReturnType<typeof vi.fn>
+  let actAskSpy: Mock
+  let persistSpy: Mock
 
   beforeEach(() => {
     openAsks = [makeDeleteAsk()]

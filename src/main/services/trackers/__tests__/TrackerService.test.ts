@@ -4,7 +4,7 @@ import { tmpdir } from 'os'
 import { join } from 'path'
 import { DatabaseSync } from 'node:sqlite'
 import type Database from 'better-sqlite3'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi, type Mock } from 'vitest'
 import {
   DEFAULT_TRACKER_REFRESH_TTL_MS,
   type NormalizedTicket,
@@ -43,9 +43,9 @@ function makeTicket(over: Partial<NormalizedTicket> = {}): NormalizedTicket {
 
 interface FakeAdapterControls {
   adapter: TrackerAdapter
-  fetchMock: ReturnType<typeof vi.fn>
-  searchMock: ReturnType<typeof vi.fn>
-  testMock: ReturnType<typeof vi.fn>
+  fetchMock: Mock
+  searchMock: Mock
+  testMock: Mock
 }
 
 function createFakeAdapter(
@@ -94,7 +94,7 @@ describe('TrackerService', () => {
     jira: FakeAdapterControls
     github: FakeAdapterControls
     linear: FakeAdapterControls
-    changed: ReturnType<typeof vi.fn>
+    changed: Mock
     advanceClock: (ms: number) => void
   } {
     const pmRoot = mkdtempSync(join(tmpdir(), 'kleron-tracker-svc-'))

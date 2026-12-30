@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi, type Mock } from 'vitest'
 import type { ChatMessagePart } from '../../../shared/chat'
 import type { CompactionCheckpoint, PersistedChatMessage } from '../../../shared/chatDb'
 import type { BuildHandoffRequest } from '../../../shared/chatHandoff'
@@ -43,7 +43,7 @@ function makeDeps(opts: {
 }): {
   deps: HandoffBuilderDeps
   diagCalls: Array<{ level: 'info' | 'warn'; msg: string; data: HandoffDiagnosticData }>
-  summarizeSpy: ReturnType<typeof vi.fn>
+  summarizeSpy: Mock
 } {
   const diagCalls: Array<{ level: 'info' | 'warn'; msg: string; data: HandoffDiagnosticData }> = []
   const summarizeSpy = vi.fn(

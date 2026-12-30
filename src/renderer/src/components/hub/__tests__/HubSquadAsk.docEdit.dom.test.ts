@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { computed, defineComponent, h } from 'vue'
 import type { VueWrapper } from '@vue/test-utils'
 import type { SquadAskView, SquadRosterEntry } from '@shared/familiar/squadThread'
@@ -52,7 +52,7 @@ function makeDocEditAsk(
 describe('HubSquadAsk & AgentMessage doc-edit proposal UI (WS60-8)', () => {
   let wrapper: VueWrapper
   let openAsks: SquadAskView[]
-  let actAskSpy: ReturnType<typeof vi.fn>
+  let actAskSpy: Mock
 
   beforeEach(() => {
     openAsks = []

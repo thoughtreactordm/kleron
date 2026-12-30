@@ -1,11 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 
 // The user's Stop reaches main as `interrupt(conversationId, { endCommands: true })`
 // for every brand; it must also cancel that conversation's kleron_delegate jobs.
 // Pushing a queued message interrupts without `endCommands` and must not.
 
 const h = vi.hoisted(() => {
-  const impl = (): Record<string, ReturnType<typeof vi.fn>> => ({
+  const impl = (): Record<string, Mock> => ({
     start: vi.fn(async () => 'session'),
     interrupt: vi.fn(),
     stop: vi.fn(),

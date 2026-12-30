@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import type { DockviewApi } from 'dockview-core'
 import type { ConversationSummary } from '@shared/chatDb'
 import { openSpace, setupHarness, type ApiMock } from './_harness'
@@ -22,9 +22,7 @@ function summary(id: string): ConversationSummary {
 let harness: ApiMock
 
 async function seedConversations(...ids: string[]): Promise<void> {
-  ;(harness.api.chatListConversationSummaries as ReturnType<typeof vi.fn>).mockResolvedValue(
-    ids.map(summary)
-  )
+  ;(harness.api.chatListConversationSummaries as Mock).mockResolvedValue(ids.map(summary))
   await useChatStore().loadConversations()
 }
 

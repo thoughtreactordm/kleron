@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { computed, defineComponent, h, reactive } from 'vue'
 import type { VueWrapper } from '@vue/test-utils'
 import { provideChatConversation } from '@renderer/composables/useChatConversation'
@@ -35,7 +35,7 @@ const FAMILIAR: SquadRosterEntry = {
 
 describe('SquadFeedbackBar reactions and inline Teach flow (WS54-6)', () => {
   let wrapper: VueWrapper
-  let persistSpy: ReturnType<typeof vi.fn>
+  let persistSpy: Mock
   let msg: ChatMessage
 
   beforeEach(() => {

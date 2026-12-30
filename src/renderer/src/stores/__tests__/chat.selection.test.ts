@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { nextTick } from 'vue'
 import { setupHarness, streamTerminal, type ApiMock } from './_harness'
 import { useChatStore } from '../chat'
@@ -21,11 +21,11 @@ function catalogAgent(id: string): AgentConfig {
 }
 
 function mockDetect(h: ApiMock, map: CapabilityMap): void {
-  ;(h.api.capabilitiesDetect as ReturnType<typeof vi.fn>).mockResolvedValue(map)
+  ;(h.api.capabilitiesDetect as Mock).mockResolvedValue(map)
 }
 
 function mockRefresh(h: ApiMock, map: CapabilityMap): void {
-  ;(h.api.capabilitiesRefresh as ReturnType<typeof vi.fn>).mockResolvedValue(map)
+  ;(h.api.capabilitiesRefresh as Mock).mockResolvedValue(map)
 }
 
 const CAP_UNAVAILABLE_CURSOR: CapabilityMap = {
@@ -130,7 +130,7 @@ describe('per-conversation composer selection', () => {
   })
 
   it('restores composer selection from SQLite and leaves FAFO off', async () => {
-    ;(h.api.chatGetConversation as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+    ;(h.api.chatGetConversation as Mock).mockResolvedValueOnce({
       id: 'cold',
       composerSelection: { agentId: 'codex-gpt-5.4', effort: 'high' }
     })
@@ -286,7 +286,7 @@ describe('per-conversation composer selection', () => {
   // hydrateConversation must still load persisted messages; a guard that skipped on mere presence
   // left the chat blank.
   it('hydrate loads persisted messages even when a placeholder state exists', async () => {
-    ;(h.api.chatGetMessages as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+    ;(h.api.chatGetMessages as Mock).mockResolvedValueOnce({
       messages: [
         {
           id: 'm1',
@@ -312,7 +312,7 @@ describe('per-conversation composer selection', () => {
   })
 
   it('hydrate is a no-op once a conversation is already hydrated', async () => {
-    const getMessages = h.api.chatGetMessages as ReturnType<typeof vi.fn>
+    const getMessages = h.api.chatGetMessages as Mock
     getMessages.mockResolvedValue({
       messages: [{ id: 'm1', role: 'user', content: 'hi', timestamp: 1, sortOrder: 0, parts: [] }],
       hasMore: false,
@@ -462,9 +462,9 @@ describe('per-conversation composer selection', () => {
 
     chat.currentConversationId = 'conv-no-cli'
     chat.selectedAgent = catalogAgent('claude-sonnet')
-    ;(h.api.settingsSet as ReturnType<typeof vi.fn>).mockClear()
-    ;(h.api.chatUpdateConversation as ReturnType<typeof vi.fn>).mockClear()
-    ;(h.api.settingsSet as ReturnType<typeof vi.fn>).mockImplementation(async (k, v) => {
+    ;(h.api.settingsSet as Mock).mockClear()
+    ;(h.api.chatUpdateConversation as Mock).mockClear()
+    ;(h.api.settingsSet as Mock).mockImplementation(async (k, v) => {
       settings._applyChanged({ ...settings._data, [k]: v })
     })
 

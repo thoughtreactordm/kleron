@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, type Mock } from 'vitest'
 import { setupHarness, streamEvent, streamTerminal, type ApiMock } from './_harness'
 import { useBackgroundTasksStore } from '../backgroundTasks'
 import { useChatStore } from '../chat'
@@ -406,7 +406,7 @@ describe('backgroundTasks store — subagent run persistence', () => {
   it('persists once on creation and once on the terminal write, never per step', () => {
     const store = useBackgroundTasksStore()
     const term = streamTerminal('conv-a')
-    const upsert = mock.api.chatUpsertSubagentRun as ReturnType<typeof vi.fn>
+    const upsert = mock.api.chatUpsertSubagentRun as Mock
 
     mock.emitParserEvent(
       streamEvent('agent:task-started', term, {
@@ -453,7 +453,7 @@ describe('backgroundTasks store — subagent run persistence', () => {
 
   it('caps persisted steps at 200 on the terminal write, keeping the most recent', () => {
     const term = streamTerminal('conv-a')
-    const upsert = mock.api.chatUpsertSubagentRun as ReturnType<typeof vi.fn>
+    const upsert = mock.api.chatUpsertSubagentRun as Mock
 
     mock.emitParserEvent(
       streamEvent('agent:task-started', term, {
@@ -482,9 +482,7 @@ describe('backgroundTasks store — subagent run persistence', () => {
 
   it('a persist rejection never throws out of event ingestion', () => {
     const term = streamTerminal('conv-a')
-    ;(mock.api.chatUpsertSubagentRun as ReturnType<typeof vi.fn>).mockRejectedValue(
-      new Error('disk full')
-    )
+    ;(mock.api.chatUpsertSubagentRun as Mock).mockRejectedValue(new Error('disk full'))
 
     expect(() => {
       mock.emitParserEvent(
@@ -497,7 +495,7 @@ describe('backgroundTasks store — subagent run persistence', () => {
 
   it('a synchronous persist throw never throws out of event ingestion', () => {
     const term = streamTerminal('conv-a')
-    ;(mock.api.chatUpsertSubagentRun as ReturnType<typeof vi.fn>).mockImplementation(() => {
+    ;(mock.api.chatUpsertSubagentRun as Mock).mockImplementation(() => {
       throw new Error('sync boom')
     })
 
@@ -522,7 +520,7 @@ describe('backgroundTasks store — subagent run persistence', () => {
         })
       })
     )
-    ;(mock.api.chatListSubagentRuns as ReturnType<typeof vi.fn>).mockResolvedValue([
+    ;(mock.api.chatListSubagentRuns as Mock).mockResolvedValue([
       persistedSubagentRun({
         taskId: 'dlg-1',
         task: delegateTask({
@@ -555,7 +553,7 @@ describe('backgroundTasks store — subagent run persistence', () => {
 
   it("loadPersistedCounts loads every conversation's counts once", async () => {
     const store = useBackgroundTasksStore()
-    const count = mock.api.chatCountSubagentRuns as ReturnType<typeof vi.fn>
+    const count = mock.api.chatCountSubagentRuns as Mock
     count.mockResolvedValue({ 'conv-a': { total: 3, failed: 1, interrupted: 0 } })
 
     await store.loadPersistedCounts()
@@ -568,7 +566,7 @@ describe('backgroundTasks store — subagent run persistence', () => {
 
   it('loadPersistedCounts allows a retry after a failed load', async () => {
     const store = useBackgroundTasksStore()
-    const count = mock.api.chatCountSubagentRuns as ReturnType<typeof vi.fn>
+    const count = mock.api.chatCountSubagentRuns as Mock
     count.mockRejectedValueOnce(new Error('db locked')).mockResolvedValueOnce({})
 
     await store.loadPersistedCounts()
@@ -579,7 +577,7 @@ describe('backgroundTasks store — subagent run persistence', () => {
 
   it('reloadPersistedCounts replaces counts loaded before the project opened', async () => {
     const store = useBackgroundTasksStore()
-    const count = mock.api.chatCountSubagentRuns as ReturnType<typeof vi.fn>
+    const count = mock.api.chatCountSubagentRuns as Mock
     // Mounted before the project opened: the scratch database has none.
     count.mockResolvedValueOnce({})
     await store.loadPersistedCounts()
@@ -593,7 +591,7 @@ describe('backgroundTasks store — subagent run persistence', () => {
 
   it("a stale counts load does not overwrite a newer project's counts", async () => {
     const store = useBackgroundTasksStore()
-    const count = mock.api.chatCountSubagentRuns as ReturnType<typeof vi.fn>
+    const count = mock.api.chatCountSubagentRuns as Mock
     let resolveStale!: (v: Record<string, unknown>) => void
     count.mockReturnValueOnce(new Promise((r) => (resolveStale = r)))
     const stale = store.loadPersistedCounts()
@@ -609,7 +607,7 @@ describe('backgroundTasks store — subagent run persistence', () => {
 
   it('dropConversation keeps counts of the subagents it drops', async () => {
     const store = useBackgroundTasksStore()
-    ;(mock.api.chatListSubagentRuns as ReturnType<typeof vi.fn>).mockResolvedValue([
+    ;(mock.api.chatListSubagentRuns as Mock).mockResolvedValue([
       persistedSubagentRun({ task: delegateTask({ status: 'done', finishedAt: 5 }) }),
       persistedSubagentRun({
         taskId: 'dlg-2',
@@ -630,7 +628,7 @@ describe('backgroundTasks store — subagent run persistence', () => {
 
   it('hydrateConversation is idempotent — a second call does not re-fetch', async () => {
     const store = useBackgroundTasksStore()
-    const list = mock.api.chatListSubagentRuns as ReturnType<typeof vi.fn>
+    const list = mock.api.chatListSubagentRuns as Mock
     list.mockResolvedValue([])
 
     await store.hydrateConversation('conv-a')
@@ -641,7 +639,7 @@ describe('backgroundTasks store — subagent run persistence', () => {
 
   it('hydrateConversation resolves false on a failed load and allows a retry', async () => {
     const store = useBackgroundTasksStore()
-    const list = mock.api.chatListSubagentRuns as ReturnType<typeof vi.fn>
+    const list = mock.api.chatListSubagentRuns as Mock
     list.mockRejectedValueOnce(new Error('db locked')).mockResolvedValueOnce([])
 
     expect(await store.hydrateConversation('conv-a')).toBe(false)
@@ -651,7 +649,7 @@ describe('backgroundTasks store — subagent run persistence', () => {
 
   it('a persisted run still "running" at hydrate time loads as abandoned, not failed, with no fabricated finishedAt/result', async () => {
     const store = useBackgroundTasksStore()
-    ;(mock.api.chatListSubagentRuns as ReturnType<typeof vi.fn>).mockResolvedValue([
+    ;(mock.api.chatListSubagentRuns as Mock).mockResolvedValue([
       persistedSubagentRun({
         task: delegateTask({
           status: 'running',
@@ -760,7 +758,7 @@ describe('backgroundTasks store — detached owners (panel jobs with no chat)', 
 
   it('retains a detached subagent without persisting it, newest 20 only', () => {
     const store = useBackgroundTasksStore()
-    const upsert = mock.api.chatUpsertSubagentRun as ReturnType<typeof vi.fn>
+    const upsert = mock.api.chatUpsertSubagentRun as Mock
     const owner = 'detached:prose'
 
     for (let i = 1; i <= 22; i++) {

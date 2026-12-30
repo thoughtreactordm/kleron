@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import type { VueWrapper } from '@vue/test-utils'
 import type { KanbanBoardSnapshot, KanbanCard, KanbanColumn } from '@shared/kanban'
@@ -65,7 +65,7 @@ function createFakeDockviewApi(initialVisible = true): {
 
 describe('KanbanPanel first-visibility gating (WS25-22)', () => {
   let wrapper: VueWrapper | null = null
-  let kanbanGetBoard: ReturnType<typeof vi.fn>
+  let kanbanGetBoard: Mock
 
   beforeEach(() => {
     kanbanGetBoard = vi.fn(async () => SNAPSHOT)

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { ref } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 
@@ -10,9 +10,9 @@ const { panelsMap, addInstancePanelMock, mockDockviewApi, mediaEnabled, recentsR
         id: string
         params: Record<string, unknown>
         api: {
-          setTitle: ReturnType<typeof vi.fn>
-          setActive: ReturnType<typeof vi.fn>
-          updateParameters: ReturnType<typeof vi.fn>
+          setTitle: Mock
+          setActive: Mock
+          updateParameters: Mock
         }
       }
     >()

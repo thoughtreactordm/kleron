@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi, type Mock } from 'vitest'
 import {
   notifyError,
   registerBugReportHandler,
@@ -7,7 +7,7 @@ import {
 } from '../notifyError'
 
 describe('notifyError', () => {
-  let toastAdd: ReturnType<typeof vi.fn>
+  let toastAdd: Mock
 
   beforeEach(() => {
     resetNotifyErrorDedupe()

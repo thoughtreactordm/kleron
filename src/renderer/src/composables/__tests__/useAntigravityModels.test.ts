@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { nextTick, ref, watch } from 'vue'
 
 const h = vi.hoisted(() => ({
@@ -24,7 +24,7 @@ import { useAntigravityModels, ensureModelsForAgent } from '../useAntigravityMod
 // `models`, `health` and `loading` are module-level singletons, so every test here resets them; a
 // leak would silently mask the "already loaded" guard this file exists to verify.
 
-function mockCatalog(): ReturnType<typeof vi.fn> {
+function mockCatalog(): Mock {
   return vi.fn().mockResolvedValue({
     models: [{ key: 'cascade-test', displayName: 'Cascade Test' }],
     health: { state: 'ok' }

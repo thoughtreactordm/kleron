@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import type { DockviewApi } from 'dockview-core'
 import { setupHarness } from './_harness'
 import { PANEL_METADATA, type PanelMeta } from '@shared/panels'
@@ -21,17 +21,17 @@ interface FakeGroup {
   api: {
     id: string
     location: { type: string; position?: string }
-    setConstraints: ReturnType<typeof vi.fn>
+    setConstraints: Mock
   }
   /** `revealPanel` opens the tab through the group model without activating the group. */
-  model: { openPanel: ReturnType<typeof vi.fn> }
+  model: { openPanel: Mock }
   panels: FakePanel[]
 }
 
 interface FakePanel {
   id: string
   group: FakeGroup
-  api: { setActive: ReturnType<typeof vi.fn> }
+  api: { setActive: Mock }
 }
 
 interface RecordedAdd {

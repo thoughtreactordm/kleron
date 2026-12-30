@@ -73,7 +73,7 @@ interface Connected {
   events: InboundEvent[]
   floors: Map<string, string>
   threadMap: Map<string, string>
-  caughtUp: ReturnType<typeof vi.fn>
+  caughtUp: Mock
 }
 
 async function connected(

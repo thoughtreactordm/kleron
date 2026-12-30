@@ -1,7 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 
 const h = vi.hoisted(() => {
-  const impl = (): Record<string, ReturnType<typeof vi.fn>> => ({
+  const impl = (): Record<string, Mock> => ({
     start: vi.fn(async () => 'stream:c1'),
     sendUser: vi.fn(() => true),
     interrupt: vi.fn(),

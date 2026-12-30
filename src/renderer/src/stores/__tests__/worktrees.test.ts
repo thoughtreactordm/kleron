@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { setupHarness, type ApiMock } from './_harness'
 import { useWorktreesStore, worktreeStoreKey } from '../worktrees'
 import { useAppStore } from '../app'
@@ -78,7 +78,7 @@ describe('worktrees store — conversation binding', () => {
         expect.objectContaining({ path: '/proj/.claude/worktrees/wt-a', conversationId: 'conv-1' })
       ])
     )
-    const written = (chat.api.storeSet as ReturnType<typeof vi.fn>).mock.calls.find(
+    const written = (chat.api.storeSet as Mock).mock.calls.find(
       (c) => c[0] === worktreeStoreKey('/proj')
     )?.[1] as Array<Record<string, unknown>>
     expect(written[0]).not.toHaveProperty('terminalId')
@@ -115,11 +115,11 @@ describe('worktrees store — hydrate on project open', () => {
       path: '/proj/.claude/worktrees/wt-gone',
       conversationId: 'conv-2'
     })
-    ;(chat.api.storeGet as ReturnType<typeof vi.fn>).mockImplementation(async (key: string) =>
+    ;(chat.api.storeGet as Mock).mockImplementation(async (key: string) =>
       key === 'worktrees.records' ? { '/proj': [keep, gone] } : [slim(keep), slim(gone)]
     )
     // git only still tracks wt-keep (wt-gone was merged/discarded).
-    ;(chat.api.worktreeList as ReturnType<typeof vi.fn>).mockResolvedValue([
+    ;(chat.api.worktreeList as Mock).mockResolvedValue([
       { id: 'wt-keep', branch: 'wt/keep', path: '/proj/.claude/worktrees/wt-keep' }
     ])
 
@@ -132,10 +132,10 @@ describe('worktrees store — hydrate on project open', () => {
   })
 
   it('adds live git worktrees that have no persisted record as bare entries', async () => {
-    ;(chat.api.storeGet as ReturnType<typeof vi.fn>).mockImplementation(async (key: string) =>
+    ;(chat.api.storeGet as Mock).mockImplementation(async (key: string) =>
       key === 'worktrees.records' ? {} : []
     )
-    ;(chat.api.worktreeList as ReturnType<typeof vi.fn>).mockResolvedValue([
+    ;(chat.api.worktreeList as Mock).mockResolvedValue([
       { id: 'wt-orphan', branch: 'wt/orphan', path: '/proj/.claude/worktrees/wt-orphan' }
     ])
 
@@ -148,12 +148,12 @@ describe('worktrees store — hydrate on project open', () => {
 
   it('keeps a chat’s worktree after its branch was renamed, whichever slashes git prints', async () => {
     const saved = 'C:\\proj\\.claude\\worktrees\\wt-a'
-    ;(chat.api.storeGet as ReturnType<typeof vi.fn>).mockImplementation(async (key: string) =>
+    ;(chat.api.storeGet as Mock).mockImplementation(async (key: string) =>
       key === 'worktrees.records'
         ? {}
         : [{ path: saved, status: 'running', agentLabel: 'Claude', conversationId: 'conv-1' }]
     )
-    ;(chat.api.worktreeList as ReturnType<typeof vi.fn>).mockResolvedValue([
+    ;(chat.api.worktreeList as Mock).mockResolvedValue([
       { id: 'wt-a', branch: 'feat/renamed', path: 'C:/proj/.claude/worktrees/wt-a' }
     ])
 
@@ -384,18 +384,14 @@ describe('worktrees store — WS31-1 persistence', () => {
 
   function fakeStore(initial: Record<string, unknown>): Map<string, unknown> {
     const data = new Map(Object.entries(initial))
-    ;(chat.api.storeGet as ReturnType<typeof vi.fn>).mockImplementation(
-      async (key: string) => data.get(key) ?? null
-    )
-    ;(chat.api.storeSet as ReturnType<typeof vi.fn>).mockImplementation(
-      async (key: string, value: unknown) => {
-        // Mirror main's per-value cap (storeHandlers.assertValueSize).
-        if (new TextEncoder().encode(JSON.stringify(value)).length > CAP) {
-          throw new Error('Store value exceeds maximum size (64 KB)')
-        }
-        data.set(key, value)
+    ;(chat.api.storeGet as Mock).mockImplementation(async (key: string) => data.get(key) ?? null)
+    ;(chat.api.storeSet as Mock).mockImplementation(async (key: string, value: unknown) => {
+      // Mirror main's per-value cap (storeHandlers.assertValueSize).
+      if (new TextEncoder().encode(JSON.stringify(value)).length > CAP) {
+        throw new Error('Store value exceeds maximum size (64 KB)')
       }
-    )
+      data.set(key, value)
+    })
     return data
   }
 
@@ -420,7 +416,7 @@ describe('worktrees store — WS31-1 persistence', () => {
         '/elsewhere': [wt({ id: 'wt-e', path: '/elsewhere/.claude/worktrees/wt-e' })]
       }
     })
-    ;(chat.api.fsExists as ReturnType<typeof vi.fn>).mockImplementation(async (p: string) =>
+    ;(chat.api.fsExists as Mock).mockImplementation(async (p: string) =>
       p === '/gone' ? { exists: false } : { exists: false, reason: 'outside-workspace' }
     )
     await store.migrateLegacyRecords()
@@ -431,9 +427,9 @@ describe('worktrees store — WS31-1 persistence', () => {
 
   it('keeps a folder’s records when git cannot read the folder', async () => {
     fakeStore({})
-    ;(chat.api.worktreeList as ReturnType<typeof vi.fn>).mockResolvedValue(null)
+    ;(chat.api.worktreeList as Mock).mockResolvedValue(null)
     await store.hydrate()
-    const folderWrites = (chat.api.storeSet as ReturnType<typeof vi.fn>).mock.calls.filter(
+    const folderWrites = (chat.api.storeSet as Mock).mock.calls.filter(
       (c) => c[0] === worktreeStoreKey('/proj')
     )
     expect(folderWrites).toEqual([])
@@ -445,9 +441,7 @@ describe('worktrees store — WS31-1 persistence', () => {
     const record = { path, status: 'running', agentLabel: 'Claude', conversationId: 'conv-1' }
     const data = fakeStore({ [key]: [record] })
     let listed!: (live: unknown[]) => void
-    ;(chat.api.worktreeList as ReturnType<typeof vi.fn>).mockReturnValue(
-      new Promise((resolve) => (listed = resolve))
-    )
+    ;(chat.api.worktreeList as Mock).mockReturnValue(new Promise((resolve) => (listed = resolve)))
 
     const hydrating = store.hydrate()
     await vi.waitFor(() => expect(chat.api.worktreeList).toHaveBeenCalled())
@@ -472,7 +466,7 @@ describe('worktrees store — WS31-1 persistence', () => {
     )
     expect(new TextEncoder().encode(JSON.stringify({ '/proj': many })).length).toBeGreaterThan(CAP)
     const data = fakeStore({ 'worktrees.records': { '/proj': many } })
-    ;(chat.api.worktreeList as ReturnType<typeof vi.fn>).mockResolvedValue(
+    ;(chat.api.worktreeList as Mock).mockResolvedValue(
       many.map((w) => ({ id: w.id, branch: w.branch, path: w.path }))
     )
     await store.hydrate()
@@ -514,7 +508,7 @@ describe('worktrees store — WS31-1 persistence', () => {
         ]
       }
     })
-    const getSpy = chat.api.storeGet as ReturnType<typeof vi.fn>
+    const getSpy = chat.api.storeGet as Mock
     chat.api.worktreeList = vi.fn(async () => [
       { path: '/proj/.claude/worktrees/wt-fresh', branch: 'wt/fresh', isMain: false }
     ])
@@ -552,15 +546,13 @@ describe('worktrees store — WS31-1 persistence', () => {
     })
 
     // Mock storeSet to fail only for folderB's key (write directly to `data` to avoid recursion)
-    ;(chat.api.storeSet as ReturnType<typeof vi.fn>).mockImplementation(
-      async (key: string, value: unknown) => {
-        if (key === worktreeStoreKey('/folderB')) {
-          throw new Error('Migration failed for folderB')
-        }
-        data.set(key, value)
-        return { ok: true }
+    ;(chat.api.storeSet as Mock).mockImplementation(async (key: string, value: unknown) => {
+      if (key === worktreeStoreKey('/folderB')) {
+        throw new Error('Migration failed for folderB')
       }
-    )
+      data.set(key, value)
+      return { ok: true }
+    })
 
     await store.migrateLegacyRecords()
 

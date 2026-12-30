@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { isReactive } from 'vue'
 import { setupHarness, streamEvent, streamTerminal, flushFrame, type ApiMock } from './_harness'
 import { useChatStore } from '../chat'
@@ -93,7 +93,7 @@ describe('stdoutParser → chat ingestion (single foreground stream)', () => {
 
     // The completed message is persisted to the owning conversation.
     await vi.waitFor(() => expect(h.api.chatAddMessage).toHaveBeenCalled())
-    expect((h.api.chatAddMessage as ReturnType<typeof vi.fn>).mock.calls[0][0]).toBe(convId)
+    expect((h.api.chatAddMessage as Mock).mock.calls[0][0]).toBe(convId)
   })
 
   it('corrects the row a tool call already has instead of adding a second one', async () => {
@@ -148,7 +148,7 @@ describe('stdoutParser → chat ingestion (single foreground stream)', () => {
     h.emitParserEvent(streamEvent('agent:tool-result', term, { callId, content: 'done' }))
     h.emitParserEvent(streamEvent('turn:end', term))
     await vi.waitFor(() => expect(h.api.chatAddMessage).toHaveBeenCalled())
-    const saved = (h.api.chatAddMessage as ReturnType<typeof vi.fn>).mock.calls[0]![1]
+    const saved = (h.api.chatAddMessage as Mock).mock.calls[0]![1]
     expect(JSON.parse(JSON.stringify(saved.parts))).toMatchObject([
       { type: 'tool-use', callId, toolInput: { command: 'build', progress: 'built' } },
       { type: 'tool-result', callId, content: 'done' }
@@ -515,8 +515,7 @@ describe('stdoutParser → chat ingestion (single foreground stream)', () => {
 
     expect(chat.focusedPermissions.map((p) => p.requestId)).toEqual(['q1'])
     expect(h.api.claudeStreamRespondToPermission).toHaveBeenCalledTimes(1)
-    const decision = (h.api.claudeStreamRespondToPermission as ReturnType<typeof vi.fn>).mock
-      .calls[0][1]
+    const decision = (h.api.claudeStreamRespondToPermission as Mock).mock.calls[0][1]
     expect(decision).toMatchObject({ requestId: 'q2', behavior: 'deny' })
     expect(decision.message).toMatch(/already awaiting the user/)
   })
@@ -561,7 +560,7 @@ describe('stdoutParser → chat ingestion (single foreground stream)', () => {
         }
       })
     )
-    ;(h.api.claudeStreamRespondToPermission as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+    ;(h.api.claudeStreamRespondToPermission as Mock).mockResolvedValueOnce({
       delivered: false,
       needsResume: true
     })
@@ -731,7 +730,7 @@ describe('stdoutParser → chat ingestion (single foreground stream)', () => {
     ).toEqual(['tool-use'])
 
     await vi.waitFor(() => expect(h.api.chatUpdateMessage).toHaveBeenCalled())
-    const calls = (h.api.chatUpdateMessage as ReturnType<typeof vi.fn>).mock.calls
+    const calls = (h.api.chatUpdateMessage as Mock).mock.calls
     expect(calls.some((call) => call[0] === convA && call[1] === msgIdA)).toBe(true)
   })
 
@@ -767,7 +766,7 @@ describe('stdoutParser → chat ingestion (single foreground stream)', () => {
     expect(isReactive(completion)).toBe(false)
 
     await vi.waitFor(() => expect(h.api.chatAddMessage).toHaveBeenCalled())
-    expect((h.api.chatAddMessage as ReturnType<typeof vi.fn>).mock.calls[0][0]).toBe(convId)
+    expect((h.api.chatAddMessage as Mock).mock.calls[0][0]).toBe(convId)
 
     expect(chat.isStreaming).toBe(false)
 

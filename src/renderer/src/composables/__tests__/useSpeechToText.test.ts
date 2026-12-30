@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi, type Mock } from 'vitest'
 import { setupHarness, type ApiMock } from '@renderer/stores/__tests__/_harness'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useSpeechToText } from '../useSpeechToText'
@@ -27,7 +27,7 @@ afterEach(() => {
 })
 
 it('opens the microphone once when it is toggled again before it is ready', async () => {
-  const stops: ReturnType<typeof vi.fn>[] = []
+  const stops: Mock[] = []
   const open: (() => void)[] = []
   const getUserMedia = vi.fn(
     () =>

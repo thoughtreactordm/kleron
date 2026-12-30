@@ -24,24 +24,24 @@ interface FakeDebugger extends EventEmitter {
 }
 
 interface FakeWebContents extends EventEmitter {
-  isDestroyed: ReturnType<typeof vi.fn>
-  isLoading: ReturnType<typeof vi.fn>
-  loadURL: ReturnType<typeof vi.fn>
-  reload: ReturnType<typeof vi.fn>
-  close: ReturnType<typeof vi.fn>
-  getURL: ReturnType<typeof vi.fn>
-  getTitle: ReturnType<typeof vi.fn>
-  getZoomFactor: ReturnType<typeof vi.fn>
-  setZoomFactor: ReturnType<typeof vi.fn>
+  isDestroyed: Mock
+  isLoading: Mock
+  loadURL: Mock
+  reload: Mock
+  close: Mock
+  getURL: Mock
+  getTitle: Mock
+  getZoomFactor: Mock
+  setZoomFactor: Mock
   debugger: FakeDebugger
   navigationHistory: FakeNavigationHistory
 }
 
 interface FakeView {
   webContents: FakeWebContents
-  setBackgroundColor: ReturnType<typeof vi.fn>
-  setBounds: ReturnType<typeof vi.fn>
-  setVisible: ReturnType<typeof vi.fn>
+  setBackgroundColor: Mock
+  setBounds: Mock
+  setVisible: Mock
 }
 
 const createdViews: FakeView[] = []
