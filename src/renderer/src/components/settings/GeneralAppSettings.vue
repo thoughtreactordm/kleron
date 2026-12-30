@@ -1,6 +1,6 @@
 <template>
   <section
-    v-show="anyVis('familiar.closeToTray', 'familiar.startAtLogin')"
+    v-show="anyVis('familiar.closeToTray', 'familiar.startAtLogin', 'familiar.keepAwake')"
     class="mt-8"
   >
     <p class="type-section-label text-muted mb-4">App</p>
@@ -47,6 +47,15 @@
           </UAlert>
         </div>
       </UFormField>
+
+      <UFormField
+        v-show="vis('familiar.keepAwake')"
+        :id="settingRowId('familiar.keepAwake')"
+        :label="label('familiar.keepAwake')"
+        :description="desc('familiar.keepAwake')"
+      >
+        <USwitch v-model="keepAwake" />
+      </UFormField>
     </div>
   </section>
 </template>
@@ -68,6 +77,7 @@ const { vis, anyVis, label, desc } = useSettingsFields(props)
 const settingsStore = useSettingsStore()
 
 const closeToTray = settingModel('familiar.closeToTray')
+const keepAwake = settingModel('familiar.keepAwake')
 
 const loginItem = ref<FamiliarLoginItem | null>(null)
 

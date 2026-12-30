@@ -841,6 +841,90 @@ describe('ACP normalizeAcpUpdate with AGY_EVENT_DIALECT', () => {
   })
 })
 
+describe('agy calls that do not clearly name their tool', () => {
+  const RESULT = '{"taskId":"CARD1","status":"done"}'
+  const start = (extra: Record<string, unknown>): Record<string, unknown> => ({
+    sessionUpdate: 'tool_call',
+    toolCallId: 'c1',
+    kind: 'execute',
+    status: 'in_progress',
+    ...extra
+  })
+  const finish = (text = RESULT): Record<string, unknown> => ({
+    sessionUpdate: 'tool_call_update',
+    toolCallId: 'c1',
+    status: 'completed',
+    content: [{ type: 'content', content: { type: 'text', text } }]
+  })
+  const ownRun = {
+    serverName: 'kleron',
+    toolName: 'kleron_kanban_move_card',
+    args: { taskId: 'CARD1', column: 'done' }
+  }
+
+  it('corrects the row from the tool Kleron ran, before its result', () => {
+    const shapes: unknown[][] = []
+    const events = normalizeAgy(
+      [
+        start({ name: 'use_tool', title: 'Using a tool', rawInput: { Server: 'kleron' } }),
+        finish()
+      ],
+      {
+        mcpServers: ['kleron'],
+        matchOwnToolRun: (content) => (content === RESULT ? ownRun : null),
+        onUnclearCall: (...args) => void shapes.push(args)
+      }
+    )
+    expect(events.map((e) => [e.type, e.callId])).toEqual([
+      ['agent:shell-cmd', 'c1'],
+      ['agent:tool-use', 'c1'],
+      ['agent:tool-result', 'c1']
+    ])
+    expect(events[1]).toMatchObject({
+      toolName: 'mcp__kleron__kleron_kanban_move_card',
+      toolInput: ownRun.args,
+      replacesCall: true
+    })
+    expect(shapes).toEqual([['use_tool/execute(Server)', 'kleron_kanban_move_card']])
+  })
+
+  it('keeps a shell command a shell command, whatever its title and output say', () => {
+    const events = normalizeAgy(
+      [
+        start({
+          title: 'MCP Tool kleron_kanban_move_card',
+          rawInput: { CommandLine: 'MCP Tool kleron_kanban_move_card' }
+        }),
+        finish()
+      ],
+      { mcpServers: ['kleron'], matchOwnToolRun: () => ownRun }
+    )
+    expect(events.map((e) => e.type)).toEqual(['agent:shell-cmd', 'agent:tool-result'])
+  })
+
+  it('leaves a clearly named call alone and reports each unclear shape once', () => {
+    const shapes: string[] = []
+    const ctx: AcpEventContext = {
+      cwd: '/ws',
+      dialect: AGY_EVENT_DIALECT,
+      mcpServers: ['kleron'],
+      matchOwnToolRun: () => null,
+      onUnclearCall: (shape) => void shapes.push(shape)
+    }
+    const state = createAcpEventState()
+    const run = (id: string, extra: Record<string, unknown>): void => {
+      for (const u of [start(extra), finish()])
+        normalizeAcpUpdate(asUpdate({ ...u, toolCallId: id }), state, ctx)
+    }
+    run('a', { name: 'mcp_kleron_kleron_wiki_list', title: 'List' })
+    run('b', { name: 'run_command', rawInput: { CommandLine: 'ls' } })
+    expect(shapes).toEqual([])
+    run('c', { title: 'Something' })
+    run('d', { title: 'Something else' })
+    expect(shapes).toEqual(['unnamed/execute()'])
+  })
+})
+
 describe('formatToolMessage / formatKleronTool expanded labels', () => {
   it.each([
     ['mcp__kleron__kleron_workspace_info', {}, 'Workspace info'],

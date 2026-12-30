@@ -34,17 +34,6 @@ export interface AgentUsageSnapshot {
   updatedAt: number
 }
 
-/** Cost accumulated during a history-replay pass. Keyed by conversation ID. */
-export interface ReplayCostSummary {
-  /** Session-level cumulative cost across all replayed turns (USD). */
-  costUsd: number
-  /** Number of replay turns that have completed (turn:end events). */
-  turnCount: number
-  /** The replay terminal ID this summary was built from. */
-  terminalId: string
-  updatedAt: number
-}
-
 /** A conversation's compaction state for the HUD and the live pill. */
 export interface CompactionState {
   /** Compactions recorded on the conversation, persisted ones included once hydrated. */
@@ -263,7 +252,6 @@ export const useUsageStore = defineStore('usage', () => {
     if (!convId) return
     delete byTerminalId.value[`stream:${convId}`]
     delete byTerminalId.value[convId]
-    delete replayCosts.value[convId]
     delete compactionByConv.value[convId]
     nativeCompactionSeen.delete(`stream:${convId}`)
   }
@@ -279,48 +267,6 @@ export const useUsageStore = defineStore('usage', () => {
     const snap = byTerminalId.value[terminalId]
     if (snap?.sessionStartedAt == null) return
     byTerminalId.value[terminalId] = { ...snap, sessionStartedAt: undefined }
-  }
-
-  const replayCosts = ref<Record<string, ReplayCostSummary>>({})
-
-  /**
-   * Record the latest session-level cost for a replay terminal. Called on
-   * parser:cost and agent:usage events from a terminal whose history is being replayed.
-   */
-  function ingestReplayCost(terminalId: string, costUsd?: number, turnCount?: number): void {
-    const convId = convIdFromTerminal(terminalId)
-    const prev = replayCosts.value[convId]
-    const sameSession = prev?.terminalId === terminalId
-    replayCosts.value[convId] = {
-      costUsd: costUsd ?? (sameSession ? (prev.costUsd ?? 0) : 0),
-      terminalId,
-      updatedAt: Date.now(),
-      turnCount: turnCount ?? (sameSession ? (prev.turnCount ?? 0) : 0)
-    }
-  }
-
-  /** Increment the replayed-turn counter. Called on each `turn:end` during replay. */
-  function incrementReplayTurnCount(terminalId: string): void {
-    const convId = convIdFromTerminal(terminalId)
-    const prev = replayCosts.value[convId] ?? {
-      costUsd: 0,
-      terminalId,
-      updatedAt: Date.now(),
-      turnCount: 0
-    }
-    replayCosts.value[convId] = { ...prev, turnCount: prev.turnCount + 1, updatedAt: Date.now() }
-  }
-
-  /** Reset replay cost for a terminal — called when a fresh replay session starts. */
-  function resetReplayCost(terminalId: string): void {
-    const convId = convIdFromTerminal(terminalId)
-    delete replayCosts.value[convId]
-  }
-
-  /** Return the replay cost summary for the given conversation, or null if none. */
-  function getReplayCost(convId: string | null): ReplayCostSummary | null {
-    if (!convId) return null
-    return replayCosts.value[convId] ?? null
   }
 
   // Account-level, not per-terminal: one snapshot per brand, pushed from main's
@@ -410,9 +356,6 @@ export const useUsageStore = defineStore('usage', () => {
     byTerminalId.value = Object.fromEntries(
       Object.entries(byTerminalId.value).filter(([term]) => !ownedBy(convIdFromTerminal(term)))
     )
-    replayCosts.value = Object.fromEntries(
-      Object.entries(replayCosts.value).filter(([convId]) => !ownedBy(convId))
-    )
     compactionByConv.value = Object.fromEntries(
       Object.entries(compactionByConv.value).filter(([convId]) => !ownedBy(convId))
     )
@@ -431,10 +374,6 @@ export const useUsageStore = defineStore('usage', () => {
     isCompactingTerminal,
     clearForConversation,
     endSessionTimer,
-    ingestReplayCost,
-    incrementReplayTurnCount,
-    resetReplayCost,
-    getReplayCost,
     providerByBrand,
     init,
     providerFor,

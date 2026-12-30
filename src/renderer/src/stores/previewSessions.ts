@@ -18,6 +18,7 @@ import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 import { usePreviewConfigStore } from './previewConfig'
 import { useSettingsStore } from './settings'
 import { notifyError } from '@renderer/utils/notifyError'
+import { toPlain } from '@renderer/utils/plainCopy'
 
 export const usePreviewSessionsStore = defineStore('previewSessions', () => {
   /** Active preview sessions, keyed by sessionId. */
@@ -211,9 +212,7 @@ export const usePreviewSessionsStore = defineStore('previewSessions', () => {
       }
       await window.api.previewStop(existing.id)
     }
-    // Deep-clone before sending across the contextBridge — Pinia / Vue
-    // reactive proxies do not survive Electron's structured clone, which
-    // surfaces as "An object could not be cloned" at the IPC boundary.
+    // JSON, not toPlain: a config with no folder or variables has them as `undefined`.
     const plainOpts = JSON.parse(JSON.stringify(opts)) as CreatePreviewSessionOptions
     const session = await window.api.previewCreate(plainOpts)
     upsertSession(session)
@@ -271,10 +270,7 @@ export const usePreviewSessionsStore = defineStore('previewSessions', () => {
   }
 
   async function createTab(sessionId: string, opts?: CreateBrowserTabOptions): Promise<BrowserTab> {
-    const plainOpts = opts
-      ? (JSON.parse(JSON.stringify(opts)) as CreateBrowserTabOptions)
-      : undefined
-    return window.api.previewCreateTab(sessionId, plainOpts)
+    return window.api.previewCreateTab(sessionId, toPlain(opts))
   }
 
   async function switchTab(sessionId: string, tabId: string): Promise<BrowserTab> {

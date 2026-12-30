@@ -15,6 +15,7 @@ import {
   createAcpEventState,
   normalizeAcpUpdate,
   settleAcpTurn,
+  type AcpEvent,
   type AcpEventContext,
   type AcpToolCall,
   type AcpUpdate
@@ -686,6 +687,63 @@ describe('muse background tool calls at turn end', () => {
     // Preserved, so neither the error close nor any result yet.
     expect(settleAcpTurn(state, ctx)).toEqual([])
     expect(state.tools.get('sh-bg')?.settled).toBe(false)
+  })
+})
+
+// These shapes follow the names a saved chat holds. The raw events were never recorded.
+describe('muse subagent rows', () => {
+  const ctx: AcpEventContext = { cwd: '/ws', dialect: MUSE_EVENT_DIALECT }
+
+  function session(): {
+    open: (id: string, title: string) => void
+    finish: (id: string, rawOutput: unknown) => string[]
+    running: () => string[]
+  } {
+    const state = createAcpEventState()
+    const send = (fields: Record<string, unknown>): AcpEvent[] =>
+      normalizeAcpUpdate(wireToolCallUpdate(fields) as unknown as AcpUpdate, state, ctx)
+    return {
+      open: (id, title) => void send({ toolCallId: id, title, status: 'in_progress' }),
+      finish: (id, rawOutput) =>
+        send({ toolCallId: id, title: 'subagentResult', status: 'completed', rawOutput })
+          .filter((e) => e.type === 'agent:tool-result')
+          .map((e) => e.callId ?? ''),
+      running: () => [...state.tools.values()].filter((c) => !c.settled).map((c) => c.callId)
+    }
+  }
+
+  it("ends the row when that subagent's result arrives", () => {
+    const s = session()
+    s.open('row', 'main/reviewer/1')
+    expect(s.finish('r1', 'Looks good.')).toEqual(['r1', 'row'])
+    expect(s.running()).toEqual([])
+  })
+
+  it('ends only the row a result names, and leaves the other running', () => {
+    const s = session()
+    s.open('a', 'main/review/1')
+    s.open('b', 'main/reviewer/1')
+    expect(s.finish('r1', { agent: 'reviewer', text: 'main/review is still going' })).toEqual([
+      'r1',
+      'b'
+    ])
+    expect(s.running()).toEqual(['a'])
+  })
+
+  it('keeps every row running until unnamed results could cover them all', () => {
+    const s = session()
+    s.open('a', 'main/reviewer/1')
+    s.open('b', 'main/tester/1')
+    expect(s.finish('r1', 'Done.')).toEqual(['r1'])
+    expect(s.running()).toEqual(['a', 'b'])
+    expect(s.finish('r2', 'Done.')).toEqual(['r2', 'a', 'b'])
+  })
+
+  it('leaves other open calls alone', () => {
+    const s = session()
+    s.open('sh', 'powershell')
+    expect(s.finish('r1', 'Done.')).toEqual(['r1'])
+    expect(s.running()).toEqual(['sh'])
   })
 })
 

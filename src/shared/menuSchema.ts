@@ -14,6 +14,7 @@ import type { EditCommand } from './contextMenu'
 export const PALETTE_COMMAND_ACTIONS = [
   'chat:select-agent',
   'chat:stop-turn',
+  'chat:stop-background-tasks',
   'chat:stop-delegates',
   'chat:run-delegates-again',
   'chat:permission-cycle-mode',

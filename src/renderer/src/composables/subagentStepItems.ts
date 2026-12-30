@@ -56,7 +56,12 @@ function foldsDelegates(toolName: string): boolean {
 function runItems(run: RunPart[]): StepRenderItem[] {
   const sourceOf = new Map<object, number>(run.map((c) => [c.part, c.sourceIndex]))
   return groupRoundParts(run.map((c) => c.part)).map((group) => {
-    const target = group.kind === 'tool-card' ? group.toolUse : group.part
+    const target =
+      group.kind === 'tool-card'
+        ? group.toolUse
+        : group.kind === 'thinking'
+          ? group.parts[0]
+          : group.part
     return { key: groupKey(group, sourceOf.get(target) ?? 0), kind: 'group', group }
   })
 }
@@ -124,7 +129,7 @@ export function createStepItemsBuilder(
     }
 
     if (part.type === 'tool-use') {
-      const card: ToolCard = { kind: 'tool-card', toolUse: part, result: undefined, thinking: [] }
+      const card: ToolCard = { kind: 'tool-card', toolUse: part, result: undefined }
       const open: OpenCard = {
         card,
         key: groupKey(card, index),

@@ -1632,6 +1632,29 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     agentAccess: 'write-gated'
   },
   {
+    key: 'chat.autoContinue.enabled',
+    label: 'Continue Cut-Off Turns',
+    valueType: 'boolean',
+    default: false,
+    description:
+      "Carry on by itself when an agent's process dies mid-turn. Uses quota with nobody there. Chats have their own switch.",
+    group: 'chat',
+    // It spends the user's quota, so an agent can't turn it on.
+    agentAccess: 'read',
+    tier: { min: 'nimble' }
+  },
+  {
+    key: 'chat.retry.keepAnswers',
+    label: 'Keep Earlier Answers on Retry',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'Keep the answer that a retry replaces, with arrows on the reply to go back to it. Off, a retry deletes it.',
+    group: 'chat',
+    agentAccess: 'write-gated',
+    tier: 'ungated' // Retry is in every mode, and losing an answer suits none of them
+  },
+  {
     key: 'chat.subagents.expandByDefault',
     label: 'Expand Subagents by Default',
     valueType: 'boolean',
@@ -1719,6 +1742,18 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'chat',
     agentAccess: 'write-gated',
     // Extra per-element chrome; Lite keeps the message row minimal.
+    tier: { min: 'nimble' }
+  },
+  {
+    key: 'chat.showRewindAction',
+    label: 'Show Rewind Action',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'Offer "Rewind to here" on your messages. It removes that message and all after it.',
+    group: 'chat',
+    agentAccess: 'write-gated',
+    // It deletes messages for good, which Lite's one simple chat can do without.
     tier: { min: 'nimble' }
   },
   {
@@ -3889,16 +3924,14 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'familiar.keepAwake',
-    label: 'Keep Awake',
+    label: 'Keep Awake While Working',
     valueType: 'boolean',
     default: true,
     description:
-      'Keep the machine from idle sleep while plugged in, or while a run is active or a schedule is due.',
-    // Kept for the squad; nothing reads it until it's ported.
-    hidden: true,
-    group: 'squad',
+      'Keep the machine awake during chat turns and delegates. Off on battery; a turn waiting for you does not hold it.',
+    group: 'general',
     agentAccess: 'read',
-    tier: 'ungated' // sub-setting of familiar.enabled
+    tier: 'ungated' // app lifecycle setting
   },
   {
     key: 'familiar.connector.enabled',

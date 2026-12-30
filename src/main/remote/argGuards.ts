@@ -480,6 +480,11 @@ export const REMOTE_ARG_GUARDS: {
         'That session does not belong to this conversation, so it cannot be resumed from a device.'
       )
     }
+    // Refused, not dropped, for the reason above: the renderer that asked for a cut session sends
+    // no history with it. Told no, it sends the message with the history instead.
+    if (o.rewind != null) {
+      throw new RemoteGuardError('Only the desk can go back to an earlier point in a session.')
+    }
     // Every other field first: `streamCwd` is the one refusal a caller answers by
     // cutting a worktree, and a start refused for its brand or its model must not
     // leave one on disk.
@@ -510,20 +515,27 @@ export const REMOTE_ARG_GUARDS: {
         //   caller's gate over the squad's (:176-179), so accepting either
         //   would let a device run ungated inside a squad worktree.
         // - fafo: "live branch, no worktree" is a deliberate desk decision.
+        // - retryOfMessageId: a retry replaces an answer, which is the desk's.
         // - anything else the opts type grows later.
       }
     ]
   },
 
-  'claudeStream:sendUser': ([conversationId, text, images]) => [
-    str(conversationId, 'conversationId'),
-    str(text, 'text'),
-    // Images are passed through when present: they are content, and the
-    // composer on the phone is where attaching one makes sense.
-    // Over JSON RPC an omitted 3rd arg (`undefined`) serialises as `null`,
-    // which bypasses default parameters in downstream session handlers.
-    ...(images == null ? [] : [images])
-  ],
+  'claudeStream:sendUser': ([conversationId, text, images, messageId]) => {
+    // The id the agent's own session keeps for this message, so the desk can later retry or rewind
+    // a turn a phone asked for. It is the same id `chat:addMessage` already takes.
+    const id = optStr(messageId, 'messageId')
+    return [
+      str(conversationId, 'conversationId'),
+      str(text, 'text'),
+      // Images are passed through when present: they are content, and the
+      // composer on the phone is where attaching one makes sense.
+      // Over JSON RPC an omitted 3rd arg (`undefined`) serialises as `null`,
+      // which bypasses default parameters in downstream session handlers.
+      ...(images == null && id === undefined ? [] : [images ?? undefined]),
+      ...(id === undefined ? [] : [id])
+    ]
+  },
 
   'claudeStream:interrupt': ([conversationId, opts]) => [
     str(conversationId, 'conversationId'),

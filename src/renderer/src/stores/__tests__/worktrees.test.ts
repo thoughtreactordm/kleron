@@ -6,6 +6,7 @@ import { useChatStore } from '../chat'
 import { useChatRoutingStore } from '../chat/routing'
 import { useTaskBindingsStore } from '../taskBindings'
 import type { WorktreeInfo } from '../../types/worktree'
+import type { BackgroundTask, PermissionRequest } from '@shared/streamEvents'
 import type { Project } from '../../types'
 
 // Apply/Discard refresh the Git panel; the real git store polls IPC on creation.
@@ -285,6 +286,62 @@ describe('worktrees store — chat changes', () => {
     useChatRoutingStore().setTurnCheck(() => false)
     expect(await store.refreshConversationChanges('conv-1')).toEqual([])
     expect(chatStore.getChatSessionFor('conv-1').worktreeId).toBeUndefined()
+  })
+
+  const chatWithTurn = (): ReturnType<typeof useChatStore> => {
+    const chatStore = useChatStore()
+    // Loads the thread, so the binding has a session to live on.
+    chatStore.ensureConvState('conv-1').backgroundWaitTasks = []
+    chatStore.bindChatWorktree('wt-a', '/proj/.claude/worktrees/wt-a', 'claude', 'conv-1')
+    chatStore.markPersistentStream('conv-1')
+    return chatStore
+  }
+  const parkedOn = [
+    { id: 'cmd-1', label: 'npm test', startedAt: 0, status: 'running' }
+  ] as BackgroundTask[]
+
+  it('keeps a missing worktree while a turn waits on background work', async () => {
+    const chatStore = chatWithTurn()
+    chatStore.ensureConvState('conv-1').backgroundWaitTasks = parkedOn
+    chat.api.worktreeChanges = vi.fn(async () => ({ files: [], missing: true }))
+
+    await store.refreshConversationChanges('conv-1')
+    expect(store.byId('wt-a')).toBeDefined()
+    expect(chatStore.getChatSessionFor('conv-1').worktreeId).toBe('wt-a')
+    expect(chat.api.claudeStreamEnd).not.toHaveBeenCalled()
+
+    chatStore.ensureConvState('conv-1').backgroundWaitTasks = []
+    await store.refreshConversationChanges('conv-1')
+    expect(store.byId('wt-a')).toBeUndefined()
+    expect(chat.api.claudeStreamEnd).toHaveBeenCalledWith('conv-1', 'worktree-lost')
+  })
+
+  it('keeps a missing worktree while a permission waits for an answer', async () => {
+    const chatStore = chatWithTurn()
+    chatStore.ingestPermissionRequest('stream:conv-1', {
+      requestId: 'r1',
+      toolName: 'Bash',
+      toolInput: { command: 'ls' }
+    } as PermissionRequest)
+    expect(chatStore.getPermissionsFor('conv-1')).toHaveLength(1)
+    chat.api.worktreeChanges = vi.fn(async () => ({ files: [], missing: true }))
+
+    await store.refreshConversationChanges('conv-1')
+    expect(store.byId('wt-a')).toBeDefined()
+    expect(chat.api.claudeStreamEnd).not.toHaveBeenCalled()
+  })
+
+  it('drops the unbind when the worktree is back by the end of the turn', async () => {
+    const chatStore = chatWithTurn()
+    chatStore.ensureConvState('conv-1').backgroundWaitTasks = parkedOn
+    chat.api.worktreeChanges = vi.fn(async () => ({ files: [], missing: true }))
+    await store.refreshConversationChanges('conv-1')
+
+    chatStore.ensureConvState('conv-1').backgroundWaitTasks = []
+    chat.api.worktreeChanges = vi.fn(async () => ({ files: [change] }))
+    expect(await store.refreshConversationChanges('conv-1')).toEqual([change])
+    expect(chatStore.getChatSessionFor('conv-1').worktreeId).toBe('wt-a')
+    expect(chat.api.claudeStreamEnd).not.toHaveBeenCalled()
   })
 
   it('prunes a missing worktree when worktreeChanges throws no longer exists', async () => {

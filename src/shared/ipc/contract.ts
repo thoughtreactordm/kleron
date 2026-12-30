@@ -47,9 +47,11 @@ import type {
   CreateConversationInput,
   CreateMessageInput,
   UpdateChatGroupInput,
+  KeptAnswer,
   PersistedAgentRun,
   PersistedChatMessage,
   PersistedSubagentRun,
+  ShownAnswer,
   SubagentRunCounts,
   UpsertAgentRunInput,
   UpsertSubagentRunInput,
@@ -244,7 +246,9 @@ import type {
   BackgroundTask,
   DelegateRerun,
   HandoffData,
-  StreamEvent
+  StreamEvent,
+  RewindPoint,
+  RewindTarget
 } from '../streamEvents'
 import type { TerminalShellInfo } from '../terminalShell'
 import type {
@@ -839,6 +843,24 @@ export interface IpcInvokeMap {
     options?: ChatMessagesPageOptions
   ) => PersistedChatMessage[] | ChatMessagesPage
   'chat:deleteMessage': (payload: { conversationId: string; messageId: string }) => void | null
+  'chat:setRewindPoint': (payload: {
+    conversationId: string
+    messageId: string
+    point: RewindPoint
+  }) => void | null
+  'chat:deleteMessages': (payload: {
+    conversationId: string
+    messageIds: string[]
+    sessionIds?: Record<string, string>
+    keep?: KeptAnswer
+  }) => void | null
+  'chat:showAnswer': (payload: {
+    conversationId: string
+    questionId: string
+    version: number
+    messageIds: string[]
+    keep?: KeptAnswer
+  }) => ShownAnswer | null
   'chat:searchMessages': (query: string, scope?: ChatScope) => ChatSearchResult[]
 
   'chat:pruneConversations': (maxCount: number, scope?: ChatScope) => number
@@ -877,6 +899,7 @@ export interface IpcInvokeMap {
     resumeSessionId?: string
     /** With `resumeSessionId`: fork that session rather than continue it (Claude, Kiro). */
     forkSession?: boolean
+    rewind?: RewindTarget
     brand?: AgentBrand
     agentLabel?: string
     /** Whether the session was started in FAFO mode (live branch, no worktree). */
@@ -885,11 +908,17 @@ export interface IpcInvokeMap {
     placement?: ChatPlacementReason
     /** The folder the chat ran in before, when this start moves it. For the same line. */
     movedFrom?: string
+    /**
+     * The question being retried. Claude confirms that it is up, and a brand that reads the chat from
+     * the database stops before this message.
+     */
+    retryOfMessageId?: string
   }) => string
   'claudeStream:sendUser': (
     conversationId: string,
     text: string,
-    images?: AgentImageBlock[]
+    images?: AgentImageBlock[],
+    messageId?: string
   ) => boolean
   'claudeStream:interrupt': (conversationId: string, opts?: { endCommands?: boolean }) => void
   'claudeStream:setPermissionMode': (
@@ -904,8 +933,11 @@ export interface IpcInvokeMap {
     needsResume: boolean
   }
   'claudeStream:end': (conversationId: string, reason: SessionStopReason) => void
+  /** Do to the chat's delegates what a stop for `reason` does, and leave its session alone. */
+  'claudeStream:settleDelegates': (conversationId: string, reason: SessionStopReason) => void
   'claudeStream:stopDelegates': (conversationId: string) => number
   'claudeStream:stopDelegate': (conversationId: string, jobId: string) => boolean
+  'claudeStream:stopTask': (conversationId: string, taskId: string) => void
   'claudeStream:delegateTasks': (conversationId: string) => BackgroundTask[]
   'claudeStream:rerunDelegates': (conversationId: string, jobIds: string[]) => DelegateRerun[]
   'claudeStream:isAlive': (conversationId: string) => boolean

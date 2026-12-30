@@ -52,10 +52,20 @@
         label="Stop"
         @click="emit('stop')"
       />
+      <!-- While a turn runs, the composer's Stop would end that turn too. -->
+      <UButton
+        v-else-if="offersStopAll"
+        size="xs"
+        color="neutral"
+        variant="ghost"
+        icon="i-tabler-square"
+        label="Stop all"
+        @click="conversationId && backgroundTasksStore.stopAllTasks(conversationId)"
+      />
       <!-- Delegates run in Kleron, not in the agent's session, so they can be
            running with no turn for the composer's Stop to stop. -->
       <UButton
-        v-if="conversationId && backgroundTasksStore.hasDelegates(conversationId)"
+        v-if="conversationId && !offersStopAll && backgroundTasksStore.hasDelegates(conversationId)"
         size="xs"
         color="neutral"
         variant="ghost"
@@ -111,16 +121,17 @@
                  merges into the spacer and badges stay flush right; h-5 keeps
                  row height aligned with plain task rows. -->
             <span
-              v-if="task.taskType === 'delegate' && conversationId"
+              v-if="conversationId && backgroundTasksStore.canStop(task)"
               class="inline-flex h-5 shrink-0 items-center opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
             >
               <IconButton
-                label="Stop this delegate"
+                :label="task.taskType === 'delegate' ? 'Stop this delegate' : 'Stop this subagent'"
                 icon="i-tabler-square"
                 size="xs"
                 variant="ghost"
                 color="error"
-                @click.stop="backgroundTasksStore.stopDelegate(conversationId, task.id)"
+                :loading="backgroundTasksStore.stopping.has(task.id)"
+                @click.stop="backgroundTasksStore.stopTask(conversationId, task)"
               />
             </span>
             <DelegateRouteBadge
@@ -161,6 +172,20 @@
             class="size-4 shrink-0 text-muted"
           />
           <span class="min-w-0 flex-1 truncate text-default">{{ task.label }}</span>
+          <span
+            v-if="conversationId && backgroundTasksStore.canStop(task)"
+            class="inline-flex h-5 shrink-0 items-center opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
+          >
+            <IconButton
+              label="Stop this task"
+              icon="i-tabler-square"
+              size="xs"
+              variant="ghost"
+              color="error"
+              :loading="backgroundTasksStore.stopping.has(task.id)"
+              @click="backgroundTasksStore.stopTask(conversationId, task)"
+            />
+          </span>
           <DelegateRouteBadge
             v-if="routeOf(task)"
             :route="routeOf(task)!"
@@ -334,6 +359,14 @@ const boundCardIds = computed(() => taskBindingsStore.taskIdsForConversation(pro
 
 const activeCheckRuns = computed<CheckRunSummary[]>(() =>
   checksStore.inFlightRunsForConversation(props.conversationId, boundCardIds.value)
+)
+
+/** Only when it can keep its word: some agents can't stop a single task. */
+const offersStopAll = computed(
+  () =>
+    !props.parked &&
+    props.tasks.some((task) => task.stoppable) &&
+    props.tasks.every(backgroundTasksStore.canStop)
 )
 
 const now = useSharedNowWhile(

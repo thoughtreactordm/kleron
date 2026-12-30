@@ -62,6 +62,7 @@ export const useChatRoutingStore = defineStore('chatRouting', () => {
     turnCheck = check
   }
 
+  /** Whether a turn runs, or waits on background work or a permission. */
   function isTurnRunning(convId: string): boolean {
     return turnCheck(convId)
   }

@@ -1,4 +1,5 @@
 import { createPinia, setActivePinia } from 'pinia'
+import { reactive } from 'vue'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PreviewSession } from '@shared/preview/preview'
 
@@ -183,5 +184,28 @@ describe('previewSessionsStore navigation state (WS56-3)', () => {
     reorderMock.mockRejectedValueOnce(new Error('ipc failed'))
     await expect(store.reorderTab('sess-1', 't1', 0)).rejects.toThrow('ipc failed')
     expect(store.sessionForProject('/proj')?.tabs.map((t) => t.id)).toEqual(['t2', 't1'])
+  })
+
+  it('starts with no folder rather than an undefined one, and opens a tab as asked', async () => {
+    const create = vi.fn(async () => makeSession())
+    const createTab = vi.fn(async () => ({ id: 'tab-1' }))
+    const w = globalThis as unknown as { window: { api: Record<string, unknown> } }
+    w.window.api = {
+      previewCreate: create,
+      previewStart: vi.fn(async () => makeSession()),
+      previewCreateTab: createTab
+    }
+    const store = usePreviewSessionsStore()
+    const env = reactive({ PORT: '3000' })
+    await store.createAndStart({ projectRoot: '/proj', cwd: undefined, env, devCommand: null })
+    expect(structuredClone(create.mock.lastCall)).toStrictEqual([
+      { projectRoot: '/proj', env: { PORT: '3000' }, devCommand: null }
+    ])
+
+    await store.createTab('sess-1', reactive({ url: 'http://localhost:5173/a', activate: false }))
+    expect(structuredClone(createTab.mock.lastCall)).toStrictEqual([
+      'sess-1',
+      { url: 'http://localhost:5173/a', activate: false }
+    ])
   })
 })

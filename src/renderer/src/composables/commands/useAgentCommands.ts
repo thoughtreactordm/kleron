@@ -19,7 +19,11 @@ import { notifyError } from '@renderer/utils/notifyError'
 import { useSpeechToText } from '../useSpeechToText'
 import { useClearRunHistory } from '../useClearRunHistory'
 import { useChatSpinOff } from '../useChatSpinOff'
+import { useChatRewind } from '../useChatRewind'
 import { useChatSend } from '../useChatSend'
+import { useAutoContinueToggle } from '../useAutoContinue'
+import { useFocusedChatRetry } from '../useChatRetry'
+import { answerSwitchBlocked, canSwitchAnswer, switchAnswer } from '../useAnswerVersions'
 import { useChatDistill } from '../useChatDistill'
 import { useChatHandoff } from '../useChatHandoff'
 import { atHub } from '../hubState'
@@ -51,7 +55,10 @@ export function useAgentCommands(): void {
   const { requestClearHistory } = useClearRunHistory()
   const toast = useToast()
   const spinOff = useChatSpinOff()
+  const rewind = useChatRewind()
   const { compactConversation, continueTurn } = useChatSend()
+  const toggleAutoContinue = useAutoContinueToggle()
+  const { retryLastMessage } = useFocusedChatRetry()
   const { distillToWiki } = useChatDistill()
   const { previewHandoff } = useChatHandoff()
 
@@ -124,6 +131,11 @@ export function useAgentCommands(): void {
     if (!layout.isCommandOffered('chat:spin-off') || !requireActiveChat()) return
     // spinOffFromChat reports its own failures and empty cases.
     void spinOff.spinOffFromChat(chatStore.currentConversationId)
+  })
+
+  registerAction('chat:rewind', () => {
+    if (!layout.isCommandOffered('chat:rewind') || !requireActiveChat()) return
+    void rewind.rewindToLast(chatStore.currentConversationId)
   })
 
   function cycleEffort(step: 1 | -1): void {
@@ -249,6 +261,14 @@ export function useAgentCommands(): void {
     toast.add({ title: 'Turn stopped', icon: 'i-tabler-square' })
   })
 
+  registerAction('chat:stop-background-tasks', () => {
+    if (!requireActiveChat()) return
+    const convId = chatStore.currentConversationId
+    if (!convId || !chatStore.stopBackgroundTasks(convId)) {
+      toast.add({ title: 'No background tasks to stop', icon: 'i-tabler-info-circle' })
+    }
+  })
+
   registerAction('chat:stop-delegates', () => {
     if (!requireActiveChat()) return
     const convId = chatStore.currentConversationId
@@ -282,6 +302,40 @@ export function useAgentCommands(): void {
       notifyError({ title: "Couldn't continue the turn", error })
     )
   })
+
+  registerAction('chat:toggle-auto-continue', () => {
+    if (requireActiveChat()) toggleAutoContinue()
+  })
+
+  registerAction('chat:retry-turn', () => {
+    if (!requireActiveChat()) return
+    if (chatStore.isStreamingFor(chatStore.currentConversationId)) {
+      toast.add({
+        title: 'The agent is still answering',
+        description: 'Stop it first, then retry.',
+        icon: 'i-tabler-info-circle'
+      })
+      return
+    }
+    retryLastMessage().catch((error) => notifyError({ title: 'Retry failed', error }))
+  })
+
+  function stepAnswer(by: 1 | -1): void {
+    if (!requireActiveChat()) return
+    const convId = chatStore.currentConversationId
+    const blocked = answerSwitchBlocked(convId)
+    if (blocked || !canSwitchAnswer(convId, by)) {
+      toast.add({
+        title: by === 1 ? 'No later answer to show' : 'No earlier answer to show',
+        description: blocked ?? 'A question gets a second answer when you press Retry.',
+        icon: 'i-tabler-info-circle'
+      })
+      return
+    }
+    void switchAnswer(convId, by)
+  }
+  registerAction('chat:earlier-answer', () => stepAnswer(-1))
+  registerAction('chat:later-answer', () => stepAnswer(1))
 
   registerAction('chat:push-queued', () => {
     if (!requireActiveChat()) return

@@ -193,11 +193,13 @@ export class SquadRouting {
 
         if (cards && !this.disposed) this.sweepSpace(spaceId, cards)
       } catch (err) {
+        const { report, repeats } = routingDrops(`sweep\u0000${spaceId}`, Date.now())
+        if (!report) continue
         recordDiagnostic({
           level: 'warn',
           tag: 'squad',
-          msg: 'routing sweep failed for space {spaceId}',
-          data: { spaceId: spaceId, error: serializeError(err) }
+          msg: 'routing sweep failed for a space',
+          data: { spaceId, ...(repeats ? { repeats } : {}), error: serializeError(err) }
         })
       }
     }

@@ -202,6 +202,15 @@ describe('the rows the desktop owns', () => {
     expect(sent).toEqual([])
   })
 
+  it('answers a rewind point locally: main saves it with the reply it writes', async () => {
+    const ipc = makeIpc()
+
+    await expect(
+      ipc.invoke('chat:setRewindPoint', { conversationId: 'c1', messageId: 'm1', point: {} })
+    ).resolves.toBeUndefined()
+    expect(sent).toEqual([])
+  })
+
   it("answers the divider's own count with null, which is how a device says it did not count", async () => {
     // `appendCompactionDivider` writes the `system` row and returns if that
     // fails, so before the row above was answered locally it never reached

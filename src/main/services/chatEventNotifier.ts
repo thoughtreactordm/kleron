@@ -101,7 +101,8 @@ export function createChatEventNotifier(deps: ChatEventNotifierDeps): ChatEventN
     // renderer does not call it finished either — the prompt's own "needs you"
     // is the event that matters there, and a "finished" beside it would be two
     // pushes for one pause.
-    if (!convId || last?.type === 'turn:waiting') return
+    // Nor is one the agent ran by itself after a background task, with nothing to say.
+    if (!convId || last?.type === 'turn:waiting' || last?.answeredNothing) return
     // `agent:error` closes a turn too (`TurnJournal`'s TURN_TERMINAL), and a
     // turn that died did not finish: the renderer raises "Agent error" for it,
     // so main raises the same rather than "Turn finished" (review).

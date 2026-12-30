@@ -97,6 +97,12 @@ describe('chatEventNotifier', () => {
     expect(sent).toEqual([])
   })
 
+  it('stays quiet for a turn the agent ran by itself and had no answer in', () => {
+    notifier().onTurnComplete([event('turn:start'), event('turn:end', { answeredNothing: true })])
+
+    expect(sent).toEqual([])
+  })
+
   it('calls a turn that died an error, not a finish', () => {
     // `agent:error` closes a turn as surely as `turn:end` does, and the
     // renderer raises "Agent error" for it rather than "Turn finished".

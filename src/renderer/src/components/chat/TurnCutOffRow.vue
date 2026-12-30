@@ -8,6 +8,16 @@
       />
       <span>{{ text }}</span>
     </p>
+    <template v-if="wait">
+      <span class="text-sm tabular-nums text-default">Continuing in {{ secondsLeft }} s</span>
+      <UButton
+        label="Cancel"
+        size="xs"
+        color="neutral"
+        variant="soft"
+        @click="wait.cancel()"
+      />
+    </template>
     <UButton
       v-if="canContinue"
       label="Continue"
@@ -18,6 +28,16 @@
       :loading="sending"
       @click="resume"
     />
+    <UTooltip
+      v-if="offersAutoContinue"
+      :text="autoContinueTooltip"
+    >
+      <USwitch
+        v-model="autoContinue"
+        label="Do this by itself in this chat"
+        size="sm"
+      />
+    </UTooltip>
     <UButton
       v-if="canContinue && lost.length && !confirmingRerun"
       ref="rerunButton"
@@ -44,20 +64,37 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import type { SessionStopReason } from '@shared/sessionStop'
+import { modeAtLeast } from '@shared/settings/modes'
 import { cutOffText } from '@shared/turnCutOff'
+import {
+  AUTO_CONTINUE_LIMIT,
+  AUTO_CONTINUE_WAIT_MS,
+  autoContinueRefusalText,
+  type AutoContinueRefusal
+} from '@shared/autoContinue'
+import { autoContinueWait, switchAutoContinue } from '@renderer/composables/useAutoContinue'
+import { useSharedNowWhile } from '@renderer/composables/useSubagentStatus'
 import { useChatConversation } from '@renderer/composables/useChatConversation'
+import { useChatEmbed } from '@renderer/composables/useChatEmbed'
 import { useChatSend } from '@renderer/composables/useChatSend'
 import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
 import { useChatStore } from '@renderer/stores/chat'
+import { useSettingsStore } from '@renderer/stores/settings'
 import { notifyError } from '@renderer/utils/notifyError'
 import RunAgainConfirm from './RunAgainConfirm.vue'
 
-const props = defineProps<{ reason: SessionStopReason; messageId: string }>()
+const props = defineProps<{
+  reason: SessionStopReason
+  messageId: string
+  notContinued?: AutoContinueRefusal
+}>()
 
 const chatStore = useChatStore()
+const settingsStore = useSettingsStore()
 const backgroundTasks = useBackgroundTasksStore()
 const { conversationId } = useChatConversation()
 const { continueTurn } = useChatSend()
+const { remote = false } = useChatEmbed()
 
 /** Only the newest row offers Continue; a chat that has moved on just keeps the reason. */
 const isLatest = computed(() => chatStore.cutOffFor(conversationId.value)?.id === props.messageId)
@@ -108,9 +145,39 @@ const text = computed(() => {
   if (!isLatest.value) return reason
   const { running, queued } = backgroundTasks.delegateCounts(conversationId.value)
   const open = running + queued
-  if (!open) return reason
-  return `${reason} ${open} ${open === 1 ? 'delegate is' : 'delegates are'} still running.`
+  return [
+    reason,
+    open && `${open} ${open === 1 ? 'delegate is' : 'delegates are'} still running.`,
+    autoContinueRefusalText(props.notContinued)
+  ]
+    .filter(Boolean)
+    .join(' ')
 })
+
+const wait = computed(() => autoContinueWait(conversationId.value, props.messageId))
+const now = useSharedNowWhile(() => !!wait.value)
+// The shared clock is up to a second behind, so the first tick would show one second too many.
+const secondsLeft = computed(() => {
+  if (!wait.value) return 0
+  const left = Math.min(wait.value.sendsAt - now.value, AUTO_CONTINUE_WAIT_MS)
+  return Math.max(0, Math.ceil(left / 1000))
+})
+
+const autoContinue = computed<boolean>({
+  get: () => chatStore.autoContinueFor(conversationId.value),
+  set: (on) => switchAutoContinue(conversationId.value, on)
+})
+/** Only under an ending that Kleron can continue: the other rows would promise too much. */
+const offersAutoContinue = computed(
+  () =>
+    !remote &&
+    canContinue.value &&
+    (props.reason === 'error-reap' || props.reason === 'worktree-lost') &&
+    (autoContinue.value ||
+      settingsStore.mode === 'unset' ||
+      modeAtLeast(settingsStore.mode, 'nimble'))
+)
+const autoContinueTooltip = `From the next time on, if the agent's process dies mid-turn, Kleron continues it, up to ${AUTO_CONTINUE_LIMIT} times in a row. Uses quota with nobody there.`
 
 const sending = ref(false)
 async function resume(): Promise<void> {

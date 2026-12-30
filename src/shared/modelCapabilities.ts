@@ -1,3 +1,5 @@
+import type { AgentBrand } from './adapters/types'
+
 export type ReasoningEffort = 'none' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultracode'
 
 export interface ModelCapability {
@@ -137,6 +139,41 @@ export function getOpenAIModelCapability(model?: string): ModelCapability | unde
   if (!model) return undefined
   const bareModel = model.replace(/^openai\//, '').replace(/^openai-codex\//, '')
   return OPENAI_MODEL_CAPABILITIES[bareModel]
+}
+
+/**
+ * Windows by model family. A family matches anywhere in the id, since ids carry dates, regions and
+ * vendor prefixes.
+ */
+const FAMILY_WINDOWS: Partial<Record<AgentBrand, Record<string, number>>> = {
+  // Opus 4.6 is absent on purpose: it is 200k unless its `[1m]` variant is chosen.
+  claude: {
+    'opus-5': 1_000_000,
+    'opus-4-8': 1_000_000,
+    'opus-4-7': 1_000_000,
+    'sonnet-5': 1_000_000,
+    'haiku-5': 1_000_000,
+    fable: 1_000_000
+  },
+  // Only the models that https://platform.kimi.ai/docs/pricing/chat gives a window for.
+  kimi: {
+    'kimi-k3': 1_048_576,
+    'kimi-k2.7': 262_144,
+    'kimi-k2.6': 262_144
+  }
+}
+
+/**
+ * `--model haiku` and the like. From CLI 2.1.294 all three resolve to 1M models; an older CLI's
+ * smaller window is corrected by its first result.
+ */
+const CLAUDE_ALIASES = new Set(['opus', 'sonnet', 'haiku'])
+
+/** A model's documented context window in tokens; undefined when Kleron doesn't know it. */
+export function contextWindowFor(brand: AgentBrand, model: string): number | undefined {
+  if (brand === 'openai') return getOpenAIModelCapability(model)?.contextWindowTokens
+  if (brand === 'claude' && CLAUDE_ALIASES.has(model)) return 1_000_000
+  return Object.entries(FAMILY_WINDOWS[brand] ?? {}).find(([family]) => model.includes(family))?.[1]
 }
 
 export function normalizeReasoningEffort(

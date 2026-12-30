@@ -6,6 +6,8 @@ import ChatPermissionPrompt from '@renderer/components/chat/ChatPermissionPrompt
 import ChatQueueBar from '@renderer/components/chat/ChatQueueBar.vue'
 import { useChatStore } from '@renderer/stores/chat'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
+import { useProjectGitStore } from '@renderer/stores/projectGit'
+import { useSettingsStore } from '@renderer/stores/settings'
 import { mountInApp, press, settle, stubWindowApi } from '@renderer/__tests__/mount'
 
 // Whether this chat's agent can compact on request: reactive, so the
@@ -114,21 +116,6 @@ describe('Chat', () => {
     expect(send().disabled).toBe(false)
   })
 
-  it('locks the composer only while its own history is replayed', async () => {
-    const composer = await mountChat()
-    const chat = useChatStore()
-
-    chat.beginReplay('stream:conv-2')
-    await settle()
-    expect(composer.disabled).toBe(false)
-    expect(document.body.textContent).not.toContain('Reconstructing conversation history')
-
-    chat.beginReplay(`stream:${CONV}`)
-    await settle()
-    expect(composer.disabled).toBe(true)
-    expect(document.body.textContent).toContain('Reconstructing conversation history')
-  })
-
   it('releases the queue of the chat a message was pushed in, not of the chat shown since', async () => {
     let release = (): void => {}
     window.api.gitHeadSha = vi.fn(() => new Promise<string>((r) => (release = () => r('abc'))))
@@ -234,7 +221,9 @@ describe('Chat', () => {
     const composer = await mountChat()
     const chat = useChatStore()
     await type(composer, 'half a mess')
-    chat.beginReplay(`stream:${CONV}`)
+    // Chats must be isolated, and this project can't isolate one.
+    useSettingsStore()._data['chat.allowFafo'] = false
+    useProjectGitStore().isRepo = false
 
     wrapper.findComponent(ChatPermissionPrompt).vm.$emit('resume', 'Answers to your questions')
     await settle()

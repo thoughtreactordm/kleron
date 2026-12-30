@@ -44,6 +44,19 @@ export function createQueue(c: QueueContext) {
     readState(convId).queuePaused = paused
   }
 
+  /** Reads the bubble itself, so a completion that never cleared the token can't hold the queue for good. */
+  function awaitingReplyFor(convId: string | null): boolean {
+    const state = readState(convId)
+    const awaitingId = state.awaitingPlaceholderId
+    if (!awaitingId) return false
+    return state.messages.some((m) => m.id === awaitingId && m.streaming)
+  }
+
+  /** A message sent by hand doesn't wait for background tasks: one can be a dev server that never ends. */
+  function queueBlockedFor(convId: string | null): boolean {
+    return readState(convId).backgroundWaitTasks.length > 0 || awaitingReplyFor(convId)
+  }
+
   /**
    * Conversations ready to send their next queued message: something queued, no turn running, not
    * paused by a Stop, and no dispatch claimed. Read reactively by `useQueueDrain`, so a turn
@@ -55,6 +68,7 @@ export function createQueue(c: QueueContext) {
       if (key === DRAFT_KEY || state.messageQueue.length === 0) continue
       if (state.queuePaused || state.queueDispatching) continue
       if (state.activeTerminalId !== null || state.streamingTurnTerminalId !== null) continue
+      if (queueBlockedFor(key)) continue
       ids.push(key)
     }
     return ids
@@ -113,6 +127,8 @@ export function createQueue(c: QueueContext) {
     endQueueDispatch,
     setQueuePaused,
     idleQueuedConversationIds,
+    awaitingReplyFor,
+    queueBlockedFor,
     dequeueMessage,
     takeQueued,
     removeQueued,

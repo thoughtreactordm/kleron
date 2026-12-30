@@ -134,6 +134,10 @@ function manifest(id: string): WidgetManifest {
   } as WidgetManifest
 }
 
+beforeEach(() => {
+  diag.records.length = 0
+})
+
 describe('fs.list', () => {
   beforeAll(() => {
     h.home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'kleron-caps-')))
@@ -762,6 +766,8 @@ describe('v3 delegate.run capability (WS55-3)', () => {
 
     const overflow = await call('del-std', 'delegate.run', { prompt: 'overflow' })
     expect(overflow).toEqual({ ok: false, error: 'concurrency_limit' })
+    await call('del-std', 'delegate.run', { prompt: 'overflow again' })
+    expect(diag.records.filter((r) => r.msg === 'delegate job denied by quota')).toHaveLength(1)
     expect(diag.records).toContainEqual(
       expect.objectContaining({
         level: 'warn',

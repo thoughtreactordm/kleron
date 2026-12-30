@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
+import { nextTick, reactive } from 'vue'
 import { mountInApp, stubWindowApi } from '@renderer/__tests__/mount'
 import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
 import type { BackgroundTask } from '@shared/streamEvents'
@@ -112,6 +113,87 @@ describe('Queued delegate rows (WS21-20)', () => {
     await wrapper.vm.$nextTick()
     await button()!.trigger('click')
     expect(stop).toHaveBeenCalledWith(conversationId)
+  })
+
+  it('stops one task or all of them, only where the agent can stop a single task', async () => {
+    const stopTask = vi.fn(async () => {})
+    const stopDelegates = vi.fn(async () => 1)
+    window.api.claudeStreamStopTask = stopTask
+    window.api.claudeStreamStopDelegates = stopDelegates
+    const conversationId = 'detached:task-stop-conv'
+    const shell = (id: string, stoppable?: true): BackgroundTask => ({
+      id,
+      taskType: 'local_bash',
+      label: 'npm run dev',
+      startedAt: 1000,
+      status: 'running',
+      stoppable
+    })
+    const props = reactive({
+      tasks: [shell('sh-1', true), shell('sh-2')],
+      conversationId,
+      parked: false
+    })
+    const { wrapper } = mountInApp(ChatWaitingBar, { props })
+    const named = (name: string): ReturnType<typeof wrapper.findAll> =>
+      wrapper
+        .findAll('button')
+        .filter((b) => b.attributes('aria-label') === name || b.text() === name)
+    expect(named('Stop this task')).toHaveLength(1)
+    expect(named('Stop all')).toHaveLength(0)
+    await named('Stop this task')[0]!.trigger('click')
+    expect(stopTask).toHaveBeenCalledWith(conversationId, 'sh-1')
+
+    const tasks = [shell('sh-1', true), makeDelegateTask('dlg-1', 'running')]
+    for (const backgroundTask of tasks) {
+      useBackgroundTasksStore().ingestEvent({
+        type: 'agent:task-started',
+        agentId: conversationId,
+        timestamp: Date.now(),
+        message: '',
+        backgroundTask
+      })
+    }
+    stopTask.mockClear()
+    props.tasks = tasks
+    await nextTick()
+    expect(named('Stop delegates')).toHaveLength(0)
+    await named('Stop all')[0]!.trigger('click')
+    expect(stopTask).toHaveBeenCalledTimes(1)
+    expect(stopDelegates).toHaveBeenCalledWith(conversationId)
+
+    props.parked = true
+    await nextTick()
+    expect(named('Stop this task')).toHaveLength(1)
+    expect(named('Stop all')).toHaveLength(0)
+    await named('Stop')[0]!.trigger('click')
+    expect(wrapper.findComponent(ChatWaitingBar).emitted('stop')).toHaveLength(1)
+  })
+
+  it('keeps the row and says why when a task could not be stopped', async () => {
+    window.api.claudeStreamStopTask = vi.fn(async () => {
+      throw new Error('No task found')
+    })
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const store = useBackgroundTasksStore()
+    const task: BackgroundTask = {
+      id: 'sh-1',
+      label: 'npm run dev',
+      startedAt: 1000,
+      status: 'running',
+      stoppable: true
+    }
+    store.ingestEvent({
+      type: 'agent:task-started',
+      agentId: 'detached:refused-conv',
+      timestamp: Date.now(),
+      message: '',
+      backgroundTask: task
+    })
+    await store.stopTask('detached:refused-conv', task)
+    expect(store.tasksFor('detached:refused-conv')).toHaveLength(1)
+    expect(errors.mock.calls[0]![0]).toContain('Couldn\'t stop "npm run dev": No task found')
+    errors.mockRestore()
   })
 
   it('reveals a per-delegate stop on each line, and stops only that job', async () => {

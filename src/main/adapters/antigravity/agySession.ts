@@ -215,6 +215,8 @@ export const agyAcpChat = new AgyAcpChat({
     server === 'kleron' || server.startsWith('widget-')
       ? kleronMcpService.takeRecentToolResult(conversationId, tool, input)
       : null,
+  matchOwnToolRun: (conversationId, content) =>
+    kleronMcpService.findRecentToolRun(conversationId, content),
   allowAutoPermission: () => {
     try {
       return settingsService.get('chat.allowAutoPermission') !== false

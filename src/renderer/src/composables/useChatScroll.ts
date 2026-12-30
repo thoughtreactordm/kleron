@@ -57,7 +57,7 @@ export interface ChatScrollOptions {
   /** The thread wrapper inside it, observed for growth. */
   content: Ref<HTMLElement | null>
   /** The message list, asked to mount a windowed-out message before a reveal. */
-  messageList: Ref<{ ensureMounted: (messageId: string) => void } | null>
+  messageList: Ref<{ ensureMounted: (messageId: string, seg?: number) => Promise<void> } | null>
   convId: ComputedRef<string | null>
   hasMessages: ComputedRef<boolean>
   /** Whether the host space/grid is currently visible (unveiled and shown). */
@@ -92,8 +92,10 @@ export function useChatScroll(opts: ChatScrollOptions): ChatScroll {
   let revealToken = 0
   let contentObserver: ResizeObserver | null = null
   let userInputAt = 0
+  let leavingAt = -Infinity
   let pointerHeld = false
   let lastScrollTop = 0
+  let lastScrollHeight = 0
   let glideFrame: number | null = null
   let glideAt = 0
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
@@ -129,16 +131,26 @@ export function useChatScroll(opts: ChatScrollOptions): ChatScroll {
     // Only upward movement can be the user leaving: a glide only ever moves
     // down, so one that starts right after a wheel to the bottom can't unstick.
     const movedUp = el.scrollTop < lastScrollTop
+    const byUser = pointerHeld || performance.now() - userInputAt < USER_SCROLL_WINDOW_MS
+    if (movedUp && byUser) leavingAt = performance.now()
     lastScrollTop = el.scrollTop
     scrolledFromTop.value = el.scrollTop > 0
     scrolledFromBottom.value = distance > 4
     if (distance <= STICKY_THRESHOLD) stickToBottom = true
-    else if (movedUp && (pointerHeld || performance.now() - userInputAt < USER_SCROLL_WINDOW_MS)) {
+    else if (movedUp && byUser) {
       stickToBottom = false
       cancelSettle()
       stopGlide()
     }
     showJumpToLatest.value = !stickToBottom && distance > JUMP_THRESHOLD
+  }
+
+  /**
+   * The user is scrolling up but hasn't passed the threshold yet. Growth must not pull them back
+   * meanwhile: a long reply mounting its older parts grows many times a second.
+   */
+  function isLeaving(): boolean {
+    return performance.now() - leavingAt < USER_SCROLL_WINDOW_MS
   }
 
   function scrollToBottom(): void {
@@ -249,12 +261,20 @@ export function useChatScroll(opts: ChatScrollOptions): ChatScroll {
   }
 
   /**
-   * Older messages were mounted above the visible ones. Chromium does not anchor a scroller at
-   * offset 0, so a short first tail would slide down as they land; jumping back before paint keeps
-   * the bottom still.
+   * Older content was mounted above what is on screen. Chromium does not anchor a scroller at
+   * offset 0, so a short first tail, or a reader at the very top, would slide down as it lands.
+   * Moving back before paint keeps both still.
    */
   function onTranscriptBackfill(): void {
-    if (stickToBottom) scrollToBottom()
+    const el = container.value
+    if (!el) return
+    const grown = el.scrollHeight - lastScrollHeight
+    lastScrollHeight = el.scrollHeight
+    // Anchoring moves scrollTop down by as much, which would hide the user scrolling up.
+    lastScrollTop += grown
+    if (stickToBottom) {
+      if (!isLeaving()) scrollToBottom()
+    } else if (el.scrollTop === 0) el.scrollTop = grown
   }
 
   /**
@@ -279,12 +299,13 @@ export function useChatScroll(opts: ChatScrollOptions): ChatScroll {
   function onThreadResize(entries: ResizeObserverEntry[]): void {
     const el = container.value
     if (!el) return
+    lastScrollHeight = el.scrollHeight
     if (!stickToBottom) {
       showJumpToLatest.value = distanceFromBottom(el) > JUMP_THRESHOLD
       return
     }
     if (entries.some((e) => e.target === el)) scrollToBottom()
-    else glideToBottom()
+    else if (!isLeaving()) glideToBottom()
   }
 
   /**
@@ -425,9 +446,11 @@ export function useChatScroll(opts: ChatScrollOptions): ChatScroll {
         })
         return
       }
-      // Leave the reader at the message rather than re-pinning to the bottom.
+      await opts.messageList.value?.ensureMounted(messageId, seg)
+      if (token !== revealToken) return
+      // Leave the reader at the message rather than re-pinning to the bottom. Set only now: mounting
+      // a long reply scrolls, and a scroll at the bottom sticks.
       stickToBottom = false
-      opts.messageList.value?.ensureMounted(messageId)
       await nextTick()
       await new Promise<void>((resolve) => {
         if (revealFrame !== null) cancelAnimationFrame(revealFrame)

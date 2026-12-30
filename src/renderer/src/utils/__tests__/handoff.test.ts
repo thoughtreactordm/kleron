@@ -5,7 +5,8 @@ import {
   detectPendingHandoff,
   formatApproxTokens,
   handoffDividerLabel,
-  handoffModeLabel
+  handoffModeLabel,
+  isAgentSwitchFrom
 } from '../handoff'
 
 function makeAgentMsg(overrides: Partial<ChatMessage> = {}): ChatMessage {
@@ -165,5 +166,42 @@ describe('detectPendingHandoff', () => {
     })
     expect(info?.kind).toBe('native-model-switch')
     expect(info?.tooltip).toContain('native session will be kept')
+  })
+})
+
+describe('isAgentSwitchFrom', () => {
+  const haiku = { label: 'Haiku', brand: 'claude' as const, model: 'haiku' }
+
+  it.each(['claude-haiku-5-5', 'claude-haiku-4-5-20251001', 'haiku'])(
+    'treats the haiku alias and a reply reported as %s as one model',
+    (model) => {
+      const reply = makeAgentMsg({ agentLabel: 'Haiku 5.5', model })
+      expect(isAgentSwitchFrom(reply, haiku)).toBe(false)
+      expect(
+        detectPendingHandoff({
+          messages: [reply],
+          selectedAgent: haiku,
+          handoffEnabled: true,
+          handoffMode: 'auto'
+        })
+      ).toBeNull()
+    }
+  )
+
+  it('ignores the release date a reply adds to a pinned model', () => {
+    const reply = makeAgentMsg({ model: 'claude-opus-4-6-20260101' })
+    const opus = { label: 'Opus 4.6', brand: 'claude' as const, model: 'claude-opus-4-6' }
+    expect(isAgentSwitchFrom(reply, opus)).toBe(false)
+  })
+
+  it.each([
+    ['claude-sonnet-5-5', 'haiku'],
+    ['claude-haiku-5-5', 'claude-opus-5-5'],
+    ['claude-opus-4-6', 'claude-opus-5-5'],
+    ['claude-opus-5', 'claude-opus-5-5'],
+    ['claude-opus-4-6', 'claude-opus-4-6[1m]']
+  ])('still sees a switch from %s to %s', (from, to) => {
+    const target = { label: 'Next', brand: 'claude' as const, model: to }
+    expect(isAgentSwitchFrom(makeAgentMsg({ model: from }), target)).toBe(true)
   })
 })

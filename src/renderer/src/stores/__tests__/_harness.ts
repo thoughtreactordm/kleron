@@ -84,7 +84,7 @@ export function createApiMock(): ApiMock {
     chatListConversationSummaries: vi.fn(async () => [] as unknown[]),
     chatPruneConversations: vi.fn(async () => 0),
     chatDeleteConversation: vi.fn(async () => {}),
-    chatDeleteMessage: vi.fn(async () => {}),
+    chatDeleteMessages: vi.fn(async () => {}),
     chatUpsertAgentRun: vi.fn(async () => {}),
     chatListAgentRuns: vi.fn(async () => [] as unknown[]),
     chatDeleteAgentRun: vi.fn(async () => {}),

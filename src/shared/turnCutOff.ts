@@ -8,6 +8,7 @@ const NO_MARKER: ReadonlySet<SessionStopReason> = new Set<SessionStopReason>([
   'user-stop',
   'push-queued',
   'retry',
+  'rewound',
   'deleted',
   'space-closed',
   'job-ended'

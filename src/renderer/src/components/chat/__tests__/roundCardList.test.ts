@@ -98,6 +98,20 @@ describe('RoundCardList capping logic', () => {
     expect(hiddenCount).toBe(4)
   })
 
+  it('counts only tool calls against the cap, and folds a thought with the call after it', () => {
+    const parts = makeToolParts(6).flatMap((part): RoundInnerPart[] =>
+      part.type === 'tool-use'
+        ? [{ type: 'thinking', text: `before ${part.callId}` }, part]
+        : [part]
+    )
+    parts.push({ type: 'thinking', text: 'last' })
+    const { visible, hiddenCount } = capRoundGroups(groupRoundParts(parts), 2)
+    expect(visible.map((g) => (g.kind === 'thinking' ? g.parts[0].text : callIds([g])[0]))).toEqual(
+      ['before call-5', 'call-5', 'before call-6', 'call-6', 'last']
+    )
+    expect(hiddenCount).toBe(4)
+  })
+
   it('shows everything under the cap', () => {
     const groups = groupRoundParts(makeToolParts(3))
     expect(capRoundGroups(groups, 4)).toEqual({ visible: groups, hiddenCount: 0 })

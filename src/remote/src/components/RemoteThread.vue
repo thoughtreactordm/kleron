@@ -119,6 +119,7 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import ChatMessageList from '@renderer/components/chat/ChatMessageList.vue'
 import ChatPermissionPrompt from '@renderer/components/chat/ChatPermissionPrompt.vue'
 import { provideChatConversation } from '@renderer/composables/useChatConversation'
+import { provideChatEmbed } from '@renderer/composables/useChatEmbed'
 import { useAgentConfig } from '@renderer/composables/useAgentConfig'
 import { useChatSend } from '@renderer/composables/useChatSend'
 import { useChatStore } from '@renderer/stores/chat'
@@ -141,6 +142,7 @@ const activeId = ref<string | null>(props.conversationId)
 const activeTitle = ref(props.title)
 const providedConversationId = computed(() => activeId.value ?? '')
 provideChatConversation(providedConversationId)
+provideChatEmbed({ embedded: false, remote: true })
 
 const selectedAgentId = ref<string | undefined>(defaultAgent.value?.id)
 const selectedEffort = ref<EffortLevel | null>(null)

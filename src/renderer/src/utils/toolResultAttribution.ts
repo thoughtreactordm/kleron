@@ -6,8 +6,22 @@ export type ToolResultPartLike = Pick<
   'content' | 'isError' | 'exitCode' | 'truncated'
 > & { taskId?: string; sourceSummary?: string; durationMs?: number }
 
-export function extractBackgroundTaskId(text: string | undefined): string | null {
-  if (!text) return null
+/** Agents announce a background task at the top; further down it is only a command's output. */
+function announcement(content: string): string {
+  const lines: string[] = []
+  for (let at = 0; lines.length < 3 && at < content.length;) {
+    const newline = content.indexOf('\n', at)
+    const end = newline === -1 ? content.length : newline
+    const line = content.slice(at, end)
+    if (line.trim()) lines.push(line)
+    at = end + 1
+  }
+  return lines.join('\n')
+}
+
+export function extractBackgroundTaskId(content: string | undefined): string | null {
+  if (!content) return null
+  const text = announcement(content)
   const m1 = /background task with task id:\s*(task-[\w-]+)/i.exec(text)
   if (m1) return m1[1]
   const m2 = /\btask[_\s-]?id[:=\s]+(task-[\w-]+)/i.exec(text)
@@ -22,7 +36,9 @@ export function isBackgroundPendingResult(
 ): boolean {
   if (!part || part.isError || !part.content) return false
   if (
-    /running (?:as a |in the )?background task|background task with task id:/i.test(part.content) &&
+    /running (?:as a |in the )?background task|background task with task id:/i.test(
+      announcement(part.content)
+    ) &&
     !/exited with code|exit code \d+|task completed|finished with/i.test(part.content)
   ) {
     return true

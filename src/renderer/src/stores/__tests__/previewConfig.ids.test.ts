@@ -67,6 +67,22 @@ describe('preview config store by id (WS45-5)', () => {
     expect(await store.removeConfig('b')).toBeNull()
   })
 
+  it('duplicates every field, and sends a cleared folder as no folder', async () => {
+    disk.configs[0] = { ...disk.configs[0], cwd: 'web', env: { PORT: '3000', EMPTY: '' } }
+    const store = usePreviewConfigStore()
+    await store.hydrate()
+    const copy = await store.duplicateConfig('a')
+    const fields = { command: 'npm run dev', cwd: 'web', env: { PORT: '3000', EMPTY: '' } }
+    expect(structuredClone(disk.configs[1])).toStrictEqual({
+      id: copy,
+      name: 'Dev Server copy',
+      ...fields
+    })
+
+    await store.updateConfig('a', { cwd: undefined })
+    expect(Object.keys(disk.configs[0])).not.toContain('cwd')
+  })
+
   it('a loading flag covers the hydrate', async () => {
     const store = usePreviewConfigStore()
     const p = store.hydrate()

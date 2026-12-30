@@ -84,6 +84,7 @@ export function createChatLifecycle(c: ChatLifecycleContext) {
         completeAgentMessage(terminalId, true, 'idle-timeout')
       } else {
         persistentStreamConvIds.delete(conversationId)
+        if (state) state.awaitingPlaceholderId = null
         recordSessionEnd(conversationId, 'idle-timeout')
         // Backgrounded idle session (no active turn to finalize) — still stop
         // its lifetime timer so a refocus doesn't show a dead session ticking.

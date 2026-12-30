@@ -66,8 +66,12 @@ import {
   getConversation,
   getLatestCompactionCheckpoint,
   getMessagesByConversation,
+  insertCompactionCheckpoint,
   updateConversation
 } from '../ChatDatabase'
+import { loadForResume } from '../../adapters/http-agentic/checkpointStore'
+import { hydrateHistory } from '../../adapters/http-agentic/compaction'
+import { chatDbRouter } from '../chatDbRouting'
 import {
   buildHandoffContext,
   DEFAULT_HANDOFF_KEEP_RECENT_TURNS,
@@ -342,5 +346,59 @@ describe('mid-chat handoff E2E persistence & multi-brand flows (WS73-5)', () => 
     expect(backToClaude.turnsIncluded).toBe(1)
     expect(backToClaude.prefix).toContain('OLLAMA-REVIEW-404')
     expect(backToClaude.prefix).toContain('gemma4:latest')
+  })
+})
+
+describe('the history a retry gets, right after a compaction', () => {
+  const PROJECT = '/projects/retry'
+  const CONV = 'retry-1'
+  const summaryOf = (upToMessageId: string, summary: string): void => {
+    insertCompactionCheckpoint(PROJECT, { conversationId: CONV, upToMessageId, summary })
+  }
+  /** What a CLI agent is told, and what an HTTP agent starts with. */
+  const histories = async (): Promise<string[]> => {
+    const { prefix } = await buildHandoffContext(PROJECT, {
+      conversationId: CONV,
+      targetBrand: 'claude',
+      targetAgentLabel: 'Claude',
+      excludeFromMessageId: 'u2'
+    })
+    const loaded = loadForResume(CONV, 'u2')!
+    return [prefix, JSON.stringify(hydrateHistory(loaded.stored, loaded.checkpoint).messages)]
+  }
+
+  beforeEach(() => {
+    vi.spyOn(console, 'log').mockImplementation(() => {})
+    vi.spyOn(chatDbRouter, 'projectFor').mockReturnValue(PROJECT)
+    createConversation(PROJECT, { id: CONV, title: 'Chat' })
+    for (const [id, role, content] of [
+      ['u1', 'user', 'EARLIER ASK'],
+      ['a1', 'agent', 'EARLIER ANSWER'],
+      ['u2', 'user', 'RETRIED ASK'],
+      ['a2', 'agent', 'OLD ANSWER']
+    ] as const) {
+      createMessage(PROJECT, CONV, { id, role, content, timestamp: '2026-12-26T00:00:00Z' })
+    }
+  })
+
+  afterEach(() => {
+    closeAllChatDatabases()
+    rmSync(join(dir, 'chat'), { recursive: true, force: true })
+  })
+
+  it('uses a summary that ends before the retried question', async () => {
+    summaryOf('a1', 'SUMMARY OF THE START')
+    for (const text of await histories()) {
+      expect(text).toContain('SUMMARY OF THE START')
+      expect(text).not.toMatch(/RETRIED ASK|OLD ANSWER/)
+    }
+  })
+
+  it('leaves out a summary that covers the retried turn, and gives the messages instead', async () => {
+    summaryOf('a2', 'SUMMARY WITH THE OLD ANSWER')
+    for (const text of await histories()) {
+      expect(text).toContain('EARLIER ANSWER')
+      expect(text).not.toMatch(/SUMMARY WITH|RETRIED ASK|OLD ANSWER/)
+    }
   })
 })

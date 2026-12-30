@@ -544,6 +544,7 @@ import InventoryList from './InventoryList.vue'
 import RoutingTryRoute from './RoutingTryRoute.vue'
 import RoutingDecisionTransports from './RoutingDecisionTransports.vue'
 import { notifyError } from '@renderer/utils/notifyError'
+import { toPlain } from '@renderer/utils/plainCopy'
 
 const props = defineProps<{
   filter?: Set<string> | null
@@ -605,8 +606,7 @@ const displayName = (p: RoutingProfile | undefined): string => p?.name.trim() ||
 
 function saveProfiles(list: ProfileEntry[]): void {
   const next: RoutingProfiles = Object.fromEntries(list.map((e) => [e.id, e.profile]))
-  // Plain clone: the store's values are reactive proxies.
-  void settingsStore.set('agents.delegator.router.profiles', JSON.parse(JSON.stringify(next)))
+  void settingsStore.set('agents.delegator.router.profiles', next)
 }
 
 /** Empty or clashing names still save (instant save), but the row and the Name field say so. */
@@ -654,9 +654,7 @@ function createProfile(from?: RoutingProfile): void {
   const base = from ? `${displayName(from)} copy` : 'New profile'
   let name = base
   for (let n = 2; taken.has(name.toLowerCase()); n++) name = `${base} ${n}`
-  const profile: RoutingProfile = from
-    ? { ...(JSON.parse(JSON.stringify(from)) as RoutingProfile), name }
-    : newRoutingProfile(name)
+  const profile: RoutingProfile = from ? { ...toPlain(from), name } : newRoutingProfile(name)
   const id = `profile-${Date.now().toString(36)}`
   saveProfiles([...profiles.value, { id, profile }])
   focusName = !from
@@ -761,8 +759,7 @@ const statusLoading = ref(false)
 const checkedLadder = new Map<string, string>()
 
 async function loadStatus(id: string, ladder: TierLadder): Promise<void> {
-  // Plain clone: IPC can't carry the store's reactive proxy.
-  const plain = JSON.parse(JSON.stringify(ladder)) as TierLadder
+  const plain = toPlain(ladder)
   checkedLadder.set(id, JSON.stringify(plain))
   const status = await window.api.delegatorLadderStatus(plain)
   statuses.value = { ...statuses.value, [id]: status }

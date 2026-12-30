@@ -259,7 +259,7 @@ export const useWorktreesStore = defineStore('worktrees', {
 
     /**
      * Forgetting a chat's worktree ends its session, so a background refresh never does it while a
-     * turn runs. The Changes card refreshes again when the turn ends.
+     * turn runs or waits. The Changes card refreshes again when the turn is over.
      */
     forgetStaleWorktree(wt: WorktreeInfo): void {
       if (wt.conversationId && useChatRoutingStore().isTurnRunning(wt.conversationId)) return

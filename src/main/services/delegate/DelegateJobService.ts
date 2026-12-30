@@ -9,6 +9,7 @@ import type { BackgroundTask, StreamEvent, SubagentStep } from '../../../shared/
 import type { DelegateRunResult } from './runnerCore'
 import type { OllamaRuntimeOverride } from '../../../shared/ollamaRuntime'
 import type { DelegateEscalation } from './router/resolveDelegate'
+import type { AwakeHolder } from '../../platform/keepAwake'
 
 /** Emit a synthetic StreamEvent for the job's conversation (agentId/timestamp added by the consumer). */
 export type DelegateEmit = (partial: Omit<StreamEvent, 'agentId' | 'timestamp'>) => void
@@ -225,6 +226,16 @@ export class DelegateJobService {
   /** jobId of each running job that holds an exclusive resource, and the resource's key. */
   private heldKeys = new Map<string, string>()
 
+  /** Keep-awake releases by jobId, held from start (queued or running) until the job settles. */
+  private awakeHolds = new Map<string, () => void>()
+
+  private releaseAwake(jobId: string): void {
+    const release = this.awakeHolds.get(jobId)
+    if (!release) return
+    this.awakeHolds.delete(jobId)
+    release()
+  }
+
   /**
    * `exclusiveKey` names a resource only one job may use at a time, or returns
    * undefined for a job that shares nothing. A local Ollama server is one: it
@@ -233,7 +244,8 @@ export class DelegateJobService {
   constructor(
     private readonly runner: DelegateRunner,
     private readonly onFinished?: DelegateJobFinished,
-    private readonly exclusiveKey?: (model: string) => string | undefined
+    private readonly exclusiveKey?: (model: string) => string | undefined,
+    private readonly awake?: AwakeHolder
   ) {}
 
   /**
@@ -277,6 +289,7 @@ export class DelegateJobService {
       })
     }
     this.jobs.set(jobId, job)
+    if (this.awake) this.awakeHolds.set(jobId, this.awake.hold(`delegate ${jobId}`))
     this.pump(params.conversationId, jobId)
     this.announceQueue(params.conversationId)
     return jobId
@@ -481,6 +494,7 @@ export class DelegateJobService {
       job.finishedAt = Date.now()
       job.result = result
       job.settle(result)
+      this.releaseAwake(jobId)
       this.finished(job)
       // A queued job never sent `agent:task-started`, so the chat has no task
       // for its card. This one event carries the whole card: what was asked,
@@ -534,7 +548,10 @@ export class DelegateJobService {
     // Cancel first, so open waits settle and the cards stop saying "Queued".
     this.cancelAll(conversationId)
     for (const [jobId, job] of this.jobs) {
-      if (job.conversationId === conversationId) this.jobs.delete(jobId)
+      if (job.conversationId === conversationId) {
+        this.releaseAwake(jobId)
+        this.jobs.delete(jobId)
+      }
     }
     this.queues.delete(conversationId)
     this.running.delete(conversationId)
@@ -715,6 +732,7 @@ export class DelegateJobService {
     } finally {
       // Always: a job that failed here must still give back its slot and its
       // exclusive resource, or its conversation and every later job stall.
+      this.releaseAwake(job.jobId)
       this.running.set(job.conversationId, Math.max(0, this.runningCount(job.conversationId) - 1))
       this.releaseKey(job)
       this.trimFinished(job.conversationId)

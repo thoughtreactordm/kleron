@@ -577,6 +577,22 @@
   contain-intrinsic-size: auto 400px;
 }
 
+/*
+ * The same for blocks inside a reply. The clip margin leaves room for focus rings and shadows.
+ * A skipped block isn't restyled, so an icon that only loses its animation class there keeps the
+ * window drawing frames. Give such an icon a `:key`, so that it is replaced when it stops.
+ */
+.chat-reply-block {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto var(--chat-block-height);
+  overflow-clip-margin: 12px;
+}
+
+/* Quiet draws nothing for tool rounds, so a block of them must take no room. */
+.chat-reply-block:empty {
+  display: none;
+}
+
 /* Applied by useMountEntrance() to messages added after initial render */
 .chat-msg-entrance {
   animation: chat-msg-in 350ms cubic-bezier(0.16, 1, 0.3, 1) both;
@@ -697,10 +713,10 @@
   padding-block: 0.35rem;
 }
 
-[data-chat-density='cozy'] .chat-density-round + .chat-markdown {
+[data-chat-density='cozy'] .chat-markdown.chat-after-round {
   margin-top: 0.75rem;
 }
 
-[data-chat-density='spacious'] .chat-density-round + .chat-markdown {
+[data-chat-density='spacious'] .chat-markdown.chat-after-round {
   margin-top: 1.25rem;
 }

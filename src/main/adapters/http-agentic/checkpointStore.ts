@@ -27,17 +27,26 @@ function projectOf(conversationId: string): string | null {
   return chatDbRouter.projectFor(conversationId)
 }
 
-/** The stored chat and its latest checkpoint, for resume hydration. Null when its space is gone. */
-export function loadForResume(conversationId: string): {
+/**
+ * The stored chat and its latest checkpoint, for resume hydration. Null when its space is gone.
+ * With `beforeMessageId`, the chat as it was before that message.
+ */
+export function loadForResume(
+  conversationId: string,
+  beforeMessageId?: string
+): {
   stored: StoredChatMessage[]
   checkpoint: CompactionCheckpoint | null
 } | null {
   const project = projectOf(conversationId)
   if (!project) return null
-  return {
-    stored: getMessagesByConversation(project, conversationId),
-    checkpoint: getLatestCompactionCheckpoint(project, conversationId)
-  }
+  const all = getMessagesByConversation(project, conversationId)
+  const cut = beforeMessageId ? all.findIndex((m) => m.id === beforeMessageId) : -1
+  const stored = cut === -1 ? all : all.slice(0, cut)
+  const checkpoint = getLatestCompactionCheckpoint(project, conversationId)
+  // A checkpoint from after the cut sums up messages that are left out.
+  const usable = checkpoint && stored.some((m) => m.id === checkpoint.upToMessageId)
+  return { stored, checkpoint: usable ? checkpoint : null }
 }
 
 /**

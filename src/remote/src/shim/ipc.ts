@@ -223,6 +223,9 @@ export function createRemoteIpc(config: RemoteIpcConfig): RemoteIpc {
       // `chat:updateMessage` is not on the allowlist at all, so this would be a
       // refusal per late result; `true` is what the handler answers with.
       if (channel === 'chat:updateMessage') return Promise.resolve(true)
+      // Where a stopped reply ends in the agent's session. Main saves that with the row it writes,
+      // and the channel is not on the allowlist, so asking would be a toast per Stop.
+      if (channel === 'chat:setRewindPoint') return Promise.resolve(undefined)
       // Desktop housekeeping triggered by `writeMessage` → `loadConversations()`
       // when a space has more than 50 chats: pruning is destructive and denied
       // remotely, so letting the 403 surface aborts the send with a save toast.

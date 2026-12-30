@@ -1,4 +1,4 @@
-import { computed, reactive, toRaw } from 'vue'
+import { computed, reactive } from 'vue'
 import { resolvePermissionMode } from '@shared/agents/chatBounds'
 import { adapterOf } from '@renderer/composables/useAgentConfig'
 import { notifyError } from '@renderer/utils/notifyError'
@@ -17,6 +17,7 @@ import {
 } from '@shared/permissions'
 import { type ChatNotificationEvent, chatNotifyRequest } from '@shared/chatNotification'
 import { agentBrandLabel } from '@shared/agentBrands'
+import { toPlain } from '@renderer/utils/plainCopy'
 import { useAppStore } from '@renderer/stores/app'
 import type { ChatMessage } from '../../types'
 import { DRAFT_KEY } from './shared'
@@ -400,14 +401,8 @@ export function createPermissions(c: PermissionsContext) {
     }
     dropPermission(convKey, decision.requestId)
     if (convKey === DRAFT_KEY) return 'delivered' // no live session backs the draft thread
-    // Strip Vue reactive Proxies from updatedInput before IPC. Proxies held in a reactive Map are
-    // lazily wrapped, so spreading them yields nested Proxies that fail Electron's
-    // structured-clone step.
-    const safeDecision = decision.updatedInput
-      ? { ...decision, updatedInput: JSON.parse(JSON.stringify(toRaw(decision.updatedInput))) }
-      : decision
     try {
-      const result = await window.api.claudeStreamRespondToPermission(convKey, safeDecision)
+      const result = await window.api.claudeStreamRespondToPermission(convKey, toPlain(decision))
       if (result?.needsResume) return 'resume'
       return result?.delivered === false ? 'lost' : 'delivered'
     } catch (err) {

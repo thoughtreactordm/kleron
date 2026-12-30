@@ -18,6 +18,11 @@ export interface ChatEmbedContext {
    * Familiar threads where a larger companion perches centrally on the composer).
    */
   hideFamiliarAvatars?: boolean
+  /**
+   * A paired phone shows the thread. What replaces or deletes answers (Retry, the answer arrows,
+   * Rewind) and what only runs at the desk (continuing by itself) is not offered there.
+   */
+  remote?: boolean
   /** Live expression for a popover's perched Familiar companion. */
   familiarExpression?: ComputedRef<FamiliarExpression>
 }

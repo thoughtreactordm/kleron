@@ -4,6 +4,7 @@ import { tmpdir } from 'os'
 import { join } from 'path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { AnswerVersions, KeptAnswer, ShownAnswer } from '../../../shared/chatDb'
 import { STOP_MARKER_TOKEN } from '../../../shared/chatStopMarker'
 import untieSql from '../migrations/sql/030_message_order_ties.sql?raw'
 
@@ -67,11 +68,17 @@ import {
   closeAllChatDatabases,
   compactConversationMessages,
   createMessage,
+  deleteConversation,
   deleteMessage,
+  deleteMessages,
   getChatDatabase,
+  getConversation,
   getMessagesByConversation,
   savedDelegateInput,
-  saveUnfinishedMessage
+  saveUnfinishedMessage,
+  searchMessages,
+  setRewindPoint,
+  showAnswer
 } from '../ChatDatabase'
 
 const PROJECT = 'C:/projects/delete-message'
@@ -388,6 +395,52 @@ describe('savedDelegateInput', () => {
   })
 })
 
+describe('deleteMessages', () => {
+  const sessionIds = (): unknown =>
+    JSON.parse(
+      (
+        getChatDatabase(PROJECT)
+          .prepare('SELECT sessionIds FROM conversations WHERE id = ?')
+          .get(CONV) as { sessionIds: string }
+      ).sessionIds
+    )
+
+  beforeEach(() => {
+    getChatDatabase(PROJECT)
+      .prepare(
+        `INSERT INTO conversations (id, title, createdAt, updatedAt, messageCount, sessionIds)
+         VALUES (?, 'thread', 1, 1, 0, '{"claude":"old"}')`
+      )
+      .run(CONV)
+    add('u1', 'user', 'ask')
+    add('a1', 'agent', 'answer')
+    add('m1', 'system', STOP_MARKER_TOKEN.stopped)
+  })
+
+  afterEach(() => {
+    closeAllChatDatabases()
+    rmSync(join(dir, 'chat'), { recursive: true, force: true })
+  })
+
+  it('takes the answer out and moves the chat to its new session together', () => {
+    deleteMessages(PROJECT, CONV, ['a1', 'm1'], { claude: 'new' })
+
+    expect(getMessagesByConversation(PROJECT, CONV).map((m) => m.id)).toEqual(['u1'])
+    expect(sessionIds()).toEqual({ claude: 'new' })
+    expect(summary()).toEqual({ messageCount: 1, lastMessagePreview: 'ask' })
+  })
+
+  it('leaves the answer and the old session when saving the new one fails', () => {
+    const circular = {} as Record<string, string>
+    Object.assign(circular, { self: circular })
+    expect(() => deleteMessages(PROJECT, CONV, ['a1', 'm1'], circular)).toThrow()
+
+    expect(getMessagesByConversation(PROJECT, CONV).map((m) => m.id)).toEqual(['u1', 'a1', 'm1'])
+    expect(sessionIds()).toEqual({ claude: 'old' })
+    expect(summary()).toEqual({ messageCount: 2, lastMessagePreview: 'answer' })
+  })
+})
+
 describe('compactConversationMessages', () => {
   beforeEach(() => {
     getChatDatabase(PROJECT)
@@ -458,5 +511,186 @@ describe('compactConversationMessages', () => {
       'u2',
       'a2'
     ])
+  })
+})
+
+describe('where a reply ends in the agent session', () => {
+  const end = { sessionId: 's1', entryId: 'e1' }
+  const point = (id: string): unknown =>
+    getMessagesByConversation(PROJECT, CONV).find((m) => m.id === id)?.rewindPoint
+
+  beforeEach(() => {
+    vi.spyOn(console, 'log').mockImplementation(() => {})
+    getChatDatabase(PROJECT)
+      .prepare(
+        `INSERT INTO conversations (id, title, createdAt, updatedAt, messageCount)
+         VALUES (?, 'chat', 1, 1, 0)`
+      )
+      .run(CONV)
+  })
+  afterEach(() => {
+    closeAllChatDatabases()
+    rmSync(dir, { recursive: true, force: true })
+    vi.restoreAllMocks()
+  })
+
+  it('is saved with the reply or after it, and is absent on older rows', () => {
+    const row = { role: 'agent' as const, content: 'x', timestamp: 't' }
+    createMessage(PROJECT, CONV, { ...row, id: 'a1', rewindPoint: { end } })
+    createMessage(PROJECT, CONV, { ...row, id: 'a2' })
+    expect(point('a1')).toEqual({ end })
+    expect(point('a2')).toBeUndefined()
+    setRewindPoint(PROJECT, 'a2', { end })
+    expect(point('a2')).toEqual({ end })
+  })
+
+  it('does not stop an older Kleron, whose insert does not know the column', () => {
+    getChatDatabase(PROJECT)
+      .prepare(
+        `INSERT INTO messages (id, conversationId, role, content, timestamp, sortOrder, unfinished)
+         VALUES ('old', ?, 'agent', 'x', 't', 0, 0)`
+      )
+      .run(CONV)
+    expect(point('old')).toBeUndefined()
+  })
+})
+
+describe('the earlier answers to a question', () => {
+  const PLACE = { cwd: '/repo', reason: 'fafo' as const, at: 1 }
+  const kept = (session: string, ...changedFiles: string[]): KeptAnswer => ({
+    questionId: 'u2',
+    sessionIds: { claude: session },
+    placement: PLACE,
+    changedFiles
+  })
+  const shown = (): string[] => getMessagesByConversation(PROJECT, CONV).map((m) => m.id)
+  const versions = (): AnswerVersions | undefined =>
+    getMessagesByConversation(PROJECT, CONV).find((m) => m.id === 'u2')?.answers
+  const answer = (id: string): void => {
+    createMessage(PROJECT, CONV, {
+      id,
+      role: 'agent',
+      content: `text ${id}`,
+      timestamp: 't',
+      agentBrand: 'claude',
+      agentModel: 'opus',
+      rewindPoint: { end: { sessionId: `s-${id}`, entryId: id } },
+      parts: [
+        { type: 'tool-use', toolName: 'Edit', summary: '', filePath: 'a.ts' },
+        { type: 'text', text: `text ${id}` }
+      ]
+    })
+  }
+  const retry = (old: string, next: string): void => {
+    deleteMessages(PROJECT, CONV, [old], { claude: `s-${next}` }, kept(`s-${old}`, `${old}.ts`))
+    answer(next)
+  }
+  const show = (version: number, old: string): ShownAnswer | null =>
+    showAnswer(PROJECT, CONV, 'u2', version, [old], kept(`s-${old}`, `${old}.ts`))
+
+  beforeEach(() => {
+    vi.spyOn(console, 'log').mockImplementation(() => {})
+    getChatDatabase(PROJECT)
+      .prepare(
+        `INSERT INTO conversations (id, title, createdAt, updatedAt, messageCount)
+         VALUES (?, 'chat', 1, 1, 0)`
+      )
+      .run(CONV)
+    add('u1', 'user', 'first')
+    add('r1', 'agent', 'first answer')
+    add('u2', 'user', 'second')
+    answer('a')
+    retry('a', 'b')
+  })
+  afterEach(() => {
+    closeAllChatDatabases()
+    rmSync(join(dir, 'chat'), { recursive: true, force: true })
+  })
+
+  it('keeps the answer that a retry replaces out of the chat, and counts it', () => {
+    expect(shown()).toEqual(['u1', 'r1', 'u2', 'b'])
+    expect(versions()).toEqual({ shown: 2, total: 2, otherFiles: ['a.ts'] })
+    expect(summary()).toEqual({ messageCount: 4, lastMessagePreview: 'text b' })
+    expect(searchMessages(PROJECT, 'text').map((r) => r.messageId)).toEqual(['b'])
+  })
+
+  it('shows it again as it was, with its session, and puts the other one away', () => {
+    const before = getMessagesByConversation(PROJECT, CONV).at(-1)
+    const back = show(1, 'b')
+
+    expect(back).toMatchObject({
+      sessionIds: { claude: 's-a' },
+      placement: PLACE,
+      answers: { shown: 1, total: 2, otherFiles: ['b.ts'] }
+    })
+    expect(shown()).toEqual(['u1', 'r1', 'u2', 'a'])
+    expect(getMessagesByConversation(PROJECT, CONV).at(-1)).toEqual({
+      ...back!.after[0],
+      sortOrder: expect.any(Number)
+    })
+    expect(back!.after[0]).toMatchObject({
+      agentModel: 'opus',
+      rewindPoint: { end: { sessionId: 's-a', entryId: 'a' } }
+    })
+    expect(getConversation(PROJECT, CONV)?.sessionIds).toEqual({ claude: 's-a' })
+    expect(summary()).toEqual({ messageCount: 4, lastMessagePreview: 'text a' })
+
+    show(2, 'a')
+    expect(getMessagesByConversation(PROJECT, CONV).at(-1)).toEqual({
+      ...before,
+      sortOrder: expect.any(Number)
+    })
+  })
+
+  it('survives a restart', () => {
+    show(1, 'b')
+    closeAllChatDatabases()
+    expect(shown()).toEqual(['u1', 'r1', 'u2', 'a'])
+    expect(versions()).toMatchObject({ shown: 1, total: 2 })
+    expect(show(2, 'a')?.after.map((m) => m.id)).toEqual(['b'])
+  })
+
+  it('a retry of an earlier answer goes last, and the order holds', () => {
+    show(1, 'b')
+    retry('a', 'c')
+    expect(versions()).toMatchObject({ shown: 3, total: 3 })
+    expect(show(2, 'c')?.after.map((m) => m.id)).toEqual(['b'])
+    expect(show(1, 'b')?.after.map((m) => m.id)).toEqual(['a'])
+    expect(show(3, 'a')?.after.map((m) => m.id)).toEqual(['c'])
+  })
+
+  it('closes the gap when the answer on screen has nothing to keep', () => {
+    retry('b', 'c')
+    show(2, 'c')
+    showAnswer(PROJECT, CONV, 'u2', 3, ['b'])
+    expect(shown().at(-1)).toBe('c')
+    expect(versions()).toMatchObject({ shown: 2, total: 2 })
+    expect(show(1, 'c')?.after.map((m) => m.id)).toEqual(['a'])
+  })
+
+  it('puts back what stood in front of the question there', () => {
+    add('h1', 'system', 'handoff', ['u2'])
+    deleteMessages(PROJECT, CONV, ['h1', 'b'], {}, kept('s-b'))
+    answer('c')
+    show(2, 'c')
+    expect(shown()).toEqual(['u1', 'r1', 'h1', 'u2', 'b'])
+  })
+
+  it.each([2, 0, 7])('refuses version %i, and changes nothing', (version) => {
+    expect(show(version, 'b')).toBeNull()
+    expect(shown().at(-1)).toBe('b')
+    expect(versions()).toMatchObject({ shown: 2, total: 2 })
+  })
+
+  it('goes with its question and with its chat', () => {
+    const left = (): unknown =>
+      getChatDatabase(PROJECT).prepare('SELECT COUNT(*) AS n FROM answer_versions').get()
+    deleteMessages(PROJECT, CONV, ['u2', 'b'])
+    expect(left()).toEqual({ n: 0 })
+    add('u2', 'user', 'again')
+    answer('a')
+    retry('a', 'b')
+    deleteConversation(PROJECT, CONV)
+    expect(left()).toEqual({ n: 0 })
   })
 })

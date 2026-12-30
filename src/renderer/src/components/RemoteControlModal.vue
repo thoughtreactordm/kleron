@@ -53,10 +53,10 @@
 <script setup lang="ts">
 import IconButton from '@renderer/components/shared/IconButton.vue'
 import { ref, watch } from 'vue'
-import { drawQrCode } from '@renderer/utils/qrCode'
 import { resolvedColorMode } from '@renderer/composables/useThemeSync'
 import { copyToClipboard } from '@renderer/utils/clipboard'
 import { notifyError } from '@renderer/utils/notifyError'
+import { drawQrCode, qrInk } from '@renderer/utils/qrCode'
 
 const props = defineProps<{
   open: boolean
@@ -76,7 +76,17 @@ watch(
     if (!isOpen || !urlValue) return
     // Wait 50 ms for the canvas to be mounted.
     await new Promise((r) => setTimeout(r, 50))
-    if (qrCanvas.value) await drawQrCode(qrCanvas.value, urlValue)
+    if (qrCanvas.value) {
+      try {
+        drawQrCode(qrCanvas.value, urlValue, { size: 240, ink: qrInk() })
+      } catch (error) {
+        notifyError({
+          title: "Couldn't draw the QR code",
+          description: 'Copy the URL below and open it on your phone instead.',
+          error
+        })
+      }
+    }
   }
 )
 

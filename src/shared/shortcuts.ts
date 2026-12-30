@@ -116,6 +116,7 @@ export type ShortcutAction =
   | 'chat.agent.select'
   | 'chat.attach'
   | 'chat.spinOff'
+  | 'chat.rewind'
   | 'chat.effort.increase'
   | 'chat.effort.decrease'
   | 'chat.fafo.toggle'
@@ -124,9 +125,14 @@ export type ShortcutAction =
   | 'chat.speech.dictate'
   | 'chat.queue.pushNext'
   | 'chat.stopTurn'
+  | 'chat.stopBackgroundTasks'
   | 'chat.stopDelegates'
   | 'chat.runDelegatesAgain'
   | 'chat.continueTurn'
+  | 'chat.autoContinue.toggle'
+  | 'chat.retryTurn'
+  | 'chat.earlierAnswer'
+  | 'chat.laterAnswer'
   | 'chat.rolodex.next'
   | 'chat.rolodex.previous'
   | 'git.pull'
@@ -412,6 +418,7 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, PlatformShortcutDefault> 
   'chat.attach': { default: 'ctrl_alt_u' },
   // Unbound by default: bind it in Settings → Keyboard Shortcuts.
   'chat.spinOff': { default: '' },
+  'chat.rewind': { default: '' },
   'chat.effort.increase': { default: 'ctrl_alt_arrowup' },
   'chat.effort.decrease': { default: 'ctrl_alt_arrowdown' },
   'chat.fafo.toggle': { default: 'ctrl_alt_f' },
@@ -424,9 +431,14 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, PlatformShortcutDefault> 
   // Scoped to the chat panel, and only consumed while a turn is actually
   // streaming — Escape keeps its normal meaning everywhere else.
   'chat.stopTurn': { default: 'escape' },
+  'chat.stopBackgroundTasks': { default: '' },
   'chat.stopDelegates': { default: '' },
   'chat.runDelegatesAgain': { default: '' },
   'chat.continueTurn': { default: '' },
+  'chat.autoContinue.toggle': { default: '' },
+  'chat.retryTurn': { default: '' },
+  'chat.earlierAnswer': { default: '' },
+  'chat.laterAnswer': { default: '' },
   // Chat Rolodex: step to the next/previous mark in the panel's thread.
   'chat.rolodex.next': { default: 'alt_arrowdown' },
   'chat.rolodex.previous': { default: 'alt_arrowup' },

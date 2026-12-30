@@ -124,6 +124,17 @@ describe('contextCards — popout pin forwarding (WS53-1)', () => {
     }
   })
 
+  it('leaves out the fields that a pinned card does not have', () => {
+    setWindowSearch('?popout=kanban')
+    const card = makeCard('c1')
+    card.source.metadata.workstreamId = undefined
+    store.add(card)
+    const [payload] = vi.mocked(window.api.popoutDispatch).mock.calls[0]
+    expect(payload.kind === 'pin-context-card' && payload.card.source.metadata).toStrictEqual({
+      path: '/tmp/c1'
+    })
+  })
+
   it.each(['chat', 'chat-2'])(
     'mutates the local store in a popped-out chat window (?popout=%s)',
     (panelId) => {

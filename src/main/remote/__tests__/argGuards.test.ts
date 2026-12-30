@@ -261,6 +261,22 @@ describe('claudeStream:start', () => {
     ).toThrow(/does not belong to this conversation/)
   })
 
+  it('refuses a cut session, so the renderer sends the history instead', () => {
+    expect(() =>
+      guard(
+        [
+          {
+            conversationId: 'c1',
+            cwd: PROJECT,
+            resumeSessionId: 'sess-1',
+            rewind: { sessionId: 'sess-1', entryId: 'e1' }
+          }
+        ],
+        ctx({ knownSessionIds: ['sess-1'], conversationWorktree: WORKTREE })
+      )
+    ).toThrow(/earlier point/)
+  })
+
   it('refuses any resume when the conversation has no sessions to resume', () => {
     expect(() =>
       guard(
@@ -651,6 +667,18 @@ describe('optional null args from JSON RPC', () => {
         ctx()
       )
     ).toEqual(['c1', 'hello', [{ mediaType: 'image/png' }]])
+  })
+
+  it('claudeStream:sendUser keeps the message id, which the desk retries and rewinds by', () => {
+    expect(REMOTE_ARG_GUARDS['claudeStream:sendUser'](['c1', 'hello', null, 'm1'], ctx())).toEqual([
+      'c1',
+      'hello',
+      undefined,
+      'm1'
+    ])
+    expect(() =>
+      REMOTE_ARG_GUARDS['claudeStream:sendUser'](['c1', 'hello', null, { id: 'm1' }], ctx())
+    ).toThrow(/messageId/)
   })
 
   it('claudeStream:interrupt omits a null or undefined opts arg', () => {

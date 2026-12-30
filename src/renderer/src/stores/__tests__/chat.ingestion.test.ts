@@ -105,6 +105,38 @@ describe('stdoutParser → chat ingestion (single foreground stream)', () => {
     expect((h.api.chatAddMessage as ReturnType<typeof vi.fn>).mock.calls[0][0]).toBe(convId)
   })
 
+  it('corrects the row a tool call already has instead of adding a second one', async () => {
+    const term = streamTerminal('conv-A')
+    chat.currentConversationId = 'conv-A'
+    chat.startAgentMessage(term, 'Gemini', 'simple-icons:googlegemini')
+    h.emitParserEvent(streamEvent('turn:start', term))
+    const id = agentBubbleId(chat.messages)
+    h.emitParserEvent(
+      streamEvent('agent:shell-cmd', term, { toolName: 'Bash', callId: 'c1', message: 'Shell' })
+    )
+    await flushFrame()
+    h.emitParserEvent(
+      streamEvent('agent:tool-use', term, {
+        toolName: 'mcp__kleron__kleron_task_create',
+        callId: 'c1',
+        message: 'Create task',
+        toolInput: { subject: 'One' },
+        replacesCall: true
+      })
+    )
+    h.emitParserEvent(streamEvent('agent:tool-result', term, { callId: 'c1', content: 'ok' }))
+    await flushFrame()
+    expect(chat.messages.find((m) => m.id === id)?.parts).toMatchObject([
+      {
+        type: 'tool-use',
+        toolName: 'mcp__kleron__kleron_task_create',
+        summary: 'Create task',
+        toolInput: { subject: 'One' }
+      },
+      { type: 'tool-result', callId: 'c1' }
+    ])
+  })
+
   it('restores scoped progress onto the original card and persists one result', async () => {
     const id = 'activity'
     const term = streamTerminal(id)

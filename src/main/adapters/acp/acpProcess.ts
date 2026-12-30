@@ -26,6 +26,7 @@ export interface AcpExit {
   spawnError?: string
   /** Set when the agent's Linux systemd scope was OOM-killed (`Result=oom-kill`). */
   oom?: AgentOomResult
+  oomRuledOut?: boolean
 }
 
 export interface AcpProcess {
@@ -131,7 +132,13 @@ export function spawnAcpProcess(opts: AcpSpawnOptions): AcpProcess {
       if (wrapped.scope && !terminating && (signal || (code ?? 0) !== 0)) {
         void wrapped.scope
           .inspectExit({ code, signal })
-          .then((oom) => resolve(oom.oomKilled ? { code, signal, oom } : { code, signal }))
+          .then((oom) =>
+            resolve(
+              oom.oomKilled
+                ? { code, signal, oom }
+                : { code, signal, oomRuledOut: !!oom.unitResult }
+            )
+          )
           .catch(() => {
             // scope inspection failed: report the raw exit code/signal
             resolve({ code, signal })

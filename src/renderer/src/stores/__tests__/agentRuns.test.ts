@@ -257,6 +257,38 @@ describe('agentRuns store — metric attribution', () => {
     )
     expect(runs.byConversationId('c')!.turnCount).toBe(7)
   })
+
+  it('goes on counting when a chat is resumed in a new session', () => {
+    const runs = useAgentRunsStore()
+    const usage = (turnCount: number, sessionStartedAt: number): void =>
+      mock.emitParserEvent(
+        streamEvent('agent:usage', streamTerminal('d'), { turnCount, sessionStartedAt })
+      )
+    usage(1, 100)
+    // The turn's end is not a second turn, and neither is another report of the same count.
+    mock.emitParserEvent(streamEvent('turn:end', streamTerminal('d')))
+    usage(1, 100)
+    usage(2, 100)
+    expect(runs.byConversationId('d')!.turnCount).toBe(2)
+
+    usage(0, 200)
+    expect(runs.byConversationId('d')!.turnCount).toBe(2)
+    usage(1, 200)
+    expect(runs.byConversationId('d')!.turnCount).toBe(3)
+    expect(runs.turnsFor('d')).toBe(3)
+  })
+
+  it('counts on from a session that reports no start time', () => {
+    const runs = useAgentRunsStore()
+    const session = (): void => {
+      mock.emitParserEvent(streamEvent('agent:started', streamTerminal('k')))
+      mock.emitParserEvent(streamEvent('agent:usage', streamTerminal('k'), { turnCount: 1 }))
+      mock.emitParserEvent(streamEvent('turn:end', streamTerminal('k')))
+    }
+    session()
+    session()
+    expect(runs.byConversationId('k')!.turnCount).toBe(2)
+  })
 })
 
 // A streamed event for one run must not hand every other run card a new object, or the Agents

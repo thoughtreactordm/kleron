@@ -117,12 +117,12 @@ describe('a turn cut off by something other than Stop', () => {
     expect(chat.cutOffFor(CONV)).toBeNull()
   })
 
-  it('Retry takes the marker away with its turn', async () => {
+  it('Rewind takes the marker away with its turn', async () => {
     await startTurn()
     chat.endSession(CONV, 'worktree-lost')
     h.emitParserEvent(streamEvent('agent:complete', TERM))
 
-    chat.removeLastTurn(CONV)
+    await chat.removeFrom(CONV, chat.getMessagesFor(CONV)[0].id)
     expect(kinds()).toEqual([])
   })
 })

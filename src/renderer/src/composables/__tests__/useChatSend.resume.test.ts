@@ -97,7 +97,7 @@ describe('useChatSend: first send into a session that has to be restarted', () =
     expect(h.api.claudeStreamStart).toHaveBeenCalledWith(
       expect.objectContaining({ conversationId: CONV, resumeSessionId: 'cascade-1' })
     )
-    expect(h.api.claudeStreamSendUser).toHaveBeenCalledWith(CONV, 'next question', undefined)
+    expect(h.api.claudeStreamSendUser).toHaveBeenCalledWith(CONV, 'next question', undefined, 'u1')
   })
 
   it('replays the history when the session reports its resume lost', async () => {
@@ -128,7 +128,12 @@ describe('useChatSend: first send into a session that has to be restarted', () =
     h.api.claudeStreamStart = vi.fn(async () => {})
     await sendMessage(CONV, queued('u2', 'resent question'))
     expect(h.api.claudeStreamSendUser).toHaveBeenCalledTimes(1)
-    expect(h.api.claudeStreamSendUser).toHaveBeenCalledWith(CONV, 'resent question', undefined)
+    expect(h.api.claudeStreamSendUser).toHaveBeenCalledWith(
+      CONV,
+      'resent question',
+      undefined,
+      'u2'
+    )
   })
 
   // Only a Stop drops the turn. A bubble closed by anything else during setup (a late event from
@@ -142,7 +147,7 @@ describe('useChatSend: first send into a session that has to be restarted', () =
     releaseStart()
     await sending
 
-    expect(h.api.claudeStreamSendUser).toHaveBeenCalledWith(CONV, 'next question', undefined)
+    expect(h.api.claudeStreamSendUser).toHaveBeenCalledWith(CONV, 'next question', undefined, 'u1')
   })
 
   it('keeps the history owed when the send that carried it is rejected', async () => {
@@ -250,7 +255,7 @@ describe('useChatSend: first send into a session that has to be restarted', () =
 
     expect(h.api.claudeStreamEnd).not.toHaveBeenCalled()
     expect(h.api.claudeStreamStart).not.toHaveBeenCalled()
-    expect(h.api.claudeStreamSendUser).toHaveBeenCalledWith(CONV, 'from phone', undefined)
+    expect(h.api.claudeStreamSendUser).toHaveBeenCalledWith(CONV, 'from phone', undefined, 'u1')
   })
 })
 

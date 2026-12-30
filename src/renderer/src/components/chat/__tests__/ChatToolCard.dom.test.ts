@@ -55,15 +55,15 @@ describe('ChatToolCard', () => {
     expect(wrapper.find('.chat-card-body').exists()).toBe(true)
   })
 
-  it('stays collapsed by hand when the result arrives and cards are kept open', async () => {
-    const result = ref<ToolResultPart>()
+  it('stays collapsed by hand when the turn ends and cards are kept open', async () => {
+    const streaming = ref(true)
+    const result: ToolResultPart = { type: 'tool-result', callId: 'c1', content: 'On main' }
     const Host = defineComponent(
       () => () =>
         h(ChatToolCard, {
           toolUse: { type: 'tool-use', callId: 'c1', toolName: 'Bash', summary: 'git status' },
-          thinking: [{ type: 'thinking', text: 'Checking the tree' }],
-          result: result.value,
-          streaming: true,
+          result,
+          streaming: streaming.value,
           keepExpanded: true
         })
     )
@@ -76,7 +76,7 @@ describe('ChatToolCard', () => {
       .trigger('click')
     expect(wrapper.find('.chat-card-body').exists()).toBe(false)
 
-    result.value = { type: 'tool-result', callId: 'c1', content: 'nothing to commit' }
+    streaming.value = false
     await nextTick()
     expect(wrapper.find('.chat-card-body').exists()).toBe(false)
   })

@@ -1421,6 +1421,11 @@ export const useLayoutStore = defineStore('layout', () => {
     }
   }
 
+  /** A preset of the user's own has a name that they typed. */
+  function presetForLog(name: string): string {
+    return (BUILT_IN_PRESETS as string[]).includes(name) ? name : 'custom'
+  }
+
   async function openPreset(name: string, reset: boolean): Promise<void> {
     const api = dockviewApi.value
     if (!api || layoutFlipInProgress.value) return
@@ -1446,8 +1451,17 @@ export const useLayoutStore = defineStore('layout', () => {
     const generation = ++restoreGeneration
     const isCurrent = (): boolean => generation === restoreGeneration && dockviewApi.value === api
     const projectPath = currentProjectPath()
-    rememberActivePreset(name)
     const kept = reset ? null : readPresetState(mode, name, projectPath)
+    diagEvent('layout', 'switching preset', {
+      to: presetForLog(name),
+      from: presetForLog(activePreset.value),
+      mode,
+      reset,
+      resuming: kept !== null,
+      panels: api.panels.length,
+      groups: api.groups.length
+    })
+    rememberActivePreset(name)
     const resumed = kept !== null && tryLoadPreset(api, name, kept)
     if (!resumed) buildBaseline(api, name)
     await finishRestore(api, { migratedLegacy: false }, isCurrent)
@@ -1682,6 +1696,97 @@ export const useLayoutStore = defineStore('layout', () => {
         zoneConv: chatZoneConvId.value
       })
     }
+  }
+
+  /** Adds the chat to the zone's group, or makes its new group the zone. Returns the group's id. */
+  function addChatToZone(
+    api: DockviewApi,
+    convId: string,
+    zone: DockviewGroupPanel | undefined
+  ): string | null {
+    const id = chatPanelId(convId)
+    api.addPanel({
+      id,
+      component: 'chatPanel',
+      title: 'Chat',
+      tabComponent: 'panelTab',
+      params: { conversationId: convId },
+      position: zone
+        ? { referenceGroup: zone, direction: 'within' }
+        : resolvePosition(api, 'center')
+    })
+    const landed = api.getPanel(id)?.group.api.id
+    if (!zone) pinChatZone(api, landed)
+    lockChatZone(api)
+    return landed ?? null
+  }
+
+  /**
+   * Chat Mode always shows a chat, so closing the last one opens another: the one just closed if it
+   * still exists, else one that isn't open, else a new one.
+   */
+  function ensureChatZoneAfterRemoval(api: DockviewApi, removedId: string): void {
+    if (panelKind(removedId) !== 'chat' || workspaceMode.value !== 'chat') return
+    const zone = chatZoneGroup(api)
+    if (zone && chatZoneOccupant(zone)) return
+    const chat = useChatStore()
+    const removedConv = parsePanelId(removedId).conversationId
+    const stillExists = !!removedConv && chat.conversations.some((c) => c.id === removedConv)
+    // Never a conversation that is open elsewhere: its panel would be taken over.
+    const convId = stillExists ? removedConv : (unmountedConversationId() ?? undefined)
+    const trace = (event: string, data: Record<string, unknown>): void =>
+      traceChatZone({
+        event,
+        api,
+        zoneGroup: chatZoneGroup(api)?.api.id ?? null,
+        zoneConv: chatZoneConvId.value,
+        data
+      })
+    if (convId) {
+      if (api.getPanel(chatPanelId(convId))) return
+      const activeGroupBefore = api.activeGroup?.api.id ?? null
+      let landedGroup: string | null
+      try {
+        landedGroup = addChatToZone(api, convId, zone)
+      } catch (error) {
+        notifyError({ title: 'Could not reopen the chat panel', error })
+        return
+      }
+      trace('safety-net:re-add', {
+        removed: removedId,
+        removedConvStillExists: stillExists,
+        conv: convId,
+        activeGroupBefore,
+        landedGroup
+      })
+      return
+    }
+    void chat
+      .createConversation()
+      .then((id) => {
+        // Dockview drops the emptied zone group while the conversation is
+        // being created. A search would then hand the role to another
+        // group's chat, so only the group captured above counts here.
+        const current = zone ? (api.groups.includes(zone) ? zone : undefined) : chatZoneGroup(api)
+        if (current && chatZoneOccupant(current)) return
+        if (api.getPanel(chatPanelId(id))) return
+        const landedGroup = addChatToZone(api, id, current)
+        trace('safety-net:re-add-new', { removed: removedId, conv: id, landedGroup })
+      })
+      .catch((error) => {
+        notifyError({ title: 'Could not start a replacement chat', error })
+      })
+  }
+
+  function deferEnsureChatZoneAfterRemoval(
+    api: DockviewApi,
+    removedId: string,
+    isStillShown: () => boolean
+  ): void {
+    queueMicrotask(() => {
+      if (!isStillShown() || isDockRebuilding()) return
+      ensureChatZoneAfterRemoval(api, removedId)
+    })
   }
 
   function openConversationPanel(
@@ -3048,6 +3153,8 @@ export const useLayoutStore = defineStore('layout', () => {
     requestPanelPicker,
     capabilitiesFor,
     syncChatZoneConvId,
+    ensureChatZoneAfterRemoval,
+    deferEnsureChatZoneAfterRemoval,
     setWorkspaceMode,
     toggleWorkspaceMode,
     flushPendingModeFlip,

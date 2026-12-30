@@ -16,7 +16,8 @@ function fullRebuild(steps: SubagentStep[]): StepRenderItem[] {
       if (g.kind === 'tool-card' && g.toolUse.callId) key = g.toolUse.callId
       else if (g.kind === 'tool-result' && g.part.callId) key = g.part.callId
       if (!key) {
-        const targetPart = g.kind === 'tool-card' ? g.toolUse : g.part
+        const targetPart =
+          g.kind === 'tool-card' ? g.toolUse : g.kind === 'thinking' ? g.parts[0] : g.part
         const found = current.find((c) => c.part === targetPart)
         key = `step-${found !== undefined ? found.sourceIndex : items.length}`
       }

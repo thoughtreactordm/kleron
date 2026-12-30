@@ -26,6 +26,7 @@ import {
   STREAM_TERMINAL_PREFIX,
   backgroundReplyId,
   replyIdForTurn,
+  type RewindPoint,
   type StreamEvent
 } from '@shared/streamEvents'
 import { serializeError } from '@shared/diagnostics'
@@ -74,13 +75,17 @@ export function createTurnReplyWriter(deps: TurnReplyWriterDeps): TurnReplyWrite
     // to lose, and the renderer deletes some of those bubbles outright (a
     // `/compact` command bubble with no parts), which would leave a row here
     // that the desk never shows.
-    if (!parts.length) return
+    if (!parts.length || events.at(-1)?.answeredNothing) return
+    // Where the reply ends in the agent's own session. A later Retry or rewind at the desk goes
+    // back to it, and for a turn driven from a phone no renderer saves it.
+    const end = events.findLast((event) => event.sessionEntry)?.sessionEntry
     writeRow(convId, {
       id: replyIdForTurn(start),
       timestamp: new Date(start.timestamp).toISOString(),
       terminalId,
       agentLabel,
-      parts
+      parts,
+      ...(end && { rewindPoint: { end } })
     })
   }
 
@@ -109,6 +114,7 @@ export function createTurnReplyWriter(deps: TurnReplyWriterDeps): TurnReplyWrite
       terminalId: string
       agentLabel?: string
       parts: ChatMessagePart[]
+      rewindPoint?: RewindPoint
     }
   ): void {
     // Same routing the `chat:addMessage` handler uses: a conversation keeps
@@ -124,6 +130,7 @@ export function createTurnReplyWriter(deps: TurnReplyWriterDeps): TurnReplyWrite
         terminalId: row.terminalId,
         agentLabel: row.agentLabel,
         parts: row.parts,
+        rewindPoint: row.rewindPoint,
         // A renderer may have written the richer bubble already; its row stands.
         onConflict: 'ignore'
       })

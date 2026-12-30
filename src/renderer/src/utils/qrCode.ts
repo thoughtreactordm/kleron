@@ -1,20 +1,34 @@
-import QRCode from 'qrcode'
+import encodeQR from 'qr'
 import { isLightColorMode } from '@renderer/codemirror/theme/selection'
 
-/**
- * Draw `text` as a QR code on `canvas`, inked for the current colour mode so it
- * reads on the panel behind it. Shared by every QR Kleron shows a phone.
- */
-export async function drawQrCode(
+/** Clear modules around the code. Scanners look for the edge of it. */
+const MARGIN = 2
+
+export function qrModules(text: string): boolean[][] {
+  return encodeQR(text, 'raw', { ecc: 'medium', border: MARGIN })
+}
+
+/** Ink that reads on the panel behind the code, in either colour mode. */
+export function qrInk(): string {
+  // raw-colour-ok: pure black/white ink on a clear ground keeps the QR scannable.
+  return isLightColorMode() ? '#000000' : '#ffffff'
+}
+
+export function drawQrCode(
   canvas: HTMLCanvasElement,
   text: string,
-  width = 240
-): Promise<void> {
-  // raw-colour-ok: pure black/white ink on a clear ground keeps the QR scannable.
-  const ink = isLightColorMode() ? '#000000FF' : '#ffffffFF'
-  await QRCode.toCanvas(canvas, text, {
-    width,
-    margin: 2,
-    color: { dark: ink, light: '#00000000' } // raw-colour-ok: transparent ground
-  })
+  opts: { size: number; ink: string }
+): void {
+  const context = canvas.getContext('2d')
+  if (!context) throw new Error('this window has no 2D canvas')
+  const modules = qrModules(text)
+  canvas.width = canvas.height = opts.size
+  context.fillStyle = opts.ink
+  // Whole pixels only: a module that starts between two leaves a faint seam.
+  const edge = (i: number): number => Math.round((i * opts.size) / modules.length)
+  modules.forEach((row, y) =>
+    row.forEach((dark, x) => {
+      if (dark) context.fillRect(edge(x), edge(y), edge(x + 1) - edge(x), edge(y + 1) - edge(y))
+    })
+  )
 }

@@ -91,12 +91,11 @@ export class TurnJournal {
       entry.events.push(event)
       if (entry.events.length > MAX_EVENTS) {
         entry.truncated = true
-        if (entry.events.length > 1) {
-          entry.events.splice(1, 1)
-        } else {
-          entry.events.shift()
-        }
-        const { report, repeats } = journalDrops(`overflow\u0000${event.agentId}`, Date.now())
+        const [lost] = entry.events.splice(1, 1)
+        const { report, repeats } = journalDrops(
+          `overflow\u0000${event.agentId}\u0000${lost.type}`,
+          Date.now()
+        )
         if (report) {
           recordDiagnostic({
             level: 'debug',
@@ -104,7 +103,7 @@ export class TurnJournal {
             msg: 'turn journal overflow dropped the oldest event',
             data: {
               agentId: event.agentId,
-              type: event.type,
+              type: lost.type,
               maxEvents: MAX_EVENTS,
               ...(repeats ? { repeats } : {})
             }

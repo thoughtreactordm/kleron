@@ -474,8 +474,7 @@ describe('Checks inline chat card & live waiting-bar surface (WS70-6)', () => {
           toolName: 'mcp__kleron__kleron_run_checks',
           summary: 'Run checks',
           callId: 'call-1'
-        },
-        thinking: []
+        }
       })
       seedProject()
       pushRun(makeSummary({ id: 'run-live-1', conversationId: CONV_ID, status: 'running' }))
@@ -504,8 +503,7 @@ describe('Checks inline chat card & live waiting-bar surface (WS70-6)', () => {
             runId: 'run-verify-handoff',
             checkRun: { runId: 'run-verify-handoff', status: 'running' }
           })
-        },
-        thinking: []
+        }
       })
       seedProject()
       await settle()
@@ -530,8 +528,7 @@ describe('Checks inline chat card & live waiting-bar surface (WS70-6)', () => {
             title: 'Checks inline chat card',
             status: 'in-review'
           })
-        },
-        thinking: []
+        }
       })
       seedProject()
       await settle()

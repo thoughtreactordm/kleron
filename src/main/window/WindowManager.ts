@@ -359,8 +359,8 @@ export function createWindow(opts: { hidden?: boolean } = {}): void {
       recordDiagnostic({
         level: 'warn',
         tag: 'window',
-        msg: '{url} failed to load ({description}); reloading the app',
-        data: { url: url, description: description }
+        msg: 'another page failed to load in the window; reloading the app',
+        data: { page: path.basename(url.split(/[?#]/)[0]), code, description }
       })
       void mainWindow?.loadFile(indexPath)
     })

@@ -72,9 +72,14 @@ describe('AgentSessionService.compact', () => {
   ] as const)('forwards /compact with its focus to a live %s session', async (brand, impl) => {
     const svc = await started(brand)
     expect(svc.compact('c1', '  the auth refactor ')).toEqual({ ok: true })
-    expect(impl.sendUser).toHaveBeenCalledWith('c1', '/compact the auth refactor', undefined)
+    expect(impl.sendUser).toHaveBeenCalledWith(
+      'c1',
+      '/compact the auth refactor',
+      undefined,
+      undefined
+    )
     expect(svc.compact('c1')).toEqual({ ok: true })
-    expect(impl.sendUser).toHaveBeenLastCalledWith('c1', '/compact', undefined)
+    expect(impl.sendUser).toHaveBeenLastCalledWith('c1', '/compact', undefined, undefined)
     expect(h.record).toHaveBeenCalledWith(
       expect.objectContaining({
         tag: 'compaction',

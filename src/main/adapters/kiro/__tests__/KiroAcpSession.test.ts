@@ -31,6 +31,7 @@ type Update = SessionNotification['update']
 interface Spawned {
   fake: FakeAcpAgent
   alive: boolean
+  oomRuledOut?: boolean
 }
 
 interface Harness {
@@ -63,7 +64,9 @@ function fakeProcess(spawned: Spawned, stderr: string[] = []): KiroProcess {
     spawned.alive = false
     resolveExit(e)
   }
-  void spawned.fake.connection.closed.then(() => exit({ code: null, signal: 'SIGKILL' }))
+  void spawned.fake.connection.closed.then(() =>
+    exit({ code: null, signal: 'SIGKILL', oomRuledOut: spawned.oomRuledOut })
+  )
   return {
     stream: spawned.fake.clientStream,
     exited,
@@ -361,6 +364,18 @@ describe('KiroAcpSession', () => {
     expect(h.session.sendUser('x', 'next')).toBe(true)
     await until(() => turnEnds(h, 'x') === 2)
     expect(h.session.isAlive('x')).toBe(true)
+  })
+
+  it.each([true, false])('calls it a crash only with memory ruled out (%s)', async (ruledOut) => {
+    const h = (current = harness([
+      { fixture: 'basic-prompt', crash: { method: 'session/prompt', afterOutbound: 3 } }
+    ]))
+    await h.session.start({ conversationId: 'k', cwd: '/tmp/k' })
+    h.session.sendUser('k', 'pong?')
+    h.spawned[0].oomRuledOut = ruledOut
+    await until(() => h.types('k').includes('agent:error'))
+    const error = h.events.find((e) => e.type === 'agent:error')!
+    expect(error.errorCode).toBe(ruledOut ? 'process-died' : undefined)
   })
 
   it('reports a child crash mid-turn once, settles the turn and marks the entry dead', async () => {

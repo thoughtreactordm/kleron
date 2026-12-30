@@ -135,6 +135,28 @@ describe('turnReplyWriter', () => {
     ])
   })
 
+  it('keeps where the reply ends in the session, so the desk can retry a phone turn', () => {
+    const { writer, written } = harness()
+    const sessionEntry = { sessionId: 's1', entryId: 'e9' }
+
+    writer.onTurnComplete(turn(text('done'), event('turn:end', { sessionEntry })))
+
+    expect(written[0].input.rewindPoint).toEqual({ end: sessionEntry })
+  })
+
+  it('writes nothing for a turn the agent ran by itself and had no answer in', () => {
+    const { writer, written } = harness()
+
+    writer.onTurnComplete(
+      turn(
+        event('agent:thinking', { content: 'nothing to add' }),
+        event('turn:end', { answeredNothing: true })
+      )
+    )
+
+    expect(written).toEqual([])
+  })
+
   it('writes nothing for a turn that produced no text', () => {
     const { writer, written } = harness()
 

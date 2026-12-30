@@ -215,7 +215,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useSettingsFields, settingModel } from '@renderer/composables/useSettingsFields'
 import { notifyError } from '@renderer/utils/notifyError'
-import { drawQrCode } from '@renderer/utils/qrCode'
+import { drawQrCode, qrInk } from '@renderer/utils/qrCode'
 import { resolvedColorMode } from '@renderer/composables/useThemeSync'
 import { useRemoteStore } from '@renderer/stores/remote'
 import type { RemoteDeviceSummary, RemoteScope } from '@shared/remote/types'
@@ -294,7 +294,7 @@ watch([pairUrl, resolvedColorMode], async ([url]) => {
   await nextTick()
   if (!qrCanvas.value) return
   try {
-    await drawQrCode(qrCanvas.value, url)
+    drawQrCode(qrCanvas.value, url, { size: 240, ink: qrInk() })
   } catch (err) {
     notifyError({
       title: 'Could not draw the pairing QR code',

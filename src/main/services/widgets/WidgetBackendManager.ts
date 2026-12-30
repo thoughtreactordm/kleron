@@ -1,4 +1,5 @@
 // WidgetBackendManager — companion process lifecycle & stdio JSON-RPC bridge.
+import path from 'path'
 import { recordDiagnostic } from '../../diagnostics/record'
 import { spawn, type ChildProcess } from '../../platform/process'
 import * as fs from 'fs'
@@ -1046,7 +1047,7 @@ export class WidgetBackendManager {
       level: 'info',
       tag: 'widget-backend',
       msg: 'spawning companion',
-      data: { widgetId, runtime, entry: backend.entry }
+      data: { widgetId, runtime, entry: path.basename(backend.entry) }
     })
 
     const child = spawn(command, args, {
@@ -1552,7 +1553,7 @@ export class WidgetBackendManager {
           spaceId: spec.spaceId ?? null,
           serverName: spec.serverName,
           runtime: spec.runtime,
-          entry: spec.entry,
+          entry: path.basename(spec.entry),
           dedicatedEntry: spec.dedicatedEntry
         }
       })
