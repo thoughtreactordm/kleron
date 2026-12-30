@@ -14,7 +14,6 @@ import type {
   ToolGate,
   ToolGateCall
 } from '../../../../shared/permissions'
-import { InteractionBusyError } from '../../../services/KleronMcpInteractionBroker'
 import {
   createKiroEventState,
   normalizeKiroUpdate,
@@ -221,13 +220,15 @@ describe('KiroPermissions', () => {
     expect(KiroPermissions.isPolicyCard(card!.requestId)).toBe(true)
   })
 
-  it('refuses rather than stacks while another card holds the slot', async () => {
-    const { permissions, state, logs } = bridge(async () => {
-      throw new InteractionBusyError()
+  it('asks to queue for the card slot, since agents send requests in parallel', async () => {
+    let queue: boolean | undefined
+    const { permissions, state } = bridge(async (opts) => {
+      queue = opts.queue
+      return decision({ behavior: 'allow' })
     })
     seedWrite(state, 'tc3', join(ws, 'a.txt'))
-    await expect(permissions.answer(request('tc3'), 9)).resolves.toEqual(selected('reject'))
-    expect(logs).toContain('permission-busy')
+    await expect(permissions.answer(request('tc3'), 9)).resolves.toEqual(selected('accept'))
+    expect(queue).toBe(true)
   })
 
   it('answers cancelled when the card times out or fails', async () => {

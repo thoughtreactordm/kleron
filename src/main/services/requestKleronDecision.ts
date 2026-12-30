@@ -77,9 +77,9 @@ export const SESSION_GONE_DECISION: PermissionDecision = {
 }
 
 /**
- * `detachable` is for callers behind an MCP client's timeout: after the ack window this throws
- * InteractionDetachedError but leaves the card up, and the answer is replayed as a user turn.
- * In-process callers leave it off and block for the full timeout.
+ * `detachable` (MCP HTTP callers) throws InteractionDetachedError after the ack window while
+ * keeping the card live to replay as a user turn. `queue` waits for an active card instead of
+ * throwing InteractionBusyError — use only when the caller has no client timeout.
  */
 export async function requestKleronDecision(opts: {
   conversationId: string
@@ -89,10 +89,15 @@ export async function requestKleronDecision(opts: {
   request: KleronDecisionRequest
   detachable?: boolean
   nativeApproval?: boolean
+  queue?: boolean
   signal?: AbortSignal
 }): Promise<PermissionDecision> {
   const { conversationId, request, signal } = opts
   signal?.throwIfAborted()
+  while (opts.queue && kleronMcpInteractionBroker.hasPendingFor(conversationId)) {
+    await kleronMcpInteractionBroker.whenFree(conversationId, signal)
+    signal?.throwIfAborted()
+  }
   const requestId = kleronMcpInteractionBroker.nextRequestId(opts.nativeApproval)
   const dropCard = (): void => {
     broadcast('kleronMcp:interaction-cancelled', { conversationId, requestId })
