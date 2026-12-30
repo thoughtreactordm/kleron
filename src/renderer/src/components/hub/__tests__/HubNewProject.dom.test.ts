@@ -79,35 +79,120 @@ describe('HubNewProject (WS73-12)', () => {
     const items = wrapper.findAll('[data-blueprint-item]')
     expect(items).toHaveLength(BUILT_IN_BLUEPRINTS.length + 1)
     expect(wrapper.find('[data-blueprint-item="custom-synth-rack"]').exists()).toBe(true)
-    expect(wrapper.find('[data-blueprint-custom-badge]').text()).toBe('Custom')
+    expect(wrapper.find('[data-blueprint-custom-badge]').text()).toContain('Saved custom')
 
     // No manual folder-path text input exists (only the conversational textarea + switch).
     expect(wrapper.findAll('input[type="text"]')).toHaveLength(0)
 
-    // Selecting the custom Blueprint updates the dynamic starter summary from its real seeds.
-    await wrapper.find('[data-blueprint-item="custom-synth-rack"]').trigger('click')
+    // Opaque composer uses bg-default (never translucent).
+    const composerClasses = wrapper.find('[data-new-project-composer]').classes()
+    expect(composerClasses).toContain('bg-default')
+  })
+
+  it('updates prose lead and Launch Card in place on Blueprint clicks with zero appended bubbles or setupPlaybook dumps', async () => {
+    ;({ wrapper } = mountInApp(HubNewProject))
     await settle()
+
+    expect(wrapper.findAll('[data-new-project-msg]')).toHaveLength(0)
+    expect(wrapper.find('[data-new-project-lead]').text()).toContain('Web App')
+
+    for (const id of ['embedded', 'cli', 'writing', 'custom-synth-rack']) {
+      await wrapper.find(`[data-blueprint-item="${id}"]`).trigger('click')
+      await settle()
+    }
+
+    // Zero messages appended anywhere (never pushes Blueprint picker down).
+    expect(wrapper.findAll('[data-new-project-msg]')).toHaveLength(0)
+    expect(wrapper.find('[data-new-project-thread]').exists()).toBe(false)
+
+    // Lead and Launch Card updated in place for the custom Blueprint without dumping setupPlaybook.
+    expect(wrapper.find('[data-new-project-lead]').text()).toContain('DSP Synth Rack')
+    expect(wrapper.text()).not.toContain(CUSTOM_BLUEPRINT.setupPlaybook)
+    for (const bp of BUILT_IN_BLUEPRINTS) {
+      expect(wrapper.text()).not.toContain(bp.setupPlaybook)
+    }
+
     expect(wrapper.find('[data-launch-starter-summary]').text()).toContain(
       '2 starter cards · 1 wiki doc · AGENTS.md · .gitignore'
     )
-    expect(wrapper.find('[data-launch-preset]').text()).toContain('Agentic preset')
+    expect(wrapper.find('[data-launch-preset]').text()).toContain('Agentic layout')
+    expect(wrapper.find('[data-launch-path]').text()).toBe('~/Projects/new-project')
   })
 
-  it('infers project name, default ~/Projects/<slug> path, and matching Blueprint from description', async () => {
+  it('places the live-chat switch before the primary CTA in the Launch Card footer and never displays "Open Web App"', async () => {
+    ;({ wrapper } = mountInApp(HubNewProject))
+    await settle()
+
+    const switchEl = wrapper.find('[data-move-chat-switch]').element
+    const ctaEl = wrapper.find('[data-new-project-launch]').element
+    expect(switchEl.compareDocumentPosition(ctaEl) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+
+    // Uses clean starter slug ("my-web-app"), never the Blueprint display name ("Web App").
+    expect(wrapper.find('[data-launch-path]').text()).toBe('~/Projects/my-web-app')
+    expect(wrapper.find('[data-new-project-launch]').text()).toContain('Continue in my-web-app')
+    expect(wrapper.text()).not.toContain('Continue in Web App')
+    expect(wrapper.text()).not.toContain('Open Web App')
+
+    // Toggling the switch off updates CTA to "Open my-web-app" and omits moveChatId.
+    const switchBtn = wrapper.find('[data-move-chat-switch] button, button[role="switch"]')
+    await switchBtn.trigger('click')
+    await settle()
+    expect(wrapper.find('[data-new-project-launch]').text()).toContain('Open my-web-app')
+    expect(wrapper.text()).not.toContain('Open Web App')
+
+    await wrapper.find('[data-new-project-launch]').trigger('click')
+    await settle()
+    expect(projectCreateMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: 'my-web-app',
+        blueprintId: 'web'
+      })
+    )
+    expect(projectCreateMock.mock.calls[0][0]).not.toHaveProperty('moveChatId')
+
+    // When no active Hub chat exists, switch is disabled and button defaults to Open <slug>.
+    wrapper.unmount()
+    mockHubConversationId.value = null
+    useHubNewProject().open()
+    ;({ wrapper } = mountInApp(HubNewProject))
+    await settle()
+    expect(wrapper.find('[data-new-project-launch]').text()).toContain('Open my-web-app')
+    expect(wrapper.find('[data-no-hub-chat-hint]').exists()).toBe(true)
+  })
+
+  it('renders user-sent follow-up turns below the Launch Card and infers name, path, blueprint, and clarifying question', async () => {
     ;({ wrapper } = mountInApp(HubNewProject))
     await settle()
 
     const textarea = wrapper.find('[data-new-project-input] textarea, textarea')
-    await textarea.setValue('Build a smart lamp controller for ESP32')
+    await textarea.setValue('I want to build a pocket MIDI clock synth on an ESP32-S3')
     await wrapper.find('[data-new-project-send]').trigger('click')
     await settle()
 
-    expect(wrapper.find('[data-launch-project-name]').text()).toBe('Smart Lamp Controller')
-    expect(wrapper.find('[data-launch-path]').text()).toBe('~/Projects/smart-lamp-controller')
+    expect(wrapper.find('[data-launch-path]').text()).toBe('~/Projects/pocket-midi-clock-synth')
     expect(wrapper.find('[data-blueprint-item="embedded"]').attributes('aria-checked')).toBe('true')
+    expect(wrapper.find('[data-new-project-launch]').text()).toContain(
+      'Continue in pocket-midi-clock-synth'
+    )
     expect(wrapper.find('[data-launch-starter-summary]').text()).toContain(
       '3 starter cards · 2 wiki docs · AGENTS.md · .gitignore'
     )
+
+    // Follow-up user & assistant turns must appear AFTER the Launch Card in DOM order.
+    const launchCardEl = wrapper.find('[data-new-project-launch-card]').element
+    const msgs = wrapper.findAll('[data-new-project-msg]')
+    expect(msgs).toHaveLength(2)
+    expect(msgs[0].attributes('data-new-project-msg')).toBe('user')
+    expect(msgs[1].attributes('data-new-project-msg')).toBe('assistant')
+    for (const msg of msgs) {
+      expect(
+        launchCardEl.compareDocumentPosition(msg.element) & Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy()
+    }
+
+    // Assistant reply asks a brief toolchain clarifier without dumping raw setupPlaybook.
+    expect(msgs[1].text()).toContain('PlatformIO')
+    expect(msgs[1].text()).not.toContain(BUILT_IN_BLUEPRINTS[1].setupPlaybook)
   })
 
   it('parses a custom folder path stated in chat and passes it to projectCreate', async () => {
@@ -119,20 +204,17 @@ describe('HubNewProject (WS73-12)', () => {
     await wrapper.find('[data-new-project-send]').trigger('click')
     await settle()
 
-    expect(wrapper.find('[data-launch-project-name]').text()).toBe('Folio')
     expect(wrapper.find('[data-launch-path]').text()).toBe('~/Projects/folio')
+    expect(wrapper.find('[data-new-project-launch]').text()).toContain('Continue in folio')
 
     await textarea.setValue('Put it in ~/Code/folio-web please')
     await wrapper.find('[data-new-project-send]').trigger('click')
     await settle()
 
     expect(wrapper.find('[data-launch-path]').text()).toBe('~/Code/folio-web')
+    expect(wrapper.find('[data-new-project-launch]').text()).toContain('Continue in folio')
 
-    // Live chat switch defaults ON when hubConversationId exists -> button reads "Continue in Folio".
-    const launchBtn = wrapper.find('[data-new-project-launch]')
-    expect(launchBtn.text()).toContain('Continue in Folio')
-
-    await launchBtn.trigger('click')
+    await wrapper.find('[data-new-project-launch]').trigger('click')
     await settle()
 
     expect(projectCreateMock).toHaveBeenCalledWith({
@@ -145,34 +227,16 @@ describe('HubNewProject (WS73-12)', () => {
     expect(useHubNewProject().isOpen.value).toBe(false)
   })
 
-  it('respects toggling the live-chat-move switch off and disables it when no Hub chat is active', async () => {
+  it('infers slug from custom folder path when the user only specifies a path first', async () => {
     ;({ wrapper } = mountInApp(HubNewProject))
     await settle()
 
-    const switchBtn = wrapper.find('[data-move-chat-switch] button, button[role="switch"]')
-    expect(switchBtn.exists()).toBe(true)
-    expect(wrapper.find('[data-new-project-launch]').text()).toContain('Continue in Web App')
-
-    await switchBtn.trigger('click')
+    const textarea = wrapper.find('[data-new-project-input] textarea, textarea')
+    await textarea.setValue('put it in ~/Code/synth')
+    await wrapper.find('[data-new-project-send]').trigger('click')
     await settle()
-    expect(wrapper.find('[data-new-project-launch]').text()).toContain('Open Web App')
 
-    await wrapper.find('[data-new-project-launch]').trigger('click')
-    await settle()
-    expect(projectCreateMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        name: 'Web App',
-        blueprintId: 'web'
-      })
-    )
-    expect(projectCreateMock.mock.calls[0][0]).not.toHaveProperty('moveChatId')
-
-    // When no active Hub chat exists, the button defaults to Open and omits moveChatId.
-    wrapper.unmount()
-    mockHubConversationId.value = null
-    useHubNewProject().open()
-    ;({ wrapper } = mountInApp(HubNewProject))
-    await settle()
-    expect(wrapper.find('[data-new-project-launch]').text()).toContain('Open Web App')
+    expect(wrapper.find('[data-launch-path]').text()).toBe('~/Code/synth')
+    expect(wrapper.find('[data-new-project-launch]').text()).toContain('Continue in synth')
   })
 })
