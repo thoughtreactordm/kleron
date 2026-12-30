@@ -2,6 +2,7 @@
 // popover; the domain file opener is shared with the squad list too.
 import { computed, type ComputedRef } from 'vue'
 import type { SquadFamiliarStatus, SquadRosterEntry } from '@shared/familiar/squadThread'
+import { presentFamiliarStatus } from './presentFamiliarStatus'
 import { useEditorPanel } from './useEditorPanel'
 import { useSpacesStrip } from './useSpacesStrip'
 import { openSettingsAt } from './openSettingsAt'
@@ -84,21 +85,13 @@ export function useFamiliarControls(
   }
 
   const badge = computed((): FamiliarBadge => {
-    if (done()) return { label: 'Just finished', color: 'success' }
-    switch (status()?.state) {
-      case 'working':
-        return { label: 'Working', color: 'success' }
-      case 'needs-you':
-        return { label: 'Needs you', color: 'warning' }
-      case 'waiting':
-        return { label: 'Waiting', color: 'neutral' }
-      case 'paused':
-        return { label: 'Paused', color: 'neutral' }
-      case 'off':
-        return { label: 'Switched off', color: 'neutral' }
-      default:
-        return { label: 'Idle', color: 'neutral' }
-    }
+    const presented = presentFamiliarStatus({
+      status: status(),
+      on: familiar().on,
+      allPaused: Boolean(squad.summary?.paused),
+      done: done()
+    })
+    return { label: presented.badgeLabel, color: presented.badgeColor }
   })
 
   const pause = computed(() => {
