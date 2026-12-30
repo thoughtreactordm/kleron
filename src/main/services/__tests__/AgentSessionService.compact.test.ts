@@ -1,11 +1,13 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi,
+  type Mock
+} from 'vitest'
 
 // `chat:compact`: slash brands send `/compact [focus]` as a turn, Codex App Server sends a native
 // compact request, HTTP brands run Kleron's own checkpoint compactor with the focus, and brands
 // without manual compaction refuse with a reason. Every request is logged.
 
 const h = vi.hoisted(() => {
-  const impl = (): Record<string, ReturnType<typeof vi.fn>> => ({
+  const impl = (): Record<string, Mock> => ({
     start: vi.fn(async () => 'session'),
     sendUser: vi.fn(() => true),
     compact: vi.fn(() => true),

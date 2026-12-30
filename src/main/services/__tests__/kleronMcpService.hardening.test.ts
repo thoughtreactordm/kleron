@@ -1,7 +1,9 @@
 // @vitest-environment node
 // Host / Origin refusal, the token-free bearer route, and the 0600 Claude config file with its
 // startup sweep.
-import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, describe, expect, it, vi,
+  type Mock
+} from 'vitest'
 import {
   existsSync,
   mkdirSync,
@@ -25,7 +27,7 @@ vi.mock('electron', (): { app: { getPath: () => string; getVersion: () => string
 }))
 vi.mock(
   '../windowBroadcast',
-  (): { broadcast: ReturnType<typeof vi.fn>; onBroadcast: () => () => void } => ({
+  (): { broadcast: Mock; onBroadcast: () => () => void } => ({
     broadcast: vi.fn(),
     onBroadcast: (): (() => void) => (): void => {}
   })

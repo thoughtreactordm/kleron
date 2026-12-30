@@ -1,4 +1,6 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi,
+  type Mock
+} from 'vitest'
 import { isReactive } from 'vue'
 import { setupHarness, streamEvent, streamTerminal, flushFrame, type ApiMock } from './_harness'
 import { useChatStore } from '../chat'
@@ -30,11 +32,11 @@ function mockPage(
   h: ApiMock,
   page: { messages: unknown[]; hasMore: boolean; nextBeforeSortOrder: number | null }
 ): void {
-  ;(h.api.chatGetMessages as ReturnType<typeof vi.fn>).mockResolvedValueOnce(page)
+  ;(h.api.chatGetMessages as Mock).mockResolvedValueOnce(page)
 }
 
 function getMessagesCallsFor(h: ApiMock, id: string): number {
-  return (h.api.chatGetMessages as ReturnType<typeof vi.fn>).mock.calls.filter((c) => c[0] === id)
+  return (h.api.chatGetMessages as Mock).mock.calls.filter((c) => c[0] === id)
     .length
 }
 
@@ -188,7 +190,7 @@ describe('chat store — eviction frees subagent history (WS25-3)', () => {
   }
 
   function listSubagentCallsFor(id: string): number {
-    return (h.api.chatListSubagentRuns as ReturnType<typeof vi.fn>).mock.calls.filter(
+    return (h.api.chatListSubagentRuns as Mock).mock.calls.filter(
       (c) => c[0] === id
     ).length
   }
@@ -199,7 +201,7 @@ describe('chat store — eviction frees subagent history (WS25-3)', () => {
     bg = useBackgroundTasksStore()
     bg.init()
     initStdoutParser()
-    ;(h.api.chatListSubagentRuns as ReturnType<typeof vi.fn>).mockImplementation(
+    ;(h.api.chatListSubagentRuns as Mock).mockImplementation(
       async (convId: string) =>
         convId === 'c-done'
           ? [{ taskId: 't-done', task: subagentTask('t-done', 'done'), steps: [] }]

@@ -35,7 +35,7 @@ function mockPage(
   h: ApiMock,
   page: { messages: unknown[]; hasMore: boolean; nextBeforeSortOrder: number | null }
 ): void {
-  ;(h.api.chatGetMessages as ReturnType<typeof vi.fn>).mockResolvedValueOnce(page)
+  ;(h.api.chatGetMessages as Mock).mockResolvedValueOnce(page)
 }
 
 describe('chat store — windowed rendering (WS20-9)', () => {
@@ -87,7 +87,7 @@ describe('chat store — windowed rendering (WS20-9)', () => {
 
     expect(chat.getMessagesFor('conv-big').map((m) => m.id)).toEqual(['m50', 'm51'])
     // Paged read requested, not the full-history read.
-    const call = (h.api.chatGetMessages as ReturnType<typeof vi.fn>).mock.calls[0]
+    const call = (h.api.chatGetMessages as Mock).mock.calls[0]
     expect(call[1]).toMatchObject({ limit: 50 })
     expect(chat.hasMoreOlderFor('conv-big')).toBe(true)
     expect(chat.loadingOlderFor('conv-big')).toBe(false)
@@ -111,7 +111,7 @@ describe('chat store — windowed rendering (WS20-9)', () => {
 
     expect(chat.getMessagesFor('conv-big').map((m) => m.id)).toEqual(['m0', 'm1', 'm50', 'm51'])
     expect(chat.hasMoreOlderFor('conv-big')).toBe(false)
-    const olderCall = (h.api.chatGetMessages as ReturnType<typeof vi.fn>).mock.calls[1]
+    const olderCall = (h.api.chatGetMessages as Mock).mock.calls[1]
     expect(olderCall[1]).toMatchObject({ beforeSortOrder: 50 })
   })
 
@@ -119,9 +119,9 @@ describe('chat store — windowed rendering (WS20-9)', () => {
     mockPage(h, { messages: [persistedMsg('m0', 0)], hasMore: false, nextBeforeSortOrder: null })
     await chat.hydrateConversation('conv-small')
 
-    const before = (h.api.chatGetMessages as ReturnType<typeof vi.fn>).mock.calls.length
+    const before = (h.api.chatGetMessages as Mock).mock.calls.length
     await chat.loadOlderMessages('conv-small')
-    expect((h.api.chatGetMessages as ReturnType<typeof vi.fn>).mock.calls.length).toBe(before)
+    expect((h.api.chatGetMessages as Mock).mock.calls.length).toBe(before)
   })
 
   it('saves a new message at the end of a chat that is only partly loaded', async () => {
@@ -143,7 +143,7 @@ describe('chat store — windowed rendering (WS20-9)', () => {
     chat.addMessageTo('conv-jumbo', fresh)
     await chat.persistMessage('conv-jumbo', fresh)
 
-    const addCall = (h.api.chatAddMessage as ReturnType<typeof vi.fn>).mock.calls.at(-1)
+    const addCall = (h.api.chatAddMessage as Mock).mock.calls.at(-1)
     // Nothing comes after it, so the database puts it last.
     expect(addCall?.[1].before).toEqual([])
   })

@@ -1,4 +1,6 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi,
+  type Mock
+} from 'vitest'
 import { setupHarness, streamEvent, streamTerminal, type ApiMock } from './_harness'
 import { useChatStore } from '../chat'
 import { useSettingsStore } from '../settings'
@@ -14,7 +16,7 @@ describe('chat notifications', () => {
   const terminal = streamTerminal(convId)
 
   const notifyCalls = (): Array<Record<string, unknown>> =>
-    (h.api.notify as ReturnType<typeof vi.fn>).mock.calls.map((c) => c[0])
+    (h.api.notify as Mock).mock.calls.map((c) => c[0])
 
   beforeEach(() => {
     h = setupHarness()

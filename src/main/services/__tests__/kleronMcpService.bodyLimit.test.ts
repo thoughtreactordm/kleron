@@ -1,5 +1,7 @@
 // @vitest-environment node
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi,
+  type Mock
+} from 'vitest'
 import * as os from 'os'
 import { request } from 'http'
 
@@ -11,7 +13,7 @@ vi.mock('electron', (): { app: { getPath: () => string; getVersion: () => string
 }))
 vi.mock(
   '../windowBroadcast',
-  (): { broadcast: ReturnType<typeof vi.fn>; onBroadcast: () => () => void } => ({
+  (): { broadcast: Mock; onBroadcast: () => () => void } => ({
     broadcast: vi.fn(),
     onBroadcast: (): (() => void) => (): void => {}
   })

@@ -1,4 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi,
+  type Mock
+} from 'vitest'
 import { nextTick } from 'vue'
 
 const diag = vi.hoisted(() => ({
@@ -59,7 +61,7 @@ interface FakeGroup {
   api: {
     id: string
     location: { type: 'grid' }
-    setConstraints: ReturnType<typeof vi.fn>
+    setConstraints: Mock
   }
   header: { hidden: boolean }
 }
@@ -69,8 +71,8 @@ interface FakePanel {
   params: Record<string, unknown> | undefined
   group: FakeGroup
   api: {
-    setActive: ReturnType<typeof vi.fn>
-    close: ReturnType<typeof vi.fn>
+    setActive: Mock
+    close: Mock
     updateParameters: (p: Record<string, unknown>) => void
   }
 }
@@ -411,7 +413,7 @@ describe('layout — chat panel restore repair', () => {
   })
 
   it('repairs a corrupted conversationId param from the panel id instead of dropping the panel', async () => {
-    ;(h.api.chatListConversationSummaries as ReturnType<typeof vi.fn>).mockResolvedValue([
+    ;(h.api.chatListConversationSummaries as Mock).mockResolvedValue([
       summary('conv-a', 'Alpha')
     ])
     await chat.loadConversations()
@@ -427,7 +429,7 @@ describe('layout — chat panel restore repair', () => {
   })
 
   it('migrates a leftover numbered chat-2 panel to the canonical id', async () => {
-    ;(h.api.chatListConversationSummaries as ReturnType<typeof vi.fn>).mockResolvedValue([
+    ;(h.api.chatListConversationSummaries as Mock).mockResolvedValue([
       summary('conv-a', 'Alpha')
     ])
     await chat.loadConversations()
@@ -444,7 +446,7 @@ describe('layout — chat panel restore repair', () => {
   })
 
   it('prunes a panel whose conversation was deleted', async () => {
-    ;(h.api.chatListConversationSummaries as ReturnType<typeof vi.fn>).mockResolvedValue([
+    ;(h.api.chatListConversationSummaries as Mock).mockResolvedValue([
       summary('conv-keep', 'Keep')
     ])
     await chat.loadConversations()
@@ -461,7 +463,7 @@ describe('layout — chat panel restore repair', () => {
   })
 
   it("seeds the replacement before pruning the zone's only chat, so the zone keeps its place", async () => {
-    ;(h.api.chatListConversationSummaries as ReturnType<typeof vi.fn>).mockResolvedValue([
+    ;(h.api.chatListConversationSummaries as Mock).mockResolvedValue([
       summary('conv-keep', 'Keep')
     ])
     await chat.loadConversations()
@@ -504,7 +506,7 @@ describe('layout — restore fallback & generation guard', () => {
     const { api } = fakeApi([])
     dockviewApi.value = api
     layout.savedState = {} as unknown as SerializedDockview
-    ;(api.fromJSON as ReturnType<typeof vi.fn>).mockImplementation(() => {
+    ;(api.fromJSON as Mock).mockImplementation(() => {
       throw new Error('corrupted snapshot JSON')
     })
 
@@ -538,7 +540,7 @@ describe('layout — restore fallback & generation guard', () => {
 
   it('restores the pinned zone from the snapshot instead of searching', async () => {
     openSpace()
-    ;(h.api.chatListConversationSummaries as ReturnType<typeof vi.fn>).mockResolvedValue([
+    ;(h.api.chatListConversationSummaries as Mock).mockResolvedValue([
       summary('conv-a'),
       summary('conv-b')
     ])
@@ -572,7 +574,7 @@ describe('layout — restore fallback & generation guard', () => {
     const deferred = new Promise<ConversationSummary[]>((resolve) => {
       resolveSummaries = resolve
     })
-    ;(h.api.chatListConversationSummaries as ReturnType<typeof vi.fn>).mockReturnValue(deferred)
+    ;(h.api.chatListConversationSummaries as Mock).mockReturnValue(deferred)
 
     const api1 = fakeApi([])
     dockviewApi.value = api1.api
@@ -718,7 +720,7 @@ describe('layout — pinned chat zone', () => {
   })
 
   function setConversations(ids: string[]): void {
-    ;(h.api.chatListConversationSummaries as ReturnType<typeof vi.fn>).mockResolvedValue(
+    ;(h.api.chatListConversationSummaries as Mock).mockResolvedValue(
       ids.map((id) => summary(id))
     )
   }
@@ -854,7 +856,7 @@ describe('layout — pinned chat zone', () => {
   it('prunes stale closed-space chat panels under runDockRebuild and never re-mounts read-only ids', async () => {
     const lifecycle = useProjectLifecycle()
     openSpace('/projects/a')
-    ;(h.api.chatListConversationSummaries as ReturnType<typeof vi.fn>).mockImplementation(
+    ;(h.api.chatListConversationSummaries as Mock).mockImplementation(
       async (scope?: string) => (scope === 'hub' ? [] : [summary('conv-closed')])
     )
     await chat.loadConversations()
@@ -862,7 +864,7 @@ describe('layout — pinned chat zone', () => {
     await lifecycle.emitClose('space:/projects/a')
 
     openSpace('/projects/b')
-    ;(h.api.chatListConversationSummaries as ReturnType<typeof vi.fn>).mockImplementation(
+    ;(h.api.chatListConversationSummaries as Mock).mockImplementation(
       async (scope?: string) => (scope === 'hub' ? [] : [summary('conv-new')])
     )
     await chat.loadConversations()

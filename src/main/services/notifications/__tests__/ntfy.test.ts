@@ -1,4 +1,6 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi,
+  type Mock
+} from 'vitest'
 import {
   pushServer,
   sendPush,
@@ -23,7 +25,7 @@ const message: PushMessage = {
   tags: ['bell']
 }
 
-function fakeFetch(...statuses: (number | Error)[]): PushFetch & ReturnType<typeof vi.fn> {
+function fakeFetch(...statuses: (number | Error)[]): PushFetch & Mock {
   return vi.fn(async () => {
     const next = statuses.shift() ?? 200
     if (next instanceof Error) throw next

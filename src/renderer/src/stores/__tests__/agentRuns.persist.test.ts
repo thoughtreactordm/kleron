@@ -1,4 +1,6 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, vi,
+  type Mock
+} from 'vitest'
 import { setupHarness, streamEvent, streamTerminal, type ApiMock } from './_harness'
 import { useChatStore } from '../chat'
 import { useAgentRunsStore } from '../agentRuns'
@@ -54,7 +56,7 @@ describe('agentRuns store — persistence (C2)', () => {
   })
 
   it('loads historical runs into the store on project open (no live feed)', async () => {
-    ;(mock.api.chatListAgentRuns as ReturnType<typeof vi.fn>).mockResolvedValue([
+    ;(mock.api.chatListAgentRuns as Mock).mockResolvedValue([
       persistedRun({ conversationId: 'conv-hist', costUsd: 2.5, turnCount: 4, filesChanged: 7 })
     ])
 
@@ -85,7 +87,7 @@ describe('agentRuns store — persistence (C2)', () => {
     runs.init()
     mock.emitParserEvent(streamEvent('turn:start', term, { timestamp: 1_000 }))
     const { model } = runs.byConversationId(convId)!
-    ;(mock.api.chatListAgentRuns as ReturnType<typeof vi.fn>).mockResolvedValue([
+    ;(mock.api.chatListAgentRuns as Mock).mockResolvedValue([
       persistedRun({ conversationId: convId, model, status: 'running' })
     ])
 
@@ -96,7 +98,7 @@ describe('agentRuns store — persistence (C2)', () => {
   })
 
   it('flags a chat whose run was saved as running, unless its session is still there', async () => {
-    ;(mock.api.chatListAgentRuns as ReturnType<typeof vi.fn>).mockResolvedValue([
+    ;(mock.api.chatListAgentRuns as Mock).mockResolvedValue([
       persistedRun({ conversationId: 'conv-lost', status: 'running' }),
       persistedRun({ conversationId: 'conv-live', status: 'running' })
     ])
@@ -110,7 +112,7 @@ describe('agentRuns store — persistence (C2)', () => {
   })
 
   it('restores persisted tokens, and null tokens (pre-migration rows) as undefined', async () => {
-    ;(mock.api.chatListAgentRuns as ReturnType<typeof vi.fn>).mockResolvedValue([
+    ;(mock.api.chatListAgentRuns as Mock).mockResolvedValue([
       persistedRun({
         conversationId: 'conv-tok',
         inputTokens: 182_000,
@@ -136,7 +138,7 @@ describe('agentRuns store — persistence (C2)', () => {
   })
 
   it('restores a run usage source and its credits in their own unit', async () => {
-    ;(mock.api.chatListAgentRuns as ReturnType<typeof vi.fn>).mockResolvedValue([
+    ;(mock.api.chatListAgentRuns as Mock).mockResolvedValue([
       persistedRun({
         conversationId: 'conv-kiro',
         costUsd: 0,
@@ -157,7 +159,7 @@ describe('agentRuns store — persistence (C2)', () => {
   })
 
   it('restores tool and time activity, and null (pre-migration) activity as undefined', async () => {
-    ;(mock.api.chatListAgentRuns as ReturnType<typeof vi.fn>).mockResolvedValue([
+    ;(mock.api.chatListAgentRuns as Mock).mockResolvedValue([
       persistedRun({
         conversationId: 'conv-act',
         toolCalls: 12,
@@ -184,7 +186,7 @@ describe('agentRuns store — persistence (C2)', () => {
   })
 
   it("keeps a discarded worktree run's churn, and leaves main-checkout runs without it", async () => {
-    ;(mock.api.chatListAgentRuns as ReturnType<typeof vi.fn>).mockResolvedValue([
+    ;(mock.api.chatListAgentRuns as Mock).mockResolvedValue([
       persistedRun({
         conversationId: 'conv-gone',
         worktreeId: 'wt-gone',
@@ -208,7 +210,7 @@ describe('agentRuns store — persistence (C2)', () => {
   })
 
   it('carries a persisted run worktree id/branch when no live binding exists', async () => {
-    ;(mock.api.chatListAgentRuns as ReturnType<typeof vi.fn>).mockResolvedValue([
+    ;(mock.api.chatListAgentRuns as Mock).mockResolvedValue([
       persistedRun({ conversationId: 'conv-wt', worktreeId: 'wt-9', branch: 'wt/feature' })
     ])
 
@@ -227,7 +229,7 @@ describe('agentRuns store — persistence (C2)', () => {
       const runs = useAgentRunsStore()
       runs.init()
 
-      const upsert = mock.api.chatUpsertAgentRun as ReturnType<typeof vi.fn>
+      const upsert = mock.api.chatUpsertAgentRun as Mock
 
       // A live parser feed mutates the run's metrics.
       mock.emitParserEvent(
@@ -276,10 +278,10 @@ describe('agentRuns store — persistence (C2)', () => {
   it('does not re-persist runs it just loaded (load suppresses the watcher)', async () => {
     vi.useFakeTimers()
     try {
-      ;(mock.api.chatListAgentRuns as ReturnType<typeof vi.fn>).mockResolvedValue([persistedRun()])
+      ;(mock.api.chatListAgentRuns as Mock).mockResolvedValue([persistedRun()])
       const runs = useAgentRunsStore()
       runs.init()
-      const upsert = mock.api.chatUpsertAgentRun as ReturnType<typeof vi.fn>
+      const upsert = mock.api.chatUpsertAgentRun as Mock
 
       await runs.loadPersisted()
       await vi.runAllTimersAsync()
@@ -301,8 +303,8 @@ describe('agentRuns store — stale electron-store timeline key cleanup (C5 / D-
   })
 
   it('clears a legacy persisted timeline key on project open without throwing', async () => {
-    const storeGet = mock.api.storeGet as ReturnType<typeof vi.fn>
-    const storeSet = mock.api.storeSet as ReturnType<typeof vi.fn>
+    const storeGet = mock.api.storeGet as Mock
+    const storeSet = mock.api.storeSet as Mock
     // Legacy data present under the timeline key.
     storeGet.mockResolvedValue([{ runId: 'old', events: [] }])
 
@@ -315,7 +317,7 @@ describe('agentRuns store — stale electron-store timeline key cleanup (C5 / D-
   })
 
   it('ignores garbage/corrupted legacy data on first launch (no throw)', async () => {
-    const storeGet = mock.api.storeGet as ReturnType<typeof vi.fn>
+    const storeGet = mock.api.storeGet as Mock
     // A read that throws (corrupted store) must be swallowed.
     storeGet.mockRejectedValue(new Error('corrupted store'))
 

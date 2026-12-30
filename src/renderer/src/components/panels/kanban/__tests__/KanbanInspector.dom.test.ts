@@ -1,4 +1,6 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi,
+  type Mock
+} from 'vitest'
 import type { VueWrapper } from '@vue/test-utils'
 import {
   DEFAULT_WORKSTREAM_CONFIG,
@@ -119,8 +121,8 @@ function makeFakeCardMenu(): KanbanCardMenu {
 
 describe('WS51-4 Unified USplitter Card Inspector, Workstream Peek & Dockview tab', () => {
   let wrapper: VueWrapper
-  let updateCardMock: ReturnType<typeof vi.fn>
-  let openExternalMock: ReturnType<typeof vi.fn>
+  let updateCardMock: Mock
+  let openExternalMock: Mock
 
   beforeEach(() => {
     updateCardMock = vi.fn(async (taskId: string, patch: Record<string, unknown>) => ({

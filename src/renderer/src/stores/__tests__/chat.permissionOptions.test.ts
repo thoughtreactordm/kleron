@@ -47,7 +47,7 @@ describe('option-list permission requests', () => {
   }
 
   function lastDecision(): Record<string, unknown> {
-    const calls = (h.api.claudeStreamRespondToPermission as ReturnType<typeof vi.fn>).mock.calls
+    const calls = (h.api.claudeStreamRespondToPermission as Mock).mock.calls
     return calls[calls.length - 1][1]
   }
 

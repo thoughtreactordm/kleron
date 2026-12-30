@@ -1,4 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi,
+  type Mock
+} from 'vitest'
 import { setupHarness, streamEvent, streamTerminal, flushFrame, type ApiMock } from './_harness'
 import { useChatStore } from '../chat'
 import { initStdoutParser, destroyStdoutParser } from '../../utils/stdoutParser'
@@ -28,12 +30,12 @@ describe('stopping a turn: cancelled and stopped markers', () => {
 
   /** Rows handed to SQLite, in call order. */
   function persisted(): ChatMessage[] {
-    return (h.api.chatAddMessage as ReturnType<typeof vi.fn>).mock.calls.map(
+    return (h.api.chatAddMessage as Mock).mock.calls.map(
       (c) => c[1] as ChatMessage
     )
   }
 
-  const add = (): ReturnType<typeof vi.fn> => h.api.chatAddMessage as ReturnType<typeof vi.fn>
+  const add = (): Mock => h.api.chatAddMessage as Mock
   /** Hold the next SQLite write until the returned function is called. */
   function holdNextWrite(): () => void {
     let release: () => void = () => undefined
@@ -394,7 +396,7 @@ describe('stopping a turn: cancelled and stopped markers', () => {
   })
 
   describe('Rewind after a Stop', () => {
-    const del = (): ReturnType<typeof vi.fn> => h.api.chatDeleteMessages as ReturnType<typeof vi.fn>
+    const del = (): Mock => h.api.chatDeleteMessages as Mock
     const deleted = (): string[] => del().mock.calls.flatMap((c) => c[1] as string[])
     /** Not awaited by the tests that hold a write back. */
     const rewind = (): Promise<number> => chat.removeFrom(CONV, 'u1')
@@ -452,7 +454,7 @@ describe('stopping a turn: cancelled and stopped markers', () => {
       await flushFrame()
       // Hold the reply's write: the marker's write is chained behind it.
       let release: () => void = () => undefined
-      ;(h.api.chatAddMessage as ReturnType<typeof vi.fn>).mockImplementationOnce(
+      ;(h.api.chatAddMessage as Mock).mockImplementationOnce(
         () =>
           new Promise<void>((resolve) => {
             release = resolve
@@ -467,7 +469,7 @@ describe('stopping a turn: cancelled and stopped markers', () => {
 
       release()
       await vi.waitFor(() => expect(deleted()).toContain(marker))
-      const add = h.api.chatAddMessage as ReturnType<typeof vi.fn>
+      const add = h.api.chatAddMessage as Mock
       const addAt = add.mock.calls.findIndex((c) => (c[1] as ChatMessage).id === marker)
       const delAt = del().mock.calls.findIndex((c) => c[1].includes(marker))
       expect(addAt).toBeGreaterThanOrEqual(0)
@@ -568,7 +570,7 @@ describe('stopping a turn: cancelled and stopped markers', () => {
       rows.find((m) => m.role === 'agent')!,
       markers[1]
     ]
-    ;(h.api.chatGetMessages as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+    ;(h.api.chatGetMessages as Mock).mockResolvedValueOnce({
       messages: all.map((m, i) => ({ ...m, parts: m.parts ?? [], sortOrder: i })),
       hasMore: false,
       nextBeforeSortOrder: null

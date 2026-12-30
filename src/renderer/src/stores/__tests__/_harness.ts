@@ -1,4 +1,6 @@
-import { vi } from 'vitest'
+import { vi,
+  type Mock
+} from 'vitest'
 import { createPinia, disposePinia, setActivePinia, type Pinia } from 'pinia'
 import type { StreamEvent, StreamEventType, AgentCostData } from '@shared/streamEvents'
 import type { BuildHandoffRequest, BuildHandoffResult } from '@shared/chatHandoff'
@@ -16,7 +18,7 @@ import { useAppStore } from '@renderer/stores/app'
 type Handler<T> = (payload: T) => void
 
 export interface ApiMock {
-  api: Record<string, ReturnType<typeof vi.fn> | string>
+  api: Record<string, Mock | string>
   emitParserEvent(event: StreamEvent): void
   emitParserCost(cost: AgentCostData): void
   emitParserHandoff(handoff: unknown): void
@@ -36,7 +38,7 @@ export function createApiMock(): ApiMock {
   const terminalData: Handler<{ id: string; data: string }>[] = []
   const mcpCancelled: Handler<{ conversationId: string; requestId: string }>[] = []
 
-  const register = <T>(arr: Handler<T>[]): ReturnType<typeof vi.fn> =>
+  const register = <T>(arr: Handler<T>[]): Mock =>
     vi.fn((cb: Handler<T>) => {
       arr.push(cb)
       return () => {

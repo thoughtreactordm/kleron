@@ -1,4 +1,6 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi,
+  type Mock
+} from 'vitest'
 import {
   CHECKPOINT_SENTINEL,
   applyCheckpoint,
@@ -168,8 +170,8 @@ describe('Stage 2: planCheckpoint', () => {
 
 describe('Stage 2: runCheckpoint', () => {
   function deps(summary: string | null | Error): CheckpointDeps & {
-    summarize: ReturnType<typeof vi.fn>
-    persist: ReturnType<typeof vi.fn>
+    summarize: Mock
+    persist: Mock
   } {
     return {
       summarize: vi.fn(async () => {

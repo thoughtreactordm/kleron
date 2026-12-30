@@ -1,5 +1,7 @@
 // @vitest-environment happy-dom
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi,
+  type Mock
+} from 'vitest'
 import { nextTick, ref } from 'vue'
 import { openSpace, setupHarness } from '@renderer/stores/__tests__/_harness'
 import { useWidgetStore } from '@renderer/stores/widgets'
@@ -200,8 +202,8 @@ describe('useWidgetStore — chat.draft renderer handoff (WS55-2)', () => {
       .mockResolvedValue('chat:conv-draft')
     useWidgetCommands()
     const api = window.api as unknown as {
-      widgetsCall: ReturnType<typeof vi.fn>
-      sendMessage?: ReturnType<typeof vi.fn>
+      widgetsCall: Mock
+      sendMessage?: Mock
     }
     api.widgetsCall = vi.fn(async () => ({
       ok: true,

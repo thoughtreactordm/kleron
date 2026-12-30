@@ -1,4 +1,6 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi,
+  type Mock
+} from 'vitest'
 import { windowsAsOf, windowsForModel, headlineWindows } from '@shared/providerUsage'
 import {
   AGY_USAGE_ARGV,
@@ -101,7 +103,7 @@ function fetcherWith(
   reply?: AgyCommandOutcome
 ): {
   fetcher: ReturnType<typeof createAntigravityUsageFetcher>
-  runCommand: ReturnType<typeof vi.fn>
+  runCommand: Mock
 } {
   const runCommand = vi.fn(
     async (): Promise<AgyCommandOutcome> =>

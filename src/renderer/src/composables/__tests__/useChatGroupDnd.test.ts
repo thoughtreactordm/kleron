@@ -1,4 +1,6 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi,
+  type Mock
+} from 'vitest'
 import type { ChatGroup } from '@shared/chatDb'
 import { useChatGroupDnd } from '../useChatGroupDnd'
 
@@ -32,8 +34,8 @@ describe('useChatGroupDnd', () => {
   function setup(): {
     dnd: ReturnType<typeof useChatGroupDnd>
     groups: ChatGroup[]
-    onReorderGroups: ReturnType<typeof vi.fn>
-    onMoveChat: ReturnType<typeof vi.fn>
+    onReorderGroups: Mock
+    onMoveChat: Mock
   } {
     const groups = [
       makeGroup('g1', 'Alpha', 0),

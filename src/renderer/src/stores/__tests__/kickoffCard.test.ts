@@ -1,4 +1,6 @@
-import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, afterEach, describe, expect, it, vi,
+  type Mock
+} from 'vitest'
 import { setupHarness, openSpace, type ApiMock } from './_harness'
 import {
   useKickoff,
@@ -161,7 +163,7 @@ describe('useKickoff.kickoffCard — orphan guard (D3)', () => {
     useTaskBindingsStore().bindings = [binding('TASK-7')]
     // Fail worktree creation so we prove the guard was bypassed without driving
     // the whole stream path.
-    ;(h.api.worktreeCreate as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('boom'))
+    ;(h.api.worktreeCreate as Mock).mockRejectedValueOnce(new Error('boom'))
     const { kickoffCard } = useKickoff()
 
     const result = await kickoffCard({
@@ -247,7 +249,7 @@ describe('useKickoff.kickoffCard — branch auto-capture & multi-repo targeting 
     }
     await useWorkspaceStore().refresh()
 
-    ;(h.api.worktreeCreate as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+    ;(h.api.worktreeCreate as Mock).mockResolvedValueOnce({
       id: 'feat-PROJ-123-add-pagination',
       branch: 'feat/PROJ-123-add-pagination',
       path: '/ws/api/.claude/worktrees/feat-PROJ-123-add-pagination',
@@ -298,7 +300,7 @@ describe('useKickoff.kickoffCard — branch auto-capture & multi-repo targeting 
       cards: [card],
       checks: { status: 'missing' }
     }
-    ;(h.api.worktreeCreate as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+    ;(h.api.worktreeCreate as Mock).mockResolvedValueOnce({
       id: 'fix-custom-auth-2',
       branch: 'fix/custom-auth-2',
       path: '/ws/web/.claude/worktrees/fix-custom-auth-2',
@@ -398,7 +400,7 @@ describe('useKickoff.kickoffCard — composer selection seeding (WS10-20)', () =
     })
 
     // Follow-up turn in the kickoff conversation runs on Sonnet and medium effort.
-    ;(h.api.claudeStreamStart as ReturnType<typeof vi.fn>).mockClear()
+    ;(h.api.claudeStreamStart as Mock).mockClear()
     const { sendMessage } = useChatSend()
     await sendMessage(kickoffConvId, {
       id: 'follow-up-1',

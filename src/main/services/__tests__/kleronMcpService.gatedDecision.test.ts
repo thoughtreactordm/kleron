@@ -1,5 +1,7 @@
 // @vitest-environment node
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi,
+  type Mock
+} from 'vitest'
 import * as os from 'os'
 import type { KleronToolContext } from '../../kleron-tools/core'
 
@@ -11,7 +13,7 @@ vi.mock('electron', (): { app: { getPath: () => string; getVersion: () => string
 }))
 vi.mock(
   '../windowBroadcast',
-  (): { broadcast: ReturnType<typeof vi.fn>; onBroadcast: () => () => void } => ({
+  (): { broadcast: Mock; onBroadcast: () => () => void } => ({
     broadcast: vi.fn(),
     onBroadcast: (): (() => void) => (): void => {}
   })
@@ -33,7 +35,7 @@ const REQUEST = {
 
 async function contextFor(
   conversationId: string
-): Promise<{ ctx: KleronToolContext; emit: ReturnType<typeof vi.fn> }> {
+): Promise<{ ctx: KleronToolContext; emit: Mock }> {
   const ep = await svc.issueSession({
     conversationId,
     brand: 'claude',

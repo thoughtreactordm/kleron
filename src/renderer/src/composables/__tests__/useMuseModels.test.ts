@@ -1,10 +1,12 @@
 // @vitest-environment node
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi,
+  type Mock
+} from 'vitest'
 import { useMuseModels, ensureModelsForAgent } from '../useMuseModels'
 
 // `models`/`health` are module-level singletons, so every test resets them.
 
-function mockWindowApi(listModels: ReturnType<typeof vi.fn>): void {
+function mockWindowApi(listModels: Mock): void {
   ;(globalThis as unknown as { window: { api: Record<string, unknown> } }).window = {
     api: {
       museListModels: listModels

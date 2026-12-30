@@ -1,4 +1,6 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi,
+  type Mock
+} from 'vitest'
 import { computed, defineComponent, h, nextTick, reactive, ref, type Ref } from 'vue'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { useChatScroll, type ChatScroll } from '../useChatScroll'
@@ -92,7 +94,7 @@ interface ScrollHarness {
   api: ChatScroll
   container: Ref<HTMLElement | null>
   content: Ref<HTMLElement | null>
-  ensureMounted: ReturnType<typeof vi.fn>
+  ensureMounted: Mock
   convIdRef: Ref<string | null>
   hasMessagesRef: Ref<boolean>
   visibleRef: Ref<boolean>

@@ -1,4 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi,
+  type Mock
+} from 'vitest'
 import { setupHarness, type ApiMock } from './_harness'
 import { useKanbanStore } from '../kanban'
 import type { KanbanBoardSnapshot, KanbanCard } from '@shared/kanban'
@@ -16,7 +18,7 @@ const snapshot = {
 } as unknown as KanbanBoardSnapshot
 
 let mock: ApiMock
-let unsubscribe: ReturnType<typeof vi.fn>
+let unsubscribe: Mock
 
 beforeEach(() => {
   mock = setupHarness()
@@ -56,7 +58,7 @@ describe('kanban ensureLoaded', () => {
 
   it('retries after a failed load', async () => {
     const kanban = useKanbanStore()
-    ;(mock.api.kanbanGetBoard as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('boom'))
+    ;(mock.api.kanbanGetBoard as Mock).mockRejectedValueOnce(new Error('boom'))
     await kanban.ensureLoaded()
     expect(kanban.cardByTaskId('01CARD')).toBeUndefined()
     await kanban.ensureLoaded()

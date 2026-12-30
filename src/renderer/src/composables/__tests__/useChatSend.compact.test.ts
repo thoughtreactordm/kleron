@@ -1,4 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi,
+  type Mock
+} from 'vitest'
 import { setupHarness, type ApiMock } from '@renderer/stores/__tests__/_harness'
 import { useChatStore } from '@renderer/stores/chat'
 import type { AgentConfig, ChatMessage } from '@renderer/types'
@@ -64,7 +66,7 @@ describe('useChatSend: compactConversation', () => {
     h.api.gitHeadSha = vi.fn(async () => 'abc123')
     h.api.gitDiffNames = vi.fn(async () => [] as string[])
     await useChatSend().continueTurn(CONV, 'worktree-lost')
-    const sent = (h.api.claudeStreamSendUser as ReturnType<typeof vi.fn>).mock.calls[0]
+    const sent = (h.api.claudeStreamSendUser as Mock).mock.calls[0]
     expect(sent[1]).toContain(
       "Your last turn was cut off because the chat's worktree could not be found."
     )

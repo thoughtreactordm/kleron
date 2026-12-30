@@ -1,5 +1,7 @@
 import { reactive } from 'vue'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi,
+  type Mock
+} from 'vitest'
 
 vi.mock('../../utils/notifyError', () => ({ notifyError: vi.fn() }))
 vi.mock('../../utils/clipboard', () => ({ copyToClipboard: vi.fn() }))
@@ -11,7 +13,7 @@ type TestWindow = {
 }
 
 const win = (globalThis as unknown as { window: TestWindow }).window
-let diagReport: ReturnType<typeof vi.fn>
+let diagReport: Mock
 let savedApi: TestWindow['api']
 
 beforeEach(() => {

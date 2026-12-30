@@ -1,4 +1,6 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi,
+  type Mock
+} from 'vitest'
 import { nextTick } from 'vue'
 import { openSpace, setupHarness, streamTerminal, flushFrame, type ApiMock } from './_harness'
 import { useChatStore } from '../chat'
@@ -61,7 +63,7 @@ describe('chat store — conversation switching', () => {
   })
 
   it('switching to a cold conversation loads its transcript from SQLite', async () => {
-    ;(h.api.chatGetMessages as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+    ;(h.api.chatGetMessages as Mock).mockResolvedValueOnce({
       messages: [
         {
           id: 'm1',
@@ -89,8 +91,8 @@ describe('chat store — conversation switching', () => {
   })
 
   it('restores the CLI session id + agent id for a dead session from persisted sessionIds', async () => {
-    ;(h.api.claudeStreamIsAlive as ReturnType<typeof vi.fn>).mockResolvedValueOnce(false)
-    ;(h.api.chatGetConversation as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+    ;(h.api.claudeStreamIsAlive as Mock).mockResolvedValueOnce(false)
+    ;(h.api.chatGetConversation as Mock).mockResolvedValueOnce({
       id: 'resumed',
       sessionIds: { claude: 'sess-xyz', claudeAgentId: 'claude' }
     })
@@ -102,8 +104,8 @@ describe('chat store — conversation switching', () => {
   })
 
   it('marks a still-alive persistent stream session as such on switch-in', async () => {
-    ;(h.api.claudeStreamIsAlive as ReturnType<typeof vi.fn>).mockResolvedValueOnce(true)
-    ;(h.api.chatGetConversation as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+    ;(h.api.claudeStreamIsAlive as Mock).mockResolvedValueOnce(true)
+    ;(h.api.chatGetConversation as Mock).mockResolvedValueOnce({
       id: 'live',
       sessionIds: { claude: 'sess-live', claudeAgentId: 'claude' }
     })
@@ -120,12 +122,12 @@ describe('chat store — conversation switching', () => {
       toolInput: { command: 'echo test' }
     }
     const prompt = { type: 'agent:permission-request', agentId: 'stream:live', permission }
-    ;(h.api.claudeStreamIsAlive as ReturnType<typeof vi.fn>).mockResolvedValueOnce(true)
-    ;(h.api.claudeStreamGetActiveTurn as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+    ;(h.api.claudeStreamIsAlive as Mock).mockResolvedValueOnce(true)
+    ;(h.api.claudeStreamGetActiveTurn as Mock).mockResolvedValueOnce({
       terminalId: 'stream:live',
       events: [{ type: 'turn:start', agentId: 'stream:live' }, prompt, prompt]
     })
-    ;(h.api.chatGetConversation as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ id: 'live' })
+    ;(h.api.chatGetConversation as Mock).mockResolvedValueOnce({ id: 'live' })
     chat.setPermissionModeFor('live', 'auto')
     await chat.switchConversation('live')
     await flushFrame()
@@ -133,8 +135,8 @@ describe('chat store — conversation switching', () => {
   })
 
   it('replays an active turn on switch-in when session is alive', async () => {
-    ;(h.api.claudeStreamIsAlive as ReturnType<typeof vi.fn>).mockResolvedValueOnce(true)
-    ;(h.api.claudeStreamGetActiveTurn as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+    ;(h.api.claudeStreamIsAlive as Mock).mockResolvedValueOnce(true)
+    ;(h.api.claudeStreamGetActiveTurn as Mock).mockResolvedValueOnce({
       terminalId: 'stream:live',
       events: [
         {
@@ -153,7 +155,7 @@ describe('chat store — conversation switching', () => {
         { type: 'agent:reasoning', agentId: 'stream:live', message: 'Proceeding with edit' }
       ]
     })
-    ;(h.api.chatGetConversation as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+    ;(h.api.chatGetConversation as Mock).mockResolvedValueOnce({
       id: 'live',
       sessionIds: { claude: 'sess-live', claudeAgentId: 'claude' }
     })
@@ -180,15 +182,15 @@ describe('chat store — conversation switching', () => {
       agentId: 'stream:live'
     } as unknown as StreamEvent)
     await vi.waitFor(() => expect(h.api.chatAddMessage).toHaveBeenCalled())
-    const call = (h.api.chatAddMessage as ReturnType<typeof vi.fn>).mock.calls.at(-1)
+    const call = (h.api.chatAddMessage as Mock).mock.calls.at(-1)
     expect(call?.[0]).toBe('live')
     expect(call?.[1].role).toBe('agent')
   })
 
   it('leaves no streaming message when getActiveTurn returns null', async () => {
-    ;(h.api.claudeStreamIsAlive as ReturnType<typeof vi.fn>).mockResolvedValueOnce(true)
-    ;(h.api.claudeStreamGetActiveTurn as ReturnType<typeof vi.fn>).mockResolvedValueOnce(null)
-    ;(h.api.chatGetConversation as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+    ;(h.api.claudeStreamIsAlive as Mock).mockResolvedValueOnce(true)
+    ;(h.api.claudeStreamGetActiveTurn as Mock).mockResolvedValueOnce(null)
+    ;(h.api.chatGetConversation as Mock).mockResolvedValueOnce({
       id: 'live-noturn',
       sessionIds: { claude: 'sess-live', claudeAgentId: 'claude' }
     })
@@ -206,8 +208,8 @@ describe('chat store — conversation switching', () => {
     // Antigravity and http-agentic conversations never populate sessionIds.claude.
     // A regression back to `alive && sessionIds.claude` would silently drop
     // replay for exactly these brands — assert it does not.
-    ;(h.api.claudeStreamIsAlive as ReturnType<typeof vi.fn>).mockResolvedValueOnce(true)
-    ;(h.api.claudeStreamGetActiveTurn as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+    ;(h.api.claudeStreamIsAlive as Mock).mockResolvedValueOnce(true)
+    ;(h.api.claudeStreamGetActiveTurn as Mock).mockResolvedValueOnce({
       terminalId: 'stream:live-nosession',
       events: [
         {
@@ -219,7 +221,7 @@ describe('chat store — conversation switching', () => {
         { type: 'agent:thinking', agentId: 'stream:live-nosession', message: 'Working...' }
       ]
     })
-    ;(h.api.chatGetConversation as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+    ;(h.api.chatGetConversation as Mock).mockResolvedValueOnce({
       id: 'live-nosession',
       sessionIds: {}
     })
@@ -588,8 +590,8 @@ describe('chat store — session id persistence (resume binding)', () => {
 
     it("attributes a turn:start session id to the brand that produced it, without clobbering another brand's persisted slot", async () => {
       useAntigravityModels().models.value = [{ key: 'cascade-test', displayName: 'Cascade Test' }]
-      ;(h.api.claudeStreamIsAlive as ReturnType<typeof vi.fn>).mockResolvedValueOnce(false)
-      ;(h.api.chatGetConversation as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      ;(h.api.claudeStreamIsAlive as Mock).mockResolvedValueOnce(false)
+      ;(h.api.chatGetConversation as Mock).mockResolvedValueOnce({
         id: 'conv-mixed',
         sessionIds: { claude: 'sess-old' },
         composerSelection: { agentId: 'antigravity:cascade-test', effort: null }
@@ -641,8 +643,8 @@ describe('chat store — session id persistence (resume binding)', () => {
 
     it('hydrates a persisted antigravity session id back into chatSession and marks it a live persistent stream', async () => {
       useAntigravityModels().models.value = [{ key: 'cascade-test', displayName: 'Cascade Test' }]
-      ;(h.api.claudeStreamIsAlive as ReturnType<typeof vi.fn>).mockResolvedValueOnce(true)
-      ;(h.api.chatGetConversation as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      ;(h.api.claudeStreamIsAlive as Mock).mockResolvedValueOnce(true)
+      ;(h.api.chatGetConversation as Mock).mockResolvedValueOnce({
         id: 'conv-antigravity-resume',
         sessionIds: {
           antigravity: 'cascade-abc-123',

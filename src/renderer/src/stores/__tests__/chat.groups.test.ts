@@ -1,4 +1,6 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, vi,
+  type Mock
+} from 'vitest'
 import { useChatStore } from '../chat'
 import { setupHarness, openSpace, type ApiMock } from './_harness'
 import type { ChatGroup, ConversationSummary } from '@shared/chatDb'
@@ -34,8 +36,8 @@ function makeSummary(
 
 describe('chat store — groups slice & setSidebarOpen', () => {
   let mock: ApiMock
-  const apiFn = (name: string): ReturnType<typeof vi.fn> =>
-    mock.api[name] as ReturnType<typeof vi.fn>
+  const apiFn = (name: string): Mock =>
+    mock.api[name] as Mock
 
   beforeEach(() => {
     mock = setupHarness()

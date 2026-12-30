@@ -1,4 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi,
+  type Mock
+} from 'vitest'
 
 // AH9: AgentSessionService.start() must tear down a live session on a prior
 // brand (reason 'model-switch') before spawning a new brand for the same
@@ -6,7 +8,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 // `stream:<conversationId>`.
 
 const h = vi.hoisted(() => {
-  const makeImpl = (): Record<string, ReturnType<typeof vi.fn>> => ({
+  const makeImpl = (): Record<string, Mock> => ({
     start: vi.fn(async () => 'session'),
     interrupt: vi.fn(),
     stop: vi.fn(),

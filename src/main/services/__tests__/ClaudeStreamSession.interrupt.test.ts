@@ -1,5 +1,7 @@
 import { EventEmitter } from 'node:events'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi,
+  type Mock
+} from 'vitest'
 import type { StreamEvent } from '../../../shared/streamEvents'
 
 // `interrupt()` arms a SIGINT fallback for a CLI that ignores the in-band
@@ -10,7 +12,7 @@ interface FakeProc extends EventEmitter {
   stdout: EventEmitter
   stderr: EventEmitter
   writes: string[]
-  kill: ReturnType<typeof vi.fn>
+  kill: Mock
 }
 
 const procs: FakeProc[] = []
@@ -283,7 +285,7 @@ describe('ClaudeStreamSession interrupt fallback', () => {
 
 describe('ClaudeStreamSession start over a live session', () => {
   it('ends the old process, and kills it when it stays, without showing its late output', async () => {
-    const old = proc() as unknown as { stdin: { end: ReturnType<typeof vi.fn> } }
+    const old = proc() as unknown as { stdin: { end: Mock } }
     await service.start({ conversationId: CONV, cwd: '/tmp' })
     expect(old.stdin.end).toHaveBeenCalled()
 

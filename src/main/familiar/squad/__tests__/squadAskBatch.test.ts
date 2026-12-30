@@ -7,7 +7,9 @@ import fs from 'fs/promises'
 import os from 'os'
 import path from 'path'
 import type Database from 'better-sqlite3'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi,
+  type Mock
+} from 'vitest'
 import type { Familiar, Job, SquadAskRecord } from '../../../../shared/familiar/squad'
 import {
   askItemTargetLabel,
@@ -74,8 +76,8 @@ function makeHost(opts?: {
 }): {
   host: SquadHost
   store: SquadStore
-  onChange: ReturnType<typeof vi.fn>
-  onAsk: ReturnType<typeof vi.fn>
+  onChange: Mock
+  onAsk: Mock
 } {
   const store = openStore()
   const onChange = vi.fn()

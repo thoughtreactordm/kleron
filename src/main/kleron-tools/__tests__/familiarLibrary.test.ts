@@ -1,7 +1,9 @@
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi,
+  type Mock
+} from 'vitest'
 
 import { openSquadStore } from '../../familiar/__tests__/squadDbHarness'
 import { FamiliarLibraryService } from '../../familiar/squad/FamiliarLibraryService'
@@ -37,7 +39,7 @@ function makeGateInput(overrides: Partial<KleronToolGateInput> = {}): KleronTool
 function makeCtx(
   overrides: Partial<KleronToolContext> = {},
   decision: { behavior: 'allow' | 'deny'; message?: string } = { behavior: 'allow' }
-): { ctx: KleronToolContext; requestDecision: ReturnType<typeof vi.fn> } {
+): { ctx: KleronToolContext; requestDecision: Mock } {
   const requestDecision = vi.fn().mockResolvedValue(decision)
   const ctx: KleronToolContext = {
     conversationId: 'conv-1',

@@ -1,4 +1,6 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi,
+  type Mock
+} from 'vitest'
 import { BrowserAnnotationController, type AnnotationEventSink } from './annotationController'
 import type { AnnotationOverlayTheme } from '@shared/preview/annotations'
 import type { PreviewSessionManager } from './PreviewSessionManager'
@@ -29,8 +31,8 @@ interface AnnotationHarness {
   manager: PreviewSessionManager
   picker: PickerController
   sink: AnnotationEventSink
-  sendCommand: ReturnType<typeof vi.fn>
-  enableDomain: ReturnType<typeof vi.fn>
+  sendCommand: Mock
+  enableDomain: Mock
   session: {
     id: string
     status: 'ready'
@@ -270,7 +272,7 @@ describe('BrowserAnnotationController', () => {
       }
     })
 
-    ;(h.sink.onTextCaptured as ReturnType<typeof vi.fn>).mockClear()
+    ;(h.sink.onTextCaptured as Mock).mockClear()
     await h.controller.setMode('s1', 'off')
     h.emit('Runtime.bindingCalled', {
       name: '__kleronAnnotationEmit',
