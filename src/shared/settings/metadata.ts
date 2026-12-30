@@ -1168,6 +1168,15 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     max: 8,
     step: 1
   },
+  {
+    key: 'hub.showUsageInStrip',
+    label: 'Show Usage in Hub Strip',
+    valueType: 'boolean',
+    default: true,
+    description: 'Show provider plan usage readouts at the bottom of the expanded Hub left strip.',
+    group: 'layout',
+    agentAccess: 'write-gated'
+  },
 
   {
     key: 'missions.defaultAutoResume',

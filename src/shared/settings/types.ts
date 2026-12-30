@@ -315,6 +315,8 @@ export interface SettingsSchema {
   'hub.stripOpen': boolean
   /** Spaces whose panel grid stays mounted: the shown one and the most recently shown. */
   'hub.warmSpaces': number
+  /** Show provider plan usage readouts in the expanded Hub left strip. */
+  'hub.showUsageInStrip': boolean
 
   /** Enable auto-resume by default on new Hub Missions */
   'missions.defaultAutoResume': boolean

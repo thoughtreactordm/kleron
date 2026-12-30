@@ -160,24 +160,32 @@
                     </UTooltip>
                   </span>
                   <span
+                    v-if="subline(row.space)"
                     class="flex min-w-0 items-center gap-1.5 text-xs"
-                    :class="row.space.attention.length ? 'text-warning' : 'text-toned'"
+                    :class="subline(row.space)!.textClass"
+                    :data-space-subline="row.entry.id"
+                    :data-space-subline-tone="subline(row.space)!.tone"
                   >
                     <UIcon
-                      v-if="row.space.attention.length"
+                      v-if="subline(row.space)!.tone === 'warning'"
                       name="i-tabler-alert-circle"
                       class="size-3.5 shrink-0"
                     />
-                    <span class="truncate">{{ activity(row.space) }}</span>
+                    <UIcon
+                      v-else-if="subline(row.space)!.tone === 'success'"
+                      name="i-tabler-circle-check"
+                      class="size-3.5 shrink-0"
+                    />
+                    <span class="truncate">{{ subline(row.space)!.text }}</span>
                   </span>
                 </UButton>
               </template>
             </SpacePeekPopover>
             <div class="absolute end-1.5 bottom-1.5 flex items-center gap-0.5">
-              <UTooltip :text="`Go to ${row.entry.name}`">
+              <UTooltip :text="`Enter ${row.entry.name}`">
                 <UButton
                   icon="i-tabler-arrow-up-right"
-                  :aria-label="`Go to ${row.entry.name}`"
+                  :aria-label="`Enter ${row.entry.name}`"
                   color="neutral"
                   variant="ghost"
                   size="xs"
@@ -322,6 +330,11 @@
       />
       <p class="type-section-label text-muted">Familiars</p>
     </FamiliarTiles>
+
+    <UsageStrip
+      v-if="showUsageInStrip"
+      class="mx-2"
+    />
   </nav>
 </template>
 
@@ -332,7 +345,9 @@ import FamiliarTiles from './FamiliarTiles.vue'
 import SpaceMark from './SpaceMark.vue'
 import SpacePeekPopover from './SpacePeekPopover.vue'
 import SpaceRow, { type SpaceRowData } from './HubSpaceRow.vue'
+import UsageStrip from './UsageStrip.vue'
 import { useAppStore } from '@renderer/stores/app'
+import { useSettingsStore } from '@renderer/stores/settings'
 import { useDialog } from '@renderer/composables/useDialog'
 import {
   openWorkspaceFromDialog,
@@ -340,8 +355,10 @@ import {
 } from '@renderer/composables/commands/useWorkspaceCommands'
 import {
   orderStrip,
+  spaceContextualSubline,
   spaceStatus,
   useSpacesStrip,
+  type SpaceContextualSubline,
   type StripSpace
 } from '@renderer/composables/useSpacesStrip'
 import { useHubSideChat } from '@renderer/composables/useHubSideChat'
@@ -360,7 +377,9 @@ const sideChat = useHubSideChat()
 const registry = strip.registry
 const spaceMenu = useSpaceMenu()
 const appStore = useAppStore()
+const settingsStore = useSettingsStore()
 const dialog = useDialog()
+const showUsageInStrip = computed(() => settingsStore.get('hub.showUsageInStrip') as boolean)
 
 /** The space behind the Hub: the last one shown. */
 const liveId = registry.liveId
@@ -569,15 +588,7 @@ function locationIcon(location: string): string {
   return 'i-tabler-device-laptop'
 }
 
-function activity(space: StripSpace): string {
-  const first = space.attention[0]
-  if (first) {
-    const more = space.attention.length - 1
-    return more ? `${first.label} (+${more})` : first.label
-  }
-  const agent = space.agents[0]
-  if (agent) return `${agent.name} · ${agent.step}`
-  if (space.devServers.length) return `Dev server ${space.devServers.join(', ')}`
-  return 'Nothing running'
+function subline(space: StripSpace): SpaceContextualSubline | null {
+  return spaceContextualSubline(space)
 }
 </script>
