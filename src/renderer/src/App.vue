@@ -129,8 +129,6 @@
 
         <SettingsSlideover />
 
-        <OnboardingWizard />
-
         <GitInitModal />
 
         <LeaveChatModal />
@@ -186,9 +184,6 @@ import GlobalTooltip from './components/GlobalTooltip.vue'
 const CommandPalette = defineAsyncComponent(() => import('./components/CommandPalette.vue'))
 const SettingsSlideover = defineAsyncComponent(
   () => import('./components/settings/SettingsSlideover.vue')
-)
-const OnboardingWizard = defineAsyncComponent(
-  () => import('./components/onboarding/OnboardingWizard.vue')
 )
 const GitInitModal = defineAsyncComponent(() => import('./components/GitInitModal.vue'))
 const LeaveChatModal = defineAsyncComponent(() => import('./components/chat/LeaveChatModal.vue'))

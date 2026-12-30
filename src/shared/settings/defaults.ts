@@ -109,6 +109,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'theme.customCss': '',
   'appearance.terminalAnsiPalette': 'default',
   'appearance.uiScale': 1.0,
+  'appearance.reduceMotion': false,
   // All off is the flat look Kleron ships with by default.
   'appearance.polish.depth': false,
   'appearance.polish.sheen': false,

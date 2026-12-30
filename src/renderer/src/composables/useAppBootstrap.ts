@@ -393,8 +393,9 @@ export function useAppBootstrap(opts: AppBootstrapOptions): { appReady: Ref<bool
     })
 
     // First-launch onboarding — settings are hydrated above, so the flag is
-    // authoritative here. Re-launch is available via palette + Settings.
+    // authoritative here. Navigate to the Hub so HubFirstRun renders inline.
     if (!settingsStore.get('onboarding.completed')) {
+      spacesStrip.goHub()
       onboardingStore.open()
     }
 

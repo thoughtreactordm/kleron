@@ -64,10 +64,11 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
 
   {
     key: 'onboarding.completed',
-    label: 'Setup Wizard',
+    label: 'First-Run Setup',
     valueType: 'boolean',
     default: false,
-    description: 'Re-run the first-launch wizard to set up agents and preferences again.',
+    description:
+      'Re-run the first-launch setup in the Hub to connect agents and set comfort defaults.',
     group: 'general',
     agentAccess: 'read'
   },
@@ -841,6 +842,15 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'appearance',
     agentAccess: 'write-gated',
     enum: UI_SCALE_STEPS.map(String)
+  },
+  {
+    key: 'appearance.reduceMotion',
+    label: 'Reduce Motion',
+    valueType: 'boolean',
+    default: false,
+    description: 'Minimize non-essential UI animations and transitions across Kleron.',
+    group: 'appearance',
+    agentAccess: 'write-gated'
   },
   {
     key: 'appearance.polish.depth',
