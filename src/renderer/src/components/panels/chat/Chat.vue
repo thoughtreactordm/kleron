@@ -2045,7 +2045,7 @@ async function onSubmit(reply?: string): Promise<void> {
     if (await squadThreads.intercept(convKey, queued)) return
   } catch (err) {
     addToDraft(text)
-    notifyError({ title: "Couldn't send it to the squad", error: err })
+    notifyError({ title: "Couldn't send it to your Familiars", error: err })
     return
   }
 

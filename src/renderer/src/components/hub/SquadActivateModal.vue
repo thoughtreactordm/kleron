@@ -3,7 +3,7 @@
        squad off. -->
   <UModal
     v-model:open="open"
-    title="Meet your squad"
+    title="Meet your Familiars"
     :ui="{ content: 'sm:max-w-3xl' }"
   >
     <template #body>
@@ -12,7 +12,7 @@
     <template #footer>
       <div class="flex w-full items-center gap-2">
         <UButton
-          label="Start the squad"
+          label="Start Familiars"
           icon="i-tabler-player-play"
           :loading="starting"
           :disabled="!draft.loaded.value || !draft.familiars.value.length"
@@ -25,7 +25,7 @@
           @click="open = false"
         />
         <span class="type-micro ms-auto text-dimmed"
-          >Change any of this later in Settings → Squad.</span
+          >Change any of this later in Settings → Familiars.</span
         >
       </div>
     </template>
@@ -50,9 +50,9 @@ async function start(): Promise<void> {
     open.value = false
   } catch (error) {
     notifyError({
-      title: "Couldn't start the squad",
+      title: "Couldn't start Familiars",
       error,
-      description: 'Your picks are still here. Try Start the squad again.'
+      description: 'Your picks are still here. Try Start Familiars again.'
     })
   } finally {
     starting.value = false

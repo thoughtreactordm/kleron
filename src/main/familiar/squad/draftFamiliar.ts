@@ -95,7 +95,11 @@ export function checkDraft(file: string, ctx: DraftContext): FamiliarDraftCheck 
     return { ok: false, file, error: `${familiar.id} is a built-in's id. Pick another.` }
   }
   if (ctx.familiars.some((f) => f.id === familiar.id)) {
-    return { ok: false, file, error: `${familiar.id}.md is already in the squad. Pick another id.` }
+    return {
+      ok: false,
+      file,
+      error: `${familiar.id}.md is already in your Familiars. Pick another id.`
+    }
   }
   return { ok: true, file, familiar }
 }

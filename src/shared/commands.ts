@@ -14,6 +14,7 @@ import { BUILT_IN_THEMES, DARK_SURFACES, type DarkSurface } from './theme/themes
 export type CommandCategory =
   | 'General'
   | 'Hub'
+  | 'Familiars'
   | 'Spaces'
   | 'Layout'
   | 'Panels'
@@ -32,6 +33,7 @@ export type CommandCategory =
 export const CATEGORY_ORDER: CommandCategory[] = [
   'General',
   'Hub',
+  'Familiars',
   'Spaces',
   'Layout',
   'Panels',
@@ -1377,7 +1379,7 @@ const SETTINGS_SEEDS: CommandSeed[] = [
   },
   {
     id: 'settings:open-familiar',
-    label: 'Settings: Open Squad',
+    label: 'Settings: Open Familiars',
     category: 'Panels',
     icon: 'i-tabler-paw'
   },
@@ -1691,6 +1693,27 @@ const HUB_SEEDS: CommandSeed[] = [
   }
 ]
 
+const FAMILIARS_SEEDS: CommandSeed[] = [
+  {
+    id: 'familiars:open-brief',
+    label: "Familiars: Open Today's Brief",
+    category: 'Familiars',
+    icon: 'i-tabler-notes'
+  },
+  {
+    id: 'familiars:pause-all',
+    label: 'Familiars: Pause All',
+    category: 'Familiars',
+    icon: 'i-tabler-player-pause'
+  },
+  {
+    id: 'familiars:resume-all',
+    label: 'Familiars: Resume All',
+    category: 'Familiars',
+    icon: 'i-tabler-player-play'
+  }
+]
+
 const SPACES_SEEDS: CommandSeed[] = [
   {
     id: 'space:save-as-blueprint',
@@ -1704,6 +1727,7 @@ export const COMMAND_SEED: CommandSeed[] = [
   ...buildCommandSeed(),
   ...BUG_REPORT_SEEDS,
   ...HUB_SEEDS,
+  ...FAMILIARS_SEEDS,
   ...SPACES_SEEDS,
   ...FOCUS_PANEL_SEEDS,
   ...PANEL_PICKER_SEEDS,

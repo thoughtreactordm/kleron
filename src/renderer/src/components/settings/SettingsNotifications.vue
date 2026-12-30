@@ -252,7 +252,7 @@ const TYPE_FIELDS: {
     os: 'notifications.os.familiar',
     ntfy: 'notifications.ntfy.familiar',
     description:
-      "The squad's pings. Settings → Squad → Pings picks which: needs you, brief, done and stuck."
+      "Your Familiars' pings. Settings → Familiars → Pings picks which: needs you, brief, done and stuck."
   },
   {
     type: 'wellbeing',

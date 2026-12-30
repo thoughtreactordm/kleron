@@ -63,6 +63,8 @@ export const useSquadStatusStore = defineStore('squadStatus', () => {
   const parkedJobs = ref<Job[]>([])
   /** Pending resume confirmation when resuming with >= 1 pause-parked job. */
   const pendingResume = ref<{ familiar?: FamiliarId } | null>(null)
+  /** Pending programmatic request to open Today's Brief Ops popover in the Hub strip. */
+  const briefOpenPending = ref(false)
   /** The squad list: every domain file, on or off; null until first read. */
   const list = ref<SquadList | null>(null)
   /**
@@ -200,6 +202,16 @@ export const useSquadStatusStore = defineStore('squadStatus', () => {
     pendingResume.value = null
   }
 
+  function requestOpenBrief(): void {
+    briefOpenPending.value = true
+  }
+
+  function consumeOpenBrief(): boolean {
+    if (!briefOpenPending.value) return false
+    briefOpenPending.value = false
+    return true
+  }
+
   /** Switch a Familiar on or off. Refused past the domain cap. Throws with why. */
   function setOn(familiar: FamiliarId, on: boolean): Promise<void> {
     return afterListWrite(window.api.squadSetOn({ familiar, on }))
@@ -318,6 +330,7 @@ export const useSquadStatusStore = defineStore('squadStatus', () => {
     summary,
     parkedJobs,
     pendingResume,
+    briefOpenPending,
     list,
     listError,
     ensureLoaded,
@@ -330,6 +343,8 @@ export const useSquadStatusStore = defineStore('squadStatus', () => {
     clearParked,
     requestResume,
     cancelPendingResume,
+    requestOpenBrief,
+    consumeOpenBrief,
     setOn,
     setLook,
     setAgent,

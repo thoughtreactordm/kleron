@@ -101,7 +101,7 @@ const familiarId = computed(() => squad.pendingResume?.familiar)
 const jobs = computed(() => squad.pauseParkedFor(familiarId.value))
 
 const title = computed(() =>
-  familiarId.value ? `Resume ${nameFor(familiarId.value)}` : 'Resume squad'
+  familiarId.value ? `Resume ${nameFor(familiarId.value)}` : 'Resume Familiars'
 )
 
 const description = computed(() => {
@@ -139,7 +139,7 @@ async function clearAndResume(): Promise<void> {
     squad.cancelPendingResume()
   } catch (error) {
     notifyError({
-      title: `Couldn't clear parked jobs and resume ${target ? nameFor(target) : 'the squad'}`,
+      title: `Couldn't clear parked jobs and resume ${target ? nameFor(target) : 'Familiars'}`,
       error
     })
   } finally {
@@ -156,7 +156,7 @@ async function resumeAndRun(): Promise<void> {
     squad.cancelPendingResume()
   } catch (error) {
     notifyError({
-      title: `Couldn't resume ${target ? nameFor(target) : 'the squad'}`,
+      title: `Couldn't resume ${target ? nameFor(target) : 'Familiars'}`,
       error
     })
   } finally {

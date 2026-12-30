@@ -69,6 +69,6 @@ describe('checkDraft', () => {
     expect(checkDraft(as('sage'), ctx)).toMatchObject({ ok: false, error: /built-in/ })
     expect(
       checkDraft(as('pip'), { ...ctx, familiars: [{ id: 'pip', name: 'Pip', outcome: 'x' }] })
-    ).toMatchObject({ ok: false, error: /already in the squad/ })
+    ).toMatchObject({ ok: false, error: /already in your Familiars/ })
   })
 })

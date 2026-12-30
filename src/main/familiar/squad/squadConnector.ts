@@ -312,7 +312,7 @@ export class SquadConnector {
     if (event.kind === 'text') return this.addressed(event.text)
     if (event.kind === 'command') {
       await event.reply({
-        title: 'Not wired to the squad yet',
+        title: 'Not wired to Familiars yet',
         lines: ["Answer asks with their buttons here, or message a Familiar from Kleron's Hub."]
       })
       return
@@ -447,7 +447,7 @@ export class SquadConnector {
         lines: [
           names.length
             ? `Switched on: ${names.join(', ')}. Write @name and your message.`
-            : "None are switched on. Switch one on in Kleron's Settings → Squad."
+            : "None are switched on. Switch one on in Kleron's Settings → Familiars."
         ]
       })
       return
@@ -748,7 +748,7 @@ const NOT_NAMES: ReadonlySet<string> = new Set(['everyone', 'here'])
 
 const ANSWER_IN_KLERON = "Answer it in Kleron's Needs you."
 const ANSWER_OFF =
-  "Answering from Discord is off. Turn on Answer Asks in Kleron's Settings → Squad → Chat app, or answer it in Needs you."
+  "Answering from Discord is off. Turn on Answer Asks in Kleron's Settings → Familiars → Chat app, or answer it in Needs you."
 
 function errorText(err: unknown): string {
   return err instanceof Error ? err.message : String(err)

@@ -29,7 +29,7 @@
             variant="subtle"
             icon="i-tabler-power"
             title="Familiars are off"
-            description="Your picks below are kept. Activate Familiars to start the squad."
+            description="Your picks below are kept. Activate Familiars to start them."
             :actions="[
               {
                 label: 'Activate Familiars',
@@ -181,9 +181,9 @@
             <div class="mb-4">
               <p class="type-section-label">Pings</p>
               <p class="type-supporting text-muted">
-                What the squad tells you about while you're away from Kleron: on your phone through
-                Settings → Notifications → Phone, and in the chat app below. Nothing pings while
-                you're looking at Kleron.
+                What your Familiars tell you about while you're away from Kleron: on your phone
+                through Settings → Notifications → Phone, and in the chat app below. Nothing pings
+                while you're looking at Kleron.
               </p>
             </div>
             <UFormField

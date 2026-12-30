@@ -140,4 +140,13 @@ describe('kleron_help (WS64-4 / Q10)', () => {
     const data = JSON.parse(res.content)
     expect(data.availableTopics.length).toBe(HELP_TOPIC_IDS.length)
   })
+
+  it('uses Familiars terminology in the squad/familiars help topic', async () => {
+    const res = await kleronHelp.handler({ topic: 'familiars' }, ctx)
+    expect(res.isError).toBe(false)
+    const data = JSON.parse(res.content)
+    expect(data.title).toBe('Familiars')
+    expect(data.content).toContain('Settings → Familiars')
+    expect(data.content).not.toContain('Settings → Squad')
+  })
 })

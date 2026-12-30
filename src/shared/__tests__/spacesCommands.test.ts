@@ -158,3 +158,30 @@ describe('spacesPaletteCommands', () => {
     expect(spacesPaletteCommands(model)).toEqual([])
   })
 })
+
+describe('Familiars palette commands (WS73-8)', () => {
+  it('seeds Open Today’s Brief, Pause All, Resume All, and Settings: Open Familiars with zero Squad labels', () => {
+    expect(COMMAND_SEED.find((c) => c.id === 'familiars:open-brief')).toEqual({
+      id: 'familiars:open-brief',
+      label: "Familiars: Open Today's Brief",
+      category: 'Familiars',
+      icon: 'i-tabler-notes'
+    })
+    expect(COMMAND_SEED.find((c) => c.id === 'familiars:pause-all')).toEqual({
+      id: 'familiars:pause-all',
+      label: 'Familiars: Pause All',
+      category: 'Familiars',
+      icon: 'i-tabler-player-pause'
+    })
+    expect(COMMAND_SEED.find((c) => c.id === 'familiars:resume-all')).toEqual({
+      id: 'familiars:resume-all',
+      label: 'Familiars: Resume All',
+      category: 'Familiars',
+      icon: 'i-tabler-player-play'
+    })
+    expect(COMMAND_SEED.find((c) => c.id === 'settings:open-familiar')?.label).toBe(
+      'Settings: Open Familiars'
+    )
+    expect(COMMAND_SEED.filter((c) => /\bsquads?\b/i.test(c.label))).toEqual([])
+  })
+})

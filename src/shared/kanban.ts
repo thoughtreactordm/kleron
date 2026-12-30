@@ -101,7 +101,7 @@ export const KANBAN_CARD_PROPERTY_META: ReadonlyArray<KanbanCardPropertyMeta> = 
   {
     key: 'signals',
     label: 'Attention signals',
-    description: 'Blocked state, check failures, and squad questions',
+    description: 'Blocked state, check failures, and Familiar questions',
     icon: 'i-tabler-alert-triangle',
     group: 'live'
   },

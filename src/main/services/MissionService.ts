@@ -415,7 +415,7 @@ export class MissionService {
     const mission = dbGetMission(db, input.missionId)
     if (!mission) throw new Error(`No Mission "${input.missionId}".`)
     if (!this.deps.startFamiliarJob) {
-      throw new Error('The Familiar squad is off: turn on Familiar first.')
+      throw new Error('Familiars are off: turn on Familiars first.')
     }
 
     const job = await this.deps.startFamiliarJob({

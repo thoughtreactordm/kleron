@@ -136,7 +136,7 @@ export function useHubDispatch(): void {
     if (request.permissionMode) {
       chat.setPermissionModeFor(id, request.permissionMode, { sticky: false })
     }
-    send(id, request.prompt, "Couldn't start the squad's chat in the Hub")
+    send(id, request.prompt, "Couldn't start the Familiar's chat in the Hub")
     return { ...answer(requestId, id, picked.agent), worktree: false }
   }
 
