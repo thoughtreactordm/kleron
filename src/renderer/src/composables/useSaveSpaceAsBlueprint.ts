@@ -4,9 +4,7 @@ import { normalizeBlueprintLayoutPreset } from '@shared/blueprints'
 import { useAppStore } from '@renderer/stores/app'
 import { dockviewApi, useLayoutStore } from '@renderer/stores/layout'
 import { notifyError } from '@renderer/utils/notifyError'
-import SaveBlueprintModal, {
-  type SaveBlueprintModalResult
-} from '@renderer/components/spaces/SaveBlueprintModal.vue'
+import type { SaveBlueprintModalResult } from '@renderer/components/spaces/SaveBlueprintModal.vue'
 
 function collectOpenPanelTitles(): string[] {
   const api = dockviewApi.value
@@ -46,6 +44,8 @@ export async function saveCurrentSpaceAsBlueprint(): Promise<void> {
   const panels = collectOpenPanelTitles()
   const sourceSpace = project.name
 
+  const { default: SaveBlueprintModal } =
+    await import('@renderer/components/spaces/SaveBlueprintModal.vue')
   const overlay = useOverlay()
   const modal = overlay.create(SaveBlueprintModal, {
     props: {
