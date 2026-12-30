@@ -39,24 +39,6 @@
         </div>
       </header>
 
-      <!-- Experience-mode gate: projects and Settings stay locked until a mode is picked; the chat
-           below can help choose one. -->
-      <UAlert
-        v-if="settingsStore.mode === 'unset'"
-        title="Choose your experience mode"
-        description="Pick Lite, Nimble or Advanced to open projects and Settings. Not sure? Ask the chat below."
-        icon="i-tabler-sparkles"
-        color="primary"
-        variant="subtle"
-        :actions="[
-          {
-            label: 'Choose mode',
-            trailingIcon: 'i-tabler-arrow-right',
-            onClick: onboarding.requireMode
-          }
-        ]"
-      />
-
       <!-- Same material as a spaced panel card, so the Hub and a space read as
            one surface family across the switch. `fx-panel` gives it a panel's
            polish too (theme/polish.css). -->
@@ -127,16 +109,12 @@ import HubSquadBox from '@renderer/components/hub/HubSquadBox.vue'
 import { provideChatEmbed } from '@renderer/composables/useChatEmbed'
 import { useNeedsYou } from '@renderer/composables/useNeedsYou'
 import { useHubLayoutSetting, useSpacesStrip } from '@renderer/composables/useSpacesStrip'
-import { useOnboardingStore } from '@renderer/stores/onboarding'
-import { useSettingsStore } from '@renderer/stores/settings'
 
 // The Hub chat runs in the streamlined, project-less chrome. Familiar threads share the popover's
 // perched composer companion, so repeated per-message Familiar avatars stay hidden.
 provideChatEmbed({ embedded: true, hideFamiliarAvatars: true })
 
 const strip = useSpacesStrip()
-const onboarding = useOnboardingStore()
-const settingsStore = useSettingsStore()
 
 const liveCount = computed(() => strip.spaces.value.filter((s) => s.live).length)
 

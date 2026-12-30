@@ -210,7 +210,7 @@ export interface AcpSessionDeps<P extends AcpProcess = AcpProcess> {
     /** The PM root the session's Kleron tools are bound to; unset → the open project. */
     projectRoot?: string
   }): Promise<AcpMcpAttachment | null>
-  /** The session's steer (`sessionSteer` in the app): the experience mode's, and the squad's. */
+  /** The session's steer (`sessionSteer` in the app): isolation, workspace boundary, and squad context. */
   modeSteer?(
     cwd: string,
     conversationId: string,

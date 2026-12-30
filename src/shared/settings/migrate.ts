@@ -37,7 +37,9 @@ const REMOVED_KEYS = [
   'editor.parameterHints',
   'editor.inlayHints',
   // The Inspector panel, removed with the declared project model (2026-12-06).
-  'panels.enabled.inspector'
+  'panels.enabled.inspector',
+  // Experience modes (Lite / Nimble / Advanced) retired in Hub 2.0; user overrides survive.
+  'experience.mode'
 ] as const
 
 /**
@@ -131,6 +133,10 @@ function migrateValue(key: string, value: unknown): unknown | undefined {
       return typeof value === 'string' && value !== 'blink' && value !== 'solid'
         ? 'blink'
         : undefined
+
+    // The Orchestration layout preset was renamed to Standard.
+    case 'layout.activePreset':
+      return value === 'Orchestration' ? 'Standard' : undefined
 
     // The second workspace mode shipped as Editor Mode, not Agent Mode.
     case 'layout.defaultMode':
@@ -391,13 +397,6 @@ export function migrateStoredSettings(raw: Record<string, unknown>): boolean {
     }
   }
 
-  // Installs that finished onboarding before experience modes existed keep today's behaviour:
-  // Advanced, which adds no default layer. Only fresh installs meet the mode gate.
-  if (raw['onboarding.completed'] === true && raw['experience.mode'] === undefined) {
-    raw['experience.mode'] = 'advanced'
-    changed = true
-  }
-
   // Split legacy `chat.densityMode` (which conflated spacing and tool/thinking
   // visibility) into independent `chat.verbosityMode` and `chat.density` keys.
   if (raw['chat.densityMode'] !== undefined) {
@@ -462,6 +461,13 @@ export function migrateStoredSettings(raw: Record<string, unknown>): boolean {
     const { 'kanban.toggleStreamsView': binding, ...rest } = kanbanShortcuts
     raw['shortcuts'] =
       'kanban.toggleViewMode' in rest ? rest : { 'kanban.toggleViewMode': binding, ...rest }
+    changed = true
+  }
+  // `preset.orchestration` became `preset.standard`.
+  const presetShortcuts = raw['shortcuts'] as Record<string, unknown> | undefined
+  if (presetShortcuts && 'preset.orchestration' in presetShortcuts) {
+    const { 'preset.orchestration': binding, ...rest } = presetShortcuts
+    raw['shortcuts'] = 'preset.standard' in rest ? rest : { 'preset.standard': binding, ...rest }
     changed = true
   }
   // The Ouro checkpoint shortcuts left with Ouro, and the old Familiar's with it.

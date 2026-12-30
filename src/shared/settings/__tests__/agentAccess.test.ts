@@ -141,7 +141,7 @@ describe('agentAccess governance (WS64-4)', () => {
     expect(patternViolations).toEqual([])
   })
 
-  it('never marks unvalidated record-typed or internal hidden keys (except experience.mode) as write-gated', () => {
+  it('never marks unvalidated record-typed or internal hidden keys as write-gated', () => {
     // Only schema-validated record keys (`theme.overrides` via `validateThemeOverrides`) may be write-gated.
     const VALIDATED_WRITABLE_RECORD_KEYS = new Set(['theme.overrides'])
     const recordWritable = SETTINGS_METADATA.filter(
@@ -153,14 +153,14 @@ describe('agentAccess governance (WS64-4)', () => {
     expect(recordWritable).toEqual([])
 
     const hiddenWritable = SETTINGS_METADATA.filter(
-      (m) => m.hidden && m.key !== 'experience.mode' && m.agentAccess === 'write-gated'
+      (m) => m.hidden && m.agentAccess === 'write-gated'
     ).map((m) => m.key)
     expect(hiddenWritable).toEqual([])
   })
 
-  it('keeps safe UX, editor, theme, layout, and experience-mode keys write-gated', () => {
+  it('keeps safe UX, editor, theme, and layout keys write-gated', () => {
     const expectedWritable = [
-      'experience.mode',
+      'layout.activePreset',
       'chat.defaultModel',
       'appearance.colorMode',
       'appearance.polish.depth',

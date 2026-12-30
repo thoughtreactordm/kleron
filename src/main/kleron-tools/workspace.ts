@@ -13,9 +13,7 @@ import {
   getSettingsSection,
   isAgentVisibleSetting,
   isAgentWritableSetting,
-  isExperienceMode,
-  MODE_ORDER,
-  resolveDefault,
+  SETTINGS_DEFAULTS,
   SETTINGS_METADATA,
   SETTINGS_SECTIONS,
   settingsTabBreadcrumb,
@@ -29,13 +27,11 @@ import {
   type ThemeOverrides
 } from '../../shared/theme'
 import { slog, textResult, errMessage, declined, gateOr, defineTool } from './core'
-import { gateAlways, modeSelected, preModeSettingsError, PICK_MODE_FIRST } from './gate'
+import { gateAlways } from './gate'
 
 const KLERON_OPEN_PROJECT_CHANNEL = 'kleron:open-project'
 
-// General tools, exposed to every chat (gateAlways), not behind a feature toggle. Before a mode is
-// picked only change_settings (mode only), get_settings, help and workspace_info are exposed;
-// open/create project still refuse in case a stale catalog reaches them.
+// General tools, exposed to every chat (gateAlways), not behind a feature toggle.
 
 /** Apply one validated, write-gated setting; SettingsService.set persists and broadcasts. */
 function applySafeSetting(key: keyof SettingsSchema, value: unknown): void {
@@ -165,7 +161,6 @@ export const openProject = defineTool({
   },
   gate: gateAlways,
   async handler({ projectPath }, ctx) {
-    if (!modeSelected()) return textResult(PICK_MODE_FIRST, true)
     let resolved: string
     try {
       resolved = realpathSync(resolve(projectPath))
@@ -215,7 +210,6 @@ export const createProject = defineTool({
   },
   gate: gateAlways,
   async handler({ name, path: parentPath }, ctx) {
-    if (!modeSelected()) return textResult(PICK_MODE_FIRST, true)
     const folder = name.trim()
     if (!folder) return textResult('A project name is required.', true)
     if (/[/\\]/.test(folder) || folder === '.' || folder === '..') {
@@ -287,7 +281,6 @@ export const getSettings = defineTool({
   },
   gate: gateAlways,
   async handler({ query, group, keys }) {
-    const mode = settingsService.getMode()
     const allValues = settingsService.getAll()
     const keySet = keys && keys.length > 0 ? new Set(keys) : null
     const groupNeedle = group?.trim().toLowerCase() || ''
@@ -297,7 +290,7 @@ export const getSettings = defineTool({
       if (!isAgentVisibleSetting(meta)) return false
       if (keySet) {
         if (!keySet.has(meta.key)) return false
-      } else if (meta.hidden && meta.key !== 'experience.mode') {
+      } else if (meta.hidden) {
         return false
       }
 
@@ -324,29 +317,24 @@ export const getSettings = defineTool({
       }
 
       return true
-    }).map((meta) => {
-      const enumValues = meta.key === 'experience.mode' ? [...MODE_ORDER] : meta.enum
-      return {
-        key: meta.key,
-        label: meta.label,
-        description: meta.description,
-        group: meta.group,
-        settingsTab: settingsTabBreadcrumb(meta),
-        value: allValues[meta.key],
-        default: resolveDefault(meta.key, mode),
-        valueType: meta.valueType,
-        ...(enumValues ? { enum: enumValues } : {}),
-        ...(meta.min !== undefined ? { min: meta.min } : {}),
-        ...(meta.max !== undefined ? { max: meta.max } : {}),
-        ...(meta.step !== undefined ? { step: meta.step } : {}),
-        ...(meta.unit ? { unit: meta.unit } : {}),
-        ...(meta.tier !== undefined ? { tier: meta.tier } : {}),
-        writableByAgent: isAgentWritableSetting(meta)
-      }
-    })
+    }).map((meta) => ({
+      key: meta.key,
+      label: meta.label,
+      description: meta.description,
+      group: meta.group,
+      settingsTab: settingsTabBreadcrumb(meta),
+      value: allValues[meta.key],
+      default: SETTINGS_DEFAULTS[meta.key],
+      valueType: meta.valueType,
+      ...(meta.enum ? { enum: meta.enum } : {}),
+      ...(meta.min !== undefined ? { min: meta.min } : {}),
+      ...(meta.max !== undefined ? { max: meta.max } : {}),
+      ...(meta.step !== undefined ? { step: meta.step } : {}),
+      ...(meta.unit ? { unit: meta.unit } : {}),
+      writableByAgent: isAgentWritableSetting(meta)
+    }))
 
     const payload: Record<string, unknown> = {
-      mode,
       count: settings.length,
       settings
     }
@@ -376,8 +364,7 @@ export const changeSettings = defineTool({
     'Propose changes to safe Kleron settings (`writableByAgent: true` in `kleron_get_settings`). ' +
     'Every write requires explicit user approval via an approval card. Secret keys are rejected ' +
     'as unavailable; security, permission-relaxing, and destructive keys are strictly read-only ' +
-    'and rejected with the Settings tab where the user can change them manually. Before an ' +
-    'experience mode is picked, `experience.mode` is the only key accepted. Call ' +
+    'and rejected with the Settings tab where the user can change them manually. Call ' +
     '`kleron_get_settings` first when unsure of a key, type, enum, or bounds.',
   inputSchema: {
     changes: z
@@ -399,12 +386,6 @@ export const changeSettings = defineTool({
       return textResult('No settings were provided to change.', true)
     }
 
-    const preModeError = preModeSettingsError(
-      entries.map(([key]) => key),
-      modeSelected()
-    )
-    if (preModeError) return textResult(preModeError, true)
-
     const proposed: [keyof SettingsSchema, unknown][] = []
     const rejected: RejectedSetting[] = []
 
@@ -420,13 +401,6 @@ export const changeSettings = defineTool({
           key,
           settingsTab,
           reason: `${meta.label} (${key}) is read-only for agents for security or safety reasons. Guide the user to change it manually in ${settingsTab}.`
-        })
-        continue
-      }
-      if (key === 'experience.mode' && !isExperienceMode(value)) {
-        rejected.push({
-          key,
-          reason: `experience.mode: must be one of ${MODE_ORDER.join(', ')}`
         })
         continue
       }
@@ -478,11 +452,6 @@ export const changeSettings = defineTool({
 
     const payload: Record<string, unknown> = { applied }
     if (rejected.length > 0) payload.rejected = rejected
-    if ('experience.mode' in applied) {
-      payload.note =
-        'Kleron now shows the tools for this mode from the next message on. If a tool you ' +
-        'need is still missing, ask the user to start a new chat.'
-    }
     return textResult(JSON.stringify(payload))
   }
 })

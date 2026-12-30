@@ -426,8 +426,8 @@ describe('toEditorTopology', () => {
     expect(editor.edges).toEqual(PRESET_TOPOLOGIES.Designer.edges)
   })
 
-  it('re-anchors a dependent that referenced the dropped chat group (Orchestration)', () => {
-    const editor = toEditorTopology(PRESET_TOPOLOGIES.Orchestration)
+  it('re-anchors a dependent that referenced the dropped chat group (Standard)', () => {
+    const editor = toEditorTopology(PRESET_TOPOLOGIES.Standard)
     expect(editor.groups[0]).toEqual({ ids: ['kanban', 'wiki'], relativeTo: null })
     expect(editor.groups.some((g) => g.ids.includes(CHAT_SEED))).toBe(false)
   })

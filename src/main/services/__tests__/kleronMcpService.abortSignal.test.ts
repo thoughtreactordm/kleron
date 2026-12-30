@@ -19,9 +19,6 @@ vi.mock('../windowBroadcast', () => ({ broadcast: vi.fn(), onBroadcast: () => ()
 
 import { KLERON_TOOLS, type KleronTool, type KleronToolContext } from '../../kleron-tools'
 import { kleronMcpService } from '../KleronMcpService'
-import { settingsService } from '../SettingsService'
-
-vi.spyOn(settingsService, 'getMode').mockReturnValue('advanced')
 
 describe('KleronMcpService — request AbortSignal & HTTP disconnect plumbing (WS70-3, C5)', () => {
   const registeredTestTools: KleronTool[] = []

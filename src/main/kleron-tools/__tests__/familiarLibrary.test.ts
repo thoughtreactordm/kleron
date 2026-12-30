@@ -13,7 +13,6 @@ import type { KleronToolGateInput } from '../gate'
 
 function makeGateInput(overrides: Partial<KleronToolGateInput> = {}): KleronToolGateInput {
   return {
-    modeSelected: true,
     nativeInteractionTools: false,
     transport: 'stream-session',
     planFlow: 'emulated',

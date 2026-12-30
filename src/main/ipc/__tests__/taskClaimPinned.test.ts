@@ -24,8 +24,7 @@ vi.mock('../../services/windowBroadcast', () => ({
 
 vi.mock('../../services/SettingsService', () => ({
   settingsService: {
-    get: () => undefined,
-    getMode: () => 'advanced'
+    get: () => undefined
   }
 }))
 

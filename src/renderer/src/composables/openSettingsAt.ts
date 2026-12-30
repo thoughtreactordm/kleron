@@ -1,20 +1,18 @@
 import { atHub } from '@renderer/composables/hubState'
 import { useAppStore } from '@renderer/stores/app'
 import { useLayoutStore } from '@renderer/stores/layout'
-import { useOnboardingStore } from '@renderer/stores/onboarding'
 import {
   useSettingsNavigationStore,
   type SettingsSectionId
 } from '@renderer/stores/settingsNavigation'
 
-// Kept apart from usePanelCommands so stores can import it statically: that
-// module pulls in the command registry and .vue modals (useModeSwitch), which
-// node-only unit tests that load the stores cannot transform.
+// Kept apart from usePanelCommands so stores can import it statically without
+// pulling the command registry into node-only unit tests.
 
 /**
  * Opens Settings at a section and/or query, scrolled to `anchor`; with `item`, opens that row and
  * scrolls setting `key` into view. In the Hub, or with no grid, it uses the right-side slideover,
- * not the panel. Before an experience mode is picked, both go to the onboarding wizard.
+ * not the panel.
  */
 export function openSettingsAt(target: {
   section?: SettingsSectionId
@@ -23,7 +21,6 @@ export function openSettingsAt(target: {
   item?: string
   key?: string
 }): void {
-  if (!useOnboardingStore().requireMode()) return
   const settingsNavigation = useSettingsNavigationStore()
   if (target.section) settingsNavigation.requestSection(target.section)
   if (target.query) settingsNavigation.requestQuery(target.query)
@@ -38,9 +35,7 @@ export function openSettingsAt(target: {
 /** The Settings shortcut and button: the panel in a space, the slideover elsewhere. */
 export function toggleSettings(): void {
   if (useAppStore().currentProject && !atHub.value) {
-    const layout = useLayoutStore()
-    if (!layout.isPanelOpen('settings') && !useOnboardingStore().requireMode()) return
-    layout.togglePanel('settings')
+    useLayoutStore().togglePanel('settings')
   } else {
     useSettingsNavigationStore().toggle()
   }

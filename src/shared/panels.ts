@@ -1,5 +1,4 @@
 import { panelKind } from './panelId'
-import type { ExperienceMode } from './settings/modes'
 import type { SettingsSchema } from './settings/types'
 
 export type PanelSlot = 'left' | 'right' | 'bottom' | 'center'
@@ -70,18 +69,11 @@ export interface PanelMeta {
    * flips off.
    */
   featureKey?: keyof SettingsSchema
-  /**
-   * Lowest experience mode the panel is on in by default — documentation, kept
-   * honest by a test against `featureKey`'s metadata tier. `lite` with no
-   * `featureKey` is the explicit always-available declaration.
-   */
-  minTier: ExperienceMode
 }
 
 export const PANEL_METADATA: Record<string, PanelMeta> = {
   chat: {
     id: 'chat',
-    minTier: 'lite',
     title: 'Chat',
     icon: 'i-tabler-message',
     keywords: ['conversation', 'agent', 'message'],
@@ -92,7 +84,6 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
   },
   explorer: {
     id: 'explorer',
-    minTier: 'lite',
     title: 'Explorer',
     icon: 'i-tabler-binary-tree',
     keywords: ['files', 'tree', 'folder', 'sidebar'],
@@ -102,7 +93,6 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
   terminal: {
     id: 'terminal',
     featureKey: 'panels.enabled.terminal',
-    minTier: 'nimble',
     title: 'Terminal',
     icon: 'i-tabler-terminal-2',
     keywords: ['shell', 'console', 'pty'],
@@ -113,7 +103,6 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
   agents: {
     id: 'agents',
     featureKey: 'panels.enabled.agents',
-    minTier: 'nimble',
     title: 'Agents',
     icon: 'i-tabler-robot',
     keywords: ['subagents', 'orchestration'],
@@ -123,7 +112,6 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
   git: {
     id: 'git',
     featureKey: 'panels.enabled.git',
-    minTier: 'nimble',
     title: 'Git',
     icon: 'i-tabler-git-branch',
     keywords: ['source control', 'scm', 'commit', 'branch'],
@@ -135,7 +123,6 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
   history: {
     id: 'history',
     featureKey: 'panels.enabled.git',
-    minTier: 'nimble',
     title: 'History',
     icon: 'i-tabler-git-fork',
     keywords: ['git', 'log', 'graph', 'commits', 'branches'],
@@ -145,7 +132,6 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
   },
   prose: {
     id: 'prose',
-    minTier: 'lite',
     title: 'Prose',
     icon: 'i-tabler-feather',
     keywords: ['markdown', 'notes', 'md', 'document', 'writing'],
@@ -155,7 +141,6 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
   wiki: {
     id: 'wiki',
     featureKey: 'wiki.enabled',
-    minTier: 'lite',
     title: 'Wiki',
     icon: 'i-tabler-book-2',
     keywords: ['docs', 'knowledge', 'notes'],
@@ -166,7 +151,6 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
   editor: {
     id: 'editor',
     featureKey: 'panels.enabled.editor',
-    minTier: 'nimble',
     title: 'Editor',
     icon: 'i-tabler-code',
     keywords: ['code', 'file'],
@@ -177,7 +161,6 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
   preview: {
     id: 'preview',
     featureKey: 'panels.enabled.preview',
-    minTier: 'nimble',
     title: 'Browser',
     icon: 'i-tabler-device-desktop',
     keywords: ['preview', 'browser', 'web', 'app'],
@@ -187,7 +170,6 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
   media: {
     id: 'media',
     featureKey: 'panels.enabled.media',
-    minTier: 'lite',
     title: 'Media',
     icon: 'i-tabler-photo',
     keywords: ['image', 'video', 'viewer'],
@@ -198,7 +180,6 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
   artifact: {
     id: 'artifact',
     featureKey: 'artifacts.enabled',
-    minTier: 'lite',
     title: 'Artifact',
     icon: 'i-tabler-category',
     keywords: ['html', 'render', 'canvas'],
@@ -209,7 +190,6 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
   insights: {
     id: 'insights',
     featureKey: 'panels.enabled.insights',
-    minTier: 'nimble',
     title: 'Insights',
     icon: 'i-tabler-bolt',
     keywords: ['devtools', 'network', 'console'],
@@ -219,7 +199,6 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
   wellbeing: {
     id: 'wellbeing',
     featureKey: 'panels.enabled.wellbeing',
-    minTier: 'lite',
     title: 'Wellbeing',
     icon: 'i-tabler-heartbeat',
     keywords: ['breaks', 'health', 'timer'],
@@ -227,7 +206,6 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
   },
   settings: {
     id: 'settings',
-    minTier: 'lite',
     title: 'Settings',
     icon: 'i-tabler-settings',
     keywords: ['preferences', 'config', 'options'],
@@ -236,7 +214,6 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
   kanban: {
     id: 'kanban',
     featureKey: 'kanban.enabled',
-    minTier: 'lite',
     title: 'Kanban',
     icon: 'i-tabler-layout-kanban',
     keywords: ['board', 'tasks', 'cards'],
@@ -245,7 +222,6 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
   },
   checks: {
     id: 'checks',
-    minTier: 'lite',
     title: 'Checks',
     icon: 'i-tabler-shield-check',
     keywords: ['verify', 'test', 'lint', 'typecheck', 'ci', 'log'],
@@ -258,7 +234,6 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
   kanbanCard: {
     id: 'kanbanCard',
     featureKey: 'kanban.enabled',
-    minTier: 'lite',
     title: 'Card',
     icon: 'i-tabler-layout-kanban',
     defaultSlot: 'right',
@@ -272,7 +247,6 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
   widget: {
     id: 'widget',
     featureKey: 'panels.enabled.widget',
-    minTier: 'advanced',
     title: 'Widget',
     icon: 'i-tabler-components',
     defaultSlot: 'right',
@@ -283,7 +257,6 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
   // The same for custom wellbeing timers docked as panels (`timer-<timerId>`).
   dynamicTimer: {
     id: 'dynamicTimer',
-    minTier: 'lite',
     title: 'Timer',
     icon: 'i-tabler-stopwatch',
     defaultSlot: 'right',

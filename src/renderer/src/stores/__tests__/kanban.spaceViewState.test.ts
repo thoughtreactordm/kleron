@@ -81,7 +81,7 @@ describe('kanban per-space view state', () => {
       removeItem: (k: string) => void storage.delete(k)
     })
     vi.stubGlobal('useToast', () => ({ add: vi.fn() }))
-    ;(h.api.settingsGetAll as Mock).mockResolvedValue({ 'experience.mode': 'advanced' })
+    ;(h.api.settingsGetAll as Mock).mockResolvedValue({})
     await useSettingsStore().hydrate()
     ;(h.api.spaceShow as Mock).mockImplementation(async (id: string) => {
       visible = id

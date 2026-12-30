@@ -5,7 +5,6 @@ const at = (hour: number): Date => new Date(2026, 10, 15, hour, 0, 0)
 
 const base = (over: Partial<HubWelcomeInput> = {}): HubWelcomeInput => ({
   now: at(9),
-  modeUnset: false,
   spaces: [
     { id: 'a', name: 'kleron', live: true },
     { id: 'b', name: 'oscine', live: true },
@@ -24,12 +23,6 @@ describe('buildHubWelcome', () => {
     expect(buildHubWelcome(base({ now: at(13) })).title).toBe('Good afternoon')
     expect(buildHubWelcome(base({ now: at(19) })).title).toBe('Good evening')
     expect(buildHubWelcome(base({ now: at(2) })).title).toBe('Working late')
-  })
-
-  it('offers help choosing a mode before one is picked', () => {
-    const w = buildHubWelcome(base({ modeUnset: true }))
-    expect(w.starters[0].id).toBe('choose-mode')
-    expect(w.starters.some((s) => s.id === 'dispatch')).toBe(false)
   })
 
   it('offers to set up the first project with no spaces', () => {

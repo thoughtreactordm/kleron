@@ -64,7 +64,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import type { SessionStopReason } from '@shared/sessionStop'
-import { modeAtLeast } from '@shared/settings/modes'
 import { cutOffText } from '@shared/turnCutOff'
 import {
   AUTO_CONTINUE_LIMIT,
@@ -78,7 +77,6 @@ import { useChatConversation } from '@renderer/composables/useChatConversation'
 import { useChatSend } from '@renderer/composables/useChatSend'
 import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
 import { useChatStore } from '@renderer/stores/chat'
-import { useSettingsStore } from '@renderer/stores/settings'
 import { notifyError } from '@renderer/utils/notifyError'
 import RunAgainConfirm from './RunAgainConfirm.vue'
 
@@ -89,7 +87,6 @@ const props = defineProps<{
 }>()
 
 const chatStore = useChatStore()
-const settingsStore = useSettingsStore()
 const backgroundTasks = useBackgroundTasksStore()
 const { conversationId } = useChatConversation()
 const { continueTurn } = useChatSend()
@@ -167,12 +164,7 @@ const autoContinue = computed<boolean>({
 })
 /** Only under an ending that Kleron can continue: the other rows would promise too much. */
 const offersAutoContinue = computed(
-  () =>
-    canContinue.value &&
-    (props.reason === 'error-reap' || props.reason === 'worktree-lost') &&
-    (autoContinue.value ||
-      settingsStore.mode === 'unset' ||
-      modeAtLeast(settingsStore.mode, 'nimble'))
+  () => canContinue.value && (props.reason === 'error-reap' || props.reason === 'worktree-lost')
 )
 const autoContinueTooltip = `From the next time on, if the agent's process dies mid-turn, Kleron continues it, up to ${AUTO_CONTINUE_LIMIT} times in a row. Uses quota with nobody there.`
 

@@ -226,7 +226,6 @@ describe('SettingsProviders — brand ordering, visibility & Model Picker subsec
     const pinia = createPinia()
     setActivePinia(pinia)
     const settings = useSettingsStore()
-    await settings.set('experience.mode', 'advanced')
     await settings.set(MODEL_PICKER_SETTING_KEYS.recent, ['claude-opus-5.5', 'codex-gpt-6.3'])
 
     usePanelCommands()

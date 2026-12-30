@@ -510,7 +510,6 @@ export interface IpcInvokeMap {
   'settings:set': (key: keyof SettingsSchema, value: SettingsSchema[keyof SettingsSchema]) => void
   'settings:reset': (key: keyof SettingsSchema) => void
   'settings:getOverrideKeys': () => string[]
-  'settings:switchMode': (mode: string, resetCustomizations: boolean) => void
   'settings:openFile': () => void
   'settings:getFilePath': () => string
   'settings:writeFile': (content: string) => void

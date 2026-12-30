@@ -145,9 +145,6 @@
           :label="label('chat.allowFafo')"
           :description="desc('chat.allowFafo')"
         >
-          <template #hint>
-            <SettingTierBadge setting-key="chat.allowFafo" />
-          </template>
           <USwitch v-model="chatAllowFafo" />
         </UFormField>
         <UFormField
@@ -155,9 +152,6 @@
           :label="label('chat.allowAutoPermission')"
           :description="desc('chat.allowAutoPermission')"
         >
-          <template #hint>
-            <SettingTierBadge setting-key="chat.allowAutoPermission" />
-          </template>
           <USwitch v-model="chatAllowAutoPermission" />
         </UFormField>
         <UFormField
@@ -165,9 +159,6 @@
           :label="label('chat.showEffortPicker')"
           :description="desc('chat.showEffortPicker')"
         >
-          <template #hint>
-            <SettingTierBadge setting-key="chat.showEffortPicker" />
-          </template>
           <USwitch v-model="chatShowEffortPicker" />
         </UFormField>
         <UFormField
@@ -175,9 +166,6 @@
           :label="label('chat.effortCeiling')"
           :description="desc('chat.effortCeiling')"
         >
-          <template #hint>
-            <SettingTierBadge setting-key="chat.effortCeiling" />
-          </template>
           <SettingControl
             setting-key="chat.effortCeiling"
             :items="EFFORT_CEILING_ITEMS"
@@ -207,9 +195,6 @@
           :label="label('chat.allowMultipleChats')"
           :description="desc('chat.allowMultipleChats')"
         >
-          <template #hint>
-            <SettingTierBadge setting-key="chat.allowMultipleChats" />
-          </template>
           <USwitch v-model="chatAllowMultipleChats" />
         </UFormField>
         <UFormField
@@ -217,9 +202,6 @@
           :label="label('chat.showGroupIconOnTabs')"
           :description="desc('chat.showGroupIconOnTabs')"
         >
-          <template #hint>
-            <SettingTierBadge setting-key="chat.showGroupIconOnTabs" />
-          </template>
           <USwitch v-model="chatShowGroupIconOnTabs" />
         </UFormField>
         <UFormField
@@ -227,9 +209,6 @@
           :label="label('chat.showSpinOffActions')"
           :description="desc('chat.showSpinOffActions')"
         >
-          <template #hint>
-            <SettingTierBadge setting-key="chat.showSpinOffActions" />
-          </template>
           <USwitch v-model="chatShowSpinOffActions" />
         </UFormField>
         <UFormField
@@ -237,9 +216,6 @@
           :label="label('chat.showRewindAction')"
           :description="desc('chat.showRewindAction')"
         >
-          <template #hint>
-            <SettingTierBadge setting-key="chat.showRewindAction" />
-          </template>
           <USwitch v-model="chatShowRewindAction" />
         </UFormField>
         <UFormField
@@ -332,9 +308,6 @@
           :label="label('chat.rolodex.enabled')"
           :description="desc('chat.rolodex.enabled')"
         >
-          <template #hint>
-            <SettingTierBadge setting-key="chat.rolodex.enabled" />
-          </template>
           <USwitch v-model="chatRolodexEnabled" />
         </UFormField>
         <UFormField
@@ -380,9 +353,6 @@
           :label="label('chat.handoff.enabled')"
           :description="desc('chat.handoff.enabled')"
         >
-          <template #hint>
-            <SettingTierBadge setting-key="chat.handoff.enabled" />
-          </template>
           <USwitch v-model="chatHandoffEnabled" />
         </UFormField>
         <UCollapsible
@@ -417,9 +387,6 @@
                 :label="label('chat.handoff.mode')"
                 :description="desc('chat.handoff.mode')"
               >
-                <template #hint>
-                  <SettingTierBadge setting-key="chat.handoff.mode" />
-                </template>
                 <SettingControl
                   v-model="chatHandoffMode"
                   setting-key="chat.handoff.mode"
@@ -478,9 +445,6 @@
           :label="label('chat.autoContinue.enabled')"
           :description="desc('chat.autoContinue.enabled')"
         >
-          <template #hint>
-            <SettingTierBadge setting-key="chat.autoContinue.enabled" />
-          </template>
           <USwitch v-model="chatAutoContinue" />
         </UFormField>
         <UFormField
@@ -525,7 +489,6 @@ import {
 } from '@shared/settings/schema'
 import SettingsSection from './SettingsSection.vue'
 import SettingControl from './SettingControl.vue'
-import SettingTierBadge from './SettingTierBadge.vue'
 import AgentSelector from '@renderer/components/shared/AgentSelector.vue'
 
 const props = defineProps<{

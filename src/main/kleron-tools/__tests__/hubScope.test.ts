@@ -16,8 +16,7 @@ vi.mock('../../services/windowBroadcast', () => ({
 }))
 vi.mock('../../services/SettingsService', () => ({
   settingsService: {
-    get: (key: string) => (key === 'archive.kanban' ? false : undefined),
-    getMode: () => 'advanced'
+    get: (key: string) => (key === 'archive.kanban' ? false : undefined)
   }
 }))
 vi.mock('../../services/ChatDatabase', async () => {
@@ -297,7 +296,6 @@ describe('chatToolScope', () => {
 
 describe('gateHub (H31)', () => {
   const g = (overrides: Partial<KleronToolGateInput>): KleronToolGateInput => ({
-    modeSelected: true,
     nativeInteractionTools: false,
     transport: 'stream-session',
     planFlow: 'emulated',

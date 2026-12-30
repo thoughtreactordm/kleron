@@ -322,7 +322,9 @@ describe('layout — mode flip + dual persistence', () => {
     await layout.hydrate()
 
     expect(workspaceMode.value).toBe('editor')
-    expect(setItemSpy).not.toHaveBeenCalled()
+    expect(readSnapshot('chat', '/projects/editor-only')).toBeNull()
+    expect(setItemSpy).not.toHaveBeenCalledWith(modeKey(spaceId), expect.anything())
+    expect(setItemSpy).not.toHaveBeenCalledWith(LAYOUT_MODE_KEY, expect.anything())
     expect(localStorage.getItem(modeKey(spaceId))).toBe('editor')
     expect(localStorage.getItem(LEGACY_V2_KEY)).not.toBeNull()
   })
@@ -341,7 +343,7 @@ describe('layout — mode flip + dual persistence', () => {
     expect(localStorage.getItem(LEGACY_V2_KEY)).not.toBeNull()
   })
 
-  it('clamps to Chat Mode in memory under Lite without overwriting saved Editor Mode and restores on Advanced', async () => {
+  it('clamps to Chat Mode in memory when allowEditorMode is off without overwriting saved Editor Mode and restores when re-enabled', async () => {
     const app = useAppStore()
     await app.openProject({ path: '/projects/roundtrip', name: 'roundtrip' })
     const spaceId = shownSpaceId.value!
@@ -349,26 +351,26 @@ describe('layout — mode flip + dual persistence', () => {
     writeSnapshot('editor', snapshotOf(['terminal', 'editor']), '/projects/roundtrip')
     writeStoredMode('editor', spaceId)
 
-    // Boot in Lite (layout.allowEditorMode = false): clamps in memory, leaves saved mode intact.
+    // Boot with layout.allowEditorMode = false: clamps in memory, leaves saved mode intact.
     useSettingsStore()._data['layout.allowEditorMode'] = false
     await layout.hydrate()
     expect(workspaceMode.value).toBe('chat')
     expect(readStoredMode(spaceId)).toBe('editor')
     expect(localStorage.getItem(modeKey(spaceId))).toBe('editor')
 
-    // Switch back to Advanced in-session: restores saved Editor Mode.
+    // Re-enable in-session: restores saved Editor Mode.
     const { api } = fakeApi(['explorer', chatPanelId('c1')])
     dockviewApi.value = api
     useSettingsStore()._data['layout.allowEditorMode'] = true
     await vi.waitFor(() => expect(workspaceMode.value).toBe('editor'))
     expect(readStoredMode(spaceId)).toBe('editor')
 
-    // Switch to Lite again in-session: clamps to Chat, still preserves saved Editor Mode.
+    // Turn off again in-session: clamps to Chat, still preserves saved Editor Mode.
     useSettingsStore()._data['layout.allowEditorMode'] = false
     await vi.waitFor(() => expect(workspaceMode.value).toBe('chat'))
     expect(readStoredMode(spaceId)).toBe('editor')
 
-    // Re-hydrate in Advanced (simulated restart): restores Editor Mode.
+    // Re-hydrate with allowEditorMode on (simulated restart): restores Editor Mode.
     useSettingsStore()._data['layout.allowEditorMode'] = true
     await layout.hydrate()
     expect(workspaceMode.value).toBe('editor')

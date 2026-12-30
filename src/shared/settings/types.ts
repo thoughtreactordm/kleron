@@ -18,7 +18,6 @@ import type { SettingsSectionId } from './sections'
 import type { DarkSurface, ThemeOverrides } from '../theme'
 import type { ThemeColorSource } from '../theme/noctalia'
 import type { ReasoningEffort } from '../modelCapabilities'
-import type { SettingTier, StoredExperienceMode } from './modes'
 import type { OllamaModelProfiles } from '../ollamaRuntime'
 import type { AgentMemoryLimit } from '../agentMemory'
 import type { WidgetDelegateMaxTier } from '../widgets'
@@ -124,9 +123,6 @@ export interface SettingsSchema {
   'onboarding.completed': boolean
   /** Whether the feature tour has run (fires once on first project open; suppresses re-fire) */
   'onboarding.tourShown': boolean
-
-  /** Lite / Nimble / Advanced default layer; `unset` until the onboarding gate picks one */
-  'experience.mode': StoredExperienceMode
 
   /** Delete files immediately without confirmation dialog */
   'general.skipDeleteConfirm': boolean
@@ -979,12 +975,6 @@ export interface SettingMetadata {
    * redact it to ''; writes go through SecretsService, not settings:set.
    */
   secret?: boolean
-  /**
-   * How this key behaves across experience modes. Required on feature
-   * flags (`*.enabled`, `panels.enabled.*`, `chat.allow*`, `chat.show*`) —
-   * see the governance test in `__tests__/modes.test.ts`.
-   */
-  tier?: SettingTier
   /**
    * The collection row this key is edited in, when its section shows it inside an
    * `InventoryList` row (e.g. `'posture'` for `wellbeing.posture.intervalMinutes`). Search

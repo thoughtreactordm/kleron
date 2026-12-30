@@ -86,9 +86,8 @@
     </slot>
 
     <template #footer>
-      <!-- Skip only on skippable steps (never the mode step or the model/CLI
-           step, which always requires ≥1 agent). Spacer keeps the right group
-           right-aligned. -->
+      <!-- Skip only on skippable steps (never the model/CLI step, which always
+           requires ≥1 agent). Spacer keeps the right group right-aligned. -->
       <UButton
         v-if="currentStep.skippable"
         variant="ghost"
@@ -136,12 +135,10 @@ import { useOnboardingStore } from '@renderer/stores/onboarding'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { notifyError } from '@renderer/utils/notifyError'
 import { bindingToKbds, useShortcuts } from '@renderer/composables/useShortcuts'
-import ExperienceModeStep from './steps/ExperienceModeStep.vue'
 import ModelCliStep from './steps/ModelCliStep.vue'
 import AppearanceEditorStep from './steps/AppearanceEditorStep.vue'
 import SquadMeet from '@renderer/components/hub/SquadMeet.vue'
 import { useSquadDraft } from '@renderer/composables/useSquadDraft'
-import { modeAtLeast } from '@shared/settings/modes'
 import Logo from '@renderer/components/layout/Logo.vue'
 import StepperModal, {
   type StepperModalStep,
@@ -161,15 +158,7 @@ interface OnboardingStep extends StepperModalStep {
 
 // Other steps extend this list and fill the matching `#step-<key>` slots; this shell only owns the
 // wrapper, progress, and lifecycle.
-const ALL_STEPS: OnboardingStep[] = [
-  {
-    key: 'mode',
-    label: 'Experience',
-    title: 'Welcome to Kleron',
-    description: 'Choose your experience mode',
-    icon: 'i-tabler-sparkles',
-    blockedHint: 'Choose a mode to continue'
-  },
+const steps: OnboardingStep[] = [
   {
     key: 'agents',
     label: 'Agents',
@@ -210,7 +199,6 @@ const ALL_STEPS: OnboardingStep[] = [
 // Step key → the component that fills it. Steps without an entry render the
 // scaffold copy. An external `#step-<key>` slot still overrides both.
 const STEP_COMPONENTS: Record<string, Component> = {
-  mode: markRaw(ExperienceModeStep),
   agents: markRaw(ModelCliStep),
   appearance: markRaw(AppearanceEditorStep),
   squad: markRaw(SquadMeet)
@@ -220,12 +208,6 @@ const onboarding = useOnboardingStore()
 const settingsStore = useSettingsStore()
 const squadDraft = useSquadDraft()
 
-/** The steps for the mode being picked: the squad is Advanced's (tier of `familiar.enabled`). */
-const steps = computed(() => {
-  const mode = onboarding.pendingMode ?? settingsStore.mode
-  const advanced = mode !== 'unset' && modeAtLeast(mode, 'advanced')
-  return ALL_STEPS.filter((s) => s.key !== 'squad' || advanced)
-})
 const { resolve: resolveShortcut } = useShortcuts()
 
 /** The palette binding as kbd keys, honoring user overrides. */
@@ -234,12 +216,12 @@ const paletteKbds = computed(() => bindingToKbds(resolveShortcut('commandPalette
 const stepIndex = ref(0)
 /** Furthest step reached this run — the sidebar can jump anywhere up to it. */
 const maxReached = ref(0)
-const currentStep = computed(() => steps.value[stepIndex.value])
+const currentStep = computed(() => steps[stepIndex.value])
 const currentStepComponent = computed(() => STEP_COMPONENTS[currentStep.value.key])
 const currentStepProps = computed(() =>
   currentStep.value.key === 'squad' ? { draft: squadDraft } : {}
 )
-const isLastStep = computed(() => stepIndex.value === steps.value.length - 1)
+const isLastStep = computed(() => stepIndex.value === steps.length - 1)
 
 /** Whether the active step allows advancing (steps gate via the onboarding store). */
 const canProceed = computed(() => onboarding.isStepValid(currentStep.value.key))
@@ -247,7 +229,7 @@ const canProceed = computed(() => onboarding.isStepValid(currentStep.value.key))
 function isReachable(index: number): boolean {
   if (index <= stepIndex.value) return true
   if (index > maxReached.value) return false
-  return steps.value.slice(stepIndex.value, index).every((s) => onboarding.isStepValid(s.key))
+  return steps.slice(stepIndex.value, index).every((s) => onboarding.isStepValid(s.key))
 }
 
 function isChecked(index: number): boolean {
@@ -274,9 +256,8 @@ const advancing = ref(false)
 
 async function next(): Promise<void> {
   if (!canProceed.value || advancing.value) return
-  if (currentStep.value.key === 'mode' && !(await applyPendingMode())) return
   if (currentStep.value.key === 'squad' && !(await startSquad())) return
-  if (stepIndex.value < steps.value.length - 1) advanceTo(stepIndex.value + 1)
+  if (stepIndex.value < steps.length - 1) advanceTo(stepIndex.value + 1)
 }
 
 /** Start the squad with the step's picks. False keeps the wizard on the step. */
@@ -299,25 +280,9 @@ async function startSquad(): Promise<boolean> {
   }
 }
 
-/** Sidebar navigation. Jumping forward runs the same mode write as Next. */
-async function goTo(index: number): Promise<void> {
+function goTo(index: number): void {
   if (index === stepIndex.value || !isReachable(index)) return
-  if (index > stepIndex.value && currentStep.value.key === 'mode' && !(await applyPendingMode()))
-    return
   advanceTo(index)
-}
-
-/**
- * Write the picked mode as the mode step is left, not at Finish, so the gate
- * lifts even if the later steps are dismissed. False keeps the wizard on the step.
- */
-async function applyPendingMode(): Promise<boolean> {
-  const mode = onboarding.pendingMode
-  if (!mode) return false
-  if (settingsStore.mode === mode) return true
-  return settingsStore.set('experience.mode', mode, {
-    errorTitle: "Couldn't save your experience mode"
-  })
 }
 
 function back(): void {
@@ -345,12 +310,9 @@ function finish(): void {
   onboarding.close()
 }
 
-// Closing via ESC / overlay / X counts as completing once a mode is picked —
-// don't nag on next launch. Without a mode it only closes: the gate stays up and
-// the wizard reopens next launch.
+// Closing via ESC / overlay / X counts as completing — don't nag on next launch.
 function onOpenChange(open: boolean): void {
   if (open) return
-  if (settingsStore.mode === 'unset') onboarding.close()
-  else finish()
+  finish()
 }
 </script>

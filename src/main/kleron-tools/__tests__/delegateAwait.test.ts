@@ -10,7 +10,7 @@ vi.mock('electron', () => ({
   BrowserWindow: { getAllWindows: () => [] }
 }))
 vi.mock('../../services/SettingsService', () => ({
-  settingsService: { get: () => undefined, getMode: () => 'advanced' }
+  settingsService: { get: () => undefined }
 }))
 
 const h = vi.hoisted(() => ({

@@ -158,15 +158,15 @@ const CHAT_PANEL_ID = 'chat'
 
 const CHAT_SEED = 'currentConversation'
 
-export type LayoutPresetName = 'Orchestration' | 'Minimal' | 'Writing' | 'Designer' | 'Agentic'
+export type LayoutPresetName = 'Standard' | 'Minimal' | 'Writing' | 'Designer' | 'Agentic'
 export const BUILT_IN_PRESETS: LayoutPresetName[] = [
-  'Orchestration',
+  'Standard',
   'Minimal',
   'Writing',
   'Designer',
   'Agentic'
 ]
-export const DEFAULT_PRESET: LayoutPresetName = 'Orchestration'
+export const DEFAULT_PRESET: LayoutPresetName = 'Standard'
 
 export const EDITOR_SEED_PRESET: LayoutPresetName = 'Agentic'
 
@@ -471,7 +471,7 @@ interface PresetTopology {
 }
 
 export const PRESET_TOPOLOGIES: Record<LayoutPresetName, PresetTopology> = {
-  Orchestration: {
+  Standard: {
     groups: [
       { ids: [CHAT_SEED], relativeTo: null },
       { ids: ['kanban', 'wiki'], relativeTo: CHAT_SEED, direction: 'right' }
@@ -903,7 +903,7 @@ export const useLayoutStore = defineStore('layout', () => {
     writeStoredPreset(mode, name)
     const projectPath = currentProjectPath()
     if (projectPath) writeProjectPreset(mode, name, projectPath)
-    if (mode === 'chat') {
+    if (mode === 'chat' && useSettingsStore().get(PRESET_SETTINGS_KEY) !== name) {
       void useSettingsStore().set(PRESET_SETTINGS_KEY, name)
     }
   }
@@ -1020,6 +1020,21 @@ export const useLayoutStore = defineStore('layout', () => {
       .join(',')
   )
   watch(unavailableKinds, closeUnavailablePanels)
+
+  // Apply preset changes initiated outside the layout store (e.g. kleron_change_settings or
+  // Settings → Layout). Guarded on `next === activePreset.value` so local preset switches never
+  // re-enter.
+  watch(
+    () => useSettingsStore().get(PRESET_SETTINGS_KEY) as string,
+    (next) => {
+      if (!hydrated || !dockviewApi.value || !next || next === activePreset.value) return
+      if (BUILT_IN_PRESETS.includes(next as LayoutPresetName)) {
+        void applyPreset(next as LayoutPresetName)
+      } else if (customLayouts(workspaceMode.value)[next]) {
+        void applyCustomPreset(next)
+      }
+    }
+  )
 
   function isCommandOffered(commandId: string): boolean {
     if (commandId === 'settings:open-noctalia') return isLinux()

@@ -22,9 +22,6 @@
             :label="label('notifications.os.enabled')"
             :description="desc('notifications.os.enabled')"
           >
-            <template #hint>
-              <SettingTierBadge setting-key="notifications.os.enabled" />
-            </template>
             <USwitch v-model="osEnabled" />
           </UFormField>
 
@@ -89,9 +86,6 @@
             :label="label('notifications.ntfy.enabled')"
             :description="desc('notifications.ntfy.enabled')"
           >
-            <template #hint>
-              <SettingTierBadge setting-key="notifications.ntfy.enabled" />
-            </template>
             <USwitch v-model="ntfyEnabled" />
           </UFormField>
 
@@ -189,7 +183,6 @@ import type { NotificationType } from '@shared/notifications'
 import SecretInput from './SecretInput.vue'
 import SettingsSection from './SettingsSection.vue'
 import SettingControl from './SettingControl.vue'
-import SettingTierBadge from './SettingTierBadge.vue'
 
 const props = defineProps<{
   filter?: Set<string> | null

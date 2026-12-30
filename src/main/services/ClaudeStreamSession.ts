@@ -326,9 +326,7 @@ export class ClaudeStreamSessionService {
     args: string[]
   ): string[] {
     const steers: string[] = []
-    // Experience mode (WS24-4): pick-a-mode before one is set, the switched-off
-    // features after — so Claude neither reaches for nor suggests them. A Hub
-    // chat also gets the squad's (a Familiar's thread runs as that Familiar).
+    // Session steer: isolation worktree guidance, plus the squad's for a Hub chat.
     const modeSteer = sessionSteer(cwd, conversationId)
     if (modeSteer) steers.push(modeSteer)
     // Workspace awareness, only for a multi-root workspace. Joins the one `--append-system-prompt`
