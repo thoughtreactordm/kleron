@@ -44,6 +44,7 @@ import { useGitStore } from '@renderer/stores/git'
 import { useChatStore } from '@renderer/stores/chat'
 import { devServersIn } from '@renderer/composables/useUnsavedEditorsGate'
 import { atHub } from '@renderer/composables/hubState'
+import { useHubSideChat } from '@renderer/composables/useHubSideChat'
 import { shownSpaceId } from '@renderer/composables/spaceScope'
 import { runVeiledSwitch, veilUp } from '@renderer/composables/spaceVeil'
 import { recentlyShown } from '@renderer/composables/spaceGrids'
@@ -242,6 +243,7 @@ function beginSwitch(): void {
 
 function setAtHub(value: boolean): void {
   if (atHub.value === value) return
+  if (atHub.value && !value) useHubSideChat().close()
   beginSwitch()
   atHub.value = value
 }

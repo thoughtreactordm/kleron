@@ -1,85 +1,131 @@
-import { describe, expect, it } from 'vitest'
-import { buildHubWelcome, type HubWelcomeInput } from '../hubWelcome'
+import { describe, expect, it, vi } from 'vitest'
 
-const at = (hour: number): Date => new Date(2026, 10, 15, hour, 0, 0)
+vi.mock('@renderer/composables/useSpacesStrip', () => ({ useSpacesStrip: vi.fn() }))
+vi.mock('@renderer/composables/useNeedsYou', () => ({ useNeedsYou: vi.fn() }))
+
+import { buildHubWelcome, QUIET_HEADING, type HubWelcomeInput } from '../hubWelcome'
 
 const base = (over: Partial<HubWelcomeInput> = {}): HubWelcomeInput => ({
-  now: at(9),
   spaces: [
-    { id: 'a', name: 'kleron', live: true },
-    { id: 'b', name: 'oscine', live: true },
-    { id: 'c', name: 'notes', live: false }
+    { id: 'a', name: 'kleron', live: true, agents: [] },
+    { id: 'b', name: 'oscine', live: true, agents: [] },
+    { id: 'c', name: 'notes', live: false, agents: [] }
   ],
   needsYou: [],
-  restoredIds: [],
   ...over
 })
 
-const ids = (input: HubWelcomeInput): string[] => buildHubWelcome(input).starters.map((s) => s.id)
-
-describe('buildHubWelcome', () => {
-  it('greets by time of day', () => {
-    expect(buildHubWelcome(base({ now: at(8) })).title).toBe('Good morning')
-    expect(buildHubWelcome(base({ now: at(13) })).title).toBe('Good afternoon')
-    expect(buildHubWelcome(base({ now: at(19) })).title).toBe('Good evening')
-    expect(buildHubWelcome(base({ now: at(2) })).title).toBe('Working late')
+describe('buildHubWelcome (Calm Pulse)', () => {
+  it('returns the quiet heading when 0 waiting and 0 running', () => {
+    const w = buildHubWelcome(base())
+    expect(w.quiet).toBe(true)
+    expect(w.quietHeading).toBe(QUIET_HEADING)
+    expect(w.summaryText).toBe('What would you like to work on?')
+    expect(w.segments).toEqual([])
+    expect(w.liveCount).toBe(2)
+    expect(w.waitingCount).toBe(0)
+    expect(w.runningCount).toBe(0)
   })
 
-  it('offers to set up the first project with no spaces', () => {
-    expect(ids(base({ spaces: [] }))[0]).toBe('first-project')
+  it('returns the quiet heading when there are no spaces yet', () => {
+    const w = buildHubWelcome(base({ spaces: [] }))
+    expect(w.quiet).toBe(true)
+    expect(w.liveCount).toBe(0)
+    expect(w.firstActiveSpaceId).toBeNull()
   })
 
-  it('names restored spaces and items that need you', () => {
+  it('builds a catch-up sentence naming a single waiting space as a clickable link', () => {
     const w = buildHubWelcome(
       base({
-        restoredIds: ['a', 'b'],
-        needsYou: [
-          { spaceId: 'b', createdAt: 5 },
-          { spaceId: 'b', createdAt: 9 }
-        ]
+        needsYou: [{ spaceId: 'b', createdAt: 10 }]
       })
     )
-    expect(w.description).toBe(
-      'kleron and oscine are back where you left them. 2 things need you in oscine.'
-    )
-  })
-
-  it("leads with what's blocking the longest-waiting space", () => {
-    const w = buildHubWelcome(
-      base({
-        needsYou: [
-          { spaceId: 'a', createdAt: 20 },
-          { spaceId: 'b', createdAt: 10 }
-        ]
-      })
-    )
-    expect(w.description).toBe('2 things need you.')
-    expect(w.starters.map((s) => s.label)).toEqual([
-      "What's blocking oscine?",
-      'Catch me up on kleron',
-      'Summarise every board',
-      'Send a task to kleron'
+    expect(w.quiet).toBe(false)
+    expect(w.waitingCount).toBe(1)
+    expect(w.summaryText).toBe('oscine has 1 thing waiting on you.')
+    expect(w.segments.filter((s) => s.kind === 'space')).toEqual([
+      { kind: 'space', spaceId: 'b', name: 'oscine' }
     ])
   })
 
-  it('catches up on a different space than the blocked one', () => {
-    const w = buildHubWelcome(base({ needsYou: [{ spaceId: 'a', createdAt: 1 }] }))
-    expect(w.starters[1].label).toBe('Catch me up on oscine')
+  it('orders waiting spaces oldest-first and caps named spaces at 3', () => {
+    const w = buildHubWelcome({
+      spaces: [
+        { id: 's1', name: 'alpha', live: true },
+        { id: 's2', name: 'beta', live: true },
+        { id: 's3', name: 'gamma', live: true },
+        { id: 's4', name: 'delta', live: true }
+      ],
+      needsYou: [
+        { spaceId: 's4', createdAt: 40 },
+        { spaceId: 's2', createdAt: 10 },
+        { spaceId: 's3', createdAt: 20 },
+        { spaceId: 's1', createdAt: 30 }
+      ]
+    })
+    const spaceSegs = w.segments.filter((s) => s.kind === 'space')
+    expect(spaceSegs).toEqual([
+      { kind: 'space', spaceId: 's2', name: 'beta' },
+      { kind: 'space', spaceId: 's3', name: 'gamma' },
+      { kind: 'space', spaceId: 's1', name: 'alpha' }
+    ])
+    expect(w.summaryText).toBe('4 things need you across beta, gamma, and alpha and 1 more.')
   })
 
-  it('fills from the quiet pool, rotating by the hour', () => {
-    const nine = buildHubWelcome(base({ now: at(9) }))
-    const ten = buildHubWelcome(base({ now: at(10) }))
-    expect(nine.description).toBe("Everything's quiet.")
-    expect(nine.starters).toHaveLength(4)
-    expect(nine.starters[3].id).toMatch(/^quiet-/)
-    expect(nine.starters[3].id).not.toBe(ten.starters[3].id)
+  it('combines waiting and running spaces in a single human-voice sentence', () => {
+    const w = buildHubWelcome(
+      base({
+        spaces: [
+          { id: 'a', name: 'kleron', live: true, agents: [] },
+          {
+            id: 'b',
+            name: 'oscine',
+            live: true,
+            agents: [{ name: 'Build UI', step: 'Editing', conversationId: 'conv-b' }]
+          }
+        ],
+        needsYou: [
+          { spaceId: 'a', createdAt: 5 },
+          { spaceId: 'a', createdAt: 9 }
+        ]
+      })
+    )
+    expect(w.quiet).toBe(false)
+    expect(w.waitingCount).toBe(2)
+    expect(w.runningCount).toBe(1)
+    expect(w.summaryText).toBe('2 things need you in kleron, while oscine is still running.')
+    expect(w.segments.filter((s) => s.kind === 'space')).toEqual([
+      { kind: 'space', spaceId: 'a', name: 'kleron' },
+      { kind: 'space', spaceId: 'b', name: 'oscine' }
+    ])
+    expect(w.firstActiveSpaceId).toBe('b')
+    expect(w.firstActiveConversationId).toBe('conv-b')
   })
 
-  it('skips "every board" with a single space', () => {
-    const w = ids(base({ spaces: [{ id: 'a', name: 'kleron', live: false }] }))
-    expect(w).not.toContain('every-board')
-    expect(w.slice(0, 2)).toEqual(['catch-up', 'dispatch'])
-    expect(w).toHaveLength(4)
+  it('builds a running-only sentence when 0 waiting and jobs are active', () => {
+    const w = buildHubWelcome(
+      base({
+        spaces: [
+          {
+            id: 'a',
+            name: 'kleron',
+            live: true,
+            agents: [{ name: 'Refactor', step: 'Running tests', conversationId: 'conv-a' }]
+          },
+          {
+            id: 'b',
+            name: 'oscine',
+            live: true,
+            agents: [{ name: 'Docs', step: 'Writing', conversationId: 'conv-b' }]
+          }
+        ]
+      })
+    )
+    expect(w.quiet).toBe(false)
+    expect(w.waitingCount).toBe(0)
+    expect(w.runningCount).toBe(2)
+    expect(w.summaryText).toBe('kleron and oscine have 2 runs in progress.')
+    expect(w.firstActiveSpaceId).toBe('a')
+    expect(w.firstActiveConversationId).toBe('conv-a')
   })
 })

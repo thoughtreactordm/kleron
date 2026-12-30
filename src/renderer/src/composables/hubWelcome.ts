@@ -1,200 +1,235 @@
-// Empty state of the Hub chat: a greeting tied to the moment and starters that each lead into a
-// Hub tool. Starters ask questions and never repeat the Spaces column or inbox as navigation.
-// `buildHubWelcome` is pure so the copy can be tested; `useHubWelcome` feeds it.
+// Calm Pulse empty state for the Hub chat: a single human-voice catch-up sentence with clickable
+// space links when spaces are waiting or running, or a quiet prompt when everything is calm.
+// `buildHubWelcome` is pure so copy and space selection can be unit-tested; `useHubWelcome` feeds
+// it from live Hub stores.
 
 import { computed, type ComputedRef } from 'vue'
-import { useNow } from '@vueuse/core'
-import { useAppStore } from '@renderer/stores/app'
 import { useNeedsYou } from '@renderer/composables/useNeedsYou'
 import { useSpacesStrip } from '@renderer/composables/useSpacesStrip'
 
-export interface HubStarter {
-  id: string
-  label: string
-  icon: string
-  /** What the starter puts in the composer. */
-  prompt: string
-}
+export type HubPulseSegment =
+  { kind: 'text'; text: string } | { kind: 'space'; spaceId: string; name: string }
 
-export interface HubWelcome {
-  title: string
-  description: string
-  starters: HubStarter[]
+export interface HubWelcomeSpace {
+  id: string
+  name: string
+  live: boolean
+  agents?: readonly { name: string; step: string; conversationId?: string }[]
 }
 
 export interface HubWelcomeInput {
-  now: Date
   /** Every registered space, most recently opened first. */
-  spaces: { id: string; name: string; live: boolean }[]
-  /** The Needs-you feed across live spaces. */
-  needsYou: { spaceId: string; createdAt: number }[]
-  /** The spaces a relaunch brought back. */
-  restoredIds: string[]
+  spaces: readonly HubWelcomeSpace[]
+  /** The Needs-you feed across live spaces (and squad asks). */
+  needsYou: readonly { spaceId: string; createdAt: number }[]
 }
 
-const MAX_STARTERS = 4
-
-function greetingFor(now: Date): string {
-  const h = now.getHours()
-  if (h >= 5 && h < 12) return 'Good morning'
-  if (h >= 12 && h < 17) return 'Good afternoon'
-  if (h >= 17 && h < 22) return 'Good evening'
-  return 'Working late'
+export interface HubPulseWelcome {
+  /** True when 0 waiting items and 0 running jobs across live spaces. */
+  quiet: boolean
+  /** Calm heading shown in the quiet state. */
+  quietHeading: string
+  /** Single human-voice catch-up sentence with clickable space links (empty when quiet). */
+  segments: HubPulseSegment[]
+  /** Plain-text rendering of the catch-up sentence (or quiet heading when quiet). */
+  summaryText: string
+  /** Total waiting items across live spaces and Familiars. */
+  waitingCount: number
+  /** Total running jobs across live spaces. */
+  runningCount: number
+  /** Number of live spaces. */
+  liveCount: number
+  /** First running live space id (used by the Pulse Pill when waiting === 0 && running > 0). */
+  firstActiveSpaceId: string | null
+  /** Active conversation id for `firstActiveSpaceId`, when known. */
+  firstActiveConversationId: string | null
 }
 
-function restoredLine(names: string[]): string | null {
-  if (names.length === 0) return null
-  if (names.length === 1) return `${names[0]} is back where you left it.`
-  if (names.length === 2) return `${names[0]} and ${names[1]} are back where you left them.`
-  return `${names.length} spaces are back where you left them.`
-}
+const MAX_NAMED_SPACES = 3
+export const QUIET_HEADING = 'What would you like to work on?'
 
-function needsYouLine(count: number, onlySpace: string | null): string | null {
-  if (count === 0) return null
-  const what = count === 1 ? '1 thing needs you' : `${count} things need you`
-  return onlySpace ? `${what} in ${onlySpace}.` : `${what}.`
-}
-
-/** Starters for when every space is quiet, rotated by the hour. */
-const QUIET_POOL: Omit<HubStarter, 'id'>[] = [
-  {
-    label: 'What should I pick up next?',
-    icon: 'i-tabler-compass',
-    prompt:
-      "Across my spaces' boards, what should I pick up next? Weigh priority and what's already in progress, and suggest two or three cards."
-  },
-  {
-    label: "What's gone stale?",
-    icon: 'i-tabler-hourglass',
-    prompt:
-      "Which cards across my spaces haven't moved in a while? Read the boards and list the ones worth closing, splitting or nudging."
-  },
-  {
-    label: "What's waiting for review?",
-    icon: 'i-tabler-git-pull-request',
-    prompt:
-      "What's sitting in review across my spaces? Read each board and list the cards in review, oldest first."
-  }
-]
-
-const FIRST_PROJECT_STARTERS: HubStarter[] = [
-  {
-    id: 'first-project',
-    label: 'Set up my first project',
-    icon: 'i-tabler-folder-plus',
-    prompt:
-      "Help me set up my first project. Ask what I'm building and where it should live, then create it with kleron_create_project."
-  },
-  {
-    id: 'plan-project',
-    label: 'Plan a project',
-    icon: 'i-tabler-map',
-    prompt:
-      'Help me plan a new project. Ask me about the idea, then propose a structure and a first set of milestones.'
-  },
-  {
-    id: 'brainstorm',
-    label: 'Brainstorm ideas',
-    icon: 'i-tabler-bulb',
-    prompt:
-      'Brainstorm some app or project ideas with me. Start by asking what I’m interested in building.'
-  }
-]
-
-export function buildHubWelcome(input: HubWelcomeInput): HubWelcome {
-  const title = greetingFor(input.now)
-
-  if (input.spaces.length === 0) {
-    return {
-      title,
-      description: 'No projects yet. Start your first one here, or think an idea through first.',
-      starters: FIRST_PROJECT_STARTERS
+function spaceLinks(spaces: readonly HubWelcomeSpace[]): HubPulseSegment[] {
+  const out: HubPulseSegment[] = []
+  spaces.forEach((space, idx) => {
+    if (idx > 0) {
+      if (spaces.length === 2) out.push({ kind: 'text', text: ' and ' })
+      else if (idx === spaces.length - 1) out.push({ kind: 'text', text: ', and ' })
+      else out.push({ kind: 'text', text: ', ' })
     }
-  }
+    out.push({ kind: 'space', spaceId: space.id, name: space.name })
+  })
+  return out
+}
 
+function segmentsToText(segments: readonly HubPulseSegment[]): string {
+  return segments.map((seg) => (seg.kind === 'text' ? seg.text : seg.name)).join('')
+}
+
+function plural(n: number, singular: string, pluralWord = `${singular}s`): string {
+  return n === 1 ? `1 ${singular}` : `${n} ${pluralWord}`
+}
+
+export function buildHubWelcome(input: HubWelcomeInput): HubPulseWelcome {
   const byId = new Map(input.spaces.map((s) => [s.id, s]))
-  // The feed only covers live spaces; drop anything the registry no longer knows.
-  const pending = input.needsYou.filter((n) => byId.has(n.spaceId))
-  const pendingSpaces = [...new Set(pending.map((n) => n.spaceId))]
-  const restored = input.restoredIds.flatMap((id) => byId.get(id)?.name ?? [])
+  const liveSpaces = input.spaces.filter((s) => s.live)
+  const liveCount = liveSpaces.length
+  const waitingCount = input.needsYou.length
+  const runningCount = liveSpaces.reduce((total, s) => total + (s.agents?.length ?? 0), 0)
 
-  const lines = [
-    restoredLine(restored),
-    needsYouLine(
-      pending.length,
-      pendingSpaces.length === 1 ? (byId.get(pendingSpaces[0])?.name ?? null) : null
-    )
-  ].filter((l): l is string => l !== null)
-  const description = lines.length > 0 ? lines.join(' ') : "Everything's quiet."
+  const firstRunningSpace = liveSpaces.find((s) => (s.agents?.length ?? 0) > 0) ?? null
+  const firstActiveSpace = firstRunningSpace ?? liveSpaces[0] ?? null
+  const firstActiveSpaceId = firstActiveSpace?.id ?? null
+  const firstActiveConversationId =
+    firstRunningSpace?.agents?.find((a) => a.conversationId)?.conversationId ?? null
 
-  const starters: HubStarter[] = []
-
-  // The space whose oldest item has waited longest.
-  const blocked = pending.reduce<{ spaceId: string; createdAt: number } | null>(
-    (oldest, n) => (!oldest || n.createdAt < oldest.createdAt ? n : oldest),
-    null
-  )
-  const blockedSpace = blocked ? byId.get(blocked.spaceId)! : null
-  if (blockedSpace) {
-    starters.push({
-      id: 'blocking',
-      label: `What's blocking ${blockedSpace.name}?`,
-      icon: 'i-tabler-alert-circle',
-      prompt: `What's blocking ${blockedSpace.name}? Check its status with kleron_spaces_list and read its board, then tell me what's waiting on me and what's stuck.`
-    })
-  }
-
-  // Most recent space, preferring one the blocking starter didn't already name.
-  const recent = input.spaces.find((s) => s.id !== blockedSpace?.id) ?? input.spaces[0]
-  starters.push({
-    id: 'catch-up',
-    label: `Catch me up on ${recent.name}`,
-    icon: 'i-tabler-history',
-    prompt: `Catch me up on ${recent.name}. Use kleron_spaces_list for its status, then read its board and wiki, and summarise where things stand and what changed recently.`
-  })
-
-  if (input.spaces.length > 1) {
-    starters.push({
-      id: 'every-board',
-      label: 'Summarise every board',
-      icon: 'i-tabler-layout-list',
-      prompt:
-        "Summarise every board. For each space in kleron_spaces_list, read its board and tell me what's in progress, what's in review and what's stuck."
-    })
-  }
-
-  const target = input.spaces.find((s) => s.live) ?? input.spaces[0]
-  starters.push({
-    id: 'dispatch',
-    label: `Send a task to ${target.name}`,
-    icon: 'i-tabler-send',
-    prompt: `I want to send a task to ${target.name}. Ask me what it should do, then dispatch it there with kleron_space_dispatch.`
-  })
-
-  // Quiet: fill the rest from the pool, rotating by the hour.
-  if (!blockedSpace) {
-    const start = Math.floor(input.now.getTime() / 3_600_000) % QUIET_POOL.length
-    for (let i = 0; i < QUIET_POOL.length && starters.length < MAX_STARTERS; i++) {
-      const s = QUIET_POOL[(start + i) % QUIET_POOL.length]
-      starters.push({ id: `quiet-${(start + i) % QUIET_POOL.length}`, ...s })
+  if (waitingCount === 0 && runningCount === 0) {
+    return {
+      quiet: true,
+      quietHeading: QUIET_HEADING,
+      segments: [],
+      summaryText: QUIET_HEADING,
+      waitingCount: 0,
+      runningCount: 0,
+      liveCount,
+      firstActiveSpaceId,
+      firstActiveConversationId
     }
   }
 
-  return { title, description, starters: starters.slice(0, MAX_STARTERS) }
+  // Waiting spaces ordered oldest-first by their earliest unresolved item.
+  const waitingSorted = [...input.needsYou].sort((a, b) => a.createdAt - b.createdAt)
+  const waitingSpaces: HubWelcomeSpace[] = []
+  const waitingIds = new Set<string>()
+  for (const item of waitingSorted) {
+    if (!item.spaceId || waitingIds.has(item.spaceId)) continue
+    const space = byId.get(item.spaceId)
+    if (!space) continue
+    waitingIds.add(space.id)
+    waitingSpaces.push(space)
+  }
+
+  const runningSpaces = liveSpaces.filter((s) => (s.agents?.length ?? 0) > 0)
+  const otherRunningSpaces = runningSpaces.filter((s) => !waitingIds.has(s.id))
+
+  const segments: HubPulseSegment[] = []
+
+  if (waitingCount > 0) {
+    const shownWaiting = waitingSpaces.slice(0, MAX_NAMED_SPACES)
+    const remainingSlots = Math.max(0, MAX_NAMED_SPACES - shownWaiting.length)
+    const shownRunning = otherRunningSpaces.slice(0, remainingSlots)
+
+    if (shownWaiting.length > 0 && runningCount > 0) {
+      if (shownRunning.length > 0) {
+        const prep = shownWaiting.length === 1 ? 'in' : 'across'
+        segments.push({
+          kind: 'text',
+          text: `${plural(waitingCount, 'thing')} ${waitingCount === 1 ? 'needs' : 'need'} you ${prep} `
+        })
+        segments.push(...spaceLinks(shownWaiting))
+        segments.push({ kind: 'text', text: ', while ' })
+        segments.push(...spaceLinks(shownRunning))
+        segments.push({
+          kind: 'text',
+          text: `${shownRunning.length === 1 ? ' is' : ' are'} still running.`
+        })
+      } else {
+        const prep = shownWaiting.length === 1 ? 'in' : 'across'
+        segments.push({
+          kind: 'text',
+          text: `${plural(waitingCount, 'thing')} ${waitingCount === 1 ? 'needs' : 'need'} you ${prep} `
+        })
+        segments.push(...spaceLinks(shownWaiting))
+        const hiddenWaiting = waitingSpaces.length - shownWaiting.length
+        if (hiddenWaiting > 0) {
+          segments.push({ kind: 'text', text: ` and ${hiddenWaiting} more` })
+        }
+        segments.push({
+          kind: 'text',
+          text: `, with ${plural(runningCount, 'run')} still moving.`
+        })
+      }
+    } else if (shownWaiting.length > 0) {
+      if (shownWaiting.length === 1) {
+        segments.push(...spaceLinks(shownWaiting))
+        segments.push({
+          kind: 'text',
+          text: ` has ${plural(waitingCount, 'thing')} waiting on you.`
+        })
+      } else {
+        segments.push({
+          kind: 'text',
+          text: `${plural(waitingCount, 'thing')} ${waitingCount === 1 ? 'needs' : 'need'} you across `
+        })
+        segments.push(...spaceLinks(shownWaiting))
+        const hiddenWaiting = waitingSpaces.length - shownWaiting.length
+        if (hiddenWaiting > 0) {
+          segments.push({ kind: 'text', text: ` and ${hiddenWaiting} more` })
+        }
+        segments.push({ kind: 'text', text: '.' })
+      }
+    } else if (shownRunning.length > 0) {
+      segments.push({
+        kind: 'text',
+        text: `${plural(waitingCount, 'thing')} ${waitingCount === 1 ? 'needs' : 'need'} you, while `
+      })
+      segments.push(...spaceLinks(shownRunning))
+      segments.push({
+        kind: 'text',
+        text: `${shownRunning.length === 1 ? ' is' : ' are'} running.`
+      })
+    } else {
+      segments.push({
+        kind: 'text',
+        text: `${plural(waitingCount, 'thing')} ${waitingCount === 1 ? 'needs' : 'need'} you.`
+      })
+    }
+  } else {
+    const shownRunning = runningSpaces.slice(0, MAX_NAMED_SPACES)
+    if (shownRunning.length === 1) {
+      segments.push(...spaceLinks(shownRunning))
+      segments.push({
+        kind: 'text',
+        text: ` has ${plural(runningCount, 'run')} in progress.`
+      })
+    } else if (shownRunning.length > 1) {
+      segments.push(...spaceLinks(shownRunning))
+      const hiddenRunning = runningSpaces.length - shownRunning.length
+      if (hiddenRunning > 0) {
+        segments.push({ kind: 'text', text: ` and ${hiddenRunning} more` })
+      }
+      segments.push({
+        kind: 'text',
+        text: ` have ${plural(runningCount, 'run')} in progress.`
+      })
+    } else {
+      segments.push({
+        kind: 'text',
+        text: `${plural(runningCount, 'run')} in progress.`
+      })
+    }
+  }
+
+  return {
+    quiet: false,
+    quietHeading: QUIET_HEADING,
+    segments,
+    summaryText: segmentsToText(segments),
+    waitingCount,
+    runningCount,
+    liveCount,
+    firstActiveSpaceId,
+    firstActiveConversationId
+  }
 }
 
-/** The live empty state for the Hub chat. */
-export function useHubWelcome(): ComputedRef<HubWelcome> {
-  const appStore = useAppStore()
+/** The live Calm Pulse state for the Hub chat empty state and Pulse Pill. */
+export function useHubWelcome(): ComputedRef<HubPulseWelcome> {
   const strip = useSpacesStrip()
   const needsYou = useNeedsYou()
-  const now = useNow({ interval: 60_000 })
   return computed(() =>
     buildHubWelcome({
-      now: now.value,
       spaces: strip.spaces.value,
-      needsYou: needsYou.value,
-      restoredIds: appStore.restoredSpaceIds
+      needsYou: needsYou.value
     })
   )
 }

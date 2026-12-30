@@ -82,11 +82,10 @@ import PeekPopover from './PeekPopover.vue'
 import FamiliarPeek from './FamiliarPeek.vue'
 import FamiliarThreadPopover from './FamiliarThreadPopover.vue'
 import { useFamiliarDrop } from '@renderer/composables/useFamiliarDrop'
+import { useHubSideChat } from '@renderer/composables/useHubSideChat'
 import { useSpacesStrip } from '@renderer/composables/useSpacesStrip'
 import { squadExpression, squadLook } from '@renderer/composables/useSquadCard'
-import { useSquadThreads } from '@renderer/composables/useSquadThreads'
 import { useSquadStatusStore } from '@renderer/stores/squadStatus'
-import { notifyError } from '@renderer/utils/notifyError'
 
 /** How long the happy face shows after a job finishes. */
 const DONE_MS = 4000
@@ -98,7 +97,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ peek: [open: boolean] }>()
 
-const threads = useSquadThreads()
+const sideChat = useHubSideChat()
 const strip = useSpacesStrip()
 const squadStatus = useSquadStatusStore()
 
@@ -160,23 +159,15 @@ const threadOpen = ref(false)
 const sheetOpen = computed(() => open.value || threadOpen.value)
 const threadId = ref<string | null>(null)
 
-async function onClick(): Promise<void> {
-  // At the Hub the thread is right there.
-  if (strip.atHub.value) {
-    // openThread reports its own failures.
-    await threads.openThread(props.familiar.id)
+function onClick(): void {
+  if (
+    sideChat.target.value?.kind === 'familiar' &&
+    sideChat.target.value.familiarId === props.familiar.id
+  ) {
+    sideChat.close()
     return
   }
-  if (threadOpen.value) {
-    threadOpen.value = false
-    return
-  }
-  try {
-    threadId.value = await threads.ensureThread(props.familiar.id)
-    threadOpen.value = true
-  } catch (error) {
-    notifyError({ title: `Couldn't open ${props.familiar.name}'s thread`, error })
-  }
+  sideChat.openFamiliar(props.familiar.id)
 }
 
 // Going to the Hub or another space leaves it behind (Open thread in the Hub, Open job).
