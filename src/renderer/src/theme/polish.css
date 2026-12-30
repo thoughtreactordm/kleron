@@ -1314,6 +1314,26 @@ html[data-fx-glass='on'][data-fx-glass-window='on']
   background-color: transparent;
 }
 
+/* Dedicated frosted Hub reading-column and Left Strip scrims: keep prose, muted timestamps, and
+   strip labels legible over HubBackdrop and transparent glass windows while letting the backdrop
+   breathe around the edges. Placed after the `.bg-canvas` clearing so they stay immune to it. */
+.hub-reading-scrim {
+  background-color: color-mix(in oklab, var(--ui-bg) 76%, transparent);
+  backdrop-filter: blur(8px);
+}
+html[data-fx-glass='on'] .hub-reading-scrim {
+  background-color: color-mix(in oklab, var(--ui-bg) 80%, transparent);
+  backdrop-filter: blur(14px) saturate(1.3);
+}
+html[data-fx-glass='on'][data-fx-glass-window='on'] .hub-reading-scrim {
+  background-color: color-mix(in oklab, var(--ui-bg) 84%, transparent);
+  backdrop-filter: blur(16px) saturate(1.35);
+}
+html[data-fx-glass='on'][data-fx-glass-window='on'] .hub-strip-scrim {
+  background-color: color-mix(in oklab, var(--ui-bg) 72%, transparent);
+  backdrop-filter: blur(12px) saturate(1.25);
+}
+
 /*
  * Light-mode translucent canvas drops in luminance over wallpapers, so opaque neutral-200 borders
  * and high-alpha white groove lips turn into harsh white stripes. Dividers use theme-tinted
@@ -1578,6 +1598,16 @@ html.dark[data-fx-sheen='on'][data-fx-glass='on']
   html[data-fx-glass='on'] .fx-scrim:not(.fx-scrim-custom) {
     background-color: color-mix(in oklab, var(--fx-scrim-surface) 75%, transparent);
   }
+  .hub-reading-scrim,
+  html[data-fx-glass='on'] .hub-reading-scrim,
+  html[data-fx-glass='on'][data-fx-glass-window='on'] .hub-reading-scrim {
+    background-color: var(--ui-bg);
+    backdrop-filter: none;
+  }
+  html[data-fx-glass='on'][data-fx-glass-window='on'] .hub-strip-scrim {
+    background-color: var(--ui-bg);
+    backdrop-filter: none;
+  }
 }
 
 /* Respect OS forced-colors / high-contrast modes: strip decorative polish effects. */
@@ -1632,6 +1662,13 @@ html.dark[data-fx-sheen='on'][data-fx-glass='on']
     background-color: Canvas;
   }
   html[data-fx-glass='on'] .fx-scrim {
+    backdrop-filter: none;
+  }
+  .hub-reading-scrim,
+  html[data-fx-glass='on'] .hub-reading-scrim,
+  html[data-fx-glass='on'][data-fx-glass-window='on'] .hub-reading-scrim,
+  html[data-fx-glass='on'][data-fx-glass-window='on'] .hub-strip-scrim {
+    background-color: Canvas;
     backdrop-filter: none;
   }
   .dockview-theme-kleron .dv-tab.dv-active-tab > .dv-vue-part > div::before {

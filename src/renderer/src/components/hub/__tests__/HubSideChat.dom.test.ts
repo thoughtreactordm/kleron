@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ref } from 'vue'
+import { h, ref } from 'vue'
 import type { VueWrapper } from '@vue/test-utils'
 import { mountInApp, settle, stubWindowApi } from '@renderer/__tests__/mount'
 import { useHubSideChat } from '@renderer/composables/useHubSideChat'
@@ -329,6 +329,9 @@ describe('HubSideChat & Calm Pulse (WS73-1)', () => {
     expect(wrapper.find('[data-calm-pulse-quiet]').exists()).toBe(false)
     const spaceBtn = wrapper.find('[data-pulse-space="space-b"]')
     expect(spaceBtn.exists()).toBe(true)
+    expect(spaceBtn.classes()).toContain('font-medium')
+    expect(spaceBtn.classes()).toContain('text-highlighted')
+    expect(spaceBtn.classes()).toContain('underline')
     await spaceBtn.trigger('click')
     expect(sideChat.target.value).toEqual({ kind: 'space', spaceId: 'space-b' })
 
@@ -339,12 +342,39 @@ describe('HubSideChat & Calm Pulse (WS73-1)', () => {
     expect(sideChat.target.value).toEqual({ kind: 'queue', currentKey: null, skippedKeys: [] })
   })
 
-  it('hides Hub Pulse Pill when quiet and opens Queue or first active space when active', async () => {
+  it('slots the composer between the frosted Calm Pulse heading and starter chips', async () => {
+    const mounted = mountInApp(HubChatWelcome, {
+      slots: {
+        composer: () => h('div', { 'data-slotted-composer': '' }, 'Composer here')
+      }
+    })
+    wrapper = mounted.wrapper
+    await settle()
+
+    const hero = wrapper.find('[data-calm-pulse-hero]')
+    expect(hero.exists()).toBe(true)
+    expect(hero.find('.hub-reading-scrim').exists()).toBe(true)
+
+    const composerSlot = hero.find('[data-calm-pulse-composer]')
+    expect(composerSlot.exists()).toBe(true)
+    expect(composerSlot.find('[data-slotted-composer]').exists()).toBe(true)
+
+    // Verify DOM order: heading scrim -> composer slot -> starter chips.
+    const children = Array.from(hero.element.children)
+    expect(children[0].classList.contains('hub-reading-scrim')).toBe(true)
+    expect(children[1].hasAttribute('data-calm-pulse-composer')).toBe(true)
+    expect(children[2].querySelector('[data-starter-mission]')).not.toBeNull()
+  })
+
+  it('hides Hub Pulse Pill when quiet, omits show-sidebar on Hub Chat, uses full-width layout, and opens Queue or first active space when active', async () => {
     const sideChat = useHubSideChat()
     ;({ wrapper } = mountInApp(Hub, {
       global: {
         stubs: {
-          Chat: { template: '<div data-stub-hub-chat />' },
+          Chat: {
+            props: ['showSidebar'],
+            template: '<div data-stub-hub-chat :data-show-sidebar="String(Boolean(showSidebar))" />'
+          },
           HubSideChat: {
             props: ['mode'],
             template: '<div data-stub-sidechat :data-mode="mode" />'
@@ -354,8 +384,10 @@ describe('HubSideChat & Calm Pulse (WS73-1)', () => {
     }))
     await settle()
 
-    // Quiet state: no Pulse Pill at all.
+    // Quiet state: no Pulse Pill, no buried sidebar drawer on Hub Chat, no max-w-4xl clamp.
     expect(wrapper.find('[data-hub-pulse-pill]').exists()).toBe(false)
+    expect(wrapper.find('[data-stub-hub-chat]').attributes('data-show-sidebar')).toBe('false')
+    expect(wrapper.find('.max-w-4xl').exists()).toBe(false)
     expect(wrapper.find('[data-stub-sidechat]').attributes('data-mode')).toBe('docked')
 
     // Running state (0 waiting, 1 running): neutral running pill opens first active space.

@@ -54,13 +54,10 @@
           </UButton>
         </div>
 
-        <div class="mx-auto flex h-full min-h-0 w-full max-w-4xl flex-1 flex-col overflow-hidden">
+        <div class="flex h-full min-h-0 min-w-0 flex-1 flex-col">
           <HubNewProject v-if="newProject.isOpen.value" />
           <DockviewProviders v-else>
-            <Chat
-              ref="hubChatRef"
-              show-sidebar
-            />
+            <Chat ref="hubChatRef" />
           </DockviewProviders>
         </div>
       </template>
