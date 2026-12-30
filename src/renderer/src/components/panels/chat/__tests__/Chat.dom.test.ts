@@ -382,6 +382,11 @@ describe('Chat', () => {
     expect(inlineComposer.classes()).toContain('bg-default')
     expect(inlineComposer.classes()).not.toContain('border-accented')
     expect(hero.text()).not.toContain('Drop items or files here to add context')
+    // ContextCardStrip must render nothing (no stray "0" badge or auto-dismiss button) when empty in Calm Pulse.
+    expect(
+      hero.find('[data-calm-pulse-composer] [aria-label="Toggle auto-dismiss on send"]').exists()
+    ).toBe(false)
+    expect(hero.find('[data-calm-pulse-composer]').text()).not.toMatch(/\b0\b/)
     expect(hero.find('textarea').attributes('placeholder')).toBe(
       'Ask across spaces, start a project, or message a Familiar…'
     )

@@ -62,7 +62,7 @@
               role="radiogroup"
               aria-label="Project blueprints"
               data-blueprint-list
-              class="divide-y divide-default overflow-hidden rounded-xl border border-default bg-default"
+              class="fx-card divide-y divide-default overflow-hidden rounded-xl border border-default bg-default"
             >
               <button
                 v-for="bp in blueprints"
@@ -108,7 +108,7 @@
             <div
               v-if="selectedBlueprint"
               data-new-project-launch-card
-              class="space-y-3 rounded-xl border border-default bg-default p-4 text-sm"
+              class="fx-card space-y-3 overflow-hidden rounded-xl border border-default bg-default p-4 text-sm"
             >
               <div class="min-w-0">
                 <div
@@ -199,41 +199,37 @@
       </article>
     </div>
 
-    <!-- Docked opaque composer (no manual folder-path input box) -->
-    <div class="mx-auto w-full max-w-3xl shrink-0 px-6 pb-5">
-      <form
-        class="rounded-2xl border border-accented bg-default p-2 shadow-sm transition-colors focus-within:border-primary/60"
-        data-new-project-composer
-        @submit.prevent="submitMessage"
+    <!-- Docked opaque composer using Kleron's native UChatPrompt (no manual folder-path input box) -->
+    <div
+      class="mx-auto w-full max-w-3xl shrink-0 px-6 pb-5"
+      data-new-project-composer
+    >
+      <UChatPrompt
+        v-model="draft"
+        variant="subtle"
+        :ui="{ root: 'bg-default' }"
+        :rows="1"
+        :maxrows="6"
+        autoresize
+        placeholder="Describe what you're building, or specify a custom folder path or toolchain…"
+        aria-label="Describe your project"
+        class="w-full"
+        :disabled="creating"
+        data-new-project-input
+        @submit="submitMessage"
       >
-        <UTextarea
-          v-model="draft"
-          :rows="1"
-          :maxrows="4"
-          autoresize
-          variant="none"
-          placeholder="Describe what you're building, or specify a custom folder path or toolchain…"
-          aria-label="Describe your new project"
-          :ui="{
-            base: 'min-h-12 max-h-52 resize-none px-2.5 py-1.5 text-base leading-6'
-          }"
-          class="w-full"
-          data-new-project-input
-          @keydown.enter.exact.prevent="submitMessage"
-        />
-        <div class="flex items-center justify-end px-1 pt-1">
-          <UButton
-            type="submit"
-            size="sm"
+        <template #footer>
+          <UChatPromptSubmit
             color="primary"
-            icon="i-tabler-arrow-up"
-            class="rounded-full"
-            aria-label="Send project details"
+            variant="solid"
+            aria-label="Send message"
             :disabled="!draft.trim() || creating"
+            class="ms-auto"
             data-new-project-send
+            @click="submitMessage"
           />
-        </div>
-      </form>
+        </template>
+      </UChatPrompt>
     </div>
   </section>
 </template>

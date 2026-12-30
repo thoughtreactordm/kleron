@@ -30,7 +30,7 @@
     </div>
 
     <div
-      v-else
+      v-else-if="convCardCount > 0"
       class="flex items-center gap-2 px-1 pb-2"
     >
       <UBadge

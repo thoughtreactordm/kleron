@@ -84,9 +84,16 @@ describe('HubNewProject (WS73-12)', () => {
     // No manual folder-path text input exists (only the conversational textarea + switch).
     expect(wrapper.findAll('input[type="text"]')).toHaveLength(0)
 
-    // Opaque composer uses bg-default (never translucent).
-    const composerClasses = wrapper.find('[data-new-project-composer]').classes()
-    expect(composerClasses).toContain('bg-default')
+    // Blueprint picker and Launch Card share Kleron's fx-card surface polish.
+    expect(wrapper.find('[data-blueprint-list]').classes()).toContain('fx-card')
+    expect(wrapper.find('[data-new-project-launch-card]').classes()).toContain('fx-card')
+
+    // Uses Kleron's native UChatPrompt (form[data-slot="root"]) with opaque bg-default surface.
+    const promptForm = wrapper.find('[data-new-project-composer] form[data-slot="root"]')
+    expect(promptForm.exists()).toBe(true)
+    expect(promptForm.classes()).toContain('bg-default')
+    expect(promptForm.find('textarea').attributes('aria-label')).toBe('Describe your project')
+    expect(promptForm.find('button[aria-label="Send message"]').exists()).toBe(true)
   })
 
   it('updates prose lead and Launch Card in place on Blueprint clicks with zero appended bubbles or setupPlaybook dumps', async () => {
