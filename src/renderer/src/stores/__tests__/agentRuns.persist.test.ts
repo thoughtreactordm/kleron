@@ -1,6 +1,4 @@
-import { describe, it, expect, beforeEach, vi,
-  type Mock
-} from 'vitest'
+import { describe, it, expect, beforeEach, vi, type Mock } from 'vitest'
 import { setupHarness, streamEvent, streamTerminal, type ApiMock } from './_harness'
 import { useChatStore } from '../chat'
 import { useAgentRunsStore } from '../agentRuns'

@@ -1,6 +1,4 @@
-import { describe, it, expect, beforeEach, vi,
-  type Mock
-} from 'vitest'
+import { describe, it, expect, beforeEach, vi, type Mock } from 'vitest'
 import { setupHarness, streamEvent, streamTerminal, type ApiMock } from './_harness'
 import { useBackgroundTasksStore } from '../backgroundTasks'
 import { useChatStore } from '../chat'
@@ -484,9 +482,7 @@ describe('backgroundTasks store — subagent run persistence', () => {
 
   it('a persist rejection never throws out of event ingestion', () => {
     const term = streamTerminal('conv-a')
-    ;(mock.api.chatUpsertSubagentRun as Mock).mockRejectedValue(
-      new Error('disk full')
-    )
+    ;(mock.api.chatUpsertSubagentRun as Mock).mockRejectedValue(new Error('disk full'))
 
     expect(() => {
       mock.emitParserEvent(

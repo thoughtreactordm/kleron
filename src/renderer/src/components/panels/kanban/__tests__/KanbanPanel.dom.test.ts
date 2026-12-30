@@ -1,6 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi,
-  type Mock
-} from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import type { VueWrapper } from '@vue/test-utils'
 import type { KanbanBoardSnapshot, KanbanCard, KanbanColumn } from '@shared/kanban'

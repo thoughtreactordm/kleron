@@ -7,9 +7,7 @@ import fs from 'fs/promises'
 import os from 'os'
 import path from 'path'
 import type Database from 'better-sqlite3'
-import { afterEach, describe, expect, it, vi,
-  type Mock
-} from 'vitest'
+import { afterEach, describe, expect, it, vi, type Mock } from 'vitest'
 import type { Familiar, Job, SquadAskRecord } from '../../../../shared/familiar/squad'
 import {
   askItemTargetLabel,

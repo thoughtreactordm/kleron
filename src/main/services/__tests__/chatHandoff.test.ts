@@ -1,7 +1,5 @@
 // @vitest-environment node
-import { describe, expect, it, vi,
-  type Mock
-} from 'vitest'
+import { describe, expect, it, vi, type Mock } from 'vitest'
 import type { ChatMessagePart } from '../../../shared/chat'
 import type { CompactionCheckpoint, PersistedChatMessage } from '../../../shared/chatDb'
 import type { BuildHandoffRequest } from '../../../shared/chatHandoff'

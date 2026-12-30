@@ -1,6 +1,4 @@
-import { beforeEach, afterEach, describe, expect, it, vi,
-  type Mock
-} from 'vitest'
+import { beforeEach, afterEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { setupHarness, openSpace, type ApiMock } from './_harness'
 import {
   useKickoff,

@@ -1,6 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi,
-  type Mock
-} from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { isReactive } from 'vue'
 import { setupHarness, streamEvent, streamTerminal, flushFrame, type ApiMock } from './_harness'
 import { useChatStore } from '../chat'
@@ -517,8 +515,7 @@ describe('stdoutParser → chat ingestion (single foreground stream)', () => {
 
     expect(chat.focusedPermissions.map((p) => p.requestId)).toEqual(['q1'])
     expect(h.api.claudeStreamRespondToPermission).toHaveBeenCalledTimes(1)
-    const decision = (h.api.claudeStreamRespondToPermission as Mock).mock
-      .calls[0][1]
+    const decision = (h.api.claudeStreamRespondToPermission as Mock).mock.calls[0][1]
     expect(decision).toMatchObject({ requestId: 'q2', behavior: 'deny' })
     expect(decision.message).toMatch(/already awaiting the user/)
   })

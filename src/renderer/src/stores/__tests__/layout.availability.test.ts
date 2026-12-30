@@ -1,6 +1,4 @@
-import { beforeEach, describe, expect, it, vi,
-  type Mock
-} from 'vitest'
+import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { nextTick } from 'vue'
 import type { DockviewApi } from 'dockview-core'
 import { setupHarness } from './_harness'

@@ -1,6 +1,4 @@
-import { beforeEach, describe, expect, it, vi,
-  type Mock
-} from 'vitest'
+import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { nextTick } from 'vue'
 
 const diag = vi.hoisted(() => ({
@@ -413,9 +411,7 @@ describe('layout — chat panel restore repair', () => {
   })
 
   it('repairs a corrupted conversationId param from the panel id instead of dropping the panel', async () => {
-    ;(h.api.chatListConversationSummaries as Mock).mockResolvedValue([
-      summary('conv-a', 'Alpha')
-    ])
+    ;(h.api.chatListConversationSummaries as Mock).mockResolvedValue([summary('conv-a', 'Alpha')])
     await chat.loadConversations()
 
     const panel = fakePanel(chatPanelId('conv-a'), { conversationId: 'wrong-id' })
@@ -429,9 +425,7 @@ describe('layout — chat panel restore repair', () => {
   })
 
   it('migrates a leftover numbered chat-2 panel to the canonical id', async () => {
-    ;(h.api.chatListConversationSummaries as Mock).mockResolvedValue([
-      summary('conv-a', 'Alpha')
-    ])
+    ;(h.api.chatListConversationSummaries as Mock).mockResolvedValue([summary('conv-a', 'Alpha')])
     await chat.loadConversations()
 
     const numbered = fakePanel('chat-2', { conversationId: 'conv-a' })
@@ -446,9 +440,7 @@ describe('layout — chat panel restore repair', () => {
   })
 
   it('prunes a panel whose conversation was deleted', async () => {
-    ;(h.api.chatListConversationSummaries as Mock).mockResolvedValue([
-      summary('conv-keep', 'Keep')
-    ])
+    ;(h.api.chatListConversationSummaries as Mock).mockResolvedValue([summary('conv-keep', 'Keep')])
     await chat.loadConversations()
 
     const stale = fakePanel(chatPanelId('conv-gone'), { conversationId: 'conv-gone' })
@@ -463,9 +455,7 @@ describe('layout — chat panel restore repair', () => {
   })
 
   it("seeds the replacement before pruning the zone's only chat, so the zone keeps its place", async () => {
-    ;(h.api.chatListConversationSummaries as Mock).mockResolvedValue([
-      summary('conv-keep', 'Keep')
-    ])
+    ;(h.api.chatListConversationSummaries as Mock).mockResolvedValue([summary('conv-keep', 'Keep')])
     await chat.loadConversations()
 
     const gone = chatPanelId('conv-gone')
@@ -720,9 +710,7 @@ describe('layout — pinned chat zone', () => {
   })
 
   function setConversations(ids: string[]): void {
-    ;(h.api.chatListConversationSummaries as Mock).mockResolvedValue(
-      ids.map((id) => summary(id))
-    )
+    ;(h.api.chatListConversationSummaries as Mock).mockResolvedValue(ids.map((id) => summary(id)))
   }
 
   function buildStandardDock(withRightChatB = false): ReturnType<typeof fakeApi> & {
@@ -856,16 +844,16 @@ describe('layout — pinned chat zone', () => {
   it('prunes stale closed-space chat panels under runDockRebuild and never re-mounts read-only ids', async () => {
     const lifecycle = useProjectLifecycle()
     openSpace('/projects/a')
-    ;(h.api.chatListConversationSummaries as Mock).mockImplementation(
-      async (scope?: string) => (scope === 'hub' ? [] : [summary('conv-closed')])
+    ;(h.api.chatListConversationSummaries as Mock).mockImplementation(async (scope?: string) =>
+      scope === 'hub' ? [] : [summary('conv-closed')]
     )
     await chat.loadConversations()
     chat.setCurrentConversation('conv-closed')
     await lifecycle.emitClose('space:/projects/a')
 
     openSpace('/projects/b')
-    ;(h.api.chatListConversationSummaries as Mock).mockImplementation(
-      async (scope?: string) => (scope === 'hub' ? [] : [summary('conv-new')])
+    ;(h.api.chatListConversationSummaries as Mock).mockImplementation(async (scope?: string) =>
+      scope === 'hub' ? [] : [summary('conv-new')]
     )
     await chat.loadConversations()
 

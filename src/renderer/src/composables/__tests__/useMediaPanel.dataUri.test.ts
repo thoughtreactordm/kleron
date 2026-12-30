@@ -1,6 +1,4 @@
-import { beforeEach, describe, expect, it, vi,
-  type Mock
-} from 'vitest'
+import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { ref } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 

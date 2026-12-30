@@ -1,7 +1,5 @@
 import { EventEmitter } from 'node:events'
-import { afterEach, beforeEach, describe, expect, it, vi,
-  type Mock
-} from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import type { StreamEvent } from '../../../shared/streamEvents'
 
 // `interrupt()` arms a SIGINT fallback for a CLI that ignores the in-band

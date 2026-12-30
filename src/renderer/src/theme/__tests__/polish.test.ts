@@ -1,8 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { describe, expect, it, vi,
-  type Mock
-} from 'vitest'
+import { describe, expect, it, vi, type Mock } from 'vitest'
 import { applyPolish, POLISH_GLASS_KEYS, POLISH_KEYS, type PolishFlags } from '../polish'
 
 const POLISH_CSS = readFileSync(join(__dirname, '../polish.css'), 'utf8')

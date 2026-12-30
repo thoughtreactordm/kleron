@@ -1,6 +1,4 @@
-import { afterEach, beforeEach, expect, it, vi,
-  type Mock
-} from 'vitest'
+import { afterEach, beforeEach, expect, it, vi, type Mock } from 'vitest'
 import { setupHarness, type ApiMock } from '@renderer/stores/__tests__/_harness'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useSpeechToText } from '../useSpeechToText'

@@ -1,6 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach, vi,
-  type Mock
-} from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi, type Mock } from 'vitest'
 import { nextTick } from 'vue'
 import { setupHarness, streamEvent, streamTerminal, type ApiMock } from './_harness'
 import { useAgentRunsStore } from '../agentRuns'
@@ -680,9 +678,7 @@ describe('agentRuns store — conversation groups', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     const runs = useAgentRunsStore()
     mock.emitParserEvent(streamEvent('agent:started', streamTerminal('conv-f')))
-    ;(mock.api.chatDeleteAgentRun as Mock).mockRejectedValueOnce(
-      new Error('disk full')
-    )
+    ;(mock.api.chatDeleteAgentRun as Mock).mockRejectedValueOnce(new Error('disk full'))
 
     runs.deleteRun('conv-f', '')
     await vi.waitFor(() => expect(toast).toHaveBeenCalled())
@@ -820,8 +816,7 @@ describe('agentRuns store — worktree churn (WS9-28)', () => {
     vi.useRealTimers()
   })
 
-  const churnMock = (): Mock =>
-    mock.api.worktreeChurn as Mock
+  const churnMock = (): Mock => mock.api.worktreeChurn as Mock
 
   it('reads churn once per burst of turn ends, debounced, never on other events', async () => {
     useWorktreesStore().add(worktree('churn'))

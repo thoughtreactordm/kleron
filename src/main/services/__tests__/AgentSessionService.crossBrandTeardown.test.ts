@@ -1,6 +1,4 @@
-import { beforeEach, describe, expect, it, vi,
-  type Mock
-} from 'vitest'
+import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 
 // AH9: AgentSessionService.start() must tear down a live session on a prior
 // brand (reason 'model-switch') before spawning a new brand for the same

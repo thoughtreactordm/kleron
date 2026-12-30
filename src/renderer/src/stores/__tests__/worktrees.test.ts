@@ -1,6 +1,4 @@
-import { beforeEach, describe, expect, it, vi,
-  type Mock
-} from 'vitest'
+import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { setupHarness, type ApiMock } from './_harness'
 import { useWorktreesStore, worktreeStoreKey } from '../worktrees'
 import { useAppStore } from '../app'
@@ -386,18 +384,14 @@ describe('worktrees store — WS31-1 persistence', () => {
 
   function fakeStore(initial: Record<string, unknown>): Map<string, unknown> {
     const data = new Map(Object.entries(initial))
-    ;(chat.api.storeGet as Mock).mockImplementation(
-      async (key: string) => data.get(key) ?? null
-    )
-    ;(chat.api.storeSet as Mock).mockImplementation(
-      async (key: string, value: unknown) => {
-        // Mirror main's per-value cap (storeHandlers.assertValueSize).
-        if (new TextEncoder().encode(JSON.stringify(value)).length > CAP) {
-          throw new Error('Store value exceeds maximum size (64 KB)')
-        }
-        data.set(key, value)
+    ;(chat.api.storeGet as Mock).mockImplementation(async (key: string) => data.get(key) ?? null)
+    ;(chat.api.storeSet as Mock).mockImplementation(async (key: string, value: unknown) => {
+      // Mirror main's per-value cap (storeHandlers.assertValueSize).
+      if (new TextEncoder().encode(JSON.stringify(value)).length > CAP) {
+        throw new Error('Store value exceeds maximum size (64 KB)')
       }
-    )
+      data.set(key, value)
+    })
     return data
   }
 
@@ -447,9 +441,7 @@ describe('worktrees store — WS31-1 persistence', () => {
     const record = { path, status: 'running', agentLabel: 'Claude', conversationId: 'conv-1' }
     const data = fakeStore({ [key]: [record] })
     let listed!: (live: unknown[]) => void
-    ;(chat.api.worktreeList as Mock).mockReturnValue(
-      new Promise((resolve) => (listed = resolve))
-    )
+    ;(chat.api.worktreeList as Mock).mockReturnValue(new Promise((resolve) => (listed = resolve)))
 
     const hydrating = store.hydrate()
     await vi.waitFor(() => expect(chat.api.worktreeList).toHaveBeenCalled())
@@ -554,15 +546,13 @@ describe('worktrees store — WS31-1 persistence', () => {
     })
 
     // Mock storeSet to fail only for folderB's key (write directly to `data` to avoid recursion)
-    ;(chat.api.storeSet as Mock).mockImplementation(
-      async (key: string, value: unknown) => {
-        if (key === worktreeStoreKey('/folderB')) {
-          throw new Error('Migration failed for folderB')
-        }
-        data.set(key, value)
-        return { ok: true }
+    ;(chat.api.storeSet as Mock).mockImplementation(async (key: string, value: unknown) => {
+      if (key === worktreeStoreKey('/folderB')) {
+        throw new Error('Migration failed for folderB')
       }
-    )
+      data.set(key, value)
+      return { ok: true }
+    })
 
     await store.migrateLegacyRecords()
 

@@ -1,6 +1,4 @@
-import { beforeEach, describe, expect, it, vi,
-  type Mock
-} from 'vitest'
+import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import type { DockviewApi } from 'dockview-core'
 import { openSpace, setupHarness } from './_harness'
 import { useChatStore } from '../chat'

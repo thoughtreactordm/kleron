@@ -1,7 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, beforeEach, describe, expect, it, vi,
-  type Mock
-} from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { nextTick, ref } from 'vue'
 import { openSpace, setupHarness } from '@renderer/stores/__tests__/_harness'
 import { useWidgetStore } from '@renderer/stores/widgets'

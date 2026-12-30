@@ -1,6 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi,
-  type Mock
-} from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import type { AgentBrand } from '@shared/adapters/types'
 import type { CliCommandOutcome } from '../cliCommand'
 import { makeUsageSnapshot, type ProviderUsageSnapshot } from '@shared/providerUsage'

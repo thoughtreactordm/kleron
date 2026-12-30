@@ -1,6 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi,
-  type Mock
-} from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import type { DockviewApi } from 'dockview-core'
 import { setupHarness } from './_harness'
 import { PANEL_METADATA, type PanelMeta } from '@shared/panels'

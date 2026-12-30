@@ -1,6 +1,4 @@
-import { describe, expect, it, vi,
-  type Mock
-} from 'vitest'
+import { describe, expect, it, vi, type Mock } from 'vitest'
 import type { ChatGroup } from '@shared/chatDb'
 import { useChatGroupDnd } from '../useChatGroupDnd'
 

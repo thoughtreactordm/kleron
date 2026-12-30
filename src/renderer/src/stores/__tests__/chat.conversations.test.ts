@@ -1,6 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi,
-  type Mock
-} from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { nextTick } from 'vue'
 import { openSpace, setupHarness, streamTerminal, flushFrame, type ApiMock } from './_harness'
 import { useChatStore } from '../chat'

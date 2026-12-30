@@ -4,9 +4,7 @@ import { tmpdir } from 'os'
 import { join } from 'path'
 import { DatabaseSync } from 'node:sqlite'
 import type Database from 'better-sqlite3'
-import { afterEach, describe, expect, it, vi,
-  type Mock
-} from 'vitest'
+import { afterEach, describe, expect, it, vi, type Mock } from 'vitest'
 import {
   DEFAULT_TRACKER_REFRESH_TTL_MS,
   type NormalizedTicket,

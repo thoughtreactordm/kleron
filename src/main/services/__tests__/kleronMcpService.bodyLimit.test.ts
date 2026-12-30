@@ -1,7 +1,5 @@
 // @vitest-environment node
-import { afterEach, beforeEach, describe, expect, it, vi,
-  type Mock
-} from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import * as os from 'os'
 import { request } from 'http'
 
@@ -11,13 +9,10 @@ vi.mock('electron', (): { app: { getPath: () => string; getVersion: () => string
     getVersion: (): string => '0.0.0-test'
   }
 }))
-vi.mock(
-  '../windowBroadcast',
-  (): { broadcast: Mock; onBroadcast: () => () => void } => ({
-    broadcast: vi.fn(),
-    onBroadcast: (): (() => void) => (): void => {}
-  })
-)
+vi.mock('../windowBroadcast', (): { broadcast: Mock; onBroadcast: () => () => void } => ({
+  broadcast: vi.fn(),
+  onBroadcast: (): (() => void) => (): void => {}
+}))
 
 import { MAX_REQUEST_BODY_BYTES, kleronMcpService as svc } from '../KleronMcpService'
 

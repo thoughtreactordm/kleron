@@ -1,6 +1,4 @@
-import { describe, expect, it, vi,
-  type Mock
-} from 'vitest'
+import { describe, expect, it, vi, type Mock } from 'vitest'
 import { BrowserAnnotationController, type AnnotationEventSink } from './annotationController'
 import type { AnnotationOverlayTheme } from '@shared/preview/annotations'
 import type { PreviewSessionManager } from './PreviewSessionManager'

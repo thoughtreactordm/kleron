@@ -1,6 +1,4 @@
-import { describe, it, expect, vi,
-  type Mock
-} from 'vitest'
+import { describe, it, expect, vi, type Mock } from 'vitest'
 import { reactive } from 'vue'
 import { setupHarness } from '../../stores/__tests__/_harness'
 import { injectDiffCard } from '../chatPostProcess'

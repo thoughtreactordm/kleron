@@ -1,6 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach, vi,
-  type Mock
-} from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi, type Mock } from 'vitest'
 import {
   notifyError,
   registerBugReportHandler,

@@ -1,7 +1,5 @@
 // @vitest-environment node
-import { afterEach, beforeEach, describe, expect, it, vi,
-  type Mock
-} from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { nextTick, ref, watch } from 'vue'
 
 const h = vi.hoisted(() => ({

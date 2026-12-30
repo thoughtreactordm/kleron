@@ -1,7 +1,5 @@
 import { reactive } from 'vue'
-import { afterEach, beforeEach, describe, expect, it, vi,
-  type Mock
-} from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 
 vi.mock('../../utils/notifyError', () => ({ notifyError: vi.fn() }))
 vi.mock('../../utils/clipboard', () => ({ copyToClipboard: vi.fn() }))

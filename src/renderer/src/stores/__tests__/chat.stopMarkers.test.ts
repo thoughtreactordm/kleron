@@ -1,6 +1,4 @@
-import { beforeEach, describe, expect, it, vi,
-  type Mock
-} from 'vitest'
+import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { setupHarness, streamEvent, streamTerminal, flushFrame, type ApiMock } from './_harness'
 import { useChatStore } from '../chat'
 import { initStdoutParser, destroyStdoutParser } from '../../utils/stdoutParser'
@@ -30,9 +28,7 @@ describe('stopping a turn: cancelled and stopped markers', () => {
 
   /** Rows handed to SQLite, in call order. */
   function persisted(): ChatMessage[] {
-    return (h.api.chatAddMessage as Mock).mock.calls.map(
-      (c) => c[1] as ChatMessage
-    )
+    return (h.api.chatAddMessage as Mock).mock.calls.map((c) => c[1] as ChatMessage)
   }
 
   const add = (): Mock => h.api.chatAddMessage as Mock

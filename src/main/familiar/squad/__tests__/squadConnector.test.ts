@@ -3,9 +3,7 @@
 
 import { DatabaseSync } from 'node:sqlite'
 import type Database from 'better-sqlite3'
-import { afterEach, beforeEach, describe, expect, it, vi,
-  type Mock
-} from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import type {
   Familiar,
   SquadAskRecord,

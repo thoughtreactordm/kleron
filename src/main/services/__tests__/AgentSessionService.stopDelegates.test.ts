@@ -1,6 +1,4 @@
-import { beforeEach, describe, expect, it, vi,
-  type Mock
-} from 'vitest'
+import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 
 // The user's Stop reaches main as `interrupt(conversationId, { endCommands: true })`
 // for every brand; it must also cancel that conversation's kleron_delegate jobs.

@@ -1,6 +1,4 @@
-import { beforeEach, afterEach, describe, expect, it, vi,
-  type Mock
-} from 'vitest'
+import { beforeEach, afterEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { setupHarness, type ApiMock } from './_harness'
 import { useKickoff } from '../../composables/useKickoff'
 import { useChatStore } from '../chat'
@@ -130,9 +128,7 @@ describe('useKickoff.resolvePlacement — stream-path worktrees (B3)', () => {
   })
 
   it("refuses to run in the user's checkout when a worktree can't be made", async () => {
-    ;(h.api.worktreeCreate as Mock).mockRejectedValueOnce(
-      new Error('git exploded')
-    )
+    ;(h.api.worktreeCreate as Mock).mockRejectedValueOnce(new Error('git exploded'))
     const { resolvePlacement } = useKickoff()
 
     await expect(

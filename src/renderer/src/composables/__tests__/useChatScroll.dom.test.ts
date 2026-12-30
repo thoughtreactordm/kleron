@@ -1,6 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi,
-  type Mock
-} from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { computed, defineComponent, h, nextTick, reactive, ref, type Ref } from 'vue'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { useChatScroll, type ChatScroll } from '../useChatScroll'

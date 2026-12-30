@@ -1,6 +1,4 @@
-import { beforeEach, describe, expect, it, vi,
-  type Mock
-} from 'vitest'
+import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { setupHarness, type ApiMock } from './_harness'
 import { useKanbanStore } from '../kanban'
 import type { KanbanBoardSnapshot, KanbanCard } from '@shared/kanban'

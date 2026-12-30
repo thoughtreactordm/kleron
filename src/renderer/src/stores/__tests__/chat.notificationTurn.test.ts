@@ -1,6 +1,4 @@
-import { beforeEach, describe, expect, it, vi,
-  type Mock
-} from 'vitest'
+import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { flushFrame, setupHarness, streamEvent, streamTerminal, type ApiMock } from './_harness'
 import { destroyStdoutParser, initStdoutParser } from '../../utils/stdoutParser'
 import { useChatStore, type QueuedChatMessage } from '../chat'

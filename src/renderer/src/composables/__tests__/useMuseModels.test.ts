@@ -1,7 +1,5 @@
 // @vitest-environment node
-import { afterEach, beforeEach, describe, expect, it, vi,
-  type Mock
-} from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { useMuseModels, ensureModelsForAgent } from '../useMuseModels'
 
 // `models`/`health` are module-level singletons, so every test resets them.

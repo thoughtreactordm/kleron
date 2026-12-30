@@ -1,9 +1,7 @@
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
-import { afterEach, beforeEach, describe, expect, it, vi,
-  type Mock
-} from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 
 import { openSquadStore } from '../../familiar/__tests__/squadDbHarness'
 import { FamiliarLibraryService } from '../../familiar/squad/FamiliarLibraryService'

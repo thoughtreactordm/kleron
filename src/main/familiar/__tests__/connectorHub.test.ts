@@ -1,6 +1,4 @@
-import { afterEach, describe, expect, it, vi,
-  type Mock
-} from 'vitest'
+import { afterEach, describe, expect, it, vi, type Mock } from 'vitest'
 
 const diag = vi.hoisted(() => ({
   records: [] as Array<{

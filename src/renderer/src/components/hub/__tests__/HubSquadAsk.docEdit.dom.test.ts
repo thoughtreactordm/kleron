@@ -1,6 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi,
-  type Mock
-} from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { computed, defineComponent, h } from 'vue'
 import type { VueWrapper } from '@vue/test-utils'
 import type { SquadAskView, SquadRosterEntry } from '@shared/familiar/squadThread'

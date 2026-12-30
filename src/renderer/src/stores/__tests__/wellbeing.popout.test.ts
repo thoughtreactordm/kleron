@@ -1,6 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi,
-  type Mock
-} from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { setupHarness } from './_harness'
 import { useSettingsStore } from '../settings'
 import { useWellbeingStore } from '../wellbeing'

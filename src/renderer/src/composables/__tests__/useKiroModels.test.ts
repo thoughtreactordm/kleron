@@ -1,7 +1,5 @@
 // @vitest-environment node
-import { afterEach, describe, expect, it, vi,
-  type Mock
-} from 'vitest'
+import { afterEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { EMPTY_KIRO_CATALOG, type KiroCatalogResult } from '@shared/kiroCatalog'
 import { ensureKiroModelsForAgent, useKiroModels } from '../useKiroModels'
 
@@ -23,8 +21,7 @@ function install(kiroListModels: (force?: boolean) => Promise<KiroCatalogResult>
 }
 
 const api = (): { kiroListModels: Mock } =>
-  (globalThis as unknown as { window: { api: { kiroListModels: Mock } } })
-    .window.api
+  (globalThis as unknown as { window: { api: { kiroListModels: Mock } } }).window.api
 
 describe('useKiroModels', () => {
   afterEach(() => {

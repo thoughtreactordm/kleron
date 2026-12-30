@@ -1,6 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi,
-  type Mock
-} from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import type { VueWrapper } from '@vue/test-utils'
 import { mountInApp, settle, stubWindowApi } from '@renderer/__tests__/mount'
 

@@ -1,6 +1,4 @@
-import { beforeEach, describe, expect, it, vi,
-  type Mock
-} from 'vitest'
+import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 
 // `chat:compact`: slash brands send `/compact [focus]` as a turn, Codex App Server sends a native
 // compact request, HTTP brands run Kleron's own checkpoint compactor with the focus, and brands

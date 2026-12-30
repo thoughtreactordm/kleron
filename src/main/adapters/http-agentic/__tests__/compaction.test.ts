@@ -1,6 +1,4 @@
-import { describe, expect, it, vi,
-  type Mock
-} from 'vitest'
+import { describe, expect, it, vi, type Mock } from 'vitest'
 import {
   CHECKPOINT_SENTINEL,
   applyCheckpoint,

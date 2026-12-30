@@ -1,6 +1,4 @@
-import { describe, expect, it, vi,
-  type Mock
-} from 'vitest'
+import { describe, expect, it, vi, type Mock } from 'vitest'
 import { EventEmitter } from 'events'
 import type { ChildProcess } from 'child_process'
 

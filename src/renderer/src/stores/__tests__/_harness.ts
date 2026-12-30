@@ -1,6 +1,4 @@
-import { vi,
-  type Mock
-} from 'vitest'
+import { vi, type Mock } from 'vitest'
 import { createPinia, disposePinia, setActivePinia, type Pinia } from 'pinia'
 import type { StreamEvent, StreamEventType, AgentCostData } from '@shared/streamEvents'
 import type { BuildHandoffRequest, BuildHandoffResult } from '@shared/chatHandoff'

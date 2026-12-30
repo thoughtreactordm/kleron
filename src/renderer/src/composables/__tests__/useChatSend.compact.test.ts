@@ -1,6 +1,4 @@
-import { beforeEach, describe, expect, it, vi,
-  type Mock
-} from 'vitest'
+import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { setupHarness, type ApiMock } from '@renderer/stores/__tests__/_harness'
 import { useChatStore } from '@renderer/stores/chat'
 import type { AgentConfig, ChatMessage } from '@renderer/types'

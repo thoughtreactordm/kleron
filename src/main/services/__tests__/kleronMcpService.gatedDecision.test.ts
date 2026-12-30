@@ -1,7 +1,5 @@
 // @vitest-environment node
-import { afterEach, describe, expect, it, vi,
-  type Mock
-} from 'vitest'
+import { afterEach, describe, expect, it, vi, type Mock } from 'vitest'
 import * as os from 'os'
 import type { KleronToolContext } from '../../kleron-tools/core'
 
@@ -11,13 +9,10 @@ vi.mock('electron', (): { app: { getPath: () => string; getVersion: () => string
     getVersion: (): string => '0.0.0-test'
   }
 }))
-vi.mock(
-  '../windowBroadcast',
-  (): { broadcast: Mock; onBroadcast: () => () => void } => ({
-    broadcast: vi.fn(),
-    onBroadcast: (): (() => void) => (): void => {}
-  })
-)
+vi.mock('../windowBroadcast', (): { broadcast: Mock; onBroadcast: () => () => void } => ({
+  broadcast: vi.fn(),
+  onBroadcast: (): (() => void) => (): void => {}
+}))
 
 import { kleronMcpInteractionBroker } from '../KleronMcpInteractionBroker'
 import { kleronMcpService as svc } from '../KleronMcpService'
@@ -33,9 +28,7 @@ const REQUEST = {
   message: 'Agent wants to create a card: "Feed drops approvals"'
 }
 
-async function contextFor(
-  conversationId: string
-): Promise<{ ctx: KleronToolContext; emit: Mock }> {
+async function contextFor(conversationId: string): Promise<{ ctx: KleronToolContext; emit: Mock }> {
   const ep = await svc.issueSession({
     conversationId,
     brand: 'claude',

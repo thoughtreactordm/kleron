@@ -1,6 +1,4 @@
-import { beforeEach, describe, expect, it, vi,
-  type Mock
-} from 'vitest'
+import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { nextTick } from 'vue'
 import { setupHarness } from './_harness'
 import { useCodeStore, PRIMARY_EDITOR_INSTANCE_ID } from '../code'

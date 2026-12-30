@@ -1,9 +1,7 @@
 // @vitest-environment node
 // Host / Origin refusal, the token-free bearer route, and the 0600 Claude config file with its
 // startup sweep.
-import { afterAll, afterEach, describe, expect, it, vi,
-  type Mock
-} from 'vitest'
+import { afterAll, afterEach, describe, expect, it, vi, type Mock } from 'vitest'
 import {
   existsSync,
   mkdirSync,
@@ -25,13 +23,10 @@ vi.mock('electron', (): { app: { getPath: () => string; getVersion: () => string
     getVersion: (): string => '0.0.0-test'
   }
 }))
-vi.mock(
-  '../windowBroadcast',
-  (): { broadcast: Mock; onBroadcast: () => () => void } => ({
-    broadcast: vi.fn(),
-    onBroadcast: (): (() => void) => (): void => {}
-  })
-)
+vi.mock('../windowBroadcast', (): { broadcast: Mock; onBroadcast: () => () => void } => ({
+  broadcast: vi.fn(),
+  onBroadcast: (): (() => void) => (): void => {}
+}))
 
 import { closeAllChatDatabases } from '../ChatDatabase'
 import { KleronMcpService, refuseRequest } from '../KleronMcpService'
