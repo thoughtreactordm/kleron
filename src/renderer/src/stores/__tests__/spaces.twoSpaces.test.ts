@@ -335,14 +335,14 @@ describe('two live spaces side by side', () => {
     await useSquadStatusStore().refresh()
     expect(strip.attentionCount.value).toBe(0)
 
-    // A question needs its thread: listed, with no inline answers.
+    // A question is answerable inline with structured question payload.
     chat.ingestPermissionRequest(streamTerminal('conv-p'), {
       requestId: 'ask-p',
       toolName: 'AskUserQuestion',
       toolInput: { questions: [{ question: 'Which branch?', options: [] }] }
     })
     expect(hubList.value.map((i) => [i.kind, i.label, i.actions])).toEqual([
-      ['ask_user', 'Which branch?', []]
+      ['ask_user', 'Which branch?', ['answer']]
     ])
   })
 

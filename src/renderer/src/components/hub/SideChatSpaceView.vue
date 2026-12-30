@@ -73,6 +73,7 @@
           <ChatPermissionPrompt
             :requests="permissions"
             :conversation-id="activeConvId"
+            :background="true"
             @resume="onPermissionResume"
             @lost="onPermissionLost"
           />
