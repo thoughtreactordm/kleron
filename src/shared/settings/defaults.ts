@@ -149,6 +149,9 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'hub.stripOpen': false,
   'hub.warmSpaces': 3,
 
+  'missions.defaultAutoResume': true,
+  'missions.maxAutoTurns': 10,
+
   'layout.activePreset': 'Orchestration',
   'layout.defaultMode': 'chat' as const,
   'layout.customLayouts': {} as Record<string, object>,

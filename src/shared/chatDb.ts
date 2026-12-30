@@ -52,6 +52,10 @@ export type ConversationOrigin =
       kind: 'hub'
       /** The Hub chat that dispatched it. */
       conversationId: string
+      /** The Mission that dispatched this child chat, when started for a Mission milestone. */
+      missionId?: string
+      /** The Mission milestone this child chat executes. */
+      milestoneId?: string
     }
   | { kind: 'squad-job'; familiar: string; jobId: string }
   | { kind: 'squad'; familiar: string }

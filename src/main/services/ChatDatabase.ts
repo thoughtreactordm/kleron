@@ -333,7 +333,12 @@ function parseOrigin(raw: string | null): ConversationOrigin | null {
   try {
     const parsed = JSON.parse(raw) as Record<string, unknown>
     if (parsed.kind === 'hub' && typeof parsed.conversationId === 'string') {
-      return { kind: 'hub', conversationId: parsed.conversationId }
+      return {
+        kind: 'hub',
+        conversationId: parsed.conversationId,
+        ...(typeof parsed.missionId === 'string' ? { missionId: parsed.missionId } : {}),
+        ...(typeof parsed.milestoneId === 'string' ? { milestoneId: parsed.milestoneId } : {})
+      }
     }
     if (
       parsed.kind === 'squad-job' &&

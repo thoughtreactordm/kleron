@@ -1214,6 +1214,33 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
 
   {
+    key: 'missions.defaultAutoResume',
+    label: 'Auto-Resume Missions by Default',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'Queue the next Hub Mission turn automatically when all running child tasks finish.',
+    group: 'chat',
+    agentAccess: 'write-gated',
+    tier: 'ungated' // mission orchestration default across all experience modes
+  },
+  {
+    key: 'missions.maxAutoTurns',
+    label: 'Max Automatic Mission Turns',
+    valueType: 'number',
+    default: 10,
+    description:
+      'Maximum consecutive automatic turns a Mission takes before pausing auto-resume and waiting for you.',
+    group: 'chat',
+    agentAccess: 'write-gated',
+    min: 1,
+    max: 50,
+    step: 1,
+    unit: 'turns',
+    tier: 'ungated' // safety cap for mission auto-resume across all experience modes
+  },
+
+  {
     key: 'layout.activePreset',
     label: 'Layout Preset',
     valueType: 'string',

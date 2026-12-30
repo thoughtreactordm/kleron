@@ -44,20 +44,28 @@ async function branchExists(cwd: string, branch: string): Promise<boolean> {
   return out.trim() !== ''
 }
 
+export interface PrepareJobWorktreeOptions {
+  /** Install squad pre-push & hard-line hooks. Defaults to true for Familiar jobs. */
+  squadHooks?: boolean
+}
+
 /**
  * Cut a worktree for `branch` from `base` (a local branch, else the repo's HEAD), or re-open the
- * `existing` path a parked job left (re-adding it when only the branch survived). Squad hooks are
- * (re)installed first; a worktree they can't go in is an error.
+ * `existing` path a parked job left (re-adding it when only the branch survived). When `squadHooks`
+ * is enabled (the default), squad hooks are (re)installed first; a worktree they can't go in is
+ * an error.
  */
 export async function prepareJobWorktree(
   repo: string,
   branch: string,
   existing?: string,
-  base?: string
+  base?: string,
+  options?: PrepareJobWorktreeOptions
 ): Promise<PreparedWorktree> {
-  const familiar = familiarOfBranch(branch)
+  const installHooks = options?.squadHooks ?? true
+  const familiar = installHooks ? familiarOfBranch(branch) : null
   const prepared = await cutOrReuse(repo, branch, existing, base)
-  await installSquadHooks(prepared.path, familiar)
+  if (familiar) await installSquadHooks(prepared.path, familiar)
   return prepared
 }
 

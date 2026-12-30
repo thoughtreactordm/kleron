@@ -85,6 +85,7 @@ import { registerWindowHandlers } from './ipc/windowHandlers'
 import { registerProjectHandlers } from './ipc/projectHandlers'
 import { restoreLiveSpacesInMain } from './ipc/spaceLifecycle'
 import { registerHubDispatchHandlers } from './ipc/hubDispatchHandlers'
+import { registerMissionHandlers } from './ipc/missionHandlers'
 import { registerFilesystemHandlers } from './ipc/filesystemHandlers'
 import { registerSearchHandlers } from './ipc/searchHandlers'
 import { registerTerminalHandlers } from './ipc/terminalHandlers'
@@ -343,6 +344,7 @@ app.whenReady().then(() => {
   registerProjectHandlers(fileWatcherService)
 
   registerHubDispatchHandlers()
+  registerMissionHandlers()
   registerTerminalHandlers()
   registerFilesystemHandlers(fileOps)
   registerSearchHandlers()

@@ -506,6 +506,32 @@
         </UFormField>
       </div>
     </div>
+
+    <div
+      v-show="anyVis('missions.defaultAutoResume', 'missions.maxAutoTurns')"
+      class="mt-8"
+    >
+      <p class="type-section-label text-muted mb-4">Missions</p>
+      <div class="space-y-6">
+        <UFormField
+          v-show="vis('missions.defaultAutoResume')"
+          :label="label('missions.defaultAutoResume')"
+          :description="desc('missions.defaultAutoResume')"
+        >
+          <USwitch v-model="missionsDefaultAutoResume" />
+        </UFormField>
+        <UFormField
+          v-show="vis('missions.maxAutoTurns')"
+          :label="label('missions.maxAutoTurns')"
+          :description="desc('missions.maxAutoTurns')"
+        >
+          <SettingControl
+            v-model="missionsMaxAutoTurns"
+            setting-key="missions.maxAutoTurns"
+          />
+        </UFormField>
+      </div>
+    </div>
   </SettingsSection>
 </template>
 
@@ -694,4 +720,6 @@ const rolodexMarkRows = SETTINGS_METADATA.filter((m) =>
 const ROLODEX_MARK_KEYS = rolodexMarkRows.map((row) => row.key)
 
 const autoDismissOnSend = settingModel('contextCards.autoDismissOnSend')
+const missionsDefaultAutoResume = settingModel('missions.defaultAutoResume')
+const missionsMaxAutoTurns = settingModel('missions.maxAutoTurns')
 </script>
