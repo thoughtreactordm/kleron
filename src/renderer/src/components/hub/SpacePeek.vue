@@ -50,22 +50,36 @@
 
     <!-- What waits on you (pending approvals and questions), then, for a live
          space, its running chats with their current step, its dev servers and
-         its board. -->
+         its board. Clicking a waiting or running row pops floating SideChat
+         without leaving the current space. -->
     <ul
       v-if="space.attention.length"
       class="flex flex-col gap-1"
+      aria-label="Waiting items"
     >
       <li
         v-for="(item, i) in space.attention"
-        :key="i"
-        class="flex items-start gap-2 rounded-md border border-warning/30 bg-warning/5 px-2 py-1.5"
+        :key="item.conversationId ?? i"
       >
-        <UIcon
-          :name="attentionIcon(item.kind)"
-          class="mt-0.5 size-3.5 shrink-0 text-warning"
-        />
-        <span class="type-supporting min-w-0 flex-1">{{ item.label }}</span>
-        <span class="type-micro shrink-0 text-dimmed">{{ ago(item.createdAt) }}</span>
+        <UButton
+          color="neutral"
+          variant="ghost"
+          size="xs"
+          block
+          class="h-auto cursor-pointer items-start justify-start gap-2 rounded-md border border-warning/30 bg-warning/5 px-2 py-1.5 text-start font-normal hover:bg-warning/10"
+          :aria-label="`Inspect ${item.label} in ${space.name}`"
+          :data-peek-attention="item.conversationId ?? String(i)"
+          @click="openSideChat(item.conversationId ?? null)"
+        >
+          <UIcon
+            :name="attentionIcon(item.kind)"
+            class="mt-0.5 size-3.5 shrink-0 text-warning"
+          />
+          <span class="type-supporting min-w-0 flex-1 whitespace-normal text-default">
+            {{ item.label }}
+          </span>
+          <span class="type-micro shrink-0 text-dimmed">{{ ago(item.createdAt) }}</span>
+        </UButton>
       </li>
     </ul>
 
@@ -76,15 +90,27 @@
     >
       <li
         v-for="(agent, i) in space.agents"
-        :key="i"
-        class="flex items-center gap-2"
+        :key="agent.conversationId ?? i"
       >
-        <UIcon
-          name="i-tabler-loader-2"
-          class="size-3.5 shrink-0 animate-spin text-success motion-reduce:animate-none"
-        />
-        <span class="type-supporting min-w-0 flex-1 truncate">{{ agent.name }}</span>
-        <span class="type-micro max-w-1/2 shrink-0 truncate text-muted">{{ agent.step }}</span>
+        <UButton
+          color="neutral"
+          variant="ghost"
+          size="xs"
+          block
+          class="h-auto cursor-pointer justify-start gap-2 rounded-md px-2 py-1.5 text-start font-normal"
+          :aria-label="`Open ${agent.name} in side chat`"
+          :data-peek-agent="agent.conversationId ?? String(i)"
+          @click="openSideChat(agent.conversationId ?? null)"
+        >
+          <UIcon
+            name="i-tabler-loader-2"
+            class="size-3.5 shrink-0 animate-spin text-success motion-reduce:animate-none"
+          />
+          <span class="type-supporting min-w-0 flex-1 truncate text-default">
+            {{ agent.name }}
+          </span>
+          <span class="type-micro max-w-1/2 shrink-0 truncate text-muted">{{ agent.step }}</span>
+        </UButton>
       </li>
     </ul>
 
@@ -169,6 +195,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useHubSideChat } from '@renderer/composables/useHubSideChat'
 import {
   spaceStatus,
   svgMask,
@@ -184,7 +211,14 @@ const props = defineProps<{
   /** The footer's hint in place of the strip's "Click the tile to …". */
   hint?: string
 }>()
-const emit = defineEmits<{ open: []; 'toggle-pin': []; suspend: []; close: [] }>()
+const emit = defineEmits<{ open: []; 'toggle-pin': []; suspend: []; close: []; dismiss: [] }>()
+
+const sideChat = useHubSideChat()
+
+function openSideChat(conversationId: string | null): void {
+  sideChat.openSpace(props.space.id, conversationId)
+  emit('dismiss')
+}
 
 const isHere = computed(() => props.here ?? props.current)
 

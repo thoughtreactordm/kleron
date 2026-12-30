@@ -146,6 +146,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'hub.rightColumnExpanded': true,
   'hub.stripOpen': false,
   'hub.warmSpaces': 3,
+  'hub.showUsageInStrip': true,
 
   'missions.defaultAutoResume': true,
   'missions.maxAutoTurns': 10,

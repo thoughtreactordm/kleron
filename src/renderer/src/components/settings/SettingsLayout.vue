@@ -89,10 +89,17 @@
       </div>
 
       <div
-        v-show="anyVis(...HUB_FLAG_KEYS, 'hub.warmSpaces')"
+        v-show="anyVis(...HUB_FLAG_KEYS, 'hub.warmSpaces', 'hub.showUsageInStrip')"
         class="space-y-4"
       >
         <p class="type-section-label text-muted">Hub</p>
+        <UFormField
+          v-show="vis('hub.showUsageInStrip')"
+          :label="label('hub.showUsageInStrip')"
+          :description="desc('hub.showUsageInStrip')"
+        >
+          <USwitch v-model="hubShowUsageInStrip" />
+        </UFormField>
         <UFormField
           v-show="vis('hub.warmSpaces')"
           :label="label('hub.warmSpaces')"
@@ -181,6 +188,7 @@ const LAYOUT_MODE_ITEMS = [
 const layoutActivePreset = settingModel('layout.activePreset')
 const layoutAllowEditorMode = settingModel('layout.allowEditorMode')
 const layoutEdgeAutoHide = settingModel('layout.edgeAutoHide')
+const hubShowUsageInStrip = settingModel('hub.showUsageInStrip')
 const workspaceChatToEditKeepChat = settingModel('workspace.chatToEditKeepChat')
 const workspaceEditToChatFocusLatest = settingModel('workspace.editToChatFocusLatest')
 
