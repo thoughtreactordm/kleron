@@ -253,6 +253,8 @@ export interface SettingsSchema {
   'theme.customCss': string
   'appearance.terminalAnsiPalette': string
   'appearance.uiScale': number
+  /** Reduce non-essential UI animations and transitions regardless of the OS motion preference */
+  'appearance.reduceMotion': boolean
   /** Polish: soft surface shadows, grounded press settle, and recessed fields */
   'appearance.polish.depth': boolean
   /** Polish: hue-matched lit top edges, subtle tonal control shading, and focus halo */

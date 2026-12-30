@@ -1028,6 +1028,10 @@ function onStartProject(): void {
   )
 }
 
+defineExpose({
+  startProject: onStartProject
+})
+
 const scrollContainerRef = ref<HTMLDivElement | null>(null)
 const scrollContentRef = ref<HTMLDivElement | null>(null)
 const messageListRef = ref<InstanceType<typeof ChatMessageList> | null>(null)

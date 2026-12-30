@@ -35,7 +35,7 @@
           variant="subtle"
           color="neutral"
           icon="i-tabler-bolt"
-          label="Re-run wizard"
+          label="Re-run setup"
           @click="rerunOnboarding"
         />
       </UFormField>
@@ -199,7 +199,7 @@ const onboarding = useOnboardingStore()
 const settingsNavigation = useSettingsNavigationStore()
 
 function rerunOnboarding(): void {
-  // Close settings so the wizard isn't stacked behind the slideover.
+  // Close settings so the Hub's inline setup surface isn't covered by the slideover.
   settingsNavigation.close()
   onboarding.open()
 }

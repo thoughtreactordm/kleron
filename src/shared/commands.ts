@@ -1653,7 +1653,7 @@ export function panelSpacingCommandId(spacing: PanelSpacing): string {
 const ONBOARDING_SEEDS: CommandSeed[] = [
   {
     id: 'onboarding:start',
-    label: 'Run Setup Wizard',
+    label: 'Run First-Run Setup',
     category: 'General',
     icon: 'i-tabler-bolt'
   },

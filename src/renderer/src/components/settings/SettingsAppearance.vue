@@ -229,6 +229,14 @@
                   :items="UI_SCALE_ITEMS"
                 />
               </UFormField>
+
+              <UFormField
+                v-show="vis('appearance.reduceMotion')"
+                :label="label('appearance.reduceMotion')"
+                :description="desc('appearance.reduceMotion')"
+              >
+                <USwitch v-model="reduceMotion" />
+              </UFormField>
             </div>
           </div>
         </div>
@@ -371,8 +379,14 @@ const showPolishSection = computed(
     vis('appearance.polish.glassCanvasOpacity')
 )
 const showDisplaySection = computed(
-  () => vis('appearance.panelSpacing') || vis('appearance.hubBackdrop') || vis('appearance.uiScale')
+  () =>
+    vis('appearance.panelSpacing') ||
+    vis('appearance.hubBackdrop') ||
+    vis('appearance.uiScale') ||
+    vis('appearance.reduceMotion')
 )
+
+const reduceMotion = settingModel('appearance.reduceMotion')
 
 const polishDepth = settingModel(POLISH_KEYS.depth)
 const polishSheen = settingModel(POLISH_KEYS.sheen)
