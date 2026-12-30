@@ -13,7 +13,9 @@ import type {
 const mockSettings = reactive<Record<string, unknown>>({
   'familiar.enabled': true,
   'familiar.squad.allowanceUsdPerWeek': 10,
-  'hub.showUsageInStrip': false
+  'hub.showUsageInStrip': false,
+  'chat.lastComposerSelection': { agentId: null, effort: null },
+  'chat.maxConversations': 100
 })
 const mockRoster = ref<SquadRosterEntry[]>([])
 const mockStatuses = ref<SquadFamiliarStatus[]>([])
@@ -183,6 +185,9 @@ describe('Familiars Left Strip consolidation (WS73-4)', () => {
 
     stubWindowApi({
       spacesList: vi.fn(async () => []),
+      chatListConversationSummaries: vi.fn(async () => []),
+      chatListGroups: vi.fn(async () => []),
+      missionList: vi.fn(async () => []),
       squadStatus: vi.fn(async () => mockStatuses.value),
       squadAsks: vi.fn(async () => []),
       squadListParked: vi.fn(async () => []),
