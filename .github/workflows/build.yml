@@ -1,22 +1,20 @@
-# Packaged builds for Windows and Linux, unsigned.
+# Packaged builds for Windows and Linux, unsigned. Another workflow can call this one.
 #
 # Each job runs the real `npm run build:<platform>` script rather than calling
 # electron-builder directly, so the Piper/whisper fetch and `smoke:lsp` (which
 # boots every packaged language server from a copy outside the repo) are part
 # of every build.
 #
-# macOS is left out for now because the repo is private and macOS runner
-# minutes bill at 10x. Build it locally with `npm run build:mac`. To bring it
-# back, add a `mac` input and a matrix entry
-# `{"platform":"mac","os":"macos-latest","artifacts":"dist/*/*.dmg"}`.
-# Keep it arm64-only, matching `mac.target` in electron-builder.yml, and do not
-# add `--universal`. Piper and whisper are fetched for one arch and bundled
+# macOS stays out of CI until its builds are signed. Build it locally with
+# `npm run build:mac`. Keep it arm64-only, matching `mac.target` in
+# electron-builder.yml, and do not add `--universal`. Piper and whisper are
+# fetched for one arch and bundled
 # through `extraResources`, which electron-builder does not merge per arch, so a
 # universal DMG would ship arm64 TTS/STT binaries inside the Intel slice.
 #
-# Windows minutes bill at 2x, so builds run on demand: dispatch the workflow,
-# or add the `build` label to a PR (useful for changes to packaging, native
-# deps, or the lockfile).
+# Builds run on demand: dispatch the workflow, or add the `build` label to a PR
+# (useful for changes to packaging, native deps, or the lockfile). A labelled PR
+# builds both.
 name: Build
 
 on:
@@ -30,6 +28,14 @@ on:
         description: Linux (x64 AppImage, deb, snap)
         type: boolean
         default: true
+  workflow_call:
+    inputs:
+      windows:
+        type: boolean
+        default: false
+      linux:
+        type: boolean
+        default: false
   pull_request:
     types: [labeled, synchronize, reopened]
 
@@ -41,11 +47,11 @@ permissions:
   contents: read
 
 jobs:
-  # Turns the dispatch toggles into the matrix, so unselected platforms never
-  # start a runner. Job-level `if` cannot see matrix values.
+  # Turns the inputs into the matrix, so unselected platforms never start a
+  # runner. Job-level `if` cannot see matrix values.
   plan:
     if: >-
-      github.event_name == 'workflow_dispatch' ||
+      github.event_name != 'pull_request' ||
       (contains(github.event.pull_request.labels.*.name, 'build') &&
        (github.event.action != 'labeled' || github.event.label.name == 'build'))
     runs-on: ubuntu-latest
@@ -54,16 +60,14 @@ jobs:
     steps:
       - id: plan
         env:
-          DISPATCH: ${{ github.event_name == 'workflow_dispatch' }}
-          WINDOWS: ${{ inputs.windows }}
-          LINUX: ${{ inputs.linux }}
+          WINDOWS: ${{ github.event_name == 'pull_request' || inputs.windows }}
+          LINUX: ${{ github.event_name == 'pull_request' || inputs.linux }}
         run: |
           entries=()
-          # A labelled PR builds everything.
-          if [ "$DISPATCH" != true ] || [ "$WINDOWS" = true ]; then
+          if [ "$WINDOWS" = true ]; then
             entries+=('{"platform":"win","os":"windows-latest","artifacts":"dist/*/*-setup.exe"}')
           fi
-          if [ "$DISPATCH" != true ] || [ "$LINUX" = true ]; then
+          if [ "$LINUX" = true ]; then
             entries+=('{"platform":"linux","os":"ubuntu-latest","artifacts":"dist/*/*.AppImage\ndist/*/*.deb\ndist/*/*.snap"}')
           fi
           if [ ${#entries[@]} -eq 0 ]; then
