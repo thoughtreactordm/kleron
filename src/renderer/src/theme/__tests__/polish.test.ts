@@ -464,31 +464,24 @@ describe('polish.css invariants', () => {
     expect(POLISH_CSS).toContain('.fx-card.fx-interactive')
   })
 
-  it('defines frosted .hub-reading-scrim and .hub-strip-scrim rules with glass, reduced-transparency, and forced-colors guards', () => {
+  it('defines feathered .hub-reading-scrim without a flush-left .hub-strip-scrim slab', () => {
+    expect(POLISH_CSS).not.toContain('.hub-strip-scrim')
     expect(POLISH_CSS).toMatch(
-      /\.hub-reading-scrim\s*\{\s*background-color:\s*color-mix\(in oklab,\s*var\(--ui-bg\) 76%,\s*transparent\);\s*backdrop-filter:\s*blur\(8px\);\s*\}/
+      /\.hub-reading-scrim\s*\{[\s\S]*?linear-gradient\([\s\S]*?color-mix\(in oklab,\s*var\(--ui-bg\) 68%,\s*transparent\)/
     )
     expect(POLISH_CSS).toMatch(
-      /html\[data-fx-glass='on'\]\s*\.hub-reading-scrim\s*\{\s*background-color:\s*color-mix\(in oklab,\s*var\(--ui-bg\) 80%,\s*transparent\);\s*backdrop-filter:\s*blur\(14px\) saturate\(1\.3\);\s*\}/
-    )
-    expect(POLISH_CSS).toMatch(
-      /html\[data-fx-glass='on'\]\[data-fx-glass-window='on'\]\s*\.hub-reading-scrim\s*\{\s*background-color:\s*color-mix\(in oklab,\s*var\(--ui-bg\) 84%,\s*transparent\);\s*backdrop-filter:\s*blur\(16px\) saturate\(1\.35\);\s*\}/
-    )
-    expect(POLISH_CSS).toMatch(
-      /html\[data-fx-glass='on'\]\[data-fx-glass-window='on'\]\s*\.hub-strip-scrim\s*\{\s*background-color:\s*color-mix\(in oklab,\s*var\(--ui-bg\) 72%,\s*transparent\);\s*backdrop-filter:\s*blur\(12px\) saturate\(1\.25\);\s*\}/
+      /html\[data-fx-glass='on'\]\[data-fx-glass-window='on'\]\s*\.hub-reading-scrim\s*\{[\s\S]*?linear-gradient\([\s\S]*?color-mix\(in oklab,\s*var\(--ui-bg\) 82%,\s*transparent\)/
     )
 
     const reducedTransparencyBlock = POLISH_CSS.match(
       /@media \(prefers-reduced-transparency: reduce\)\s*\{[\s\S]*?\n\}/
     )?.[0]
     expect(reducedTransparencyBlock).toContain('.hub-reading-scrim')
-    expect(reducedTransparencyBlock).toContain('.hub-strip-scrim')
-    expect(reducedTransparencyBlock).toContain('background-color: var(--ui-bg);')
+    expect(reducedTransparencyBlock).toContain('background: var(--ui-bg);')
 
     const forcedColorsBlock = POLISH_CSS.match(
       /@media \(forced-colors: active\)\s*\{[\s\S]*?\n\}/
     )?.[0]
     expect(forcedColorsBlock).toContain('.hub-reading-scrim')
-    expect(forcedColorsBlock).toContain('.hub-strip-scrim')
   })
 })

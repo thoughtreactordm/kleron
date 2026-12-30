@@ -1,23 +1,23 @@
 <template>
   <!-- The Hub's unified Left Strip at full width. Folded, App.vue swaps it for the icon rail in the
-       same slot. Scrolls Quick Actions, Missions, Hub Chats & Groups, Spaces, and Familiars in one
-       column with UsageStrip anchored in the footer. -->
+       same slot. Floats directly over HubBackdrop (no flush-left slab) with padded scroller edges
+       so fx-card rings, focus rings, and TabJoinSeam popovers align cleanly. -->
   <nav
     aria-label="Spaces"
-    class="hub-strip-scrim flex w-75 flex-col py-2.5 select-none"
+    class="flex w-75 flex-col gap-3 px-1 py-3 select-none"
     data-hub-spaces-column
   >
-    <div class="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-2.5">
+    <div class="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-2">
       <HubThreadsSection />
 
-      <!-- Spaces: calm 2-line flat rows for live spaces, compact rows for pinned and collapsible
-           inactive spaces. -->
+      <!-- Spaces: tactile fx-card rows for live spaces (matching Kleron's TabJoinSeam peek sheet),
+           compact rows for pinned and collapsible inactive spaces. -->
       <section
         aria-label="Spaces"
-        class="flex flex-col gap-1.5"
+        class="flex flex-col gap-2"
         data-hub-spaces-section
       >
-        <div class="flex items-center justify-between gap-2 px-2">
+        <div class="flex items-center justify-between gap-2 px-1">
           <p class="type-section-label text-muted">Spaces</p>
           <IconButton
             icon="i-tabler-folder-plus"
@@ -31,10 +31,12 @@
           />
         </div>
 
-        <!-- Live spaces: flat rows with contextual sub-line only when active/waiting/ready -->
+        <!-- Live spaces: tactile fx-cards with contextual sub-line only when active/waiting/ready.
+             The outer ring holds in resting and peeking states so the card's top edge and inset
+             Sheen rim stay pixel-aligned with the TabJoinSeam bridge and SpacePeekPopover. -->
         <div
           v-if="active.length"
-          class="flex flex-col gap-0.5"
+          class="flex flex-col gap-2"
           data-hub-live-spaces
         >
           <UContextMenu
@@ -58,33 +60,42 @@
                 @suspend="strip.suspend(row.entry.id)"
                 @close="strip.close(row.entry.id)"
               >
-                <template #default="{ triggerRef, tabClass, dismiss }">
+                <template #default="{ triggerRef, tabClass, open: peeking, dismiss }">
                   <!-- A div while renaming, since an input can't sit inside a button. -->
                   <UButton
                     :ref="triggerRef"
                     :as="renamingId === row.entry.id ? 'div' : 'button'"
                     color="neutral"
                     variant="ghost"
-                    class="w-full justify-start gap-2.5 rounded-lg px-2 py-1.5 text-start transition-colors hover:bg-elevated/60"
-                    :class="[isSideChatSpace(row.entry.id) && 'bg-elevated/80', tabClass]"
+                    class="fx-card w-full flex-col items-stretch gap-1 rounded-xl ring bg-default px-3 py-2.5 pe-14 text-start transition-[color,background-color,border-color,border-radius,box-shadow] hover:bg-[color-mix(in_oklab,var(--ui-bg-elevated)_35%,var(--ui-bg))]"
+                    :class="[
+                      peeking
+                        ? ''
+                        : isSideChatSpace(row.entry.id)
+                          ? 'ring-primary/50'
+                          : row.space.attention.length
+                            ? 'ring-warning/40'
+                            : 'ring-default hover:ring-accented',
+                      tabClass
+                    ]"
                     :aria-current="row.entry.id === liveId ? 'true' : undefined"
                     :data-live-space-card="row.entry.id"
                     @click="onLiveCardClick(row, dismiss)"
                     @dblclick="onLiveCardDblClick(row, dismiss)"
                   >
-                    <UChip
-                      size="xs"
-                      inset
-                      :show="Boolean(chipColor(row.space))"
-                      :color="chipColor(row.space)"
-                    >
-                      <SpaceMark
-                        :space="row.space"
-                        size="sm"
-                        class="text-xs text-toned"
-                      />
-                    </UChip>
-                    <div class="min-w-0 flex-1">
+                    <span class="flex items-center gap-2">
+                      <UChip
+                        size="xs"
+                        inset
+                        :show="Boolean(chipColor(row.space))"
+                        :color="chipColor(row.space)"
+                      >
+                        <SpaceMark
+                          :space="row.space"
+                          size="sm"
+                          class="text-xs text-toned"
+                        />
+                      </UChip>
                       <UInput
                         v-if="renamingId === row.entry.id"
                         v-model="renameDraft"
@@ -100,28 +111,34 @@
                       />
                       <span
                         v-else
-                        class="block truncate type-item-title text-highlighted"
+                        class="min-w-0 flex-1 truncate type-item-title text-highlighted"
                       >
                         {{ row.entry.name }}
                       </span>
-                      <span
-                        v-if="renamingId !== row.entry.id && subline(row.space)"
-                        class="block truncate text-xs"
-                        :class="subline(row.space)!.textClass"
-                        :data-space-subline="row.entry.id"
-                        :data-space-subline-tone="subline(row.space)!.tone"
-                      >
-                        {{ subline(row.space)!.text }}
-                      </span>
-                    </div>
+                      <UIcon
+                        v-if="row.entry.pinned && renamingId !== row.entry.id"
+                        name="i-tabler-pin"
+                        class="size-3 shrink-0 text-muted"
+                        aria-label="Pinned"
+                      />
+                    </span>
+                    <span
+                      v-if="renamingId !== row.entry.id && subline(row.space)"
+                      class="block truncate text-xs"
+                      :class="subline(row.space)!.textClass"
+                      :data-space-subline="row.entry.id"
+                      :data-space-subline-tone="subline(row.space)!.tone"
+                    >
+                      {{ subline(row.space)!.text }}
+                    </span>
                   </UButton>
                 </template>
               </SpacePeekPopover>
 
-              <!-- Hover-revealed compact trailing actions (never permanently reserves width) -->
+              <!-- Transparent inset trailing actions inside the card (never overlaps TabJoinSeam) -->
               <div
                 v-if="renamingId !== row.entry.id"
-                class="pointer-events-none absolute inset-y-0 end-1 flex items-center gap-0.5 rounded-md bg-elevated/90 px-0.5 opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 has-[[data-state=open]]:pointer-events-auto has-[[data-state=open]]:opacity-100"
+                class="pointer-events-none absolute top-1/2 end-1.5 flex -translate-y-1/2 items-center gap-0.5 opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 has-[[data-state=open]]:pointer-events-auto has-[[data-state=open]]:opacity-100"
               >
                 <UTooltip :text="`Enter ${row.entry.name}`">
                   <UButton
@@ -280,7 +297,7 @@
 
     <div
       v-if="showUsageInStrip"
-      class="mt-2 shrink-0 border-t border-default/70 px-2.5 pt-2.5"
+      class="fx-divider-h mx-2 mt-1 shrink-0 border-t border-default/70 pt-2.5"
     >
       <UsageStrip />
     </div>

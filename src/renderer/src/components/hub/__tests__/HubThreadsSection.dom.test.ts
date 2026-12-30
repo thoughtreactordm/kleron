@@ -536,7 +536,7 @@ describe('HubSpacesColumn flattened layout (WS73-2)', () => {
     document.body.innerHTML = ''
   })
 
-  it('applies hub-strip-scrim, flattens live space rows without metadata noise, and collapses inactive spaces', async () => {
+  it('keeps the column borderless over HubBackdrop with tactile fx-card live spaces and collapses inactive spaces', async () => {
     const sideChat = useHubSideChat()
     ;({ wrapper } = mountInApp(HubSpacesColumn, {
       global: {
@@ -549,7 +549,7 @@ describe('HubSpacesColumn flattened layout (WS73-2)', () => {
     await settle()
 
     const nav = wrapper.find('[data-hub-spaces-column]')
-    expect(nav.classes()).toContain('hub-strip-scrim')
+    expect(nav.classes()).not.toContain('hub-strip-scrim')
 
     // Threads section + Familiars section both sit inside the unified scrollable area
     expect(wrapper.find('[data-hub-threads-section]').exists()).toBe(true)
@@ -559,6 +559,7 @@ describe('HubSpacesColumn flattened layout (WS73-2)', () => {
     const oscineRow = wrapper.find('[data-live-space-card="space-b"]')
     expect(kleronRow.exists()).toBe(true)
     expect(oscineRow.exists()).toBe(true)
+    expect(kleronRow.classes()).toContain('fx-card')
 
     // Contextual subline only when waiting/running/ready; no "Local", "LAST", "Idle", or branch noise
     expect(kleronRow.find('[data-space-subline="space-a"]').text()).toBe('Allow vitest run')

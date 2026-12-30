@@ -26,9 +26,7 @@
       ref="scrollAreaRef"
       class="min-h-0 flex-1 overflow-y-auto"
     >
-      <article
-        class="hub-reading-scrim mx-auto flex w-full max-w-3xl flex-col gap-6 px-6 py-8 text-base leading-7"
-      >
+      <article class="mx-auto flex w-full max-w-3xl flex-col gap-6 px-6 py-8 text-base leading-7">
         <!-- Optional opening user prompt when launched from a Hub chat prompt -->
         <div
           v-if="initialPromptText"

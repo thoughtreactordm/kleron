@@ -342,7 +342,7 @@ describe('HubSideChat & Calm Pulse (WS73-1)', () => {
     expect(sideChat.target.value).toEqual({ kind: 'queue', currentKey: null, skippedKeys: [] })
   })
 
-  it('slots the composer between the frosted Calm Pulse heading and starter chips', async () => {
+  it('slots the composer between the borderless Calm Pulse heading and starter chips', async () => {
     const mounted = mountInApp(HubChatWelcome, {
       slots: {
         composer: () => h('div', { 'data-slotted-composer': '' }, 'Composer here')
@@ -353,15 +353,15 @@ describe('HubSideChat & Calm Pulse (WS73-1)', () => {
 
     const hero = wrapper.find('[data-calm-pulse-hero]')
     expect(hero.exists()).toBe(true)
-    expect(hero.find('.hub-reading-scrim').exists()).toBe(true)
+    expect(hero.find('.hub-reading-scrim').exists()).toBe(false)
 
     const composerSlot = hero.find('[data-calm-pulse-composer]')
     expect(composerSlot.exists()).toBe(true)
     expect(composerSlot.find('[data-slotted-composer]').exists()).toBe(true)
 
-    // Verify DOM order: heading scrim -> composer slot -> starter chips.
+    // Verify DOM order: bare heading -> composer slot -> starter chips.
     const children = Array.from(hero.element.children)
-    expect(children[0].classList.contains('hub-reading-scrim')).toBe(true)
+    expect(children[0].hasAttribute('data-calm-pulse-quiet')).toBe(true)
     expect(children[1].hasAttribute('data-calm-pulse-composer')).toBe(true)
     expect(children[2].querySelector('[data-starter-mission]')).not.toBeNull()
   })

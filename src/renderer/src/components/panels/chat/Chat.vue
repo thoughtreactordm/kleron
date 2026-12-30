@@ -87,6 +87,7 @@
         <div class="relative w-full">
           <ContextCardStrip
             :conversation-id="effectiveConvId"
+            :hide-empty-hint="inline"
             @action="onContextCardAction"
           />
           <ChatUsageHUD :conversation-id="effectiveConvId" />
@@ -659,12 +660,12 @@
 
               <div
                 v-else
-                :class="embedded && !popover ? 'px-4 py-4' : ''"
+                :class="embedded && !popover ? 'min-h-full' : ''"
               >
                 <div
                   :class="
                     embedded && !popover
-                      ? 'hub-reading-scrim mx-auto w-full max-w-3xl rounded-2xl px-6 py-4'
+                      ? 'hub-reading-scrim mx-auto min-h-full w-full max-w-3xl px-8 py-4'
                       : ''
                   "
                   :data-hub-reading-column="embedded && !popover ? '' : undefined"
@@ -1233,10 +1234,7 @@ const showHubWelcome = computed(
 const composerPromptUi = computed(() => {
   if (!embedded) return undefined
   return {
-    root: [
-      'bg-default border rounded-2xl ring-0 shadow-sm',
-      isMissionDraftActive.value ? 'border-primary/45' : 'border-accented'
-    ].join(' ')
+    root: isMissionDraftActive.value ? 'bg-default ring-primary/45' : 'bg-default'
   }
 })
 

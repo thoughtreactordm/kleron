@@ -1314,24 +1314,35 @@ html[data-fx-glass='on'][data-fx-glass-window='on']
   background-color: transparent;
 }
 
-/* Dedicated frosted Hub reading-column and Left Strip scrims: keep prose, muted timestamps, and
-   strip labels legible over HubBackdrop and transparent glass windows while letting the backdrop
-   breathe around the edges. Placed after the `.bg-canvas` clearing so they stay immune to it. */
+/* Soft, borderless, horizontally feathered scrim for active Hub reading columns: keeps prose and
+   muted timestamps legible over HubBackdrop and transparent glass windows with zero hard box
+   edges. Placed after the `.bg-canvas` clearing so it stays immune to it. */
 .hub-reading-scrim {
-  background-color: color-mix(in oklab, var(--ui-bg) 76%, transparent);
-  backdrop-filter: blur(8px);
+  background: linear-gradient(
+    to right,
+    transparent,
+    color-mix(in oklab, var(--ui-bg) 68%, transparent) 10%,
+    color-mix(in oklab, var(--ui-bg) 68%, transparent) 90%,
+    transparent
+  );
 }
 html[data-fx-glass='on'] .hub-reading-scrim {
-  background-color: color-mix(in oklab, var(--ui-bg) 80%, transparent);
-  backdrop-filter: blur(14px) saturate(1.3);
+  background: linear-gradient(
+    to right,
+    transparent,
+    color-mix(in oklab, var(--ui-bg) 74%, transparent) 10%,
+    color-mix(in oklab, var(--ui-bg) 74%, transparent) 90%,
+    transparent
+  );
 }
 html[data-fx-glass='on'][data-fx-glass-window='on'] .hub-reading-scrim {
-  background-color: color-mix(in oklab, var(--ui-bg) 84%, transparent);
-  backdrop-filter: blur(16px) saturate(1.35);
-}
-html[data-fx-glass='on'][data-fx-glass-window='on'] .hub-strip-scrim {
-  background-color: color-mix(in oklab, var(--ui-bg) 72%, transparent);
-  backdrop-filter: blur(12px) saturate(1.25);
+  background: linear-gradient(
+    to right,
+    transparent,
+    color-mix(in oklab, var(--ui-bg) 82%, transparent) 10%,
+    color-mix(in oklab, var(--ui-bg) 82%, transparent) 90%,
+    transparent
+  );
 }
 
 /*
@@ -1601,12 +1612,7 @@ html.dark[data-fx-sheen='on'][data-fx-glass='on']
   .hub-reading-scrim,
   html[data-fx-glass='on'] .hub-reading-scrim,
   html[data-fx-glass='on'][data-fx-glass-window='on'] .hub-reading-scrim {
-    background-color: var(--ui-bg);
-    backdrop-filter: none;
-  }
-  html[data-fx-glass='on'][data-fx-glass-window='on'] .hub-strip-scrim {
-    background-color: var(--ui-bg);
-    backdrop-filter: none;
+    background: var(--ui-bg);
   }
 }
 
@@ -1666,10 +1672,8 @@ html.dark[data-fx-sheen='on'][data-fx-glass='on']
   }
   .hub-reading-scrim,
   html[data-fx-glass='on'] .hub-reading-scrim,
-  html[data-fx-glass='on'][data-fx-glass-window='on'] .hub-reading-scrim,
-  html[data-fx-glass='on'][data-fx-glass-window='on'] .hub-strip-scrim {
-    background-color: Canvas;
-    backdrop-filter: none;
+  html[data-fx-glass='on'][data-fx-glass-window='on'] .hub-reading-scrim {
+    background: Canvas;
   }
   .dockview-theme-kleron .dv-tab.dv-active-tab > .dv-vue-part > div::before {
     display: none;

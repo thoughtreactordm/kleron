@@ -380,8 +380,8 @@ describe('Chat', () => {
     const inlineComposer = hero.find('[data-calm-pulse-composer] form[data-slot="root"]')
     expect(inlineComposer.exists()).toBe(true)
     expect(inlineComposer.classes()).toContain('bg-default')
-    expect(inlineComposer.classes()).toContain('rounded-2xl')
-    expect(inlineComposer.classes()).toContain('border-accented')
+    expect(inlineComposer.classes()).not.toContain('border-accented')
+    expect(hero.text()).not.toContain('Drop items or files here to add context')
     expect(hero.find('textarea').attributes('placeholder')).toBe(
       'Ask across spaces, start a project, or message a Familiar…'
     )
