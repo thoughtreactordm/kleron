@@ -243,7 +243,7 @@ function milestoneStatusMeta(status: MilestoneStatus): { icon: string; tone: str
     case 'running':
       return { icon: 'i-tabler-loader-2', tone: 'animate-spin text-primary' }
     case 'failed':
-      return { icon: 'i-tabler-x-circle', tone: 'text-error' }
+      return { icon: 'i-tabler-circle-x', tone: 'text-error' }
     case 'interrupted':
       return { icon: 'i-tabler-alert-triangle', tone: 'text-warning' }
     case 'queued':
