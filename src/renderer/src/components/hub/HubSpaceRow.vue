@@ -8,7 +8,7 @@
     color="neutral"
     variant="ghost"
     size="sm"
-    class="w-full gap-2 pe-8 font-normal text-toned"
+    class="w-full justify-start gap-2.5 rounded-lg px-2 py-1.5 pe-8 font-normal text-toned hover:bg-elevated/60 hover:text-default"
     @click="!renaming && emit('open')"
   >
     <SpaceMark

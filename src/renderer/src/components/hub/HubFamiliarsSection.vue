@@ -14,14 +14,14 @@
     />
 
     <template v-if="enabled">
-      <div class="flex items-center justify-between gap-2">
+      <div class="flex items-center justify-between gap-2 px-2">
         <p class="type-section-label text-muted">Familiars</p>
         <FamiliarsOpsPopover />
       </div>
 
       <ul
         v-if="onFamiliars.length"
-        class="-mx-1 flex flex-col gap-0.5"
+        class="flex flex-col gap-0.5"
         aria-label="Active Familiars"
       >
         <HubFamiliarRow
@@ -33,7 +33,7 @@
 
       <p
         v-else
-        class="type-supporting text-muted"
+        class="px-2 type-supporting text-muted"
       >
         No Familiars switched on.
       </p>
@@ -41,7 +41,7 @@
 
     <div
       v-else
-      class="flex flex-col items-start gap-2 pt-0.5"
+      class="flex flex-col items-start gap-2 px-2 pt-0.5"
       data-familiars-activate-cta
     >
       <p class="type-section-label text-muted">Familiars</p>

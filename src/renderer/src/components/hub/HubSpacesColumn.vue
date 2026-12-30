@@ -1,340 +1,302 @@
 <template>
-  <!-- The Hub's Spaces column at full width. Folded, App.vue swaps it for the Spaces strip in the
-       same slot. Every row is a registry entry, keyed by space id. -->
+  <!-- The Hub's unified Left Strip at full width. Folded, App.vue swaps it for the icon rail in the
+       same slot. Scrolls Quick Actions, Missions, Hub Chats & Groups, Spaces, and Familiars in one
+       column with UsageStrip anchored in the footer. -->
   <nav
     aria-label="Spaces"
-    class="flex w-75 flex-col gap-4 px-1 py-3"
+    class="hub-strip-scrim flex w-75 flex-col py-2.5 select-none"
+    data-hub-spaces-column
   >
-    <header class="flex items-center gap-2 px-2">
-      <h2 class="flex-1 type-panel-title text-highlighted">Spaces</h2>
-      <UFieldGroup size="xs">
-        <UButton
-          label="New"
-          icon="i-tabler-plus"
-          color="neutral"
-          variant="subtle"
-          @click="openNewProject"
-        />
-        <UDropdownMenu
-          :items="newItems"
-          :content="{ align: 'end' }"
-          size="sm"
-        >
-          <UButton
-            icon="i-tabler-chevron-down"
-            aria-label="More ways to add a space"
-            color="neutral"
-            variant="subtle"
-          />
-        </UDropdownMenu>
-      </UFieldGroup>
-    </header>
+    <div class="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-2.5">
+      <HubThreadsSection />
 
-    <!-- Padded inside the scroller, which clips sideways too, so a card's
-         ring and the focus rings aren't cut off at its edges. -->
-    <div class="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-2">
-      <!-- Hovering or focusing a card hangs its peek off it as a tab and sheet, the sheet a gap
-           clear of the card (the column has no edge of its own), and a click goes to it. -->
+      <!-- Spaces: calm 2-line flat rows for live spaces, compact rows for pinned and collapsible
+           inactive spaces. -->
       <section
-        v-if="active.length"
-        class="flex flex-col gap-2"
+        aria-label="Spaces"
+        class="flex flex-col gap-1.5"
+        data-hub-spaces-section
       >
-        <p class="type-section-label text-muted">Active</p>
-        <UContextMenu
-          v-for="row in active"
-          :key="row.entry.id"
-          :items="menuItems(row)"
-          :content="{ onCloseAutoFocus: keepEditFocus }"
-          @update:open="onCardMenu(row.entry.id, $event)"
+        <div class="flex items-center justify-between gap-2 px-2">
+          <p class="type-section-label text-muted">Spaces</p>
+          <IconButton
+            icon="i-tabler-folder-plus"
+            label="Open existing folder…"
+            color="neutral"
+            variant="ghost"
+            size="xs"
+            square
+            data-hub-open-folder
+            @click="openFolder"
+          />
+        </div>
+
+        <!-- Live spaces: flat rows with contextual sub-line only when active/waiting/ready -->
+        <div
+          v-if="active.length"
+          class="flex flex-col gap-0.5"
+          data-hub-live-spaces
         >
-          <div class="group relative">
-            <SpacePeekPopover
-              :space="row.space"
-              :current="row.entry.id === liveId"
-              :here="false"
-              hint="Click to open side chat · double-click to enter"
-              :disabled="
-                renamingId === row.entry.id || menuId === row.entry.id || !strip.atHub.value
-              "
-              @open="open(row)"
-              @toggle-pin="strip.togglePin(row.entry.id)"
-              @suspend="strip.suspend(row.entry.id)"
-              @close="strip.close(row.entry.id)"
-            >
-              <template #default="{ triggerRef, tabClass, open: peeking, dismiss }">
-                <!-- A div while renaming, since an input can't sit inside a button. The outer ring
-                     holds in resting and peeking states so the card's top edge and inset Sheen rim
-                     stay pixel-aligned with the tab bridge and popover sheet. Hover uses an opaque
-                     color-mix so the Hub backdrop never bleeds through before the peek joins. -->
-                <UButton
-                  :ref="triggerRef"
-                  :as="renamingId === row.entry.id ? 'div' : 'button'"
-                  color="neutral"
-                  variant="ghost"
-                  class="fx-card w-full flex-col items-stretch gap-1 rounded-xl ring bg-default px-3 py-2.5 pe-14 text-start transition-[color,background-color,border-color,border-radius,box-shadow] hover:bg-[color-mix(in_oklab,var(--ui-bg-elevated)_35%,var(--ui-bg))]"
-                  :class="[
-                    peeking
-                      ? ''
-                      : isSideChatSpace(row.entry.id)
-                        ? 'ring-primary/50'
-                        : row.space.attention.length
-                          ? 'ring-warning/40'
-                          : 'ring-default hover:ring-accented',
-                    tabClass
-                  ]"
-                  :aria-current="row.entry.id === liveId ? 'true' : undefined"
-                  :data-live-space-card="row.entry.id"
-                  @click="onLiveCardClick(row, dismiss)"
-                  @dblclick="onLiveCardDblClick(row, dismiss)"
-                >
-                  <span class="flex items-center gap-2">
-                    <SpaceMark
-                      :space="row.space"
-                      size="sm"
-                      class="text-xs text-toned"
-                    />
-                    <UInput
-                      v-if="renamingId === row.entry.id"
-                      v-model="renameDraft"
+          <UContextMenu
+            v-for="row in active"
+            :key="row.entry.id"
+            :items="menuItems(row)"
+            :content="{ onCloseAutoFocus: keepEditFocus }"
+            @update:open="onCardMenu(row.entry.id, $event)"
+          >
+            <div class="group relative">
+              <SpacePeekPopover
+                :space="row.space"
+                :current="row.entry.id === liveId"
+                :here="false"
+                hint="Click to open side chat · double-click to enter"
+                :disabled="
+                  renamingId === row.entry.id || menuId === row.entry.id || !strip.atHub.value
+                "
+                @open="open(row)"
+                @toggle-pin="strip.togglePin(row.entry.id)"
+                @suspend="strip.suspend(row.entry.id)"
+                @close="strip.close(row.entry.id)"
+              >
+                <template #default="{ triggerRef, tabClass, dismiss }">
+                  <!-- A div while renaming, since an input can't sit inside a button. -->
+                  <UButton
+                    :ref="triggerRef"
+                    :as="renamingId === row.entry.id ? 'div' : 'button'"
+                    color="neutral"
+                    variant="ghost"
+                    class="w-full justify-start gap-2.5 rounded-lg px-2 py-1.5 text-start transition-colors hover:bg-elevated/60"
+                    :class="[isSideChatSpace(row.entry.id) && 'bg-elevated/80', tabClass]"
+                    :aria-current="row.entry.id === liveId ? 'true' : undefined"
+                    :data-live-space-card="row.entry.id"
+                    @click="onLiveCardClick(row, dismiss)"
+                    @dblclick="onLiveCardDblClick(row, dismiss)"
+                  >
+                    <UChip
                       size="xs"
-                      autofocus
-                      class="min-w-0 flex-1"
-                      aria-label="Space name"
-                      @click.stop
-                      @keydown.stop
-                      @keydown.enter="commitRename"
-                      @keydown.escape="cancelRename"
-                      @blur="commitRename"
-                    />
-                    <!-- Last rides with the name, so the pin and the dot keep
-                     the same trailing slots on every card. -->
-                    <span
-                      v-else
-                      class="flex min-w-0 flex-1 items-center gap-2"
+                      inset
+                      :show="Boolean(chipColor(row.space))"
+                      :color="chipColor(row.space)"
                     >
-                      <span class="truncate type-item-title text-highlighted">
+                      <SpaceMark
+                        :space="row.space"
+                        size="sm"
+                        class="text-xs text-toned"
+                      />
+                    </UChip>
+                    <div class="min-w-0 flex-1">
+                      <UInput
+                        v-if="renamingId === row.entry.id"
+                        v-model="renameDraft"
+                        size="xs"
+                        autofocus
+                        class="min-w-0 flex-1"
+                        aria-label="Space name"
+                        @click.stop
+                        @keydown.stop
+                        @keydown.enter="commitRename"
+                        @keydown.escape="cancelRename"
+                        @blur="commitRename"
+                      />
+                      <span
+                        v-else
+                        class="block truncate type-item-title text-highlighted"
+                      >
                         {{ row.entry.name }}
                       </span>
                       <span
-                        v-if="row.entry.id === liveId"
-                        class="type-micro shrink-0 tracking-wider text-primary uppercase"
-                        >Last</span
+                        v-if="renamingId !== row.entry.id && subline(row.space)"
+                        class="block truncate text-xs"
+                        :class="subline(row.space)!.textClass"
+                        :data-space-subline="row.entry.id"
+                        :data-space-subline-tone="subline(row.space)!.tone"
                       >
-                    </span>
-                    <UIcon
-                      v-if="row.entry.pinned"
-                      name="i-tabler-pin"
-                      class="size-3.5 shrink-0 text-muted"
-                      aria-label="Pinned"
-                    />
-                    <span
-                      class="size-2 shrink-0 rounded-full"
-                      :class="dotClass(row.space)"
-                      aria-hidden="true"
-                    />
-                  </span>
-                  <span class="flex min-w-0 items-center gap-1.5 text-xs text-muted">
-                    <UIcon
-                      :name="locationIcon(row.space.location)"
-                      class="size-3.5 shrink-0"
-                    />
-                    <span class="shrink-0">{{ row.space.location }}</span>
-                    <template v-if="row.space.branch">
-                      <UIcon
-                        name="i-tabler-git-branch"
-                        class="ms-1 size-3.5 shrink-0"
-                      />
-                      <span class="truncate font-mono">{{ row.space.branch }}</span>
-                    </template>
-                    <UTooltip
-                      v-if="row.space.familiarsSkip"
-                      :text="FAMILIARS_SKIP[row.space.familiarsSkip].why"
-                    >
-                      <span class="ms-auto flex shrink-0 items-center gap-1 text-dimmed">
-                        <UIcon
-                          name="i-tabler-paw"
-                          class="size-3.5"
-                        />
-                        <span>{{ FAMILIARS_SKIP[row.space.familiarsSkip].label }}</span>
+                        {{ subline(row.space)!.text }}
                       </span>
-                    </UTooltip>
-                  </span>
-                  <span
-                    v-if="subline(row.space)"
-                    class="flex min-w-0 items-center gap-1.5 text-xs"
-                    :class="subline(row.space)!.textClass"
-                    :data-space-subline="row.entry.id"
-                    :data-space-subline-tone="subline(row.space)!.tone"
-                  >
-                    <UIcon
-                      v-if="subline(row.space)!.tone === 'warning'"
-                      name="i-tabler-alert-circle"
-                      class="size-3.5 shrink-0"
-                    />
-                    <UIcon
-                      v-else-if="subline(row.space)!.tone === 'success'"
-                      name="i-tabler-circle-check"
-                      class="size-3.5 shrink-0"
-                    />
-                    <span class="truncate">{{ subline(row.space)!.text }}</span>
-                  </span>
-                </UButton>
-              </template>
-            </SpacePeekPopover>
-            <div class="absolute end-1.5 bottom-1.5 flex items-center gap-0.5">
-              <UTooltip :text="`Enter ${row.entry.name}`">
-                <UButton
-                  icon="i-tabler-arrow-up-right"
-                  :aria-label="`Enter ${row.entry.name}`"
-                  color="neutral"
-                  variant="ghost"
-                  size="xs"
-                  class="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100"
-                  :data-live-space-enter="row.entry.id"
-                  @click.stop="open(row)"
-                />
-              </UTooltip>
-              <UDropdownMenu
-                :items="menuItems(row)"
-                :content="{ align: 'end', onCloseAutoFocus: keepEditFocus }"
-                size="sm"
-                @update:open="onCardMenu(row.entry.id, $event)"
+                    </div>
+                  </UButton>
+                </template>
+              </SpacePeekPopover>
+
+              <!-- Hover-revealed compact trailing actions (never permanently reserves width) -->
+              <div
+                v-if="renamingId !== row.entry.id"
+                class="pointer-events-none absolute inset-y-0 end-1 flex items-center gap-0.5 rounded-md bg-elevated/90 px-0.5 opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 has-[[data-state=open]]:pointer-events-auto has-[[data-state=open]]:opacity-100"
               >
-                <UButton
-                  icon="i-tabler-dots"
-                  :aria-label="`Actions for ${row.entry.name}`"
-                  color="neutral"
-                  variant="ghost"
-                  size="xs"
-                  class="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100"
-                />
-              </UDropdownMenu>
+                <UTooltip :text="`Enter ${row.entry.name}`">
+                  <UButton
+                    icon="i-tabler-arrow-up-right"
+                    :aria-label="`Enter ${row.entry.name}`"
+                    color="neutral"
+                    variant="ghost"
+                    size="xs"
+                    square
+                    :data-live-space-enter="row.entry.id"
+                    @click.stop="open(row)"
+                  />
+                </UTooltip>
+                <UDropdownMenu
+                  :items="menuItems(row)"
+                  :content="{ align: 'end', onCloseAutoFocus: keepEditFocus }"
+                  size="sm"
+                  @update:open="onCardMenu(row.entry.id, $event)"
+                >
+                  <UButton
+                    icon="i-tabler-dots"
+                    :aria-label="`Actions for ${row.entry.name}`"
+                    color="neutral"
+                    variant="ghost"
+                    size="xs"
+                    square
+                  />
+                </UDropdownMenu>
+              </div>
             </div>
-          </div>
-        </UContextMenu>
-      </section>
+          </UContextMenu>
+        </div>
 
-      <!-- Pinned but not open: their order is the strip's slot order. -->
-      <section
-        v-if="pinned.length"
-        class="flex flex-col gap-1.5"
-      >
-        <p class="type-section-label text-muted">Pinned</p>
+        <!-- Pinned but not live: their order is the strip's slot order. -->
         <div
-          class="flex flex-col"
-          role="list"
+          v-if="pinned.length"
+          class="flex flex-col gap-0.5 pt-1"
+          data-hub-pinned-spaces
         >
-          <UContextMenu
-            v-for="row in pinned"
-            :key="row.entry.id"
-            :items="menuItems(row)"
-            :content="{ onCloseAutoFocus: keepEditFocus }"
+          <p class="type-section-label px-2 text-dimmed">Pinned</p>
+          <div
+            class="flex flex-col"
+            role="list"
           >
-            <div
-              role="listitem"
-              class="group relative rounded-md"
-              :class="[
-                dropTargetId === row.entry.id && 'ring-1 ring-primary',
-                renamingId !== row.entry.id && 'cursor-grab active:cursor-grabbing'
-              ]"
-              :draggable="renamingId !== row.entry.id"
-              @dragstart="onDragStart($event, row.entry.id)"
-              @dragover="onDragOver($event, row.entry.id)"
-              @dragleave="dropTargetId = null"
-              @drop="onDrop($event, row.entry.id)"
-              @dragend="endDrag"
+            <UContextMenu
+              v-for="row in pinned"
+              :key="row.entry.id"
+              :items="menuItems(row)"
+              :content="{ onCloseAutoFocus: keepEditFocus }"
             >
-              <SpaceRow
-                v-model:draft="renameDraft"
-                :row="row"
-                :renaming="renamingId === row.entry.id"
-                :items="menuItems(row)"
-                :keep-focus="keepEditFocus"
-                @open="open(row)"
-                @commit="commitRename"
-                @cancel="cancelRename"
+              <div
+                role="listitem"
+                class="group relative rounded-lg"
+                :class="[
+                  dropTargetId === row.entry.id && 'ring-1 ring-primary',
+                  renamingId !== row.entry.id && 'cursor-grab active:cursor-grabbing'
+                ]"
+                :draggable="renamingId !== row.entry.id"
+                @dragstart="onDragStart($event, row.entry.id)"
+                @dragover="onDragOver($event, row.entry.id)"
+                @dragleave="dropTargetId = null"
+                @drop="onDrop($event, row.entry.id)"
+                @dragend="endDrag"
+              >
+                <SpaceRow
+                  v-model:draft="renameDraft"
+                  :row="row"
+                  :renaming="renamingId === row.entry.id"
+                  :items="menuItems(row)"
+                  :keep-focus="keepEditFocus"
+                  @open="open(row)"
+                  @commit="commitRename"
+                  @cancel="cancelRename"
+                />
+              </div>
+            </UContextMenu>
+          </div>
+        </div>
+
+        <!-- Collapsible Inactive subsection -->
+        <div
+          v-if="inactive.length"
+          class="flex flex-col gap-1 pt-1"
+          data-hub-inactive-spaces
+        >
+          <button
+            type="button"
+            :aria-expanded="inactiveExpanded"
+            data-hub-inactive-toggle
+            class="flex cursor-pointer items-center gap-1 rounded px-2 py-0.5 text-start text-muted transition-colors hover:text-default focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-primary"
+            @click="toggleInactive"
+          >
+            <UIcon
+              :name="inactiveExpanded ? 'i-tabler-chevron-down' : 'i-tabler-chevron-right'"
+              class="size-3.5 shrink-0 text-dimmed"
+              aria-hidden="true"
+            />
+            <span class="type-section-label">Inactive · {{ inactive.length }}</span>
+          </button>
+
+          <template v-if="inactiveExpanded">
+            <div class="px-1">
+              <UInput
+                v-model="filter"
+                aria-label="Filter spaces"
+                icon="i-tabler-search"
+                placeholder="Filter spaces…"
+                size="xs"
+                variant="soft"
+                data-hub-inactive-filter
               />
             </div>
-          </UContextMenu>
+            <div class="flex flex-col">
+              <UContextMenu
+                v-for="row in filteredInactive"
+                :key="row.entry.id"
+                :items="menuItems(row)"
+                :content="{ onCloseAutoFocus: keepEditFocus }"
+              >
+                <div class="group relative">
+                  <SpaceRow
+                    v-model:draft="renameDraft"
+                    :row="row"
+                    :renaming="renamingId === row.entry.id"
+                    :items="menuItems(row)"
+                    :keep-focus="keepEditFocus"
+                    @open="open(row)"
+                    @commit="commitRename"
+                    @cancel="cancelRename"
+                  />
+                </div>
+              </UContextMenu>
+              <p
+                v-if="filter && !filteredInactive.length"
+                class="px-2 py-1 text-xs text-dimmed"
+              >
+                No matches
+              </p>
+            </div>
+          </template>
         </div>
+
+        <UEmpty
+          v-if="!rows.length"
+          icon="i-tabler-folder-open"
+          title="No spaces yet"
+          description="Open a folder to make it a space. It stays here until you remove it."
+          variant="naked"
+          size="sm"
+          :actions="emptyActions"
+        />
       </section>
 
-      <!-- Inactive: everything else in the registry, with no cap. -->
-      <section class="flex flex-col gap-1.5">
-        <div class="flex items-center gap-2">
-          <p class="type-section-label flex-1 text-muted">Inactive</p>
-          <span class="type-micro text-dimmed">{{ inactive.length }}</span>
-        </div>
-        <UInput
-          v-if="inactive.length"
-          v-model="filter"
-          aria-label="Filter spaces"
-          icon="i-tabler-search"
-          placeholder="Filter"
-          size="xs"
-          variant="soft"
-          class="mb-0.5"
-        />
-        <div class="flex flex-col">
-          <UContextMenu
-            v-for="row in filteredInactive"
-            :key="row.entry.id"
-            :items="menuItems(row)"
-            :content="{ onCloseAutoFocus: keepEditFocus }"
-          >
-            <div class="group relative">
-              <SpaceRow
-                v-model:draft="renameDraft"
-                :row="row"
-                :renaming="renamingId === row.entry.id"
-                :items="menuItems(row)"
-                :keep-focus="keepEditFocus"
-                @open="open(row)"
-                @commit="commitRename"
-                @cancel="cancelRename"
-              />
-            </div>
-          </UContextMenu>
-          <p
-            v-if="filter && !filteredInactive.length"
-            class="px-2.5 py-1.5 text-xs text-dimmed"
-          >
-            No matches
-          </p>
-          <UEmpty
-            v-if="!inactive.length"
-            icon="i-tabler-folder-open"
-            :title="rows.length ? 'No other spaces' : 'No spaces yet'"
-            :description="
-              rows.length
-                ? 'Open another folder to add it here.'
-                : 'Open a folder to make it a space. It stays here until you remove it.'
-            "
-            variant="naked"
-            size="sm"
-            :actions="emptyActions"
-          />
-        </div>
-      </section>
+      <HubFamiliarsSection />
     </div>
 
-    <HubFamiliarsSection class="mx-2" />
-
-    <UsageStrip
+    <div
       v-if="showUsageInStrip"
-      class="mx-2"
-    />
+      class="mt-2 shrink-0 border-t border-default/70 px-2.5 pt-2.5"
+    >
+      <UsageStrip />
+    </div>
   </nav>
 </template>
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import type { ButtonProps, ContextMenuItem, DropdownMenuItem } from '@nuxt/ui'
+import type { ButtonProps, ContextMenuItem } from '@nuxt/ui'
 import HubFamiliarsSection from './HubFamiliarsSection.vue'
+import HubThreadsSection from './HubThreadsSection.vue'
 import SpaceMark from './SpaceMark.vue'
 import SpacePeekPopover from './SpacePeekPopover.vue'
 import SpaceRow, { type SpaceRowData } from './HubSpaceRow.vue'
 import UsageStrip from './UsageStrip.vue'
+import IconButton from '@renderer/components/shared/IconButton.vue'
 import { useAppStore } from '@renderer/stores/app'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useDialog } from '@renderer/composables/useDialog'
@@ -353,7 +315,7 @@ import {
 import { useHubNewProject } from '@renderer/composables/useHubNewProject'
 import { useHubSideChat } from '@renderer/composables/useHubSideChat'
 import { useSpaceMenu } from '@renderer/composables/useSpaceMenu'
-import { dropPin, pinnedIds, type FamiliarsSkip } from '@shared/spaces'
+import { dropPin, pinnedIds } from '@shared/spaces'
 import { sameLocalPath } from '@shared/platform'
 import { shownSpaceId } from '@renderer/composables/spaceScope'
 import { notifyError } from '@renderer/utils/notifyError'
@@ -385,8 +347,8 @@ const rows = computed<SpaceRowData[]>(() => {
   })
 })
 
-// Live spaces are cards, pinned ones first as in the strip. A suspended space isn't live: it is
-// listed with the rest, and only the strip keeps it.
+// Live spaces come first, pinned ones in strip order. A suspended space isn't live: it is listed
+// with the rest, and only the folded strip keeps it.
 const active = computed(() => {
   const byId = new Map(rows.value.map((r) => [r.entry.id, r]))
   const { pinned, others } = orderStrip(rows.value.map((r) => r.space))
@@ -401,6 +363,15 @@ const pinned = computed(() => {
 })
 
 const inactive = computed(() => rows.value.filter((r) => !r.space.live && !r.entry.pinned))
+
+const inactiveToggle = ref<boolean | null>(null)
+const inactiveExpanded = computed(
+  () => inactiveToggle.value ?? (active.value.length === 0 && pinned.value.length === 0)
+)
+
+function toggleInactive(): void {
+  inactiveToggle.value = !inactiveExpanded.value
+}
 
 const filter = ref('')
 const filteredInactive = computed(() => {
@@ -457,24 +428,6 @@ function openNewProject(): void {
   newProject.open()
 }
 
-const newItems = computed<DropdownMenuItem[]>(() => [
-  { label: 'New project', icon: 'i-tabler-folder-plus', onSelect: () => openNewProject() },
-  {
-    label: 'Open existing folder…',
-    icon: 'i-tabler-folder-open',
-    onSelect: () => void openFolder()
-  },
-  ...(workspacesEnabled()
-    ? [
-        {
-          label: 'Open workspace…',
-          icon: 'i-tabler-columns-2',
-          onSelect: () => void openWorkspaceFromDialog()
-        }
-      ]
-    : [])
-])
-
 const emptyActions = computed<ButtonProps[]>(() => [
   {
     label: 'New project',
@@ -517,11 +470,6 @@ function menuItems(row: SpaceRowData): ContextMenuItem[][] {
     open: () => void open(row),
     rename: () => startRename(row)
   })
-}
-
-const FAMILIARS_SKIP: Record<FamiliarsSkip, { label: string; why: string }> = {
-  off: { label: 'Off', why: "Switched off, so Familiars don't run here on their own" },
-  'no-git': { label: 'No git', why: "Not a git repo, so Familiars don't run here on their own" }
 }
 
 function reorder(ids: string[]): void {
@@ -582,17 +530,11 @@ function endDrag(): void {
   dropTargetId.value = null
 }
 
-function dotClass(space: StripSpace): string {
+function chipColor(space: StripSpace): 'warning' | 'success' | undefined {
   const status = spaceStatus(space)
-  if (status === 'needs-you') return 'bg-warning'
-  if (status === 'running') return 'bg-success'
-  return 'ring ring-inset ring-accented'
-}
-
-function locationIcon(location: string): string {
-  if (location.startsWith('SSH')) return 'i-tabler-server'
-  if (location === 'Devcontainer') return 'i-tabler-container'
-  return 'i-tabler-device-laptop'
+  if (status === 'needs-you') return 'warning'
+  if (status === 'running' || space.readyToReview) return 'success'
+  return undefined
 }
 
 function subline(space: StripSpace): SpaceContextualSubline | null {
