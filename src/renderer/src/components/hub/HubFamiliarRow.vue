@@ -1,24 +1,30 @@
 <template>
-  <!-- Compact Familiar row in the expanded Hub Left Strip: live FamiliarAvatar (28px) wrapped with
-       a warning UChip when asks > 0, name, and 1-line contextual status from presentFamiliarStatus.
-       Clicking toggles the Familiar in HubSideChat without hijacking the center Hub thread. -->
+  <!-- Tactile Familiar card in the expanded Hub Left Strip: 46px live FamiliarAvatar with wide
+       cursor gaze, wrapped with a warning UChip when asks > 0, name, and 1-line status from
+       presentFamiliarStatus. Uses fx-card + bg-default + ring so TabJoinSeam peeks align cleanly. -->
   <li>
     <PeekPopover
       side="right"
       align="end"
       :disabled="over"
     >
-      <template #default="{ triggerRef, tabClass, dismiss }">
+      <template #default="{ triggerRef, tabClass, open: peeking, dismiss }">
         <UButton
           :ref="triggerRef"
           :aria-label="`${familiar.name}, ${presented.label}`"
           color="neutral"
           variant="ghost"
-          class="w-full justify-start gap-2.5 rounded-lg px-2 py-1.5 text-start transition-[color,background-color,box-shadow,opacity]"
+          class="fx-card w-full justify-start gap-3 rounded-xl ring bg-default px-2.5 py-2 text-start transition-[color,background-color,border-color,border-radius,box-shadow,opacity] hover:bg-[color-mix(in_oklab,var(--ui-bg-elevated)_35%,var(--ui-bg))]"
           :class="[
+            peeking
+              ? ''
+              : active
+                ? 'ring-primary/50'
+                : presented.hasAsks
+                  ? 'ring-warning/40'
+                  : 'ring-default hover:ring-accented',
             tabClass,
-            active && 'bg-elevated ring-1 ring-primary/40',
-            presented.expression === 'asleep' && 'opacity-65',
+            presented.expression === 'asleep' && !peeking && 'opacity-70',
             over && 'bg-primary/10 ring-2 ring-primary/50'
           ]"
           :data-familiar-row="familiar.id"
@@ -40,8 +46,9 @@
             <FamiliarAvatar
               :look="look"
               :expression="presented.expression"
-              :size="28"
+              :size="46"
               :badge="false"
+              :gaze="440"
               :seed="familiar.id"
             />
           </UChip>

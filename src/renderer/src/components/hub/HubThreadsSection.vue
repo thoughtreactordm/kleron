@@ -1,78 +1,22 @@
 <template>
-  <!-- Unified Hub Left Strip top section: quick Hub actions (New chat, New project, Needs you),
-       active Missions, and Hub Chats & Groups promoted out of the mid-window chat drawer. -->
+  <!-- Unified Hub Left Strip Missions & Chats card: active Missions and Hub Chats & Groups
+       wrapped in one floating surface, driven by the top sidebar universal fuzzy query. -->
   <div
-    class="flex flex-col gap-4"
+    v-if="!isSearching || hasMatches"
+    class="flex flex-col gap-3 rounded-xl bg-default/80 p-1.5 ring-1 ring-default/70 backdrop-blur-sm"
     data-hub-threads-section
   >
-    <!-- Quick Hub Actions -->
-    <div
-      class="flex flex-col gap-0.5"
-      data-hub-quick-actions
-    >
-      <UButton
-        variant="ghost"
-        color="neutral"
-        size="sm"
-        icon="i-tabler-edit"
-        label="New chat"
-        data-hub-action="new-chat"
-        class="w-full justify-start rounded-lg px-2 py-1.5 text-sm font-normal"
-        :class="
-          isNewChatActive
-            ? 'bg-elevated/80 text-highlighted'
-            : 'text-toned hover:bg-elevated/60 hover:text-default'
-        "
-        @click="onNewChat"
-      />
-      <UButton
-        variant="ghost"
-        color="neutral"
-        size="sm"
-        icon="i-tabler-plus"
-        label="New project"
-        data-hub-action="new-project"
-        class="w-full justify-start rounded-lg px-2 py-1.5 text-sm font-normal"
-        :class="
-          newProject.isOpen.value
-            ? 'bg-elevated/80 text-highlighted'
-            : 'text-toned hover:bg-elevated/60 hover:text-default'
-        "
-        @click="onNewProject"
-      />
-      <UButton
-        v-if="needsYou.length > 0"
-        variant="ghost"
-        color="warning"
-        size="sm"
-        icon="i-tabler-inbox"
-        data-hub-action="needs-you"
-        class="w-full justify-start rounded-lg px-2 py-1.5 text-sm font-normal text-warning"
-        :class="sideChat.target.value?.kind === 'queue' ? 'bg-warning/10' : 'hover:bg-warning/10'"
-        @click="sideChat.openQueue()"
-      >
-        <span class="min-w-0 flex-1 truncate text-start">Needs you</span>
-        <template #trailing>
-          <span
-            class="ms-auto font-mono text-xs tabular-nums"
-            data-hub-needs-you-count
-            >{{ needsYou.length }}</span
-          >
-        </template>
-      </UButton>
-    </div>
-
     <!-- Active Missions -->
     <section
-      v-if="activeMissions.length > 0"
+      v-if="filteredMissions.length > 0"
       aria-label="Missions"
       class="flex flex-col gap-1"
       data-hub-missions-section
     >
-      <p class="type-section-label px-2 text-muted">Missions</p>
+      <p class="type-section-label px-2 pt-0.5 text-muted">Missions</p>
       <div class="flex flex-col gap-0.5">
         <UButton
-          v-for="mission in activeMissions"
+          v-for="mission in filteredMissions"
           :key="mission.id"
           variant="ghost"
           color="neutral"
@@ -233,38 +177,30 @@
 
     <!-- Hub Chats & Groups -->
     <section
+      v-if="!isSearching || visibleGroups.length > 0 || filteredUngrouped.length > 0"
       aria-label="Chats"
       class="flex flex-col gap-1"
       data-hub-chats-section
     >
-      <div class="flex items-center gap-1 px-2">
+      <div class="flex items-center gap-1 px-2 pt-0.5">
         <button
           type="button"
-          :aria-expanded="!chatsCollapsed"
+          :aria-expanded="isSearching || !chatsCollapsed"
           data-hub-chats-collapse
           class="flex min-w-0 flex-1 cursor-pointer items-center gap-1 rounded text-start text-muted transition-colors hover:text-default focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-primary"
           @click="chatsCollapsed = !chatsCollapsed"
         >
           <span class="type-section-label">Chats</span>
           <UIcon
-            :name="chatsCollapsed ? 'i-tabler-chevron-right' : 'i-tabler-chevron-down'"
+            :name="
+              !isSearching && chatsCollapsed ? 'i-tabler-chevron-right' : 'i-tabler-chevron-down'
+            "
             class="size-3.5 shrink-0 text-dimmed"
             aria-hidden="true"
           />
         </button>
 
         <div class="flex shrink-0 items-center gap-0.5">
-          <IconButton
-            icon="i-tabler-search"
-            label="Filter chats"
-            variant="ghost"
-            color="neutral"
-            size="xs"
-            square
-            data-hub-chats-search-toggle
-            :class="searchOpen && 'bg-elevated/80 text-highlighted'"
-            @click="toggleSearch"
-          />
           <IconButton
             icon="i-tabler-folder-plus"
             label="New chat group"
@@ -278,49 +214,8 @@
         </div>
       </div>
 
-      <template v-if="!chatsCollapsed">
-        <div
-          v-if="searchOpen"
-          class="px-1 pb-0.5"
-        >
-          <UInput
-            ref="searchInputRef"
-            v-model="query"
-            aria-label="Filter chats"
-            icon="i-tabler-search"
-            placeholder="Filter chats…"
-            size="xs"
-            variant="soft"
-            data-hub-chats-search
-            class="w-full"
-            :ui="{ trailing: 'pointer-events-auto' }"
-            @keydown.escape="onSearchEscape"
-          >
-            <template
-              v-if="query"
-              #trailing
-            >
-              <UButton
-                icon="i-tabler-x"
-                size="2xs"
-                variant="ghost"
-                color="neutral"
-                aria-label="Clear filter"
-                @click="query = ''"
-              />
-            </template>
-          </UInput>
-        </div>
-
-        <p
-          v-if="isSearching && visibleGroups.length === 0 && filteredUngrouped.length === 0"
-          class="px-2 py-1 text-xs text-dimmed"
-          data-hub-chats-empty-search
-        >
-          No chats match "{{ query.trim() }}"
-        </p>
-
-        <template v-else-if="listed.length > 0 || visibleGroups.length > 0">
+      <template v-if="isSearching || !chatsCollapsed">
+        <template v-if="listed.length > 0 || visibleGroups.length > 0">
           <!-- Hub Chat Groups -->
           <div
             v-if="visibleGroups.length > 0"
@@ -472,8 +367,6 @@ import type { ChatGroupIconSelection } from '@renderer/components/chat/ChatGroup
 import IconButton from '@renderer/components/shared/IconButton.vue'
 import { useChatGroupDnd } from '@renderer/composables/useChatGroupDnd'
 import { useHubNewProject } from '@renderer/composables/useHubNewProject'
-import { useHubSideChat } from '@renderer/composables/useHubSideChat'
-import { useNeedsYou } from '@renderer/composables/useNeedsYou'
 import { useAgentRunsStore } from '@renderer/stores/agentRuns'
 import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
 import { useChatStore } from '@renderer/stores/chat'
@@ -486,6 +379,8 @@ import type { MissionWithMilestones } from '@shared/missions'
 
 const PREVIEW_LIMIT = 5
 
+const props = withDefaults(defineProps<{ query?: string }>(), { query: '' })
+
 const [DefineChatRow, ReuseChatRow] = createReusableTemplate<{ conv: ConversationSummary }>()
 
 const chatStore = useChatStore()
@@ -493,26 +388,26 @@ const missionsStore = useMissionsStore()
 const agentRunsStore = useAgentRunsStore()
 const backgroundTasksStore = useBackgroundTasksStore()
 const newProject = useHubNewProject()
-const sideChat = useHubSideChat()
-const needsYou = useNeedsYou()
 const overlay = useOverlay()
 const toast = useToast()
 
 const chatsCollapsed = ref(false)
-const searchOpen = ref(false)
-const query = ref('')
 const showAllUngrouped = ref(false)
-const searchInputRef = ref<{ inputRef?: HTMLInputElement } | null>(null)
 
-const isSearching = computed(() => query.value.trim().length > 0)
-
-const isNewChatActive = computed(
-  () => !newProject.isOpen.value && !chatStore.hubConversationId && !missionsStore.missionDraftMode
-)
+const trimmedQuery = computed(() => props.query.trim())
+const isSearching = computed(() => trimmedQuery.value.length > 0)
 
 const activeMissions = computed(() =>
   missionsStore.missions.filter((m) => m.status !== 'completed')
 )
+
+const filteredMissions = computed(() => {
+  const q = trimmedQuery.value
+  if (!q) return activeMissions.value
+  return activeMissions.value.filter(
+    (m) => fuzzyScore(q, m.title) > 0 || (m.goal ? fuzzyScore(q, m.goal) > 0 : false)
+  )
+})
 
 function missionNeedsAttention(mission: MissionWithMilestones): boolean {
   return (
@@ -531,17 +426,6 @@ function isChatActive(conversationId: string): boolean {
   return !newProject.isOpen.value && chatStore.hubConversationId === conversationId
 }
 
-function onNewChat(): void {
-  newProject.close()
-  missionsStore.cancelMissionDraftMode()
-  chatStore.setSidebarOpen(false)
-  chatStore.startNewChat()
-}
-
-function onNewProject(): void {
-  newProject.open()
-}
-
 async function selectHubConversation(conversationId: string): Promise<void> {
   if (editingId.value === conversationId) return
   newProject.close()
@@ -554,28 +438,6 @@ async function selectHubConversation(conversationId: string): Promise<void> {
   }
 }
 
-async function toggleSearch(): Promise<void> {
-  if (searchOpen.value) {
-    searchOpen.value = false
-    query.value = ''
-    return
-  }
-  chatsCollapsed.value = false
-  searchOpen.value = true
-  await nextTick()
-  searchInputRef.value?.inputRef?.focus()
-}
-
-function onSearchEscape(e: KeyboardEvent): void {
-  e.preventDefault()
-  e.stopPropagation()
-  if (query.value) {
-    query.value = ''
-    return
-  }
-  searchOpen.value = false
-}
-
 const listed = computed(() => chatStore.sortedHubConversations)
 const activeGroups = computed(() => chatStore.hubChatGroups)
 const groupIdSet = computed(() => new Set(activeGroups.value.map((g) => g.id)))
@@ -585,7 +447,7 @@ function groupIdOf(conv: ConversationSummary): string | null {
 }
 
 function matchesConv(conv: ConversationSummary, groupName?: string): boolean {
-  const q = query.value.trim()
+  const q = trimmedQuery.value
   if (!q) return true
   if (fuzzyScore(q, conv.title) > 0) return true
   const preview = previewPlainText(conv.lastMessagePreview)
@@ -621,7 +483,7 @@ interface HubGroupEntry {
 }
 
 const visibleGroups = computed<HubGroupEntry[]>(() => {
-  const q = query.value.trim()
+  const q = trimmedQuery.value
   const entries: HubGroupEntry[] = []
   for (const group of activeGroups.value) {
     const members = sortPinnedFirst(
@@ -638,6 +500,15 @@ const visibleGroups = computed<HubGroupEntry[]>(() => {
 const filteredUngrouped = computed(() =>
   sortPinnedFirst(listed.value.filter((c) => groupIdOf(c) === null && matchesConv(c)))
 )
+
+const hasMatches = computed(
+  () =>
+    filteredMissions.value.length > 0 ||
+    visibleGroups.value.length > 0 ||
+    filteredUngrouped.value.length > 0
+)
+
+defineExpose({ hasMatches })
 
 const displayedUngrouped = computed(() => {
   if (isSearching.value || showAllUngrouped.value) return filteredUngrouped.value
