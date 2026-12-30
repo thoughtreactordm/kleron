@@ -53,7 +53,13 @@ import { chatGroupList, chatGroupCreate, chatGroupAssign } from './chatGroups'
 import { chatPeek } from './chatPeek'
 import { openProject, createProject, getSettings, changeSettings, workspaceInfo } from './workspace'
 import { kleronHelp } from './help'
-import { missionDispatchFamiliar, spaceDispatch, spaceResult, spacesList } from './hub'
+import {
+  missionDispatchFamiliar,
+  missionSettle,
+  spaceDispatch,
+  spaceResult,
+  spacesList
+} from './hub'
 import { squadAsk, squadFileCard, squadMessage, squadProposeEdit, squadStartJob } from './squad'
 import {
   familiarLibraryList,
@@ -143,6 +149,7 @@ export const KLERON_TOOLS: KleronTool[] = [
   spacesList,
   spaceDispatch,
   missionDispatchFamiliar,
+  missionSettle,
   spaceResult,
   squadAsk,
   squadFileCard,

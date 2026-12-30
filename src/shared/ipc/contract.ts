@@ -39,6 +39,8 @@ import type {
   MissionAutoResumeEvent,
   MissionChildEvent,
   MissionMilestoneRecord,
+  MissionSettlementRequest,
+  MissionSettlementResult,
   MissionWithMilestones,
   UpdateMilestoneInput
 } from '../missions'
@@ -1204,6 +1206,7 @@ export interface IpcInvokeMap {
     id: string,
     patch: UpdateMilestoneInput
   ) => MissionMilestoneRecord | null
+  'mission:settle': (input: MissionSettlementRequest) => MissionSettlementResult
 }
 
 export interface IpcSendMap {

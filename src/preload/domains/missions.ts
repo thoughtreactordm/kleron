@@ -3,6 +3,7 @@ import type {
   CreateMissionInput,
   MissionAutoResumeEvent,
   MissionChildEvent,
+  MissionSettlementRequest,
   UpdateMilestoneInput
 } from '@shared/missions'
 import { invokeIpc, onIpc } from '../ipc'
@@ -19,6 +20,7 @@ export const missionsApi = {
   missionAddMilestone: (input: AddMilestoneInput) => invokeIpc('mission:addMilestone', input),
   missionUpdateMilestone: (id: string, patch: UpdateMilestoneInput) =>
     invokeIpc('mission:updateMilestone', id, patch),
+  missionSettle: (input: MissionSettlementRequest) => invokeIpc('mission:settle', input),
   onMissionChanged: (callback: () => void): (() => void) => onIpc('mission:changed', callback),
   onMissionEvent: (callback: (event: MissionChildEvent) => void): (() => void) =>
     onIpc('mission:event', callback),
