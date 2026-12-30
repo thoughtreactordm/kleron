@@ -7,14 +7,14 @@
   >
     <h2
       v-if="welcome.quiet"
-      class="text-2xl leading-9 font-medium text-highlighted"
+      class="text-center text-2xl leading-9 font-medium text-highlighted"
       data-calm-pulse-quiet
     >
       {{ welcome.quietHeading }}
     </h2>
     <p
       v-else
-      class="text-xl leading-9 text-pretty text-toned"
+      class="text-center text-xl leading-9 text-pretty text-toned"
       data-calm-pulse-summary
     >
       <template
@@ -30,6 +30,15 @@
         >
           {{ seg.name }}
         </button>
+        <button
+          v-else-if="seg.kind === 'mission'"
+          type="button"
+          class="cursor-pointer font-medium text-highlighted underline decoration-accented underline-offset-4 transition-colors hover:decoration-primary focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-primary"
+          :data-pulse-mission="seg.missionId"
+          @click="openMission(seg.conversationId)"
+        >
+          {{ seg.title }}
+        </button>
         <template v-else>{{ seg.text }}</template>
       </template>
     </p>
@@ -42,7 +51,10 @@
       <slot name="composer" />
     </div>
 
-    <div class="flex flex-wrap items-center gap-2">
+    <div
+      class="flex flex-wrap items-center justify-center gap-2"
+      data-calm-pulse-starters
+    >
       <UButton
         v-if="welcome.waitingCount > 0"
         :label="`Work through ${welcome.waitingCount} waiting`"
@@ -75,8 +87,11 @@
 </template>
 
 <script setup lang="ts">
-import { useHubWelcome } from '@renderer/composables/hubWelcome'
+import { useHubNewProject } from '@renderer/composables/useHubNewProject'
 import { useHubSideChat } from '@renderer/composables/useHubSideChat'
+import { useHubWelcome } from '@renderer/composables/hubWelcome'
+import { useChatStore } from '@renderer/stores/chat'
+import { notifyError } from '@renderer/utils/notifyError'
 
 const emit = defineEmits<{
   pick: [prompt: string]
@@ -86,4 +101,13 @@ const emit = defineEmits<{
 
 const welcome = useHubWelcome()
 const sideChat = useHubSideChat()
+const newProject = useHubNewProject()
+const chatStore = useChatStore()
+
+function openMission(conversationId: string): void {
+  newProject.close()
+  chatStore
+    .switchConversation(conversationId)
+    .catch((err) => notifyError({ title: "Couldn't open the Mission thread", error: err }))
+}
 </script>

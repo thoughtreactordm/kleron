@@ -2,7 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { h, ref } from 'vue'
 import type { VueWrapper } from '@vue/test-utils'
 import { mountInApp, settle, stubWindowApi } from '@renderer/__tests__/mount'
+import { useHubNewProject } from '@renderer/composables/useHubNewProject'
 import { useHubSideChat } from '@renderer/composables/useHubSideChat'
+import { useMissionsStore } from '@renderer/stores/missions'
 import type { NeedsYouItem } from '@renderer/composables/useNeedsYou'
 import type { StripSpace } from '@renderer/composables/useSpacesStrip'
 import type { SquadRosterEntry } from '@shared/familiar/squadThread'
@@ -23,6 +25,7 @@ const mockIsStreamingFor = vi.fn(() => false)
 const mockSpaceConversationIdFor = vi.fn(() => null as string | null)
 const mockSetDraftFor = vi.fn()
 const mockDecidePermission = vi.fn(async () => 'delivered')
+const mockSwitchConversation = vi.fn(async () => {})
 
 vi.mock('@renderer/composables/useSpacesStrip', () => ({
   useSpacesStrip: () => ({
@@ -78,7 +81,8 @@ vi.mock('@renderer/stores/chat', () => ({
     isStreamingFor: mockIsStreamingFor,
     spaceConversationIdFor: mockSpaceConversationIdFor,
     setDraftFor: mockSetDraftFor,
-    decidePermission: mockDecidePermission
+    decidePermission: mockDecidePermission,
+    switchConversation: mockSwitchConversation
   })
 }))
 
@@ -300,6 +304,8 @@ describe('HubSideChat & Calm Pulse (WS73-1)', () => {
     await settle()
 
     expect(wrapper.find('[data-calm-pulse-quiet]').text()).toBe('What would you like to work on?')
+    expect(wrapper.find('[data-calm-pulse-quiet]').classes()).toContain('text-center')
+    expect(wrapper.find('[data-calm-pulse-starters]').classes()).toContain('justify-center')
     expect(wrapper.find('[data-starter-waiting]').exists()).toBe(false)
     expect(wrapper.find('[data-starter-mission]').exists()).toBe(true)
     expect(wrapper.find('[data-starter-project]').exists()).toBe(true)
@@ -327,6 +333,9 @@ describe('HubSideChat & Calm Pulse (WS73-1)', () => {
     await settle()
 
     expect(wrapper.find('[data-calm-pulse-quiet]').exists()).toBe(false)
+    const summary = wrapper.find('[data-calm-pulse-summary]')
+    expect(summary.classes()).toContain('text-center')
+    expect(summary.text()).toContain('oscine needs you: Allow Bash.')
     const spaceBtn = wrapper.find('[data-pulse-space="space-b"]')
     expect(spaceBtn.exists()).toBe(true)
     expect(spaceBtn.classes()).toContain('font-medium')
@@ -340,6 +349,64 @@ describe('HubSideChat & Calm Pulse (WS73-1)', () => {
     expect(waitingBtn.text()).toContain('Work through 1 waiting')
     await waitingBtn.trigger('click')
     expect(sideChat.target.value).toEqual({ kind: 'queue', currentKey: null, skippedKeys: [] })
+  })
+
+  it('surfaces clickable Mission links in Calm Pulse and switches to the Mission conversation on click', async () => {
+    const newProject = useHubNewProject()
+    newProject.open()
+    const mounted = mountInApp(HubChatWelcome)
+    wrapper = mounted.wrapper
+    const missionsStore = useMissionsStore()
+    missionsStore.missions = [
+      {
+        id: 'mission-1',
+        conversationId: 'conv-mission-1',
+        title: 'Hub 2.0',
+        goal: 'Ship Calm Pulse',
+        status: 'active',
+        autoResume: true,
+        autoTurnCount: 0,
+        pauseReason: null,
+        createdAt: 100,
+        updatedAt: 200,
+        milestones: [
+          {
+            id: 'ms-1',
+            missionId: 'mission-1',
+            ordinal: 0,
+            title: 'Wire Mission auto-resume',
+            status: 'needs-you',
+            targetKind: 'space',
+            spaceId: 'space-a',
+            familiarId: null,
+            childChatId: null,
+            worktreePath: null,
+            branchName: null,
+            cardId: null,
+            settlementStatus: null,
+            summary: null,
+            error: null,
+            createdAt: 100,
+            updatedAt: 200
+          }
+        ]
+      }
+    ]
+    await settle()
+
+    expect(wrapper.find('[data-calm-pulse-summary]').text()).toContain(
+      'Hub 2.0 needs you: Wire Mission auto-resume.'
+    )
+    expect(wrapper.find('[data-starter-waiting]').text()).toContain('Work through 1 waiting')
+
+    const missionBtn = wrapper.find('[data-pulse-mission="mission-1"]')
+    expect(missionBtn.exists()).toBe(true)
+    expect(missionBtn.classes()).toContain('underline')
+    await missionBtn.trigger('click')
+    await settle()
+
+    expect(newProject.isOpen.value).toBe(false)
+    expect(mockSwitchConversation).toHaveBeenCalledWith('conv-mission-1')
   })
 
   it('slots the composer between the borderless Calm Pulse heading and starter chips', async () => {
