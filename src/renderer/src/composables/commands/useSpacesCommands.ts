@@ -1,6 +1,7 @@
 import { watch } from 'vue'
 import { useCommandRegistry } from '../useCommandRegistry'
 import { useSpacesStrip } from '../useSpacesStrip'
+import { saveCurrentSpaceAsBlueprint } from '../useSaveSpaceAsBlueprint'
 import {
   spacesPaletteCommands,
   type SpacesMenuItemKind,
@@ -24,8 +25,10 @@ const ICONS: Partial<Record<SpacesMenuItemKind, string>> = {
  * follows the registry.
  */
 export function useSpacesCommands(): void {
-  const { registerCommand, unregisterCommand } = useCommandRegistry()
+  const { registerAction, registerCommand, unregisterCommand } = useCommandRegistry()
   const strip = useSpacesStrip()
+
+  registerAction('space:save-as-blueprint', () => void saveCurrentSpaceAsBlueprint())
 
   let registered = new Set<string>()
 

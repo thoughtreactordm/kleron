@@ -1695,9 +1695,19 @@ const BUG_REPORT_SEEDS: CommandSeed[] = [
   }
 ]
 
+const SPACES_SEEDS: CommandSeed[] = [
+  {
+    id: 'space:save-as-blueprint',
+    label: 'Space: Save Current Space as Blueprint',
+    category: 'Spaces',
+    icon: 'i-tabler-bookmark-plus'
+  }
+]
+
 export const COMMAND_SEED: CommandSeed[] = [
   ...buildCommandSeed(),
   ...BUG_REPORT_SEEDS,
+  ...SPACES_SEEDS,
   ...FOCUS_PANEL_SEEDS,
   ...PANEL_PICKER_SEEDS,
   ...PRESET_SEEDS,

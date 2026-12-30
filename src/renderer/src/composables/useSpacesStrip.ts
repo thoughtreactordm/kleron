@@ -53,6 +53,7 @@ import {
   openWorkspaceAt,
   workspacesEnabled
 } from '@renderer/composables/commands/useWorkspaceCommands'
+import { saveCurrentSpaceAsBlueprint } from '@renderer/composables/useSaveSpaceAsBlueprint'
 
 export { countBoard, type BoardCounts, type SpaceStatus } from '@shared/spaces'
 
@@ -822,6 +823,11 @@ export function useSpacesStrip(): SpacesStripApi {
       sections.push({
         items: [
           {
+            label: 'Save Space as Blueprint',
+            action: 'space:save-as-blueprint',
+            kind: 'save-blueprint'
+          },
+          {
             label: 'Suspend Space',
             action: 'spaces:suspend',
             kind: 'suspend',
@@ -843,6 +849,10 @@ export function useSpacesStrip(): SpacesStripApi {
     if (action === 'spaces:hub') return goHub()
     if (action === 'spaces:back') return backToLast()
     if (action === 'spaces:toggle-strip') return toggle()
+    if (action === 'space:save-as-blueprint') {
+      void saveCurrentSpaceAsBlueprint()
+      return
+    }
     if (action === 'spaces:suspend' || action === 'spaces:close') {
       // Only offered in a space: the one on screen.
       if (currentId.value && !atHub.value) {
