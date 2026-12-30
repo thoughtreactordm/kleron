@@ -176,4 +176,7 @@ export function useHubDispatch(): void {
 
   window.api.onHubDispatch((request) => reply(request.requestId, start(request)))
   window.api.onHubJobDispatch((request) => reply(request.requestId, startInHub(request)))
+  window.api.onMissionAutoResume?.((event) => {
+    send(event.conversationId, event.prompt, "Couldn't auto-resume the Hub Mission")
+  })
 }

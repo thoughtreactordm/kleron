@@ -18,14 +18,17 @@ import { getConversation, getMessagesByConversation } from '../services/ChatData
 import { errMessage } from '../kleron-tools/core'
 import { MissingBaseError, NotARepoError, prepareJobWorktree } from '../familiar/squad/jobWorktree'
 import { isGitWorkTree } from '../git/WorktreeService'
+import { missionService } from '../services/MissionService'
 import {
   dispatchStatusSnapshot,
   setHubChatsBackend,
   type DispatchedChat,
   type HubDispatchInput,
   type HubDispatchOutcome,
-  type HubJobDispatchInput
+  type HubJobDispatchInput,
+  type NamedWorktree
 } from '../kleron-tools/hub'
+import type { ConversationOrigin } from '../../shared/chatDb'
 import {
   describeClaimHolder,
   localPath,
@@ -142,11 +145,36 @@ async function dispatch(input: HubDispatchInput): Promise<HubDispatchOutcome> {
   if (!pmRoot || !cwd || !at) {
     return { ok: false, lasting: true, error: `${entry.name} has no folder to work in.` }
   }
+  const missionId =
+    input.missionId ?? (input.origin.kind === 'hub' ? input.origin.missionId : undefined)
+  const milestoneId =
+    input.milestoneId ?? (input.origin.kind === 'hub' ? input.origin.milestoneId : undefined)
+  const origin: ConversationOrigin =
+    input.origin.kind === 'hub' && missionId
+      ? {
+          ...input.origin,
+          missionId,
+          ...(milestoneId ? { milestoneId } : {})
+        }
+      : input.origin
+
+  // Mission space dispatches always run in an isolated mission/<mission-slug>/<milestone-slug>
+  // worktree, even if the caller omitted `worktree` or passed `false`.
+  let worktreeSpec: boolean | NamedWorktree = input.worktree
+  if (missionId && typeof worktreeSpec !== 'object') {
+    const firstLine = input.title ?? input.prompt.split('\n')[0]
+    worktreeSpec = {
+      branch: missionService.resolveWorktreeBranch(missionId, milestoneId, firstLine)
+    }
+  }
+
   let prepared: PreparedWorktree | undefined
-  if (typeof input.worktree === 'object') {
+  if (typeof worktreeSpec === 'object') {
     try {
-      const { branch, path, base } = input.worktree
-      prepared = await prepareJobWorktree(cwd, branch, path, base)
+      const { branch, path, base } = worktreeSpec
+      prepared = await prepareJobWorktree(cwd, branch, path, base, {
+        squadHooks: origin.kind === 'squad-job'
+      })
     } catch (err) {
       // surfaced: returned to the caller as ok:false with the worktree error
       return {
@@ -166,7 +194,7 @@ async function dispatch(input: HubDispatchInput): Promise<HubDispatchOutcome> {
       spaceId: entry.id,
       space: { kind: entry.kind, path: at, name: entry.name, pmRoot },
       cwd,
-      origin: input.origin,
+      origin,
       prompt: input.prompt,
       ...(input.title ? { title: input.title } : {}),
       ...(input.agentId ? { agentId: input.agentId } : {}),
@@ -174,11 +202,23 @@ async function dispatch(input: HubDispatchInput): Promise<HubDispatchOutcome> {
       ...(input.model ? { model: input.model } : {}),
       ...(input.effort !== undefined ? { effort: input.effort } : {}),
       ...(input.permissionMode ? { permissionMode: input.permissionMode } : {}),
-      worktree: prepared ?? input.worktree === true
+      worktree: prepared ?? worktreeSpec === true
     },
     `${entry.name}'s chats`
   )
   if (!reply.ok) return { ok: false, error: reply.error }
+  if (missionId) {
+    missionService.recordSpaceDispatch({
+      missionId,
+      ...(milestoneId ? { milestoneId } : {}),
+      spaceId: entry.id,
+      childChatId: reply.chatId,
+      worktreePath: prepared?.path ?? null,
+      branchName: prepared?.branch ?? null,
+      ...(input.cardId !== undefined ? { cardId: input.cardId } : {}),
+      title: input.title ?? input.prompt.split('\n')[0]
+    })
+  }
   return {
     ok: true,
     chatId: reply.chatId,
@@ -241,6 +281,7 @@ function read(chatId: string): DispatchedChat | null {
 
 export function registerHubDispatchHandlers(): void {
   setHubChatsBackend({ dispatch, dispatchHub, read })
+  missionService.setChatReader(read)
   handleIpc('hub:dispatch-status', (_event, chatId: unknown) =>
     typeof chatId === 'string' ? dispatchStatusSnapshot(chatId) : null
   )

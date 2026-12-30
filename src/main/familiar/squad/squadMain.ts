@@ -29,6 +29,7 @@ import type { FamiliarsSkip, SpaceTag } from '../../../shared/spaces'
 import { settingsService } from '../../services/SettingsService'
 import { applyMigrations } from '../../services/migrations/MigrationRunner'
 import { agentSessionService } from '../../services/AgentSessionService'
+import { missionService } from '../../services/MissionService'
 import { allowAppRoot } from '../../services/projectState'
 import { broadcast, onBroadcast } from '../../services/windowBroadcast'
 import { getDecisionService } from '../../services/decision'
@@ -392,11 +393,27 @@ function startSquad(): Running {
       routing.jobChanged(job, from)
       threads.onJobState(job, from, before)
       pings.jobChanged(job, from)
+      missionService.handleFamiliarJobState(job)
       if (from === 'running' && job.state === 'in-review') verifyFlow.resumeDeferred(job.id)
       if (from === 'running' && job.state !== 'running') chatApp.flushJob(job.id)
       if (isHubJob(job) && job.state === 'done' && from === 'running') deliverBrief(job)
     },
-    onAsk: (rec, job) => threads.onAsk(rec, job)
+    onAsk: (rec, job) => {
+      threads.onAsk(rec, job)
+      if (job) {
+        const askSummary =
+          rec.ask.kind === 'stuck'
+            ? rec.ask.note
+            : rec.ask.kind === 'spend'
+              ? rec.ask.why
+              : rec.ask.kind === 'delete'
+                ? rec.ask.what
+                : rec.ask.kind === 'doc-edit'
+                  ? rec.ask.summary
+                  : rec.ask.kind
+        missionService.handleFamiliarAsk(job, askSummary)
+      }
+    }
   })
 
   const skips = new Map<string, FamiliarsSkip | null>()
@@ -534,6 +551,7 @@ function startSquad(): Running {
     )
     .finally(() => void chatHub.sync())
   setSquadAsksBackend(host)
+  missionService.setFamiliarJobStarter((input) => host.startJob(input))
   setFamiliarLibraryBackend({
     library,
     resolveCaller: ({ cwd, conversationId }) => {
@@ -604,6 +622,7 @@ function startSquad(): Running {
       offBoards()
       offRoster()
       setSquadAsksBackend(null)
+      missionService.setFamiliarJobStarter(undefined)
       setFamiliarLibraryBackend(null)
       setExtraArtifactStoresProvider(null)
       setSquadSpendCheck(null)

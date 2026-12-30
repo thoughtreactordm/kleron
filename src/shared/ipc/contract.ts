@@ -33,6 +33,15 @@ import type {
   DiagnosisWorkspaceRemoveInput
 } from '../bugReport'
 import type { CapabilityMap } from '../capabilities'
+import type {
+  AddMilestoneInput,
+  CreateMissionInput,
+  MissionAutoResumeEvent,
+  MissionChildEvent,
+  MissionMilestoneRecord,
+  MissionWithMilestones,
+  UpdateMilestoneInput
+} from '../missions'
 import type { ChatCompactResult } from '../chat'
 import type { ChatDistillDraft, ChatDistillInput } from '../chatDistill'
 import type { BuildHandoffRequest, BuildHandoffResult } from '../chatHandoff'
@@ -1183,6 +1192,18 @@ export interface IpcInvokeMap {
     input: SaveSpaceAsBlueprintInput
   ) => { ok: true; blueprint: BlueprintDefinition } | { ok: false; error: string }
   'blueprint:delete': (id: string) => { ok: boolean; error?: string }
+
+  'mission:list': () => MissionWithMilestones[]
+  'mission:get': (id: string) => MissionWithMilestones | null
+  'mission:getByConversation': (conversationId: string) => MissionWithMilestones | null
+  'mission:create': (input: CreateMissionInput) => MissionWithMilestones
+  'mission:setAutoResume': (missionId: string, autoResume: boolean) => MissionWithMilestones | null
+  'mission:resume': (missionId: string) => MissionWithMilestones | null
+  'mission:addMilestone': (input: AddMilestoneInput) => MissionMilestoneRecord
+  'mission:updateMilestone': (
+    id: string,
+    patch: UpdateMilestoneInput
+  ) => MissionMilestoneRecord | null
 }
 
 export interface IpcSendMap {
@@ -1235,6 +1256,9 @@ export interface IpcEventMap {
   'task:bindings-changed': (payload: TaskBindingsChangedPayload) => void
   'hub:dispatch': (request: HubDispatchRequest) => void
   'hub:dispatch-hub': (request: HubJobDispatchRequest) => void
+  'mission:changed': () => void
+  'mission:event': (event: MissionChildEvent) => void
+  'mission:auto-resume': (event: MissionAutoResumeEvent) => void
   'spaces:changed': () => void
   'blueprints:changed': () => void
   'space:live-changed': (spaces: LiveSpace[]) => void

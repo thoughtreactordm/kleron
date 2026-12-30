@@ -320,6 +320,11 @@ export interface SettingsSchema {
   /** Spaces whose panel grid stays mounted: the shown one and the most recently shown. */
   'hub.warmSpaces': number
 
+  /** Enable auto-resume by default on new Hub Missions */
+  'missions.defaultAutoResume': boolean
+  /** Maximum consecutive automatic turns a Mission takes before pausing auto-resume (1–50) */
+  'missions.maxAutoTurns': number
+
   /** Active layout preset name (Chat Mode seed / Chat Mode active preset) */
   'layout.activePreset': string
   /**
