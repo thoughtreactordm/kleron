@@ -1,13 +1,13 @@
 <template>
   <!-- The Familiar peek's layout, as SpacePeek lays out a space: who it is and its state, why it
-       waits, what waits on you, the running job, what's next, a three-up tally, then Pause, Domain
-       file and Switch off. -->
+       waits, what waits on you, the running job, what's next, a three-up tally, then Switch off
+       and Settings. Per-Familiar Pause and Domain file live in SideChatFamiliarView's header. -->
   <div class="flex flex-col gap-3 p-3">
     <div class="flex items-start justify-between gap-2">
       <div class="flex min-w-0 items-center gap-2">
         <FamiliarAvatar
           :look="squadLook(familiar)"
-          :expression="expression"
+          :expression="resolvedExpression"
           :size="44"
           :badge="false"
           :gaze="170"
@@ -138,7 +138,7 @@
     <div class="flex flex-col gap-2">
       <USeparator />
       <div class="flex items-center justify-between gap-2">
-        <span class="type-micro text-dimmed">Click the tile to open the thread</span>
+        <span class="type-micro text-dimmed">Click to open thread</span>
         <div class="flex items-center gap-1">
           <UTooltip
             v-for="action in actions"
@@ -168,6 +168,7 @@ import { batchSummary, groupAsks } from '@shared/familiar/squadAskBatch'
 import type { SquadFamiliarStatus, SquadRosterEntry } from '@shared/familiar/squadThread'
 import FamiliarAvatar from '@renderer/components/panels/familiar/avatar/FamiliarAvatar.vue'
 import type { FamiliarExpression } from '@renderer/components/panels/familiar/avatar/kit'
+import { presentFamiliarStatus } from '@renderer/composables/presentFamiliarStatus'
 import { useFamiliarControls } from '@renderer/composables/useFamiliarControls'
 import { useIpcListener } from '@renderer/composables/useIpcListener'
 import { squadLook } from '@renderer/composables/useSquadCard'
@@ -178,7 +179,7 @@ import { notifyError } from '@renderer/utils/notifyError'
 const props = defineProps<{
   familiar: SquadRosterEntry
   status: SquadFamiliarStatus | undefined
-  expression: FamiliarExpression
+  expression?: FamiliarExpression
   /** Its latest job just finished (the tile's happy face). */
   done: boolean
 }>()
@@ -247,19 +248,22 @@ const controls = useFamiliarControls(
   () => props.status,
   () => props.done
 )
-const badge = controls.badge
-
-/** Why it isn't moving: switched off, paused, or held by a cap. */
-const banner = computed((): { icon: string; text: string } | null => {
-  const s = props.status
-  if (!props.familiar.on) {
-    return { icon: 'i-tabler-power', text: 'Switched off: it takes no new work.' }
-  }
-  if (s?.paused) return { icon: 'i-tabler-player-pause', text: 'Paused: nothing new starts.' }
-  if (s?.squadPaused) return { icon: 'i-tabler-player-pause', text: 'The squad is paused.' }
-  if (s?.waitReason) return { icon: 'i-tabler-clock', text: s.waitReason }
-  return null
-})
+const presented = computed(() =>
+  presentFamiliarStatus({
+    status: props.status,
+    on: props.familiar.on,
+    allPaused: Boolean(squad.summary?.paused),
+    done: props.done
+  })
+)
+const resolvedExpression = computed<FamiliarExpression>(
+  () => props.expression ?? presented.value.expression
+)
+const badge = computed(() => ({
+  label: presented.value.badgeLabel,
+  color: presented.value.badgeColor
+}))
+const banner = computed(() => presented.value.banner)
 
 /** The running job's current step, read from its chat when this window has it loaded. */
 const step = computed(() => {
@@ -277,10 +281,5 @@ const tally = computed(() => {
   ]
 })
 
-const actions = computed(() => [
-  ...(controls.pause.value ? [controls.pause.value] : []),
-  controls.domainFile.value,
-  controls.switchOnOff.value,
-  controls.settings.value
-])
+const actions = computed(() => [controls.switchOnOff.value, controls.settings.value])
 </script>

@@ -18,18 +18,19 @@
           </h2>
           <UBadge
             v-if="familiar"
-            :label="controls.badge.value.label"
-            :color="controls.badge.value.color"
+            :label="presented.badgeLabel"
+            :color="presented.badgeColor"
             variant="soft"
             size="xs"
             class="shrink-0"
           />
         </div>
         <p
-          v-if="familiar?.outcome"
-          class="truncate text-xs text-muted"
+          class="truncate text-xs"
+          :class="statusToneClass"
+          data-sidechat-familiar-status
         >
-          {{ familiar.outcome }}
+          {{ presented.label }}
         </p>
       </div>
       <div class="flex shrink-0 items-center gap-0.5">
@@ -98,10 +99,14 @@ import type { SquadRosterEntry } from '@shared/familiar/squadThread'
 import Chat from '@renderer/components/panels/chat/Chat.vue'
 import FamiliarAvatar from '@renderer/components/panels/familiar/avatar/FamiliarAvatar.vue'
 import type { FamiliarExpression } from '@renderer/components/panels/familiar/avatar/kit'
+import {
+  familiarToneTextClass,
+  presentFamiliarStatus
+} from '@renderer/composables/presentFamiliarStatus'
 import { provideChatEmbed } from '@renderer/composables/useChatEmbed'
 import { useFamiliarControls } from '@renderer/composables/useFamiliarControls'
 import { useHubSideChat } from '@renderer/composables/useHubSideChat'
-import { squadExpression, squadLook } from '@renderer/composables/useSquadCard'
+import { squadLook } from '@renderer/composables/useSquadCard'
 import { useSquadThreads } from '@renderer/composables/useSquadThreads'
 import { useSquadStatusStore } from '@renderer/stores/squadStatus'
 import { notifyError } from '@renderer/utils/notifyError'
@@ -127,8 +132,16 @@ const fallbackEntry = computed<SquadRosterEntry>(() => ({
 
 const familiar = computed(() => threads.entry(props.familiarId) ?? null)
 const status = computed(() => squadStatus.statusFor(props.familiarId))
-const state = computed(() => (familiar.value?.on ? (status.value?.state ?? 'idle') : 'off'))
-const expression = computed<FamiliarExpression>(() => squadExpression(state.value, false))
+const presented = computed(() =>
+  presentFamiliarStatus({
+    status: status.value,
+    on: familiar.value?.on ?? true,
+    allPaused: Boolean(squadStatus.summary?.paused),
+    lastNote: familiar.value?.outcome ?? null
+  })
+)
+const expression = computed<FamiliarExpression>(() => presented.value.expression)
+const statusToneClass = computed(() => familiarToneTextClass(presented.value.tone))
 
 const controls = useFamiliarControls(
   () => familiar.value ?? fallbackEntry.value,

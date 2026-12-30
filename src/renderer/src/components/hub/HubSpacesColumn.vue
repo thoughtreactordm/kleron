@@ -318,18 +318,7 @@
       </section>
     </div>
 
-    <!-- The squad's tiles, as at the foot of the folded strip: the column
-         unfolding mustn't take your Familiars away. -->
-    <FamiliarTiles
-      horizontal
-      class="mx-2"
-    >
-      <div
-        class="fx-divider-h mb-1.5 border-t border-default"
-        aria-hidden="true"
-      />
-      <p class="type-section-label text-muted">Familiars</p>
-    </FamiliarTiles>
+    <HubFamiliarsSection class="mx-2" />
 
     <UsageStrip
       v-if="showUsageInStrip"
@@ -341,7 +330,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import type { ButtonProps, ContextMenuItem, DropdownMenuItem } from '@nuxt/ui'
-import FamiliarTiles from './FamiliarTiles.vue'
+import HubFamiliarsSection from './HubFamiliarsSection.vue'
 import SpaceMark from './SpaceMark.vue'
 import SpacePeekPopover from './SpacePeekPopover.vue'
 import SpaceRow, { type SpaceRowData } from './HubSpaceRow.vue'

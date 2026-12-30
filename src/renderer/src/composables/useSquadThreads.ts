@@ -35,6 +35,7 @@ import { useAgentConfig } from './useAgentConfig'
 import { useChatSend } from './useChatSend'
 import { useCommandRegistry } from './useCommandRegistry'
 import { pickDispatchAgent } from './useHubDispatch'
+import { useHubSideChat } from './useHubSideChat'
 import { useSpacesStrip } from './useSpacesStrip'
 
 /**
@@ -417,12 +418,11 @@ export function useSquadThreads(): SquadThreadsApi {
     return true
   }
 
-  /** Show a Familiar's thread in the Hub. */
+  /** Show a Familiar's thread in HubSideChat without hijacking the center Hub chat. */
   async function openThread(familiar: FamiliarId): Promise<void> {
     try {
       const id = await ensureThread(familiar)
-      if (!atHub.value) strip.goHub()
-      await chat.switchConversation(id)
+      useHubSideChat().openFamiliar(familiar, id)
     } catch (err) {
       notifyError({ title: `Couldn't open ${nameOf(familiar)}'s thread`, error: err })
     }
