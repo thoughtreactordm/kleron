@@ -20,8 +20,7 @@ vi.mock('../../services/windowBroadcast', () => ({
 
 vi.mock('../../services/SettingsService', () => ({
   settingsService: {
-    get: (key: string) => (key === 'archive.kanban' ? false : undefined),
-    getMode: () => 'advanced'
+    get: (key: string) => (key === 'archive.kanban' ? false : undefined)
   }
 }))
 

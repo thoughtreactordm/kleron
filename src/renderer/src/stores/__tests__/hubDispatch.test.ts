@@ -37,7 +37,7 @@ describe('Hub dispatch in the window', () => {
   beforeEach(async () => {
     vi.stubGlobal('useToast', () => ({ add: vi.fn() }))
     h = setupHarness()
-    ;(h.api.settingsGetAll as Mock).mockResolvedValue({ 'experience.mode': 'advanced' })
+    ;(h.api.settingsGetAll as Mock).mockResolvedValue({})
     await useSettingsStore().hydrate()
     replies = vi.fn()
     Object.assign(h.api, {

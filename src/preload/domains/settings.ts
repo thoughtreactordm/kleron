@@ -16,8 +16,6 @@ export const settingsApi = {
     invokeIpc('settings:set', key, value),
   settingsReset: (key: keyof SettingsSchema) => invokeIpc('settings:reset', key),
   settingsGetOverrideKeys: () => invokeIpc('settings:getOverrideKeys'),
-  settingsSwitchMode: (mode: string, resetCustomizations: boolean) =>
-    invokeIpc('settings:switchMode', mode, resetCustomizations),
   settingsOpenFile: () => invokeIpc('settings:openFile'),
   settingsGetFilePath: () => invokeIpc('settings:getFilePath'),
   settingsWriteFile: (content: string) => invokeIpc('settings:writeFile', content),

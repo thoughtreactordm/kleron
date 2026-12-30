@@ -96,10 +96,23 @@ describe('layoutStorage', () => {
     expect(readStoredMode()).toBe('editor')
     expect(store.get(LAYOUT_MODE_KEY)).toBe('editor')
 
-    writeStoredPreset('chat', 'Orchestration')
+    writeStoredPreset('chat', 'Standard')
     writeStoredPreset('editor', 'Agentic')
-    expect(readStoredPreset('chat')).toBe('Orchestration')
+    expect(readStoredPreset('chat')).toBe('Standard')
     expect(readStoredPreset('editor')).toBe('Agentic')
+  })
+
+  it('maps legacy Orchestration preset names and state to Standard', () => {
+    store.set('layout-preset-v1:chat', 'Orchestration')
+    store.set('layout-preset-v1:chat:/p1', 'Orchestration')
+    expect(readStoredPreset('chat')).toBe('Standard')
+    expect(readProjectPreset('chat', '/p1')).toBe('Standard')
+
+    store.set(presetStateKey('chat', 'Orchestration', '/p1'), JSON.stringify(snapshot(['wiki'])))
+    expect(hasPresetState('chat', 'Standard', '/p1')).toBe(true)
+    expect(readPresetState('chat', 'Standard', '/p1')).toEqual(snapshot(['wiki']))
+    removePresetState('chat', 'Standard', '/p1')
+    expect(hasPresetState('chat', 'Standard', '/p1')).toBe(false)
   })
 
   it('keeps preset state apart by mode, preset and project, and away from the live snapshot', () => {

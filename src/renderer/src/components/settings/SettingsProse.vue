@@ -7,9 +7,6 @@
           :label="label('prose.openIn')"
           :description="desc('prose.openIn')"
         >
-          <template #hint>
-            <SettingTierBadge setting-key="prose.openIn" />
-          </template>
           <SettingControl
             setting-key="prose.openIn"
             :items="OPEN_IN_ITEMS"
@@ -20,9 +17,6 @@
           :label="label('prose.autosave')"
           :description="desc('prose.autosave')"
         >
-          <template #hint>
-            <SettingTierBadge setting-key="prose.autosave" />
-          </template>
           <USwitch v-model="autosave" />
         </UFormField>
         <UFormField
@@ -38,9 +32,6 @@
           :label="label('prose.rails.navigator')"
           :description="desc('prose.rails.navigator')"
         >
-          <template #hint>
-            <SettingTierBadge setting-key="prose.rails.navigator" />
-          </template>
           <USwitch v-model="navigatorRail" />
         </UFormField>
         <UFormField
@@ -56,9 +47,6 @@
           :label="label('prose.rails.toc')"
           :description="desc('prose.rails.toc')"
         >
-          <template #hint>
-            <SettingTierBadge setting-key="prose.rails.toc" />
-          </template>
           <USwitch v-model="tocRail" />
         </UFormField>
         <UFormField
@@ -66,9 +54,6 @@
           :label="label('prose.ai.enabled')"
           :description="desc('prose.ai.enabled')"
         >
-          <template #hint>
-            <SettingTierBadge setting-key="prose.ai.enabled" />
-          </template>
           <USwitch v-model="aiActions" />
         </UFormField>
       </div>
@@ -80,7 +65,6 @@
 import { useSettingsFields, settingModel } from '@renderer/composables/useSettingsFields'
 import SettingsSection from './SettingsSection.vue'
 import SettingControl from './SettingControl.vue'
-import SettingTierBadge from './SettingTierBadge.vue'
 
 const props = defineProps<{
   filter?: Set<string> | null

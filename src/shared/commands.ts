@@ -6,7 +6,6 @@
 
 import { menuSchema, isPaletteCommandAction, type MenuOwnedActionId } from './menuSchema'
 import { PANEL_METADATA } from './panels'
-import { EXPERIENCE_MODE_COPY, MODE_ORDER, type ExperienceMode } from './settings/modes'
 import { HUB_BACKDROP_STYLES, type HubBackdropStyle } from './settings/types'
 import type { ShortcutAction } from './shortcuts'
 import { PANEL_SPACINGS, type PanelSpacing } from './theme/spacing'
@@ -274,7 +273,7 @@ const PANEL_PICKER_SEEDS: CommandSeed[] = [
 ]
 
 const PRESET_ICONS: Record<string, string> = {
-  Orchestration: 'i-tabler-network',
+  Standard: 'i-tabler-network',
   Minimal: 'i-tabler-arrows-minimize',
   Writing: 'i-tabler-pencil',
   Designer: 'i-tabler-palette',
@@ -282,7 +281,7 @@ const PRESET_ICONS: Record<string, string> = {
 }
 
 const PRESET_SEEDS: CommandSeed[] = [
-  ...['Orchestration', 'Minimal', 'Writing', 'Designer', 'Agentic'].map((name) => ({
+  ...['Standard', 'Minimal', 'Writing', 'Designer', 'Agentic'].map((name) => ({
     id: `layout:preset-${name.toLowerCase()}`,
     label: `Switch to ${name} Layout`,
     category: 'Layout' as CommandCategory,
@@ -1666,26 +1665,6 @@ const ONBOARDING_SEEDS: CommandSeed[] = [
   }
 ]
 
-/** Palette command switching to an experience mode (through the summary modal). */
-export function modeCommandId(mode: ExperienceMode): string {
-  return `experience:switch-${mode}`
-}
-
-const EXPERIENCE_MODE_SEEDS: CommandSeed[] = [
-  ...MODE_ORDER.map((mode): CommandSeed => ({
-    id: modeCommandId(mode),
-    label: `Switch Experience Mode: ${EXPERIENCE_MODE_COPY[mode].label}…`,
-    category: 'General',
-    icon: EXPERIENCE_MODE_COPY[mode].icon
-  })),
-  {
-    id: 'experience:show-customized',
-    label: 'Show Customized Settings',
-    category: 'General',
-    icon: 'i-tabler-adjustments-horizontal'
-  }
-]
-
 const BUG_REPORT_SEEDS: CommandSeed[] = [
   {
     id: 'bugReport.open',
@@ -1728,8 +1707,7 @@ export const COMMAND_SEED: CommandSeed[] = [
   ...SETTINGS_SEEDS,
   ...WIDGET_SEEDS,
   ...APPEARANCE_SEEDS,
-  ...ONBOARDING_SEEDS,
-  ...EXPERIENCE_MODE_SEEDS
+  ...ONBOARDING_SEEDS
 ]
 
 // Maps command IDs (colon namespace) to ShortcutAction keys (dot namespace) so the registry can
@@ -1832,7 +1810,7 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   'panel:nextGroup': 'panel.nextGroup',
   'panel:previousGroup': 'panel.previousGroup',
   'panel:add-to-group': 'panel.addToGroup',
-  'layout:preset-orchestration': 'preset.orchestration',
+  'layout:preset-standard': 'preset.standard',
   'layout:preset-minimal': 'preset.minimal',
   'layout:preset-writing': 'preset.writing',
   'layout:preset-designer': 'preset.designer',

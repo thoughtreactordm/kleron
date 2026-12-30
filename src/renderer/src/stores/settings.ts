@@ -3,35 +3,18 @@ import { errorMessage } from '@shared/errorStrategy'
 import { notifyError, type NotifyErrorAction } from '@renderer/utils/notifyError'
 import { toPlain } from '@renderer/utils/plainCopy'
 import { settingLabel } from '@renderer/composables/useSettingsFields'
-import { computed, ref, toRaw } from 'vue'
-import {
-  MODE_SETTING_KEYS,
-  SETTINGS_DEFAULTS,
-  parseExperienceMode,
-  resolveDefault,
-  resolveModeDefaults,
-  type ExperienceMode,
-  type SettingsSchema
-} from '@shared/settings/schema'
+import { ref, toRaw } from 'vue'
+import { SETTINGS_DEFAULTS, type SettingsSchema } from '@shared/settings/schema'
 
 export const useSettingsStore = defineStore('settings', () => {
   const _data = ref<SettingsSchema>({ ...SETTINGS_DEFAULTS })
-  /** Keys the user set explicitly; everything else is a mode or base default. */
+  /** Keys the user set explicitly; everything else is a base default. */
   const overrideKeys = ref<ReadonlySet<keyof SettingsSchema>>(new Set())
 
-  /** The active experience mode, `'unset'` until the onboarding gate picks one. */
-  const mode = computed(() => parseExperienceMode(_data.value['experience.mode']))
-
-  /** Overrides on mode-governed keys: the user's divergences from their mode. */
-  const customizedKeys = computed(
-    () => new Set([...overrideKeys.value].filter((key) => MODE_SETTING_KEYS.has(key)))
-  )
-
-  /** Merge a snapshot from main over the defaults of the mode it carries. */
+  /** Merge a snapshot from main over the base defaults. */
   function _merge(incoming: Partial<SettingsSchema>): SettingsSchema {
     return {
       ...SETTINGS_DEFAULTS,
-      ...resolveModeDefaults(parseExperienceMode(incoming['experience.mode'])),
       ...incoming
     }
   }
@@ -142,15 +125,7 @@ export const useSettingsStore = defineStore('settings', () => {
 
   async function reset<K extends keyof SettingsSchema>(key: K): Promise<void> {
     await window.api.settingsReset(key)
-    _data.value[key] = resolveDefault(key, mode.value)
-  }
-
-  /**
-   * Switch experience mode. Customizations are kept unless `resetCustomizations`.
-   * State arrives with the settings:changed broadcast.
-   */
-  async function switchMode(next: ExperienceMode, resetCustomizations = false): Promise<void> {
-    await window.api.settingsSwitchMode(next, resetCustomizations)
+    _data.value[key] = SETTINGS_DEFAULTS[key]
   }
 
   function _applyChanged(incoming: Record<string, unknown>, keys?: string[]): void {
@@ -166,14 +141,11 @@ export const useSettingsStore = defineStore('settings', () => {
 
   return {
     _data,
-    mode,
     overrideKeys,
-    customizedKeys,
     hydrate,
     get,
     set,
     reset,
-    switchMode,
     flushPending,
     _applyChanged
   }

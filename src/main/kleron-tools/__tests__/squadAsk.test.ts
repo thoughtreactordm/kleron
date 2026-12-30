@@ -15,7 +15,7 @@ vi.mock('../../services/windowBroadcast', () => ({
   onBroadcast: () => () => {}
 }))
 vi.mock('../../services/SettingsService', () => ({
-  settingsService: { get: () => undefined, getMode: () => 'advanced' }
+  settingsService: { get: () => undefined }
 }))
 vi.mock('../../services/ChatDatabase', () => ({
   getChatDatabase: () => {

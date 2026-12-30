@@ -21,9 +21,6 @@
             :label="label('familiar.enabled')"
             :description="desc('familiar.enabled')"
           >
-            <template #hint>
-              <SettingTierBadge setting-key="familiar.enabled" />
-            </template>
             <USwitch v-model="squadOn" />
           </UFormField>
           <UAlert
@@ -366,7 +363,6 @@ import InventoryList from './InventoryList.vue'
 import StatusDot from './StatusDot.vue'
 import SquadChatApp from './SquadChatApp.vue'
 import SettingControl from './SettingControl.vue'
-import SettingTierBadge from './SettingTierBadge.vue'
 import SquadFamiliarMenu from './SquadFamiliarMenu.vue'
 import SquadFamiliarPage from './SquadFamiliarPage.vue'
 

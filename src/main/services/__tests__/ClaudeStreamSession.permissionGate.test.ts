@@ -57,7 +57,7 @@ vi.mock('../projectState', async (importOriginal) => ({
   getWorkspaceSteer: () => null
 }))
 vi.mock('../sessionStop', () => ({ recordSessionStop: () => {} }))
-vi.mock('../../kleron-tools/modeSteer', () => ({ currentExperienceModeSteer: () => null }))
+vi.mock('../../kleron-tools/modeSteer', () => ({ sessionSteer: () => null }))
 vi.mock('../../preview/previewTarget', () => ({
   describePreviewTarget: () => '',
   getPreviewTargetRoot: () => null

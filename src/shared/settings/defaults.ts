@@ -30,8 +30,6 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'onboarding.completed': false,
   'onboarding.tourShown': false,
 
-  'experience.mode': 'unset',
-
   'general.skipDeleteConfirm': false,
   'general.confirmBeforeCheckout': true,
   'general.minimalTopMenu': false,
@@ -152,7 +150,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'missions.defaultAutoResume': true,
   'missions.maxAutoTurns': 10,
 
-  'layout.activePreset': 'Orchestration',
+  'layout.activePreset': 'Standard',
   'layout.defaultMode': 'chat' as const,
   'layout.customLayouts': {} as Record<string, object>,
   'layout.editorCustomLayouts': {} as Record<string, object>,

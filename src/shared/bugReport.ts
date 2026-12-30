@@ -29,7 +29,6 @@ export interface BugReportBundle {
   electronVersion: string
   platform: NodeJS.Platform
   arch: string
-  experienceMode: string
   activePanel?: string
   error?: BugReportErrorContext
 
@@ -95,7 +94,6 @@ export function formatBugReportMarkdown(opts: FormatBugReportOptions): string {
   lines.push(`- **Kleron:** v${bundle.appVersion}`)
   lines.push(`- **Electron:** ${bundle.electronVersion}`)
   lines.push(`- **Platform:** ${bundle.platform} (${bundle.arch})`)
-  lines.push(`- **Experience mode:** ${bundle.experienceMode}`)
   if (bundle.activePanel) {
     lines.push(`- **Active panel:** ${bundle.activePanel}`)
   }

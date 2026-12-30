@@ -68,7 +68,7 @@ describe('two live spaces side by side', () => {
       removeItem: (k: string) => void storage.delete(k)
     })
     // Past onboarding: an experience mode is picked, so opens go through.
-    ;(h.api.settingsGetAll as Mock).mockResolvedValue({ 'experience.mode': 'advanced' })
+    ;(h.api.settingsGetAll as Mock).mockResolvedValue({})
     await useSettingsStore().hydrate()
     // Main answers for the visible space: each space's chat.db lists its own.
     ;(h.api.spaceShow as Mock).mockImplementation(async (id: string) => {

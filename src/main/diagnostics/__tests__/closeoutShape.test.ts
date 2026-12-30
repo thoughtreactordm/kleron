@@ -150,7 +150,6 @@ describe('C3 bundle severity tail + metadata', () => {
       electronVersion: '2',
       platform: 'win32',
       arch: 'x64',
-      experienceMode: 'advanced',
       error: { title: 'boom' },
       diagnosticsConfig: { mode: 'auto', enabled: true, consoleTee: true }
     })

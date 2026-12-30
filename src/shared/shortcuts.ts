@@ -102,7 +102,7 @@ export type ShortcutAction =
   | 'browser.newTab'
   | 'browser.closeTab'
   | 'browser.toggleAnnotateMode'
-  | 'preset.orchestration'
+  | 'preset.standard'
   | 'preset.minimal'
   | 'preset.writing'
   | 'preset.designer'
@@ -398,7 +398,7 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, PlatformShortcutDefault> 
   'browser.newTab': { default: 'ctrl_alt_t' },
   'browser.closeTab': { default: 'ctrl_alt_w' },
   'browser.toggleAnnotateMode': { default: 'ctrl_k ctrl_b' },
-  'preset.orchestration': { default: 'ctrl_alt_1' },
+  'preset.standard': { default: 'ctrl_alt_1' },
   'preset.minimal': { default: 'ctrl_alt_2' },
   'preset.writing': { default: 'ctrl_alt_3' },
   'preset.designer': { default: 'ctrl_alt_4' },

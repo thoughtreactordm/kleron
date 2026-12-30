@@ -85,7 +85,6 @@ describe('settings.json secrets in the editor', () => {
 
     expect(() => service.set('editor.fontSize', 18)).toThrow(/settings\.json/)
     expect(() => service.reset('editor.fontSize')).toThrow(/settings\.json/)
-    expect(() => service.switchMode('lite', false)).toThrow(/settings\.json/)
     expect(fs.readFileSync(file(), 'utf-8')).toBe(broken)
   })
 

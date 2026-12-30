@@ -303,8 +303,8 @@ export function useAppBootstrap(opts: AppBootstrapOptions): { appReady: Ref<bool
     // Forced isolation: offer `git init` when a non-git project opens while FAFO is disallowed.
     useProjectGitStore().init()
 
-    // Settings first: the startup project open below goes through the experience mode gate, which
-    // reads `experience.mode`. Named spans around the startup suspects, for perf correlation.
+    // Settings first so downstream hydration sees persisted preferences. Named spans around the
+    // startup suspects, for perf correlation.
     const endSettingsSpan = startStartupSpan('settings.hydrate')
     await settingsStore.hydrate()
     endSettingsSpan()
@@ -393,9 +393,8 @@ export function useAppBootstrap(opts: AppBootstrapOptions): { appReady: Ref<bool
     })
 
     // First-launch onboarding — settings are hydrated above, so the flag is
-    // authoritative here. Re-launch is available via palette + Settings. A missing
-    // experience mode reopens it too: dismissing without one doesn't complete it.
-    if (!settingsStore.get('onboarding.completed') || settingsStore.mode === 'unset') {
+    // authoritative here. Re-launch is available via palette + Settings.
+    if (!settingsStore.get('onboarding.completed')) {
       onboardingStore.open()
     }
 

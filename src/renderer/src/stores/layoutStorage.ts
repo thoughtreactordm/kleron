@@ -19,6 +19,22 @@ export const LEGACY_V1_KEY = 'layout-state-v1'
 /** Draft token for Editor Mode before the shipped name landed. */
 const LEGACY_EDITOR_TOKEN = 'agent'
 
+/** Built-in preset renames mapped on read so existing users keep their saved preset and state. */
+const LEGACY_PRESET_NAMES: Record<string, string> = {
+  Orchestration: 'Standard'
+}
+
+function normalizePresetName(name: string | null): string | null {
+  if (!name) return null
+  return LEGACY_PRESET_NAMES[name] ?? name
+}
+
+function legacyPresetNamesFor(name: string): string[] {
+  return Object.entries(LEGACY_PRESET_NAMES)
+    .filter(([, current]) => current === name)
+    .map(([legacy]) => legacy)
+}
+
 function tokensFor(mode: WorkspaceMode): string[] {
   return mode === 'editor' ? ['editor', LEGACY_EDITOR_TOKEN] : [mode]
 }
@@ -134,13 +150,13 @@ export function writeStoredMode(mode: WorkspaceMode, spaceKey?: string | null): 
 
 /** The preset this project last used, without the fallback to the global one. */
 export function readProjectPreset(mode: WorkspaceMode, projectPath: string): string | null {
-  return getItem(presetKey(mode, projectPath))
+  return normalizePresetName(getItem(presetKey(mode, projectPath)))
 }
 
 export function readStoredPreset(mode: WorkspaceMode): string | null {
   for (const token of tokensFor(mode)) {
     const hit = getItem(`${LAYOUT_PRESET_PREFIX}:${token}`)
-    if (hit) return hit
+    if (hit) return normalizePresetName(hit)
   }
   return null
 }
@@ -166,7 +182,10 @@ export function hasPresetState(
   name: string,
   projectPath?: string | null
 ): boolean {
-  return getItem(presetStateKey(mode, name, projectPath)) != null
+  if (getItem(presetStateKey(mode, name, projectPath)) != null) return true
+  return legacyPresetNamesFor(name).some(
+    (legacy) => getItem(presetStateKey(mode, legacy, projectPath)) != null
+  )
 }
 
 export function readPresetState(
@@ -174,7 +193,12 @@ export function readPresetState(
   name: string,
   projectPath?: string | null
 ): SerializedDockview | null {
-  const raw = getItem(presetStateKey(mode, name, projectPath))
+  const raw =
+    getItem(presetStateKey(mode, name, projectPath)) ??
+    legacyPresetNamesFor(name)
+      .map((legacy) => getItem(presetStateKey(mode, legacy, projectPath)))
+      .find((hit) => hit != null) ??
+    null
   return raw ? parseSnapshot(raw) : null
 }
 
@@ -184,7 +208,13 @@ export function writePresetState(
   state: SerializedDockview,
   projectPath?: string | null
 ): boolean {
-  return setItem(presetStateKey(mode, name, projectPath), JSON.stringify(state))
+  const ok = setItem(presetStateKey(mode, name, projectPath), JSON.stringify(state))
+  if (ok) {
+    for (const legacy of legacyPresetNamesFor(name)) {
+      removeItem(presetStateKey(mode, legacy, projectPath))
+    }
+  }
+  return ok
 }
 
 export function removePresetState(
@@ -193,6 +223,9 @@ export function removePresetState(
   projectPath?: string | null
 ): void {
   removeItem(presetStateKey(mode, name, projectPath))
+  for (const legacy of legacyPresetNamesFor(name)) {
+    removeItem(presetStateKey(mode, legacy, projectPath))
+  }
 }
 
 /** Every project's state for a preset: a deleted preset's must not reach a new one of that name. */

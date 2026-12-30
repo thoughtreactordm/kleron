@@ -112,7 +112,7 @@ describe('layout store — a grid per warm space', () => {
   it('shows a warm grid without a rebuild, and rebuilds an evicted one', async () => {
     installLocalStorage()
     const h = setupHarness()
-    ;(h.api.settingsGetAll as Mock).mockResolvedValue({ 'experience.mode': 'advanced' })
+    ;(h.api.settingsGetAll as Mock).mockResolvedValue({})
     await useSettingsStore().hydrate()
     const layout = useLayoutStore()
     const app = useAppStore()

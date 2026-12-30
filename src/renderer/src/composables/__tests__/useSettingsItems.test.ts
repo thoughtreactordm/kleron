@@ -13,9 +13,6 @@ import {
 import { useSettingsSearch, type SearchableEntry } from '../useSettingsSearch'
 
 const h = vi.hoisted(() => ({ ensurePanel: vi.fn() }))
-vi.mock('@renderer/stores/onboarding', () => ({
-  useOnboardingStore: () => ({ requireMode: () => true })
-}))
 vi.mock('@renderer/stores/app', () => ({ useAppStore: () => ({ currentProject: null }) }))
 vi.mock('@renderer/stores/layout', () => ({
   useLayoutStore: () => ({ ensurePanel: h.ensurePanel })

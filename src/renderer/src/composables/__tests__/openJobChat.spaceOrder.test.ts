@@ -149,7 +149,7 @@ describe('openJobChat & cross-space chat guards (WS53-3)', () => {
       clearTimeout: (id: number) => clearTimeout(id)
     })
     visible = null
-    ;(h.api.settingsGetAll as Mock).mockResolvedValue({ 'experience.mode': 'advanced' })
+    ;(h.api.settingsGetAll as Mock).mockResolvedValue({})
     h.api.spacesList = vi.fn(async () => REGISTRY)
     h.api.onSpacesChanged = vi.fn((cb: () => void) => {
       spacesChangedCb = cb

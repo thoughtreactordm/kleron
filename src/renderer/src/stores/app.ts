@@ -14,7 +14,6 @@ import { recordSpace } from '../utils/recordSpace'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 import { shownSpaceId, spaceSlots } from '../composables/spaceScope'
 import { useWorkspaceStore } from './workspace'
-import { useOnboardingStore } from './onboarding'
 import { confirmEndSpace, type SpaceEnding } from '../composables/useUnsavedEditorsGate'
 import { notifyError } from '../utils/notifyError'
 
@@ -209,8 +208,7 @@ export const useAppStore = defineStore('app', () => {
    */
   async function restoreLiveSpaces(): Promise<void> {
     const [live, entries] = await Promise.all([window.api.spaceList(), window.api.spacesList()])
-    // Same experience-mode gate as openProject.
-    if (live.length > 0 && useOnboardingStore().requireMode()) {
+    if (live.length > 0) {
       let visible: { id: SpaceId; open: OpenSpace; project: Project } | null = null
       for (const space of live) {
         const entry = entries.find((e) => e.id === space.id)
@@ -236,11 +234,9 @@ export const useAppStore = defineStore('app', () => {
 
   /**
    * Refuses when another instance holds the project and names it (`notifyClaimRefused`): two
-   * instances may never share watchers, SQLite or board writes. Before an experience mode is
-   * picked it opens onboarding and returns ok, so callers must not report 'already open'.
+   * instances may never share watchers, SQLite or board writes.
    */
   async function openProject(project: Project): Promise<OpenProjectResult> {
-    if (!useOnboardingStore().requireMode()) return { ok: true }
     const live = findOpen('project', project.path)
     if (live) {
       await showSpace(live)
@@ -265,8 +261,6 @@ export const useAppStore = defineStore('app', () => {
    * multi-folder workspace; its PM root becomes the space's project.
    */
   async function openWorkspaceFile(filePath: string): Promise<OpenWorkspaceResult> {
-    // Same experience-mode gate as openProject.
-    if (!useOnboardingStore().requireMode()) return { ok: true, unavailable: [] }
     const live = findOpen('workspace', filePath)
     if (live) {
       await showSpace(live)

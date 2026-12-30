@@ -5,7 +5,6 @@
 import { computed, type ComputedRef } from 'vue'
 import { useNow } from '@vueuse/core'
 import { useAppStore } from '@renderer/stores/app'
-import { useSettingsStore } from '@renderer/stores/settings'
 import { useNeedsYou } from '@renderer/composables/useNeedsYou'
 import { useSpacesStrip } from '@renderer/composables/useSpacesStrip'
 
@@ -25,8 +24,6 @@ export interface HubWelcome {
 
 export interface HubWelcomeInput {
   now: Date
-  /** No experience mode yet: projects stay locked until one is picked. */
-  modeUnset: boolean
   /** Every registered space, most recently opened first. */
   spaces: { id: string; name: string; live: boolean }[]
   /** The Needs-you feed across live spaces. */
@@ -80,23 +77,6 @@ const QUIET_POOL: Omit<HubStarter, 'id'>[] = [
   }
 ]
 
-const MODE_STARTERS: HubStarter[] = [
-  {
-    id: 'choose-mode',
-    label: 'Help me choose a mode',
-    icon: 'i-tabler-sparkles',
-    prompt:
-      'Help me choose an experience mode. Explain Lite, Nimble and Advanced in a few lines each, then ask me a couple of questions about how I work and recommend one.'
-  },
-  {
-    id: 'what-can-kleron-do',
-    label: 'What can Kleron do?',
-    icon: 'i-tabler-help-circle',
-    prompt:
-      'Give me a short tour of what Kleron can do: spaces, the chat and agents, the board and the wiki. Keep it brief and ask what I want to try first.'
-  }
-]
-
 const FIRST_PROJECT_STARTERS: HubStarter[] = [
   {
     id: 'first-project',
@@ -123,15 +103,6 @@ const FIRST_PROJECT_STARTERS: HubStarter[] = [
 
 export function buildHubWelcome(input: HubWelcomeInput): HubWelcome {
   const title = greetingFor(input.now)
-
-  if (input.modeUnset) {
-    return {
-      title,
-      description:
-        'Pick an experience mode to open projects. Not sure which suits you? Ask me below.',
-      starters: MODE_STARTERS
-    }
-  }
 
   if (input.spaces.length === 0) {
     return {
@@ -215,14 +186,12 @@ export function buildHubWelcome(input: HubWelcomeInput): HubWelcome {
 /** The live empty state for the Hub chat. */
 export function useHubWelcome(): ComputedRef<HubWelcome> {
   const appStore = useAppStore()
-  const settingsStore = useSettingsStore()
   const strip = useSpacesStrip()
   const needsYou = useNeedsYou()
   const now = useNow({ interval: 60_000 })
   return computed(() =>
     buildHubWelcome({
       now: now.value,
-      modeUnset: settingsStore.mode === 'unset',
       spaces: strip.spaces.value,
       needsYou: needsYou.value,
       restoredIds: appStore.restoredSpaceIds

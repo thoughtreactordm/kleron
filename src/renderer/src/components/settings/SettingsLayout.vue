@@ -19,9 +19,6 @@
         :label="label('layout.allowEditorMode')"
         :description="desc('layout.allowEditorMode')"
       >
-        <template #hint>
-          <SettingTierBadge setting-key="layout.allowEditorMode" />
-        </template>
         <USwitch v-model="layoutAllowEditorMode" />
       </UFormField>
 
@@ -84,9 +81,6 @@
           :label="flag.label"
           :description="flag.description"
         >
-          <template #hint>
-            <SettingTierBadge :setting-key="flag.key" />
-          </template>
           <USwitch
             :model-value="settingsStore.get(flag.key) as boolean"
             @update:model-value="(v: boolean) => settingsStore.set(flag.key, v)"
@@ -104,9 +98,6 @@
           :label="label('hub.warmSpaces')"
           :description="desc('hub.warmSpaces')"
         >
-          <template #hint>
-            <SettingTierBadge setting-key="hub.warmSpaces" />
-          </template>
           <SettingControl setting-key="hub.warmSpaces" />
         </UFormField>
         <UFormField
@@ -133,7 +124,6 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import { useSettingsFields, settingModel } from '@renderer/composables/useSettingsFields'
 import SettingsSection from './SettingsSection.vue'
 import SettingControl from './SettingControl.vue'
-import SettingTierBadge from './SettingTierBadge.vue'
 
 const props = defineProps<{
   filter?: Set<string> | null
@@ -176,7 +166,7 @@ const HUB_FLAGS = flagFields(HUB_FLAG_KEYS)
 const settingsStore = useSettingsStore()
 
 const LAYOUT_PRESET_ITEMS = [
-  { label: 'Orchestration', value: 'Orchestration' },
+  { label: 'Standard', value: 'Standard' },
   { label: 'Minimal', value: 'Minimal' },
   { label: 'Writing', value: 'Writing' },
   { label: 'Designer', value: 'Designer' },

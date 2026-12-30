@@ -22,7 +22,6 @@ it('opens the palette and Settings from a two-key chord', () => {
   })
   wrapper = mountInApp(Host).wrapper
   useSettingsStore()._applyChanged({
-    'experience.mode': 'advanced',
     shortcuts: { 'commandPalette.fileSearch': 'ctrl_k p', 'settings.toggle': 'ctrl_k s' }
   })
   const field = document.querySelector('#field')
